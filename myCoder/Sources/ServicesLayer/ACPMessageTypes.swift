@@ -12,12 +12,13 @@ package enum ACPContentPart: Equatable {
     case text(String)
     case imageURL(url: String)   // data URL or remote URL
 
-    package var dictionary: [String: Any] {
+    /// Часть в форме OpenAI-совместимого `content`.
+    package var json: JSONValue {
         switch self {
         case .text(let text):
-            return ["type": "text", "text": text]
+            return ["type": "text", "text": .string(text)]
         case .imageURL(let url):
-            return ["type": "image_url", "image_url": ["url": url]]
+            return ["type": "image_url", "image_url": ["url": .string(url)]]
         }
     }
 }
@@ -31,8 +32,9 @@ package struct ACPRequestToolCallFunction {
         self.arguments = arguments
     }
 
-    package var dictionary: [String: Any] {
-        ["name": name, "arguments": arguments]
+    /// `{name, arguments}` вызова в истории.
+    package var json: JSONValue {
+        ["name": .string(name), "arguments": .string(arguments)]
     }
 }
 
@@ -47,8 +49,9 @@ package struct ACPRequestToolCall {
         self.function = function
     }
 
-    package var dictionary: [String: Any] {
-        ["id": id, "type": type, "function": function.dictionary]
+    /// Вызов инструмента в истории.
+    package var json: JSONValue {
+        ["id": .string(id), "type": .string(type), "function": function.json]
     }
 }
 
@@ -61,20 +64,21 @@ package struct ACPRequestMessage {
     /// `content` is an array of parts instead of a plain string (plan Блок 2 п.12).
     package let contentParts: [ACPContentPart]?
 
-    package var dictionary: [String: Any] {
-        var d: [String: Any] = ["role": role]
+    /// Сообщение в форме OpenAI-совместимого запроса.
+    package var json: JSONValue {
+        var object: [String: JSONValue] = ["role": .string(role)]
         if let parts = contentParts, !parts.isEmpty {
-            d["content"] = parts.map { $0.dictionary }
+            object["content"] = .array(parts.map(\.json))
         } else {
-            d["content"] = content
+            object["content"] = .string(content)
         }
         if let toolCallID {
-            d["tool_call_id"] = toolCallID
+            object["tool_call_id"] = .string(toolCallID)
         }
         if let toolCalls {
-            d["tool_calls"] = toolCalls.map { $0.dictionary }
+            object["tool_calls"] = .array(toolCalls.map(\.json))
         }
-        return d
+        return .object(object)
     }
     package init(role: String, content: String, toolCallID: String? = nil, toolCalls: [ACPRequestToolCall]? = nil, contentParts: [ACPContentPart]? = nil) {
         self.role = role
@@ -95,24 +99,26 @@ package struct ACPRequestTool {
         self.function = function
     }
 
-    package var dictionary: [String: Any] {
-        ["type": type, "function": function.dictionary]
+    /// Описание инструмента для `tools`.
+    package var json: JSONValue {
+        ["type": .string(type), "function": function.json]
     }
 }
 
 package struct ACPRequestToolFunction {
     package let name: String
     package let description: String
-    package let parameters: [String: Any]
+    package let parameters: JSONValue
 
-    package init(name: String, description: String, parameters: [String: Any]) {
+    package init(name: String, description: String, parameters: JSONValue) {
         self.name = name
         self.description = description
         self.parameters = parameters
     }
 
-    package var dictionary: [String: Any] {
-        ["name": name, "description": description, "parameters": parameters]
+    /// `{name, description, parameters}` функции.
+    package var json: JSONValue {
+        ["name": .string(name), "description": .string(description), "parameters": parameters]
     }
 }
 
@@ -122,7 +128,7 @@ package struct ACPRequestToolFunction {
 /// the ACP path — plan Раздел 9 п.49, they used to be silently dropped).
 package enum ACPRequestBodyBuilder {
     /// - Input: модель, сообщения, агент, вариант, инструменты.
-    /// - Output: словарь тела ACP-запроса.
+    /// - Output: тело ACP-запроса (объект JSON).
     /// - What: собирает базовые поля и мержит вариант/инструменты/ключ.
     /// - Dependencies: `ACPRequestMessage`, `merge`.
     package static func body(
@@ -133,19 +139,19 @@ package enum ACPRequestBodyBuilder {
         tools: [ACPRequestTool]? = nil,
         apiKey: String = "",
         parameters: ModelCallParameters = ModelCallParameters()
-    ) -> [String: Any] {
-        var body: [String: Any] = [
-            "model": model,
-            "messages": messages.map { $0.dictionary },
+    ) -> JSONValue {
+        var body: [String: JSONValue] = [
+            "model": .string(model),
+            "messages": .array(messages.map(\.json)),
             "stream": false,
-            "agent": agent
+            "agent": .string(agent),
         ]
         merge(into: &body, variant: variant, tools: tools, apiKey: apiKey, parameters: parameters)
-        return body
+        return .object(body)
     }
 
     /// - Input: модель, сообщения, агент, вариант, инструменты.
-    /// - Output: словарь тела стримингового ACP-запроса.
+    /// - Output: тело стримингового ACP-запроса (объект JSON).
     /// - What: как `body`, но с включённым стримингом.
     /// - Dependencies: `ACPRequestMessage`, `merge`.
     package static func streamBody(
@@ -156,13 +162,10 @@ package enum ACPRequestBodyBuilder {
         tools: [ACPRequestTool]? = nil,
         apiKey: String = "",
         parameters: ModelCallParameters = ModelCallParameters()
-    ) -> [String: Any] {
-        var body = body(
-            model: model, messages: messages, agent: agent, variant: variant,
-            tools: tools, apiKey: apiKey, parameters: parameters
-        )
-        body["stream"] = true
-        return body
+    ) -> JSONValue {
+        body(model: model, messages: messages, agent: agent, variant: variant,
+             tools: tools, apiKey: apiKey, parameters: parameters)
+            .setting("stream", to: true)
     }
 
     /// - Input: тело запроса и опциональные поля.
@@ -170,24 +173,22 @@ package enum ACPRequestBodyBuilder {
     /// - What: добавляет вариант, инструменты, ключ и параметры вызова.
     /// - Dependencies: `ACPRequestTool`, `ModelCallParameters`.
     private static func merge(
-        into body: inout [String: Any],
+        into body: inout [String: JSONValue],
         variant: String?,
         tools: [ACPRequestTool]?,
         apiKey: String,
         parameters: ModelCallParameters
     ) {
         if let variant {
-            body["variant"] = variant
+            body["variant"] = .string(variant)
         }
         if let tools, !tools.isEmpty {
-            body["tools"] = tools.map { $0.dictionary }
+            body["tools"] = .array(tools.map(\.json))
         }
         if !apiKey.isEmpty {
-            body["apiKey"] = apiKey
+            body["apiKey"] = .string(apiKey)
         }
-        for (key, value) in ModelCallParametersStore.requestFragment(parameters) {
-            body[key] = value
-        }
+        body.merge(ModelCallParametersStore.requestFragment(parameters)) { _, fragment in fragment }
     }
 }
 

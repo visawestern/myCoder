@@ -180,13 +180,13 @@ package class ServerToLocalMigrationAdapter {
     }
     
     /// Отправить сообщение: ТРЕБУЕТ сервер для tool execution
-    /// - Input: `sessionId` — String, `parts` — [[String: Any]], `options` — MessageSendOptions
+    /// - Input: `sessionId` — String, `parts` — [MessageContentPart], `options` — MessageSendOptions
     /// - Output: [MimoMessageResponse]
     /// - What: Отправить сообщение: ТРЕБУЕТ сервер для tool execution
     /// - Dependencies: `MessageSendOptions`, `MimoMessageResponse`
     package func sendMessage(
         sessionId: String,
-        parts: [[String: Any]],
+        parts: [MessageContentPart],
         options: MessageSendOptions
     ) async throws -> [MimoMessageResponse] {
         // Tool execution ТРЕБУЕТ сервер

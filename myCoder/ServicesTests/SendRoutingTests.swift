@@ -160,18 +160,18 @@ struct SendRoutingTests {
             model: "gpt-4o",
             messages: [DirectChatMessage(role: "user", content: "hi")]
         )
-        #expect(body["model"] as? String == "gpt-4o")
-        let msgs = body["messages"] as? [[String: Any]]
-        #expect(msgs?.first?["role"] as? String == "user")
-        #expect(msgs?.first?["content"] as? String == "hi")
+        #expect(body["model"]?.stringValue == "gpt-4o")
+        let msgs = body["messages"]?.arrayValue
+        #expect(msgs?.first?["role"]?.stringValue == "user")
+        #expect(msgs?.first?["content"]?.stringValue == "hi")
     }
 
     @Test func requestBodyIncludesCustomParams() {
         let body = DirectChatClient.requestBody(
             model: "m", messages: [], parameters: ModelCallParameters(temperature: 0.3, maxTokens: 512)
         )
-        #expect(body["temperature"] as? Double == 0.3)
-        #expect(body["max_tokens"] as? Int == 512)
+        #expect(body["temperature"]?.doubleValue == 0.3)
+        #expect(body["max_tokens"]?.intValue == 512)
     }
 
     @Test func parsesOpenAIResponse() {

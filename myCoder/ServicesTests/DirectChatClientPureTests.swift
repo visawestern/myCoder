@@ -18,21 +18,19 @@ struct DirectChatClientPureTests {
     @Test("serializedContent: пустой parts → текст")
     func serializedContentPlainText() {
         let m = DirectChatMessage(role: "user", content: "hi")
-        #expect(m.serializedContent() as? String == "hi")
+        #expect(m.serializedContent() == "hi")
     }
 
     @Test("serializedContent: пустой массив parts → текст")
     func serializedContentEmptyParts() {
         let m = DirectChatMessage(role: "user", content: "hi", parts: [])
-        #expect(m.serializedContent() as? String == "hi")
+        #expect(m.serializedContent() == "hi")
     }
 
     @Test("serializedContent: непустой parts → массив")
     func serializedContentParts() {
-        let parts: [[String: Any]] = [["type": "text", "text": "x"]]
-        let m = DirectChatMessage(role: "user", content: "hi", parts: parts)
-        let v = m.serializedContent() as? [[String: Any]]
-        #expect(v?.count == 1)
+        let m = DirectChatMessage(role: "user", content: "hi", parts: [.text("x")])
+        #expect(m.serializedContent() == [["type": "text", "text": "x"]])
     }
 
     @Test("imageParts: пустой base64 → пустой массив")
@@ -46,12 +44,12 @@ struct DirectChatClientPureTests {
         let img = ClipboardImage(base64: "AAAA", mimeType: "image/png")
         let parts = DirectChatMessage.imageParts(for: img)
         #expect(parts.count == 1)
-        #expect(parts.first?["type"] as? String == "image_url")
+        #expect(parts.first?.json["type"] == "image_url")
     }
 
     @Test("DirectChatMessage equality по role+content, parts игнорируются")
     func messageEquality() {
-        let a = DirectChatMessage(role: "user", content: "hi", parts: [["x": 1]])
+        let a = DirectChatMessage(role: "user", content: "hi", parts: [.text("x")])
         let b = DirectChatMessage(role: "user", content: "hi", parts: nil)
         #expect(a == b)
         let c = DirectChatMessage(role: "assistant", content: "hi")
@@ -73,28 +71,25 @@ struct DirectChatClientPureTests {
     func requestBodyBasic() {
         let msgs = [DirectChatMessage(role: "user", content: "hi")]
         let body = DirectChatClient.requestBody(model: "m", messages: msgs, stream: true)
-        #expect(body["model"] as? String == "m")
-        #expect(body["stream"] as? Bool == true)
-        let arr = body["messages"] as? [[String: Any]]
+        #expect(body["model"]?.stringValue == "m")
+        #expect(body["stream"]?.boolValue == true)
+        let arr = body["messages"]?.arrayValue
         #expect(arr?.count == 1)
-        #expect(arr?.first?["role"] as? String == "user")
-        #expect(arr?.first?["content"] as? String == "hi")
+        #expect(arr?.first?["role"]?.stringValue == "user")
+        #expect(arr?.first?["content"]?.stringValue == "hi")
     }
 
     @Test("requestBody: stream по умолчанию false")
     func requestBodyDefaultStreamFalse() {
         let body = DirectChatClient.requestBody(model: "m", messages: [])
-        #expect(body["stream"] as? Bool == false)
+        #expect(body["stream"]?.boolValue == false)
     }
 
     @Test("requestBody: parts сериализуются как массив")
     func requestBodyParts() {
-        let parts: [[String: Any]] = [["type": "text", "text": "x"]]
-        let msgs = [DirectChatMessage(role: "user", content: "hi", parts: parts)]
+        let msgs = [DirectChatMessage(role: "user", content: "hi", parts: [.text("x")])]
         let body = DirectChatClient.requestBody(model: "m", messages: msgs)
-        let arr = body["messages"] as? [[String: Any]]
-        let content = arr?.first?["content"]
-        #expect(content is [[String: Any]])
+        #expect(body["messages"]?.arrayValue?.first?["content"]?.arrayValue?.count == 1)
     }
 
     @Test("requestBody: parameters fragment добавляется (кроме system)")

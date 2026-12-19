@@ -60,48 +60,51 @@ package protocol DirectChatTransport {
 package enum DirectChatClient {
     /// Build an OpenAI /chat/completions request body. Includes per-model call
     /// parameters (temperature/max_tokens/...) when customized (Раздел 13 п.14).
-    /// - Input: `model` — String, `messages` — [DirectChatMessage], `parameters` — ModelCallParameters, `stream` — Bool, `tools` — [[String: Any]]?
-    /// - Output: [String: Any]
+    /// - Input: `model` — String, `messages` — [DirectChatMessage], `parameters` — ModelCallParameters, `stream` — Bool, `tools` — [ToolSchema]?
+    /// - Output: тело запроса (объект JSON)
     /// - What: Build an OpenAI /chat/completions request body. Includes per-model call parameters (temperature/max_tokens/...) when customized (Раздел 13 п.14).
-    /// - Dependencies: `DirectChatMessage`, `ModelCallParameters`, `ModelCallParametersStore.requestFragment`
+    /// - Dependencies: `DirectChatMessage`, `ToolSchema`, `ModelCallParameters`, `ModelCallParametersStore.requestFragment`
     package static func requestBody(model: String,
                            messages: [DirectChatMessage],
                            parameters: ModelCallParameters = ModelCallParameters(),
                            stream: Bool = false,
-                           tools: [[String: Any]]? = nil) -> [String: Any] {
-        var body: [String: Any] = [
-            "model": model,
-            "messages": messages.map { message -> [String: Any] in
-                var entry: [String: Any] = [
-                    "role": message.role,
-                    "content": message.serializedContent(),
-                ]
-                if let calls = message.toolCalls, !calls.isEmpty {
-                    entry["tool_calls"] = calls.map { call in
-                        [
-                            "id": call.id,
-                            "type": "function",
-                            "function": ["name": call.name, "arguments": call.arguments],
-                        ]
-                    }
-                }
-                if let toolCallID = message.toolCallID {
-                    entry["tool_call_id"] = toolCallID
-                }
-                return entry
-            },
-            "stream": stream
+                           tools: [ToolSchema]? = nil) -> JSONValue {
+        var body: [String: JSONValue] = [
+            "model": .string(model),
+            "messages": .array(messages.map(messageJSON)),
+            "stream": .bool(stream),
         ]
         if let tools, !tools.isEmpty {
-            body["tools"] = tools
+            body["tools"] = .array(tools.map(\.json))
             body["tool_choice"] = "auto"
         }
-        for (k, v) in ModelCallParametersStore.requestFragment(parameters) {
-            // OpenAI uses "system" as a message, not a body key — skip here.
-            if k == "system" { continue }
-            body[k] = v
+        // OpenAI uses "system" as a message, not a body key — skip here.
+        body.merge(ModelCallParametersStore.requestFragment(parameters).filter { $0.key != "system" }) { _, fragment in fragment }
+        return .object(body)
+    }
+
+    /// - Input: сообщение истории.
+    /// - Output: сообщение в форме `messages[i]`.
+    /// - What: роль, содержимое, нативные вызовы ассистента и id вызова для роли `tool`.
+    /// - Dependencies: `DirectChatMessage.serializedContent`, `NativeToolCall`.
+    private static func messageJSON(_ message: DirectChatMessage) -> JSONValue {
+        var entry: [String: JSONValue] = [
+            "role": .string(message.role),
+            "content": message.serializedContent(),
+        ]
+        if let calls = message.toolCalls, !calls.isEmpty {
+            entry["tool_calls"] = .array(calls.map { call in
+                [
+                    "id": .string(call.id),
+                    "type": "function",
+                    "function": ["name": .string(call.name), "arguments": .string(call.arguments)],
+                ]
+            })
         }
-        return body
+        if let toolCallID = message.toolCallID {
+            entry["tool_call_id"] = .string(toolCallID)
+        }
+        return .object(entry)
     }
 
     /// Extract assistant text from an OpenAI-compatible response body.
@@ -299,8 +302,7 @@ package enum DirectChatClient {
 
         var headers = ["Content-Type": "application/json"]
         if let key = effectiveKey, !key.isEmpty { headers["Authorization"] = "Bearer \(key)" }
-        let body = requestBody(model: model, messages: messages, parameters: parameters)
-        let data = try JSONSerialization.data(withJSONObject: body)
+        let data = try requestBody(model: model, messages: messages, parameters: parameters).encoded()
         if StreamDiagnostics.isEnabled {
             StreamDiagnostics.log("[REQ] \(url) body=\(String(data: data, encoding: .utf8) ?? "")")
         }

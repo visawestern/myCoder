@@ -40,7 +40,7 @@ struct TurnRulePromptTests {
             let body = DirectChatClient.requestBody(
                 model: "synthetic", messages: [.init(role: "system", content: output.text)],
                 tools: output.contract.nativeTools(supported: true))
-            let encoded = try JSONSerialization.data(withJSONObject: body)
+            let encoded = try body.encoded()
             let json = try #require(try JSONSerialization.jsonObject(with: encoded) as? [String: Any])
             let messages = try #require(json["messages"] as? [[String: Any]])
             #expect(messages.first?["content"] as? String == output.text)

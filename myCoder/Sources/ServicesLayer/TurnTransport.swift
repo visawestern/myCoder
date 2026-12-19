@@ -13,19 +13,19 @@ package enum TurnToolMessageStyle: Sendable {
 ///
 /// Input: сообщения диалога, модель, параметры вызова и нативные схемы
 /// инструментов. Output: неизменяемое описание запроса для любого транспорта.
-/// Dependencies: `DirectChatMessage`, `ModelCallParameters`.
+/// Dependencies: `DirectChatMessage`, `ModelCallParameters`, `ToolSchema`.
 package struct TurnRequest {
     package var messages: [DirectChatMessage]
     package var model: String
     package var parameters: ModelCallParameters
-    package var tools: [[String: Any]]?
+    package var tools: [ToolSchema]?
     /// Как вернуть результаты вызовов модели (нативный протокол или текст).
     package var toolMessageStyle: TurnToolMessageStyle
 
     package init(messages: [DirectChatMessage],
                  model: String,
                  parameters: ModelCallParameters = ModelCallParameters(),
-                 tools: [[String: Any]]? = nil,
+                 tools: [ToolSchema]? = nil,
                  toolMessageStyle: TurnToolMessageStyle = .native) {
         self.messages = messages
         self.model = model

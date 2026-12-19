@@ -42,8 +42,8 @@ struct ModelCallParametersTests {
         let frag = ModelCallParametersStore.requestFragment(
             ModelCallParameters(temperature: 0.3, maxTokens: 1000)
         )
-        #expect(frag["temperature"] as? Double == 0.3)
-        #expect(frag["max_tokens"] as? Int == 1000)
+        #expect(frag["temperature"]?.doubleValue == 0.3)
+        #expect(frag["max_tokens"]?.intValue == 1000)
         #expect(frag["top_p"] == nil)
         #expect(frag["system"] == nil)
     }
@@ -52,7 +52,7 @@ struct ModelCallParametersTests {
         let frag = ModelCallParametersStore.requestFragment(
             ModelCallParameters(systemPrompt: "  Be precise  ")
         )
-        #expect(frag["system"] as? String == "Be precise")
+        #expect(frag["system"]?.stringValue == "Be precise")
     }
 
     @Test func requestFragmentEmptyForDefaults() {

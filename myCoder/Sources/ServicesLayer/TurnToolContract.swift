@@ -81,10 +81,11 @@ package struct TurnToolContract: Sendable {
     /// - Input: дескриптор подключённого MCP-сервера.
     /// - Output: схема объекта параметров либо nil для непригодного JSON.
     /// - What: проверяет целостность схемы до публикации имени в любом из каналов.
-    /// - Dependencies: JSONSerialization.
-    private static func parameters(for descriptor: MCPToolDescriptor) -> [String: Any]? {
+    /// - Dependencies: `JSONValue.decode`.
+    private static func parameters(for descriptor: MCPToolDescriptor) -> JSONValue? {
         do {
-            return try JSONSerialization.jsonObject(with: Data(descriptor.inputSchemaJSON.utf8)) as? [String: Any]
+            let schema = try JSONValue.decode(Data(descriptor.inputSchemaJSON.utf8))
+            return schema.objectValue == nil ? nil : schema
         } catch {
             return nil
         }
@@ -94,13 +95,12 @@ package struct TurnToolContract: Sendable {
     /// - Output: JSON-схемы ровно тех имён, что видит модель в инструкции.
     /// - What: не пересчитывает разрешения по текущему состоянию экрана.
     /// - Dependencies: WebToolNativeSchema, MCPToolDescriptor.
-    package func nativeTools(supported: Bool) -> [[String: Any]]? {
+    package func nativeTools(supported: Bool) -> [ToolSchema]? {
         guard supported, !names.isEmpty else { return nil }
-        let extra: [[String: Any]] = mcp.compactMap { item in
-            guard let params = Self.parameters(for: item) else { return nil }
-            let function: [String: Any] = ["name": item.qualifiedName, "description": item.description,
-                                          "parameters": params]
-            return ["type": "function", "function": function]
+        let extra: [ToolSchema] = mcp.compactMap { item in
+            Self.parameters(for: item).map {
+                ToolSchema(name: item.qualifiedName, description: item.description, parameters: $0)
+            }
         }
         return WebToolNativeSchema.tools(for: tools) + extra
     }

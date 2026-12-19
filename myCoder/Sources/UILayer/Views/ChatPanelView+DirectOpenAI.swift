@@ -41,18 +41,7 @@ extension ChatPanelView {
         // E01 (Раздел 9 п.10(c)): carry REAL image bytes to the direct
         // OpenAI-compatible path — they used to be silently dropped.
         let directParts = MessagePartsBuilder.build(text: modelText, files: files, images: images)
-            .compactMap { part -> [String: Any]? in
-                if part["type"] as? String == "text" {
-                    return ["type": "text", "text": part["text"] as? String ?? ""]
-                }
-                if part["type"] as? String == "file",
-                   let mime = part["mime"] as? String,
-                   MessagePartsBuilder.isImageMimeType(mime),
-                   let url = part["url"] as? String {
-                    return ["type": "image_url", "image_url": ["url": url]]
-                }
-                return nil
-            }
+            .compactMap(\.openAICompatible)
         // Tool-protocol preamble with the full tool list must reach ANY
         // delivery path as the SYSTEM message, otherwise free/API models
         // reply "I have no file access" because they never saw a tool list.

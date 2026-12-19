@@ -10,39 +10,31 @@ import Foundation
 package enum WebToolNativeSchema {
 
     /// - Input: набор инструментов хода.
-    /// - Output: массив описаний `tools` для OpenAI-совместимого тела.
-    /// - What: каждая запись — `{type: function, function: {...}}`.
+    /// - Output: описания `tools` для OpenAI-совместимого тела.
+    /// - What: по одному описанию на инструмент; в теле каждое становится
+    ///   `{type: function, function: {...}}`.
     /// - Dependencies: `schema(for:)`.
-    package static func tools(for tools: [WebEmulatedTool]) -> [[String: Any]] {
-        tools.map { tool in
-            [
-                "type": "function",
-                "function": schema(for: tool, available: tools),
-            ]
-        }
+    package static func tools(for tools: [WebEmulatedTool]) -> [ToolSchema] {
+        tools.map { schema(for: $0, available: tools) }
     }
 
     /// - Input: инструмент.
     /// - Output: JSON Schema функции (name/description/parameters).
     /// - What: свойства строковые, обязательные из валидатора протокола.
     /// - Dependencies: `propertyNames(from:)`, `WebToolSchemaValidator`.
-    package static func schema(for tool: WebEmulatedTool, available: [WebEmulatedTool] = WebEmulatedTool.allCases) -> [String: Any] {
+    package static func schema(for tool: WebEmulatedTool, available: [WebEmulatedTool] = WebEmulatedTool.allCases) -> ToolSchema {
         let required = WebToolSchemaValidator.requiredArguments(for: tool)
         var names = propertyNames(from: tool.argumentSchema)
         for name in required where !names.contains(name) { names.append(name) }
-        var properties: [String: Any] = [:]
-        for name in names {
-            properties[name] = ["type": "string"]
-        }
-        return [
-            "name": tool.rawValue,
-            "description": tool.description(for: available),
-            "parameters": [
+        let properties = Dictionary(uniqueKeysWithValues: names.map { ($0, ["type": "string"] as JSONValue) })
+        return ToolSchema(
+            name: tool.rawValue,
+            description: tool.description(for: available),
+            parameters: [
                 "type": "object",
-                "properties": properties,
-                "required": required,
-            ],
-        ]
+                "properties": .object(properties),
+                "required": .array(required.map(JSONValue.string)),
+            ])
     }
 
     /// - Input: строка вида `{"path": "<relative path>", "content": "<...>"}`.

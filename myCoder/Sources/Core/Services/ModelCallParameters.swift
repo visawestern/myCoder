@@ -104,17 +104,17 @@ package enum ModelCallParametersStore {
 
     /// Build the request body fragment for a provider call (only set keys).
     /// - Input: `params` — ModelCallParameters
-    /// - Output: [String: Any]
+    /// - Output: поля JSON для тела запроса.
     /// - What: Build the request body fragment for a provider call (only set keys).
-    /// - Dependencies: `ModelCallParameters`
-    package static func requestFragment(_ params: ModelCallParameters) -> [String: Any] {
-        var body: [String: Any] = [:]
-        if let t = params.temperature { body["temperature"] = t }
-        if let m = params.maxTokens { body["max_tokens"] = m }
-        if let p = params.topP { body["top_p"] = p }
+    /// - Dependencies: `ModelCallParameters`, `JSONValue`
+    package static func requestFragment(_ params: ModelCallParameters) -> [String: JSONValue] {
+        var body: [String: JSONValue] = [:]
+        if let t = params.temperature { body["temperature"] = .number(t) }
+        if let m = params.maxTokens { body["max_tokens"] = .number(Double(m)) }
+        if let p = params.topP { body["top_p"] = .number(p) }
         if let s = params.systemPrompt {
             let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty { body["system"] = trimmed }
+            if !trimmed.isEmpty { body["system"] = .string(trimmed) }
         }
         return body
     }

@@ -63,6 +63,6 @@ struct DirectChatClientParseEdgeTests {
             parameters: ModelCallParameters(systemPrompt: "instruction")
         )
         #expect(body["system"] == nil)
-        #expect(body["model"] as? String == "m")
+        #expect(body["model"]?.stringValue == "m")
     }
 }

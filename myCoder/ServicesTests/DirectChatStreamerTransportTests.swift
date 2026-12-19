@@ -295,7 +295,7 @@ struct DirectChatStreamerTransportTests {
         ])
         let result = try await DirectChatStreamer.stream(
             baseURL: "http://\(host)/v1", apiKey: nil, model: "m", messages: [message("hi")],
-            tools: [["type": "function", "function": ["name": "read_file"]]],
+            tools: [ToolSchema(name: "read_file", description: "", parameters: ["type": "object"])],
             retrySleep: { _ in }, quotaGate: nil, quotaProviders: [],
             session: fakeSession(), onUpdate: { _ in })
         #expect(result.content == "ok")
@@ -339,7 +339,7 @@ struct DirectChatStreamerTransportTests {
         let result = try await DirectChatStreamer.stream(
             baseURL: "http://\(host)/v1", apiKey: nil, model: "m", messages: [message("hi")],
             parameters: ModelCallParameters(maxTokens: 4096),
-            tools: [["type": "function", "function": ["name": "read_file"]]],
+            tools: [ToolSchema(name: "read_file", description: "", parameters: ["type": "object"])],
             retrySleep: { _ in }, quotaGate: nil, quotaProviders: [],
             session: fakeSession(), onNotice: { notices.append($0) }, onUpdate: { _ in })
         #expect(result.content == "ok")
@@ -435,7 +435,7 @@ struct DirectChatStreamerTransportTests {
         let result = try await DirectChatStreamer.stream(
             baseURL: "http://\(host)/v1", apiKey: nil, model: "m",
             messages: [message("hi")],
-            tools: [["type": "function", "function": ["name": "read_file"]]],
+            tools: [ToolSchema(name: "read_file", description: "", parameters: ["type": "object"])],
             retrySleep: { _ in }, quotaGate: nil, quotaProviders: [],
             session: fakeSession(), onNotice: { notices.append($0) }, onUpdate: { _ in })
         #expect(result.content == "ok")

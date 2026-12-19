@@ -68,12 +68,11 @@ struct NativeToolCallTests {
     @Test("Схема нативного инструмента: обязательные параметры строковые")
     func nativeSchema() throws {
         let schema = WebToolNativeSchema.schema(for: .writeFile)
-        #expect(schema["name"] as? String == "write_file")
-        let parameters = try #require(schema["parameters"] as? [String: Any])
-        let required = try #require(parameters["required"] as? [String])
+        #expect(schema.name == "write_file")
+        let required = try #require(schema.parameters["required"]?.arrayValue)
         #expect(required.contains("path"))
         #expect(required.contains("content"))
-        let properties = try #require(parameters["properties"] as? [String: [String: String]])
+        let properties = try #require(schema.parameters["properties"])
         #expect(properties["path"]?["type"] == "string")
         #expect(properties["content"]?["type"] == "string")
     }
@@ -89,6 +88,7 @@ struct NativeToolCallTests {
     func toolsList() {
         let list = WebToolNativeSchema.tools(for: [.readFile, .writeFile])
         #expect(list.count == 2)
-        #expect(list.allSatisfy { $0["type"] as? String == "function" })
+        #expect(list.map(\.name) == ["read_file", "write_file"])
+        #expect(list.allSatisfy { $0.json["type"] == "function" })
     }
 }

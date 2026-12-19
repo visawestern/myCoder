@@ -309,7 +309,7 @@ package struct RoleRequestExecutor {
         if images.isEmpty {
             message = DirectChatMessage(role: "user", content: input)
         } else {
-            var parts: [[String: Any]] = [["type": "text", "text": input]]
+            var parts: [MessageContentPart] = [.text(input)]
             for image in images {
                 parts.append(contentsOf: DirectChatMessage.imageParts(for: image))
             }

@@ -63,7 +63,7 @@ struct MimoServeClientBranchTests {
     private func send(_ h: String) async throws -> [MimoMessageResponse] {
         try await client(h).sendMessage(
             sessionID: "s1",
-            parts: [["type": "text", "text": "hello"]],
+            parts: [.text("hello")],
             options: MessageSendOptions(agent: "build", modelID: nil, providerID: nil,
                                         variant: nil, messageID: nil, permission: nil)
         )

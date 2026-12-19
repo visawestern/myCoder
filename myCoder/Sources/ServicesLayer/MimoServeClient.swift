@@ -184,12 +184,11 @@ open class MimoServeClient {
     /// - Dependencies: `MimoEndpoint`, `MessageSendOptions`, `ModelCallParameters`.
     package func sendMessage(
         sessionID: String,
-        parts: [[String: Any]],
+        parts: [MessageContentPart],
         options: MessageSendOptions,
         parameters: ModelCallParameters = ModelCallParameters()
     ) async throws -> [MimoMessageResponse] {
-        let body = options.requestBody(parts: parts, parameters: parameters)
-        let data = try JSONSerialization.data(withJSONObject: body)
+        let data = try options.requestBody(parts: parts, parameters: parameters).encoded()
         if StreamDiagnostics.isEnabled {
             StreamDiagnostics.log(
                 "[REQ] \(url(for: .sessionPrompt(sessionID))) body=\(String(data: data, encoding: .utf8) ?? "")",

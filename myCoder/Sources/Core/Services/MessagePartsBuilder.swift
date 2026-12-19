@@ -5,11 +5,11 @@ package enum MessagePartsBuilder {
     /// - Output: части сообщения для API.
     /// - What: добавляет текстовую часть и части файлов/картинок.
     /// - Dependencies: `imagePart`, `filePart`.
-    package static func build(text: String, files: [FileInfo], images: [ClipboardImage]) -> [[String: Any]] {
-        var parts: [[String: Any]] = []
+    package static func build(text: String, files: [FileInfo], images: [ClipboardImage]) -> [MessageContentPart] {
+        var parts: [MessageContentPart] = []
 
         if !text.isEmpty {
-            parts.append(["type": "text", "text": text])
+            parts.append(.text(text))
         }
 
         for image in images {
@@ -25,7 +25,7 @@ package enum MessagePartsBuilder {
         }
 
         if parts.isEmpty {
-            parts.append(["type": "text", "text": ""])
+            parts.append(.text(""))
         }
 
         return parts
@@ -35,29 +35,22 @@ package enum MessagePartsBuilder {
     /// - Output: file-часть с MIME и base64 или nil для пустого.
     /// - What: собирает data-URL-часть изображения.
     /// - Dependencies: `ClipboardImage`.
-    package static func imagePart(for image: ClipboardImage) -> [String: Any]? {
+    package static func imagePart(for image: ClipboardImage) -> MessageContentPart? {
         guard !image.base64.isEmpty else { return nil }
-        return [
-            "type": "file",
-            "mime": image.mimeType,
-            "url": dataURL(mimeType: image.mimeType, base64: image.base64)
-        ]
+        return .file(mime: image.mimeType,
+                     url: dataURL(mimeType: image.mimeType, base64: image.base64),
+                     filename: nil)
     }
 
     /// - Input: `file`.
     /// - Output: file-часть с URL и типом или nil без пути.
     /// - What: собирает часть файла из пути.
     /// - Dependencies: `FileInfo`.
-    package static func filePart(for file: FileInfo) -> [String: Any]? {
+    package static func filePart(for file: FileInfo) -> MessageContentPart? {
         guard let path = file.path, !path.isEmpty else { return nil }
-        let url = URL(fileURLWithPath: path)
-        var part: [String: Any] = [
-            "type": "file",
-            "mime": mimeType(for: file),
-            "url": url.absoluteString
-        ]
-        part["filename"] = file.name
-        return part
+        return .file(mime: mimeType(for: file),
+                     url: URL(fileURLWithPath: path).absoluteString,
+                     filename: file.name)
     }
 
     /// - Input: MIME-тип и base64.

@@ -18,13 +18,10 @@ struct E01MultimodalDirectChatTests {
         let msg = DirectChatMessage(
             role: "user",
             content: "what is this",
-            parts: [
-                ["type": "text", "text": "what is this"],
-                ["type": "image_url", "image_url": ["url": "data:image/png;base64,AAAA"]]
-            ]
+            parts: [.text("what is this"), .imageURL("data:image/png;base64,AAAA")]
         )
         let body = DirectChatClient.requestBody(model: "m", messages: [msg])
-        let data = try JSONSerialization.data(withJSONObject: body)
+        let data = try body.encoded()
         let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         let messages = json?["messages"] as? [[String: Any]]
         let content = messages?.first?["content"]
@@ -43,7 +40,7 @@ struct E01MultimodalDirectChatTests {
     func textOnlyStaysString() throws {
         let msg = DirectChatMessage(role: "user", content: "hello")
         let body = DirectChatClient.requestBody(model: "m", messages: [msg])
-        let data = try JSONSerialization.data(withJSONObject: body)
+        let data = try body.encoded()
         let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         let messages = json?["messages"] as? [[String: Any]]
         #expect(messages?.first?["content"] as? String == "hello")
@@ -51,10 +48,7 @@ struct E01MultimodalDirectChatTests {
 
     @Test("ChatHistoryBuilder passes parts through for the new user message")
     func historyBuilderCarriesParts() throws {
-        let imagePart: [String: Any] = [
-            "type": "image_url",
-            "image_url": ["url": "data:image/jpeg;base64,BBBB"]
-        ]
+        let imagePart = MessageContentPart.imageURL("data:image/jpeg;base64,BBBB")
         let msgs = ChatHistoryBuilder.messages(
             systemPrompt: nil,
             priorTurns: [],
@@ -62,19 +56,15 @@ struct E01MultimodalDirectChatTests {
             parts: [imagePart]
         )
         #expect(msgs.count == 1)
-        let serialized = msgs[0].serializedContent()
-        #expect(serialized is [[String: Any]])
-        let parts = serialized as! [[String: Any]]
-        #expect(parts.first(where: { $0["type"] as? String == "image_url" }) != nil)
+        let parts = try #require(msgs[0].serializedContent().arrayValue)
+        #expect(parts.first(where: { $0["type"]?.stringValue == "image_url" }) != nil)
     }
 
     @Test("DirectChatMessage builds image parts from ClipboardImage bytes")
     func buildsImagePartsFromClipboardImage() {
         let img = ClipboardImage(base64: "QUJD", mimeType: "image/png")
         let parts = DirectChatMessage.imageParts(for: img)
-        #expect(parts.count == 1)
-        let url = (parts[0]["image_url"] as? [String: Any])?["url"] as? String
-        #expect(url == "data:image/png;base64,QUJD")
+        #expect(parts == [.imageURL("data:image/png;base64,QUJD")])
     }
 
     @Test("empty images produce no image parts")

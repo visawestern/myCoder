@@ -24,14 +24,14 @@ struct MessageSendOptionsTests {
             variant: "high",
             messageID: "msg_001"
         )
-        let body = options.requestBody(parts: [["type": "text", "text": "hello"]])
-        #expect(body["agent"] as? String == "plan")
+        let body = options.requestBody(parts: [.text("hello")])
+        #expect(body["agent"]?.stringValue == "plan")
         #expect(body["mode"] == nil)
-        let model = body["model"] as? [String: Any]
-        #expect(model?["modelID"] as? String == "mycoder-auto-free")
-        #expect(model?["providerID"] as? String == "mimo")
-        #expect(body["variant"] as? String == "high")
-        #expect(body["messageID"] as? String == "msg_001")
+        let model = body["model"]?.objectValue
+        #expect(model?["modelID"]?.stringValue == "mycoder-auto-free")
+        #expect(model?["providerID"]?.stringValue == "mimo")
+        #expect(body["variant"]?.stringValue == "high")
+        #expect(body["messageID"]?.stringValue == "msg_001")
     }
 
     @Test("Send options omit variant when nil")
@@ -108,22 +108,22 @@ struct MessagePartsBuilderTests {
         )
 
         #expect(parts.count == 3)
-        #expect(parts[0]["type"] as? String == "text")
-        #expect(parts[1]["type"] as? String == "file")
-        #expect(parts[1]["mime"] as? String == "image/png")
-        #expect(parts[1]["url"] as? String == "data:image/png;base64,abc123")
-        #expect(parts[2]["type"] as? String == "file")
-        #expect(parts[2]["filename"] as? String == "hello.swift")
-        #expect((parts[2]["url"] as? String)?.hasPrefix("file://") == true)
-        #expect(parts[2]["mime"] as? String == "text/x-swift")
+        #expect(parts[0].json["type"]?.stringValue == "text")
+        #expect(parts[1].json["type"]?.stringValue == "file")
+        #expect(parts[1].json["mime"]?.stringValue == "image/png")
+        #expect(parts[1].json["url"]?.stringValue == "data:image/png;base64,abc123")
+        #expect(parts[2].json["type"]?.stringValue == "file")
+        #expect(parts[2].json["filename"]?.stringValue == "hello.swift")
+        #expect((parts[2].json["url"]?.stringValue)?.hasPrefix("file://") == true)
+        #expect(parts[2].json["mime"]?.stringValue == "text/x-swift")
     }
 
     @Test("Image part uses MiMo Serve file+url contract")
     func imagePartContract() {
         let part = MessagePartsBuilder.imagePart(for: ClipboardImage(base64: "abc", mimeType: "image/png"))
-        #expect(part?["type"] as? String == "file")
-        #expect(part?["mime"] as? String == "image/png")
-        #expect(part?["url"] as? String == "data:image/png;base64,abc")
+        #expect(part?.json["type"]?.stringValue == "file")
+        #expect(part?.json["mime"]?.stringValue == "image/png")
+        #expect(part?.json["url"]?.stringValue == "data:image/png;base64,abc")
     }
 
     @Test("Parses data URL back to base64")
@@ -137,7 +137,7 @@ struct MessagePartsBuilderTests {
     func emptyFallback() {
         let parts = MessagePartsBuilder.build(text: "", files: [], images: [])
         #expect(parts.count == 1)
-        #expect(parts[0]["text"] as? String == "")
+        #expect(parts[0].json["text"]?.stringValue == "")
     }
 
     // MARK: - Добор краёв (2026-11-21)

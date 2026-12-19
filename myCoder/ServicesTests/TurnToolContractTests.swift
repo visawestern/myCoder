@@ -25,7 +25,7 @@ struct TurnToolContractTests {
         let messages = [DirectChatMessage(role: "system", content: instruction.text)]
         let body = DirectChatClient.requestBody(
             model: "m", messages: messages, tools: contract.nativeTools(supported: true))
-        let bytes = try JSONSerialization.data(withJSONObject: body)
+        let bytes = try body.encoded()
         let json = try #require(try JSONSerialization.jsonObject(with: bytes) as? [String: Any])
         let tools = try #require(json["tools"] as? [[String: Any]])
         let names = tools.compactMap { ($0["function"] as? [String: Any])?["name"] as? String }
@@ -98,8 +98,7 @@ struct TurnToolContractTests {
             } else {
                 #expect(!result.contract.delegationUnavailable)
                 let tools = try #require(result.contract.nativeTools(supported: true))
-                let names = tools.compactMap { ($0["function"] as? [String: Any])?["name"] as? String }
-                #expect(names.contains("task"))
+                #expect(tools.map(\.name).contains("task"))
                 #expect(result.text.contains("- task args:"))
             }
         }

@@ -50,14 +50,14 @@ package enum ChatHistoryBuilder {
     /// empty assistant placeholder.
     /// E01: `parts` carries OpenAI-style multimodal parts (image_url…) so the
     /// direct OpenAI-compatible path receives attachments, not just text.
-    /// - Input: `systemPrompt` — String?, `priorTurns` — [Turn], `userText` — String, `parts` — [[String: Any]]?, `maxTurns` — Int
+    /// - Input: `systemPrompt` — String?, `priorTurns` — [Turn], `userText` — String, `parts` — [MessageContentPart]?, `maxTurns` — Int
     /// - Output: [DirectChatMessage]
     /// - What: The full message list for a new user message: system + history + the new user text. `priorTurns` should NOT include the new user message or the empty assistant placeholder. E01: `parts` carries OpenAI-style multimodal parts (image_url…) so the direct OpenAI-compatible path receives attachments, not just text.
     /// - Dependencies: `Turn`, `DirectChatMessage`
     package static func messages(systemPrompt: String?,
                         priorTurns: [Turn],
                         userText: String,
-                        parts: [[String: Any]]? = nil,
+                        parts: [MessageContentPart]? = nil,
                         maxTurns: Int = 20) -> [DirectChatMessage] {
         var msgs: [DirectChatMessage] = []
         if let sys = systemPrompt, !sys.isEmpty {

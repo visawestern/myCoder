@@ -125,7 +125,7 @@ package enum DirectChatStreamer {
         maxContinuations: Int = StreamContinuationLogic.defaultMaxContinuations,
         silenceMinutes: Int = 10,
         silenceClock: StreamSilenceClock = .live,
-        tools: [[String: Any]]? = nil,
+        tools: [ToolSchema]? = nil,
         reconnectSignal: StreamReconnectSignal? = nil,
         retryNow: RetryNowSignal? = nil,
         retrySleep: @Sendable (TimeInterval) async throws -> Void = RequestRetryPolicy.defaultSleep,
@@ -238,14 +238,13 @@ package enum DirectChatStreamer {
             if let key = effectiveKey, !key.isEmpty {
                 request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
             }
-            let body = DirectChatClient.requestBody(
+            request.httpBody = try DirectChatClient.requestBody(
                 model: model,
                 messages: currentMessages,
                 parameters: activeParameters,
                 stream: true,
                 tools: activeTools
-            )
-            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            ).encoded()
             if StreamDiagnostics.isEnabled {
                 StreamDiagnostics.log("[REQ] \(url) body=\(String(data: request.httpBody ?? Data(), encoding: .utf8) ?? "")")
             }

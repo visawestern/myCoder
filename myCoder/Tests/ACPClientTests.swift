@@ -47,13 +47,13 @@ struct ACPClientTests {
     
     // MARK: - Request Message Building
     
-    @Test("ACPRequestMessage has correct dictionary format")
+    @Test("ACPRequestMessage has correct JSON format")
     func requestMessageDictionary() {
         let msg = ACPRequestMessage(role: "user", content: "Hello")
-        let dict = msg.dictionary
+        let dict = msg.json
         
-        #expect(dict["role"] as? String == "user")
-        #expect(dict["content"] as? String == "Hello")
+        #expect(dict["role"]?.stringValue == "user")
+        #expect(dict["content"]?.stringValue == "Hello")
         #expect(dict["tool_call_id"] == nil)
         #expect(dict["tool_calls"] == nil)
     }
@@ -61,10 +61,10 @@ struct ACPClientTests {
     @Test("ACPRequestMessage includes tool call ID")
     func requestMessageWithToolCallID() {
         let msg = ACPRequestMessage(role: "tool", content: "Result", toolCallID: "call_123")
-        let dict = msg.dictionary
+        let dict = msg.json
         
-        #expect(dict["role"] as? String == "tool")
-        #expect(dict["tool_call_id"] as? String == "call_123")
+        #expect(dict["role"]?.stringValue == "tool")
+        #expect(dict["tool_call_id"]?.stringValue == "call_123")
     }
     
     @Test("ACPRequestMessage includes tool calls")
@@ -75,19 +75,19 @@ struct ACPClientTests {
             function: ACPRequestToolCallFunction(name: "get_weather", arguments: "{\"city\": \"NYC\"}")
         )
         let msg = ACPRequestMessage(role: "assistant", content: "", toolCalls: [toolCall])
-        let dict = msg.dictionary
+        let dict = msg.json
         
-        #expect(dict["role"] as? String == "assistant")
-        if let toolCalls = dict["tool_calls"] as? [[String: Any]] {
+        #expect(dict["role"]?.stringValue == "assistant")
+        if let toolCalls = dict["tool_calls"]?.arrayValue {
             #expect(toolCalls.count == 1)
-            #expect(toolCalls[0]["id"] as? String == "call_1")
-            #expect(toolCalls[0]["type"] as? String == "function")
+            #expect(toolCalls[0]["id"]?.stringValue == "call_1")
+            #expect(toolCalls[0]["type"]?.stringValue == "function")
         } else {
             #expect(Bool(false), "tool_calls should exist")
         }
     }
     
-    @Test("ACPRequestTool has correct dictionary format")
+    @Test("ACPRequestTool has correct JSON format")
     func requestToolDictionary() {
         let tool = ACPRequestTool(
             type: "function",
@@ -97,12 +97,12 @@ struct ACPClientTests {
                 parameters: ["type": "object", "properties": [:]]
             )
         )
-        let dict = tool.dictionary
+        let dict = tool.json
         
-        #expect(dict["type"] as? String == "function")
-        if let function = dict["function"] as? [String: Any] {
-            #expect(function["name"] as? String == "get_weather")
-            #expect(function["description"] as? String == "Get weather for a city")
+        #expect(dict["type"]?.stringValue == "function")
+        if let function = dict["function"]?.objectValue {
+            #expect(function["name"]?.stringValue == "get_weather")
+            #expect(function["description"]?.stringValue == "Get weather for a city")
         } else {
             #expect(Bool(false), "function should exist")
         }

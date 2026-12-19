@@ -45,7 +45,7 @@ struct TurnContractRoutesTests {
             #expect(Set(excluded) == Set(contract.exclusions.keys.map(\.rawValue)), "\(label)")
             // Схемы запроса — ровно включённые имена, без единого исключённого.
             let schemas = try #require(contract.nativeTools(supported: true))
-            let names = schemas.compactMap { ($0["function"] as? [String: Any])?["name"] as? String }
+            let names = schemas.map(\.name)
             #expect(names == contract.names, "\(label)")
             #expect(Set(names).isDisjoint(with: excluded), "\(label)")
             #expect(instruction.decision.tools.map(\.rawValue) == contract.tools.map(\.rawValue), "\(label)")

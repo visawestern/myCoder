@@ -185,6 +185,16 @@ extension JSONValue {
         }
     }
 
+    /// - Input: ключ и значение.
+    /// - Output: тот же объект с заменённым полем; не-объект не меняется.
+    /// - What: правка поля тела запроса без распаковки словаря.
+    /// - Dependencies: нет.
+    package func setting(_ key: String, to value: JSONValue) -> JSONValue {
+        guard case .object(var object) = self else { return self }
+        object[key] = value
+        return .object(object)
+    }
+
     /// - Input: объект.
     /// - Output: поля, которых нет среди известных.
     /// - What: сохраняет незнакомое для отладки вместо потери.

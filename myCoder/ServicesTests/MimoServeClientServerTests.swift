@@ -339,7 +339,7 @@ struct MimoServeClientServerTests {
         defer { stop(server) }
         let client = MimoServeClient(host: "127.0.0.1", port: server.port)
         let options = MessageSendOptions(agent: "coder", modelID: "m1", providerID: "p1")
-        let parts: [[String: Any]] = [["type": "text", "text": "hello"]]
+        let parts: [MessageContentPart] = [.text("hello")]
         let parameters = ModelCallParameters(temperature: 0.5)
 
         // Голый объект сообщения.

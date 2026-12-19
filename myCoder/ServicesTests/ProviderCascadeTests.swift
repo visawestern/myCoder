@@ -136,8 +136,8 @@ struct ProviderCascadeTests {
         )
         #expect(options.providerID == "custom-openai-1")
         #expect(options.modelID == "gpt-custom")
-        let body = options.requestBody(parts: [["type": "text", "text": "hi"]])
-        #expect((body["model"] as? [String: Any])?["providerID"] as? String == "custom-openai-1")
+        let body = options.requestBody(parts: [.text("hi")])
+        #expect((body["model"]?.objectValue)?["providerID"]?.stringValue == "custom-openai-1")
     }
 
     @Test("Plan agent gate disabled for plain model")

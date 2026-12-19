@@ -144,9 +144,7 @@ struct ClipboardImageTests {
     @Test("sendMessage encodes image parts in request body")
     func sendMessageWithImageParts() throws {
         let part = MessagePartsBuilder.imagePart(for: ClipboardImage(base64: "iVBORw0KGgo", mimeType: "image/png"))
-        #expect(part?["type"] as? String == "file")
-        #expect(part?["mime"] as? String == "image/png")
-        #expect(part?["url"] as? String == "data:image/png;base64,iVBORw0KGgo")
+        #expect(part == .file(mime: "image/png", url: "data:image/png;base64,iVBORw0KGgo", filename: nil))
     }
 
     // MARK: - View state: paste adds image to attached

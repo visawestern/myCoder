@@ -245,13 +245,11 @@ extension WebChatDriver {
     /// - Input: `parameters`; `profile` — какие ключи принимает модель.
     /// - Output: нет.
     /// - What: если параметры кастомизированы, шлёт их в страницу JS-скриптом.
-    /// - Dependencies: `ModelCallParametersStore.requestFragment`, `WebModelParameterProfile`, `JSONSerialization`.
+    /// - Dependencies: `ModelCallParametersStore.requestFragment`, `WebModelParameterProfile`, `JSONValue.jsonText`.
     package func injectParameters(_ parameters: ModelCallParameters,
                                   profile: WebModelParameterProfile) async {
         guard parameters.isCustomized, !profile.availableKeys.isEmpty else { return }
-        let fragment = ModelCallParametersStore.requestFragment(parameters)
-        guard let data = try? JSONSerialization.data(withJSONObject: fragment),
-              let json = String(data: data, encoding: .utf8) else { return }
+        let json = JSONValue.object(ModelCallParametersStore.requestFragment(parameters)).jsonText
         let script = """
         (function(){
           const values = \(json);

@@ -42,18 +42,7 @@ struct LiveImageSendVerificationTests {
         let image = ClipboardImage(base64: data.base64EncodedString(), mimeType: "image/png")
         let parts = MessagePartsBuilder.build(text: "What shape and colors? One short sentence.",
                                               files: [], images: [image])
-            .compactMap { part -> [String: Any]? in
-                if part["type"] as? String == "text" {
-                    return ["type": "text", "text": part["text"] as? String ?? ""]
-                }
-                if part["type"] as? String == "file",
-                   let mime = part["mime"] as? String,
-                   MessagePartsBuilder.isImageMimeType(mime),
-                   let url = part["url"] as? String {
-                    return ["type": "image_url", "image_url": ["url": url]]
-                }
-                return nil
-            }
+            .compactMap(\.openAICompatible)
         let msgs = [DirectChatMessage(role: "user", content: "What shape and colors? One short sentence.", parts: parts)]
         // Vision inference on CPU under load can take minutes on first run;
         // use a generous timeout so the test measures correctness, not speed.

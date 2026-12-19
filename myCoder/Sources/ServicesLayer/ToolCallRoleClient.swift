@@ -41,20 +41,13 @@ package enum ToolCallRoleClient {
     /// - Input: нет. - Output: описания инструментов в формате OpenAI `tools`.
     /// - What: все аргументы — строки (исполнитель и так принимает строки).
     /// - Dependencies: `WebEmulatedTool`.
-    package static func toolSpecs() -> [[String: Any]] {
+    package static func toolSpecs() -> [ToolSchema] {
         WebEmulatedTool.allCases.filter { !excludedTools.contains($0) }.map { tool in
-            var properties: [String: Any] = [:]
-            for key in keys(in: tool.argumentSchema) {
-                properties[key] = ["type": "string"]
-            }
-            return [
-                "type": "function",
-                "function": [
-                    "name": tool.rawValue,
-                    "description": tool.description,
-                    "parameters": ["type": "object", "properties": properties],
-                ] as [String: Any],
-            ]
+            let properties = Dictionary(uniqueKeysWithValues: keys(in: tool.argumentSchema).map {
+                ($0, ["type": "string"] as JSONValue)
+            })
+            return ToolSchema(name: tool.rawValue, description: tool.description,
+                              parameters: ["type": "object", "properties": .object(properties)])
         }
     }
 
@@ -78,15 +71,16 @@ package enum ToolCallRoleClient {
 
     /// - Input: модель, текст. - Output: тело запроса JSON.
     /// - What: `tool_choice: required` — модель обязана вернуть вызов.
-    /// - Dependencies: `toolSpecs`, `JSONSerialization`.
+    /// - Dependencies: `toolSpecs`, `JSONValue.encoded`.
     package static func requestBody(model: String, prompt: String) throws -> Data {
-        try JSONSerialization.data(withJSONObject: [
-            "model": model,
-            "messages": [["role": "user", "content": prompt]],
-            "tools": toolSpecs(),
+        let body: JSONValue = [
+            "model": .string(model),
+            "messages": [["role": "user", "content": .string(prompt)]],
+            "tools": .array(toolSpecs().map(\.json)),
             "tool_choice": "required",
             "stream": false,
-        ] as [String: Any])
+        ]
+        return try body.encoded()
     }
 
     /// - Input: ответ сервера. - Output: один вызов или nil.

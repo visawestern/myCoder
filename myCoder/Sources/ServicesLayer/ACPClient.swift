@@ -56,11 +56,10 @@ package final class ACPClient {
         parameters: ModelCallParameters = ModelCallParameters(),
         stream: Bool = false
     ) async throws -> ACPChatResponse {
-        var body = ACPRequestBodyBuilder.body(
+        let body = ACPRequestBodyBuilder.body(
             model: model, messages: messages, agent: agent, variant: variant,
             tools: tools, apiKey: apiKey, parameters: parameters
-        )
-        body["stream"] = stream
+        ).setting("stream", to: .bool(stream))
         
         let url = baseURL.appendingPathComponent("chat/completions")
         var request = URLRequest(url: url)
@@ -70,7 +69,7 @@ package final class ACPClient {
         if !apiKey.isEmpty {
             request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         }
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.httpBody = try body.encoded()
         
         let (data, response) = try await session.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse,
@@ -145,7 +144,7 @@ package final class ACPClient {
         if !apiKey.isEmpty {
             request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         }
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.httpBody = try body.encoded()
         
         let (bytes, response) = try await session.bytes(for: request)
         guard let httpResponse = response as? HTTPURLResponse,

@@ -72,7 +72,7 @@ extension MimoServeClient {
     package func sessionReply(sessionID: String, text: String, options: MessageSendOptions,
                               parameters: ModelCallParameters) async throws -> String {
         await GenerationLogStore.record(sessionID, "loop sendBack \(text.count) chars")
-        let messages = try await sendMessage(sessionID: sessionID, parts: [["type": "text", "text": text]],
+        let messages = try await sendMessage(sessionID: sessionID, parts: [.text(text)],
                                              options: options, parameters: parameters)
         return SessionSendLogic.assistantResponse(from: messages)?.textContent ?? ""
     }

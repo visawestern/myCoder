@@ -23,18 +23,18 @@ struct E06CallParametersTests {
     func serveBodyIncludesParameters() {
         let options = MessageSendOptions(agent: "build", modelID: "m", providerID: "p")
         let body = options.requestBody(
-            parts: [["type": "text", "text": "hi"]],
+            parts: [.text("hi")],
             parameters: params()
         )
-        #expect(body["temperature"] as? Double == 0.7)
-        #expect(body["max_tokens"] as? Int == 2048)
-        #expect(body["top_p"] as? Double == 0.9)
+        #expect(body["temperature"]?.doubleValue == 0.7)
+        #expect(body["max_tokens"]?.intValue == 2048)
+        #expect(body["top_p"]?.doubleValue == 0.9)
     }
 
     @Test("serve body omits parameters when not customized (defaults)")
     func serveBodyOmitsDefaults() {
         let options = MessageSendOptions(agent: "build", modelID: "m", providerID: "p")
-        let body = options.requestBody(parts: [["type": "text", "text": "hi"]], parameters: ModelCallParameters())
+        let body = options.requestBody(parts: [.text("hi")], parameters: ModelCallParameters())
         #expect(body["temperature"] == nil)
         #expect(body["max_tokens"] == nil)
         #expect(body["top_p"] == nil)
@@ -47,9 +47,9 @@ struct E06CallParametersTests {
         // Build the body exactly as ACPClient does (body assembly is what we
         // assert); the network call itself is not made here.
         let fragment = ModelCallParametersStore.requestFragment(params())
-        #expect(fragment["temperature"] as? Double == 0.7)
-        #expect(fragment["max_tokens"] as? Int == 2048)
-        #expect(fragment["top_p"] as? Double == 0.9)
+        #expect(fragment["temperature"]?.doubleValue == 0.7)
+        #expect(fragment["max_tokens"]?.intValue == 2048)
+        #expect(fragment["top_p"]?.doubleValue == 0.9)
         // The ACP body must merge the fragment (verified via ACPRequestBodyBuilder).
         let body = ACPRequestBodyBuilder.body(
             model: "m",
@@ -58,9 +58,9 @@ struct E06CallParametersTests {
             variant: nil,
             parameters: params()
         )
-        #expect(body["temperature"] as? Double == 0.7)
-        #expect(body["max_tokens"] as? Int == 2048)
-        #expect(body["top_p"] as? Double == 0.9)
+        #expect(body["temperature"]?.doubleValue == 0.7)
+        #expect(body["max_tokens"]?.intValue == 2048)
+        #expect(body["top_p"]?.doubleValue == 0.9)
     }
 
     @Test("ACP stream body includes call parameters")
@@ -72,9 +72,9 @@ struct E06CallParametersTests {
             variant: nil,
             parameters: params()
         )
-        #expect(body["temperature"] as? Double == 0.7)
-        #expect(body["max_tokens"] as? Int == 2048)
-        #expect(body["stream"] as? Bool == true)
+        #expect(body["temperature"]?.doubleValue == 0.7)
+        #expect(body["max_tokens"]?.intValue == 2048)
+        #expect(body["stream"]?.boolValue == true)
     }
 
     @Test("ACP body omits parameters when not customized")

@@ -13,7 +13,7 @@ package struct DirectChatMessage: Equatable {
     /// When present, `content` is serialized as an array so images/files
     /// actually reach Ollama/OpenCode/Local Agent/custom providers instead of
     /// being silently dropped. nil keeps the old plain-string contract.
-    package let parts: [[String: Any]]?
+    package let parts: [MessageContentPart]?
 
     /// Нативные вызовы инструментов в реплике ассистента (книга, п. 2.1):
     /// провайдер, поддерживающий function calling, ждёт их обратно в
@@ -23,7 +23,7 @@ package struct DirectChatMessage: Equatable {
     /// id вызова для сообщения роли `tool` с результатом.
     package let toolCallID: String?
 
-    package init(role: String, content: String, parts: [[String: Any]]? = nil,
+    package init(role: String, content: String, parts: [MessageContentPart]? = nil,
                  toolCalls: [NativeToolCall]? = nil,
                  toolCallID: String? = nil) {
         self.role = role
@@ -34,8 +34,7 @@ package struct DirectChatMessage: Equatable {
     }
 
     /// Equality compares role + text; parts are attachment metadata and are
-    /// intentionally not part of message identity (they don't survive as
-    /// comparable JSON dictionaries).
+    /// intentionally not part of message identity.
     package static func == (lhs: DirectChatMessage, rhs: DirectChatMessage) -> Bool {
         lhs.role == rhs.role && lhs.content == rhs.content
     }
@@ -44,29 +43,24 @@ package struct DirectChatMessage: Equatable {
     /// message carries attachments, otherwise the plain text string (keeps
     /// backward compatibility for text-only conversations).
     /// - Input: нет
-    /// - Output: Any
+    /// - Output: JSONValue
     /// - What: message carries attachments, otherwise the plain text string (keeps backward compatibility for text-only conversations).
-    /// - Dependencies: нет
-    package func serializedContent() -> Any {
+    /// - Dependencies: `MessageContentPart.json`
+    package func serializedContent() -> JSONValue {
         if let parts, !parts.isEmpty {
-            return parts
+            return .array(parts.map(\.json))
         }
-        return content
+        return .string(content)
     }
 
     /// Build the OpenAI-compatible image parts for a clipboard image
     /// (reuses the data-URL convention; same contract as the ACP path).
     /// - Input: `image` — ClipboardImage
-    /// - Output: [[String: Any]]
+    /// - Output: [MessageContentPart]
     /// - What: Build the OpenAI-compatible image parts for a clipboard image (reuses the data-URL convention; same contract as the ACP path).
     /// - Dependencies: `ClipboardImage`, `MessagePartsBuilder.dataURL`
-    package static func imageParts(for image: ClipboardImage) -> [[String: Any]] {
+    package static func imageParts(for image: ClipboardImage) -> [MessageContentPart] {
         guard !image.base64.isEmpty else { return [] }
-        return [
-            [
-                "type": "image_url",
-                "image_url": ["url": MessagePartsBuilder.dataURL(mimeType: image.mimeType, base64: image.base64)]
-            ]
-        ]
+        return [.imageURL(MessagePartsBuilder.dataURL(mimeType: image.mimeType, base64: image.base64))]
     }
 }
