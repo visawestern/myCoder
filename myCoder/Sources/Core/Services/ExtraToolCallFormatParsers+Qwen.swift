@@ -55,10 +55,10 @@ package enum QwenCallShapeLogic {
     /// - What: Qwen (и OpenAI-совместимые прокси) печатают сырой
     ///   элемент `tool_calls[]` в content; без разворота вызов терялся.
     /// - Dependencies: нет.
-    package static func unwrapped(_ object: [String: Any]) -> [String: Any] {
+    package static func unwrapped(_ object: [String: JSONValue]) -> [String: JSONValue] {
         guard object["name"] == nil,
-              let inner = object["function"] as? [String: Any],
-              inner["name"] is String else { return object }
+              let inner = object["function"]?.objectValue,
+              inner["name"]?.stringValue != nil else { return object }
         return inner
     }
 
@@ -68,17 +68,9 @@ package enum QwenCallShapeLogic {
     /// - Output: словарь «ключ → строка» (вложенные значения — JSON);
     ///   пустой при нечитаемом JSON.
     /// - What: `JSONSerialization` + `jsonScalarString`.
-    /// - Dependencies: `WebToolProtocolEmulator.jsonScalarString`.
+    /// - Dependencies: `ToolArgumentJSON.strings(fromJSON:)`.
     package static func argumentStrings(fromJSON json: String) -> [String: String] {
-        guard let data = json.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return [:]
-        }
-        var args: [String: String] = [:]
-        for (key, value) in object {
-            args[key] = WebToolProtocolEmulator.jsonScalarString(value)
-        }
-        return args
+        ToolArgumentJSON.strings(fromJSON: json) ?? [:]
     }
 }
 

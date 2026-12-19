@@ -165,17 +165,11 @@ extension ExtraToolCallFormatParsers {
                 searchStart = markerRange.upperBound
                 guard let open = text[markerRange.upperBound...].firstIndex(where: { $0 == "{" || $0 == "[" }),
                       let jsonText = balancedJSONValue(in: text, from: open),
-                      let data = jsonText.data(using: .utf8),
-                      let parsed = try? JSONSerialization.jsonObject(with: data) else { continue }
+                      let parsed = JSONValue.parsedIfJSON(Data(jsonText.utf8)) else { continue }
                 let offset = text.distance(from: text.startIndex, to: markerRange.lowerBound)
-                if let dict = parsed as? [String: Any] {
-                    if let call = decodeCallObject(dict) { indexed.append((offset, call)) }
-                } else if let array = parsed as? [Any] {
-                    for element in array {
-                        if let dict = element as? [String: Any], let call = decodeCallObject(dict) {
-                            indexed.append((offset, call))
-                        }
-                    }
+                let objects = parsed.objectValue.map { [$0] } ?? (parsed.arrayValue ?? []).compactMap(\.objectValue)
+                for object in objects {
+                    if let call = decodeCallObject(object) { indexed.append((offset, call)) }
                 }
             }
         }
@@ -238,42 +232,16 @@ extension ExtraToolCallFormatParsers {
     /// - Output: вызов или `nil` для неизвестного инструмента.
     /// - What: канонизирует имя и приводит значения аргументов к строкам.
     /// - Dependencies: `canonicalToolName`, `decodeJSONObjectString`.
-    private static func decodeCallObject(_ dict: [String: Any]) -> WebToolCall? {
-        guard let rawName = dict["name"] as? String,
+    private static func decodeCallObject(_ dict: [String: JSONValue]) -> WebToolCall? {
+        guard let rawName = dict["name"]?.stringValue,
               let canonical = WebToolProtocolEmulator.canonicalToolName(rawName) else { return nil }
         var arguments: [String: String] = [:]
-        let rawArgs = dict["arguments"] ?? dict["args"]
-        if let argsDict = rawArgs as? [String: Any] {
-            arguments = stringifyJSONValues(argsDict)
-        } else if let argsString = rawArgs as? String {
-            arguments = decodeJSONObjectString(argsString)
+        switch dict["arguments"] ?? dict["args"] {
+        case .object(let object)?: arguments = ToolArgumentJSON.strings(from: object)
+        case .string(let text)?: arguments = decodeJSONObjectString(text)
+        default: break
         }
         return WebToolCall(name: canonical, arguments: arguments)
-    }
-
-    /// Значения JSON-объекта → строки (булевы как `true`/`false`, вложенное — JSON).
-    ///
-    /// - Input: `dict` — словарь аргументов.
-    /// - Output: `[String: String]`.
-    /// - What: bool-совместимая строковая конверсия каждого значения.
-    /// - Dependencies: нет.
-    private static func stringifyJSONValues(_ dict: [String: Any]) -> [String: String] {
-        var out: [String: String] = [:]
-        for (key, value) in dict {
-            if let s = value as? String {
-                out[key] = s
-            } else if let num = value as? NSNumber, CFGetTypeID(num) == CFBooleanGetTypeID() {
-                out[key] = num.boolValue ? "true" : "false"
-            } else if JSONSerialization.isValidJSONObject(value),
-                      let data = try? JSONSerialization.data(withJSONObject: value),
-                      let json = String(data: data, encoding: .utf8),
-                      value is [Any] || value is [String: Any] {
-                out[key] = json
-            } else {
-                out[key] = "\(value)"
-            }
-        }
-        return out
     }
 
     // MARK: - DeepSeek special tokens

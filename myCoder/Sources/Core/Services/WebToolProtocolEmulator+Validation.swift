@@ -153,27 +153,12 @@ extension WebToolProtocolEmulator {
     /// staged/addAll/create. JSON booleans canonicalize to "true"/"false";
     /// numbers stringify. NOTE: this comment renders "\(v)" with a single
     /// backslash; the historical bug had two.
-    /// - Input: `v` — Any
+    /// - Input: `v` — значение аргумента JSON
     /// - Output: String
-    /// - What: Stringify one JSON scalar arg. Live 2026-09-12: a naive "\(v)" turned every non-string into garbage — first the literal text "\(v)" (escaped backslash, offset ignored 3×), then — after unescaping — JSON `true` into "1" (NSNumber description), silently disabling staged/addAll/create. JSON booleans canonicalize to "true"/"false"; numbers stringify. NOTE: this comment renders "\(v)" with a single backslash; the historical bug had two.
-    /// - Dependencies: `NSNumber`, `CFGetTypeID`, `CFBooleanGetTypeID`, `NSArray`, `NSDictionary`, `JSONSerialization.data`
-    package static func jsonScalarString(_ v: Any) -> String {
-        if let s = v as? String { return s }
-        if let num = v as? NSNumber, CFGetTypeID(num) == CFBooleanGetTypeID() {
-            return num.boolValue ? "true" : "false"
-        }
-        // A scalar `NSNumber` (int/double) stringifies plainly. But a
-        // NON-scalar (array/object) must become JSON, NOT OpenStep plist:
-        // `"\(v)"` produced `(...)`/`{ k = v; }`, which myCoder's own
-        // `todo_write` (and any other JSON-expecting tool) then rejected as
-        // invalid JSON. `todos` is an array of objects — keep it JSON.
-        if v is NSArray || v is NSDictionary {
-            if let data = try? JSONSerialization.data(withJSONObject: v, options: []),
-               let json = String(data: data, encoding: .utf8) {
-                return json
-            }
-        }
-        return "\(v)"
+    /// - What: строка как есть, логическое — `true`/`false`, число — текстом, объект и массив — JSON (не OpenStep plist), null — `null`.
+    /// - Dependencies: `JSONValue.argumentText`
+    package static func jsonScalarString(_ v: JSONValue) -> String {
+        v.argumentText ?? "null"
     }
 
     /// Tolerant boolean flag for tool args from any syntax (JSON true,

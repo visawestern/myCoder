@@ -257,23 +257,9 @@ package enum ExtraToolCallFormatParsers {
     /// - Input: `json` — String
     /// - Output: [String: String]
     /// - What: Распарсить JSON-объект `{"k": "v", ...}` в [String: String].
-    /// - Dependencies: `JSONSerialization.jsonObject`, `NSNumber`, `CFGetTypeID`, `CFBooleanGetTypeID`
+    /// - Dependencies: `ToolArgumentJSON.strings(fromJSON:)`
     package static func decodeJSONObjectString(_ json: String) -> [String: String] {
-        guard let data = json.data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return [:]
-        }
-        var args: [String: String] = [:]
-        for (key, value) in obj {
-            if let s = value as? String {
-                args[key] = s
-            } else if let num = value as? NSNumber, CFGetTypeID(num) == CFBooleanGetTypeID() {
-                args[key] = num.boolValue ? "true" : "false"
-            } else {
-                args[key] = "\(value)"
-            }
-        }
-        return args
+        ToolArgumentJSON.strings(fromJSON: json) ?? [:]
     }
 
     /// `key=value` пары (значения могут быть в кавычках).

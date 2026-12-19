@@ -272,35 +272,29 @@ extension WebToolProtocolEmulator {
     /// - Input: `jsonString` — JSON одного вызова.
     /// - Output: `WebToolCall` или nil.
     /// - What: декодирует объект и вытаскивает имя/аргументы, включая сырой `tool_calls[]`.
-    /// - Dependencies: `JSONSerialization`, `WebToolCall`.
+    /// - Dependencies: `JSONValue.parsedIfJSON`, `ToolArgumentJSON`, `WebToolCall`.
     package static func decodeSingleCall(_ jsonString: String) -> WebToolCall? {
-        guard let data = jsonString.data(using: .utf8),
-              let rawObject = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        guard let rawObject = JSONValue.parsedIfJSON(Data(jsonString.utf8))?.objectValue else {
             return nil
         }
         // Qwen печатает сырой элемент OpenAI `tool_calls[]` в content:
         // {"type":"function","function":{"name":…,"arguments":"{…}"}}.
         let obj = QwenCallShapeLogic.unwrapped(rawObject)
-        guard let name = obj["name"] as? String else { return nil }
+        guard let name = obj["name"]?.stringValue else { return nil }
         var args: [String: String] = [:]
         // Cohere/Phi-грамматики называют аргументы "parameters" — тот же
         // слот, что args/arguments у остальных диалектов. Без него обрезанный
         // поток давал «полный» вызов с пустыми аргументами (streaming-split
         // конформность 2026-12-08: phi cut=63).
-        let rawArgs = obj["args"] ?? obj["arguments"] ?? obj["parameters"]
-        if let dict = rawArgs as? [String: Any] {
-            for (k, v) in dict {
-                args[k] = jsonScalarString(v)
-            }
-        } else if let text = rawArgs as? String {
+        switch obj["args"] ?? obj["arguments"] ?? obj["parameters"] {
+        case .object(let object)?:
+            args = ToolArgumentJSON.strings(from: object)
+        case .string(let text)?:
             // Llama 3.1 / OpenAI verbose: arguments приходят JSON-СТРОКОЙ —
             // {"name": "grep", "arguments": "{\"pattern\": \"x\"}"}.
-            if let data = text.data(using: .utf8),
-               let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                for (k, v) in dict {
-                    args[k] = jsonScalarString(v)
-                }
-            }
+            args = ToolArgumentJSON.strings(fromJSON: text) ?? [:]
+        default:
+            break
         }
         return WebToolCall(name: name, arguments: args)
     }

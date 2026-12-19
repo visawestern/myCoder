@@ -54,16 +54,7 @@ extension ExtraToolCallFormatParsers {
     /// - What: декодирует JSON-объект тем же скаляризатором, что и остальные диалекты.
     /// - Dependencies: `WebToolProtocolEmulator.jsonScalarString`.
     package static func kimiArguments(_ jsonText: String) -> [String: String]? {
-        guard let data = jsonText.trimmingCharacters(in: .whitespacesAndNewlines)
-            .data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return nil
-        }
-        var args: [String: String] = [:]
-        for (key, value) in object {
-            args[key] = WebToolProtocolEmulator.jsonScalarString(value)
-        }
-        return args
+        ToolArgumentJSON.strings(fromJSON: jsonText.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     /// - Input: сырой ответ модели.

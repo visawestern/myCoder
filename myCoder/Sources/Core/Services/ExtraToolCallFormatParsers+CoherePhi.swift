@@ -28,17 +28,14 @@ extension ExtraToolCallFormatParsers {
     /// - Dependencies: `WebToolProtocolEmulator.jsonScalarString`.
     package static func cohereCalls(inBody body: String) -> [WebToolCall] {
         let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let data = trimmed.data(using: .utf8) else { return [] }
-        let objects: [[String: Any]]
-        if let array = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-            objects = array
-        } else if let single = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            objects = [single]
-        } else {
-            return []
+        let objects: [JSONValue]
+        switch JSONValue.parsedIfJSON(Data(trimmed.utf8)) {
+        case .array(let items)? where items.allSatisfy({ $0.objectValue != nil }): objects = items
+        case .object(let single)?: objects = [.object(single)]
+        default: return []
         }
         return objects.compactMap { object in
-            guard let name = (object["tool_name"] as? String) ?? (object["name"] as? String),
+            guard let name = object["tool_name"]?.stringValue ?? object["name"]?.stringValue,
                   !name.isEmpty else { return nil }
             let rawArgs = object["parameters"] ?? object["arguments"]
             return WebToolCall(name: name, arguments: cohereArguments(rawArgs))
@@ -48,17 +45,13 @@ extension ExtraToolCallFormatParsers {
     /// - Input: сырое значение parameters/arguments (объект или JSON-строка).
     /// - Output: `[String: String]` аргументов.
     /// - What: объект скаляризуется как в остальных диалектах; строка пробуется как вложенный JSON.
-    /// - Dependencies: `WebToolProtocolEmulator.jsonScalarString`.
-    package static func cohereArguments(_ raw: Any?) -> [String: String] {
-        if let dict = raw as? [String: Any] {
-            return dict.mapValues(WebToolProtocolEmulator.jsonScalarString)
+    /// - Dependencies: `ToolArgumentJSON`.
+    package static func cohereArguments(_ raw: JSONValue?) -> [String: String] {
+        switch raw {
+        case .object(let object)?: return ToolArgumentJSON.strings(from: object)
+        case .string(let text)?: return ToolArgumentJSON.strings(fromJSON: text) ?? [:]
+        default: return [:]
         }
-        if let text = raw as? String,
-           let data = text.data(using: .utf8),
-           let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            return dict.mapValues(WebToolProtocolEmulator.jsonScalarString)
-        }
-        return [:]
     }
 
     /// - Input: сырой ответ модели.
@@ -73,10 +66,10 @@ extension ExtraToolCallFormatParsers {
             guard let (inner, next) = balancedBracketContent(in: text, from: open.upperBound) else { break }
             cursor = next
             let jsonText = "[" + inner + "]"
-            guard let data = jsonText.data(using: .utf8),
-                  let array = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { continue }
+            guard let array = JSONValue.parsedIfJSON(Data(jsonText.utf8))?.arrayValue,
+                  array.allSatisfy({ $0.objectValue != nil }) else { continue }
             for object in array {
-                guard let name = object["name"] as? String, !name.isEmpty else { continue }
+                guard let name = object["name"]?.stringValue, !name.isEmpty else { continue }
                 let rawArgs = object["arguments"] ?? object["parameters"]
                 calls.append(WebToolCall(name: name, arguments: cohereArguments(rawArgs)))
             }

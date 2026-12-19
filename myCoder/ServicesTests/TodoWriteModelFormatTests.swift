@@ -24,7 +24,7 @@ struct TodoWriteModelFormatTests {
 
     @Test("jsonScalarString: нескаляр (массив/объект) → JSON, не plist")
     func nonScalarBecomesJSON() throws {
-        let todos: [[String: Any]] = [
+        let todos: JSONValue = [
             ["id": "1", "content": "сделать X", "status": "pending"],
             ["id": "2", "content": "проверить", "status": "in_progress"]
         ]
