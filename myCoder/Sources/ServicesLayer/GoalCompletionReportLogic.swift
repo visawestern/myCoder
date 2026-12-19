@@ -307,8 +307,6 @@ package enum GoalCompletionReportLogic {
 /// instead of spinning forever on a stubborn item.
 /// Счётчики под `Mutex` (книга, п. 4.2): класс `Sendable`.
 package final class GoalCompletionAttemptStore: Sendable {
-    package static let shared = GoalCompletionAttemptStore()
-
     private let counts = Mutex<[UUID: Int]>([:])
 
     /// - Input: goal id.

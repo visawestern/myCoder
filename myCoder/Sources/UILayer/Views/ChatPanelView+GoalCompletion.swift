@@ -62,7 +62,7 @@ extension ChatPanelView {
         let evaluation = GoalCompletionReportLogic.evaluate(plan: fresh.plan, report: report)
 
         if evaluation.allAcceptable {
-            GoalCompletionAttemptStore.shared.reset(fresh.id)
+            appState.environment.goalCompletionAttempts.reset(fresh.id)
             await postCompletionReport(
                 GoalCompletionReportLogic.formatReport(
                     goalTitle: fresh.title, evaluation: evaluation, exhausted: false),
@@ -70,7 +70,7 @@ extension ChatPanelView {
             return true
         }
 
-        let attempt = GoalCompletionAttemptStore.shared.increment(fresh.id)
+        let attempt = appState.environment.goalCompletionAttempts.increment(fresh.id)
         let exhausted = attempt > GoalCompletionReportLogic.maxAttempts
         await postCompletionReport(
             GoalCompletionReportLogic.formatReport(
