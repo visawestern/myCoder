@@ -130,8 +130,12 @@ package enum SubagentRunner {
             : basePrompt + "\n\n" + context.directives.joined(separator: "\n")) + toolContract
 
         let boundaryRoot = context.workingRoot ?? context.projectRoot
+        // Своя сессия субагента: его чек-лист, подтверждения работы и строки
+        // консоли живут в дочернем чате, а не в общем списке проекта без
+        // консоли — иначе пункт закрывался без видимой записи (книга, п. 1.5).
         var executor = ProjectWebToolExecutor(
             projectRoot: boundaryRoot,
+            sessionId: child.id,
             accessLevel: .fullAccess
         )
         executor.automaticDiagnostics = true

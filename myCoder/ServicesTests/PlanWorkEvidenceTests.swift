@@ -40,6 +40,38 @@ struct PlanWorkEvidenceTests {
         #expect(lines.contains { $0.contains("NOT completed") })
     }
 
+    @Test("Каждое принятое completed оставляет в консоли строку с подтвердившими инструментами")
+    func acceptedCompletionIsLogged() async throws {
+        let exec = try executor()
+        defer { try? FileManager.default.removeItem(atPath: exec.projectRoot) }
+        let session = try #require(exec.sessionId)
+        let open = #"[{"id":"a","content":"Fix Auth.swift","status":"in_progress"},"#
+            + #"{"id":"b","content":"Fix Billing.swift","status":"in_progress"}]"#
+        _ = await exec.execute(WebToolCall(name: "todo_write", arguments: ["todos": open]))
+        _ = await exec.execute(WebToolCall(name: "write_file", arguments: [
+            "path": "Auth.swift", "content": "struct Auth {}"
+        ]))
+        let close = #"[{"id":"a","content":"Fix Auth.swift","status":"completed"},"#
+            + #"{"id":"b","content":"Fix Billing.swift","status":"in_progress"}]"#
+        let todo = await exec.execute(WebToolCall(name: "todo_write", arguments: ["todos": close]))
+        let note = #"completed with evidence: todo a "Fix Auth.swift" (write_file)"#
+        #expect(todo.contains(note))
+        #expect(!todo.contains("todo b"))
+        // task_update через execute: та же строка и в ответе, и в консоли.
+        _ = await exec.execute(WebToolCall(name: "write_file", arguments: [
+            "path": "Billing.swift", "content": "struct Billing {}"
+        ]))
+        let update = await exec.execute(WebToolCall(name: "task_update", arguments: ["id": "b", "status": "completed"]))
+        #expect(update.hasPrefix("ok: updated task b [completed]"))
+        #expect(update.contains(#"completed with evidence: todo b "Fix Billing.swift" (write_file)"#))
+        let lines = await GenerationLogStore.shared.entries(sessionID: session).map(\.text)
+        #expect(lines.contains { $0.contains(note) })
+        #expect(lines.contains { $0.contains("completed with evidence: todo b") })
+        // Повтор того же completed не пишет новую строку: пункт уже закрыт.
+        let again = await exec.execute(WebToolCall(name: "task_update", arguments: ["id": "a", "status": "completed"]))
+        #expect(!again.contains("completed with evidence"))
+    }
+
     @Test("Одна операция не закрывает два дела, повторное открытие требует новой работы")
     func cannotReuseEvidence() async throws {
         let exec = try executor()

@@ -16,6 +16,7 @@ package final class PlanEvidenceLedger: Sendable {
 
     private struct Call: Sendable {
         let generation: UUID
+        let tool: String
         let screenshot: Bool
     }
 
@@ -76,7 +77,8 @@ package final class PlanEvidenceLedger: Sendable {
     func record(sessionID: String, window: Window, tool: String, hasScreenshot: Bool = false) {
         sessions.withLock { sessions in
             guard sessions[sessionID]?.active[window.itemID] == window else { return }
-            let call = Call(generation: window.generation, screenshot: tool == "browser_fetch" && hasScreenshot)
+            let call = Call(generation: window.generation, tool: tool,
+                            screenshot: tool == "browser_fetch" && hasScreenshot)
             sessions[sessionID]?.calls.append(call)
             if let count = sessions[sessionID]?.calls.count, count > Self.maxCallsPerSession {
                 sessions[sessionID]?.calls.removeFirst(count - Self.maxCallsPerSession)
@@ -95,6 +97,22 @@ package final class PlanEvidenceLedger: Sendable {
             return session.calls.contains {
                 $0.generation == window.generation && (!screenshot || $0.screenshot)
             }
+        }
+    }
+
+    /// - Input: ключ чата, идентификатор и название пункта.
+    /// - Output: инструменты, подтвердившие текущее открытие пункта, без
+    ///   повторов и в порядке вызова; пусто — подтверждений нет.
+    /// - What: то же окно, что и в `hasEvidence`; нужен для строки консоли о
+    ///   принятом completed (книга, п. 1.5).
+    /// - Dependencies: Mutex.
+    func evidenceTools(sessionID: String, todoID: String, title: String) -> [String] {
+        sessions.withLock { sessions in
+            guard let session = sessions[sessionID], let window = session.active[todoID],
+                  window.title == title else { return [] }
+            var seen = Set<String>()
+            return session.calls.filter { $0.generation == window.generation }
+                .map(\.tool).filter { seen.insert($0).inserted }
         }
     }
 

@@ -11,16 +11,25 @@ extension ProjectWebToolExecutor {
 
     var planEvidenceKey: String { evidenceKey + ":spec" }
 
+    /// Префикс строки результата о принятом completed: её видит модель, и
+    /// она же уходит в консоль чата (книга, п. 1.5).
+    static let completedEvidencePrefix = "completed with evidence:"
+
     /// - Input: активные до начала вызова пункты, инструмент и его фактический результат.
     /// - Output: нет.
     /// - What: сохраняет подтверждение только после успешного действия и строки
-    ///   в консоли. В журнал не попадают аргументы, содержимое файлов и команды.
+    ///   в консоли. Для правок чек-листа в консоль идут и отказы, и каждое
+    ///   принятое completed с инструментами, которые его подтвердили.
+    ///   В журнал не попадают аргументы, содержимое файлов и команды.
     /// - Dependencies: PlanWorkMatch, PlanEvidenceLedger, ChatConsoleLog.
     func recordPlanEvidence(windows: [PlanEvidenceLedger.Window], tool: WebEmulatedTool,
                             call: WebToolCall, result: String, screenshot: Bool) async {
         if tool == .todoWrite || tool == .taskCreate || tool == .taskUpdate {
             if result.contains("NOT completed") || result.contains("no evidence") {
                 await ChatConsoleLog.record(sessionId, result)
+            }
+            for line in result.split(separator: "\n") where line.hasPrefix(Self.completedEvidencePrefix) {
+                await ChatConsoleLog.record(sessionId, String(line))
             }
             return
         }
@@ -31,6 +40,20 @@ extension ProjectWebToolExecutor {
         let ledger = PlanEvidenceLedger.shared
         let key = ledger.windows(sessionID: planEvidenceKey).contains(window) ? planEvidenceKey : evidenceKey
         ledger.record(sessionID: key, window: window, tool: tool.rawValue, hasScreenshot: screenshot)
+    }
+
+    /// - Input: ключ доказательств, пункты до правки и принятые после неё.
+    /// - Output: по строке на каждый пункт, который эта правка перевела в
+    ///   completed, с инструментами, подтвердившими работу.
+    /// - What: вызывается до синхронизации реестра — после неё окно
+    ///   закрытого пункта и его вызовы удаляются.
+    /// - Dependencies: PlanEvidenceLedger.evidenceTools.
+    func completionNotes(key: String, previous: [PlanEvidenceItem], accepted: [PlanEvidenceItem]) -> [String] {
+        let before = Dictionary(previous.map { ($0.id, $0.status) }, uniquingKeysWith: { first, _ in first })
+        return accepted.filter { $0.status == "completed" && before[$0.id] != "completed" }.map { item in
+            let tools = PlanEvidenceLedger.shared.evidenceTools(sessionID: key, todoID: item.id, title: item.title)
+            return "\(Self.completedEvidencePrefix) todo \(item.id) \"\(item.title)\" (\(tools.joined(separator: ", ")))"
+        }
     }
 
     /// - Input: заголовки и статусы до и после команды.

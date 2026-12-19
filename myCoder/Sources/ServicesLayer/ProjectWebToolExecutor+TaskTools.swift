@@ -114,7 +114,9 @@ extension ProjectWebToolExecutor {
             message = "error: task \(id) stays [\(savedStatus)]: no evidence of work since in_progress. "
                 + "Do the work (read/write/search/run), then mark it completed.\n" + message
         }
-        return message
+        // Строка о принятом completed уходит в консоль (книга, п. 1.5).
+        let notes = result.split(separator: "\n").filter { $0.hasPrefix(Self.completedEvidencePrefix) }
+        return ([message] + notes.map(String.init)).joined(separator: "\n")
     }
 
     /// Move a task of the execution plan (status only — the plan's text is
@@ -155,11 +157,17 @@ extension ProjectWebToolExecutor {
                 return "error: task \(id) is not the next runnable task (next: \(nextKey)) — finish or skip the current task first"
             }
         }
+        // Строку о принятом «done» собираем до синхронизации: после неё
+        // окно задачи и подтвердившие вызовы удаляются (книга, п. 1.5).
+        let completed = planStatus == "done" && node.status != "done"
+            ? completionNotes(key: planEvidenceKey, previous: [item],
+                              accepted: [PlanEvidenceItem(id: id, title: node.title, status: "completed")])
+            : []
         guard (try? store.updateNodeStatus(nodeID: node.id, status: planStatus, updatedAt: Int64(Date().timeIntervalSince1970))) == true else {
             return "error: could not update plan task \(id)"
         }
         ledger.synchronize(sessionID: planEvidenceKey, items: planStatus == "running" ? [item] : [])
-        return "ok: updated plan task \(id) [\(planStatus)]: \(node.title)"
+        return (["ok: updated plan task \(id) [\(planStatus)]: \(node.title)"] + completed).joined(separator: "\n")
     }
 
     /// Todo status vocabulary → plan status vocabulary.

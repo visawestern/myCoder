@@ -144,6 +144,8 @@ extension ProjectWebToolExecutor {
                 sessionID: sessionId,
                 isProjectless: isProjectless
             )
+            let completed = completionNotes(key: evidenceKey, previous: previous.map(Self.evidenceItem(from:)),
+                                            accepted: decision.accepted)
             PlanEvidenceLedger.shared.synchronize(sessionID: evidenceKey, items: decision.accepted)
             if let undoManager, let sessionId {
                 let previousJSON = previous.isEmpty
@@ -164,6 +166,7 @@ extension ProjectWebToolExecutor {
             if !decision.rejections.isEmpty {
                 message += "\n" + PlanCompletionEvidenceLogic.rejectionMessage(decision.rejections)
             }
+            for line in completed { message += "\n" + line }
             return message
         } catch {
             return "error: \(error.localizedDescription)"
