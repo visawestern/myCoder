@@ -73,7 +73,6 @@ package struct ChatConsolePanel: View {
     private var visibleEntries: [GenerationLogEntry] {
         ChatConsoleViewLogic.filtered(allEntries, query: filterText, kinds: kindFilter)
     }
-    private var visibleRows: [ChatConsoleRow] { ChatConsoleViewLogic.rows(visibleEntries) }
 
     package var body: some View {
         VStack(spacing: 0) {
@@ -170,7 +169,8 @@ package struct ChatConsolePanel: View {
 
     @ViewBuilder
     private var lines: some View {
-        if visibleEntries.isEmpty {
+        let entries = visibleEntries
+        if entries.isEmpty {
             VStack {
                 Text(allEntries.isEmpty ? "$ " + L.t("No events") : "$ grep: " + L.t("No events"))
                     .interfaceFont(size: 11, design: .monospaced)
@@ -180,18 +180,19 @@ package struct ChatConsolePanel: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(10)
         } else {
-            ScrollViewReader { proxy in
-                ScrollView(.vertical, showsIndicators: true) {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(visibleRows) { row in
-                            rowView(row).id(row.id)
-                        }
+            ScrollView(.vertical, showsIndicators: true) {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(ChatConsoleViewLogic.rows(entries)) { row in
+                        rowView(row)
                     }
-                    .padding(10)
                 }
-                .onAppear { scrollToLatest(proxy) }
-                .onChange(of: visibleEntries.last?.id) { _, _ in scrollToLatest(proxy) }
+                .padding(10)
             }
+            // Не вызываем scrollTo(id) синхронно при монтировании: SwiftUI
+            // тогда вычисляет путь до последней строки на главном потоке.
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
+            .id(sessionID)
         }
     }
 
@@ -282,13 +283,6 @@ package struct ChatConsolePanel: View {
         case .tool: return Self.green.opacity(0.8)
         case .normal: return Self.green.opacity(0.9)
         }
-    }
-
-    /// - Input: прокси списка. - Output: none.
-    /// - What: держит хвост лога в виду, пока идут новые строки. - Dependencies: нет.
-    private func scrollToLatest(_ proxy: ScrollViewProxy) {
-        guard let last = visibleRows.last else { return }
-        proxy.scrollTo(last.id, anchor: .bottom)
     }
 
     /// - Input: none. - Output: none.
