@@ -16,6 +16,14 @@ package enum ModelAvailability: Equatable, Sendable {
     case checkDue(since: Date)
 }
 
+/// Причина паузы без сохранения тела ошибки или реквизитов доступа.
+package enum ModelCooldownReason: Equatable, Sendable {
+    case credentialsRejected
+    case notFound
+    case rateLimited
+    case unavailable
+}
+
 /// Cooldowns of limited models. Shared between turns: the next turn starts on
 /// a free model, and the first model comes back once its cooldown has passed.
 /// Состояние под одним `Mutex` (книга, п. 4.2): класс `Sendable` без `@unchecked`.
@@ -26,6 +34,7 @@ package final class ModelCooldownStore: Sendable {
     private struct State: Sendable {
         var until: [String: Date] = [:]
         var claimed: [String: Date] = [:]
+        var reasons: [String: ModelCooldownReason] = [:]
         var lastServed: String?
     }
 
@@ -59,11 +68,20 @@ package final class ModelCooldownStore: Sendable {
     ///   провайдером сброс (справка). - Output: нет.
     /// - What: запоминает лимит модели; заявленный сброс хранится только для
     ///   статуса и на время проверки не влияет. - Dependencies: `Mutex`.
-    package func setCooldown(_ key: String, until date: Date, claimedReset: Date? = nil) {
+    package func setCooldown(_ key: String, until date: Date, claimedReset: Date? = nil,
+                             reason: ModelCooldownReason = .rateLimited) {
         state.withLock { state in
             state.until[key] = date
             state.claimed[key] = claimedReset
+            state.reasons[key] = reason
         }
+    }
+
+    /// - Input: ключ модели. - Output: причина последней неснятой паузы.
+    /// - What: различает отказ ключа, отсутствие модели и исчерпание квоты.
+    /// - Dependencies: Mutex.
+    package func cooldownReason(for key: String) -> ModelCooldownReason? {
+        state.withLock { $0.reasons[key] }
     }
 
     /// - Input: ключ модели, ответившей на запрос. - Output: нет.
@@ -73,6 +91,7 @@ package final class ModelCooldownStore: Sendable {
         state.withLock { state in
             state.until[key] = nil
             state.claimed[key] = nil
+            state.reasons[key] = nil
             state.lastServed = key
         }
     }
@@ -96,6 +115,7 @@ package final class ModelCooldownStore: Sendable {
         state.withLock { state in
             state.until.removeAll()
             state.claimed.removeAll()
+            state.reasons.removeAll()
             state.lastServed = nil
         }
     }
@@ -141,6 +161,7 @@ package enum RotationEvent: Equatable {
 /// Only cancellation («Stop», quitting the app) ends the loop.
 package struct ModelRotationRunner {
     package let targets: [RotationTarget]
+    package var currentTargets: (@MainActor () -> [RotationTarget])?
     package var store: ModelCooldownStore
     package var now: @Sendable () -> Date = { Date() }
     package var sleep: @Sendable (TimeInterval) async throws -> Void = RequestRetryPolicy.defaultSleep
@@ -172,6 +193,15 @@ package struct ModelRotationRunner {
         return ([primary] + rotation).filter { seen.insert($0.key).inserted }
     }
 
+    /// - Input: исходный маршрут и актуальная настройка ротации.
+    /// - Output: неизменная первая модель и резервы без повторов.
+    /// - What: очищенный список не возвращает старые резервные модели.
+    /// - Dependencies: currentTargets, targets(primary:rotation:).
+    package func activeTargets() async -> [RotationTarget] {
+        guard let currentTargets, let primary = targets.first else { return targets }
+        return Self.targets(primary: primary, rotation: await currentTargets())
+    }
+
     /// Sends with rotation: a limit switches to the next model at once, a
     /// transient failure is retried a few times first, a refusing model is
     /// checked again in 5 minutes; when no model is free, waits for the
@@ -197,34 +227,42 @@ package struct ModelRotationRunner {
         // объявляется, когда приоритетная ответит.
         var returning: RotationTarget?
         var reason = RotationSwitchReason.limit
+        var lastCheck: [String: Date] = [:]
         while true {
+            try Task.checkCancellation()
+            let targets = await activeTargets()
             try Task.checkCancellation()
             let time = now()
             guard let target = targets.first(where: { store.cooldown(for: $0.key, now: time) == nil }) else {
                 let earliest = targets.compactMap { store.cooldown(for: $0.key, now: time) }.min()
                     ?? time.addingTimeInterval(ModelRotationLogic.recheckInterval)
-                let wait = min(max(earliest.timeIntervalSince(time), 1), ModelRotationLogic.recheckInterval)
+                let wait = min(max(earliest.timeIntervalSince(time), 0), ModelRotationLogic.recheckInterval)
                 let waiting = RotationEvent.waiting(until: time.addingTimeInterval(wait))
                 onEvent(waiting)
+                // Перечитываем живой список на каждом такте статуса. Срок
+                // проверки остаётся абсолютным даже при задержке планировщика.
+                let interval = currentTargets == nil ? wait : min(wait, RequestRetryPolicy.countdownTickSeconds)
                 let retryRequested = try await RequestRetryPolicy.sleep(
-                    wait, retryNow: retryNow, sleep: sleep,
+                    interval, retryNow: retryNow, sleep: sleep,
                     onCountdown: onCountdown.map { emit in { _ in emit(waiting) } })
                 if retryRequested, let primary = targets.first {
                     try Task.checkCancellation()
                     // Без досрочной проверки цикл сразу вернулся бы в ожидание.
                     // Сроки остальных моделей и их сведения о квоте сохраняются.
-                    store.setCooldown(primary.key, until: now())
+                    store.setCooldown(primary.key, until: now(), claimedReset: store.claimedReset(for: primary.key),
+                                      reason: store.cooldownReason(for: primary.key) ?? .unavailable)
                 }
                 continue
             }
             let availability = store.availability(for: target.key, now: time)
-            if target != current, case .checkDue = availability {
+            if case .checkDue(let since) = availability, lastCheck[target.key] != since {
+                lastCheck[target.key] = since
                 onEvent(.checking(target: target))
             }
             // Смену вниз объявляем сразу, возврат наверх — только когда
             // приоритетная модель ответила: проверка ещё не смена (п. 1.8).
             if let from = current ?? previous, from != target {
-                if current == nil || isAbove(target, from) {
+                if current == nil || isAbove(target, from, in: targets) {
                     returning = returning ?? from
                 } else {
                     returning = nil
@@ -250,7 +288,7 @@ package struct ModelRotationRunner {
     /// - Input: две модели. - Output: true, если первая стоит в списке выше второй.
     /// - What: модель вне списка (прошлый ход на другом наборе) выше не считается.
     /// - Dependencies: `targets`.
-    private func isAbove(_ upper: RotationTarget, _ lower: RotationTarget) -> Bool {
+    private func isAbove(_ upper: RotationTarget, _ lower: RotationTarget, in targets: [RotationTarget]) -> Bool {
         guard let upperIndex = targets.firstIndex(of: upper),
               let lowerIndex = targets.firstIndex(of: lower) else { return false }
         return upperIndex < lowerIndex
@@ -273,10 +311,17 @@ package struct ModelRotationRunner {
                         onCountdown: ((RotationEvent) -> Void)?) async throws -> RotationSwitchReason {
         let time = now()
         let kind = ModelRotationLogic.classify(error, now: time)
+        let reason: ModelCooldownReason
+        switch error as? DirectChatError {
+        case .http(401, _), .http(403, _): reason = .credentialsRejected
+        case .http(404, _): reason = .notFound
+        default:
+            if case .limit = kind { reason = .rateLimited } else { reason = .unavailable }
+        }
         switch kind {
         case .limit(let resetAt):
             if let resetAt { onEvent(.claimedReset(target: target, at: resetAt)) }
-            rest(target, time: time, claimedReset: resetAt, failures: &failures)
+            rest(target, time: time, claimedReset: resetAt, reason: reason, failures: &failures)
             return .limit
         case .oversizedRequest where reduceRequest?(target) == true:
             onEvent(.requestReduced(target: target))
@@ -290,6 +335,8 @@ package struct ModelRotationRunner {
             if retry {
                 // Пока резервная модель сбоит, приоритетная могла освободиться:
                 // тогда без паузы идём на неё, иначе пауза не дольше её проверки.
+                let targets = await activeTargets()
+                guard targets.contains(target) else { return .failing }
                 let above = targets.prefix { $0 != target }
                 if above.contains(where: { store.cooldown(for: $0.key, now: time) == nil }) { return .failing }
                 var delay = RequestRetryPolicy.jittered(RequestRetryPolicy.delayBeforeRetry(attempt: count), unit: jitter())
@@ -306,7 +353,7 @@ package struct ModelRotationRunner {
                     onCountdown: onCountdown.map { emit in { remaining in emit(retry(remaining)) } })
                 return .failing
             }
-            rest(target, time: time, claimedReset: nil, failures: &failures)
+            rest(target, time: time, claimedReset: nil, reason: reason, failures: &failures)
             return kind == .transient ? .failing : .broken
         }
     }
@@ -316,9 +363,10 @@ package struct ModelRotationRunner {
     /// - What: модель отдыхает до 5-минутной проверки, счётчик сбоев обнулён,
     ///   чтобы после проверки ей снова дали несколько попыток.
     /// - Dependencies: `ModelCooldownStore`, `ModelRotationLogic.cooldownUntil`.
-    private func rest(_ target: RotationTarget, time: Date, claimedReset: Date?, failures: inout [String: Int]) {
+    private func rest(_ target: RotationTarget, time: Date, claimedReset: Date?,
+                      reason: ModelCooldownReason, failures: inout [String: Int]) {
         store.setCooldown(target.key, until: ModelRotationLogic.cooldownUntil(resetAt: claimedReset, now: time),
-                          claimedReset: claimedReset)
+                          claimedReset: claimedReset, reason: reason)
         failures[target.key] = nil
     }
 }

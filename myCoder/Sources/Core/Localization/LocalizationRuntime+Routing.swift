@@ -101,8 +101,11 @@ extension LocalizationRuntime {
         "All roles": "Все роли",
         "This mode cannot run without this role": "Без этой роли режим не работает",
         "Model rotation": "Ротация моделей",
-        "On a limit or repeated errors the turn continues on the next model. An unavailable model is checked every 5 minutes, whatever reset time the provider claims, and the first one comes back as soon as it works. The turn never gives up by itself: only Stop ends it.":
-            "При лимите или повторных ошибках ход продолжается на следующей модели. Недоступная модель проверяется каждые 5 минут, что бы ни заявлял провайдер о сбросе, и первая возвращается, как только заработает. Сам ход не сдаётся: прекращает его только «Стоп».",
+        "The model selected for the turn is tried first. Drag to change backup priority for the next request. Unavailable models are checked after 5 minutes, regardless of the provider’s reset time. Stop cancels the wait.":
+            "Сначала используется модель, выбранная для хода. Перетащите резервные модели, чтобы изменить их приоритет со следующего запроса. Повторная проверка через 5 минут независимо от срока провайдера. «Стоп» отменяет ожидание.",
+        "Key rejected — checking in %@": "Ключ не принят — проверка через %@",
+        "Model not found — checking in %@": "Модель не найдена — проверка через %@",
+        "Unavailable — checking in %@": "Недоступна — проверка через %@",
         "Add model": "Добавить модель",
         "Move up": "Выше",
         "Model %@ hit its limit, continuing on %@": "Модель %@ упёрлась в лимит, продолжаю на %@",
@@ -118,7 +121,7 @@ extension LocalizationRuntime {
         "Model %@ works again, switched back from %@": "Модель %@ снова отвечает, вернулся на неё с %@",
         "Model %@: limit pause is over, checking it with this request":
             "Модель %@: пауза после лимита кончилась, проверяю её этим запросом",
-        "Limit pause is over — the next request checks it": "Пауза после лимита кончилась — проверит следующий запрос",
+        "Ready to check on the next request": "Проверка при следующем запросе",
         "In limit — checking in %@": "В лимите — проверка через %@",
         "provider: reset in %@ (not used)": "провайдер: сброс через %@ (не используется)",
         "Working": "Работает",

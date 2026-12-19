@@ -11,11 +11,13 @@ package enum RoutedToolTurnLogic {
     /// HTTP target of the writer roles (the chat tool loop speaks to an
     /// OpenAI-compatible endpoint).
     package struct WriterTarget: Equatable {
+        package let providerID: String
         package let baseURL: String
         package let apiKey: String?
         package let model: String
 
-        package init(baseURL: String, apiKey: String? = nil, model: String) {
+        package init(providerID: String = "", baseURL: String, apiKey: String? = nil, model: String) {
+            self.providerID = providerID
             self.baseURL = baseURL
             self.apiKey = apiKey
             self.model = model
@@ -35,12 +37,12 @@ package enum RoutedToolTurnLogic {
         case skip
     }
 
-    /// - Input: вид транспорта роли. - Output: цель для цикла чата или nil.
+    /// - Input: вид транспорта роли и ID назначенного провайдера. - Output: цель для цикла чата или nil.
     /// - What: только OpenAI-совместимый транспорт умеет цикл инструментов чата.
     /// - Dependencies: `RoleTransportKind`.
-    package static func writerTarget(for kind: RoleTransportKind) -> WriterTarget? {
+    package static func writerTarget(for kind: RoleTransportKind, providerID: String = "") -> WriterTarget? {
         if case .openAICompatible(let baseURL, let apiKey, let model) = kind {
-            return WriterTarget(baseURL: baseURL, apiKey: apiKey, model: model)
+            return WriterTarget(providerID: providerID, baseURL: baseURL, apiKey: apiKey, model: model)
         }
         return nil
     }

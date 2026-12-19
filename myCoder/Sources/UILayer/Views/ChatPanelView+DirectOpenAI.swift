@@ -10,9 +10,7 @@ extension ChatPanelView {
     /// - What: runs one direct-provider turn: history assembly, text tool loop with approvals, parallel eligible calls, background-result injection and final persistence.
     /// - Dependencies: DirectChatStreamer, ProjectWebToolExecutor, messageStore, appState.
     package func runOpenAICompatibleDirectTurn(
-        baseURL: String,
-        apiKey: String?,
-        model: String,
+        primary: RotationTarget,
         assistantID: String,
         sendSessionID: String?,
         modelText: String,
@@ -23,6 +21,9 @@ extension ChatPanelView {
         agentMode: AgentMode,
         isProjectlessTurn: Bool
     ) async {
+        let baseURL = primary.baseURL
+        let apiKey = primary.apiKey
+        let model = primary.model
         // Prior turns = everything strictly before the current user message.
         // `dropLast(2)` was wrong: a warning notice inserted before the
         // assistant placeholder cut a real answer out of history (audit P1).
@@ -54,7 +55,7 @@ extension ChatPanelView {
         )
         // Round 8 P4: show a visible waiting state (the old flow left an
         // empty streaming bubble with no indication for up to 120 s).
-        let providerName = appState.customProviders.first(where: { $0.id == appState.selectedProviderID })?.name
+        let providerName = appState.customProviders.first(where: { $0.id == primary.providerID })?.name
         await MainActor.run {
             self.messageStore.update(id: assistantID) { msg in
                 msg.content = SendStatusText.waitingForResponse(modelID: model, providerName: providerName)
@@ -97,7 +98,7 @@ extension ChatPanelView {
         }
         // Предел и решения цикла — в `DirectTurnLoopLogic`.
         let maxIterations = DirectTurnLoopLogic.maxIterations
-        let rotationTargets = await MainActor.run { directRotationTargets(baseURL: baseURL, apiKey: apiKey, model: model) }
+        let rotationTargets = await MainActor.run { directRotationTargets(primary: primary) }
         // Один ход через общий TurnEngine (книга, п. 3.1): транспорт оборачивает
         // ротацию моделей, гейт решает по карточкам, исполнитель исполняет
         // вызовы; UI только применяет события.
@@ -110,8 +111,7 @@ extension ChatPanelView {
         let transport = RotatingChatTransport(
             targets: rotationTargets,
             currentTargets: {
-                self.directRotationTargets(baseURL: baseURL, apiKey: apiKey, model: model,
-                                           primaryID: rotationTargets.first?.providerID)
+                self.directRotationTargets(primary: primary)
             },
             retryNow: retryNowSignal,
             consoleSessionID: sendSessionID,
@@ -156,7 +156,9 @@ extension ChatPanelView {
         let repairer = toolCallRepairService(sessionID: sendSessionID, model: model, turnID: assistantID).engineRepairer()
         let engine = TurnEngine(transport: transport, executor: toolExecutor, approvals: approvalGate,
                                 repairer: repairer)
-        let nativeTools = instruction.contract.nativeTools(supported: appState.supportsToolcallForSelection)
+        let nativeTools = instruction.contract.nativeTools(supported: ProviderCapabilityGates.canUseTools(
+            modelID: model, providerID: primary.providerID,
+            providers: appState.serverProviders, customProviders: appState.customProviders))
         do {
             try await engine.run(
                 TurnRequest(
@@ -231,7 +233,7 @@ extension ChatPanelView {
             // Индикатор здоровья провайдера совпадает с последним ответом.
             ProviderHealthStore.shared.record(
                 ProviderHealthLogic.classify(error: error),
-                providerID: appState.selectedProviderID)
+                providerID: primary.providerID)
             await MainActor.run {
                 self.appState.isLoading = false
                 self.appState.endGeneration(sessionID: sendSessionID)

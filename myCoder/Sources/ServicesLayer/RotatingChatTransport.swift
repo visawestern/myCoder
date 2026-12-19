@@ -99,10 +99,11 @@ package final class RotatingChatTransport: ChatTransport {
     private func run(request: TurnRequest,
                      continuation: AsyncThrowingStream<TransportEvent, Error>.Continuation) async throws -> DirectChatResult {
         // Снимок на один запрос. Перестановка не прерывает активный стрим.
-        let refreshed = await currentTargets?()
-        let targets = refreshed.flatMap { $0.isEmpty ? nil : $0 } ?? self.targets
-        guard targets.count > 1 else {
-            let target = targets.first ?? RotationTarget(
+        var runner = ModelRotationRunner(targets: targets, store: cooldowns)
+        runner.currentTargets = currentTargets
+        let active = await runner.activeTargets()
+        guard active.count > 1 else {
+            let target = active.first ?? RotationTarget(
                 providerID: "", baseURL: "", apiKey: nil, model: request.model)
             return try await RequestRetryPolicy.withRetries(retryNow: retryNow, onStatus: { notice in
                 continuation.yield(.notice("⚠︎ " + notice.text))
@@ -119,7 +120,6 @@ package final class RotatingChatTransport: ChatTransport {
                 }
             }
         }
-        var runner = ModelRotationRunner(targets: targets, store: cooldowns)
         runner.retryNow = retryNow
         runner.reduceRequest = { [fixes] target in fixes.reduce(model: target.model) }
         runner.advisor = advisor

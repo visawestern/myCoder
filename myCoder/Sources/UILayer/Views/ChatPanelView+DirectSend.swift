@@ -29,7 +29,7 @@ extension ChatPanelView {
         let agentMode = prepared.agentMode
         let sendOptions = prepared.sendOptions
         let localProviders = prepared.localProviders
-        let route = prepared.route
+        let route = prepared.capturedRoute.route
         let turnSessionID = prepared.turnSessionID
         let capturedProjectRoot = prepared.capturedProjectRoot
         let capturedToolRoot = prepared.capturedToolRoot
@@ -82,6 +82,14 @@ extension ChatPanelView {
         }
         let mcpDiscovery = await discoverMCPForRoute(route, sessionID: sendSessionID)
         let mcpUnavailable = mcpDiscovery.unavailable
+        // Plan item 9: the point-context budget uses the model's FULL context
+        // window (effective limit from the catalog/overrides). The compiler
+        // then fits system+evidence+request inside it.
+        let fullWindowTokens = ContextBudgetLogic.effectiveContextLimit(
+            modelID: capturedModelID,
+            providerID: prepared.capturedRoute.providerID.isEmpty ? nil : prepared.capturedRoute.providerID,
+            serverProviders: appState.serverProviders
+        )
         let instruction = ChatPanelView.turnInstruction(
             route: route,
             userRules: turnParams.systemPrompt ?? "",
@@ -92,7 +100,7 @@ extension ChatPanelView {
             localPlan: localPlan,
             priorTurns: priorTurnsForContext,
             isGoalTurn: appState.sessionGoal(forSession: sendSessionID) != nil,
-            contextLimitTokens: selectedContextLimit,
+            contextLimitTokens: fullWindowTokens,
             forceAllTools: takeAllToolsRequest(),
             interactionMode: appState.settings.interactionMode,
             mcpTools: mcpDiscovery.tools,
@@ -123,14 +131,6 @@ extension ChatPanelView {
         let boundedQuery = PointContextQueryLogic.bounded(message: text, plan: mergedPlan)
         let contextQuery = boundedQuery.searchText
         let indexedFileCount = pointContextRecords.count
-        // Plan item 9: the point-context budget uses the model's FULL context
-        // window (effective limit from the catalog/overrides). The compiler
-        // then fits system+evidence+request inside it.
-        let fullWindowTokens = ContextBudgetLogic.effectiveContextLimit(
-            modelID: capturedModelID,
-            providerID: appState.selectedProviderID.isEmpty ? nil : appState.selectedProviderID,
-            serverProviders: appState.serverProviders
-        )
         // Plan item 10: LSP-assisted point context — probe diagnostics for the
         // most relevant candidate files; unavailable servers simply yield no
         // section (honest skip), never fabricated data.
@@ -307,11 +307,9 @@ extension ChatPanelView {
 
         do {
             // ── Local / custom OpenAI-compatible branch ──────────
-            if case .openAICompatible(let baseURL, let apiKey, let model) = route {
+            if let primary = prepared.capturedRoute.primary {
                 await runOpenAICompatibleDirectTurn(
-                    baseURL: baseURL,
-                    apiKey: apiKey,
-                    model: model,
+                    primary: primary,
                     assistantID: assistantID,
                     sendSessionID: sendSessionID,
                     modelText: modelText,

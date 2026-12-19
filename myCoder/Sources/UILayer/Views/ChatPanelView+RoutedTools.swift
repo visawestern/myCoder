@@ -120,7 +120,8 @@ package struct ChatRoutedTurnPresenter: RoutedTurnPresenter {
     package func runWriter(target: RoutedToolTurnLogic.WriterTarget, text: String, messageID: String,
                            input: RoutedToolTurnInput) async -> String {
         await view.runOpenAICompatibleDirectTurn(
-            baseURL: target.baseURL, apiKey: target.apiKey, model: target.model,
+            primary: RotationTarget(providerID: target.providerID, baseURL: target.baseURL,
+                                    apiKey: target.apiKey, model: target.model),
             assistantID: messageID, sendSessionID: input.sendSessionID,
             modelText: text, files: input.files, images: input.images,
             preparation: input.preparation, instruction: input.instruction,

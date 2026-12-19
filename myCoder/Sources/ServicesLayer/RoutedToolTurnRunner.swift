@@ -242,7 +242,7 @@ package struct RoutedToolTurnRunner {
                        state: inout RoutedToolTurnState) async -> Bool {
         let kind = RoleTransportResolver.kind(for: assignment, context: snapshot.context)
         let startedAt = Date()
-        guard let target = RoutedToolTurnLogic.writerTarget(for: kind) else {
+        guard let target = RoutedToolTurnLogic.writerTarget(for: kind, providerID: assignment.providerID) else {
             state.entries.append(RoutedToolTurnLogic.journalEntry(
                 role: role, assignment: assignment, sessionID: input.sendSessionID,
                 startedAt: startedAt, inputs: [], result: nil, error: RoutedToolTurnLogic.textOnlyNote))

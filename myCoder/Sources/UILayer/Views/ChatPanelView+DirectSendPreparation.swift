@@ -11,7 +11,7 @@ package struct DirectSendPreparationResult {
     package var agentMode: AgentMode
     package var sendOptions: MessageSendOptions
     package var localProviders: [LocalProviderConfig]
-    package var route: SendRoute
+    package let capturedRoute: CapturedDirectRoute
     package var turnSessionID: String?
     package var capturedProjectRoot: String
     package var capturedToolRoot: String
@@ -29,14 +29,14 @@ package struct DirectSendPreparationResult {
     /// первыми: кандидаты точечного контекста на «продолжай».
     package var focusFiles: [String] = []
 
-    package init(assistantID: String, selectedID: String? = nil, messageID: String, agentMode: AgentMode, sendOptions: MessageSendOptions, localProviders: [LocalProviderConfig], route: SendRoute, turnSessionID: String? = nil, capturedProjectRoot: String, capturedToolRoot: String, capturedModelID: String, capturedParameters: ModelCallParameters, priorTurnsForContext: [ChatHistoryBuilder.Turn], earlyPreparedSessionID: String? = nil, sendSessionID: String? = nil, appendedUserMessageID: String? = nil, earlySendInfo: MessageSendInfo) {
+    package init(assistantID: String, selectedID: String? = nil, messageID: String, agentMode: AgentMode, sendOptions: MessageSendOptions, localProviders: [LocalProviderConfig], capturedRoute: CapturedDirectRoute, turnSessionID: String? = nil, capturedProjectRoot: String, capturedToolRoot: String, capturedModelID: String, capturedParameters: ModelCallParameters, priorTurnsForContext: [ChatHistoryBuilder.Turn], earlyPreparedSessionID: String? = nil, sendSessionID: String? = nil, appendedUserMessageID: String? = nil, earlySendInfo: MessageSendInfo) {
         self.assistantID = assistantID
         self.selectedID = selectedID
         self.messageID = messageID
         self.agentMode = agentMode
         self.sendOptions = sendOptions
         self.localProviders = localProviders
-        self.route = route
+        self.capturedRoute = capturedRoute
         self.turnSessionID = turnSessionID
         self.capturedProjectRoot = capturedProjectRoot
         self.capturedToolRoot = capturedToolRoot
@@ -67,9 +67,11 @@ extension ChatPanelView {
         existingUserMessageID: String?,
         explicitSessionID: String?
     ) async -> DirectSendPreparationResult? {
+        let capturedProviderID = appState.selectedProviderID
+        let capturedModelID = appState.effectiveSelectedModel()
         if let error = SendReadinessLogic.connectionValidationError(
             serverConnected: appState.serverConnected,
-            selectedProviderID: appState.selectedProviderID,
+            selectedProviderID: capturedProviderID,
             customProviders: appState.customProviders,
             localProviderIDs: appState.localProviderIDs,
             serverProviderIDs: appState.serverProviders.map(\.id)
@@ -93,8 +95,8 @@ extension ChatPanelView {
         let sendOptions = SessionSendLogic.buildSendOptions(
             agentMode: agentMode,
             selectedVariant: appState.selectedVariant.isEmpty ? nil : appState.selectedVariant,
-            modelID: appState.effectiveSelectedModel(),
-            selectedProviderID: appState.selectedProviderID,
+            modelID: capturedModelID,
+            selectedProviderID: capturedProviderID,
             providers: appState.serverProviders,
             customProviders: appState.customProviders,
             messageID: messageID,
@@ -104,7 +106,7 @@ extension ChatPanelView {
         if let error = SendReadinessLogic.sendValidationError(
             modelID: appState.selectedModel,
             providerID: sendOptions.providerID,
-            effectiveModelID: appState.effectiveSelectedModel()
+            effectiveModelID: capturedModelID
         ) {
             await MainActor.run {
                 self.recordRejectedSend(
@@ -122,14 +124,15 @@ extension ChatPanelView {
 
         let localProviders = LocalProviderLogic.load(defaults: appState.defaults)
         let route = SendRouteResolver.route(
-            selectedProviderID: appState.selectedProviderID,
-            selectedModel: appState.effectiveSelectedModel(),
+            selectedProviderID: capturedProviderID,
+            selectedModel: capturedModelID,
             serverConnected: appState.serverConnected,
             isACP: appState.isSelectedACPProvider,
             customProviders: appState.customProviders,
             localProviders: localProviders,
             serverProviderIDs: appState.serverProviders.map(\.id)
         )
+        let capturedRoute = CapturedDirectRoute(providerID: capturedProviderID, route: route)
         // A turn belongs to the chat it was started in. Every `await` below
         // can span a chat switch (background generation), so the turn must
         // capture its session now and never read the visible one again.
@@ -155,7 +158,6 @@ extension ChatPanelView {
         )
         // C2: папка инструментов — чата хода, не видимого чата.
         let capturedToolRoot = await MainActor.run { appState.toolWorkingDirectory(forSession: turnSessionID) }
-        let capturedModelID = appState.effectiveSelectedModel()
         let capturedParameters = ModelParameterResolver.parameters(for: capturedModelID)
         // The context-assembly log opens with the user's own request; every
         // later action is recorded against it (user directive 2026-11-07).
@@ -230,7 +232,7 @@ extension ChatPanelView {
                 sessionID: sendSessionID
             )
         }
-        let earlySendModelID = sendOptions.modelID ?? appState.effectiveSelectedModel()
+        let earlySendModelID = sendOptions.modelID ?? capturedModelID
         let earlySendInfo = MessageSendInfo(
             parameters: ModelParameterResolver.parameters(for: earlySendModelID),
             modelID: earlySendModelID,
@@ -277,7 +279,7 @@ extension ChatPanelView {
             agentMode: agentMode,
             sendOptions: sendOptions,
             localProviders: localProviders,
-            route: route,
+            capturedRoute: capturedRoute,
             turnSessionID: turnSessionID,
             capturedProjectRoot: capturedProjectRoot,
             capturedToolRoot: capturedToolRoot,

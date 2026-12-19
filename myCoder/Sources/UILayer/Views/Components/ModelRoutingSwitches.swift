@@ -130,7 +130,7 @@ package struct ModelRotationSection: View {
                 Spacer()
                 addMenu
             }
-            Text(L.t("On a limit or repeated errors the turn continues on the next model. An unavailable model is checked every 5 minutes, whatever reset time the provider claims, and the first one comes back as soon as it works. The turn never gives up by itself: only Stop ends it."))
+            Text(L.t("The model selected for the turn is tried first. Drag to change backup priority for the next request. Unavailable models are checked after 5 minutes, regardless of the provider’s reset time. Stop cancels the wait."))
                 .interfaceFont(size: 9)
                 .foregroundColor(Color.mimo.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -144,6 +144,19 @@ package struct ModelRotationSection: View {
         }
         .coordinateSpace(name: listSpace)
         .onAppear(perform: load)
+    }
+
+    /// - Input: причина временного исключения модели из цепочки.
+    /// - Output: ключ строки с оставшимся временем.
+    /// - What: отказ в доступе, отсутствие модели и квота требуют разных действий.
+    /// - Dependencies: ModelCooldownReason.
+    package static func countdownFormat(_ reason: ModelCooldownReason?) -> String {
+        switch reason {
+        case .credentialsRejected: return "Key rejected — checking in %@"
+        case .notFound: return "Model not found — checking in %@"
+        case .rateLimited: return "In limit — checking in %@"
+        case .unavailable, nil: return "Unavailable — checking in %@"
+        }
     }
 
     private var addMenu: some View {
@@ -230,8 +243,9 @@ package struct ModelRotationSection: View {
                 } else {
                     switch availability {
                     case .resting(let until, let claimed):
-                        Text(L.t("In limit — checking in %@",
-                                  ModelRotationLogic.humanDuration(until.timeIntervalSince(now))))
+                        let reason = appState.environment.modelCooldowns.cooldownReason(for: key)
+                        Text(L.t(Self.countdownFormat(reason),
+                                 ModelRotationLogic.humanDuration(until.timeIntervalSince(now))))
                             .foregroundColor(Color.mimo.warning)
                         if let claimed, claimed > now {
                             Text(L.t("provider: reset in %@ (not used)",
@@ -239,7 +253,7 @@ package struct ModelRotationSection: View {
                                 .foregroundColor(Color.mimo.textMuted)
                         }
                     case .checkDue:
-                        Text(L.t("Limit pause is over — the next request checks it"))
+                        Text(L.t("Ready to check on the next request"))
                             .foregroundColor(Color.mimo.warning)
                     case .working:
                         Text(L.t("Working"))
