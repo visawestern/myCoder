@@ -2,6 +2,7 @@ import Foundation
 
 import MyCoderCore
 import MyCoderStorage
+import MyCoderServicesLogging
 /// Runs a `task` tool call as a real sub-agent chat: a child ChatSession is
 /// created in the same database as the parent chat, every model response is
 /// persisted there, and the final text is returned to the parent model as the
@@ -22,6 +23,25 @@ package enum SubagentRunner {
     ]
 
     package static let maxToolIterations = 6
+
+    /// - Input: инструменты, которые подагент получил в контракте.
+    /// - Output: строки консоли: заголовок с числом и перечень имён, каждая
+    ///   не длиннее 400 знаков.
+    /// - What: тот же вид, что у строки контракта обычного хода (п. 2.3).
+    /// - Dependencies: `WebEmulatedTool`.
+    package static func contractLines(_ tools: [WebEmulatedTool]) -> [String] {
+        var lines = ["контракт подагента: \(tools.count) инструментов"]
+        var line = "включены:"
+        for name in tools.map(\.rawValue) {
+            if line.count + name.count + 2 > 400 {
+                lines.append(line)
+                line = "включены:"
+            }
+            line += (line == "включены:" ? " " : ", ") + name
+        }
+        if line != "включены:" { lines.append(line) }
+        return lines
+    }
     package static let maxTitleLength = 60
 
     /// Where the sub-agent model call goes. Mirrors the parent chat's send
@@ -125,6 +145,8 @@ package enum SubagentRunner {
         Call these tools with a ```tool JSON block; the host executes them and returns a tool_result:
         \(ToolInstructionGuide.build(tools: toolList, agentMode: .build))
         """
+        // Контракт подагента виден в консоли его чата, как у обычного хода (п. 2.3).
+        for line in contractLines(toolList) { await ChatConsoleLog.record(child.id, line) }
         let systemPrompt = (context.directives.isEmpty
             ? basePrompt
             : basePrompt + "\n\n" + context.directives.joined(separator: "\n")) + toolContract

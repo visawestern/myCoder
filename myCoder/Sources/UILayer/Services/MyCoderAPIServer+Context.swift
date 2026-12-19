@@ -53,10 +53,18 @@ extension MyCoderAPIServer {
             let agentMode = appState.agentMode
             let isProject = !projectPath.isEmpty
             let isGoalTurn = appState.selectedSession?.sessionGoal != nil
+            // Окно модели и режим взаимодействия — те же, что у отправки:
+            // без них превью собирало промпт и контракт большой модели в
+            // режиме по умолчанию, а ход — по бюджету и режиму (книга, п. 2.3).
+            let contextLimit = ContextBudgetLogic.effectiveContextLimit(
+                modelID: appState.effectiveSelectedModel(), providerID: appState.selectedProviderID,
+                serverProviders: appState.serverProviders)
+            let interactionMode = appState.settings.interactionMode
             let buildInstruction = { (plan: LocalQueryPlanResult?) -> String in
                 TurnDelivery.systemInstruction(
                     route: route, userRules: rules, projectRoot: toolRoot,
                     isProject: isProject, agentMode: agentMode,
+                    contextLimitTokens: contextLimit, interactionMode: interactionMode,
                     message: message, localPlan: plan,
                     isGoalTurn: isGoalTurn)
             }
