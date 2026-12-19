@@ -144,7 +144,7 @@ package class MessageStore: ObservableObject {
         self.maxVisible = maxVisible
         self.pruneBuffer = pruneBuffer
         self.streamingWriter = streamingWriter ?? StreamingMessageWriter { [weak self] message, sessionID in
-            self?.dbBridge.saveMessage(message, sessionId: sessionID)
+            self?.saveHistoryMessage(message, sessionID: sessionID)
         }
     }
 
@@ -342,7 +342,7 @@ package class MessageStore: ObservableObject {
             AppLog.append("❌ MessageStore.append: currentSessionID is nil, message \(message.id) not saved")
         } else {
             AppLog.append("📝 MessageStore.append: saving message \(message.id) to session \(key)")
-            dbBridge.saveMessage(message, sessionId: key)
+            saveHistoryMessage(message, sessionID: key)
         }
         refreshStreamingSessions()
     }
@@ -418,6 +418,7 @@ package class MessageStore: ObservableObject {
         streamingWriter.cancel(id: id)
         if !key.isEmpty {
             dbBridge.deleteMessage(id: id)
+            updateHistoryFailure(id: id, sessionID: key, failed: false)
         }
         refreshStreamingSessions()
         return true
@@ -466,6 +467,7 @@ package class MessageStore: ObservableObject {
         streamingWriter.flushAll()
         objectWillChange.send()
         feeds.removeAll()
+        unsavedHistoryIDs.removeAll()
         currentSessionID = nil
         loadingSessionID = nil
         loadedSessionID = nil
@@ -558,5 +560,37 @@ package class MessageStore: ObservableObject {
         scheduleRenderedPrewarm(messages: allLoaded, projectRoot: root)
     }
 
+    // MARK: - Durable history status
 
+    private var unsavedHistoryIDs: [String: Set<String>] = [:]
+
+    package var hasUnsavedHistoryChanges: Bool {
+        unsavedHistoryIDs[visibleKey]?.isEmpty == false
+    }
+
+    /// - Input: снимок сообщения и его чат.
+    /// - Output: состояние видимого предупреждения зависит от исхода записи.
+    /// - What: сохраняет один раз; не повторяет запрос модели или транзакцию.
+    /// - Dependencies: `MessagePersistenceReporting`.
+    private func saveHistoryMessage(_ message: Message, sessionID: String) {
+        let bridge = dbBridge
+        guard let reporting = bridge as? any MessagePersistenceReporting else {
+            bridge.saveMessage(message, sessionId: sessionID)
+            return
+        }
+        let saved = reporting.saveMessageReportingFailure(message, sessionId: sessionID)
+        updateHistoryFailure(id: message.id, sessionID: sessionID, failed: !saved)
+    }
+
+    /// - Input: id сообщения и чата, признак последнего отказа.
+    /// - Output: обновляет только этот id, без перерисовки других чатов.
+    /// - What: успешная запись одного сообщения не скрывает сбой другого.
+    /// - Dependencies: `unsavedHistoryIDs`.
+    private func updateHistoryFailure(id: String, sessionID: String, failed: Bool) {
+        guard (unsavedHistoryIDs[sessionID]?.contains(id) == true) != failed else { return }
+        if sessionID == visibleKey { objectWillChange.send() }
+        if failed { unsavedHistoryIDs[sessionID, default: []].insert(id) }
+        else { unsavedHistoryIDs[sessionID]?.remove(id) }
+        if unsavedHistoryIDs[sessionID]?.isEmpty == true { unsavedHistoryIDs.removeValue(forKey: sessionID) }
+    }
 }

@@ -74,6 +74,17 @@ package protocol MessageHistoryBridging: AnyObject, Sendable {
 
 extension DatabaseBridge: MessageHistoryBridging {}
 
+/// Optional durable outcome for the chat writer, separate from history repair.
+package protocol MessagePersistenceReporting: MessageHistoryBridging {
+    /// - Input: снимок сообщения и id чата.
+    /// - Output: подтверждение завершившейся SQLite транзакции.
+    /// - What: сообщает результат записи без повторной отправки запроса модели.
+    /// - Dependencies: `Message`.
+    func saveMessageReportingFailure(_ message: Message, sessionId: String) -> Bool
+}
+
+extension DatabaseBridge: MessagePersistenceReporting {}
+
 
 /// The durable SQLite implementation can conditionally repair an incomplete
 /// snapshot. A bridge without this capability must never fall back to saveMessage.

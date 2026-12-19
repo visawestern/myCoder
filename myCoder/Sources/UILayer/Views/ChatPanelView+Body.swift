@@ -52,6 +52,8 @@ extension ChatPanelView {
                 .padding(.bottom, 4)
             }
 
+            ChatHistorySaveWarning(isVisible: messageStore.hasUnsavedHistoryChanges)
+
             BottomInputBar(
                 messageText: $messageText,
                 onSend: sendMessage,

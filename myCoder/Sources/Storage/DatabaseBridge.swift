@@ -485,6 +485,14 @@ package final class DatabaseBridge: ObservableObject, Sendable {
     /// - What: одной транзакцией обновляет сообщение и заменяет все его части.
     /// - Dependencies: `DatabaseManager.inTransaction`, `insertMessage`, `saveMessagePart`.
     package func saveMessage(_ message: Message, sessionId: String) {
+        _ = saveMessageReportingFailure(message, sessionId: sessionId)
+    }
+
+    /// - Input: сообщение и id чата.
+    /// - Output: true только после завершившейся транзакции; false при отказе.
+    /// - What: сохраняет тело и части атомарно; пишет ошибку в AppLog.
+    /// - Dependencies: `DatabaseManager.inTransaction`, `AppLog.reportFailure`.
+    package func saveMessageReportingFailure(_ message: Message, sessionId: String) -> Bool {
         AppLog.debug("💾 saveMessage: id=\(message.id), session=\(sessionId)")
         do {
             // Обновление сообщения, удаление старых частей и вставка новых —
@@ -513,8 +521,10 @@ package final class DatabaseBridge: ObservableObject, Sendable {
                 }
             }
             AppLog.debug("💾 saveMessage: insertMessage + \(message.parts.count) parts succeeded")
+            return true
         } catch {
-            AppLog.append("❌ Failed to save message: \(error)")
+            AppLog.reportFailure("Save message to chat history", error: error)
+            return false
         }
     }
 
