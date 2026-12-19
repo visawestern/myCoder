@@ -33,8 +33,9 @@ struct ScopedChatConsoleTests {
 
     @Test("Журнал открывает свой файл, отделяет прошлый запуск и не читает соседа")
     func independentHistoryAndRevealURL() async throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("mycoder-console-(UUID().uuidString)", isDirectory: true)
+        let temporaryDirectory = ProcessInfo.processInfo.environment["TMPDIR"]
+            .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? FileManager.default.temporaryDirectory
+        let root = temporaryDirectory.appendingPathComponent("mycoder-console-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let aDir = root.appendingPathComponent("a", isDirectory: true)
