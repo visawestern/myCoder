@@ -127,6 +127,13 @@ extension ChatPanelView {
             currentTargets: {
                 self.directRotationTargets(primary: primary)
             },
+            authorizeTarget: { target in
+                guard appState.environment.turnPhases.isActive(turn) else { throw CancellationError() }
+                let custom = appState.customProviders
+                let local = LocalProviderLogic.load(defaults: appState.defaults)
+                try DirectRequestDispatch.validate(primary, custom: custom, local: local)
+                try DirectRequestDispatch.validate(target, custom: custom, local: local)
+            },
             retryNow: retryNowSignal,
             consoleSessionID: sendSessionID,
             console: appState.environment.console,
@@ -256,9 +263,11 @@ extension ChatPanelView {
             let terminal: TurnPhase = cancelled ? .cancelled : .failed(reason: error.localizedDescription)
             await MainActor.run {
                 guard self.appState.environment.turnPhases.isActive(turn) else { return }
-                ProviderHealthStore.shared.record(
-                    ProviderHealthLogic.classify(error: error),
-                    providerID: primary.providerID)
+                if !(error is DirectRouteInvalidated) {
+                    ProviderHealthStore.shared.record(
+                        ProviderHealthLogic.classify(error: error),
+                        providerID: primary.providerID)
+                }
                 if finishesTurn || cancelled { self.appState.endGeneration(turn, phase: terminal) }
                 if cancelled {
                     // Stop pressed: keep whatever already streamed in

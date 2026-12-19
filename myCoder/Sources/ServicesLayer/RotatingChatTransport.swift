@@ -12,6 +12,7 @@ import MyCoderServicesLogging
 package final class RotatingChatTransport: ChatTransport {
     private let targets: [RotationTarget]
     private let currentTargets: (@MainActor () -> [RotationTarget])?
+    private let authorizeTarget: (@MainActor @Sendable (RotationTarget) throws -> Void)?
     private let session: URLSession?
     private let retryNow: RetryNowSignal?
     /// Часы тишины стрима (книга, п. 1.3): порог карточки и её действия.
@@ -41,6 +42,7 @@ package final class RotatingChatTransport: ChatTransport {
 
     package init(targets: [RotationTarget],
                  currentTargets: (@MainActor () -> [RotationTarget])? = nil,
+                 authorizeTarget: (@MainActor @Sendable (RotationTarget) throws -> Void)? = nil,
                  session: URLSession? = nil,
                  retryNow: RetryNowSignal? = nil,
                  consoleSessionID: String? = nil,
@@ -56,6 +58,7 @@ package final class RotatingChatTransport: ChatTransport {
                  cooldowns: ModelCooldownStore = ModelCooldownStore()) {
         self.targets = targets
         self.currentTargets = currentTargets
+        self.authorizeTarget = authorizeTarget
         self.session = session
         self.retryNow = retryNow
         self.consoleSessionID = consoleSessionID
@@ -160,7 +163,15 @@ package final class RotatingChatTransport: ChatTransport {
     private func attempt(target: RotationTarget,
                          request: TurnRequest,
                          continuation: AsyncThrowingStream<TransportEvent, Error>.Continuation) async throws -> DirectChatResult {
-        continuation.yield(.requestStarted)
+        let authorizeDispatch: DirectRequestDispatch.Authorization?
+        if let authorizeTarget {
+            authorizeDispatch = { try authorizeTarget(target) }
+        } else {
+            authorizeDispatch = nil
+        }
+        // Each real dispatch emits its own start after the last safety check.
+        // A blocked correction, reconnect or completion fallback emits none.
+        let onDispatchStarted: @Sendable () -> Void = { _ = continuation.yield(.requestStarted) }
         let parameters = fixes.parameters(for: target.model)
         do {
             var lastReasoning = 0
@@ -197,6 +208,8 @@ package final class RotatingChatTransport: ChatTransport {
                     }
                 },
                 onOutputLimitWarning: { continuation.yield(.outputLimitWarning) },
+                authorizeDispatch: authorizeDispatch,
+                onDispatchStarted: onDispatchStarted,
                 onUpdate: { update in
                     continuation.yield(.text(update.content))
                     progress.publish(update, to: continuation)
@@ -230,7 +243,9 @@ package final class RotatingChatTransport: ChatTransport {
                 parameters: parameters,
                 transport: fallbackTransport,
                 quotaGate: quotaGate,
-                onQuotaWait: { message in continuation.yield(.notice(message)) })
+                onQuotaWait: { message in continuation.yield(.notice(message)) },
+                authorizeDispatch: authorizeDispatch,
+                onDispatchStarted: onDispatchStarted)
             continuation.yield(.text(fallback.content))
             // Откат обязан отдать и вызовы, иначе блок ```tool остаётся прозой
             // и не исполняется (ревью 860c9f4).

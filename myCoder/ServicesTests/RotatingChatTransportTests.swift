@@ -329,3 +329,185 @@ extension RotatingChatTransportTests {
         #expect(events.contains { if case .toolCall(let call) = $0 { return call.name == "write_file" }; return false })
     }
 }
+
+extension RotatingChatTransportTests {
+    private enum RouteEdit: String, CaseIterable, Sendable {
+        case removed, disabled, newAddress, stop
+    }
+
+    @MainActor
+    private final class DispatchCatalog {
+        let primary: RotationTarget
+        let backup: RotationTarget
+        var records: [CustomProvider]
+        var pickedProviderID: String
+        var checks = 0
+        var updateAt: Int?
+        var applyEdit: (() -> Void)?
+
+        init(primary: RotationTarget, backup: RotationTarget) {
+            self.primary = primary
+            self.backup = backup
+            self.pickedProviderID = primary.providerID
+            self.records = [primary, backup].map {
+                CustomProvider(id: $0.providerID, name: $0.providerID, type: .openAI,
+                               baseURL: $0.baseURL, requiresAPIKey: false)
+            }
+        }
+
+        func authorize(_ target: RotationTarget) throws {
+            checks += 1
+            if checks == updateAt { applyEdit?() }
+            try DirectRequestDispatch.validate(primary, custom: records, local: [])
+            try DirectRequestDispatch.validate(target, custom: records, local: [])
+        }
+    }
+
+    @MainActor
+    private func dispatchFixture() -> DispatchCatalog {
+        DispatchCatalog(
+            primary: RotationTarget(providerID: UUID().uuidString, baseURL: "http://\(host())/v1",
+                                    apiKey: nil, model: "shared-model"),
+            backup: RotationTarget(providerID: UUID().uuidString, baseURL: "http://\(host())/v1",
+                                   apiKey: nil, model: "shared-model"))
+    }
+
+    @MainActor
+    private func routeTransport(_ catalog: DispatchCatalog, cooldowns: ModelCooldownStore = ModelCooldownStore()) -> RotatingChatTransport {
+        let fake = session()
+        return RotatingChatTransport(
+            targets: [catalog.primary, catalog.backup],
+            currentTargets: { [catalog.backup] },
+            authorizeTarget: { try catalog.authorize($0) },
+            session: fake,
+            fallbackTransport: URLSessionDirectChatTransport(session: fake),
+            cooldowns: cooldowns)
+    }
+
+    @MainActor
+    @Test("Picker changes while Direct prepares; captured account wins over a same-named model")
+    func pickerDoesNotReroute() async throws {
+        let catalog = dispatchFixture()
+        let a = try #require(URL(string: catalog.primary.baseURL)?.host)
+        let b = try #require(URL(string: catalog.backup.baseURL)?.host)
+        FakeProvider.register(host: a, responses: [(200, sse("A"))])
+        FakeProvider.register(host: b, responses: [(200, sse("B"))])
+        catalog.updateAt = 2
+        catalog.applyEdit = { [weak catalog] in catalog?.pickedProviderID = catalog?.backup.providerID ?? "" }
+        let transport = routeTransport(catalog)
+        let events = try await collect(transport.stream(TurnRequest(messages: [], model: catalog.primary.model)))
+        #expect(catalog.pickedProviderID == catalog.backup.providerID)
+        #expect(events.contains(.text("A")))
+        #expect(events.filter { $0 == .requestStarted }.count == 1)
+        let started = try #require(events.firstIndex(of: .requestStarted))
+        let answer = try #require(events.firstIndex(of: .text("A")))
+        #expect(started < answer)
+        #expect(FakeProvider.count(host: a) == 1)
+        #expect(FakeProvider.count(host: b) == 0)
+    }
+
+    @MainActor
+    @Test("Remove/disable/move or Stop between preflight and first SSE POST: do not send or rotate",
+          arguments: RouteEdit.allCases)
+    private func rejectBeforeFirstPost(_ edit: RouteEdit) async throws {
+        let catalog = dispatchFixture()
+        let replacement = host()
+        let a = try #require(URL(string: catalog.primary.baseURL)?.host)
+        let b = try #require(URL(string: catalog.backup.baseURL)?.host)
+        for host in [a, b, replacement] {
+            FakeProvider.register(host: host, responses: [(200, sse("not expected"))])
+        }
+        catalog.updateAt = 2 // after quota/readiness, immediately before URLSession.bytes
+        catalog.applyEdit = { [weak catalog] in
+            guard let catalog else { return }
+            switch edit {
+            case .removed: catalog.records.removeFirst()
+            case .disabled: catalog.records[0].isEnabled = false
+            case .newAddress: catalog.records[0].baseURL = "http://\(replacement)/v1"
+            case .stop: withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }
+        let cooldowns = ModelCooldownStore()
+        let transport = routeTransport(catalog, cooldowns: cooldowns)
+        let request = TurnRequest(messages: [], model: catalog.primary.model)
+        var events: [TransportEvent] = []
+        do {
+            for try await event in try await transport.stream(request) { events.append(event) }
+            Issue.record("Expected a rejected physical Direct dispatch.")
+        } catch {
+            #expect(edit == .stop ? error is CancellationError : error is DirectRouteInvalidated)
+        }
+        #expect(!events.contains(.requestStarted))
+        #expect(catalog.checks == 2)
+        #expect([a, b, replacement].allSatisfy { FakeProvider.count(host: $0) == 0 })
+        #expect(cooldowns.availability(for: catalog.primary.key, now: Date()) == .working)
+    }
+
+    @MainActor
+    @Test("Direct guards every physical request, including SSE correction and completion fallback",
+          arguments: [400, 501])
+    func rejectsAfterFirstPost(_ status: Int) async throws {
+        let catalog = dispatchFixture()
+        let a = try #require(URL(string: catalog.primary.baseURL)?.host)
+        let b = try #require(URL(string: catalog.backup.baseURL)?.host)
+        FakeProvider.register(host: a, responses: [(status, Data("stream not supported".utf8)), (200, sse("wrong"))])
+        FakeProvider.register(host: b, responses: [(200, sse("wrong"))])
+        // 400 with native tools first corrects and retries SSE (check #3).
+        // 501 switches to completion (check #3 = its preflight, #4 = its POST).
+        catalog.updateAt = status == 400 ? 3 : 4
+        catalog.applyEdit = { [weak catalog] in catalog?.records.removeFirst() }
+        let transport = routeTransport(catalog)
+        let tools = status == 400
+            ? [ToolSchema(name: "read_file", description: "", parameters: ["type": "object"])] : nil
+        let request = TurnRequest(messages: [], model: catalog.primary.model, tools: tools)
+        var events: [TransportEvent] = []
+        do {
+            for try await event in try await transport.stream(request) { events.append(event) }
+            Issue.record("Expected a rejected second physical Direct dispatch.")
+        } catch {
+            #expect(error is DirectRouteInvalidated)
+        }
+        #expect(events.filter { $0 == .requestStarted }.count == 1)
+        #expect(catalog.checks == catalog.updateAt)
+        #expect(FakeProvider.count(host: a) == 1)
+        #expect(FakeProvider.count(host: b) == 0)
+    }
+
+    @MainActor
+    @Test("Only actual correction or completion POSTs publish dispatch starts", arguments: [400, 501])
+    func dispatchedRetryStartsImmediatelyBeforeItsOwnRequest(_ status: Int) async throws {
+        let catalog = dispatchFixture()
+        let a = try #require(URL(string: catalog.primary.baseURL)?.host)
+        let b = try #require(URL(string: catalog.backup.baseURL)?.host)
+        let completion = Data(#"{"choices":[{"message":{"content":"accepted"},"finish_reason":"stop"}]}"#.utf8)
+        let success = status == 400 ? sse("accepted") : completion
+        FakeProvider.register(host: a, responses: [(status, Data("unsupported".utf8)), (200, success)])
+        FakeProvider.register(host: b, responses: [(200, sse("wrong"))])
+        let tools = status == 400
+            ? [ToolSchema(name: "read_file", description: "", parameters: ["type": "object"])] : nil
+        let request = TurnRequest(messages: [], model: catalog.primary.model, tools: tools)
+        let events = try await collect(routeTransport(catalog).stream(request))
+        #expect(FakeProvider.count(host: a) == 2)
+        #expect(FakeProvider.count(host: b) == 0)
+        #expect(catalog.checks == (status == 400 ? 3 : 4))
+        let startIndices = events.indices.filter { events[$0] == .requestStarted }
+        let lastStart = try #require(startIndices.last)
+        let result = try #require(events.firstIndex(of: .text("accepted")))
+        #expect(startIndices.count == 2)
+        #expect(lastStart < result)
+    }
+
+    @MainActor
+    @Test("Route matching uses provider identity and the exact effective endpoint")
+    func validatesEndpointNotDisplayName() throws {
+        let catalog = dispatchFixture()
+        let primary = catalog.primary
+        // Equivalent base spellings produce exactly the same completion URL.
+        catalog.records[0].baseURL += "/"
+        try catalog.authorize(primary)
+        // Same host, same model, different account is not a replacement for A.
+        catalog.records[1].baseURL = catalog.records[0].baseURL
+        catalog.records.removeFirst()
+        #expect(throws: DirectRouteInvalidated.self) { try catalog.authorize(primary) }
+    }
+}

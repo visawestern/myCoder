@@ -14,6 +14,8 @@ struct StreamAttemptInput {
     let baseReasoning: String
     let baseUsage: UsageCapture?
     let updateInterval: TimeInterval
+    let authorizeDispatch: DirectRequestDispatch.Authorization?
+    let onDispatchStarted: (@Sendable () -> Void)?
 }
 
 /// Настройки сторожа тишины одного запроса (книга, п. 1.3): порог карточки,
@@ -110,6 +112,8 @@ extension DirectChatStreamer {
         box: StreamAttemptBox,
         onUpdate: @escaping @MainActor (DirectChatStreamUpdate) -> Void
     ) async throws {
+        try await DirectRequestDispatch.check(input.authorizeDispatch)
+        input.onDispatchStarted?()
         let (bytes, response) = try await input.session.bytes(for: input.request)
         guard let http = response as? HTTPURLResponse else {
             throw DirectChatError.transport("No response from \(input.request.url?.absoluteString ?? "")")

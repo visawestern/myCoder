@@ -158,7 +158,7 @@ package enum RotationEvent: Equatable {
 /// Directive 2026-12-16 (book items 1.2 and 1.8): the runner never gives up
 /// by itself. A limited, failing or refusing model is checked again every
 /// 5 minutes; when no model is free, the runner waits for the nearest check.
-/// Only cancellation («Stop», quitting the app) ends the loop.
+/// Cancellation ends the loop; a locally invalidated route is also terminal.
 package struct ModelRotationRunner {
     package let targets: [RotationTarget]
     package var currentTargets: (@MainActor () -> [RotationTarget])?
@@ -278,7 +278,7 @@ package struct ModelRotationRunner {
                 }
                 return (value, target)
             } catch {
-                if error is CancellationError || Task.isCancelled { throw error }
+                if !RequestRetryPolicy.isRetryable(error) || Task.isCancelled { throw error }
                 reason = try await handle(error, target: target, failures: &failures,
                                           onEvent: onEvent, onCountdown: onCountdown)
             }

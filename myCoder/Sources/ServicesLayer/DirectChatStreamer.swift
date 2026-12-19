@@ -141,9 +141,12 @@ package enum DirectChatStreamer {
         onSilenceCard: (@MainActor (String) -> Void)? = nil,
         onConsole: (@MainActor (String) -> Void)? = nil,
         onOutputLimitWarning: (@MainActor () -> Void)? = nil,
+        authorizeDispatch: DirectRequestDispatch.Authorization? = nil,
+        onDispatchStarted: (@Sendable () -> Void)? = nil,
         onUpdate: @escaping @MainActor (DirectChatStreamUpdate) -> Void
     ) async throws -> DirectChatResult {
-        let url = baseURL.hasSuffix("/") ? "\(baseURL)chat/completions" : "\(baseURL)/chat/completions"
+        try await DirectRequestDispatch.check(authorizeDispatch)
+        let url = DirectRequestDispatch.completionURL(baseURL)
         guard let requestURL = URL(string: url) else {
             throw DirectChatError.transport("Invalid provider URL: \(url)")
         }
@@ -264,7 +267,8 @@ package enum DirectChatStreamer {
             let input = StreamAttemptInput(
                 session: activeSession, request: request, contextBytes: attemptContextBytes,
                 baseContent: combinedContent, baseReasoning: combinedReasoning,
-                baseUsage: combinedUsage, updateInterval: updateInterval)
+                baseUsage: combinedUsage, updateInterval: updateInterval,
+                authorizeDispatch: authorizeDispatch, onDispatchStarted: onDispatchStarted)
             let watch = StreamSilenceWatch(
                 minutes: silenceMinutes, clock: silenceClock, reconnectSignal: reconnectSignal,
                 onSilence: onSilence, onSilenceCard: onSilenceCard)

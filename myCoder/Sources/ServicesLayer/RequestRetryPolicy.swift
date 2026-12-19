@@ -34,12 +34,12 @@ package enum RequestRetryPolicy {
     package static let defaultJitter: @Sendable () -> Double = { Double.random(in: -1...1) }
 
     /// - Input: ошибка. - Output: true — запрос стоит повторить.
-    /// - What: повторяется всё, кроме отмены: «Стоп» — единственное, что
-    ///   прекращает повторы (директива 2026-12-16). Неверный запрос перед
+    /// - What: временная ошибка повторяется; «Стоп» или изменение привязанной
+    ///   конфигурации завершает попытки. Неверный запрос перед
     ///   повтором исправляет вызывающий (см. `ModelRotationLogic.isOversizedRequest`).
     /// - Dependencies: нет.
     package static func isRetryable(_ error: Error) -> Bool {
-        !(error is CancellationError)
+        !(error is CancellationError || error is DirectRouteInvalidated)
     }
 
     /// - Input: число уже выполненных попыток, ошибка, потолок (nil — без потолка).
@@ -127,7 +127,7 @@ package enum RequestRetryPolicy {
         try await self.sleep(notice.delaySeconds, retryNow: retryNow, sleep: sleep, onCountdown: update)
     }
 
-    /// Выполняет `operation`, повторяя её после любой ошибки, кроме отмены.
+    /// Выполняет `operation` с повторами, пока ход не отменён и маршрут действителен.
     ///
     /// - Input: потолок попыток (nil — без потолка, так в работе), пауза и
     ///   джиттер (подменяются в тестах), колбэк перед каждой паузой, операция.

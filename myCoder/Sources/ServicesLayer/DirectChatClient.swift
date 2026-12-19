@@ -279,8 +279,11 @@ package enum DirectChatClient {
                     quotaProviders: [CustomProvider]? = nil,
                     quotaDefaults: UserDefaults = .standard,
                     onQuotaWait: ((String) -> Void)? = nil,
-                    maxWaitSeconds: Int = 60) async throws -> DirectChatResult {
-        let url = baseURL.hasSuffix("/") ? "\(baseURL)chat/completions" : "\(baseURL)/chat/completions"
+                    maxWaitSeconds: Int = 60,
+                    authorizeDispatch: DirectRequestDispatch.Authorization? = nil,
+                    onDispatchStarted: (@Sendable () -> Void)? = nil) async throws -> DirectChatResult {
+        try await DirectRequestDispatch.check(authorizeDispatch)
+        let url = DirectRequestDispatch.completionURL(baseURL)
 
         // Quota pre-flight: pick the pool key and (when limited) wait.
         let resolved = QuotaPolicyResolver.resolve(
@@ -310,6 +313,8 @@ package enum DirectChatClient {
         if StreamDiagnostics.isEnabled {
             StreamDiagnostics.log("[REQ] \(url) body=\(String(data: data, encoding: .utf8) ?? "")")
         }
+        try await DirectRequestDispatch.check(authorizeDispatch)
+        onDispatchStarted?()
         guard let (status, respData) = await transport.post(url: url, headers: headers, body: data) else {
             throw DirectChatError.transport("No response from \(url)")
         }
