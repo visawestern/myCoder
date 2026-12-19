@@ -133,6 +133,12 @@ struct TurnEngineBadProviderTests {
         let events = collector.events
         #expect(events.contains { if case .toolFinished(_, _, let result) = $0 { return result.hasPrefix("ok") } else { return false } })
         #expect(events.last == .finished(finishReason: "stop"))
+        let cuts = events.compactMap { event -> String? in
+            guard case .notice(let note) = event, note.contains("aquarium.html") else { return nil }
+            return note
+        }
+        #expect(cuts.count == 1)
+        #expect(cuts.first?.contains("ОБРЫВ") == false)
         // Четыре запроса: обрыв, запись, дописывание, финал.
         #expect(FakeProvider.count(host: host) == 4)
     }

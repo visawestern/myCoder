@@ -10,7 +10,7 @@ extension OpenCodeServeClient {
     /// - Output: полная реплика и идентификатор сессии.
     /// - What: сохраняет один messageID на весь ход. После принятия запроса
     ///   сервером восстанавливает ответ чтением, не повторяя отправку.
-    /// - Dependencies: RequestRetryPolicy, streamSend, send, recoveredReply.
+    /// - Dependencies: RequestRetryPolicy, streamSend, send, recoveredReply, ServeToolProgress.
     package static func retryingTurn(
         baseURL: String, headers: [String: String], modelID: String, text: String,
         providerID: String, sessionID: String?, messageID: String = OpenCodeRequestContext.requestID(),
@@ -20,6 +20,7 @@ extension OpenCodeServeClient {
         sleep: @Sendable (TimeInterval) async throws -> Void = RequestRetryPolicy.defaultSleep,
         jitter: @Sendable () -> Double = RequestRetryPolicy.defaultJitter,
         onStatus: ((RetryNotice) async -> Void)? = nil,
+        onProgress: ((String, [StreamingToolCard], [String]) async -> Void)? = nil,
         onUpdate: (String) async -> Void = { _ in }
     ) async throws -> SendResult {
         var jsonHeaders = headers
@@ -34,16 +35,23 @@ extension OpenCodeServeClient {
                                                sessionID: currentSession, text: text, transport: transport)
             currentSession = sid
             if delivery == .ready {
+                var snapshot = ""
+                var tools = ServeToolProgress()
                 do {
                     let (_, stream) = try await streamSend(
                         baseURL: baseURL, headers: headers, modelID: modelID, text: text, providerID: providerID,
                         sessionID: sid, messageID: messageID, transport: transport, events: events)
                     delivery = .accepted
-                    var snapshot = ""
                     for try await event in stream {
                         try Task.checkCancellation()
-                        snapshot += event.text
-                        await onUpdate(snapshot)
+                        if case .content(let delta) = event {
+                            snapshot += delta
+                            await onUpdate(snapshot)
+                        }
+                        if let onProgress {
+                            let lines = tools.update(event, text: snapshot)
+                            await onProgress(snapshot, tools.progress.cards, lines)
+                        }
                     }
                     try Task.checkCancellation()
                     if ProviderResponseValidationLogic.hasVisibleContent(snapshot) {
@@ -61,6 +69,11 @@ extension OpenCodeServeClient {
                             throw error
                         }
                     }
+                }
+                // The accepted stream ended and we must poll for its reply.
+                // An interrupted call can no longer report live progress.
+                if !tools.progress.cards.isEmpty && !tools.cut {
+                    await onProgress?(snapshot, [], [])
                 }
                 if blocking && delivery == .ready {
                     do {
@@ -121,5 +134,37 @@ extension OpenCodeServeClient {
         }
         if delivery == .uncertain { delivery = .ready }
         throw OpenCodeServeError.emptyResponse
+    }
+}
+
+/// Slots keep each parallel call's timer and byte thresholds stable across updates.
+private struct ServeToolProgress {
+    private var calls: [NativeToolCall] = []
+    private(set) var progress = StreamingToolProgress()
+    private(set) var cut = false
+
+    /// - Input: событие принятого запроса и накопленный текст ответа.
+    /// - Output: строки журнала при переходе порога размера или обрезке.
+    /// - What: заменяет снимок по callID и сохраняет соседние вызовы при закрытии одного.
+    /// - Dependencies: StreamEvent, StreamingToolProgress.
+    mutating func update(_ event: StreamEvent, text: String) -> [String] {
+        guard !cut else { return [] }
+        switch event {
+        case .content:
+            break
+        case .tool(let id, let call):
+            if let index = calls.firstIndex(where: { $0.id == id }) {
+                calls[index] = call ?? NativeToolCall()
+            } else if let call {
+                if let index = calls.firstIndex(where: { $0.id.isEmpty }) {
+                    calls[index] = call
+                } else {
+                    calls.append(call)
+                }
+            }
+        case .outputLimit:
+            cut = true
+        }
+        return progress.update(text: text, calls: calls, cut: cut)
     }
 }

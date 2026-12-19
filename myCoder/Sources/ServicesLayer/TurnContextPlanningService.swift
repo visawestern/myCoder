@@ -15,7 +15,8 @@ package enum TurnContextPlanningService {
                                     priorTurns: [ChatHistoryBuilder.Turn],
                                     ledger: TaskLedger?,
                                     focusFiles: [String] = [],
-                                                                        complete: (@Sendable ([DirectChatMessage]) async throws -> String)? = nil) async -> LocalQueryPlanResult {
+                                    retries: InternalReviewRetries = InternalReviewRetries(),
+                                    complete: (@Sendable ([DirectChatMessage]) async throws -> String)? = nil) async -> LocalQueryPlanResult {
         let skillsRoot = MyCoderPaths.skillsDir(homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
         let catalog = TurnEvidence.skillCatalog(directory: skillsRoot)
         let recent = TurnContextCompiler.historySection(priorTurns).body
@@ -35,9 +36,9 @@ package enum TurnContextPlanningService {
         // keeps the default internal-model completion. Passthrough only — the
         // fallback semantics (catch → .fallback(reason:)) stay in the planner.
         if let complete {
-            return await InternalContextPlanner.plan(message: message, context: context, complete: complete)
+            return await InternalContextPlanner.plan(message: message, context: context, retries: retries, complete: complete)
         }
-        return await InternalContextPlanner.plan(message: message, context: context)
+        return await InternalContextPlanner.plan(message: message, context: context, retries: retries)
     }
     /// Reserve room for every source so a long transcript cannot evict rules or memory.
     /// - Input: `history` — String, `ledger` — String, `facts` — String, `rules` — String, `skills` — String

@@ -12,17 +12,44 @@ on:
 # её делает владелец в GitHub: Settings → Branches → Require status checks.
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.commits.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify CI planner
+        run: python3 -B scripts/test_ci_commits.py
+      - id: commits
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 scripts/ci_commits.py >> "$GITHUB_OUTPUT"
+
   build-lint-test:
+    needs: plan
+    name: ${{ github.event_name == 'pull_request' && 'build-lint-test' || format('build-lint-test ({0})', matrix.sha) }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     # Приложение целит в macOS 26; на раннере должно быть такое же SDK.
     # macos-latest берёт самый новый доступный образ GitHub Actions.
     runs-on: macos-latest
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
 
       - name: Show toolchain
         run: swift --version
@@ -50,25 +77,45 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-logs
+          name: test-logs-${{ matrix.sha }}
           path: logs/test-parallel/
           if-no-files-found: ignore
 
   diff-coverage:
-    # Покрытие изменённых строк (книга, п. 6.5): порог 95% на строки diff,
-    # отчёт по каждому PR.
-    if: github.event_name == 'pull_request'
-    runs-on: macos-latest
+    needs: plan
+    name: ${{ github.event_name == 'pull_request' && 'diff-coverage' || format('diff-coverage ({0})', matrix.sha) }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.coverage && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+        if: matrix.coverage
         with:
+          ref: ${{ matrix.sha }}
           fetch-depth: 0
-
-      - name: Show toolchain
-        run: swift --version
+          persist-credentials: false
 
       - name: Diff coverage (>= 95% on changed lines)
+        env:
+          BASE_SHA: ${{ matrix.base }}
+          TARGET_SHA: ${{ matrix.sha }}
+          SWIFT_CHANGED: ${{ matrix.coverage }}
+        shell: bash
         run: |
-          git fetch origin "${{ github.base_ref }}"
-          THRESHOLD=95 ./scripts/diff-coverage.sh "origin/${{ github.base_ref }}"
+          report="$RUNNER_TEMP/diff-coverage.txt"
+          echo "$BASE_SHA -> $TARGET_SHA" | tee "$report"
+          if [[ "$SWIFT_CHANGED" == "true" ]]; then
+            swift --version
+            THRESHOLD=95 ./scripts/diff-coverage.sh "$BASE_SHA" 2>&1 | tee -a "$report"
+          else
+            echo "Изменений Swift нет. Покрытие не требуется." | tee -a "$report"
+          fi
+      - name: Upload diff coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diff-coverage-${{ matrix.sha }}
+          path: ${{ runner.temp }}/diff-coverage.txt
+          if-no-files-found: error

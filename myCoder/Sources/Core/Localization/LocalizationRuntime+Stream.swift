@@ -5,6 +5,10 @@ import Foundation
 /// Подключён в `LocalizationRuntime.t` после словаря панелей.
 extension LocalizationRuntime {
     package static let streamRussian: [String: String] = [
+        "Delegation is disabled in %@ mode. Switch to %@ to use subagents.":
+            "В режиме «%@» делегирование отключено. Чтобы использовать субагентов, переключитесь в режим «%@».",
+        "Delegation is unavailable on this provider: the work runs in this agent without subagents.":
+            "У этого провайдера делегирование недоступно. Работу выполнит текущий агент без субагентов.",
         // Книга, п. 8.2: строка консоли о первом внешнем источнике хода.
         "External source %@ was read: its text is marked untrusted; changes need your approval until this turn ends":
             "Прочитан внешний источник %@: его текст помечен недоверенным; изменения до конца хода — только с вашего одобрения",
@@ -24,6 +28,12 @@ extension LocalizationRuntime {
         "Connection dropped without [DONE] — reconnecting in %@ s (attempt %@)":
             "Соединение оборвалось без [DONE] — переподключение через %@ с (попытка %@)",
         "Reconnecting to the provider now (requested)": "Переподключаюсь к провайдеру сейчас (по запросу)",
+        "Stream ended: %@ · last byte %@": "Поток завершён: %@ · последний байт %@",
+        "Stream ended: %@ · no bytes received": "Поток завершён: %@ · данные не поступали",
+        "Cancelled by user": "Отменено пользователем",
+        "Reconnect requested by user": "Переподключение по запросу пользователя",
+        "Stream read error": "Ошибка чтения потока",
+        "SSE error": "Ошибка SSE",
         "Stream ended: %@ (last byte %@ s ago, %@ chars received)":
             "Поток завершён: %@ (последний байт %@ назад, получено символов: %@)",
     ]

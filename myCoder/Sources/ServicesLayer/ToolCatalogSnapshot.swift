@@ -36,7 +36,7 @@ package struct ToolCatalogSnapshot {
     /// names; output never claims that an MCP exposes a particular tool schema.
     package var text: String {
         var lines = ["Catalog revision: \(revision)", "Mode: \(agentMode.rawValue)"]
-        if !skillIDs.isEmpty {
+        if tools.contains(.skill), !skillIDs.isEmpty {
             lines.append("Installed skills: \(skillIDs.sorted().joined(separator: ", ")). Use the skill tool to list or read their current instructions; do not assume they execute automatically.")
         }
         if !mcpServerIDs.isEmpty {

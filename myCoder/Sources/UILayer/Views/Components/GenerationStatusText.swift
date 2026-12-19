@@ -9,7 +9,10 @@ package struct GenerationStatusText: View {
     @ObservedObject private var store = GenerationLogStore.shared
     package let sessionID: String?
 
-    package init(sessionID: String?) {
+    package let retrySignal: RetryNowSignal
+
+    package init(sessionID: String?, retrySignal: RetryNowSignal) {
+        self.retrySignal = retrySignal
         self.sessionID = sessionID
     }
 
@@ -23,12 +26,14 @@ package struct GenerationStatusText: View {
                     .truncationMode(.middle)
                     .textSelection(.enabled)
                     .accessibilityIdentifier("chatGenerationStatus")
-                Button(L.t("Retry now")) {
-                    NotificationCenter.default.post(name: .retryNow, object: nil)
+                if retrySignal.isWaiting {
+                    Button(L.t("Retry now")) {
+                        if retrySignal.isWaiting { retrySignal.request() }
+                    }
+                    .buttonStyle(HandCursorButtonStyle())
+                    .interfaceFont(size: 11)
+                    .accessibilityIdentifier("chatRetryNowButton")
                 }
-                .buttonStyle(HandCursorButtonStyle())
-                .interfaceFont(size: 11)
-                .accessibilityIdentifier("chatRetryNowButton")
             }
         }
     }

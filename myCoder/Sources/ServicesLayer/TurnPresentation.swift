@@ -96,23 +96,14 @@ package enum TurnPresentation {
 
 /// Uses only models explicitly assigned to internal work, with validated pointers.
 ///
-/// The planner has NO timeout at all (user directive 2026-12-03): there is no
-/// 5-minute budget and no per-part cutoff. We wait until the internal model
-/// answers, or until the transport itself reports a connection error. Earlier
-/// budgets (20 s, then 5 min) cut a slow model mid-turn; a wedged/incompatible
-/// provider surfaces as a real error instead of a fabricated deterministic
-/// plan. The retry rule stands: a part that errors is retried
-/// (`maxAttemptsPerPart`), never silently skipped.
+/// Ждём модель без таймаута. Сетевые ошибки повторяем до отмены хода.
 package enum InternalContextPlanner {
-    /// How many times a single part (one `complete` call) is attempted on
-    /// error before it is considered failed. Retry, not just skip.
-    package static let maxAttemptsPerPart = 2
-
-    /// - Input: сообщение, контекст планировщика, колбэк модели.
+    /// - Input: сообщение, контекст, параметры ожидания и колбэк модели.
     /// - Output: результат локального плана.
     /// - What: строит промпт планировщика, зовёт модель и разбирает план.
     /// - Dependencies: `LocalPlannerPromptBuilder`, `LocalQueryPlanParser`, `LocalPlannerContext`.
     package static func plan(message: String, context: LocalPlannerContext,
+                     retries: InternalReviewRetries = InternalReviewRetries(),
                      complete: @escaping @Sendable ([DirectChatMessage]) async throws -> String = { messages in
                          // No timeout: `timeout: nil` means the transport keeps
                          // waiting until the model answers or fails to connect.
@@ -124,7 +115,15 @@ package enum InternalContextPlanner {
             DirectChatMessage(role: "user", content: prompt.user)
         ]
         do {
-            let raw = try await completeWithRetry(complete, messages: messages, attempts: maxAttemptsPerPart)
+            let response: String? = try await RequestRetryPolicy.withRetries(
+                retryNow: retries.retryNow, sleep: retries.sleep, onStatus: retries.onStatus
+            ) {
+                do { return try await complete(messages) }
+                catch is InternalModelRunner.NoModelError { return nil }
+                catch let error as URLError where error.code == .cancelled { throw CancellationError() }
+            }
+            try Task.checkCancellation()
+            guard let raw = response else { throw InternalModelRunner.NoModelError() }
             let parsed = try LocalQueryPlanParser.parseDetailed(raw)
             let resolved = LocalQueryPlanParser.resolve(parsed.plan, context: context)
             // Незнакомые имена модулей — промахи классификации: в протокол хода.
@@ -141,32 +140,4 @@ package enum InternalContextPlanner {
             return .init(plan: nil, status: .fallback(reason: error.localizedDescription), dropped: [])
         }
     }
-
-    /// Runs `complete` on a part, retrying on a transient error instead of
-    /// just skipping it. `NoModelError` is a setup fact and is not retried.
-    /// - Input: `complete` — @escaping @Sendable ([DirectChatMessage]) async throws -> String, `messages` — [DirectChatMessage], `attempts` — Int
-    /// - Output: String
-    /// - What: Runs `complete` on a part, retrying on a transient error instead of just skipping it. `NoModelError` is a setup fact and is not retried.
-    /// - Dependencies: `DirectChatMessage`, `InternalModelRunner`, `NoModelError`
-    private static func completeWithRetry(
-        _ complete: @escaping @Sendable ([DirectChatMessage]) async throws -> String,
-        messages: [DirectChatMessage],
-        attempts: Int
-    ) async throws -> String {
-        let attempts = max(1, attempts)
-        var lastError: Error?
-        for attempt in 1...attempts {
-            do {
-                return try await complete(messages)
-            } catch is InternalModelRunner.NoModelError {
-                throw InternalModelRunner.NoModelError()
-            } catch {
-                lastError = error
-                if attempt < attempts { continue }
-            }
-        }
-        // Part failed after `attempts` tries — surface it, do not silently skip.
-        throw lastError ?? InternalModelRunner.NoModelError()
-    }
-
 }

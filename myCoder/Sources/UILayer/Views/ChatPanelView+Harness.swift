@@ -70,9 +70,14 @@ extension ChatPanelView {
     package func announceContract(_ contract: TurnToolContract, sessionID: String?) async {
         guard let id = sessionID ?? messageStore.currentSessionID ?? appState.selectedSession?.id else { return }
         if contract.delegationUnavailable {
-            messageStore.append(TurnNoticeBuilder.warningNotice(
-                L.t("Delegation is unavailable on this provider: the work runs in this agent without subagents.")),
-                to: id)
+            let notice: String
+            if let mode = contract.delegationBlockedByMode {
+                notice = L.t("Delegation is disabled in %@ mode. Switch to %@ to use subagents.",
+                             mode.displayName, AgentMode.build.displayName)
+            } else {
+                notice = L.t("Delegation is unavailable on this provider: the work runs in this agent without subagents.")
+            }
+            messageStore.append(TurnNoticeBuilder.warningNotice(notice), to: id)
         }
         for line in contract.consoleLines { await ChatConsoleLog.record(id, line) }
     }

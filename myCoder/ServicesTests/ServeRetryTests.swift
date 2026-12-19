@@ -91,3 +91,94 @@ extension ACPTransportTests {
         #expect(notices == [2])
     }
 }
+
+extension OpenCodeServeClientFlowTests {
+    private func serveDelta(_ text: String) -> String {
+        let event: [String: Any] = ["type": "message.part.delta", "properties": [
+            "sessionID": "s", "messageID": "a", "field": "text", "delta": text
+        ]]
+        return "data: " + String(decoding: json(event), as: UTF8.self)
+    }
+
+    private func servePart(_ id: String, tool: String = "write", status: String,
+                           raw: String = "", input: [String: String] = [:], session: String = "s") -> String {
+        let part: [String: Any] = [
+            "type": "tool", "sessionID": session, "messageID": "a", "callID": id, "tool": tool,
+            "state": ["status": status, "raw": raw, "input": input] as [String: Any]
+        ]
+        let event: [String: Any] = ["type": "message.part.updated", "properties": ["part": part]]
+        return "data: " + String(decoding: json(event), as: UTF8.self)
+    }
+
+    @Test("OpenCode: параллельные записи, снимки raw и input, завершение и ошибка")
+    func serveNativeToolProgress() async throws {
+        let transport = ScriptedTransport(posts: [Response(status: 204, data: Data())])
+        let chunk = String(repeating: "я", count: 2048)
+        let events = ScriptedEvents([
+            servePart("one", status: "running", input: ["filePath": "foreign.txt"], session: "other"),
+            servePart("one", status: "pending", raw: #"{"filePath":"one.md","content":"Я"#),
+            servePart("two", tool: "edit", status: "running", input: ["filePath": "two.md", "newString": chunk]),
+            servePart("one", status: "running", input: ["filePath": "one.md", "content": "Я😊"]),
+            serveDelta("Ответ"),
+            servePart("one", status: "completed"),
+            servePart("two", tool: "edit", status: "error"),
+            #"data: {"type":"session.idle","properties":{"sessionID":"s"}}"#
+        ])
+        var frames: [[StreamingToolCard]] = []
+        var lines: [String] = []
+        var text: [String] = []
+        let result = try await OpenCodeServeClient.retryingTurn(
+            baseURL: "http://h", headers: [:], modelID: "m", text: "hi", providerID: "p", sessionID: "s",
+            transport: transport, events: events, sleep: { _ in throw CancellationError() },
+            onProgress: { _, cards, log in frames.append(cards); lines += log },
+            onUpdate: { text.append($0) })
+        #expect(result.content == "Ответ")
+        #expect(text == ["Ответ"])
+        #expect(frames.map { $0.map(\.bytes) } == [[2], [2, 4096], [6, 4096], [6, 4096], [4096], []])
+        #expect(frames.first?.first?.target == "one.md")
+        #expect(frames.first?.first?.preview == "Я")
+        #expect(frames.dropLast().last?.first?.target == "two.md")
+        #expect(lines == ["streaming edit_file: 4.0 KB"])
+    }
+
+    @Test("OpenCode: текстовые дельты растут до сигнала обрезки своей сессии")
+    func serveTextToolLimit() async throws {
+        let transport = ScriptedTransport(posts: [Response(status: 204, data: Data())])
+        let start = "```tool write_file " + #"{"path":"note.md","content":"Я"#
+        let events = ScriptedEvents([
+            serveDelta(start),
+            #"data: {"type":"message.updated","properties":{"info":{"sessionID":"other","role":"assistant","finish":"length"}}}"#,
+            serveDelta("😊"),
+            #"data: {"type":"message.updated","properties":{"info":{"sessionID":"s","role":"assistant","finish":"length"}}}"#,
+            #"data: {"type":"session.idle","properties":{"sessionID":"s"}}"#
+        ])
+        var frames: [StreamingToolCard] = []
+        let result = try await OpenCodeServeClient.retryingTurn(
+            baseURL: "http://h", headers: [:], modelID: "m", text: "hi", providerID: "p", sessionID: "s",
+            transport: transport, events: events, sleep: { _ in throw CancellationError() },
+            onProgress: { _, cards, _ in frames += cards })
+        #expect(result.content == start + "😊")
+        #expect(frames.map(\.bytes) == [2, 6, 6])
+        #expect(frames.map(\.truncatedByLimit) == [false, false, true])
+        #expect(frames.last?.target == "note.md")
+        #expect(frames.last?.preview == "Я😊")
+    }
+
+    @Test("OpenCode: обрыв во время вызова снимает прогресс и восстанавливает текст без повторной отправки")
+    func serveToolOnlyRecovery() async throws {
+        let reply = #"[{"info":{"role":"assistant","parentID":"req","finish":"stop"},"parts":[{"type":"text","text":"recovered"}]}]"#
+        let transport = ScriptedTransport(posts: [Response(status: 204, data: Data())], gets: [
+            Response(status: 200, data: data(reply))
+        ])
+        let events = ScriptedEvents([servePart("one", status: "running", input: ["filePath": "pending.md"])])
+        var frames: [[StreamingToolCard]] = []
+        let result = try await OpenCodeServeClient.retryingTurn(
+            baseURL: "http://h", headers: [:], modelID: "m", text: "hi", providerID: "p", sessionID: "s",
+            messageID: "req", transport: transport, events: events, sleep: { _ in throw CancellationError() },
+            onProgress: { _, cards, _ in frames.append(cards) })
+        #expect(frames.map(\.count) == [1, 0])
+        #expect(result.content == "recovered")
+        #expect(await transport.urls().count == 1)
+        #expect(await transport.getURLs.count == 1)
+    }
+}

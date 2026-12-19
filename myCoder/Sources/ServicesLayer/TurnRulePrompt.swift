@@ -7,6 +7,13 @@ enum TurnRulePrompt {
     Apply these rules within this turn's tool catalog and higher-priority constraints. Preserve all prohibitions and other applicable clauses. An unavailable-tool request is inactive: report the limitation, don't attempt or simulate it.
     """
 
+    // Одинаковая форма имени для команд и запретов, в том числе «инструмент task».
+    private static let toolReference = #"""
+        (?:the\h+)?(?:(?:tool|function|инструмент|функцию)\h+)?
+        (?<quote>[`"]?)(?<tool>[a-z][a-z0-9_]*)\k<quote>
+        (?:\h+(?:tool|function)\b)?+
+        """#
+
     // Только явный повелительный оборот в начале строки или после границы фразы.
     // Остальные формы (условия, естественные имена, косвенные просьбы) остаются
     // текстом под явным ограничением scope, без догадок о намерении владельца.
@@ -20,8 +27,7 @@ enum TurnRulePrompt {
         (?<action>
             (?: (?:always|please|всегда|пожалуйста)\h+ )*
             (?:use|call|invoke|используй(?:те)?|вызови(?:те)?|примени(?:те)?)\h+
-            (?:the\h+)?
-            (?<quote>[`"]?)(?<tool>[a-z][a-z0-9_]*)\k<quote>
+            \#(toolReference)
             (?! [\p{L}\p{N}_/:\-`"] | \.[\p{L}\p{N}_] | \h+(?:as|как|в\h+качестве)\h )
         )
         | "(?:\\.|[^"\\])*" | [`]+[^`]*[`]+ | <[^>]*>
@@ -37,8 +43,9 @@ enum TurnRulePrompt {
         (?ix)
         ^\h*(?:(?:[-*+]|\d+[.)])\h+)?(?:(?:and|but|then|и|но|затем)\h+)?
         (?:(?:you\h+)?(?:never|(?:must|should|do)\h+not|don['’]t)|(?:никогда\h+)?не)\h+
-        (?:use|call|invoke|используй(?:те)?|вызови(?:те)?|примени(?:те)?)\h+(?:the\h+)?
-        (?<quote>[`"]?)[a-z][a-z0-9_]*\k<quote>(?![\p{L}\p{N}_/:`"-]|\.[\p{L}\p{N}_])
+        (?:use|call|invoke|используй(?:те)?|вызови(?:те)?|вызывай(?:те)?|примени(?:те)?)\h+
+        \#(toolReference)
+        (?![\p{L}\p{N}_/:`"-]|\.[\p{L}\p{N}_])
         """#)
     private static let inactiveNote = #"\[inactive this turn: [a-z0-9_]+ is unavailable\]"#
 

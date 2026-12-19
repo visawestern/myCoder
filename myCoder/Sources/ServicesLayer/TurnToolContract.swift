@@ -7,6 +7,7 @@ package struct TurnToolContract: Sendable {
     package let mcp: [MCPToolDescriptor]
     package let exclusions: [WebEmulatedTool: String]
     package let delegationUnavailable: Bool
+    package let delegationBlockedByMode: AgentMode?
 
     package var names: [String] { tools.map(\.rawValue) + mcp.map(\.qualifiedName) }
 
@@ -68,6 +69,8 @@ package struct TurnToolContract: Sendable {
         tools = WebEmulatedTool.allCases.filter(selected.contains)
         exclusions = reasons
         delegationUnavailable = cues.delegation && !selected.contains(.task)
+        delegationBlockedByMode = delegationUnavailable && !PlanModeToolPolicy.advertises(.task, mode: agentMode)
+            ? agentMode : nil
         var seen = Set<String>()
         mcp = mcpTools.sorted { $0.qualifiedName < $1.qualifiedName }.filter {
             !PlanModeToolPolicy.isReadOnlyMode(agentMode) && size != .small

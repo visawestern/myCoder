@@ -56,15 +56,19 @@ struct ContextPlannerBudgetTests {
         }
     }
 
-    @Test("Ошибка транспорта (соединение) — видимый fallback, а не зависание")
-    func transportErrorIsVisibleFallback() async {
+    @Test("Отмена транспорта завершает планирование без повторов")
+    func transportCancellationStopsPlanning() async {
         let result = await InternalContextPlanner.plan(
             message: "вопрос",
             context: context(),
-            complete: { _ in throw URLError(.cannotConnectToHost) }
+            retries: .init(sleep: { _ in
+                Issue.record("отмена не должна запускать ожидание")
+                throw CancellationError()
+            }),
+            complete: { _ in throw URLError(.cancelled) }
         )
         guard case .fallback = result.status else {
-            Issue.record("ожидался fallback по ошибке соединения")
+            Issue.record("ожидался fallback при отмене")
             return
         }
     }

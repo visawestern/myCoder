@@ -40,18 +40,61 @@ extension DirectChatStreamer {
         _ input: StreamAttemptInput,
         box: StreamAttemptBox,
         watch: StreamSilenceWatch,
+        onConsole: (@MainActor (String) -> Void)?,
         onUpdate: @escaping @MainActor (DirectChatStreamUpdate) -> Void
     ) async throws {
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            group.addTask {
-                try await performAttempt(input, box: box, onUpdate: onUpdate)
+        do {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    try await performAttempt(input, box: box, onUpdate: onUpdate)
+                }
+                group.addTask {
+                    try await watchSilence(box: box, watch: watch)
+                }
+                _ = try await group.next()
+                group.cancelAll()
             }
-            group.addTask {
-                try await watchSilence(box: box, watch: watch)
-            }
-            _ = try await group.next()
-            group.cancelAll()
+            try Task.checkCancellation()
+        } catch {
+            await logAttemptEnd(box, error: error, onConsole: onConsole)
+            throw error
         }
+        await logAttemptEnd(box, error: nil, onConsole: onConsole)
+    }
+
+    /// - Input: состояние завершившейся попытки, ошибка чтения и консоль чата.
+    /// - Output: одна строка на запрос, включая отмену до заголовков.
+    /// - What: не подменяет время последнего байта моментом открытия запроса,
+    ///   не выводит тело ошибки, адрес или заголовки авторизации.
+    /// - Dependencies: StreamAttemptBox, StreamSilenceLogic, StreamDiagnostics.
+    private static func logAttemptEnd(_ box: StreamAttemptBox, error: Error?,
+                                      onConsole: (@MainActor (String) -> Void)?) async {
+        let reason: String
+        if Task.isCancelled || error is CancellationError {
+            reason = L.t("Cancelled by user")
+        } else if let failure = box.httpFailure {
+            reason = "HTTP \(failure.status)"
+        } else if box.streamError != nil {
+            reason = L.t("SSE error")
+        } else if box.reconnectRequested {
+            reason = L.t("Reconnect requested by user")
+        } else if let error {
+            let code = (error as NSError).code
+            reason = error is URLError ? "URLError \(code)" : L.t("Stream read error")
+        } else if !box.sawDataLine && box.fallbackResult(contextBytes: 0) != nil {
+            reason = "EOF (JSON)"
+        } else {
+            reason = StreamSilenceLogic.endReason(done: box.sawDone, finishReason: box.finishReason,
+                                                  cancelled: false)
+        }
+        let line: String
+        if let activity = box.lastReceivedAt {
+            line = L.t("Stream ended: %@ · last byte %@", reason, activity.ISO8601Format())
+        } else {
+            line = L.t("Stream ended: %@ · no bytes received", reason)
+        }
+        StreamDiagnostics.log("[STREAM] " + line)
+        await onConsole?(line)
     }
 
     /// Открывает соединение и читает ответ одного запроса.

@@ -11,8 +11,8 @@ extension ChatPanelView {
     /// - What: модель без рабочего транспорта в ротацию не попадает.
     /// - Dependencies: `ModelRoutingConfiguration.rotation`, `RoleTransportResolver`.
     @MainActor
-    package func directRotationTargets(baseURL: String, apiKey: String?, model: String) -> [RotationTarget] {
-        let primary = RotationTarget(providerID: appState.selectedProviderID, baseURL: baseURL, apiKey: apiKey, model: model)
+    package func directRotationTargets(baseURL: String, apiKey: String?, model: String, primaryID: String? = nil) -> [RotationTarget] {
+        let primary = RotationTarget(providerID: primaryID ?? appState.selectedProviderID, baseURL: baseURL, apiKey: apiKey, model: model)
         let rotation = appState.modelRoutingConfiguration.rotation
         guard !rotation.isEmpty else { return [primary] }
         let context = appState.roleTransportContext()

@@ -261,7 +261,7 @@ package enum OpenCodeServeClient {
     /// - Input: `line` — String
     /// - Output: OpenCodeStreamEvent?
     /// - What: Parse one SSE line from the serve `/event` stream. Returns nil for comments, heartbeats, and unrelated event types.
-    /// - Dependencies: `OpenCodeStreamEvent`, `JSONSerialization.jsonObject`
+    /// - Dependencies: `OpenCodeStreamEvent`, `JSONSerialization.jsonObject`, `toolEvent`
     package static func parseStreamEvent(_ line: String) -> OpenCodeStreamEvent? {
         guard line.hasPrefix("data:") else { return nil }
         let json = String(line.dropFirst("data:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -271,8 +271,23 @@ package enum OpenCodeServeClient {
                   try JSONSerialization.jsonObject(with: data)
               }) as? [String: Any],
               let type = obj["type"] as? String,
-              let props = obj["properties"] as? [String: Any],
-              let sessionID = props["sessionID"] as? String else { return nil }
+              let props = obj["properties"] as? [String: Any] else { return nil }
+        let outerID = props["sessionID"] as? String
+        if type == "message.part.updated" {
+            guard let part = props["part"] as? [String: Any],
+                  let sid = part["sessionID"] as? String ?? outerID,
+                  outerID == nil || outerID == sid else { return nil }
+            return toolEvent(part, sessionID: sid)
+        }
+        if type == "message.updated" {
+            guard let info = props["info"] as? [String: Any],
+                  info["role"] as? String == "assistant",
+                  info["finish"] as? String == "length",
+                  let sid = info["sessionID"] as? String ?? outerID,
+                  outerID == nil || outerID == sid else { return nil }
+            return .outputLimit(sessionID: sid)
+        }
+        guard let sessionID = outerID else { return nil }
         switch type {
         case "message.part.delta":
             guard let messageID = props["messageID"] as? String,
@@ -286,14 +301,29 @@ package enum OpenCodeServeClient {
         }
     }
 
-    /// Stream one turn: prompt_async, then text deltas for our session until
+    /// - Input: часть сообщения serve и проверенный идентификатор сессии.
+    /// - Output: снимок аргументов вызова или сигнал закрытия карточки по его идентификатору.
+    /// - What: пока input ещё пуст, показывает незавершённый JSON из state.raw.
+    /// - Dependencies: PlanQuestionLogic.parseOpenCodeToolPart, NativeToolCall.
+    private static func toolEvent(_ part: [String: Any], sessionID: String) -> OpenCodeStreamEvent? {
+        guard let parsed = PlanQuestionLogic.parseOpenCodeToolPart(part),
+              let id = parsed.callID, !id.isEmpty else { return nil }
+        guard parsed.isPending else { return .tool(sessionID: sessionID, id: id, call: nil) }
+        let state = part["state"] as? [String: Any]
+        let raw = state?["raw"] as? String ?? ""
+        let arguments = parsed.argsJSON == "{}" && !raw.isEmpty ? raw : parsed.argsJSON
+        let call = NativeToolCall(id: id, name: parsed.toolName, arguments: arguments)
+        return .tool(sessionID: sessionID, id: id, call: call)
+    }
+
+    /// Stream one turn: prompt_async, then text and tool updates for our session until
     /// its `session.idle`. Returns the serve session id plus the live event
     /// stream. Deltas from other sessions are ignored; a stream that ends
     /// with zero deltas throws `.emptyResponse` so the caller can fall back
     /// to the blocking `send`.
     /// - Input: `baseURL` — String, `headers` — [String: String], `modelID` — String, `text` — String, `providerID` — String, `sessionID` — String?, `messageID` — String?, `transport` — DirectChatTransport, `events` — OpenCodeEventSource
     /// - Output: (String, AsyncThrowingStream<StreamEvent, Error>)
-    /// - What: Stream one turn: prompt_async, then text deltas for our session until its `session.idle`. Returns the serve session id plus the live event stream. Deltas from other sessions are ignored; a stream that ends with zero deltas throws `.emptyResponse` so the caller can fall back to the blocking `send`.
+    /// - What: Отбирает события своей сессии до idle. Снимки инструментов не считаются текстовым ответом.
     /// - Dependencies: `DirectChatTransport`, `URLSessionDirectChatTransport`, `OpenCodeEventSource`, `URLSessionEventSource`, `AsyncThrowingStream`, `StreamEvent`
     package static func streamSend(baseURL: String,
                            headers: [String: String],
@@ -330,6 +360,10 @@ package enum OpenCodeServeClient {
                             guard !deltaText.isEmpty else { continue }
                             emitted += 1
                             continuation.yield(.content(deltaText))
+                        case .tool(let tsid, let id, let call) where tsid == sid:
+                            continuation.yield(.tool(id: id, call: call))
+                        case .outputLimit(let lsid) where lsid == sid:
+                            continuation.yield(.outputLimit)
                         case .idle(let isid) where isid == sid:
                             continuation.finish()
                             return
@@ -353,10 +387,11 @@ package enum OpenCodeServeClient {
     }
 }
 
-/// One streamed unit of an OpenCode serve turn (text delta). Kept as its
-/// own type so the stream API stays stable across transports.
+/// Only content contributes to the assistant's reply. A nil call closes its card.
 package enum StreamEvent: Equatable {
     case content(String)
+    case tool(id: String, call: NativeToolCall?)
+    case outputLimit
 
     package var text: String {
         if case .content(let text) = self { return text }
@@ -368,6 +403,8 @@ package enum StreamEvent: Equatable {
 package enum OpenCodeStreamEvent: Equatable {
     /// Text delta for an assistant message part in the given session.
     case delta(sessionID: String, messageID: String, text: String)
+    case tool(sessionID: String, id: String, call: NativeToolCall?)
+    case outputLimit(sessionID: String)
     /// The given session went idle (turn complete).
     case idle(sessionID: String)
 }

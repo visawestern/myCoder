@@ -74,8 +74,8 @@ package final class StreamAttemptBox: Sendable {
     /// - Output: время последней замеченной активности соединения.
     /// - What: читает время активности под замком.
     /// - Dependencies: `Mutex`.
-    var lastActivity: Date {
-        state.withLock { $0.activity }
+    var lastReceivedAt: Date? {
+        state.withLock { $0.responded || $0.receivedLine ? $0.activity : nil }
     }
 
     /// - Input: момент наблюдения и порог карточки в минутах.

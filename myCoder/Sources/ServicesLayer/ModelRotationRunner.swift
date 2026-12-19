@@ -113,6 +113,8 @@ package enum RotationSwitchReason: Equatable {
     case broken
     /// Приоритетная модель снова ответила: ход вернулся на неё с резервной (п. 1.8).
     case recovered
+    /// Изменился приоритет рабочей модели между запросами.
+    case priority
 }
 
 /// What the rotation tells the chat.
@@ -214,13 +216,14 @@ package struct ModelRotationRunner {
                 }
                 continue
             }
-            if target != current, case .checkDue = store.availability(for: target.key, now: time) {
+            let availability = store.availability(for: target.key, now: time)
+            if target != current, case .checkDue = availability {
                 onEvent(.checking(target: target))
             }
             // Смену вниз объявляем сразу, возврат наверх — только когда
             // приоритетная модель ответила: проверка ещё не смена (п. 1.8).
             if let from = current ?? previous, from != target {
-                if isAbove(target, from) {
+                if current == nil || isAbove(target, from) {
                     returning = returning ?? from
                 } else {
                     returning = nil
@@ -232,7 +235,7 @@ package struct ModelRotationRunner {
                 let value = try await operation(target)
                 store.markWorking(target.key)
                 if let returning, returning != target {
-                    onEvent(.switched(from: returning, to: target, reason: .recovered))
+                    onEvent(.switched(from: returning, to: target, reason: availability == .working ? .priority : .recovered))
                 }
                 return (value, target)
             } catch {
@@ -280,7 +283,7 @@ package struct ModelRotationRunner {
         case .transient, .broken, .oversizedRequest:
             let count = (failures[target.key] ?? 0) + 1
             failures[target.key] = count
-            let advice = await advisor?(target, error.localizedDescription)
+            let advice = ModelRotationLogic.needsAdvice(error) ? await advisor?(target, error.localizedDescription) : nil
             let deterministicRetry = kind == .transient && count < ModelRotationLogic.transientRetries
             let retry = count < ModelRotationLogic.transientRetries * 2 && (advice.map { $0 == .retry } ?? deterministicRetry)
             if retry {

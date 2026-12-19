@@ -5,6 +5,7 @@ import Foundation
 /// Подключены в `LocalizationRuntime.t` после основного словаря.
 extension LocalizationRuntime {
     package static let routingRussian: [String: String] = [
+        "Retry now": "Повторить сейчас",
         "Request routing": "Маршрутизация запроса",
         "Context research": "Сбор контекста",
         "Execution": "Выполнение",
@@ -113,6 +114,7 @@ extension LocalizationRuntime {
         "Model %@ rejected the request size, resending with a smaller max_tokens":
             "Модель %@ отвергла размер запроса, отправляю снова с меньшим max_tokens",
         "Model %@: %@ — attempt %@ in %@ s": "Модель %@: %@ — попытка %@ через %@ с",
+        "Switched from %@ to %@ by model priority": "По приоритету моделей переключился с %@ на %@",
         "Model %@ works again, switched back from %@": "Модель %@ снова отвечает, вернулся на неё с %@",
         "Model %@: limit pause is over, checking it with this request":
             "Модель %@: пауза после лимита кончилась, проверяю её этим запросом",

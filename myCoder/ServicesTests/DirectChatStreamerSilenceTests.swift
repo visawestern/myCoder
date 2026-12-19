@@ -372,7 +372,7 @@ struct DirectChatStreamerSilenceTests {
         #expect(statuses.value.last == .some(nil))
     }
 
-    @Test("Обрыв без [DONE] и недоступный сервер: статус, повторы на месте, ответ дописывается")
+    @Test("Обрыв без [DONE] и более 30 минут недоступности API: статус, повторы на месте, ответ дописывается")
     func lostSocketReconnectsAndResumes() async throws {
         let host = uniqueHost()
         defer { ScriptedSSEProtocol.finish(host: host) }
@@ -380,12 +380,13 @@ struct DirectChatStreamerSilenceTests {
         let notices = SendableBox<[String]>([])
         let console = SendableBox<[String]>([])
         let pauses = SendableBox<[TimeInterval]>([])
+        let outage = Array(repeating: [Step.fail(.notConnectedToInternet)], count: 13)
+        let failures = outage.count
         ScriptedSSEProtocol.register(host: host, responses: [
             [.send(chunk("Часть один. ")),
              .waitUntil { updates.value.last == "Часть один. " },
              .fail(.networkConnectionLost)],
-            [.fail(.notConnectedToInternet)],
-            [.fail(.notConnectedToInternet)],
+        ] + outage + [
             [.send(chunk("Часть два.") + "data: [DONE]\n\n")],
         ])
         let result = try await DirectChatStreamer.stream(
@@ -399,21 +400,27 @@ struct DirectChatStreamerSilenceTests {
             onUpdate: { update in updates.mutate { $0.append(update.content) } })
 
         #expect(result.content == "Часть один. Часть два.")
-        #expect(ScriptedSSEProtocol.requestCount(host: host) == 4)
+        #expect(ScriptedSSEProtocol.requestCount(host: host) == failures + 2)
         // Каждый повтор после обрыва несёт полученную часть и просьбу продолжить,
         // а не начинает ответ заново.
-        for index in 1...3 {
+        for index in 1...(failures + 1) {
             let body = try #require(ScriptedSSEProtocol.body(host: host, at: index))
             #expect(body.contains("Часть один."))
             #expect(body.contains(StreamContinuationLogic.continuationPrompt))
         }
         // Обрыв виден в статусе («…без [DONE] — переподключение…») и в консоли
-        // с причиной; оба неудачных подключения тоже дали строку статуса.
+        // с причиной; каждое неудачное подключение тоже дало строку статуса.
         #expect(notices.value.contains { $0.contains("[DONE]") })
-        #expect(notices.value.count >= 3)
+        #expect(notices.value.count >= failures + 1)
         #expect(console.value.contains { $0.contains("URLError") })
         // Паузы идут по политике повторов: не больше 5 минут каждая.
-        #expect(!pauses.value.isEmpty)
+        #expect(console.value.count == failures + 2)
+        #expect(console.value.first?.contains("URLError") == true)
+        #expect(console.value.last?.contains("[DONE]") == true)
+        #expect(console.value.filter { $0.contains("URLError") }.count == failures + 1)
+        #expect(pauses.value.reduce(0, +) >= 30 * 60)
+        #expect(pauses.value.allSatisfy { $0 <= 5 })
+        #expect(notices.value.count >= pauses.value.count)
         #expect(pauses.value.allSatisfy { $0 <= RequestRetryPolicy.maxDelaySeconds })
     }
 
@@ -466,6 +473,36 @@ struct DirectChatStreamerSilenceTests {
         let firstShown = try #require(recorded.firstIndex { $0 != nil })
         #expect(recorded[firstShown...].contains { $0 == nil })
         #expect(recorded.last == .some(nil))
+    }
+
+    @Test("API 1.3: отмена до первого байта не выдаёт начало запроса за время получения данных")
+    func cancelBeforeResponseHeaders() async throws {
+        let host = uniqueHost()
+        defer { ScriptedSSEProtocol.finish(host: host) }
+        let lines = SendableBox<[String]>([])
+        let started = SendableBox(false)
+        let release = SendableBox(false)
+        defer { release.set(true) }
+        ScriptedSSEProtocol.register(host: host, responses: [[
+            .run { started.set(true) }, .waitUntil { release.value },
+        ]])
+        let fakeSession = session()
+        let task = Task {
+            _ = try await DirectChatStreamer.stream(
+                baseURL: "http://\(host)/v1", apiKey: nil, model: "m",
+                messages: [DirectChatMessage(role: "user", content: "hi")],
+                quotaGate: nil, quotaProviders: [], session: fakeSession,
+                onConsole: { line in lines.mutate { $0.append(line) } }, onUpdate: { _ in })
+        }
+        for _ in 0..<200 where !started.value {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(started.value)
+        task.cancel()
+        let result = await task.result
+        if case .success = result { Issue.record("Ожидалась отмена") }
+        #expect(lines.value == [L.t("Stream ended: %@ · no bytes received", L.t("Cancelled by user"))])
+        #expect(ScriptedSSEProtocol.requestCount(host: host) == 1)
     }
 
     @Test("«Стоп» во время паузы переподключения прерывает ожидание")

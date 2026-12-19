@@ -285,6 +285,28 @@ struct DirectChatStreamerTransportTests {
         #expect(second.contains("turn 7"))
     }
 
+    @Test("API 1.2: отклонён неявный лимит, следующий запрос задаёт явный и сохраняет инструменты")
+    func implicitOutputLimitRejected() async throws {
+        let host = uniqueHost()
+        FakeSSEProtocol.registerSequence(host: host, responses: [
+            Scenario(status: 400, body: Data("max_tokens too large".utf8)),
+            Scenario(status: 400, body: Data("max_tokens too large".utf8)),
+            Scenario(status: 200, body: Data("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n".utf8)),
+        ])
+        let result = try await DirectChatStreamer.stream(
+            baseURL: "http://\(host)/v1", apiKey: nil, model: "m", messages: [message("hi")],
+            tools: [["type": "function", "function": ["name": "read_file"]]],
+            retrySleep: { _ in }, quotaGate: nil, quotaProviders: [],
+            session: fakeSession(), onUpdate: { _ in })
+        #expect(result.content == "ok")
+        for (index, expected) in [nil, 4096, 2048].enumerated() {
+            let body = try #require(FakeSSEProtocol.body(host: host, at: index))
+            let request = try #require(try JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any])
+            #expect(request["max_tokens"] as? Int == expected)
+            #expect(body.contains("read_file"))
+        }
+    }
+
     @Test("stream: ошибка из-за max_tokens — повтор с меньшим лимитом, а не то же тело")
     func streamReducesMaxTokensOnRejection() async throws {
         let host = uniqueHost()

@@ -119,7 +119,12 @@ extension ChatPanelView {
         // применяет события (книга, п. 2.2/3.1).
         let transport = RotatingChatTransport(
             targets: rotationTargets,
+            currentTargets: {
+                self.directRotationTargets(baseURL: baseURL, apiKey: apiKey, model: model,
+                                           primaryID: rotationTargets.first?.providerID)
+            },
             retryNow: retryNowSignal,
+            consoleSessionID: sendSessionID,
             silenceMinutes: appState.settings.streamSilenceMinutes,
             reconnectSignal: streamReconnectSignal,
             onSilence: { text in
@@ -142,8 +147,8 @@ extension ChatPanelView {
                     id: UUID().uuidString, sessionID: sendSessionID, role: .execution,
                     assignment: ModelAssignment(providerID: from.providerID, modelID: from.model),
                     startedAt: Date(), finishedAt: Date(), inputArtifacts: [],
-                    result: reason == .recovered ? note : nil, usage: nil, rawResponses: nil,
-                    error: reason == .recovered ? nil : reason == .limit ? "limit: \(note)" : note))
+                    result: (reason == .recovered || reason == .priority) ? note : nil, usage: nil, rawResponses: nil,
+                    error: (reason == .recovered || reason == .priority) ? nil : reason == .limit ? "limit: \(note)" : note))
             })
         let toolExecutor = ChatTurnToolExecutor { call in
             await self.engineExecute(

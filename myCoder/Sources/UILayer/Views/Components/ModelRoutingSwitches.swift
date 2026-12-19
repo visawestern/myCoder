@@ -115,6 +115,10 @@ package struct ModelRotationSection: View {
     /// Модель цепочки → поддерживает ли её транспорт ротацию.
     @State private var rotationSupported: [String: Bool] = [:]
 
+    @State private var rowFrames: [Int: CGRect] = [:]
+    @GestureState private var destination: Int?
+    @Namespace private var listSpace
+
     private var rotation: [ModelAssignment] { appState.modelRoutingConfiguration.rotation }
 
     package var body: some View {
@@ -138,6 +142,7 @@ package struct ModelRotationSection: View {
                 }
             }
         }
+        .coordinateSpace(name: listSpace)
         .onAppear(perform: load)
     }
 
@@ -184,6 +189,8 @@ package struct ModelRotationSection: View {
                 Image(systemName: "line.3.horizontal")
                     .interfaceFont(size: 9)
                     .foregroundColor(Color.mimo.textMuted)
+                    .frame(width: 16, height: 16)
+                    .contentShape(Rectangle())
                     .help(L.t("Drag to reorder"))
                 Text("\(index + 1).")
                     .interfaceFont(size: 10)
@@ -244,13 +251,23 @@ package struct ModelRotationSection: View {
             .padding(.leading, 18)
         }
         .contentShape(Rectangle())
-        .draggable(String(index))
-        .dropDestination(for: String.self) { items, _ in
-            guard let raw = items.first, let from = Int(raw), from != index else { return false }
-            apply(ModelRoutingSwitchesLogic.movingInRotation(
-                appState.modelRoutingConfiguration, from: from, to: index))
-            return true
+        .background(destination == index ? Color.mimo.brand.opacity(0.18) : Color.clear)
+        .onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .named(listSpace))
+        } action: { frame in
+            rowFrames[index] = frame
         }
+        .simultaneousGesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(listSpace))
+            .updating($destination) { value, state, _ in
+                state = ModelRoutingSwitchesLogic.dropIndex(value.location, frames: rowFrames, count: rotation.count)
+            }
+            .onEnded { value in
+                guard let from = rotation.firstIndex(of: assignment),
+                      let to = ModelRoutingSwitchesLogic.dropIndex(value.location, frames: rowFrames, count: rotation.count),
+                      from != to else { return }
+                apply(ModelRoutingSwitchesLogic.movingInRotation(
+                    appState.modelRoutingConfiguration, from: from, to: to))
+            })
     }
 
     /// - Input: AppState. - Output: нет (каталог моделей и имена провайдеров).

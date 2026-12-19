@@ -35,12 +35,18 @@ struct TurnToolContractTests {
         #expect(contract.consoleLines.allSatisfy { $0.count <= 400 })
         #expect(contract.nativeTools(supported: false) == nil)
         let prompt = try #require((json["messages"] as? [[String: Any]])?.first?["content"] as? String)
-        #expect(HarnessDecisionLogic.missingTools(requiredBy: [prompt], tools: contract.tools).isEmpty)
+        let invalid = prompt.components(separatedBy: "\n").filter {
+            !HarnessDecisionLogic.missingTools(requiredBy: [$0], tools: contract.tools).isEmpty
+        }
+        #expect(invalid.isEmpty)
         for tool in WebEmulatedTool.allCases {
             let included = names.contains(tool.rawValue)
             #expect(prompt.contains("- \(tool.rawValue) args:") == included)
             #expect(contract.exclusions[tool] == nil ? included : !included)
         }
+        let restricted = mode == .plan || mode == .compose
+        #expect(contract.delegationUnavailable == restricted)
+        #expect(contract.delegationBlockedByMode == (restricted ? mode : nil))
         switch scenario {
         case "small", "reviewer":
             #expect(names.contains("task"))
@@ -76,11 +82,45 @@ struct TurnToolContractTests {
         #expect(HarnessDecisionLogic.missingTools(requiredBy: [result.text], tools: result.contract.tools).isEmpty)
     }
 
+    @Test("Косвенные падежи в запросе и правилах требуют один и тот же task", arguments: [
+        "Поручи проверку независимому агенту.", "Привлеки отдельного агента.",
+        "Проверь независимыми агентами."
+    ])
+    func inflectedAgent(_ text: String) throws {
+        #expect(HarnessDecisionLogic.missingTools(requiredBy: [text], tools: []) == [.task])
+        for transport in [route, .acp] {
+            let result = TurnDelivery.build(
+                route: transport, userRules: "", projectRoot: ".", isProject: false, agentMode: .build,
+                profile: .minimal, contextLimitTokens: 8_000, message: text, archive: .disabled)
+            if case .acp = transport {
+                #expect(result.contract.delegationUnavailable)
+                #expect(!result.contract.names.contains("task"))
+            } else {
+                #expect(!result.contract.delegationUnavailable)
+                let tools = try #require(result.contract.nativeTools(supported: true))
+                let names = tools.compactMap { ($0["function"] as? [String: Any])?["name"] as? String }
+                #expect(names.contains("task"))
+                #expect(result.text.contains("- task args:"))
+            }
+        }
+    }
+
+    @Test("Общие слова о задании и агентстве не запрашивают субагента")
+    func unrelatedAgent() {
+        let text = "Посмотри отчёт независимого агентства. Use the task description."
+        #expect(!TaskHarnessCues(message: text).delegation)
+        #expect(HarnessDecisionLogic.missingTools(requiredBy: [text], tools: []).isEmpty)
+    }
+
     @Test("Детектор знает все имена, не принимает task_create за task", arguments: WebEmulatedTool.allCases)
     func references(_ tool: WebEmulatedTool) {
-        let instruction = "Call `\(tool.rawValue)` now."
-        #expect(HarnessDecisionLogic.missingTools(requiredBy: [instruction], tools: []) == [tool])
-        #expect(HarnessDecisionLogic.missingTools(requiredBy: [instruction], tools: [tool]).isEmpty)
+        for instruction in ["tool: \(tool.rawValue)", "\(tool.rawValue)(input)",
+                            "Инструмент «\(tool.rawValue)»", "Invoke '\(tool.rawValue)'",
+                            "Call `\(tool.rawValue)` now.", "Вызови инструмент \(tool.rawValue).",
+                            "You must use the \(tool.rawValue) tool."] {
+            #expect(HarnessDecisionLogic.missingTools(requiredBy: [instruction], tools: []) == [tool])
+            #expect(HarnessDecisionLogic.missingTools(requiredBy: [instruction], tools: [tool]).isEmpty)
+        }
     }
 
     @Test("Описание аргумента не требует делегирования, но настоящая ссылка остаётся видна")
@@ -96,6 +136,33 @@ struct TurnToolContractTests {
             #expect(HarnessDecisionLogic.missingTools(requiredBy: [mixed], tools: allowed) == [.task])
         }
         #expect(HarnessDecisionLogic.missingTools(requiredBy: ["Call task_create"], tools: []) == [.taskCreate])
+    }
+
+    @Test("Установленный навык упоминается только при доступном инструменте")
+    func skillAvailability() {
+        for tools in [[WebEmulatedTool.readFile], [.readFile, .skill]] {
+            let text = ToolInstructionGuide.build(tools: tools, skillIDs: ["example"], size: .small)
+            #expect(text.contains("Use the skill tool") == tools.contains(.skill))
+        }
+        let note = "Wait for a background task (started earlier)."
+        #expect(HarnessDecisionLogic.missingTools(requiredBy: [note], tools: []).isEmpty)
+    }
+
+    @Test("В планировании просьба о ревьюере не открывает task даже при полном каталоге")
+    func restrictedReview() {
+        for mode in [AgentMode.plan, .compose] {
+            let instruction = TurnDelivery.build(
+                route: route, userRules: "", projectRoot: ".", isProject: false, agentMode: mode,
+                forceAllTools: true, message: "Поручи проверку независимому ревьюеру", archive: .disabled)
+            let contract = instruction.contract
+            #expect(contract.delegationBlockedByMode == mode)
+            #expect(!contract.tools.contains(.task))
+            let blocks = contract.consistentBlocks([
+                .init(title: "Workflow", text: "Keep the evidence.\ntask(input)\nИнструмент «task»")
+            ])
+            #expect(blocks.map(\.text) == ["Keep the evidence."])
+            #expect(HarnessDecisionLogic.missingTools(requiredBy: [instruction.text], tools: contract.tools).isEmpty)
+        }
     }
 
     @Test("Имена MCP совпадают с нативными схемами, а режим plan запрещает неизвестные инструменты")

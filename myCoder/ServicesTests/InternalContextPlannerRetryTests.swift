@@ -49,10 +49,15 @@ struct InternalContextPlannerRetryTests {
     @Test("Ошибка части → РЕТРАЙ на ней, а не пропуск")
     func errorIsRetriedNotSkipped() async {
         let attempts = SendableBox(0)
+        let signal = RetryNowSignal()
         let json = #"{"intent":"fix","terms":["x"],"symbols":[],"files":[],"memoryTags":[]}"#
         let result = await InternalContextPlanner.plan(
             message: "fix",
             context: context(),
+            retries: .init(sleep: { _ in
+                Issue.record("после команды немедленного повтора паузы быть не должно")
+                throw CancellationError()
+            }, retryNow: signal, onStatus: { _ in signal.request() }),
             complete: { _ in
                 let n = attempts.update { $0 += 1; return $0 }
                 if n < 2 { throw URLError(.timedOut) }
@@ -66,23 +71,44 @@ struct InternalContextPlannerRetryTests {
         }
     }
 
-    @Test("Ошибка соединения → честный fallback после ретраев")
-    func connectionErrorFallsBack() async {
+    @Test("50 обрывов сети → видимые повторы до получения плана")
+    func connectionErrorRecovers() async {
+        let attempts = SendableBox(0)
+        let notices = SendableBox([Int]())
+        let result = await InternalContextPlanner.plan(
+            message: "fix",
+            context: context(),
+            retries: .init(sleep: { _ in }, onStatus: { notice in
+                if !notice.isCountdown { notices.update { $0.append(notice.nextAttempt) } }
+            }),
+            complete: { _ in
+                let n = attempts.update { $0 += 1; return $0 }
+                if n <= 50 { throw URLError(.cannotConnectToHost) }
+                return #"{"intent":"fix","terms":["x"],"symbols":[],"files":[],"memoryTags":[]}"#
+            }
+        )
+        #expect(attempts.value == 51)
+        #expect(notices.value == Array(2...51))
+        guard case .local = result.status else {
+            Issue.record("после восстановления связи нужен план модели")
+            return
+        }
+    }
+
+    @Test("Отмена во время паузы не запускает следующий запрос")
+    func cancelBackoff() async {
         let attempts = SendableBox(0)
         let result = await InternalContextPlanner.plan(
             message: "fix",
             context: context(),
+            retries: .init(sleep: { _ in throw CancellationError() }),
             complete: { _ in
                 attempts.update { $0 += 1 }
-                throw URLError(.cannotConnectToHost)
+                throw URLError(.timedOut)
             }
         )
-        #expect(attempts.value == InternalContextPlanner.maxAttemptsPerPart)
-        guard case .fallback(let reason) = result.status else {
-            Issue.record("ошибка соединения → fallback")
-            return
-        }
-        #expect(!reason.isEmpty)
+        #expect(attempts.value == 1)
+        #expect(result.plan == nil)
     }
 
     @Test("NoModelError не ретраится (факт настройки, не транспортный сбой)")

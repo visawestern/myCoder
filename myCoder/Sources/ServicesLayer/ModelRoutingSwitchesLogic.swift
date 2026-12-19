@@ -6,6 +6,14 @@ import MyCoderStorage
 /// on/off, which roles of the chain run, the "planner + executor" preset,
 /// role tools on/off and the model rotation list.
 package enum ModelRoutingSwitchesLogic {
+    /// - Input: точка отпускания и рамки строк в координатах списка, текущая длина цепочки.
+    /// - Output: индекс строки под указателем или nil за пределами списка.
+    /// - What: учитывает разную высоту строк и игнорирует старые рамки после удаления модели.
+    /// - Dependencies: CGRect.
+    package static func dropIndex(_ point: CGPoint, frames: [Int: CGRect], count: Int) -> Int? {
+        (0..<count).first { frames[$0]?.insetBy(dx: 0, dy: -3).contains(point) == true }
+    }
+
     /// Roles the panel lets the owner switch: every role a Build chain can
     /// run (correction follows review, so it has no switch of its own).
     package static let switchableRoles: [ModelRole] = [.dispatch, .planning, .research, .execution, .review, .finalResponse]

@@ -85,20 +85,29 @@ package enum RequestRetryPolicy {
     package static func sleep(_ delay: TimeInterval,
                               retryNow: RetryNowSignal?,
                               sleep: (TimeInterval) async throws -> Void = defaultSleep,
+                              elapsedClock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
                               onCountdown: ((TimeInterval) async -> Void)? = nil) async throws -> Bool {
-        var remaining = min(maxDelaySeconds, max(0, delay))
-        while remaining > 0 {
-            var interval = onCountdown == nil ? remaining : min(countdownTickSeconds, remaining)
-            remaining -= interval
-            while interval > 0 {
+        let duration = min(maxDelaySeconds, max(0, delay))
+        retryNow?.setWaiting(true)
+        defer { retryNow?.setWaiting(false) }
+        let start = elapsedClock()
+        var elapsed: TimeInterval = 0
+        while elapsed < duration {
+            let tick = onCountdown == nil ? duration : min(duration, elapsed + countdownTickSeconds)
+            while elapsed < tick {
                 try Task.checkCancellation()
                 if retryNow?.consume() == true { return true }
-                let step = retryNow == nil ? interval : min(retryNowPollSeconds, interval)
+                let step = retryNow == nil ? tick - elapsed : min(retryNowPollSeconds, tick - elapsed)
                 try await sleep(step)
-                interval -= step
+                // При позднем пробуждении не суммируем задержки каждого опроса.
+                // Виртуальный sleep может завершиться без хода системных часов.
+                elapsed = max(elapsed + step, elapsedClock() - start)
             }
             try Task.checkCancellation()
-            if remaining > 0 { await onCountdown?(remaining) }
+            if elapsed < duration {
+                await onCountdown?(duration - elapsed)
+                elapsed = max(elapsed, elapsedClock() - start)
+            }
         }
         return retryNow?.consume() ?? false
     }

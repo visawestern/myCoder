@@ -89,11 +89,21 @@ package struct TaskHarnessCues: Equatable, Sendable {
 
         // Явная просьба о субагенте/ревьюере: без инструмента task модель
         // вынуждена имитировать делегирование (книга, п. 1.4).
-        delegation = has([
-            "субагент", "сабагент", "subagent", "sub-agent", "делегир", "delegat",
-            "ревьюер", "reviewer", "независимый агент", "independent agent",
-            "independent reviewer", "отдельный агент", "another agent"
-        ])
+        delegation = Self.mentionsDelegate(in: text)
+    }
+
+    /// - Input: текст запроса или правил в нижнем регистре.
+    /// - Output: есть ли упоминание исполнителя, которому нужен task.
+    /// - What: распознаёт одинаковые формы в запросе и в правилах, в том числе
+    ///   «поручи независимому агенту», но не «обратись в независимое агентство».
+    /// - Dependencies: matches.
+    static func mentionsDelegate(in text: String) -> Bool {
+        let markers = ["субагент", "сабагент", "подагент", "subagent", "sub-agent",
+                       "делегир", "delegat", "ревьюер", "reviewer", "independent agent", "another agent"]
+        if markers.contains(where: { text.contains($0) }) { return true }
+        guard text.contains("агент") else { return false }
+        return matches(#"\b(?:независим|отдельн)(?:ый|ые|ого|ому|ым|ом|ых|ыми)\s+агент(?:а|у|ом|е|ы|ов|ам|ами|ах)?\b"#,
+                       in: text)
     }
 
     /// Императивы, которые сами по себе означают правку кода.

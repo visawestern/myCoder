@@ -6,6 +6,32 @@ import Testing
 
 @Suite("Интервалы повторов на виртуальных часах")
 struct RetryCountdownTests {
+    @Test("Повтор доступен только во время паузы нужной панели, отмена сразу скрывает кнопку")
+    func waitState() async throws {
+        let active = RetryNowSignal()
+        let other = RetryNowSignal()
+        #expect(!active.isWaiting)
+        do {
+            _ = try await RequestRetryPolicy.sleep(30, retryNow: active, sleep: { _ in
+                #expect(active.isWaiting)
+                #expect(!other.isWaiting)
+                throw CancellationError()
+            })
+            Issue.record("Ожидалась отмена")
+        } catch is CancellationError {}
+        #expect(!active.isWaiting)
+    }
+
+    @Test("Опоздания планировщика не растягивают 5 минут ожидания")
+    func lateWakeups() async throws {
+        let clock = Mutex<TimeInterval>(0)
+        let interrupted = try await RequestRetryPolicy.sleep(300, retryNow: RetryNowSignal(), sleep: { step in
+            clock.withLock { $0 += step * 2 }
+        }, elapsedClock: { clock.withLock { $0 } }, onCountdown: { _ in })
+        #expect(!interrupted)
+        #expect(clock.withLock { $0 } == 300)
+    }
+
     @Test("429 и 503: час сброса не влияет на интервалы, статус обновляется не реже 5 с",
           arguments: [429, 503])
     func countdown(status: Int) async throws {

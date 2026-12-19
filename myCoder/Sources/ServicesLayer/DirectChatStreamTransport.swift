@@ -84,8 +84,15 @@ extension StreamingToolProgress {
     mutating func publish(_ update: DirectChatStreamUpdate,
                           to sink: AsyncThrowingStream<TransportEvent, Error>.Continuation) {
         let wasActive = !cards.isEmpty
+        let wasCut = cards.contains(where: \.truncatedByLimit)
         let lines = self.update(text: update.content, calls: update.nativeCalls, cut: update.cutByOutputLimit)
         if wasActive || !cards.isEmpty { sink.yield(.toolProgress(cards)) }
+        // Следующая итерация очищает живую карточку. Оставляем причину
+        // прерывания в истории без содержимого файла и аргументов вызова.
+        if update.cutByOutputLimit && !wasCut {
+            let titles = cards.filter(\.truncatedByLimit).map(\.truncatedHeadline)
+            if !titles.isEmpty { sink.yield(.notice(titles.joined(separator: "\n"))) }
+        }
         for line in lines { sink.yield(.console(line)) }
     }
 }

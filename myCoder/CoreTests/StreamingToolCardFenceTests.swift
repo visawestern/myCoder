@@ -67,3 +67,62 @@ struct StreamingToolCardFenceTests {
         #expect(try #require(progress.cards.first).target == "note.md")
     }
 }
+
+extension StreamingToolCardFenceTests {
+    @Test("Последний кусок пересёк 4 КиБ и закрыл вызов. В консоли остаётся ровно одна отметка")
+    func thresholdOnClosingChunk() {
+        var progress = StreamingToolProgress()
+        let head = "```tool write_file " + args + String(repeating: "я", count: 2047)
+        let first = progress.update(text: head, now: now)
+        #expect(first.isEmpty)
+        let end = head + "я\"}\n```\n"
+        let log = progress.update(text: end, now: now.addingTimeInterval(1))
+        #expect(log == ["streaming write_file: 4.0 KB"])
+        #expect(progress.cards.isEmpty)
+        let extra = progress.update(text: end + "Готово", now: now.addingTimeInterval(2))
+        #expect(extra.isEmpty)
+    }
+
+    @Test("Поздний length не повторяет пороги уже закрытой записи")
+    func delayedTruncationAfterClosingChunk() throws {
+        var progress = StreamingToolProgress()
+        let head = "```tool write_file " + args + String(repeating: "A", count: 4095)
+        _ = progress.update(text: head, now: now)
+        let closed = head + "B\"}\n```"
+        let logs = progress.update(text: closed, now: now.addingTimeInterval(5))
+        #expect(logs == ["streaming write_file: 4.0 KB"])
+        let final = progress.update(text: closed, cut: true, now: now.addingTimeInterval(7))
+        #expect(final.count == 1)
+        let card = try #require(progress.cards.first)
+        #expect(card.truncatedByLimit)
+        #expect(card.elapsed == 7)
+    }
+
+    @Test("Две записи между обновлениями UI не делят таймер или счётчик")
+    func resetWhenCallChangesInOneChunk() throws {
+        var progress = StreamingToolProgress()
+        let first = "```tool write_file " + args + String(repeating: "я", count: 2048)
+        let firstLog = progress.update(text: first, now: now)
+        #expect(firstLog.count == 1)
+        let second = first + "\"}\n```\n" + first
+        let secondLog = progress.update(text: second, now: now.addingTimeInterval(8))
+        #expect(secondLog.count == 1)
+        let newCard = try #require(progress.cards.first)
+        #expect(newCard.elapsed == 0)
+        #expect(newCard.bytes == 4096)
+    }
+
+    @Test("При length даже закрытый JSON помечен как оборванный, таймер остановлен")
+    func closedBlockSuppressedByProviderLimit() throws {
+        var progress = StreamingToolProgress()
+        let head = "```tool write_file " + args + "partial"
+        _ = progress.update(text: head, now: now)
+        let live = try #require(progress.cards.first)
+        #expect(live.displayHeadline(after: 4).contains("4 s"))
+        _ = progress.update(text: head + "\"}\n```", cut: true, now: now.addingTimeInterval(8))
+        let cut = try #require(progress.cards.first)
+        #expect(cut.truncatedByLimit)
+        #expect(cut.displayHeadline(after: 5) == cut.truncatedHeadline)
+        #expect(cut.elapsed == 8)
+    }
+}

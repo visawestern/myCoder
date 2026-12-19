@@ -5,6 +5,7 @@ import Foundation
 package struct StreamingToolProgress: Sendable {
     package private(set) var cards: [StreamingToolCard] = []
     private var starts: [Int: Date] = [:]
+    private var completedBlocks = 0
     private var previous: [Int: StreamingToolCard] = [:]
 
     package init() {}
@@ -24,22 +25,45 @@ package struct StreamingToolProgress: Sendable {
     package mutating func update(text: String, calls: [NativeToolCall] = [],
                                  cut: Bool = false, now: Date = Date()) -> [String] {
         var next: [Int: StreamingToolCard] = [:]
-        if let card = StreamingToolCallCardLogic.card(
-            from: text, startedAt: starts[-1], now: now, truncatedByLimit: cut) {
-            next[-1] = card
+        var lines: [String] = []
+        let blocks = StreamingToolCallCardLogic.toolFences(in: text)
+        // У нативных вызовов индексы неотрицательные. Отрицательные
+        // номера различают соседние текстовые записи даже в одном чанке.
+        let closed = blocks.count - (blocks.last?.closed == false ? 1 : 0)
+        let lastKey = -blocks.count
+        var closedCard = blocks.last?.closed == true ? previous[lastKey] : nil
+        for (offset, block) in blocks.enumerated() {
+            let key = -offset - 1
+            let truncated = cut && offset == blocks.count - 1
+            guard offset >= completedBlocks || !block.closed || truncated,
+                  let card = StreamingToolCallCardLogic.card(
+                    block: text[block.range], startedAt: starts[key], now: now,
+                    truncatedByLimit: truncated) else { continue }
+            if block.closed && !truncated {
+                lines += Self.consoleLines(previous: previous[key], card: card)
+                if key == lastKey { closedCard = card }
+            } else {
+                next[key] = card
+            }
         }
+        completedBlocks = closed
         for (index, call) in calls.enumerated() where !call.name.isEmpty {
             next[index] = StreamingToolCallCardLogic.card(
                 name: call.name, arguments: call.arguments, startedAt: starts[index],
                 now: now, truncatedByLimit: cut)
         }
-        var lines: [String] = []
         cards.removeAll(keepingCapacity: true)
         for key in next.keys.sorted() {
             guard let card = next[key] else { continue }
             starts[key] = starts[key] ?? now
             lines += Self.consoleLines(previous: previous[key], card: card)
             cards.append(card)
+        }
+        // finish_reason иногда приходит позже закрывающего разделителя.
+        // Не показываем закрытый блок, но помним его размер до следующего.
+        if let closedCard, next[lastKey] == nil {
+            starts[lastKey] = starts[lastKey] ?? now
+            next[lastKey] = closedCard
         }
         starts = starts.filter { next[$0.key] != nil }
         previous = next

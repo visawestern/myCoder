@@ -188,9 +188,6 @@ extension ChatPanelView {
     /// - Dependencies: `NotificationCenter`.
     package func chatNotificationObserversA<Content: View>(_ content: Content) -> some View {
         content
-            .onReceive(NotificationCenter.default.publisher(for: .retryNow)) { _ in
-                retryNowSignal.request()
-            }
             .onReceive(NotificationCenter.default.publisher(for: .hydrateMessageParts)) { notification in
                 guard let messageID = notification.userInfo?["messageId"] as? String else { return }
                 hydrateMessageParts(messageID: messageID)

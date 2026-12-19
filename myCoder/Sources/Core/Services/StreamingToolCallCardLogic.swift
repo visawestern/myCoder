@@ -28,11 +28,25 @@ package struct StreamingToolCard: Equatable, Sendable {
     }
 
     /// Одна строка карточки: инструмент, цель, размер, время.
-    package var headline: String {
+    package var headline: String { title(seconds: elapsed) }
+
+    /// - Input: время с момента последнего полученного фрагмента.
+    /// - Output: заголовок карточки с текущей длительностью.
+    /// - What: обновляет таймер при паузах и замораживает при обрыве.
+    /// - Dependencies: truncatedHeadline, title.
+    package func displayHeadline(after interval: TimeInterval) -> String {
+        truncatedByLimit ? truncatedHeadline : title(seconds: elapsed + max(0, interval))
+    }
+
+    /// - Input: время с начала вызова.
+    /// - Output: строка с названием инструмента, целью, размером и временем.
+    /// - What: одинаковое представление для живого и последнего среза.
+    /// - Dependencies: sizeText.
+    private func title(seconds: TimeInterval) -> String {
         var parts = ["🔧", toolName]
         if let target, !target.isEmpty { parts.append(target) }
         parts.append(sizeText)
-        parts.append("\(Int(elapsed)) s")
+        parts.append("\(Int(seconds)) s")
         return parts.joined(separator: " · ")
     }
 
@@ -56,13 +70,24 @@ package enum StreamingToolCallCardLogic {
     /// - Output: карточка незакрытого блока или nil.
     /// - What: разбирает последний незакрытый ```tool блок: имя инструмента,
     ///   цель, накопленный размер, прошедшее время и превью хвоста.
-    /// - Dependencies: `lastOpenFence`, `toolName`, `card(name:arguments:startedAt:now:truncatedByLimit:)`.
+    /// - Dependencies: toolFences, card(block:startedAt:now:truncatedByLimit:).
     package static func card(from partial: String,
                              startedAt: Date?,
                              now: Date,
                              truncatedByLimit: Bool = false) -> StreamingToolCard? {
-        guard let fence = lastOpenFence(in: partial) else { return nil }
-        let block = String(partial[fence...].dropFirst("```tool".count)
+        guard let fence = toolFences(in: partial).last,
+              !fence.closed || truncatedByLimit else { return nil }
+        return card(block: partial[fence.range], startedAt: startedAt, now: now,
+                    truncatedByLimit: truncatedByLimit)
+    }
+
+    /// - Input: один внешний блок tool до закрывающего маркера и часы.
+    /// - Output: карточка этого вызова или nil.
+    /// - What: обрабатывает также последний фрагмент, закрывающий блок.
+    /// - Dependencies: toolName, card(name:arguments:startedAt:now:truncatedByLimit:).
+    static func card(block source: Substring, startedAt: Date?, now: Date,
+                     truncatedByLimit: Bool) -> StreamingToolCard? {
+        let block = String(source.dropFirst("```tool".count)
             .drop(while: \.isWhitespace))
         let firstLine = block.split(maxSplits: 1, omittingEmptySubsequences: false, whereSeparator: \.isNewline)
             .first.map(String.init) ?? ""
@@ -106,6 +131,23 @@ package enum StreamingToolCallCardLogic {
     ///   пропускаются до отдельной закрывающей строки соответствующей длины.
     /// - Dependencies: isIndent.
     package static func lastOpenFence(in text: String) -> String.Index? {
+        guard let last = toolFences(in: text).last, !last.closed else { return nil }
+        return last.range.lowerBound
+    }
+
+    struct ToolFence {
+        let range: Range<String.Index>
+        let closed: Bool
+    }
+
+    /// - Input: текущий накопленный ответ.
+    /// - Output: диапазоны внешних вызовов tool в порядке появления.
+    /// - What: фиксирует закрытые блоки для финального подсчёта байтов,
+    ///   отличая их от следующего вызова в том же обновлении.
+    /// - Dependencies: isIndent.
+    static func toolFences(in text: String) -> [ToolFence] {
+        guard text.contains("```tool") else { return [] }
+        var blocks: [ToolFence] = []
         let bytes = text.utf8
         var start = bytes.startIndex
         var fence: (marker: UInt8, width: Int)?
@@ -122,6 +164,9 @@ package enum StreamingToolCallCardLogic {
             let info = body[run.endIndex...]
             if let active = fence {
                 if marker == active.marker, run.count >= active.width, info.allSatisfy(isIndent) {
+                    if let open = toolStart {
+                        blocks.append(ToolFence(range: open..<body.startIndex, closed: true))
+                    }
                     fence = nil
                     toolStart = nil
                 }
@@ -134,7 +179,10 @@ package enum StreamingToolCallCardLogic {
                 toolStart = tool ? body.startIndex : nil
             }
         }
-        return toolStart
+        if let open = toolStart {
+            blocks.append(ToolFence(range: open..<text.endIndex, closed: false))
+        }
+        return blocks
     }
 
     /// - Input: байт UTF-8.

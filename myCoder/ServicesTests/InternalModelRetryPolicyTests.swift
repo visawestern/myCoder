@@ -10,19 +10,19 @@ import Foundation
 @Suite("Повторы внутренней модели (книга, п. 1.2)")
 struct InternalModelRetryPolicyTests {
 
-    @Test("Ошибки провайдера не прекращают повторы: успех после трёх сбоев")
+    @Test("Ошибки провайдера не прекращают повторы: успех после 20 ответов 503")
     func providerErrorsRetryUntilSuccess() async {
         let counter = Counter()
         let text = await InternalModelRunner.retrying(
             sleep: { _ in },
             operation: {
                 let n = await counter.next()
-                if n <= 3 { throw DirectChatError.http(status: 503, body: "overloaded") }
+                if n <= 20 { throw DirectChatError.http(status: 503, body: "overloaded") }
                 return "ok"
             },
             accept: { $0 == "ok" })
         #expect(text == "ok")
-        #expect(await counter.value == 4)
+        #expect(await counter.value == 21)
     }
 
     @Test("Паузы растут и не превышают 300 секунд")

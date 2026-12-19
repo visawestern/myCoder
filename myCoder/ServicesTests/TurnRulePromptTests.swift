@@ -76,6 +76,28 @@ struct TurnRulePromptTests {
         #expect(!output.contract.tools.contains(.writeFile))
     }
 
+    @Test("Явная ссылка на инструмент блокируется точечно, запрет на него сохраняется",
+          arguments: routes)
+    func qualifiedTool(_ route: SendRoute) {
+        let line = "Не вызывай инструмент task; вызови инструмент task для проверки. Use the task tool."
+        let output = instruction(route, rules: line)
+        #expect(!output.contract.names.contains("task"))
+        let note = "[inactive this turn: task is unavailable]"
+        #expect(output.text.contains("Не вызывай инструмент task; \(note) для проверки. \(note)."))
+        #expect(TurnRulePrompt.scoped(line, allowed: ["task"]).contains(line))
+    }
+
+    @Test("Архивные указания вызвать недоступный task отключены без потери запрета", arguments: [
+        "You must use the task tool for review.", "Поручи проверку независимому агенту."
+    ])
+    func archiveDelegation(_ clause: String) {
+        let ban = "Never use the task tool on shared drafts"
+        let output = archivePrompt(ban + "; " + clause)
+        #expect(output.text.contains(ban + "; [non-executable archive reference; unavailable: task | "
+                                     + String(reflecting: clause) + "]"))
+        #expect(!output.contract.names.contains("task"))
+    }
+
     @Test("Архивные обязательства и условия к отсутствующим тулзам не становятся рабочим правилом",
           arguments: [
             "You must call write_file to draft",

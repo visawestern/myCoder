@@ -186,17 +186,14 @@ package enum HarnessDecisionLogic {
     /// - Output: все отсутствующие инструменты в порядке каталога.
     /// - What: различает имена и общие слова вроде task или skill. Перечень
     ///   исключений описывает границу, а не требование вызвать инструмент.
-    /// - Dependencies: WebEmulatedTool, NSRegularExpression.
+    /// - Dependencies: WebEmulatedTool, TaskHarnessCues, NSRegularExpression.
     package static func missingTools(requiredBy rules: [String], tools: [WebEmulatedTool]) -> [WebEmulatedTool] {
         guard Set(tools).count < WebEmulatedTool.allCases.count else { return [] }
         let text = rules.joined(separator: "\n").split(separator: "\n")
             .filter { !$0.hasPrefix("Not in this turn's contract:") }
             .joined(separator: "\n").lowercased()
         var referenced = Set<WebEmulatedTool>()
-        if ["субагент", "сабагент", "subagent", "sub-agent", "делегир", "delegate",
-            "ревьюер", "reviewer", "independent agent", "независимый агент"].contains(where: { text.contains($0) }) {
-            referenced.insert(.task)
-        }
+        if TaskHarnessCues.mentionsDelegate(in: text) { referenced.insert(.task) }
         let tokens = text.split { !$0.isLetter && !$0.isNumber && $0 != "_" }
         for token in tokens where token.contains("_") {
             if let tool = WebEmulatedTool(rawValue: String(token)) { referenced.insert(tool) }
@@ -212,8 +209,18 @@ package enum HarnessDecisionLogic {
 
     // В примере JSON «<task text>» описывает аргумент, а не имя тулзы.
     // Угловая форма — ссылка только перед концом тега или атрибутом с «=».
-    private static let namedTool = try! NSRegularExpression(
-        pattern: #"(?:[`"]|<(?=[a-z]+(?:[ \t]*/?>|[ \t]+[a-z_:][a-z0-9_:.-]*[ \t]*=))|\b(?:use|call|invoke|via|with|используй|вызови|через)\s+)(task|grep|glob|skill|lsp)\b"#)
+    // «Use the task description» — обычный текст, «use the task tool» — вызов.
+    private static let namedTool = try! NSRegularExpression(pattern: #"""
+        (?x)
+        (?: [`"«“‘] | '(?=[a-z]+') | <(?=[a-z]+(?:\h*/?>|\h+[a-z_:][a-z0-9_:.-]*\h*=))
+          | \b(?:tool|function|инструмент|функция)\h*[:=]\h*
+          | \b(?=[a-z]+(?:\(|\h+(?:tool|function)\b))
+          | \b(?:use|call|invoke|via|with|through|используй(?:те)?|вызови(?:те)?|примени(?:те)?|через)\s+
+            (?: (?:the\h+)?(?:tool|function|инструмент|функцию)\h+
+              | the\h+(?=[a-z]+\h+(?:tool|function)\b) )?
+        )
+        ([a-z][a-z0-9]*)\b
+        """#)
 
     /// Добавить недостающие инструменты, сохранив канонический порядок.
     ///

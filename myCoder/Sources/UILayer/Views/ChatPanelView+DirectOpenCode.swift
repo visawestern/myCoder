@@ -34,10 +34,15 @@ extension ChatPanelView {
                 onStatus: { notice in
                     self.publishProviderRetry(notice, sessionID: retrySessionID)
                 },
-                onUpdate: { snapshot in
+                onProgress: { snapshot, cards, lines in
                     await MainActor.run {
+                        if let retrySessionID {
+                            for line in lines { GenerationLogStore.shared.log(sessionID: retrySessionID, line) }
+                        }
                         self.messageStore.update(id: assistantID) { msg in
+                            guard !snapshot.isEmpty || !cards.isEmpty || !msg.toolProgress.cards.isEmpty else { return }
                             msg.content = snapshot
+                            msg.toolProgress = StreamingToolProgress(displaying: cards)
                             msg.setStreaming(true)
                         }
                     }

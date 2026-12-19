@@ -19,6 +19,10 @@ if [ "${SKIP_TESTS:-0}" != "1" ]; then
 fi
 
 CODECOV_JSON="$(swift test --show-codecov-path 2>/dev/null)"
+if [ -z "$CODECOV_JSON" ]; then
+    echo "Не удалось определить путь к данным покрытия" >&2
+    exit 1
+fi
 CODECOV_DIR="$(dirname "$CODECOV_JSON")"
 PROFDATA="$CODECOV_DIR/default.profdata"
 BINARY="$(find .build -path '*.xctest/Contents/MacOS/*' -type f -perm +111 2>/dev/null | head -1)"
@@ -30,8 +34,14 @@ fi
 echo "━━━ llvm-cov export → $CODECOV_DIR/coverage.lcov"
 xcrun llvm-cov export -instr-profile "$PROFDATA" "$BINARY" -format=lcov > "$CODECOV_DIR/coverage.lcov" || exit 1
 
-echo "━━━ git diff $BASE...HEAD"
-git diff --unified=0 "$BASE"...HEAD -- '*.swift' > "$CODECOV_DIR/change.diff"
+if [ "$BASE" = "4b825dc642cb6eb9a060e54bf8d69288fbee4904" ]; then
+    # Пустое дерево при первой публикации не имеет общего коммита с HEAD.
+    range=("$BASE" HEAD)
+else
+    range=("$BASE...HEAD")
+fi
+echo "━━━ git diff ${range[*]}"
+git -c core.quotePath=false diff --unified=0 "${range[@]}" -- '*.swift' > "$CODECOV_DIR/change.diff" || exit 1
 
 python3 "$ROOT/scripts/diff_coverage.py" \
     --lcov "$CODECOV_DIR/coverage.lcov" \

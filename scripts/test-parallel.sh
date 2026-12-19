@@ -217,9 +217,11 @@ for log in sorted(glob.glob(f"{out}/chunk-[0-9][0-9][0-9][0-9].log")):
             ended.add(m.group(1)); slow.append((float(m.group(3)), m.group(1)))
             if m.group(2) == "failed": failed.add(m.group(1))
     failed = {t for t in failed if not st_run.match(t)}
-    if code != "0" or failed:
+    if code != "0" or failed or not started:
         bad = True
         status = "ЗАВИСЛА (снята watchdog)" if code == "124" else f"код {code}"
+        if code == "0" and not started:
+            status = "ни один тест не запущен"
         res.append(f"порция {c}: {status}, {secs} с, начато {len(set(started))} из {expected}, упало {len(failed)}")
         for t in sorted(failed):
             res.append(f"    упал: {t}")
@@ -240,6 +242,11 @@ for log in sorted(glob.glob(f"{out}/chunk-[0-9][0-9][0-9][0-9].log")):
         res += [f"    вывод: {l[:300]}" for l in tail]
 slow = [(t, n) for t, n in slow if not st_run.match(n)]
 left = len(os.listdir(f"{out}/queue")) if os.path.isdir(f"{out}/queue") else 0
+planned = {os.path.basename(p).split("-")[1].split(".")[0] for p in glob.glob(f"{out}/chunk-*.count")}
+missing = sorted(planned - {c for _, c, _ in chunk_times})
+if not planned or left or missing:
+    bad = True
+    res.append(f"Неполный прогон: запланировано {len(planned)}, не взято {left}, без лога {missing}")
 lines = [f"Порций: {len(chunk_times)}, не взято: {left}, общее время {wall} с",
          f"Загрузка процессов: {100 * sum(busy.values()) // (shards * wall)}% "
          f"(занятость каждого: " + ", ".join(f"{w}:{busy[w]}с" for w in sorted(busy, key=int)) + ")"]

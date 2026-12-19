@@ -11,9 +11,11 @@ import MyCoderServicesLogging
 /// SSE-эндпоинта (400/405/422/501) падает на одноразовый completion.
 package final class RotatingChatTransport: ChatTransport {
     private let targets: [RotationTarget]
+    private let currentTargets: (@MainActor () -> [RotationTarget])?
     private let session: URLSession?
     private let retryNow: RetryNowSignal?
     /// Часы тишины стрима (книга, п. 1.3): порог карточки и её действия.
+    private let consoleSessionID: String?
     private let silenceMinutes: Int
     private let reconnectSignal: StreamReconnectSignal?
     private let onSilence: (@MainActor (String?) -> Void)?
@@ -33,8 +35,10 @@ package final class RotatingChatTransport: ChatTransport {
     private let lastTarget = Mutex<RotationTarget?>(nil)
 
     package init(targets: [RotationTarget],
+                 currentTargets: (@MainActor () -> [RotationTarget])? = nil,
                  session: URLSession? = nil,
                  retryNow: RetryNowSignal? = nil,
+                 consoleSessionID: String? = nil,
                  silenceMinutes: Int = 10,
                  reconnectSignal: StreamReconnectSignal? = nil,
                  onSilence: (@MainActor (String?) -> Void)? = nil,
@@ -43,8 +47,10 @@ package final class RotatingChatTransport: ChatTransport {
                  onSwitch: ((RotationTarget, RotationTarget, RotationSwitchReason) -> Void)? = nil,
                  fallbackTransport: DirectChatTransport = URLSessionDirectChatTransport()) {
         self.targets = targets
+        self.currentTargets = currentTargets
         self.session = session
         self.retryNow = retryNow
+        self.consoleSessionID = consoleSessionID
         self.silenceMinutes = silenceMinutes
         self.reconnectSignal = reconnectSignal
         self.onSilence = onSilence
@@ -81,6 +87,9 @@ package final class RotatingChatTransport: ChatTransport {
     /// - Dependencies: `RequestRetryPolicy`, `ModelRotationRunner`.
     private func run(request: TurnRequest,
                      continuation: AsyncThrowingStream<TransportEvent, Error>.Continuation) async throws -> DirectChatResult {
+        // Снимок на один запрос. Перестановка не прерывает активный стрим.
+        let refreshed = await currentTargets?()
+        let targets = refreshed.flatMap { $0.isEmpty ? nil : $0 } ?? self.targets
         guard targets.count > 1 else {
             let target = targets.first ?? RotationTarget(
                 providerID: "", baseURL: "", apiKey: nil, model: request.model)
@@ -145,7 +154,14 @@ package final class RotatingChatTransport: ChatTransport {
                 onNotice: { notice in continuation.yield(.notice(notice)) },
                 onSilence: onSilence,
                 onSilenceCard: onSilenceCard,
-                onConsole: { line in continuation.yield(.console(line)) },
+                onConsole: { [consoleSessionID] line in
+                    // При «Стоп» поток событий уже может быть закрыт.
+                    if let consoleSessionID {
+                        Task { await ChatConsoleLog.record(consoleSessionID, line) }
+                    } else {
+                        continuation.yield(.console(line))
+                    }
+                },
                 onOutputLimitWarning: { continuation.yield(.outputLimitWarning) },
                 onUpdate: { update in
                     continuation.yield(.text(update.content))
@@ -170,7 +186,8 @@ package final class RotatingChatTransport: ChatTransport {
             return result
         } catch let error as DirectChatError {
             guard case .http(let status, _) = error,
-                  [400, 405, 422, 501].contains(status) else { throw error }
+                  [400, 405, 422, 501].contains(status),
+                  status == 501 || ModelRotationLogic.classify(error) == .broken else { throw error }
             // Провайдер не умеет SSE: один обычный completion тем же телом.
             continuation.yield(.console("SSE failed HTTP \(status) → completion fallback"))
             let fallback = try await DirectChatClient.send(
@@ -210,6 +227,7 @@ package final class RotatingChatTransport: ChatTransport {
             case .limit: key = "Model %@ hit its limit, continuing on %@"
             case .failing: key = "Model %@ keeps failing, continuing on %@"
             case .broken: key = "Model %@ refused the request, continuing on %@"
+            case .priority: return L.t("Switched from %@ to %@ by model priority", from.model, to.model)
             case .recovered: return L.t("Model %@ works again, switched back from %@", to.model, from.model)
             }
             return L.t(key, from.model, to.model)

@@ -79,4 +79,14 @@ struct ModelRoutingSwitchesLogicTests {
         #expect(ModelRoutingSwitchesLogic.movingInRotation(config, from: 1, to: 1).rotation == [a, b, c])
         #expect(ModelRoutingSwitchesLogic.movingInRotation(config, from: 5, to: 0).rotation == [a, b, c])
     }
+
+    @Test("Ротация учитывает высоту строк и отмену переноса за пределами цепочки")
+    func dropLocation() {
+        let frames = [0: CGRect(x: 0, y: 0, width: 320, height: 24),
+                      1: CGRect(x: 0, y: 30, width: 320, height: 48),
+                      2: CGRect(x: 0, y: 84, width: 320, height: 24)]
+        #expect(ModelRoutingSwitchesLogic.dropIndex(CGPoint(x: 10, y: 70), frames: frames, count: 3) == 1)
+        #expect(ModelRoutingSwitchesLogic.dropIndex(CGPoint(x: 10, y: 90), frames: frames, count: 2) == nil)
+        #expect(ModelRoutingSwitchesLogic.dropIndex(CGPoint(x: 330, y: 70), frames: frames, count: 3) == nil)
+    }
 }

@@ -265,9 +265,8 @@ package enum DirectChatStreamer {
             let watch = StreamSilenceWatch(
                 minutes: silenceMinutes, clock: silenceClock, reconnectSignal: reconnectSignal,
                 onSilence: onSilence, onSilenceCard: onSilenceCard)
-            var socketError: String?
             do {
-                try await runWatchedAttempt(input, box: box, watch: watch, onUpdate: onUpdate)
+                try await runWatchedAttempt(input, box: box, watch: watch, onConsole: onConsole, onUpdate: onUpdate)
             } catch let error as URLError where error.code != .cancelled && !box.responded && !box.reconnectRequested {
                 // Соединение не открылось (сеть, DNS, прокси): повтор по
                 // политике п. 1.2, а после частичного ответа — на месте.
@@ -280,11 +279,6 @@ package enum DirectChatStreamer {
                 let interrupted = box.reconnectRequested
                     || (!Task.isCancelled && (error is URLError || error is StreamInterruption))
                 guard interrupted else { throw error }
-                // Сокет закрылся/сброшен или пользователь нажал
-                // «переподключить»: это временный сбой, а не конец хода.
-                if let urlError = error as? URLError {
-                    socketError = "URLError \(urlError.code.rawValue)"
-                }
             }
             await MainActor.run { onSilence?(nil) }
 
@@ -302,8 +296,9 @@ package enum DirectChatStreamer {
                 }
                 let text = failure.body
                 // При ошибке размера запроса сохраняем tools и сразу уменьшаем лимит.
-                let oversized = ModelRotationLogic.isOversizedRequest(text)
-                if failure.status == 400, activeTools != nil, !oversized {
+                let kind = ModelRotationLogic.classify(DirectChatError.http(status: failure.status, body: text))
+                let oversized = kind == .oversizedRequest
+                if failure.status == 400, activeTools != nil, kind == .broken {
                     activeTools = nil
                     let note = L.t("Provider rejected native tools (HTTP 400): falling back to text tool emulation")
                     StreamDiagnostics.log("[TOOLS] " + note)
@@ -328,6 +323,14 @@ package enum DirectChatStreamer {
                         currentMessages = trimmed
                         let note = L.t("Context is too large: trimmed earlier history and retrying")
                         StreamDiagnostics.log("[REQUEST] " + note)
+                        await MainActor.run { onNotice?(note) }
+                        continue
+                    }
+                    // Если отклонён неявный лимит сервера и историю уже
+                    // нельзя сократить, задаём лимит только для этого запроса.
+                    if activeParameters.maxTokens == nil {
+                        activeParameters.maxTokens = 4096
+                        let note = L.t("Request too big for the provider: retrying with max output tokens %@", "4096")
                         await MainActor.run { onNotice?(note) }
                         continue
                     }
@@ -369,17 +372,6 @@ package enum DirectChatStreamer {
             let terminal = fallback != nil || box.sawDone || box.finishReason != nil
             if !terminal {
                 reconnectCount += 1
-                let reason = StreamSilenceLogic.endReason(
-                    done: box.sawDone, finishReason: box.finishReason,
-                    cancelled: Task.isCancelled,
-                    reconnectRequested: box.reconnectRequested,
-                    socketError: socketError)
-                let lastByte = StreamSilenceLogic.formatElapsed(
-                    silenceClock.now().timeIntervalSince(box.lastActivity))
-                let consoleLine = L.t("Stream ended: %@ (last byte %@ s ago, %@ chars received)",
-                                      reason, lastByte, String(combinedContent.count))
-                StreamDiagnostics.log("[STREAM] " + consoleLine)
-                await MainActor.run { onConsole?(consoleLine) }
                 currentMessages = combinedContent.isEmpty
                     ? baseMessages
                     : StreamContinuationLogic.continuationMessages(

@@ -196,6 +196,28 @@ struct RotatingChatTransportTests {
         })
     }
 
+    @MainActor
+    @Test("1.8: изменение порядка B/C между запросами одного хода учитывает паузу A")
+    func reorderDuringTurn() async throws {
+        let hosts = [host(), host(), host()]
+        let targets = hosts.map { RotationTarget(providerID: $0, baseURL: "http://\($0)/v1", apiKey: nil, model: $0) }
+        FakeProvider.register(host: hosts[0], responses: [(429, Data("rate limit".utf8))])
+        FakeProvider.register(host: hosts[1], responses: [(200, sse("B"))])
+        FakeProvider.register(host: hosts[2], responses: [(200, sse("C"))])
+        var order = targets
+        var reasons: [RotationSwitchReason] = []
+        let transport = RotatingChatTransport(targets: targets, currentTargets: { order }, session: session(),
+            onSwitch: { _, _, reason in reasons.append(reason) })
+        let request = TurnRequest(messages: [], model: hosts[0])
+        let first = try await collect(transport.stream(request))
+        #expect(first.contains(.text("B")))
+        order.swapAt(1, 2)
+        let next = try await collect(transport.stream(request))
+        #expect(next.contains(.text("C")))
+        #expect(reasons == [.limit, .priority])
+        #expect(hosts.map { FakeProvider.count(host: $0) } == [1, 1, 1])
+    }
+
     @Test("Ход помнит резервную модель: следующий запрос проверяет приоритетную и объявляет возврат после её ответа (п. 1.8)")
     func nextRequestReturnsToPrimary() async throws {
         let first = host()

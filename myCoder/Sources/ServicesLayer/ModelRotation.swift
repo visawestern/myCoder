@@ -69,11 +69,12 @@ package enum ModelRotationLogic {
             case .quotaBlocked(let text):
                 return .limit(resetAt: resetDate(from: text, now: now))
             case .http(let status, let body):
+                if status >= 400, ![401, 402, 403, 404, 429].contains(status), isOversizedRequest(body) { return .oversizedRequest }
                 if status == 429 || status == 402 || mentionsLimit(body) {
                     return .limit(resetAt: resetDate(from: body, now: now))
                 }
-                if status >= 400, isOversizedRequest(body) { return .oversizedRequest }
-                if status == 408 || status >= 500 { return .transient }
+                if [401, 403, 404].contains(status) { return .broken }
+                if status == 408 || status >= 500 || retryHint(body) == true { return .transient }
                 return .broken
             case .transport, .emptyResponse, .decode:
                 return .transient
@@ -83,6 +84,33 @@ package enum ModelRotationLogic {
         return mentionsLimit(error.localizedDescription)
             ? .limit(resetAt: resetDate(from: error.localizedDescription, now: now))
             : .transient
+    }
+
+    /// - Input: тело ошибки с необязательной припиской Retry-After.
+    /// - Output: явный совет провайдера о повторе.
+    /// - What: читает только поле JSON, не принимает слово в сообщении за флаг.
+    /// - Dependencies: JSONSerialization.
+    private static func retryHint(_ body: String) -> Bool? {
+        guard body.contains("retryable") else { return nil }
+        let payload = body.components(separatedBy: retryAfterMarker)[0]
+        do {
+            let root = try JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any]
+            let nested = root?["error"] as? [String: Any]
+            return (nested?["retryable"] as? Bool) ?? (root?["retryable"] as? Bool)
+        } catch { return nil }
+    }
+
+    /// - Input: ошибка API.
+    /// - Output: нужен ли совет оркестратора.
+    /// - What: не позволяет совету переопределить известную ошибку или указание провайдера.
+    /// - Dependencies: classify, retryHint.
+    package static func needsAdvice(_ error: Error) -> Bool {
+        if error is URLError { return false }
+        guard let chat = error as? DirectChatError else {
+            return !mentionsLimit(error.localizedDescription)
+        }
+        guard case .http(let status, let body) = chat else { return false }
+        return classify(chat) == .broken && ![401, 403, 404].contains(status) && retryHint(body) == nil
     }
 
     /// - Input: текст ошибки. - Output: true — текст говорит о лимите или квоте.
@@ -103,7 +131,7 @@ package enum ModelRotationLogic {
     package static func isOversizedRequest(_ text: String) -> Bool {
         let lower = text.lowercased()
         return ["no eligible deployment", "max_tokens", "max_completion_tokens", "max_output_tokens",
-                "context_length_exceeded", "maximum context length", "context window"]
+                "context_length_exceeded", "maximum context length", "context window", "context limit exceeded"]
             .contains { lower.contains($0) }
     }
 

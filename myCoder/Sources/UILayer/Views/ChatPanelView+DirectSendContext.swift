@@ -249,23 +249,23 @@ extension ChatPanelView {
             // M1: in per-role routing mode the planner runs on the .planning
             // role's model (nil in single mode keeps the internal model).
             let planningComplete = routedPlanningComplete(agentMode: agentMode, sessionID: sendSessionID)
-            localPlan = await Task.detached(priority: .utility) {
-                await TurnContextPlanningService.plan(
-                    message: text,
-                    board: board ?? ContextBoard(projectPath: pointContextProjectRoot,
-                                                 entries: [],
-                                                 builtAt: Date()),
-                    memories: projectMemories,
-                    records: recordsForContext,
-                    priorTurns: priorTurnsForContext,
-                    ledger: taskLedger,
-                    focusFiles: ContextFocusFiles.boardPaths(
-                        focusFiles,
-                        board: board ?? ContextBoard(projectPath: pointContextProjectRoot, entries: [], builtAt: Date()),
-                        projectRoot: pointContextProjectRoot),
-                    complete: planningComplete
-                )
-            }.value
+            // Await the async service directly so Stop cancels its transport and backoff.
+            localPlan = await TurnContextPlanningService.plan(
+                message: text,
+                board: board ?? ContextBoard(projectPath: pointContextProjectRoot,
+                                             entries: [],
+                                             builtAt: Date()),
+                memories: projectMemories,
+                records: recordsForContext,
+                priorTurns: priorTurnsForContext,
+                ledger: taskLedger,
+                focusFiles: ContextFocusFiles.boardPaths(
+                    focusFiles,
+                    board: board ?? ContextBoard(projectPath: pointContextProjectRoot, entries: [], builtAt: Date()),
+                    projectRoot: pointContextProjectRoot),
+                retries: reviewRetries(sessionID: sendSessionID),
+                complete: planningComplete
+            )
             let planningOutcome = ContextAssemblyLogLogic.planningResult(localPlan)
             await MainActor.run {
                 appState.finishContextAction(

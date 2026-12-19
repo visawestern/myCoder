@@ -5,6 +5,7 @@ import SwiftUI
 struct StreamingToolCardView: View {
     let card: StreamingToolCard
     @State private var expanded = false
+    private let receivedAt = Date()
 
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {
@@ -17,11 +18,19 @@ struct StreamingToolCardView: View {
                     .padding(.top, 4)
             }
         } label: {
-            Text(verbatim: card.truncatedHeadline)
-                .interfaceFont(size: 12)
-                .monospacedDigit()
-                .foregroundColor(card.truncatedByLimit ? Color.mimo.warning : Color.mimo.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Group {
+                if card.truncatedByLimit {
+                    Text(verbatim: card.truncatedHeadline)
+                } else {
+                    TimelineView(.periodic(from: receivedAt, by: 1)) { tick in
+                        Text(verbatim: card.displayHeadline(after: tick.date.timeIntervalSince(receivedAt)))
+                    }
+                }
+            }
+            .interfaceFont(size: 12)
+            .monospacedDigit()
+            .foregroundColor(card.truncatedByLimit ? Color.mimo.warning : Color.mimo.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
         }
         .disabled(card.preview.isEmpty)
         .padding(.horizontal, 10)

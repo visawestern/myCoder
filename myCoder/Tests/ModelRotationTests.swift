@@ -248,14 +248,32 @@ struct ModelRotationTests {
         #expect(calls == 1)
     }
 
-    @Test("The orchestrator can switch away from a model at once")
+    @Test("Известные ошибки API обрабатываются без совета, retryable читается из JSON")
+    func apiErrorsUseDeterministicPolicy() async throws {
+        let hinted = DirectChatError.http(status: 400, body: #"{"error":{"retryable":true,"message":"busy"}}"#)
+        #expect(ModelRotationLogic.classify(hinted) == .transient)
+        #expect(ModelRotationLogic.classify(DirectChatError.http(status: 400, body: "context limit exceeded")) == .oversizedRequest)
+        #expect(ModelRotationLogic.classify(DirectChatError.http(status: 400, body: #"{"retryable":false}"#)) == .broken)
+        var rotation = runner([a, b], store: ModelCooldownStore(), clock: Clock(start: now))
+        rotation.advisor = { _, _ in Issue.record("Совет не нужен"); return .switchModel }
+        var calls: [String] = []
+        _ = try await rotation.run(onEvent: { _ in }) { target in
+            calls.append(target.model)
+            if calls.count == 1 { throw hinted }
+            if calls.count == 2 { throw DirectChatError.http(status: 503, body: "busy") }
+            return 0
+        }
+        #expect(calls == ["a", "a", "a"])
+    }
+
+    @Test("The orchestrator can switch away from an unknown failure at once")
     func orchestratorSwitch() async throws {
         var rotation = runner([a, b], store: ModelCooldownStore(), clock: Clock(start: now))
         rotation.advisor = { _, _ in .switchModel }
         var calls: [String] = []
         _ = try await rotation.run(onEvent: { _ in }) { target in
             calls.append(target.model)
-            if target == a { throw DirectChatError.http(status: 500, body: "") }
+            if target == a { throw DirectChatError.http(status: 409, body: "unknown conflict") }
             return 0
         }
         #expect(calls == ["a", "b"])
