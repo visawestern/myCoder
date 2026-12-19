@@ -29,27 +29,33 @@ package enum OpenCodeModelWindows {
     /// - Input: `path` — String
     /// - Output: [String: ModelWindow]
     /// - What: Parse `provider.*.models.*` into `modelID -> ModelWindow`. Returns an empty dictionary for a missing or malformed file — a missing reference dictionary is a normal state, never a failure.
-    /// - Dependencies: `ModelWindow`, `JSONSerialization.jsonObject`, `NSNumber`
+    /// - Dependencies: `ModelWindow`, `JSONValue.parsedIfJSON`
     package static func load(from path: String) -> [String: ModelWindow] {
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
-              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let providers = root["provider"] as? [String: Any] else {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)), // best-effort: нет файла — нормальное состояние
+              let providers = JSONValue.parsedIfJSON(data)?["provider"]?.objectValue else {
             return [:]
         }
         var result: [String: ModelWindow] = [:]
-        for (_, provider) in providers {
-            guard let providerDict = provider as? [String: Any],
-                  let models = providerDict["models"] as? [String: Any] else { continue }
+        for provider in providers.values {
+            guard let models = provider["models"]?.objectValue else { continue }
             for (modelID, model) in models {
-                guard let modelDict = model as? [String: Any],
-                      let limit = modelDict["limit"] as? [String: Any] else { continue }
-                let context = (limit["context"] as? NSNumber)?.intValue
-                let output = (limit["output"] as? NSNumber)?.intValue
+                guard let limit = model["limit"]?.objectValue else { continue }
+                let context = limit["context"].flatMap(Self.number)
+                let output = limit["output"].flatMap(Self.number)
                 if context != nil || output != nil {
                     result[modelID] = ModelWindow(context: context, output: output)
                 }
             }
         }
         return result
+    }
+
+    /// - Input: значение лимита.
+    /// - Output: целое, если это число JSON.
+    /// - What: строка с числом лимитом не считается (как и раньше).
+    /// - Dependencies: нет.
+    private static func number(_ value: JSONValue) -> Int? {
+        guard case .number = value else { return nil }
+        return value.intValue
     }
 }

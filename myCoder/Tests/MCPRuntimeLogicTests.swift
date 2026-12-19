@@ -126,12 +126,14 @@ struct MCPRuntimeLogicTests {
             "payload": #"{"a":1}"#,
             "list": "[1,2]"
         ])
-        #expect((object["limit"] as? NSNumber)?.intValue == 5)
-        #expect((object["ratio"] as? NSNumber)?.doubleValue == 1.5)
-        #expect((object["flag"] as? NSNumber)?.boolValue == true)
-        #expect(object["name"] as? String == "plain")
-        #expect((object["payload"] as? [String: Any])?["a"] as? NSNumber == NSNumber(value: 1))
-        #expect((object["list"] as? [Any])?.count == 2)
+        #expect(object["limit"] == 5)
+        #expect(object["ratio"] == 1.5)
+        #expect(object["flag"] == true)
+        #expect(object["name"] == "plain")
+        #expect(object["payload"] == ["a": 1])
+        #expect(object["list"] == [1, 2])
+        // Целое больше 2^53 числом потеряло бы точность — остаётся строкой.
+        #expect(MCPArguments.typedValue("123456789012345678") == "123456789012345678")
     }
 
     @Test("Гейт: MCP-вызов ниже fullAccess требует одобрения, на fullAccess — разрешён")

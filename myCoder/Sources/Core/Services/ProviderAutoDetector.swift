@@ -114,24 +114,23 @@ package enum ProviderAutoDetector {
     /// - Input: `data` — Data, `providerID` — String?
     /// - Output: [String]?
     /// - What: Parse model ids from an opencode serve `/config/providers` payload: `{providers: [{id, models: {<modelID>: {...}}}]}. Prefers the entry with id "opencode"; without it, unions every entry's model keys. Returns nil when nothing parses (caller falls through to the next probe branch instead of misclassifying).
-    /// - Dependencies: `JSONSerialization.jsonObject`
+    /// - Dependencies: `JSONValue.parsedIfJSON`
     package static func parseOpenCodeProviders(_ data: Data, providerID: String? = nil) -> [String]? {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let providers = json["providers"] as? [[String: Any]], !providers.isEmpty else {
+        guard let providers = JSONValue.parsedIfJSON(data)?["providers"]?.arrayValue, !providers.isEmpty else {
             return nil
         }
         if let providerID, !providerID.isEmpty {
-            guard let match = providers.first(where: { ($0["id"] as? String) == providerID }),
-                  let models = match["models"] as? [String: Any], !models.isEmpty else {
+            guard let match = providers.first(where: { $0["id"]?.stringValue == providerID }),
+                  let models = match["models"]?.objectValue, !models.isEmpty else {
                 return nil
             }
             return models.keys.sorted()
         }
-        if let opencode = providers.first(where: { ($0["id"] as? String) == "opencode" }),
-           let models = opencode["models"] as? [String: Any], !models.isEmpty {
+        if let opencode = providers.first(where: { $0["id"] == "opencode" }),
+           let models = opencode["models"]?.objectValue, !models.isEmpty {
             return models.keys.sorted()
         }
-        let all = Set(providers.compactMap { $0["models"] as? [String: Any] }.flatMap { $0.keys })
+        let all = Set(providers.compactMap { $0["models"]?.objectValue }.flatMap(\.keys))
         return all.isEmpty ? nil : all.sorted()
     }
 
@@ -200,22 +199,20 @@ package enum ProviderAutoDetector {
     /// - Input: JSON-ответ Ollama.
     /// - Output: имена моделей или nil.
     /// - What: читает `models[].name`, пустой список → nil.
-    /// - Dependencies: `JSONSerialization`.
+    /// - Dependencies: `JSONValue.parsedIfJSON`.
     package static func parseOllamaTags(_ data: Data) -> [String]? {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let models = json["models"] as? [[String: Any]] else { return nil }
-        let names = models.compactMap { $0["name"] as? String }
+        guard let models = JSONValue.parsedIfJSON(data)?["models"]?.arrayValue else { return nil }
+        let names = models.compactMap { $0["name"]?.stringValue }
         return names.isEmpty ? nil : names
     }
 
     /// - Input: JSON-ответ OpenAI-совместимого API.
     /// - Output: id моделей или nil.
     /// - What: читает `data[].id`, пустой список → nil.
-    /// - Dependencies: `JSONSerialization`.
+    /// - Dependencies: `JSONValue.parsedIfJSON`.
     package static func parseOpenAIModels(_ data: Data) -> [String]? {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let models = json["data"] as? [[String: Any]] else { return nil }
-        let names = models.compactMap { $0["id"] as? String }
+        guard let models = JSONValue.parsedIfJSON(data)?["data"]?.arrayValue else { return nil }
+        let names = models.compactMap { $0["id"]?.stringValue }
         return names.isEmpty ? nil : names
     }
 }

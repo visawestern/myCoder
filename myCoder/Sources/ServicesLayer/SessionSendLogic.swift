@@ -88,7 +88,7 @@ package enum SessionSendLogic {
             providerID: providerID,
             variant: variant,
             messageID: messageID,
-            permission: accessLevel.flatMap { AccessLevelPermissionLogic.permissionPatch(for: $0) as? [String: String] }
+            permission: accessLevel.map(AccessLevelPermissionLogic.permissionPatch(for:))
         )
     }
 

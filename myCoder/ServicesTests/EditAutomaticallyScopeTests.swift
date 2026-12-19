@@ -181,8 +181,8 @@ struct EditAutomaticallyScopeTests {
     @Test("Edit automatically sends edit=allow plus an explicit outside-project ask")
     func permissionPatchCarriesBoundary() {
         let patch = AccessLevelPermissionLogic.permissionPatch(for: .editAutomatically)
-        #expect(patch["edit"] as? String == "allow")
-        #expect(patch["external_directory"] as? String == "ask")
+        #expect(patch["edit"] == "allow")
+        #expect(patch["external_directory"] == "ask")
         #expect(patch["bash"] == nil)
         #expect(AccessLevelPermissionLogic.accessLevel(
             from: patch.compactMapValues { $0 as? String }
@@ -192,7 +192,7 @@ struct EditAutomaticallyScopeTests {
     @Test("Full access still sends the unrestricted patch")
     func fullAccessPatchUnrestricted() {
         let patch = AccessLevelPermissionLogic.permissionPatch(for: .fullAccess)
-        #expect(patch["external_directory"] as? String == "allow")
+        #expect(patch["external_directory"] == "allow")
         #expect(AccessLevelPermissionLogic.accessLevel(
             from: patch.compactMapValues { $0 as? String }
         ) == .fullAccess)

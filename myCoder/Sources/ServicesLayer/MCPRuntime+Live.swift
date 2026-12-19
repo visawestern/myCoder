@@ -16,7 +16,7 @@ package protocol MCPSession: AnyObject, Sendable {
     /// - Output: текст результата.
     /// - What: tools/call одним запросом, ответ через MCPJSONRPC.callText.
     /// - Dependencies: транспорт сессии.
-    func callTool(name: String, arguments: [String: Any]) throws -> String
+    func callTool(name: String, arguments: [String: JSONValue]) throws -> String
     /// - Input: `terminate` — нет входов.
     /// - Output: нет.
     /// - What: завершает сессию (stdio-процесс или ничего для HTTP).
@@ -83,6 +83,18 @@ package final class StdioMCPSession: MCPSession, @unchecked Sendable {
         }
     }
 
+    /// - Input: строка stdout сервера.
+    /// - Output: `id` ответа JSON-RPC или nil для уведомлений и не-JSON.
+    /// - What: сервер пишет в stdout и ответы, и посторонние строки — берём только ответы.
+    /// - Dependencies: `JSONValue.decode`.
+    private static func responseID(of line: String) -> Int? {
+        do {
+            return try JSONValue.decode(Data(line.utf8))["id"]?.intValue
+        } catch {
+            return nil
+        }
+    }
+
     /// - Input: `ingest` — прочитанные данные stdout.
     /// - Output: нет.
     /// - What: накапливает буфер, режет по строкам и раскладывает ответы по id.
@@ -102,8 +114,7 @@ package final class StdioMCPSession: MCPSession, @unchecked Sendable {
             return lines
         }
         for line in lines {
-            guard let parsed = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
-                  let id = (parsed["id"] as? NSNumber)?.intValue else { continue }
+            guard let id = Self.responseID(of: line) else { continue }
             condition.lock()
             pending[id] = line
             condition.signal()
@@ -115,7 +126,7 @@ package final class StdioMCPSession: MCPSession, @unchecked Sendable {
     /// - Output: нет.
     /// - What: пишет одну JSON-строку в stdin процесса.
     /// - Dependencies: нет.
-    private func writeLine(_ object: [String: Any]) throws {
+    private func writeLine(_ object: JSONValue) throws {
         guard let line = MCPJSONRPC.encodeLine(object) else {
             throw MCPCallError.invalidResponse("не сериализуется запрос к \(serverID)")
         }
@@ -131,7 +142,7 @@ package final class StdioMCPSession: MCPSession, @unchecked Sendable {
     /// - Output: строка JSON-RPC ответа по id.
     /// - What: сериализованный запрос/ответ с таймаутом на NSCondition.
     /// - Dependencies: нет.
-    private func request(method: String, params: [String: Any]) throws -> String {
+    private func request(method: String, params: [String: JSONValue]) throws -> String {
         requestLock.lock()
         defer { requestLock.unlock() }
         let id = nextID
@@ -165,7 +176,7 @@ package final class StdioMCPSession: MCPSession, @unchecked Sendable {
     private func handshake() throws {
         _ = try request(method: "initialize", params: [
             "protocolVersion": "2025-03-26",
-            "capabilities": [String: Any](),
+            "capabilities": [:],
             "clientInfo": ["name": "myCoder", "version": "2"]
         ])
         notify(method: "notifications/initialized")
@@ -185,10 +196,10 @@ package final class StdioMCPSession: MCPSession, @unchecked Sendable {
     /// - Output: текст результата.
     /// - What: tools/call по stdio, ответ через MCPJSONRPC.callText.
     /// - Dependencies: request.
-    package func callTool(name: String, arguments: [String: Any]) throws -> String {
+    package func callTool(name: String, arguments: [String: JSONValue]) throws -> String {
         let response = try request(method: "tools/call", params: [
-            "name": name,
-            "arguments": arguments
+            "name": .string(name),
+            "arguments": .object(arguments)
         ])
         return try MCPJSONRPC.callText(fromJSON: response)
     }
@@ -258,8 +269,11 @@ private final class HTTPMCPSession: MCPSession {
     /// - Output: тело ответа строкой.
     /// - What: POST с Accept/Content-Type/Protocol-Version; забирает session-id и проверяет HTTP-статус.
     /// - Dependencies: URLSession.
-    private func perform(object: [String: Any]) async throws -> String {
-        guard let body = try? JSONSerialization.data(withJSONObject: object) else {
+    private func perform(object: JSONValue) async throws -> String {
+        let body: Data
+        do {
+            body = try object.encoded()
+        } catch {
             throw MCPCallError.invalidResponse("не сериализуется запрос к \(serverID)")
         }
         var request = URLRequest(url: endpoint, timeoutInterval: timeout)
@@ -291,7 +305,7 @@ private final class HTTPMCPSession: MCPSession {
     /// - Output: строка payload ответа.
     /// - What: синхронный мост поверх async HTTP через semaphore.
     /// - Dependencies: perform.
-    private func rpc(method: String, params: [String: Any]) throws -> String {
+    private func rpc(method: String, params: [String: JSONValue]) throws -> String {
         let object = MCPJSONRPC.requestObject(id: allocateID(), method: method, params: params)
         var outcome: Result<String, Error>?
         let semaphore = DispatchSemaphore(value: 0)
@@ -324,7 +338,7 @@ private final class HTTPMCPSession: MCPSession {
     /// - Output: тело ответа строкой.
     /// - What: синхронный мост поверх async HTTP через semaphore.
     /// - Dependencies: perform.
-    private func rpc(object: [String: Any]) throws -> String {
+    private func rpc(object: JSONValue) throws -> String {
         var outcome: Result<String, Error>?
         let semaphore = DispatchSemaphore(value: 0)
         Task {
@@ -346,7 +360,7 @@ private final class HTTPMCPSession: MCPSession {
     func listTools() throws -> [MCPToolDescriptor] {
         _ = try rpc(method: "initialize", params: [
             "protocolVersion": "2025-03-26",
-            "capabilities": [String: Any](),
+            "capabilities": [:],
             "clientInfo": ["name": "myCoder", "version": "2"]
         ])
         notify(method: "notifications/initialized")
@@ -358,10 +372,10 @@ private final class HTTPMCPSession: MCPSession {
     /// - Output: текст результата.
     /// - What: tools/call одним запросом, ответ через MCPJSONRPC.callText.
     /// - Dependencies: транспорт сессии.
-    func callTool(name: String, arguments: [String: Any]) throws -> String {
+    func callTool(name: String, arguments: [String: JSONValue]) throws -> String {
         let response = try rpc(method: "tools/call", params: [
-            "name": name,
-            "arguments": arguments
+            "name": .string(name),
+            "arguments": .object(arguments)
         ])
         return try MCPJSONRPC.callText(fromJSON: response)
     }

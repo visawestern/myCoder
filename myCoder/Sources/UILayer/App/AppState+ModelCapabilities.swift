@@ -99,8 +99,8 @@ extension AppState {
     /// - Dependencies: mimoClient, AccessLevelPermissionLogic, serverConnected
     package func applyAccessLevelToServer() async {
         guard serverConnected else { return }
-        let patch: [String: Any] = [
-            "permission": AccessLevelPermissionLogic.permissionPatch(for: accessLevel)
+        let patch: JSONValue = [
+            "permission": .object(AccessLevelPermissionLogic.permissionPatch(for: accessLevel).mapValues(JSONValue.string))
         ]
         do {
             _ = try await mimoClient.updateGlobalConfig(patch)

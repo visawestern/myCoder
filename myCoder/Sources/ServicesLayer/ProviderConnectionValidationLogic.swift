@@ -6,22 +6,20 @@ package enum ProviderConnectionValidationLogic {
     /// - Input: `body` — JSON-ответ сервера.
     /// - Output: id моделей из ответа или [].
     /// - What: разбирает JSON и собирает id моделей.
-    /// - Dependencies: `JSONSerialization`.
+    /// - Dependencies: `JSONValue.parsedIfJSON`.
     package static func modelIDs(from body: Data) -> [String] {
-        guard let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
-            return []
-        }
+        guard let json = JSONValue.parsedIfJSON(body) else { return [] }
 
         var ids: [String] = []
-        for value in (json["data"] as? [[String: Any]]) ?? [] {
-            if let id = nonEmpty(value["id"] as? String) {
+        for value in json["data"]?.arrayValue ?? [] {
+            if let id = nonEmpty(value["id"]?.stringValue) {
                 ids.append(id)
             }
         }
 
-        for value in (json["models"] as? [[String: Any]]) ?? [] {
-            let id = nonEmpty(value["id"] as? String)
-            let name = nonEmpty(value["name"] as? String)
+        for value in json["models"]?.arrayValue ?? [] {
+            let id = nonEmpty(value["id"]?.stringValue)
+            let name = nonEmpty(value["name"]?.stringValue)
             guard let raw = id ?? name else { continue }
             let normalized = raw.hasPrefix("models/")
                 ? String(raw.dropFirst("models/".count))

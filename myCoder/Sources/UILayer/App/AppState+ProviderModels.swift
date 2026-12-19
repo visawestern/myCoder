@@ -120,7 +120,7 @@ extension AppState {
                     }
                     return
                 }
-                guard (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) != nil else {
+                guard JSONValue.parsedIfJSON(data)?.objectValue != nil else {
                     await MainActor.run {
                         self.providerModelLoadMessages[provider.id] = "The provider returned an invalid model-list response."
                     }

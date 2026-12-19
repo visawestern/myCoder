@@ -9,25 +9,25 @@ struct AccessLevelPermissionLogicCoverageTests {
     @Test("permissionPatch for askBeforeChanges returns edit=ask")
     func permissionPatchAskBeforeChanges() {
         let patch = AccessLevelPermissionLogic.permissionPatch(for: .askBeforeChanges)
-        #expect(patch["edit"] as? String == "ask")
+        #expect(patch["edit"] == "ask")
         #expect(patch.count == 1)
     }
 
     @Test("permissionPatch for editAutomatically returns edit=allow and asks outside the project")
     func permissionPatchEditAutomatically() {
         let patch = AccessLevelPermissionLogic.permissionPatch(for: .editAutomatically)
-        #expect(patch["edit"] as? String == "allow")
-        #expect(patch["external_directory"] as? String == "ask")
+        #expect(patch["edit"] == "allow")
+        #expect(patch["external_directory"] == "ask")
         #expect(patch.count == 2)
     }
 
     @Test("permissionPatch for fullAccess returns all permissions")
     func permissionPatchFullAccess() {
         let patch = AccessLevelPermissionLogic.permissionPatch(for: .fullAccess)
-        #expect(patch["edit"] as? String == "allow")
-        #expect(patch["bash"] as? String == "allow")
-        #expect(patch["webfetch"] as? String == "allow")
-        #expect(patch["external_directory"] as? String == "allow")
+        #expect(patch["edit"] == "allow")
+        #expect(patch["bash"] == "allow")
+        #expect(patch["webfetch"] == "allow")
+        #expect(patch["external_directory"] == "allow")
         #expect(patch.count == 4)
     }
 

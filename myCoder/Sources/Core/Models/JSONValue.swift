@@ -96,6 +96,19 @@ extension JSONValue {
         try JSONDecoder().decode(JSONValue.self, from: data)
     }
 
+    /// - Input: байты, которые могут и не быть JSON.
+    /// - Output: значение или nil, если это не JSON.
+    /// - What: для проб и необязательных ответов, где не-JSON — обычный
+    ///   исход, а не ошибка; ответ модели разбирайте через `decode`.
+    /// - Dependencies: `decode`.
+    package static func parsedIfJSON(_ data: Data) -> JSONValue? {
+        do {
+            return try decode(data)
+        } catch {
+            return nil
+        }
+    }
+
     /// - Input: нет.
     /// - Output: байты JSON с отсортированными ключами.
     /// - What: устойчивый порядок ключей для запросов и тестов.

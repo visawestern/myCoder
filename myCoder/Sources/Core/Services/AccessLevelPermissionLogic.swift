@@ -2,10 +2,10 @@ import Foundation
 
 package enum AccessLevelPermissionLogic {
     /// - Input: `level` — уровень доступа.
-    /// - Output: словарь patch-прав для сервера.
+    /// - Output: права для сервера: инструмент → allow/ask.
     /// - What: маппит уровень на `edit`/`bash` и т.п.
     /// - Dependencies: `AccessLevel`.
-    package static func permissionPatch(for level: AccessLevel) -> [String: Any] {
+    package static func permissionPatch(for level: AccessLevel) -> [String: String] {
         switch level {
         case .askBeforeChanges:
             return ["edit": "ask"]

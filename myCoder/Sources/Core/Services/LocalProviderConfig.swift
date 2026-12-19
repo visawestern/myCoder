@@ -334,21 +334,16 @@ package enum LocalProviderLogic {
     /// - Input: `data` — Data, `kind` — LocalProviderKind
     /// - Output: [String]?
     /// - What: Parse model list from each vendor's JSON shape.
-    /// - Dependencies: `LocalProviderKind`, `JSONSerialization.jsonObject`, `ProviderAutoDetector.parseOpenAIModels`
+    /// - Dependencies: `LocalProviderKind`, `JSONValue.parsedIfJSON`, `ProviderAutoDetector.parseOpenAIModels`
     private static func parseModels(from data: Data, kind: LocalProviderKind) -> [String]? {
-        guard let json = try? JSONSerialization.jsonObject(with: data) else { return nil }
+        guard let json = JSONValue.parsedIfJSON(data) else { return nil }
         var names: [String] = []
         switch kind {
         case .ollama:
-            if let dict = json as? [String: Any], let models = dict["models"] as? [[String: Any]] {
-                names = models.compactMap { $0["name"] as? String }
-            }
+            names = (json["models"]?.arrayValue ?? []).compactMap { $0["name"]?.stringValue }
         case .openCode:
-            if let dict = json as? [String: Any], let models = dict["models"] as? [[String: Any]] {
-                names = models.compactMap { $0["id"] as? String ?? $0["name"] as? String }
-            } else if let models = json as? [[String: Any]] {
-                names = models.compactMap { $0["id"] as? String ?? $0["name"] as? String }
-            }
+            let models = json["models"]?.arrayValue ?? json.arrayValue ?? []
+            names = models.compactMap { $0["id"]?.stringValue ?? $0["name"]?.stringValue }
         case .strata:
             return ProviderAutoDetector.parseOpenAIModels(data)
         }

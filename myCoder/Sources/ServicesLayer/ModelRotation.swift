@@ -94,15 +94,12 @@ package enum ModelRotationLogic {
     /// - Input: тело ошибки с необязательной припиской Retry-After.
     /// - Output: явный совет провайдера о повторе.
     /// - What: читает только поле JSON, не принимает слово в сообщении за флаг.
-    /// - Dependencies: JSONSerialization.
+    /// - Dependencies: `JSONValue.parsedIfJSON`.
     private static func retryHint(_ body: String) -> Bool? {
         guard body.contains("retryable") else { return nil }
         let payload = body.components(separatedBy: retryAfterMarker)[0]
-        do {
-            let root = try JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any]
-            let nested = root?["error"] as? [String: Any]
-            return (nested?["retryable"] as? Bool) ?? (root?["retryable"] as? Bool)
-        } catch { return nil }
+        let root = JSONValue.parsedIfJSON(Data(payload.utf8))
+        return root?["error"]?["retryable"]?.boolValue ?? root?["retryable"]?.boolValue
     }
 
     /// - Input: ошибка API.

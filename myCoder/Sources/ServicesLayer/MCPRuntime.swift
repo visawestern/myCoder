@@ -83,35 +83,42 @@ package enum MCPJSONRPC {
     /// - Output: объект запроса.
     /// - What: собирает jsonrpc/id/method/params.
     /// - Dependencies: нет.
-    package static func requestObject(id: Int, method: String, params: [String: Any]) -> [String: Any] {
-        ["jsonrpc": "2.0", "id": id, "method": method, "params": params]
+    package static func requestObject(id: Int, method: String, params: [String: JSONValue]) -> JSONValue {
+        ["jsonrpc": "2.0", "id": .number(Double(id)), "method": .string(method), "params": .object(params)]
     }
 
     /// - Input: `notificationObject` — метод и параметры уведомления.
     /// - Output: объект уведомления без id.
     /// - What: собирает jsonrpc/method/params.
     /// - Dependencies: нет.
-    package static func notificationObject(method: String, params: [String: Any] = [:]) -> [String: Any] {
-        ["jsonrpc": "2.0", "method": method, "params": params]
+    package static func notificationObject(method: String, params: [String: JSONValue] = [:]) -> JSONValue {
+        ["jsonrpc": "2.0", "method": .string(method), "params": .object(params)]
     }
 
     /// - Input: `encodeLine` — объект JSON-RPC.
     /// - Output: JSON-строка или nil.
     /// - What: сериализует объект в одну строку.
-    /// - Dependencies: нет.
-    package static func encodeLine(_ object: [String: Any]) -> String? {
-        guard let data = try? JSONSerialization.data(withJSONObject: object),
-              let text = String(data: data, encoding: .utf8) else { return nil }
-        return text
+    /// - Dependencies: `JSONValue.encoded`.
+    package static func encodeLine(_ object: JSONValue) -> String? {
+        do {
+            return String(decoding: try object.encoded(), as: UTF8.self)
+        } catch {
+            return nil
+        }
     }
 
     /// - Input: `jsonObject` — текст JSON-RPC ответа.
-    /// - Output: разобранный словарь.
+    /// - Output: разобранный объект.
     /// - What: строгий разбор; мусор → MCPCallError.invalidResponse.
-    /// - Dependencies: нет.
-    private static func jsonObject(from text: String) throws -> [String: Any] {
-        guard let data = text.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+    /// - Dependencies: `JSONValue.decode`.
+    private static func jsonObject(from text: String) throws -> [String: JSONValue] {
+        let object: [String: JSONValue]?
+        do {
+            object = try JSONValue.decode(Data(text.utf8)).objectValue
+        } catch {
+            object = nil
+        }
+        guard let object else {
             throw MCPCallError.invalidResponse("неразборчивый JSON-RPC ответ: \(String(text.prefix(200)))")
         }
         return object
@@ -121,40 +128,42 @@ package enum MCPJSONRPC {
     /// - Output: ошибка сервера или nil.
     /// - What: достаёт error.message из JSON-RPC error.
     /// - Dependencies: нет.
-    private static func rpcError(in object: [String: Any]) -> MCPCallError? {
-        guard let error = object["error"] as? [String: Any] else { return nil }
-        if let message = error["message"] as? String, !message.isEmpty {
+    private static func rpcError(in object: [String: JSONValue]) -> MCPCallError? {
+        guard let error = object["error"]?.objectValue else { return nil }
+        if let message = error["message"]?.stringValue, !message.isEmpty {
             return .serverMessage(message)
         }
-        return .serverMessage("JSON-RPC error \(error["code"] ?? "?")")
+        return .serverMessage("JSON-RPC error \(error["code"]?.argumentText ?? "?")")
     }
 
     /// Дескрипторы из ответа `tools/list`.
     /// - Input: `tools` — serverID и JSON ответа tools/list.
     /// - Output: дескрипторы тулов.
     /// - What: парсит result.tools с именами, описаниями и схемами.
-    /// - Dependencies: нет.
+    /// - Dependencies: `JSONValue`.
     package static func tools(serverID: String, fromJSON text: String) throws -> [MCPToolDescriptor] {
         let object = try jsonObject(from: text)
         if let error = rpcError(in: object) { throw error }
-        let result = object["result"] as? [String: Any] ?? [:]
-        let rawTools = result["tools"] as? [[String: Any]] ?? []
+        let rawTools = object["result"]?["tools"]?.arrayValue ?? []
         return rawTools.compactMap { raw in
-            guard let name = raw["name"] as? String, !name.isEmpty else { return nil }
-            let schemaJSON: String
-            if let schema = raw["inputSchema"],
-               let data = try? JSONSerialization.data(withJSONObject: schema, options: [.sortedKeys]),
-               let json = String(data: data, encoding: .utf8) {
-                schemaJSON = json
-            } else {
-                schemaJSON = "{}"
-            }
+            guard let name = raw["name"]?.stringValue, !name.isEmpty else { return nil }
             return MCPToolDescriptor(
                 serverID: serverID,
                 name: name,
-                description: raw["description"] as? String ?? "",
-                inputSchemaJSON: schemaJSON
+                description: raw["description"]?.stringValue ?? "",
+                inputSchemaJSON: schemaText(raw["inputSchema"])
             )
+        }
+    }
+
+    /// - Input: значение `inputSchema`.
+    /// - Output: JSON схемы; для отсутствующей или не-структурной схемы — `{}`.
+    /// - What: схема — объект; скаляр вместо неё не публикуется как схема.
+    /// - Dependencies: `JSONValue.jsonText`.
+    private static func schemaText(_ schema: JSONValue?) -> String {
+        switch schema {
+        case .object?, .array?: return schema?.jsonText ?? "{}"
+        default: return "{}"
         }
     }
 
@@ -164,29 +173,19 @@ package enum MCPJSONRPC {
     /// - Input: `callText` — JSON ответа tools/call.
     /// - Output: текст результата.
     /// - What: склеивает текстовые блоки; isError/error → бросок с сообщением сервера.
-    /// - Dependencies: нет.
+    /// - Dependencies: `JSONValue`.
     package static func callText(fromJSON text: String) throws -> String {
         let object = try jsonObject(from: text)
         if let error = rpcError(in: object) { throw error }
-        let result = object["result"] as? [String: Any] ?? [:]
-        let content = result["content"] as? [[String: Any]] ?? []
-        let joined = content.compactMap { block -> String? in
-            if let text = block["text"] as? String { return text }
-            if let data = try? JSONSerialization.data(withJSONObject: block),
-               let json = String(data: data, encoding: .utf8) { return json }
-            return nil
-        }.joined()
-        let isError = (result["isError"] as? NSNumber)?.boolValue
-            ?? (result["isError"] as? Bool) ?? false
+        let result = object["result"]?.objectValue ?? [:]
+        let content = result["content"]?.arrayValue ?? []
+        let joined = content.map { $0["text"]?.stringValue ?? $0.jsonText }.joined()
+        let isError = result["isError"]?.boolValue ?? ((result["isError"]?.doubleValue ?? 0) != 0)
         if isError {
             throw MCPCallError.serverMessage(joined.isEmpty ? "MCP tool failed" : joined)
         }
         if !joined.isEmpty { return joined }
-        if let data = try? JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]),
-           let json = String(data: data, encoding: .utf8) {
-            return json
-        }
-        return ""
+        return JSONValue.object(result).jsonText
     }
 
     /// Извлечь JSON из HTTP-тела: чистый JSON или SSE-поток с `data:`.
@@ -214,29 +213,37 @@ package enum MCPArguments {
     /// - Output: типизированный словарь.
     /// - What: mapValues через typedValue.
     /// - Dependencies: typedValue.
-    package static func typedObject(from arguments: [String: String]) -> [String: Any] {
+    package static func typedObject(from arguments: [String: String]) -> [String: JSONValue] {
         arguments.mapValues(typedValue)
     }
 
     /// - Input: `typedValue` — одно строковое значение.
     /// - Output: типизированное значение.
     /// - What: bool/числа/вложенный JSON → настоящие типы, прочее строкой.
-    /// - Dependencies: нет.
-    package static func typedValue(_ raw: String) -> Any {
-        if raw == "true" { return NSNumber(value: true) }
-        if raw == "false" { return NSNumber(value: false) }
-        if let int = Int(raw) { return NSNumber(value: int) }
+    ///   Целое больше 2^53 остаётся строкой: числом оно потеряло бы точность.
+    /// - Dependencies: `JSONValue.decode`.
+    package static func typedValue(_ raw: String) -> JSONValue {
+        if raw == "true" { return .bool(true) }
+        if raw == "false" { return .bool(false) }
+        if let int = Int(raw) {
+            return abs(int) <= maxExactInteger ? .number(Double(int)) : .string(raw)
+        }
         if let double = Double(raw), raw.contains(".") || raw.contains("e") || raw.contains("E") {
-            return NSNumber(value: double)
+            return .number(double)
         }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if (trimmed.hasPrefix("{") || trimmed.hasPrefix("[")),
-           let data = trimmed.data(using: .utf8),
-           let parsed = try? JSONSerialization.jsonObject(with: data) {
-            return parsed
+        if trimmed.hasPrefix("{") || trimmed.hasPrefix("[") {
+            do {
+                return try JSONValue.decode(Data(trimmed.utf8))
+            } catch {
+                return .string(raw) // похоже на JSON, но не JSON — отдаём как текст
+            }
         }
-        return raw
+        return .string(raw)
     }
+
+    /// Наибольшее целое, которое `Double` хранит точно (2^53).
+    private static let maxExactInteger = 9_007_199_254_740_992
 }
 
 /// Шов рантайма для исполнителя: живой клиент или фейк в тестах.

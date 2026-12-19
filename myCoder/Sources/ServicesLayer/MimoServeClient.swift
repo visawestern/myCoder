@@ -228,31 +228,25 @@ open class MimoServeClient {
         let text = String(data: responseData, encoding: .utf8) ?? ""
         if text.trimmingCharacters(in: .whitespacesAndNewlines) == "true" { return [] }
 
-        if let message = try? decoder.decode(MimoMessageResponse.self, from: responseData) { // best-effort: format probe; an unrecognized body is logged below
+        if let message = probe(MimoMessageResponse.self, from: responseData) {
             return [message]
         }
-        if let messages = try? decoder.decode([MimoMessageResponse].self, from: responseData) { // best-effort: format probe; an unrecognized body is logged below
+        if let messages = probe([MimoMessageResponse].self, from: responseData) {
             return messages
         }
 
         // Be tolerant of compatible serve implementations that wrap the
         // response instead of returning a bare message/array.
-        if let object = try? JSONSerialization.jsonObject(with: responseData) as? [String: Any] { // best-effort: format probe; an unrecognized body is logged below
+        if let object = JSONValue.parsedIfJSON(responseData)?.objectValue {
             for key in ["messages", "data"] {
-                if let value = object[key],
-                   JSONSerialization.isValidJSONObject(value),
-                   let encoded = try? JSONSerialization.data(withJSONObject: value), // best-effort: format probe; an unrecognized body is logged below
-                   let decoded = try? decoder.decode([MimoMessageResponse].self, from: encoded) { // best-effort: format probe; an unrecognized body is logged below
+                if let value = object[key], let decoded = probe([MimoMessageResponse].self, from: value) {
                     return decoded
                 }
             }
-            if let value = object["message"],
-               JSONSerialization.isValidJSONObject(value),
-               let encoded = try? JSONSerialization.data(withJSONObject: value), // best-effort: format probe; an unrecognized body is logged below
-               let decoded = try? decoder.decode(MimoMessageResponse.self, from: encoded) { // best-effort: format probe; an unrecognized body is logged below
+            if let value = object["message"], let decoded = probe(MimoMessageResponse.self, from: value) {
                 return [decoded]
             }
-            if let answer = object["text"] as? String, !answer.isEmpty {
+            if let answer = object["text"]?.stringValue, !answer.isEmpty {
                 let info = MimoMessageInfo(id: nil, role: "assistant", agent: nil,
                                            modelID: nil, providerID: nil, variant: nil, model: nil)
                 return [MimoMessageResponse(info: info, parts: [.text(answer)])]
@@ -272,7 +266,9 @@ open class MimoServeClient {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.httpBody = try JSONSerialization.data(withJSONObject: ["answers": answers])
+        request.httpBody = try JSONValue.object([
+            "answers": .array(answers.map { .array($0.map(JSONValue.string)) }),
+        ]).encoded()
 
         let (data, response) = try await session.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse,
@@ -373,14 +369,14 @@ open class MimoServeClient {
     /// - Input: патч конфига.
     /// - Output: обновлённый конфиг.
     /// - What: PATCH `.globalConfig` с JSON-телом.
-    /// - Dependencies: `url`, `JSONSerialization`, `MimoConfigResponse`.
-    package func updateGlobalConfig(_ patch: [String: Any]) async throws -> MimoConfigResponse {
+    /// - Dependencies: `url`, `JSONValue.encoded`, `MimoConfigResponse`.
+    package func updateGlobalConfig(_ patch: JSONValue) async throws -> MimoConfigResponse {
         let url = url(for: .globalConfig)
         var request = URLRequest(url: url)
         request.httpMethod = "PATCH"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.httpBody = try JSONSerialization.data(withJSONObject: patch)
+        request.httpBody = try patch.encoded()
 
         let (data, response) = try await session.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse,
@@ -455,23 +451,49 @@ open class MimoServeClient {
         return try decoder.decode(T.self, from: data)
     }
 
+    /// - Input: тип и тело ответа.
+    /// - Output: значение этого типа или nil, если тело другой формы.
+    /// - What: проба формы ответа сервера; незнакомое тело пишется в лог
+    ///   вызывающим кодом, поэтому несовпадение здесь не ошибка.
+    /// - Dependencies: `decoder`.
+    private func probe<T: Decodable>(_ type: T.Type, from data: Data) -> T? {
+        do {
+            return try decoder.decode(type, from: data)
+        } catch {
+            return nil
+        }
+    }
+
+    /// - Input: тип и вложенное значение ответа.
+    /// - Output: значение этого типа или nil.
+    /// - What: та же проба для части обёрнутого ответа (`messages`, `data`, `message`).
+    /// - Dependencies: `JSONValue.encoded`, `probe(_:from:)`.
+    private func probe<T: Decodable>(_ type: T.Type, from value: JSONValue) -> T? {
+        guard value.objectValue != nil || value.arrayValue != nil else { return nil }
+        do {
+            return probe(type, from: try value.encoded())
+        } catch {
+            return nil
+        }
+    }
+
     /// - Input: тело ответа.
     /// - Output: человекочитаемое сообщение или nil.
     /// - What: разбирает `error`-массив или отдаёт текст тела.
-    /// - Dependencies: `JSONSerialization`.
+    /// - Dependencies: `JSONValue.parsedIfJSON`.
     private static func errorMessage(from data: Data) -> String? {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { // best-effort: a non-JSON error body is returned as text
-            return String(data: data, encoding: .utf8)
+        guard let json = JSONValue.parsedIfJSON(data)?.objectValue else {
+            return String(data: data, encoding: .utf8) // не-JSON тело ошибки показываем текстом
         }
-        if let errors = json["error"] as? [[String: Any]], let first = errors.first {
-            if let message = first["message"] as? String, !message.isEmpty {
-                if let note = first["note"] as? String, !note.isEmpty {
+        if let first = json["error"]?.arrayValue?.first {
+            if let message = first["message"]?.stringValue, !message.isEmpty {
+                if let note = first["note"]?.stringValue, !note.isEmpty {
                     return "\(message) (\(note))"
                 }
                 return message
             }
         }
-        if let message = json["message"] as? String, !message.isEmpty {
+        if let message = json["message"]?.stringValue, !message.isEmpty {
             return message
         }
         return nil

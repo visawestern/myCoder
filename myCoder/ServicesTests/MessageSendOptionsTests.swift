@@ -246,12 +246,12 @@ struct PermissionMappingTests {
     @Test("Access level maps to permission patch")
     func permissionPatch() {
         let ask = AccessLevelPermissionLogic.permissionPatch(for: .askBeforeChanges)
-        #expect(ask["edit"] as? String == "ask")
+        #expect(ask["edit"] == "ask")
         let auto = AccessLevelPermissionLogic.permissionPatch(for: .editAutomatically)
-        #expect(auto["edit"] as? String == "allow")
+        #expect(auto["edit"] == "allow")
         let full = AccessLevelPermissionLogic.permissionPatch(for: .fullAccess)
-        #expect(full["edit"] as? String == "allow")
-        #expect(full["bash"] as? String == "allow")
+        #expect(full["edit"] == "allow")
+        #expect(full["bash"] == "allow")
     }
 
     @Test("Permission patch maps back to access level")
