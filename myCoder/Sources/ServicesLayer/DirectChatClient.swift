@@ -362,17 +362,31 @@ package enum DirectChatError: Error, Equatable, LocalizedError {
         case .transport(let msg):
             return "Could not reach the provider: \(msg). Check the address/port and that the server is running."
         case .http(let status, let body):
-            let detail = body.isEmpty ? "" : " — \(body.prefix(200))"
+            let detail = body.isEmpty ? "" : " — \(Self.diagnosticPreview(body))"
             return "Provider returned HTTP \(status)\(detail)"
         case .decode:
             return "The provider's response could not be parsed (unexpected format)."
         case .emptyResponse:
             return "The provider returned an empty response. Check the selected model and retry."
         case .provider(let message):
-            return "The provider returned an error: \(message.prefix(200))"
+            return "The provider returned an error: \(Self.diagnosticPreview(message))"
         case .quotaBlocked(let message):
             return message
         }
+    }
+
+    /// - Input: untrusted HTTP body or provider error message.
+    /// - Output: masked detail, limited to 200 visible characters.
+    /// - What: masks before truncating so escaped JSON or a secret crossing
+    ///   the preview boundary cannot become a partially visible value.
+    ///   Oversized details are omitted rather than scanned or cut unsafely.
+    /// - Dependencies: `RawDiagnosticRedaction`.
+    private static func diagnosticPreview(_ detail: String) -> String {
+        let maximumInspectionBytes = 512 * 1024
+        guard detail.utf8.prefix(maximumInspectionBytes + 1).count <= maximumInspectionBytes else {
+            return "…[masked]"
+        }
+        return String(RawDiagnosticRedaction.redact(detail).prefix(200))
     }
 }
 
