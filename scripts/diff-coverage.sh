@@ -25,8 +25,8 @@ if [ -z "$CODECOV_JSON" ]; then
 fi
 CODECOV_DIR="$(dirname "$CODECOV_JSON")"
 PROFDATA="$CODECOV_DIR/default.profdata"
-BINARY="$(find .build -path '*.xctest/Contents/MacOS/*' -type f -perm +111 2>/dev/null | head -1)"
-if [ ! -f "$PROFDATA" ] || [ -z "$BINARY" ]; then
+BINARY="$(dirname "$CODECOV_DIR")/myCoderPackageTests.xctest/Contents/MacOS/myCoderPackageTests"
+if [ ! -f "$PROFDATA" ] || [ ! -x "$BINARY" ]; then
     echo "нет данных покрытия: profdata=$PROFDATA binary=$BINARY"
     exit 1
 fi
