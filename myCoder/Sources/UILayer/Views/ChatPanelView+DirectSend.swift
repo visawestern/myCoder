@@ -427,76 +427,23 @@ extension ChatPanelView {
                !(firstResponse.parts?.contains { part in
                    if case .toolInvocation = part { return true }
                    return false
-               } ?? false) {
-                var timelineParts: [MessagePartContent] = []
-                var loopExecutor = ProjectWebToolExecutor.bridged(
-                    projectRoot: capturedToolRoot,
-                    accessLevel: appState.effectiveAccessLevel,
-                    sessionId: sessionID,
-                    messageId: assistantID,
-                    isProjectless: prepared.capturedProjectRoot.isEmpty,
-                    tabKey: browserToolTabKey,
-                    planWorkspaceRedirect: agentMode == .plan
-                )
-                loopExecutor.projectlessWritePrompt = { suggested in
-                    guard let created = await self.promptCreateProjectForFileWrite(
-                        suggestedName: suggested,
-                        sessionID: sessionID
-                    ) else { return nil }
-                    // Тот же чат апгрейднут до проекта: цикл продолжает работу
-                    // с новой рабочей папкой, а не с мертвым корнем.
-                    loopExecutor.projectRoot = created
-                    loopExecutor.isProjectless = false
-                    return created
+               } ?? false),
+               !WebToolProtocolEmulator.parseToolCalls(from: firstResponse.textContent).isEmpty {
+                // Тот же движок хода, что у прямого пути (книга, п. 2.2): сервер
+                // помнит историю, результаты уходят одним сообщением сессии.
+                let mimoClient = appState.mimoClient
+                let modelParameters = ModelParameterResolver.parameters(for: appState.effectiveSelectedModel())
+                let loopResult = try await runSessionToolLoop(
+                    firstText: firstResponse.textContent, sessionID: sessionID, assistantID: assistantID,
+                    projectRoot: capturedToolRoot, isProjectless: prepared.capturedProjectRoot.isEmpty,
+                    agentMode: agentMode
+                ) { block in
+                    await GenerationLogStore.record(sessionID, "loop sendBack \(block.count) chars")
+                    let msgs = try await mimoClient.sendMessage(
+                        sessionID: sessionID, parts: [["type": "text", "text": block]],
+                        options: sendOptions, parameters: modelParameters)
+                    return SessionSendLogic.assistantResponse(from: msgs)?.textContent ?? ""
                 }
-                let loopResult = await AgentToolLoopLogic.run(
-                    initialText: firstResponse.textContent,
-                    execute: { call in
-                        await GenerationLogStore.record(sessionID, "loop tool start \(call.name)")
-                        // Интерактивный вопрос (ordinary API-провайдер):
-                        // карточка выбора в чате, затем продолжение цикла.
-                        if let questionResult = await InteractiveQuestionRouter.routeIfQuestion(
-                            call: call,
-                            sessionID: sessionID,
-                            present: { pending in
-                                self.presentLocalQuestion(pending)
-                            }
-                        ) {
-                            return questionResult
-                        }
-                        let result = await executeWithDestructiveApproval(call, executor: loopExecutor, assistantID: assistantID)
-                        await self.syncTodoAfterTool(call, executor: loopExecutor, sessionID: sessionID)
-                        return result
-                    },
-                    emitToolCall: { call, result in
-                        await GenerationLogStore.record(sessionID, "loop tool \(call.name) result \(result.count) chars")
-                        let argsText = call.arguments
-                            .map { "\($0.key)=\($0.value)" }
-                            .joined(separator: ", ")
-                        timelineParts.append(.toolCall(
-                            name: call.name, args: argsText,
-                            result: result, callID: UUID().uuidString
-                        ))
-                        await MainActor.run {
-                            self.publishToolParts(
-                                AssistantTurnPartsLogic.directTimelineParts(
-                                    timeline: timelineParts, answer: ""
-                                ),
-                                assistantID: assistantID
-                            )
-                        }
-                    },
-                    sendBack: { block in
-                        await GenerationLogStore.record(sessionID, "loop sendBack \(block.count) chars")
-                        let msgs = try await appState.mimoClient.sendMessage(
-                            sessionID: sessionID,
-                            parts: [["type": "text", "text": block]],
-                            options: sendOptions,
-                            parameters: ModelParameterResolver.parameters(for: appState.effectiveSelectedModel())
-                        )
-                        return SessionSendLogic.assistantResponse(from: msgs)?.textContent ?? ""
-                    }
-                )
                 let loopSummary = "limit=\(loopResult.iterationLimitReached) final=\(loopResult.finalText.count) chars"
                 await GenerationLogStore.record(sessionID, "loop done \(loopSummary)")
                 if loopResult.finalText != firstResponse.textContent || loopResult.iterationLimitReached {

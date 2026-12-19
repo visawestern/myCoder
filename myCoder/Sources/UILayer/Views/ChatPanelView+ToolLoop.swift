@@ -198,35 +198,6 @@ extension ChatPanelView {
         if needsUserAttention { playLocalApprovalSound() }
     }
 
-    /// Исполняет один вызов локального текстового цикла (MiMo Serve).
-    /// Деструктивная shell-команда сначала показывает КРАСНУЮ карточку и
-    /// ждёт вердикт; остальные вызовы идут через обычный гейт исполнителя.
-    ///
-    /// Вход: вызов, исполнитель, id assistant-сообщения.
-    /// Выход: результат инструмента.
-    /// Зависимости: `DestructiveCommandApprovalLogic`,
-    /// `enqueueLocalToolApprovals`, `awaitLocalToolApproval`.
-    @MainActor
-    /// - Input: `call` — WebToolCall, `executor` — ProjectWebToolExecutor, `assistantID` — String
-    /// - Output: String
-    /// - What: Исполняет один вызов локального текстового цикла (MiMo Serve). Деструктивная shell-команда сначала показывает КРАСНУЮ карточку и ждёт вердикт; остальные вызовы идут через обычный гейт исполнителя.
-    /// - Dependencies: `WebToolCall`, `ProjectWebToolExecutor`, `DestructiveCommandApprovalLogic.approval`, `DestructiveCommandApprovalLogic.denialMessage`
-    package func executeWithDestructiveApproval(
-        _ call: WebToolCall,
-        executor: ProjectWebToolExecutor,
-        assistantID: String
-    ) async -> String {
-        guard let approval = DestructiveCommandApprovalLogic.approval(
-            call: call, projectRoot: executor.projectRoot
-        ) else {
-            return await executor.execute(call)
-        }
-        enqueueLocalToolApprovals([approval], assistantID: assistantID)
-        let approved = await awaitLocalToolApproval(approval, assistantID: assistantID)
-        guard approved else { return DestructiveCommandApprovalLogic.denialMessage }
-        return await executor.execute(call, userApproved: true, destructiveCardApproved: true)
-    }
-
     /// Показывает интерактивный вопрос: карточка над композером, простое
     /// (не warning/error) уведомление и короткий звук «вопрошания».
     ///
