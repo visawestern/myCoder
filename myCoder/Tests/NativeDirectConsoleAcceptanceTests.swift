@@ -22,7 +22,8 @@ struct NativeDirectConsoleAcceptanceTests {
         try #require(process["MIMO_TEST_MODE"] == "1")
         let base = try #require(process["MYCODER_QA_FIXTURE_ROOT"])
         let fixtureDirectory = URL(fileURLWithPath: base, isDirectory: true).resolvingSymlinksInPath()
-        try #require(fixtureDirectory.path.hasPrefix("/private/tmp/"))
+        let temporaryRoot = URL(fileURLWithPath: "/private/tmp", isDirectory: true).resolvingSymlinksInPath()
+        try #require(fixtureDirectory.path.hasPrefix(temporaryRoot.path + "/"))
         let root = fixtureDirectory.appendingPathComponent("console-ui-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
