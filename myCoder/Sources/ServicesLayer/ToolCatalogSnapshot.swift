@@ -36,8 +36,11 @@ package struct ToolCatalogSnapshot {
     /// names; output never claims that an MCP exposes a particular tool schema.
     package var text: String {
         var lines = ["Catalog revision: \(revision)", "Mode: \(agentMode.rawValue)"]
-        if tools.contains(.skill), !skillIDs.isEmpty {
-            lines.append("Installed skills: \(skillIDs.sorted().joined(separator: ", ")). Use the skill tool to list or read their current instructions; do not assume they execute automatically.")
+        if !skillIDs.isEmpty {
+            let guidance = tools.contains(.skill)
+                ? "Use the skill tool to list or read their current instructions."
+                : "These names are for reference only."
+            lines.append("Installed skills: \(skillIDs.sorted().joined(separator: ", ")). \(guidance) Do not assume they execute automatically.")
         }
         if !mcpServerIDs.isEmpty {
             lines.append("Installed MCP servers: \(mcpServerIDs.sorted().joined(separator: ", ")). These are configured resources, not emulated tool declarations; use only schemas actually supplied by the runtime and report connection errors.")
