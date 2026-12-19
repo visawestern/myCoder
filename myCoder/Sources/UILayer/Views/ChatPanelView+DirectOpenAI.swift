@@ -159,11 +159,7 @@ extension ChatPanelView {
         let (toolExecutor, approvalGate) = tools.engineAdapters()
         // Ремонт битого текстового вызова (п. 2.4) — движок зовёт его только
         // в ходе без нативных tools (п. 2.1).
-        let repairer = ChatTurnToolCallRepairer { response, finishReason, conversation in
-            await self.repairToolCalls(
-                response: response, finishReason: finishReason, conversation: conversation,
-                context: ToolCallRepairContext(sessionID: sendSessionID, model: model, turnID: assistantID)).calls
-        }
+        let repairer = toolCallRepairService(sessionID: sendSessionID, model: model, turnID: assistantID).engineRepairer()
         let engine = TurnEngine(transport: transport, executor: toolExecutor, approvals: approvalGate,
                                 repairer: repairer)
         let nativeTools = instruction.contract.nativeTools(supported: appState.supportsToolcallForSelection)

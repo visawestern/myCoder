@@ -7,7 +7,7 @@ extension ChatPanelView {
     /// - Input: `baseURL` — String, `headers` — [String: String], `providerID` — String, `model` — String, `assistantID` — String, `earlyPreparedSessionID` — String?, `modelText` — String
     /// - Output: нет
     /// - What: One turn against a local `opencode serve` instance (OC-3): SSE stream with a blocking fallback, then persistence of the final text.
-    /// - Dependencies: `SendStatusText.waitingForResponse`, `OpenCode`, `OpenCodeServeSessionStore.shared`, `OpenCodeServeClient.retryingTurn`, `runExternalAgentTurn`
+    /// - Dependencies: `SendStatusText.waitingForResponse`, `OpenCode`, `ExternalAgentReply.openCode`, `runExternalAgentTurn`
     package func runOpenCodeServeDirectTurn(
         baseURL: String,
         headers: [String: String],
@@ -23,7 +23,6 @@ extension ChatPanelView {
                     msg.content = SendStatusText.waitingForResponse(modelID: model, providerName: "OpenCode")
                 }
             }
-            let sid = OpenCodeServeSessionStore.shared.sessionID(for: chatKey)
             let retrySessionID = messageStore.currentSessionID
             // Один путь с повторами (книга, п. 1.2): после принятия запроса
             // сервером ответ восстанавливается чтением, а не повторной отправкой.
@@ -32,13 +31,10 @@ extension ChatPanelView {
             let (reply, engineState) = try await runExternalAgentTurn(
                 assistantID: assistantID, sessionID: retrySessionID
             ) {
-                let result = try await OpenCodeServeClient.retryingTurn(
-                    baseURL: baseURL, headers: headers, modelID: model, text: modelText,
-                    providerID: providerID, sessionID: sid,
-                    retryNow: retryNowSignal,
-                    onStatus: { notice in
-                        self.publishProviderRetry(notice, sessionID: retrySessionID)
-                    },
+                try await ExternalAgentReply.openCode(
+                    baseURL: baseURL, headers: headers, providerID: providerID, model: model,
+                    text: modelText, chatKey: chatKey, retryNow: retryNowSignal,
+                    onRetry: { notice in self.publishProviderRetry(notice, sessionID: retrySessionID) },
                     onProgress: { snapshot, cards, lines in
                         await MainActor.run {
                             if let retrySessionID {
@@ -51,10 +47,7 @@ extension ChatPanelView {
                                 msg.setStreaming(true)
                             }
                         }
-                    }
-                )
-                OpenCodeServeSessionStore.shared.remember(sessionID: result.sessionID, for: chatKey)
-                return ExternalAgentReply(text: result.content)
+                    })
             }
             await MainActor.run {
                 self.appState.isLoading = false

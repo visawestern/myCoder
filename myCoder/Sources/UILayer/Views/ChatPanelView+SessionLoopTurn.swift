@@ -19,7 +19,7 @@ extension ChatPanelView {
     /// - What: строит исполнитель и адаптеры движка, прогоняет ход и
     ///   применяет события тем же редьюсером, что и DirectOpenAI.
     /// - Dependencies: `SessionLoopTransport`, `TurnEngine`, `LocalTurnToolRuntime`,
-    ///   `reduceEngineEvent`, `repairToolCalls`.
+    ///   `reduceEngineEvent`, `toolCallRepairService`.
     package func runSessionToolLoop(firstText: String,
                                     sessionID: String,
                                     assistantID: String,
@@ -47,11 +47,7 @@ extension ChatPanelView {
             assistantID: assistantID, sessionID: sessionID, projectRoot: projectRoot,
             agentMode: agentMode, accessLevel: { self.appState.effectiveAccessLevel })
         let (toolExecutor, approvalGate) = tools.engineAdapters()
-        let repairer = ChatTurnToolCallRepairer { response, finishReason, conversation in
-            await self.repairToolCalls(
-                response: response, finishReason: finishReason, conversation: conversation,
-                context: ToolCallRepairContext(sessionID: sessionID, model: model, turnID: assistantID)).calls
-        }
+        let repairer = toolCallRepairService(sessionID: sessionID, model: model, turnID: assistantID).engineRepairer()
         let engine = TurnEngine(
             transport: SessionLoopTransport(firstResponse: firstText, send: send),
             executor: toolExecutor, approvals: approvalGate, repairer: repairer)

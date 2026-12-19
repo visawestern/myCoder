@@ -7,7 +7,7 @@ extension ChatPanelView {
     /// - Input: `route` — SendRoute, `localProviders` — [LocalProviderConfig], `assistantID` — String, `modelText` — String, `files` — [FileInfo], `images` — [ClipboardImage], `agentModeOverride` — AgentMode?, `text` — String
     /// - Output: Bool
     /// - What: One non-streaming ACP turn. Returns `true` when an ACP client handled the request, `false` when the turn must continue down the serve path.
-    /// - Dependencies: `SendRoute`, `LocalProviderConfig`, `FileInfo`, `ClipboardImage`, `AgentMode`, `ACPClient`, `runExternalAgentTurn`
+    /// - Dependencies: `SendRoute`, `LocalProviderConfig`, `FileInfo`, `ClipboardImage`, `AgentMode`, `ExternalAgentReply.acp`, `runExternalAgentTurn`
     package func runACPDirectTurn(
         route: SendRoute,
         localProviders: [LocalProviderConfig],
@@ -46,32 +46,12 @@ extension ChatPanelView {
             let (reply, engineState) = try await runExternalAgentTurn(
                 assistantID: assistantID, sessionID: retrySessionID
             ) {
-                let response = try await ACPClient.retryingCompletion(
-                    retryNow: retryNowSignal,
-                    onStatus: { notice in
-                        self.publishProviderRetry(notice, sessionID: retrySessionID)
-                    },
-                    onCountdown: { notice in
-                        self.publishProviderRetry(notice, sessionID: retrySessionID)
-                    }
-                ) {
-                    try await acpClient.sendChatCompletion(
-                        messages: acpMessages,
-                        model: appState.selectedModel,
-                        agent: acpAgent,
-                        variant: acpVariant,
-                        parameters: ModelParameterResolver.parameters(for: appState.effectiveSelectedModel()),
-                        stream: false
-                    )
-                }
-                // Пустой ответ сюда не доходит: `retryingCompletion` повторяет
-                // его и в конце бросает `ACPError.emptyResponse`.
-                return ExternalAgentReply(
-                    text: response.choices.first?.message.content ?? "",
-                    reasoning: response.choices.first?.message.reasoning,
-                    usage: response.usage.map {
-                        UsageCapture(acpUsage: $0, modelID: response.model, providerID: providerID)
-                    })
+                try await ExternalAgentReply.acp(
+                    client: acpClient, messages: acpMessages, model: appState.selectedModel,
+                    agent: acpAgent, variant: acpVariant,
+                    parameters: ModelParameterResolver.parameters(for: appState.effectiveSelectedModel()),
+                    providerID: providerID, retryNow: retryNowSignal,
+                    onRetry: { notice in self.publishProviderRetry(notice, sessionID: retrySessionID) })
             }
 
             await MainActor.run {

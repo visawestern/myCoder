@@ -68,25 +68,14 @@ extension ChatPanelView {
     /// - Input: `route` — SendRoute, `sessionID` — String?
     /// - Output: ConversationSummarizer.Transport
     /// - What: Route-specific summarizer transport: a plain one-shot completion that never touches the visible chat (no streaming bubble, no tool protocol). In per-role routing mode the summary runs on the .compaction role's own model and is journalled like any other routed node (M1).
-    /// - Dependencies: `SendRoute`, `ConversationSummarizer`, `Transport`, `DirectChatClient.send`, `DirectChatMessage`, `URLSessionDirectChatTransport`
+    /// - Dependencies: `SendRoute`, `ConversationSummarizer`, `Transport`, `ConversationSummarizer.openAICompatibleTransport`
     package func summaryTransport(for route: SendRoute, sessionID: String?) -> ConversationSummarizer.Transport {
         if appState.modelRoutingConfiguration.mode == .perRole {
             return routedCompactionTransport(sessionID: sessionID)
         }
         switch route {
         case .openAICompatible(let baseURL, let apiKey, let model):
-            return { prompt in
-                let result = try await DirectChatClient.send(
-                    baseURL: baseURL,
-                    apiKey: apiKey,
-                    model: model,
-                    messages: [DirectChatMessage(role: "user", content: prompt)],
-                    transport: URLSessionDirectChatTransport(
-                        timeout: ConversationCompactionLogic.summaryRequestTimeout
-                    )
-                )
-                return result.content
-            }
+            return ConversationSummarizer.openAICompatibleTransport(baseURL: baseURL, apiKey: apiKey, model: model)
         default:
             return { _ in throw ConversationSummarizerError.nothingToCompact }
         }

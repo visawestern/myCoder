@@ -438,11 +438,8 @@ extension ChatPanelView {
                     projectRoot: capturedToolRoot, isProjectless: prepared.capturedProjectRoot.isEmpty,
                     agentMode: agentMode
                 ) { block in
-                    await GenerationLogStore.record(sessionID, "loop sendBack \(block.count) chars")
-                    let msgs = try await mimoClient.sendMessage(
-                        sessionID: sessionID, parts: [["type": "text", "text": block]],
-                        options: sendOptions, parameters: modelParameters)
-                    return SessionSendLogic.assistantResponse(from: msgs)?.textContent ?? ""
+                    try await mimoClient.sessionReply(sessionID: sessionID, text: block,
+                                                      options: sendOptions, parameters: modelParameters)
                 }
                 let loopSummary = "limit=\(loopResult.iterationLimitReached) final=\(loopResult.finalText.count) chars"
                 await GenerationLogStore.record(sessionID, "loop done \(loopSummary)")
