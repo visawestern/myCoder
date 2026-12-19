@@ -42,6 +42,7 @@
 - 3.1 (шаг 1): решение и исполнение вызовов хода перенесены из вью в Services: `LocalTurnToolRuntime` (plan-режим, проверка аргументов, граница проекта, карточка одобрения, кэш повтора, исполнение с вердиктом) и `LocalToolCallPreparation`; вью только показывает карточки и вопросы через `TurnApprovalPresenter` (`ChatApprovalPresenter`). Мёртвый `parallelToolResults` (исполнял инструменты прямо во вью) удалён; browser_fetch внутреннего API исполняется в `BrowserFetchAPILogic.performInApp`. Тесты `LocalTurnToolRuntimeTests`.
 - 3.1 (шаг 2): запросы к моделям ушли из вью в Services: ACP и `opencode serve` — `ExternalAgentReply.acp/openCode`, шаг сессии MiMo Serve — `MimoServeClient.sessionReply`, ремонт вызовов (внутренняя модель и роль «Tool calls») — `ToolCallRepairService`, сводка истории OpenAI-совместимого провайдера — `ConversationSummarizer.openAICompatibleTransport`. Вью передаёт только настройки, показ повтора и прогресса, журнал маршрута.
 - 3.1 (шаг 3): граф ролей маршрута с инструментами (читающие роли, писатели, циклы ревью → исправление, журнал узлов) перенесён из вью в `RoutedToolTurnRunner`; вью показывает прогресс, заметки, новый ответ исправления и итог через `RoutedTurnPresenter` (`ChatRoutedTurnPresenter`). Запросы ролей сводки и планировщика — `RoleJournaledRequest` (узел журналируется и при ошибке).
+- 3.1 (шаг 4): тест `RoutedToolTurnRunnerTests` — граф ролей без вью: непригодное назначение закрывает ход с причиной до запросов и писателя.
 
 #### Книга улучшений (2026-12-18)
 
