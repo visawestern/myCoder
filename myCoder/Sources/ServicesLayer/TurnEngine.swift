@@ -94,6 +94,17 @@ extension TurnToolExecuting {
     package func canRunInParallel(_ call: WebToolCall) async -> Bool { false }
 }
 
+/// Ремонт текстового вызова инструмента (книга, п. 2.1, 2.4): внутренняя
+/// модель или роль «Tool calls» превращает битый блок или объявленное
+/// действие в настоящий вызов. Только для текстового протокола.
+package protocol TurnToolCallRepairing {
+    /// - Input: текст ответа модели, причина конца и переписка хода.
+    /// - Output: вызовы, которые дал ремонт (пусто — не дал).
+    /// - What: единственная точка ремонта для движка.
+    /// - Dependencies: нет.
+    func repair(response: String, finishReason: String?, conversation: [DirectChatMessage]) async -> [WebToolCall]
+}
+
 /// Единственный движок хода (книга, п. 3.1): контекст → стрим → разбор →
 /// одобрения → исполнение → результат. Транспорт, исполнитель и одобрения
 /// подключаются протоколами, поэтому движок работает без SwiftUI.
@@ -101,13 +112,22 @@ package actor TurnEngine {
     private let transport: ChatTransport
     private let executor: TurnToolExecuting
     private let approvals: TurnApprovalGate
+    private let repairer: TurnToolCallRepairing?
 
+    /// - Input: транспорт, исполнитель, одобрения и необязательный ремонт
+    ///   текстовых вызовов.
+    /// - Output: движок хода.
+    /// - What: хранит зависимости; без ремонта битый текстовый блок получает
+    ///   только просьбу переписать вызов.
+    /// - Dependencies: нет.
     package init(transport: ChatTransport,
                  executor: TurnToolExecuting,
-                 approvals: TurnApprovalGate) {
+                 approvals: TurnApprovalGate,
+                 repairer: TurnToolCallRepairing? = nil) {
         self.transport = transport
         self.executor = executor
         self.approvals = approvals
+        self.repairer = repairer
     }
 
     /// Провести один ход до финального ответа.
@@ -212,6 +232,17 @@ package actor TurnEngine {
                     role: "user",
                     content: "Your tool call JSON was incomplete. Nothing was executed. Re-emit the COMPLETE call with valid arguments."))
                 continue
+            }
+            // Ремонт только для текстового протокола (п. 2.1): в нативном ходе
+            // вызовы приходят структурой, и проза ответа протоколом не
+            // считается. Ответ, оборванный лимитом, не ремонтируется (п. 2.4).
+            if calls.isEmpty, request.tools == nil, let repairer,
+               !StreamContinuationLogic.isCutByOutputLimit(finishReason: finishReason) {
+                calls = await repairer.repair(response: text, finishReason: finishReason,
+                                              conversation: conversation).map { call in
+                    NativeToolCall(id: UUID().uuidString, name: call.name,
+                                   arguments: NativeToolCall.jsonArguments(call.arguments))
+                }
             }
             if calls.isEmpty {
                 // Обрыв лимитом без вызова: просим продолжить, ход не кончается

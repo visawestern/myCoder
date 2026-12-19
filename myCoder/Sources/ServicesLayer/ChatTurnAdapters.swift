@@ -88,3 +88,25 @@ package struct ChatTurnApprovalGate: TurnApprovalGate {
     }
 }
 
+/// Ремонт текстовых вызовов прямого хода: внутренняя модель, затем роль
+/// «Tool calls» со строками консоли (книга, п. 2.1, 2.4).
+package struct ChatTurnToolCallRepairer: TurnToolCallRepairing {
+    package let repairCall: (String, String?, [DirectChatMessage]) async -> [WebToolCall]
+
+    /// - Input: замыкание ремонта вью.
+    /// - Output: адаптер для движка.
+    /// - What: хранит замыкание.
+    /// - Dependencies: нет.
+    package init(repairCall: @escaping (String, String?, [DirectChatMessage]) async -> [WebToolCall]) {
+        self.repairCall = repairCall
+    }
+
+    /// - Input: ответ модели, причина конца, переписка хода.
+    /// - Output: вызовы ремонта.
+    /// - What: проксирует замыкание вью.
+    /// - Dependencies: `repairCall`.
+    package func repair(response: String, finishReason: String?,
+                        conversation: [DirectChatMessage]) async -> [WebToolCall] {
+        await repairCall(response, finishReason, conversation)
+    }
+}

@@ -173,13 +173,10 @@ package final class RotatingChatTransport: ChatTransport {
                     }
                     if let usage = update.usage { continuation.yield(.usage(usage)) }
                 })
-            for call in result.toolCalls { continuation.yield(.toolCall(call)) }
-            if !StreamContinuationLogic.isCutByOutputLimit(finishReason: result.finishReason) {
-                for call in WebToolProtocolEmulator.parseToolCalls(from: result.content) {
-                    let args = NativeToolCall.jsonArguments(call.arguments)
-                    continuation.yield(.toolCall(NativeToolCall(
-                        id: UUID().uuidString, name: call.name, arguments: args)))
-                }
+            // Нативные вызовы или текстовые блоки, но не оба сразу (п. 2.1).
+            for call in TransportToolCalls.resolve(
+                native: result.toolCalls, content: result.content, finishReason: result.finishReason) {
+                continuation.yield(.toolCall(call))
             }
             if let usage = result.usage { continuation.yield(.usage(usage)) }
             continuation.yield(.rawEvents(result.rawEvents))
@@ -201,11 +198,9 @@ package final class RotatingChatTransport: ChatTransport {
             continuation.yield(.text(fallback.content))
             // Откат обязан отдать и вызовы, иначе блок ```tool остаётся прозой
             // и не исполняется (ревью 860c9f4).
-            for call in fallback.toolCalls { continuation.yield(.toolCall(call)) }
-            for call in WebToolProtocolEmulator.parseToolCalls(from: fallback.content) {
-                let args = NativeToolCall.jsonArguments(call.arguments)
-                continuation.yield(.toolCall(NativeToolCall(
-                    id: UUID().uuidString, name: call.name, arguments: args)))
+            for call in TransportToolCalls.resolve(
+                native: fallback.toolCalls, content: fallback.content, finishReason: fallback.finishReason) {
+                continuation.yield(.toolCall(call))
             }
             if let usage = fallback.usage { continuation.yield(.usage(usage)) }
             continuation.yield(.rawEvents(fallback.rawEvents))

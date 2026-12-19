@@ -53,16 +53,13 @@ package struct DirectChatStreamTransport: ChatTransport {
                             }
                             if let usage = update.usage { continuation.yield(.usage(usage)) }
                         })
-                    for call in result.toolCalls { continuation.yield(.toolCall(call)) }
                     // Текстовая эмуляция тоже часть протокола: завершённые
                     // блоки вызова нормализуются в то же событие, но только
-                    // когда ответ не обрезан лимитом (обрезанный не исполняем).
-                    if !StreamContinuationLogic.isCutByOutputLimit(finishReason: result.finishReason) {
-                        for call in WebToolProtocolEmulator.parseToolCalls(from: result.content) {
-                            let args = NativeToolCall.jsonArguments(call.arguments)
-                            continuation.yield(.toolCall(NativeToolCall(
-                                id: UUID().uuidString, name: call.name, arguments: args)))
-                        }
+                    // без нативных вызовов в ответе и когда ответ не обрезан
+                    // лимитом (п. 1.1, 2.1).
+                    for call in TransportToolCalls.resolve(
+                        native: result.toolCalls, content: result.content, finishReason: result.finishReason) {
+                        continuation.yield(.toolCall(call))
                     }
                     if let usage = result.usage { continuation.yield(.usage(usage)) }
                     continuation.yield(.finish(reason: result.finishReason))
