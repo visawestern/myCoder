@@ -15,10 +15,13 @@ package enum DirectTurnPhaseLogic {
                               event: TurnEvent,
                               now: Date = Date()) {
         switch event {
-        case .text, .reasoning, .toolProgress:
+        case .requestStarted:
+            machine.move(to: .requesting)
+        case .retryWaiting(let attempt, let until):
+            machine.move(to: .retrying(attempt: attempt, at: until))
+        case .text, .reasoning:
             machine.noteByte(at: now)
         case .toolStarted(let tool, _, _):
-            _ = machine.move(to: .awaitingApproval(tool: tool))
             _ = machine.move(to: .executingTool(tool: tool))
         case .finished:
             _ = machine.move(to: .finished)
@@ -26,7 +29,9 @@ package enum DirectTurnPhaseLogic {
             // Инструмент отработал: дальше снова запрос к модели, а не
             // «running tool…» на всё время запроса.
             _ = machine.move(to: .requesting)
-        case .notice, .console, .rawEvents, .usage,
+        case .toolProgress(let cards) where !cards.isEmpty:
+            machine.noteByte(at: now)
+        case .toolProgress, .notice, .console, .rawEvents, .usage,
              .externalSourceRead, .outputLimitWarning:
             break
         }

@@ -1,6 +1,8 @@
 import SwiftUI
 import AppKit
 
+import MyCoderServices
+
 extension ChatPanelView {
     /// One non-streaming ACP turn. Returns `true` when an ACP client handled
     /// the request, `false` when the turn must continue down the serve path.
@@ -12,6 +14,7 @@ extension ChatPanelView {
         route: SendRoute,
         localProviders: [LocalProviderConfig],
         assistantID: String,
+        turn: TurnPhaseCenter.Turn,
         modelText: String,
         files: [FileInfo],
         images: [ClipboardImage],
@@ -41,10 +44,10 @@ extension ChatPanelView {
             // Empty responses are transient: retry before surfacing.
             // Ход идёт через общий движок (книга, п. 2.2): здесь только
             // протокол ACP — запрос и перевод ответа в `ExternalAgentReply`.
-            let retrySessionID = messageStore.currentSessionID
+            let retrySessionID = turn.sessionID
             let providerID = appState.selectedProviderID.isEmpty ? "acp" : appState.selectedProviderID
             let (reply, engineState) = try await runExternalAgentTurn(
-                assistantID: assistantID, sessionID: retrySessionID
+                assistantID: assistantID, sessionID: retrySessionID, turn: turn
             ) {
                 try await ExternalAgentReply.acp(
                     client: acpClient, messages: acpMessages, model: appState.selectedModel,
@@ -55,8 +58,8 @@ extension ChatPanelView {
             }
 
             await MainActor.run {
+                guard self.appState.endGeneration(turn) else { return }
                 self.appState.isLoading = false
-                self.appState.endGeneration(sessionID: messageStore.currentSessionID)
                 self.clearProviderRetry(sessionID: retrySessionID)
                 self.streamingText = ""
                 self.messageStore.update(id: assistantID) { msg in

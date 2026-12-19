@@ -117,7 +117,6 @@ extension ChatPanelView {
                     existingUserMessageID: existingUserMessageID
                 )
                 appState.isLoading = false
-                appState.endGeneration(sessionID: messageStore.currentSessionID)
             }
             return nil
         }

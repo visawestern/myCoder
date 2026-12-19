@@ -243,7 +243,7 @@ package struct ChatConsolePanel: View {
         let status = ChatConsoleViewLogic.statusLine(
             phase: phaseLabel,
             retryStatus: store.status(sessionID: sessionID),
-            isStreaming: appState.isStreaming,
+            isStreaming: phases.phase(for: sessionID)?.isActive == true,
             isAwaitingApproval: {
                 if case .awaitingApproval = phases.phase(for: sessionID) { return true }
                 return false

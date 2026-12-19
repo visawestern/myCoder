@@ -1,25 +1,34 @@
 import Foundation
 
+import MyCoderCore
+import MyCoderServices
+
 extension AppState {
-    /// - Input: id сессии, где идёт ход.
-    /// - Output: нет.
-    /// - What: единая точка старта генерации: поднимает флаг и ставит фазу
-    ///   «запрос». Прямые присваивания `isStreaming` заменяются этим вызовом
-    ///   (книга, п. 4.3).
+    /// - Input: captured session and assistant message ids.
+    /// - Output: identity for callbacks of this turn.
+    /// - What: starts generation; app activity is derived from the phase owner.
     /// - Dependencies: `TurnPhaseCenter`.
     @MainActor
-    package func beginGeneration(sessionID: String?) {
-        isStreaming = true
-        environment.turnPhases.set(.requesting, sessionID: sessionID)
+    @discardableResult
+    package func beginGeneration(sessionID: String?, assistantID: String? = nil) -> TurnPhaseCenter.Turn {
+        let center = environment.turnPhases
+        let turn = center.begin(sessionID: sessionID, assistantID: assistantID)
+        center.move(to: .requesting, for: turn)
+        if let sessionID { environment.console.store.setStatus(sessionID: sessionID, nil) }
+        return turn
     }
 
-    /// - Input: id сессии и терминальная фаза.
-    /// - Output: нет.
-    /// - What: единая точка завершения: флаг снят, фаза терминальная.
+    /// - Input: captured turn and terminal phase.
+    /// - Output: whether this attempt still owned the transition.
+    /// - What: ends only this turn; an old callback cannot clear a later attempt.
     /// - Dependencies: `TurnPhaseCenter`.
     @MainActor
-    package func endGeneration(sessionID: String?, phase: TurnPhase = .finished) {
-        isStreaming = false
-        environment.turnPhases.set(phase, sessionID: sessionID)
+    @discardableResult
+    package func endGeneration(_ turn: TurnPhaseCenter.Turn, phase: TurnPhase = .finished) -> Bool {
+        guard environment.turnPhases.move(to: phase, for: turn) else { return false }
+        // The diagnostic log is durable; the transient countdown belongs
+        // only to the lease that just ended.
+        if let sessionID = turn.sessionID { environment.console.store.setStatus(sessionID: sessionID, nil) }
+        return true
     }
 }

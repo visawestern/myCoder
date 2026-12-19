@@ -101,7 +101,7 @@ extension ChatPanelView {
             guard messageStore.messages.isEmpty else { return }
             applyOpeningServerPage(received)
         } else {
-            guard !appState.isLoading, !appState.isStreaming,
+            guard !appState.isLoading, !visibleSessionIsStreaming,
                   messageStore.refreshCachedOpeningHistory(from: received, original: original, sessionID: sessionID)
             else { return }
         }
@@ -124,7 +124,7 @@ extension ChatPanelView {
     }
 
     private var canRestoreHistorySelections: Bool {
-        !appState.isLoading && !appState.isStreaming && queuedEditSessionID == nil && messageText.isEmpty
+        !appState.isLoading && !visibleSessionIsStreaming && queuedEditSessionID == nil && messageText.isEmpty
             && attachmentStore.attachedFiles.isEmpty && attachmentStore.attachedImages.isEmpty
     }
 

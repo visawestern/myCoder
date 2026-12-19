@@ -101,8 +101,7 @@ struct RichStateSmokeTests {
     @Test("ContentView: стриминг и компиляция контекста в выбранном чате")
     func contentViewStreamingRich() {
         let state = richState("rich-content-streaming")
-        state.isStreaming = true
-        state.streamingSessionIDs = ["chat1"]
+        state.beginGeneration(sessionID: "chat1")
         state.contextCompilingSessionIDs = ["chat1"]
         state.contextPreparationStages = ["chat1": "чтение файлов"]
         state.loadingChatSessionID = "chat1"

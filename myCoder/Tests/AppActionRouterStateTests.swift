@@ -170,8 +170,8 @@ struct AppActionRouterStateTests {
     @Test("snapshot: streaming/loading-состояние и регистр-зависимые ключи")
     func snapshotStreamingFlags() {
         let state = makeState()
-        state.isStreaming = true
-        state.streamingSessionIDs = ["b", "a"]
+        state.beginGeneration(sessionID: "a")
+        state.beginGeneration(sessionID: "b")
         state.isLoading = true
         state.loadingChatSessionID = "s9"
         let snapshot = AppActionRouter.shared.snapshot(appState: state)

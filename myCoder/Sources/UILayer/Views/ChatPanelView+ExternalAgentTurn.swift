@@ -27,7 +27,7 @@ private struct NoLocalToolsApproval: TurnApprovalGate {
 }
 
 extension ChatPanelView {
-    /// Ход внешнего агента (ACP, `opencode serve`) через общий `TurnEngine`
+    /// Ход внешнего агента (ACP) через общий `TurnEngine`
     /// (книга, п. 2.2): фаза хода, время по этапам, текст и учёт токенов
     /// идут тем же движком и редьюсером, что и у прямого хода; в адаптере
     /// остаётся только протокол агента.
@@ -40,6 +40,7 @@ extension ChatPanelView {
     ///   `reduceEngineEvent`, `TurnPhaseCenter`.
     package func runExternalAgentTurn(assistantID: String,
                                       sessionID: String?,
+                                      turn: TurnPhaseCenter.Turn,
                                       fetch: @escaping () async throws -> ExternalAgentReply)
         async throws -> (reply: ExternalAgentReply, state: DirectTurnEngineState) {
         let state = DirectTurnEngineState()
@@ -51,22 +52,15 @@ extension ChatPanelView {
                 return reply
             },
             executor: NoLocalToolsExecutor(), approvals: NoLocalToolsApproval())
-        do {
-            // Корень проекта нужен редьюсеру только для синхронизации плана
-            // после локального инструмента, а их в этом ходе нет.
-            try await engine.run(
-                TurnRequest(messages: [], model: appState.effectiveSelectedModel(), toolMessageStyle: .text),
-                maxIterations: ExternalAgentTransport.maxIterations
-            ) { event in
-                await self.reduceEngineEvent(
-                    event, assistantID: assistantID, sessionID: sessionID,
-                    projectRoot: "", isProjectless: true, state: state)
-            }
-        } catch {
-            state.phase.move(to: Task.isCancelled || error is CancellationError
-                ? .cancelled : .failed(reason: error.localizedDescription))
-            appState.environment.turnPhases.set(state.phase.phase, sessionID: sessionID)
-            throw error
+        // Корень проекта нужен редьюсеру только для синхронизации плана
+        // после локального инструмента, а их в этом ходе нет.
+        try await engine.run(
+            TurnRequest(messages: [], model: appState.effectiveSelectedModel(), toolMessageStyle: .text),
+            maxIterations: ExternalAgentTransport.maxIterations
+        ) { event in
+            await self.reduceEngineEvent(
+                event, assistantID: assistantID, sessionID: sessionID,
+                projectRoot: "", isProjectless: true, state: state, turn: turn)
         }
         guard let reply = received.reply else { throw CancellationError() }
         return (reply, state)

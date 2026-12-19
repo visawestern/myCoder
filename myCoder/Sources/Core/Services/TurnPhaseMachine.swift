@@ -9,7 +9,7 @@ package enum TurnPhase: Equatable, Sendable {
     case streaming(lastByteAt: Date?)
     case awaitingApproval(tool: String)
     case executingTool(tool: String)
-    case retrying(attempt: Int, at: Date)
+    case retrying(attempt: Int?, at: Date)
     case finished
     case failed(reason: String)
     case cancelled
@@ -25,7 +25,9 @@ package enum TurnPhase: Equatable, Sendable {
         case .streaming: return L.t("streaming…")
         case .awaitingApproval(let tool): return L.t("waiting for approval: %@", tool)
         case .executingTool(let tool): return L.t("running %@…", tool)
-        case .retrying(let attempt, _): return L.t("retrying (attempt %@)…", String(attempt))
+        case .retrying(let attempt, let at):
+            if let attempt { return L.t("retrying (attempt %@)…", String(attempt)) }
+            return L.t("All models are unavailable, next check at %@", at.formatted(date: .omitted, time: .shortened))
         case .idle, .finished, .failed, .cancelled: return nil
         }
     }
@@ -62,21 +64,23 @@ package struct TurnPhaseMachine: Equatable, Sendable {
         switch (from, to) {
         case (.idle, .preparing), (.idle, .idle): return true
         case (.preparing, .requesting), (.preparing, .failed), (.preparing, .cancelled): return true
-        case (.requesting, .streaming), (.requesting, .retrying),
+        case (.requesting, .requesting), (.requesting, .streaming), (.requesting, .retrying),
              (.requesting, .awaitingApproval), (.requesting, .executingTool),
              (.requesting, .failed), (.requesting, .cancelled),
              (.requesting, .finished): return true
-        case (.streaming, .awaitingApproval), (.streaming, .executingTool),
+        case (.streaming, .requesting), (.streaming, .awaitingApproval), (.streaming, .executingTool),
              (.streaming, .retrying), (.streaming, .finished),
              (.streaming, .failed), (.streaming, .cancelled): return true
         case (.awaitingApproval, .executingTool), (.awaitingApproval, .retrying),
+             (.awaitingApproval, .requesting), (.awaitingApproval, .awaitingApproval),
              (.awaitingApproval, .finished), (.awaitingApproval, .cancelled),
              (.awaitingApproval, .failed): return true
         case (.executingTool, .requesting), (.executingTool, .streaming), (.executingTool, .finished),
              (.executingTool, .failed), (.executingTool, .cancelled),
-             (.executingTool, .retrying), (.executingTool, .awaitingApproval): return true
+             (.executingTool, .retrying), (.executingTool, .awaitingApproval),
+             (.executingTool, .executingTool): return true
         case (.retrying, .requesting), (.retrying, .streaming),
-             (.retrying, .cancelled), (.retrying, .failed): return true
+             (.retrying, .cancelled), (.retrying, .failed), (.retrying, .retrying): return true
         case (.finished, .preparing), (.finished, .idle): return true
         case (.failed, .preparing), (.failed, .idle): return true
         case (.cancelled, .preparing), (.cancelled, .idle): return true

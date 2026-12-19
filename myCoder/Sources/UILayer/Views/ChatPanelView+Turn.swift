@@ -1,6 +1,9 @@
 import SwiftUI
 import AppKit
 
+import MyCoderCore
+import MyCoderServices
+
 extension ChatPanelView {
     /// - Input: текст, файлы, изображения, режим, retry-параметры, id и глубина quality gate.
     /// - Output: нет.
@@ -13,6 +16,7 @@ extension ChatPanelView {
         agentModeOverride: AgentMode? = nil,
         retryCount: Int = 0,
         retryPlan: SessionBusyRetryLogic.RetryPlan? = nil,
+        retryTurn: TurnPhaseCenter.Turn? = nil,
         existingUserMessageID: String? = nil,
         sessionID explicitSessionID: String? = nil,
         qualityGateDepth: Int = 0,
@@ -31,6 +35,7 @@ extension ChatPanelView {
             agentModeOverride: agentModeOverride,
             retryCount: retryCount,
             retryPlan: retryPlan,
+            retryTurn: retryTurn,
             existingUserMessageID: existingUserMessageID,
             sessionID: explicitSessionID
         )
@@ -456,6 +461,7 @@ extension ChatPanelView {
     package func runRoutedTurn(
         assistantID: String,
         sendSessionID: String?,
+        turn: TurnPhaseCenter.Turn,
         request: String,
         files: [FileInfo],
         images: [ClipboardImage],
@@ -478,7 +484,8 @@ extension ChatPanelView {
         // cancellation before and after each role.
         let outcome = await RoutedTurnExecutor.run(snapshot: snapshot) { role, assignment in
             Task { @MainActor in
-                guard self.currentAssistantMessageID == assistantID else { return }
+                guard self.currentAssistantMessageID == assistantID,
+                      self.appState.environment.turnPhases.isActive(turn) else { return }
                 let line = "⚙️ \(role.displayName) → \(assignment.providerID)/\(assignment.modelID)…"
                 if let sid = self.messageStore.sessionID(owningMessageID: assistantID)
                     ?? self.messageStore.currentSessionID {
@@ -506,8 +513,14 @@ extension ChatPanelView {
             for entry in outcome.entries {
                 appState.recordRouteJournalEntry(entry)
             }
+            let terminal: TurnPhase
+            switch outcome.status {
+            case .completed, .reviewLimitReached: terminal = .finished
+            case .cancelled: terminal = .cancelled
+            case .failed(let message): terminal = .failed(reason: message)
+            }
+            guard appState.endGeneration(turn, phase: terminal) else { return }
             appState.isLoading = false
-            appState.endGeneration(sessionID: messageStore.currentSessionID)
             let streamedText = streamingText
             streamingText = ""
             messageStore.update(id: assistantID) { msg in

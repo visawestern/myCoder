@@ -1,6 +1,8 @@
 import SwiftUI
 import AppKit
 
+import MyCoderServices
+
 extension ChatPanelView {
     /// Handles a failed direct turn: busy-session retry, transport-failure
     /// bookkeeping and the user-facing error bubble. Extracted from
@@ -13,6 +15,7 @@ extension ChatPanelView {
         _ error: Error,
         assistantID: String,
         retryCount: Int,
+        turn: TurnPhaseCenter.Turn,
         sendSessionID: String?,
         selectedID: String?,
         messageID: String,
@@ -23,13 +26,19 @@ extension ChatPanelView {
         route: SendRoute
     ) async {
             if case MimoServeError.sessionBusy = error {
-                await MainActor.run {
+                let continuing = await MainActor.run {
+                    guard self.appState.environment.turnPhases.isActive(turn) else { return false }
+                    if retryCount < 3 {
+                        self.appState.environment.turnPhases.move(
+                            to: .retrying(attempt: retryCount + 2, at: Date().addingTimeInterval(0.5)), for: turn)
+                    }
                     self.messageStore.update(id: assistantID) { msg in
                         msg.content = retryCount < 3 ? "Session busy, aborting and retrying..." : "Session busy after \(retryCount + 1) attempts, giving up."
-                        msg.setStreaming(true)
                     }
                     self.appState.notificationService.sessionBusy()
+                    return true
                 }
+                guard continuing else { return }
                 if let sessionID = sendSessionID ?? selectedID,
                    !sessionID.isEmpty {
                     let currentPlan = SessionBusyRetryLogic.RetryPlan(
@@ -57,7 +66,8 @@ extension ChatPanelView {
                             images: images,
                             agentModeOverride: agentModeOverride,
                             retryCount: nextPlan.retryCount,
-                            retryPlan: nextPlan
+                            retryPlan: nextPlan,
+                            retryTurn: turn
                         )
                         return
                     }
@@ -68,6 +78,14 @@ extension ChatPanelView {
             // закрыл пузырь и сбросил флаги, а force-send мог начать новый
             // ход — здесь ничего не трогаем.
             if ServeTransportFailureLogic.isCancellation(error) || Task.isCancelled {
+                await MainActor.run {
+                    guard appState.endGeneration(turn, phase: .cancelled) else { return }
+                    messageStore.setFinished(id: assistantID)
+                    if currentAssistantMessageID == assistantID {
+                        appState.isLoading = false
+                        currentAssistantMessageID = nil
+                    }
+                }
                 return
             }
             let isServeRoute: Bool
@@ -84,9 +102,12 @@ extension ChatPanelView {
                 ? ServeTransportFailureLogic.disconnectedMessage
                 : "Error: \(error.localizedDescription)"
             await MainActor.run {
-                self.appState.isLoading = false
-                self.appState.endGeneration(sessionID: messageStore.currentSessionID)
-                self.sseClient.disconnect()
+                guard self.appState.endGeneration(turn, phase: .failed(reason: userFacingError)) else { return }
+                if self.currentAssistantMessageID == assistantID {
+                    self.appState.isLoading = false
+                    self.sseClient.disconnect()
+                    self.currentAssistantMessageID = nil
+                }
                 if serveDisconnected {
                     self.appState.serverConnected = false
                     self.appState.notificationService.serverDisconnected()

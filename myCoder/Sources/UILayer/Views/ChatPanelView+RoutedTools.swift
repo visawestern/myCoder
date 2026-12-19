@@ -17,7 +17,7 @@ extension ChatPanelView {
     /// Что: один раз решает путь, затем роли идут по графу.
     /// Зависимости: `RoutedToolTurnLogic`, `runRoutedTurn`, `buildRoutedTurnSnapshot`,
     /// `RoutedToolTurnRunner`.
-    package func runPerRoleTurn(_ input: RoutedToolTurnInput) async {
+    package func runPerRoleTurn(_ input: RoutedToolTurnInput, turn: TurnPhaseCenter.Turn) async {
         if let sid = input.sendSessionID ?? messageStore.currentSessionID {
             appState.environment.console.store.log(
                 sessionID: sid, "routed turn start (per-role tools)")
@@ -39,6 +39,7 @@ extension ChatPanelView {
             await runRoutedTurn(
                 assistantID: input.assistantID,
                 sendSessionID: input.sendSessionID,
+                turn: turn,
                 request: input.request,
                 files: input.files,
                 images: input.images,
@@ -52,15 +53,21 @@ extension ChatPanelView {
             return
         }
         await RoutedToolTurnRunner(input: input, snapshot: snapshot,
-                                   presenter: ChatRoutedTurnPresenter(view: self),
+                                   presenter: ChatRoutedTurnPresenter(view: self, turn: turn),
                                    console: appState.environment.console).run()
     }
 }
 
 /// Показ хода маршрута в чате (книга, п. 3.1).
 @MainActor
-package struct ChatRoutedTurnPresenter: RoutedTurnPresenter {
+package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
     let view: ChatPanelView
+    private var turn: TurnPhaseCenter.Turn
+
+    init(view: ChatPanelView, turn: TurnPhaseCenter.Turn) {
+        self.view = view
+        self.turn = turn
+    }
 
     /// - Input: роль, модель, id ответа (nil — не трогать текст ответа).
     /// - Output: нет.
@@ -68,14 +75,14 @@ package struct ChatRoutedTurnPresenter: RoutedTurnPresenter {
     ///   думает; ревью не затирает уже готовый ответ исполнителя.
     /// - Dependencies: `messageStore`, `streamingText`, `GenerationLogStore`.
     package func showRouteProgress(role: ModelRole, assignment: ModelAssignment, messageID: String?) {
-        let sessionID = messageID.flatMap { view.messageStore.sessionID(owningMessageID: $0) }
-            ?? view.messageStore.currentSessionID
+        guard view.appState.environment.turnPhases.isActive(turn) else { return }
+        let sessionID = turn.sessionID
+        view.appState.environment.turnPhases.move(to: .requesting, for: turn)
         if let sessionID {
             view.appState.environment.console.store.log(
                 sessionID: sessionID, "role \(role.displayName) → \(assignment.providerID)/\(assignment.modelID)")
         }
         view.appState.isLoading = true
-        view.appState.beginGeneration(sessionID: sessionID)
         let line = "⚙️ \(role.displayName) → \(assignment.providerID)/\(assignment.modelID)…"
         guard let messageID else { return }
         view.streamingText = line
@@ -93,11 +100,14 @@ package struct ChatRoutedTurnPresenter: RoutedTurnPresenter {
     /// - What: новый пузырь для ответа исправления, ход снова «идёт».
     /// - Dependencies: `messageStore`, `appState`, `currentAssistantMessageID`.
     package func startCorrectionMessage(sessionID: String?) -> String {
+        guard view.appState.environment.turnPhases.isActive(turn), !Task.isCancelled else {
+            return turn.assistantID ?? ""
+        }
         let id = UUID().uuidString
+        turn = view.appState.beginGeneration(sessionID: sessionID, assistantID: id)
         view.messageStore.append(Message(id: id, role: .assistant, content: "", isStreaming: true), to: sessionID)
         view.currentAssistantMessageID = id
         view.appState.isLoading = true
-        view.appState.beginGeneration(sessionID: sessionID)
         view.streamingText = ""
         return id
     }
@@ -106,6 +116,7 @@ package struct ChatRoutedTurnPresenter: RoutedTurnPresenter {
     /// - What: писатель без цикла инструментов — честная заметка в ответе.
     /// - Dependencies: `RoutedToolTurnLogic.textOnlyNote`.
     package func markWriterTextOnly(messageID: String) {
+        guard view.appState.environment.turnPhases.isActive(turn) else { return }
         view.messageStore.update(id: messageID) { msg in
             msg.content = L.t(RoutedToolTurnLogic.textOnlyNote)
             msg.isFinished = true
@@ -122,7 +133,7 @@ package struct ChatRoutedTurnPresenter: RoutedTurnPresenter {
         await view.runOpenAICompatibleDirectTurn(
             primary: RotationTarget(providerID: target.providerID, baseURL: target.baseURL,
                                     apiKey: target.apiKey, model: target.model),
-            assistantID: messageID, sendSessionID: input.sendSessionID,
+            assistantID: messageID, sendSessionID: input.sendSessionID, turn: turn, finishesTurn: false,
             modelText: text, files: input.files, images: input.images,
             preparation: input.preparation, instruction: input.instruction,
             agentMode: input.agentMode, isProjectlessTurn: input.isProjectlessTurn)
@@ -144,6 +155,15 @@ package struct ChatRoutedTurnPresenter: RoutedTurnPresenter {
                 sessionID: sid, "routed tool turn finish entries=\(entries.count) text=\(text?.count ?? 0) chars")
         }
         for entry in entries { view.appState.recordRouteJournalEntry(entry) }
+        let terminal: TurnPhase
+        if Task.isCancelled {
+            terminal = .cancelled
+        } else if let error = entries.last?.error {
+            terminal = .failed(reason: error)
+        } else {
+            terminal = .finished
+        }
+        guard view.appState.endGeneration(turn, phase: terminal) else { return }
         let chips = RoutedTurnLogic.chips(entries: entries)
         view.messageStore.update(id: messageID) { msg in
             if let text, !writerAnswered {
@@ -155,7 +175,6 @@ package struct ChatRoutedTurnPresenter: RoutedTurnPresenter {
             msg.setStreaming(false)
         }
         view.appState.isLoading = false
-        view.appState.endGeneration(sessionID: input.sendSessionID)
         view.streamingText = ""
         view.currentAssistantMessageID = nil
     }

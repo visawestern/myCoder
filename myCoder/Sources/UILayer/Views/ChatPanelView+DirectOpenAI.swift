@@ -1,6 +1,9 @@
 import SwiftUI
 import AppKit
 
+import MyCoderCore
+import MyCoderServices
+
 extension ChatPanelView {
     /// Runs one direct OpenAI-compatible turn: history assembly, text tool
     /// protocol loop, approvals and final persistence. Extracted from
@@ -13,6 +16,8 @@ extension ChatPanelView {
         primary: RotationTarget,
         assistantID: String,
         sendSessionID: String?,
+        turn: TurnPhaseCenter.Turn,
+        finishesTurn: Bool = true,
         modelText: String,
         files: [FileInfo],
         images: [ClipboardImage],
@@ -24,6 +29,16 @@ extension ChatPanelView {
         let baseURL = primary.baseURL
         let apiKey = primary.apiKey
         let model = primary.model
+        guard appState.environment.turnPhases.isActive(turn), !Task.isCancelled else { return }
+        defer {
+            if Task.isCancelled, appState.endGeneration(turn, phase: .cancelled) {
+                messageStore.setFinished(id: assistantID)
+                if currentAssistantMessageID == assistantID {
+                    appState.isLoading = false
+                    currentAssistantMessageID = nil
+                }
+            }
+        }
         // Prior turns = everything strictly before the current user message.
         // `dropLast(2)` was wrong: a warning notice inserted before the
         // assistant placeholder cut a real answer out of history (audit P1).
@@ -57,6 +72,7 @@ extension ChatPanelView {
         // empty streaming bubble with no indication for up to 120 s).
         let providerName = appState.customProviders.first(where: { $0.id == primary.providerID })?.name
         await MainActor.run {
+            guard appState.environment.turnPhases.isActive(turn) else { return }
             self.messageStore.update(id: assistantID) { msg in
                 msg.content = SendStatusText.waitingForResponse(modelID: model, providerName: providerName)
             }
@@ -103,9 +119,7 @@ extension ChatPanelView {
         // ротацию моделей, гейт решает по карточкам, исполнитель исполняет
         // вызовы; UI только применяет события.
         let engineState = DirectTurnEngineState()
-        _ = engineState.phase.move(to: .preparing)
-        _ = engineState.phase.move(to: .requesting)
-        appState.environment.turnPhases.set(engineState.phase.phase, sessionID: sendSessionID)
+        guard appState.environment.turnPhases.isActive(turn), !Task.isCancelled else { return }
         // Ротация, повторы и разбор стрима живут в Services; UI только
         // применяет события (книга, п. 2.2/3.1).
         let transport = RotatingChatTransport(
@@ -122,12 +136,17 @@ extension ChatPanelView {
                 // Тишина кончилась (пришли данные) или попытка завершилась
                 // обрывом и идёт переподключение: карточка «соединение
                 // молчит» больше не о текущем потоке — убираем её (п. 1.3).
-                if text == nil { self.silenceReconnectMessage = nil }
-                guard let sid = self.messageStore.sessionID(owningMessageID: assistantID)
-                    ?? self.messageStore.currentSessionID else { return }
-                appState.environment.console.store.setStatus(sessionID: sid, text.map { "⏳ " + $0 })
+                guard appState.environment.turnPhases.isActive(turn) else { return }
+                if text == nil, self.currentAssistantMessageID == assistantID { self.silenceReconnectMessage = nil }
+                if let sid = turn.sessionID {
+                    appState.environment.console.store.setStatus(sessionID: sid, text.map { "⏳ " + $0 })
+                }
             },
-            onSilenceCard: { message in self.silenceReconnectMessage = message },
+            onSilenceCard: { message in
+                guard appState.environment.turnPhases.isActive(turn),
+                      self.currentAssistantMessageID == assistantID else { return }
+                self.silenceReconnectMessage = message
+            },
             advisor: appState.effectiveContextMode == .orchestrator
                 ? { target, error in await Self.orchestratorAdvice(model: target.model, error: error) }
                 : nil,
@@ -146,10 +165,10 @@ extension ChatPanelView {
         // Решение и исполнение вызовов — в Services (книга, п. 3.1); вью
         // только показывает карточки и вопросы.
         let tools = LocalTurnToolRuntime(
-            executor: executor, state: engineState, presenter: ChatApprovalPresenter(view: self),
+            executor: executor, state: engineState, presenter: ChatApprovalPresenter(view: self, turn: turn),
             assistantID: assistantID, sessionID: sendSessionID, projectRoot: projectRoot,
             agentMode: agentMode, accessLevel: { self.appState.effectiveAccessLevel },
-            phases: appState.environment.turnPhases)
+            phases: appState.environment.turnPhases, turn: turn)
         let (toolExecutor, approvalGate) = tools.engineAdapters()
         // Ремонт битого текстового вызова (п. 2.4) — движок зовёт его только
         // в ходе без нативных tools (п. 2.1).
@@ -173,6 +192,7 @@ extension ChatPanelView {
                     guard let bgSessionID = sendSessionID else { return [] }
                     let finished = await BackgroundCommandCenter.shared.snapshot(sessionID: bgSessionID)
                     return await MainActor.run {
+                        guard appState.environment.turnPhases.isActive(turn) else { return [] }
                         var injected: [DirectChatMessage] = []
                         for task in finished where BackgroundCommandLogic.needsCompletionReport(
                             task, reported: engineState.reportedBackgroundIDs) {
@@ -192,7 +212,7 @@ extension ChatPanelView {
                     event, assistantID: assistantID, sessionID: sendSessionID,
                     projectRoot: projectRoot,
                     isProjectless: isProjectlessTurn,
-                    state: engineState)
+                    state: engineState, turn: turn)
             }
             // Финальная инъекция: фоновая задача могла завершиться уже
             // после последнего ответа модели.
@@ -205,10 +225,8 @@ extension ChatPanelView {
                 }
             }
             await MainActor.run {
+                guard self.appState.environment.turnPhases.isActive(turn), !Task.isCancelled else { return }
                 let reasoning = DirectChatClient.mergedReasoning(engineState.reasoningChunks)
-                self.appState.isLoading = false
-                self.appState.endGeneration(sessionID: sendSessionID)
-                self.streamingText = ""
                 self.messageStore.update(id: assistantID) { msg in
                     msg.content = ToolProtocolStripping.visibleText(from: engineState.finalText)
                     msg.usage = engineState.finalUsage
@@ -221,23 +239,28 @@ extension ChatPanelView {
                     msg.isFinished = true
                     msg.setStreaming(false)
                 }
-                self.currentAssistantMessageID = nil
+                if finishesTurn {
+                    self.appState.endGeneration(turn)
+                    if self.currentAssistantMessageID == assistantID {
+                        self.appState.isLoading = false
+                        self.streamingText = ""
+                        self.currentAssistantMessageID = nil
+                    }
+                }
                 // Успешный ответ прямой модели — звук завершения, если нет
                 // работающей цели (запрос 2026-11-13).
                 self.playCompletionSoundIfIdle()
             }
         } catch {
-            engineState.phase.move(to: Task.isCancelled || error is CancellationError
-                ? .cancelled : .failed(reason: error.localizedDescription))
-            appState.environment.turnPhases.set(engineState.phase.phase, sessionID: sendSessionID)
-            // Индикатор здоровья провайдера совпадает с последним ответом.
-            ProviderHealthStore.shared.record(
-                ProviderHealthLogic.classify(error: error),
-                providerID: primary.providerID)
+            let cancelled = Task.isCancelled || error is CancellationError
+            let terminal: TurnPhase = cancelled ? .cancelled : .failed(reason: error.localizedDescription)
             await MainActor.run {
-                self.appState.isLoading = false
-                self.appState.endGeneration(sessionID: sendSessionID)
-                if Task.isCancelled || error is CancellationError {
+                guard self.appState.environment.turnPhases.isActive(turn) else { return }
+                ProviderHealthStore.shared.record(
+                    ProviderHealthLogic.classify(error: error),
+                    providerID: primary.providerID)
+                if finishesTurn || cancelled { self.appState.endGeneration(turn, phase: terminal) }
+                if cancelled {
                     // Stop pressed: keep whatever already streamed in
                     // instead of replacing it with an error. Начатые, но не
                     // завершённые вызовы честно помечаются отменой.
@@ -274,7 +297,11 @@ extension ChatPanelView {
                         msg.setStreaming(false)
                     }
                 }
-                self.currentAssistantMessageID = nil
+                if (finishesTurn || cancelled), self.currentAssistantMessageID == assistantID {
+                    self.appState.isLoading = false
+                    self.streamingText = ""
+                    self.currentAssistantMessageID = nil
+                }
             }
         }
 }

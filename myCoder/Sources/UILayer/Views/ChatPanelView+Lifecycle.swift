@@ -165,6 +165,5 @@ extension ChatPanelView {
         // for the next switch: the notice names the model the chat came from.
         lastSelectedModel = appState.effectiveSelectedModel()
         flushPendingSpecNodePrompt()
-        syncBackgroundActivity()
     }
 }

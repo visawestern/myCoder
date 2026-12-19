@@ -5,6 +5,29 @@ import Foundation
 @Suite("Машина состояний хода (книга, п. 4.3)")
 struct TurnPhaseMachineTests {
 
+    @Test("Полная таблица всех типов фаз")
+    func exhaustiveTable() {
+        let date = Date(timeIntervalSince1970: 12)
+        let phases: [TurnPhase] = [
+            .idle, .preparing, .requesting, .streaming(lastByteAt: date),
+            .awaitingApproval(tool: "x"), .executingTool(tool: "x"),
+            .retrying(attempt: 2, at: date), .finished, .failed(reason: "x"), .cancelled
+        ]
+        let permitted: [Set<Int>] = [
+            [0, 1], [2, 8, 9], [2, 3, 4, 5, 6, 7, 8, 9], [2, 4, 5, 6, 7, 8, 9],
+            [2, 4, 5, 6, 7, 8, 9], [2, 3, 4, 5, 6, 7, 8, 9], [2, 3, 6, 8, 9],
+            [0, 1], [0, 1], [0, 1]
+        ]
+        for (from, phase) in phases.enumerated() {
+            for (to, next) in phases.enumerated() {
+                var machine = TurnPhaseMachine(phase: phase)
+                let accepted = machine.move(to: next)
+                #expect(accepted == permitted[from].contains(to), "\(phase) → \(next)")
+                #expect(machine.phase == (accepted ? next : phase))
+            }
+        }
+    }
+
     @Test("Нормальный ход: подготовка → запрос → стрим → инструмент → финал")
     func happyPath() {
         var machine = TurnPhaseMachine()

@@ -33,6 +33,9 @@ extension ChatPanelView {
                 appState.notificationService.remove(id)
             }
             messageStore.setPendingApprovals([:])
+            if appState.pendingQuestionRequest?.sessionID == sessionID {
+                appState.pendingQuestionRequest = nil
+            }
         }
         sseClient.disconnect()
         if cancelQueued {
@@ -49,7 +52,10 @@ extension ChatPanelView {
 
         appState.isLoading = false
         // Фаза закрывается у остановленного хода, а не у открытого чата.
-        appState.endGeneration(sessionID: turnSessionID, phase: .cancelled)
+        if let turn = appState.environment.turnPhases.turn(
+            for: turnSessionID, assistantID: currentAssistantMessageID) {
+            appState.endGeneration(turn, phase: .cancelled)
+        }
         // Строка повтора с обратным отсчётом уходит вместе с ходом (книга, п. 1.2):
         // после «Стоп» пауза уже прервана, и отсчёт не должен висеть в статусе.
         clearProviderRetry(sessionID: turnSessionID)

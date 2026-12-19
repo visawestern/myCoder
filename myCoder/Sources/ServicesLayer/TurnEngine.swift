@@ -3,6 +3,8 @@ import Foundation
 import MyCoderCore
 /// Событие одного хода для подписчика (UI, API-сервер, CLI) — книга, п. 3.1.
 package enum TurnEvent: Equatable, Sendable {
+    case requestStarted
+    case retryWaiting(attempt: Int?, until: Date)
     /// Накопленный видимый текст итерации.
     case text(String)
     /// Временное представление аргументов. Событие не запускает инструмент.
@@ -222,6 +224,10 @@ package actor TurnEngine {
             }
             for try await event in stream {
                 switch event {
+                case .requestStarted:
+                    await onEvent(.requestStarted)
+                case .retryWaiting(let attempt, let until):
+                    await onEvent(.retryWaiting(attempt: attempt, until: until))
                 case .text(let current):
                     // Транспорт отдаёт накопленный текст итерации.
                     text = current

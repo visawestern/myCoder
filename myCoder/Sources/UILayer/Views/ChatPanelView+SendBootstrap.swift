@@ -53,6 +53,7 @@ extension ChatPanelView {
         assistantID: String,
         sessionID: String?,
         retry: Bool,
+        phase: TurnPhase,
         contextAssemblyReport: ContextAssemblyReport?
     ) {
         currentAssistantMessageID = assistantID
@@ -63,14 +64,14 @@ extension ChatPanelView {
             }
             messageStore.append(
                 Message(id: assistantID, role: .assistant, content: "",
-                        isStreaming: true, parts: initialParts),
+                        isStreaming: phase.isActive, parts: initialParts),
                 to: sessionID
             )
         } else {
             messageStore.update(id: assistantID) { message in
                 message.content = ""
                 message.isFinished = false
-                message.setStreaming(true)
+                message.setStreaming(phase.isActive)
                 if let contextAssemblyReport {
                     MessageResponseMergeLogic.upsertContextAssemblyPart(
                         &message.parts,

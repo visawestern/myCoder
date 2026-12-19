@@ -38,6 +38,8 @@ package struct TurnRequest {
 /// Событие транспорта модели (книга, п. 3.1): единый формат для прямого
 /// OpenAI-совместимого пути, ACP, web и остальных адаптеров.
 package enum TransportEvent: Equatable, Sendable {
+    case requestStarted
+    case retryWaiting(attempt: Int?, until: Date)
     /// Накопленный видимый текст итерации.
     case text(String)
     /// Временное представление аргументов. Событие не запускает инструмент.

@@ -24,8 +24,6 @@ package final class DirectTurnEngineState {
     package var reportedBackgroundIDs: Set<String> = []
     /// Последняя служебная строка (дедуп заметок в сообщении).
     package var lastNotice: String?
-    /// Явная фаза хода вместо набора флагов (книга, п. 4.3).
-    package var phase = TurnPhaseMachine()
 
     package init() {}
 

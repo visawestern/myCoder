@@ -1,6 +1,8 @@
 import SwiftUI
 import AppKit
 
+import MyCoderServices
+
 extension ChatPanelView {
     /// - Input: текст, файлы, изображения, режим, параметры retry и id сессии/сообщения. Output: нет.
     /// - What: отправляет сообщение напрямую в выбранную модель, учитывая retry-план. Dependencies: `AgentMode`, `SessionBusyRetryLogic.RetryPlan`, `ClipboardImage`, `FileInfo`.
@@ -11,6 +13,7 @@ extension ChatPanelView {
         agentModeOverride: AgentMode? = nil,
         retryCount: Int = 0,
         retryPlan: SessionBusyRetryLogic.RetryPlan? = nil,
+        retryTurn: TurnPhaseCenter.Turn? = nil,
         existingUserMessageID: String? = nil,
         sessionID explicitSessionID: String? = nil
     ) async {
@@ -36,7 +39,6 @@ extension ChatPanelView {
         let capturedModelID = prepared.capturedModelID
         let capturedParameters = prepared.capturedParameters
         let priorTurnsForContext = prepared.priorTurnsForContext
-        let earlyPreparedSessionID = prepared.earlyPreparedSessionID
         let sendSessionID = prepared.sendSessionID
         let appendedUserMessageID = prepared.appendedUserMessageID
         let earlySendInfo = prepared.earlySendInfo
@@ -262,14 +264,23 @@ extension ChatPanelView {
             }
         }
         let parts = MessagePartsBuilder.build(text: modelText, files: files, images: images)
-        await MainActor.run {
+        guard let turn = await MainActor.run(body: { () -> TurnPhaseCenter.Turn? in
+            guard !Task.isCancelled else { return nil }
+            let center = appState.environment.turnPhases
+            // Keep the row for a busy retry, but invalidate all callbacks
+            // registered by the failed attempt before resuming it.
+            if retryPlan != nil {
+                guard let retryTurn, retryTurn.assistantID == assistantID, retryTurn.sessionID == sendSessionID,
+                      center.isActive(retryTurn),
+                      case .retrying = center.phase(for: sendSessionID) else { return nil }
+            }
+            let turn = appState.beginGeneration(sessionID: sendSessionID, assistantID: assistantID)
             beginAssistantMessage(assistantID: assistantID, sessionID: sendSessionID,
-                retry: retryPlan != nil, contextAssemblyReport: contextAssemblyReport)
+                retry: retryPlan != nil, phase: .requesting, contextAssemblyReport: contextAssemblyReport)
             appState.isLoading = true
-
-            appState.beginGeneration(sessionID: sendSessionID)
             streamingText = ""
-        }
+            return turn
+        }) else { return }
 
         // M1: per-role routing executes the whole role graph locally. It runs
         // BEFORE the route guard: a routed send never uses the composer's
@@ -282,7 +293,7 @@ extension ChatPanelView {
                 modelText: preparation.modelText, files: files, images: images,
                 preparation: preparation, instruction: instruction, agentMode: agentMode,
                 isProjectlessTurn: prepared.capturedProjectRoot.isEmpty
-            ))
+            ), turn: turn)
             return
         }
 
@@ -292,8 +303,8 @@ extension ChatPanelView {
         // branch. Surface the reason and stop instead of a silent no-op.
         if let routeError = SendRouteGuard.errorMessage(for: route, serverConnected: appState.serverConnected) {
             await MainActor.run {
+                guard appState.endGeneration(turn, phase: .failed(reason: routeError)) else { return }
                 appState.isLoading = false
-                appState.endGeneration(sessionID: sendSessionID)
                 sseClient.disconnect()
                 messageStore.update(id: assistantID) { msg in
                     msg.content = routeError
@@ -312,6 +323,7 @@ extension ChatPanelView {
                     primary: primary,
                     assistantID: assistantID,
                     sendSessionID: sendSessionID,
+                    turn: turn,
                     modelText: modelText,
                     files: files,
                     images: images,
@@ -328,6 +340,7 @@ extension ChatPanelView {
                 route: route,
                 localProviders: localProviders,
                 assistantID: assistantID,
+                turn: turn,
                 modelText: modelText,
                 files: files,
                 images: images,
@@ -357,7 +370,7 @@ extension ChatPanelView {
             await MainActor.run {
                 sseClient.onEvent = { type, payload in
                     Task { @MainActor in
-                        self.handleSSEEvent(type: type, payload: payload)
+                        self.handleSSEEvent(type: type, payload: payload, turn: turn)
                     }
                 }
             }
@@ -390,7 +403,7 @@ extension ChatPanelView {
                 let mimoClient = appState.mimoClient
                 let modelParameters = ModelParameterResolver.parameters(for: appState.effectiveSelectedModel())
                 let loopResult = try await runSessionToolLoop(
-                    firstText: firstResponse.textContent, sessionID: sessionID, assistantID: assistantID,
+                    firstText: firstResponse.textContent, sessionID: sessionID, assistantID: assistantID, turn: turn,
                     projectRoot: capturedToolRoot, isProjectless: prepared.capturedProjectRoot.isEmpty,
                     agentMode: agentMode
                 ) { block in
@@ -427,8 +440,9 @@ extension ChatPanelView {
             }
 
             await MainActor.run {
+                guard appState.environment.turnPhases.isActive(turn) else { return }
                 let hasPendingQuestion = self.appState.pendingQuestionRequest?.sessionID == sessionID
-                let mergedParts = messageStore.message(id: self.currentAssistantMessageID ?? "")?.parts ?? []
+                let mergedParts = messageStore.message(id: assistantID)?.parts ?? []
                 let waitingForQuestion = hasPendingQuestion || PlanQuestionLogic.hasPendingQuestions(in: mergedParts)
 
                 if SessionSendLogic.shouldAwaitSSE(
@@ -438,19 +452,19 @@ extension ChatPanelView {
                     return
                 }
 
-                if !waitingForQuestion {
+                if !waitingForQuestion, self.currentAssistantMessageID == assistantID {
                     self.sseClient.disconnect()
                 }
 
                 if let firstResponse {
                     let merged = MessageResponseMergeLogic.mergedAssistantMessage(
-                        existing: messageStore.message(id: self.currentAssistantMessageID ?? "") ?? Message(role: .assistant, content: ""),
+                        existing: messageStore.message(id: assistantID) ?? Message(role: .assistant, content: ""),
                         serverParts: firstResponse.parts,
                         serverText: firstResponse.textContent,
                         streamingText: self.streamingText
                     )
-                    self.streamingText = merged.content
-                    self.messageStore.update(id: self.currentAssistantMessageID ?? "") { msg in
+                    if self.currentAssistantMessageID == assistantID { self.streamingText = merged.content }
+                    self.messageStore.update(id: assistantID) { msg in
                         msg.content = merged.content
                         msg.reasoning = merged.reasoning
                         msg.parts = MessageResponseMergeLogic.preservingContextAssemblyParts(
@@ -463,11 +477,17 @@ extension ChatPanelView {
                     self.syncExecutionSteps(from: merged.parts, sessionID: sessionID)
                 }
 
-                self.appState.isLoading = false
-                self.appState.endGeneration(sessionID: sendSessionID)
+                if self.currentAssistantMessageID == assistantID { self.appState.isLoading = false }
+                if waitingForQuestion {
+                    appState.environment.turnPhases.move(to: .awaitingApproval(tool: "question"), for: turn)
+                } else {
+                    self.appState.endGeneration(turn)
+                }
                 if !waitingForQuestion {
-                    self.streamingText = ""
-                    self.currentAssistantMessageID = nil
+                    if self.currentAssistantMessageID == assistantID {
+                        self.streamingText = ""
+                        self.currentAssistantMessageID = nil
+                    }
                     self.appState.scheduleGitRefresh(sessionID: sendSessionID)
                     // Notify: task complete. The turn belongs to its own chat,
                     // which may not be the one currently on screen.
@@ -484,6 +504,7 @@ extension ChatPanelView {
                 error,
                 assistantID: assistantID,
                 retryCount: retryCount,
+                turn: turn,
                 sendSessionID: sendSessionID,
                 selectedID: selectedID,
                 messageID: messageID,

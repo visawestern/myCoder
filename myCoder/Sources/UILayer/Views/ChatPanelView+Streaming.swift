@@ -1,6 +1,8 @@
 import SwiftUI
 import AppKit
 
+import MyCoderServices
+
 extension ChatPanelView {
     /// - Input: текст, файлы, изображения.
     /// - Output: ACP-сообщения пользователя.
@@ -32,14 +34,18 @@ extension ChatPanelView {
             return
         }
 
+        let center = appState.environment.turnPhases
+        guard let turn = center.turn(for: pending.sessionID), center.isActive(turn) else { return }
         Task {
             do {
                 try await appState.mimoClient.replyToQuestion(requestID: requestID, answers: answers)
                 await MainActor.run {
-                    appState.pendingQuestionRequest = nil
-                    appState.isLoading = true
-                    appState.beginGeneration(sessionID: messageStore.currentSessionID)
-                    if let assistantID = currentAssistantMessageID {
+                    guard center.move(to: .requesting, for: turn) else { return }
+                    if appState.pendingQuestionRequest?.requestID == requestID {
+                        appState.pendingQuestionRequest = nil
+                    }
+                    if currentAssistantMessageID == turn.assistantID { appState.isLoading = true }
+                    if let assistantID = turn.assistantID {
                         messageStore.update(id: assistantID) { msg in
                             msg.setStreaming(true)
                             msg.isFinished = false
@@ -48,9 +54,9 @@ extension ChatPanelView {
                 }
             } catch {
                 await MainActor.run {
-                    appState.isLoading = false
-                    appState.endGeneration(sessionID: messageStore.currentSessionID)
-                    if let assistantID = currentAssistantMessageID {
+                    guard appState.endGeneration(turn, phase: .failed(reason: error.localizedDescription)) else { return }
+                    if currentAssistantMessageID == turn.assistantID { appState.isLoading = false }
+                    if let assistantID = turn.assistantID {
                         messageStore.update(id: assistantID) { msg in
                             msg.content = "Question reply failed: \(error.localizedDescription)"
                             msg.setStreaming(false)
@@ -136,15 +142,14 @@ extension ChatPanelView {
     /// - Output: нет.
     /// - What: маршрутизирует SSE-события в состояние своего чата.
     /// - Dependencies: `appState`, `messageStore`.
-    package func handleSSEEvent(type: String, payload: [String: JSONValue]) {
+    package func handleSSEEvent(type: String, payload: [String: JSONValue], turn: TurnPhaseCenter.Turn) {
         guard let props = payload["properties"]?.objectValue else { return }
         let sessionID = props["sessionID"]?.stringValue ?? ""
         
-        // Events belong to the chat that started the turn, which may not be the
-        // chat on screen while it streams in the background. Accept events for
-        // the turn's session and for the visible one; drop everything else.
-        let turnSessionID = messageStore.sessionID(owningMessageID: currentAssistantMessageID ?? "")
-        guard sessionID == turnSessionID || sessionID == messageStore.currentSessionID else { return }
+        let turnSessionID = turn.sessionID
+        let center = appState.environment.turnPhases
+        guard sessionID == turnSessionID, center.isActive(turn), let assistantID = turn.assistantID else { return }
+        if case .retrying = center.phase(for: turnSessionID) { return }
 
         // Консоль генерации: каждое принятое событие хода — строка лога.
         let genLog: (String, String?) -> Void = { text, streamKey in
@@ -162,18 +167,19 @@ extension ChatPanelView {
         case "question.asked":
             if let pending = PlanQuestionLogic.parseQuestionAskedEvent(properties: props) {
                 appState.pendingQuestionRequest = pending
-                pauseForPendingQuestion()
-                if let assistantID = currentAssistantMessageID {
-                    messageStore.update(id: assistantID) { msg in
-                        msg.setStreaming(false)
-                        msg.isFinished = false
-                    }
+                pauseForPendingQuestion(turn)
+                messageStore.update(id: assistantID) { msg in
+                    msg.setStreaming(false)
+                    msg.isFinished = false
                 }
             }
 
         case "question.replied", "question.rejected":
             if appState.pendingQuestionRequest?.sessionID == sessionID {
                 appState.pendingQuestionRequest = nil
+            }
+            if case .awaitingApproval = center.phase(for: turnSessionID) {
+                center.move(to: .requesting, for: turn)
             }
 
         case "message.part.delta":
@@ -182,10 +188,11 @@ extension ChatPanelView {
             
             if field == "text" && !delta.isEmpty {
                 genLog("SSE delta text +\(delta.count) chars", "sse-delta")
-                streamingText += delta
-                messageStore.update(id: currentAssistantMessageID ?? "") { msg in
-                    msg.content = streamingText
-                    for line in msg.toolProgress.update(text: streamingText) { genLog(line, nil) }
+                center.receive(.text(delta), for: turn)
+                if currentAssistantMessageID == assistantID { streamingText += delta }
+                messageStore.update(id: assistantID) { msg in
+                    msg.content = msg.content.hasPrefix("Thinking…") ? delta : msg.content + delta
+                    for line in msg.toolProgress.update(text: msg.content) { genLog(line, nil) }
                 }
             }
 
@@ -193,7 +200,7 @@ extension ChatPanelView {
             guard let part = props["part"]?.objectValue,
                   let partType = part["type"]?.stringValue else { break }
 
-            messageStore.update(id: currentAssistantMessageID ?? "") { msg in
+            messageStore.update(id: assistantID) { msg in
                 if let parsed = PlanQuestionLogic.parseOpenCodeToolPart(part) {
                     msg.toolProgress = StreamingToolProgress()
                     PlanQuestionLogic.upsertToolCall(
@@ -206,7 +213,7 @@ extension ChatPanelView {
                     if PlanQuestionLogic.isQuestionTool(parsed.toolName), parsed.isPending, !parsed.questions.isEmpty {
                         msg.setStreaming(false)
                         msg.isFinished = false
-                        self.pauseForPendingQuestion()
+                        self.pauseForPendingQuestion(turn)
                     }
                     self.syncExecutionSteps(from: msg.parts, sessionID: sessionID)
                     return
@@ -216,13 +223,15 @@ extension ChatPanelView {
                 case "text":
                     if let text = part["text"]?.stringValue, !text.isEmpty {
                         genLog("part text \(text.count) chars", "part-text")
-                        streamingText = text
+                        center.receive(.text(text), for: turn)
+                        if currentAssistantMessageID == assistantID { streamingText = text }
                         msg.content = text
                         for line in msg.toolProgress.update(text: text) { genLog(line, nil) }
                         MessageResponseMergeLogic.upsertTextPart(&msg.parts, text: text)
                     }
                 case "reasoning":
                     if let text = part["text"]?.stringValue, !text.isEmpty {
+                        center.receive(.reasoning(text), for: turn)
                         msg.reasoning = text
                         MessageResponseMergeLogic.upsertReasoningPart(&msg.parts, text: text)
                     }
@@ -239,7 +248,7 @@ extension ChatPanelView {
                     if PlanQuestionLogic.isQuestionTool(toolName), result == nil {
                         msg.setStreaming(false)
                         msg.isFinished = false
-                        self.pauseForPendingQuestion()
+                        self.pauseForPendingQuestion(turn)
                     }
                     if toolName.lowercased() == "todowrite",
                        let steps = SessionPlanParser.steps(fromTodoWriteJSON: input) {
@@ -265,11 +274,11 @@ extension ChatPanelView {
             
         case "session.status":
             if props["status"]?["type"] == "idle" {
-                finishStreaming()
+                finishStreaming(turn)
             }
             
         case "session.idle":
-            finishStreaming()
+            finishStreaming(turn)
             
             case "message.updated":
                 if let info = props["info"]?.objectValue,
@@ -277,20 +286,19 @@ extension ChatPanelView {
                    role == "assistant",
                    let messageID = info["id"]?.stringValue {
                     let updateID = SessionSendLogic.assistantUpdateID(
-                        localID: currentAssistantMessageID,
+                        localID: assistantID,
                         serverID: messageID
                     )
-                    if let localID = currentAssistantMessageID, localID != messageID {
+                    if assistantID != messageID {
                         // Keep the local placeholder as the live update key and
                         // remember the server ID for DB reconciliation.
-                        messageStore.update(id: localID) { msg in
+                        messageStore.update(id: assistantID) { msg in
                             msg.serverID = messageID
-                            if msg.content.isEmpty {
+                            if msg.content.isEmpty, currentAssistantMessageID == assistantID {
                                 msg.content = streamingText
                             }
                         }
                     }
-                    currentAssistantMessageID = updateID
                     if let finish = info["finish"]?.stringValue, finish == "stop" {
                         genLog("message.updated finish=stop", nil)
                         messageStore.setFinished(id: updateID)
@@ -307,13 +315,12 @@ extension ChatPanelView {
     /// - Output: нет.
     /// - What: логирует паузу текущего хода из-за ожидающего вопроса.
     /// - Dependencies: `messageStore`, `currentAssistantMessageID`, `GenerationLogStore`.
-    package func pauseForPendingQuestion() {
-        if let sid = messageStore.sessionID(owningMessageID: currentAssistantMessageID ?? "")
-            ?? messageStore.currentSessionID {
+    package func pauseForPendingQuestion(_ turn: TurnPhaseCenter.Turn) {
+        appState.environment.turnPhases.move(to: .awaitingApproval(tool: "question"), for: turn)
+        if let sid = turn.sessionID {
             GenerationLogStore.shared.log(sessionID: sid, "pause: pending question")
         }
-        appState.isLoading = false
-        appState.endGeneration(sessionID: messageStore.currentSessionID)
+        if currentAssistantMessageID == turn.assistantID { appState.isLoading = false }
     }
 
     @MainActor
@@ -337,16 +344,18 @@ extension ChatPanelView {
     /// - Output: нет.
     /// - What: завершает стриминг своего чата, не реагируя на вопрос другого.
     /// - Dependencies: `messageStore`, `appState.selectedSession`, `currentAssistantMessageID`.
-    package func finishStreaming() {
-        let assistantID = currentAssistantMessageID ?? ""
-        let turnSessionID = messageStore.sessionID(owningMessageID: assistantID)
-            ?? appState.selectedSession?.id
+    package func finishStreaming(_ turn: TurnPhaseCenter.Turn) {
+        guard let assistantID = turn.assistantID,
+              appState.environment.turnPhases.isActive(turn) else { return }
+        let turnSessionID = turn.sessionID
         // A question pauses only its own chat. Another chat's question must not
         // keep this turn marked as streaming forever.
         guard appState.pendingQuestionRequest?.sessionID != turnSessionID else { return }
-        appState.isLoading = false
-        appState.endGeneration(sessionID: messageStore.currentSessionID)
-        sseClient.disconnect()
+        let ownsBuffers = currentAssistantMessageID == assistantID
+        if ownsBuffers {
+            appState.isLoading = false
+            sseClient.disconnect()
+        }
 
         let currentMessage = messageStore.message(id: assistantID)
         let hasToolActivity = currentMessage?.parts.contains { part in
@@ -359,15 +368,18 @@ extension ChatPanelView {
         } ?? false
         let storedContent = currentMessage?.content
         let isThinkingPlaceholder = storedContent?.hasPrefix("Thinking…") == true
-        let completedText: String? = streamingText.isEmpty
+        let lastStream = ownsBuffers ? streamingText : ""
+        let completedText: String? = lastStream.isEmpty
             ? (isThinkingPlaceholder ? nil : storedContent)
-            : streamingText
+            : lastStream
         let isEmptyCompletion = ProviderResponseValidationLogic.shouldReportEmptyCompletion(
             text: completedText,
             reasoning: currentMessage?.reasoning,
             hasToolActivity: hasToolActivity
         )
 
+        appState.endGeneration(turn, phase: isEmptyCompletion
+            ? .failed(reason: ProviderResponseValidationLogic.emptyCompletionMessage) : .finished)
         messageStore.setFinished(id: assistantID)
         if let sid = turnSessionID {
             GenerationLogStore.shared.log(
@@ -380,15 +392,17 @@ extension ChatPanelView {
                 msg.isFinished = true
                 msg.setStreaming(false)
             }
-        } else if streamingText.isEmpty {
+        } else if lastStream.isEmpty {
             messageStore.update(id: assistantID) { msg in
                 if msg.content.isEmpty {
                     msg.content = L.t(AppLocalizationKey.locTaskCompletedMessage)
                 }
             }
         }
-        streamingText = ""
-        currentAssistantMessageID = nil
+        if ownsBuffers {
+            streamingText = ""
+            currentAssistantMessageID = nil
+        }
         appState.scheduleGitRefresh(sessionID: turnSessionID)
         // Ход закончился: звук играет только если это был успешный ответ и
         // нет работающей цели (запрос 2026-11-13).

@@ -3,47 +3,148 @@ import Observation
 
 import MyCoderCore
 
-/// Единое состояние хода по сессии (книга, п. 4.3): индикатор «Генерация…»
-/// читает его, а не набор флагов. Обновляется событиями `TurnEngine` через
-/// `DirectTurnPhaseLogic`; консоль и статус ещё на `GenerationLogStore`.
-/// Один центр на `AppEnvironment` (книга, п. 3.4); `@Observable`: вью,
-/// прочитавшая фазу, перерисуется при её смене.
+/// Owns each live local turn and its machine. A session is a display scope,
+/// not a callback identity: an old transport cannot mutate a later attempt
+/// even when both write to the same assistant row.
 @MainActor
 @Observable
 package final class TurnPhaseCenter {
-    package private(set) var phases: [String: TurnPhase] = [:]
+    package struct Turn: Equatable, Sendable {
+        package let sessionID: String?
+        package let assistantID: String?
+        fileprivate let nonce: UUID
+    }
+
+    private struct Entry {
+        let turn: Turn
+        var machine: TurnPhaseMachine
+    }
+
+    @ObservationIgnored private var entries: [String: Entry] = [:]
+    private var phaseRevision: UInt = 0
+    private var activityRevision: UInt = 0
 
     package init() {}
 
-    /// - Input: фаза и id сессии.
-    /// - Output: нет.
-    /// - What: запоминает последнюю фазу сессии (без сессии ничего не пишет).
-    /// - Dependencies: нет.
-    package func set(_ phase: TurnPhase, sessionID: String?) {
-        guard let sessionID, !sessionID.isEmpty else { return }
-        phases[sessionID] = phase
+    /// - Input: captured session and assistant message ids.
+    /// - Output: unique identity of the preparing attempt.
+    /// - What: starts a fresh machine, replacing any previous attempt in this scope.
+    /// - Dependencies: `TurnPhaseMachine`.
+    package func begin(sessionID: String?, assistantID: String?) -> Turn {
+        let turn = Turn(sessionID: sessionID, assistantID: assistantID, nonce: UUID())
+        var machine = TurnPhaseMachine()
+        machine.move(to: .preparing)
+        store(Entry(turn: turn, machine: machine), for: sessionID ?? "")
+        return turn
     }
 
-    /// - Input: id сессии.
-    /// - Output: последняя фаза или nil.
-    /// - What: чтение для индикатора.
-    /// - Dependencies: нет.
+    /// - Input: captured scope and optionally its assistant message id.
+    /// - Output: the current attempt, including its terminal result, or nil.
+    /// - What: resolves a local UI action to its own attempt without using the selected chat.
+    /// - Dependencies: none.
+    package func turn(for sessionID: String?, assistantID: String? = nil) -> Turn? {
+        guard let turn = entries[sessionID ?? ""]?.turn,
+              assistantID == nil || assistantID == turn.assistantID else { return nil }
+        return turn
+    }
+
+    /// - Input: an attempt identity.
+    /// - Output: whether this very attempt is current and active.
+    /// - What: guards late asynchronous events and the corresponding UI writes.
+    /// - Dependencies: `TurnPhase.isActive`.
+    package func isActive(_ turn: Turn) -> Bool {
+        guard let entry = entries[turn.sessionID ?? ""], entry.turn == turn else { return false }
+        return entry.machine.phase.isActive
+    }
+
+    /// - Input: next phase and attempt.
+    /// - Output: whether the active attempt accepted the transition.
+    /// - What: terminal and superseded attempts cannot be reanimated by callbacks.
+    /// - Dependencies: `TurnPhaseMachine.move(to:)`.
+    @discardableResult
+    package func move(to phase: TurnPhase, for turn: Turn) -> Bool {
+        guard isActive(turn), var entry = entries[turn.sessionID ?? ""],
+              entry.machine.move(to: phase) else { return false }
+        store(entry, for: turn.sessionID ?? "")
+        return true
+    }
+
+    /// - Input: engine event, attempt and receipt time.
+    /// - Output: whether the event still belongs to an active attempt.
+    /// - What: changes the phase and authorizes reduction of that same event together.
+    /// - Dependencies: `DirectTurnPhaseLogic`.
+    @discardableResult
+    package func receive(_ event: TurnEvent, for turn: Turn, now: Date = Date()) -> Bool {
+        guard isActive(turn), var entry = entries[turn.sessionID ?? ""] else { return false }
+        let previous = entry.machine.phase
+        DirectTurnPhaseLogic.apply(&entry.machine, event: event, now: now)
+        if entry.machine.phase != previous { store(entry, for: turn.sessionID ?? "") }
+        return true
+    }
+
+    /// - Input: chat id (nil is the work before a chat id is assigned).
+    /// - Output: its phase, if known.
+    /// - What: reads the same state for every presentation.
+    /// - Dependencies: none.
     package func phase(for sessionID: String?) -> TurnPhase? {
-        guard let sessionID else { return nil }
-        return phases[sessionID]
+        _ = phaseRevision
+        return entries[sessionID ?? ""]?.machine.phase
     }
 
-    /// - Input: нет.
-    /// - Output: нет.
-    /// - What: забыть все фазы (выход или тесты).
-    /// - Dependencies: нет.
+    /// - Input: none.
+    /// - Output: whether any session has work.
+    /// - What: global close/quit guard, independent of the currently selected chat.
+    /// - Dependencies: `TurnPhase.isActive`.
+    package var hasActiveTurn: Bool {
+        _ = activityRevision
+        return entries.values.contains { $0.machine.phase.isActive }
+    }
+
+    /// - Input: none.
+    /// - Output: session ids with active turns (without the unassigned scope).
+    /// - What: sidebar and composer read this projection, not copied flags.
+    /// - Dependencies: `TurnPhase.isActive`.
+    package var activeSessionIDs: Set<String> {
+        _ = activityRevision
+        return Set(entries.compactMap { id, entry in
+            !id.isEmpty && entry.machine.phase.isActive ? id : nil
+        })
+    }
+
+    /// - Input: chat id.
+    /// - Output: none.
+    /// - What: forgets a deleted chat and invalidates its queued callbacks.
+    /// - Dependencies: none.
+    package func remove(sessionID: String) {
+        store(nil, for: sessionID)
+    }
+
+    /// - Input: none.
+    /// - Output: none.
+    /// - What: discards old entries during a reset and invalidates all their identities.
+    /// - Dependencies: none.
     package func reset() {
-        phases.removeAll()
+        let hadActivity = hasActiveTurn
+        entries.removeAll()
+        phaseRevision &+= 1
+        if hadActivity { activityRevision &+= 1 }
     }
 
-    /// - Input: id сессии.
-    /// - Output: подпись индикатора («streaming…», «running grep…») или nil.
-    /// - What: у терминальных фаз подписи нет.
+    /// - Input: replacement entry and its scope.
+    /// - Output: none.
+    /// - What: changes activity observers only when active membership changes;
+    ///   a stream byte must not invalidate every composer and sidebar row.
+    /// - Dependencies: `TurnPhase.isActive`.
+    private func store(_ entry: Entry?, for scope: String) {
+        let wasActive = entries[scope]?.machine.phase.isActive == true
+        entries[scope] = entry
+        phaseRevision &+= 1
+        if wasActive != (entry?.machine.phase.isActive == true) { activityRevision &+= 1 }
+    }
+
+    /// - Input: chat id.
+    /// - Output: the active phase label, if any.
+    /// - What: exposes the label used by both the indicator and console.
     /// - Dependencies: `TurnPhase.label`.
     package func label(for sessionID: String?) -> String? {
         phase(for: sessionID)?.label

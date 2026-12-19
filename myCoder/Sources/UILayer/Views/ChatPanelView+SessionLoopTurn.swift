@@ -23,6 +23,7 @@ extension ChatPanelView {
     package func runSessionToolLoop(firstText: String,
                                     sessionID: String,
                                     assistantID: String,
+                                    turn: TurnPhaseCenter.Turn,
                                     projectRoot: String,
                                     isProjectless: Bool,
                                     agentMode: AgentMode,
@@ -43,10 +44,10 @@ extension ChatPanelView {
         let state = DirectTurnEngineState()
         let model = appState.effectiveSelectedModel()
         let tools = LocalTurnToolRuntime(
-            executor: executor, state: state, presenter: ChatApprovalPresenter(view: self),
+            executor: executor, state: state, presenter: ChatApprovalPresenter(view: self, turn: turn),
             assistantID: assistantID, sessionID: sessionID, projectRoot: projectRoot,
             agentMode: agentMode, accessLevel: { self.appState.effectiveAccessLevel },
-            phases: appState.environment.turnPhases)
+            phases: appState.environment.turnPhases, turn: turn)
         let (toolExecutor, approvalGate) = tools.engineAdapters()
         let repairer = toolCallRepairService(sessionID: sessionID, model: model, turnID: assistantID).engineRepairer()
         let engine = TurnEngine(
@@ -62,7 +63,7 @@ extension ChatPanelView {
             }
             await self.reduceEngineEvent(
                 event, assistantID: assistantID, sessionID: sessionID,
-                projectRoot: projectRoot, isProjectless: isProjectless, state: state)
+                projectRoot: projectRoot, isProjectless: isProjectless, state: state, turn: turn)
         }
         return await MainActor.run { (state.finalText, limit.reached) }
     }

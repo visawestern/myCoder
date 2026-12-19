@@ -106,6 +106,10 @@ package final class RotatingChatTransport: ChatTransport {
             let target = active.first ?? RotationTarget(
                 providerID: "", baseURL: "", apiKey: nil, model: request.model)
             return try await RequestRetryPolicy.withRetries(retryNow: retryNow, onStatus: { notice in
+                if !notice.isCountdown {
+                    continuation.yield(.retryWaiting(attempt: notice.nextAttempt,
+                                                     until: notice.now.addingTimeInterval(notice.delaySeconds)))
+                }
                 continuation.yield(.notice("⚠︎ " + notice.text))
             }) {
                 do {
@@ -125,12 +129,22 @@ package final class RotatingChatTransport: ChatTransport {
         runner.advisor = advisor
         runner.previous = lastTarget.withLock { $0 }
         let report: (RotationEvent) -> Void = { event in
+            switch event {
+            case .waiting(let until):
+                continuation.yield(.retryWaiting(attempt: nil, until: until))
+            case .retrying(_, let attempt, let delay, _):
+                continuation.yield(.retryWaiting(attempt: attempt, until: Date().addingTimeInterval(delay)))
+            default:
+                break
+            }
             continuation.yield(.notice(Self.note(for: event)))
             if case .switched(let from, let to, let reason) = event {
                 self.onSwitch?(from, to, reason)
             }
         }
-        let outcome = try await runner.run(onEvent: report, onCountdown: report, operation: { target in
+        let outcome = try await runner.run(onEvent: report, onCountdown: { event in
+            continuation.yield(.notice(Self.note(for: event)))
+        }, operation: { target in
             try await self.attempt(target: target, request: request, continuation: continuation)
         })
         lastTarget.withLock { $0 = outcome.target }
@@ -146,6 +160,7 @@ package final class RotatingChatTransport: ChatTransport {
     private func attempt(target: RotationTarget,
                          request: TurnRequest,
                          continuation: AsyncThrowingStream<TransportEvent, Error>.Continuation) async throws -> DirectChatResult {
+        continuation.yield(.requestStarted)
         let parameters = fixes.parameters(for: target.model)
         do {
             var lastReasoning = 0

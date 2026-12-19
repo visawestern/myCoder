@@ -9,13 +9,15 @@ import MyCoderStorage
 @MainActor
 package struct ChatApprovalPresenter: TurnApprovalPresenter {
     let view: ChatPanelView
+    let turn: TurnPhaseCenter.Turn
 
     /// - Input: карточки и id сообщения.
     /// - Output: нет.
     /// - What: регистрирует карточки, уведомление и звук.
     /// - Dependencies: `ChatPanelView.enqueueLocalToolApprovals`.
     package func presentApprovals(_ approvals: [PendingToolApproval], assistantID: String) {
-        view.enqueueLocalToolApprovals(approvals, assistantID: assistantID)
+        guard view.appState.environment.turnPhases.isActive(turn) else { return }
+        view.enqueueLocalToolApprovals(approvals, assistantID: assistantID, sessionID: turn.sessionID)
     }
 
     /// - Input: карточка и id сообщения.
@@ -23,7 +25,10 @@ package struct ChatApprovalPresenter: TurnApprovalPresenter {
     /// - What: ждёт ответ на показанную карточку.
     /// - Dependencies: `ChatPanelView.awaitLocalToolApproval`.
     package func awaitVerdict(_ approval: PendingToolApproval, assistantID: String) async -> Bool {
-        await view.awaitLocalToolApproval(approval, assistantID: assistantID)
+        let center = view.appState.environment.turnPhases
+        guard center.isActive(turn) else { return false }
+        let approved = await view.awaitLocalToolApproval(approval, assistantID: assistantID, turn: turn)
+        return center.isActive(turn) && approved
     }
 
     /// - Input: вопрос или nil.
@@ -31,7 +36,15 @@ package struct ChatApprovalPresenter: TurnApprovalPresenter {
     /// - What: показывает или скрывает вопрос модели.
     /// - Dependencies: `ChatPanelView.presentLocalQuestion`.
     package func presentQuestion(_ pending: PendingQuestionRequest?) {
-        view.presentLocalQuestion(pending)
+        let center = view.appState.environment.turnPhases
+        guard center.isActive(turn) else { return }
+        if let pending {
+            center.move(to: .awaitingApproval(tool: "question"), for: turn)
+            view.presentLocalQuestion(pending)
+        } else if view.appState.pendingQuestionRequest?.sessionID == turn.sessionID {
+            view.presentLocalQuestion(nil)
+            center.move(to: .executingTool(tool: "question"), for: turn)
+        }
     }
 }
 
@@ -56,11 +69,16 @@ extension ChatPanelView {
                                    sessionID: String?,
                                    projectRoot: String,
                                    isProjectless: Bool,
-                                   state: DirectTurnEngineState) {
-        // Единственное место, где событие превращается в переход состояния.
-        DirectTurnPhaseLogic.apply(&state.phase, event: event)
-        // Индикатор/консоль/статус читают одно состояние.
-        appState.environment.turnPhases.set(state.phase.phase, sessionID: sessionID)
+                                   state: DirectTurnEngineState,
+                                   turn: TurnPhaseCenter.Turn) {
+        let center = appState.environment.turnPhases
+        if case .finished = event {
+            // The engine emitted its final payload, but the caller still has
+            // to commit it. Stop stays effective until that commit.
+            guard center.isActive(turn) else { return }
+        } else {
+            guard center.receive(event, for: turn) else { return }
+        }
         switch event {
         case .text(let text):
             state.finalText = text
@@ -75,7 +93,6 @@ extension ChatPanelView {
                     reasoning: reasoningText(state),
                     answer: text)
                 msg.parts = mergedDisplayParts(existing: msg.parts, into: parts)
-                msg.setStreaming(true)
             }
         case .toolProgress(let cards):
             messageStore.update(id: assistantID) { msg in
@@ -163,7 +180,9 @@ extension ChatPanelView {
                 }
                 publishTimeline(state.timelineParts, assistantID: assistantID)
             }
-        case .externalSourceRead:
+        case .requestStarted:
+            if let sessionID { appState.environment.console.store.setStatus(sessionID: sessionID, nil) }
+        case .retryWaiting, .externalSourceRead:
             break
         }
     }

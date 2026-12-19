@@ -32,7 +32,7 @@ struct RootViewSmokeTests {
     @Test("ContentView: стриминг + загрузка + сайдбар скрыт")
     func contentViewStreaming() {
         let state = ViewSmokeHarness.makeState("content-streaming")
-        state.isStreaming = true
+        state.beginGeneration(sessionID: nil)
         state.isLoading = true
         state.sidebarVisible = true
         state.showTerminal = false
@@ -83,10 +83,10 @@ struct RootViewSmokeTests {
         let state = ViewSmokeHarness.makeState("status-bar")
         ViewSmokeHarness.render(StatusBarView(), state: state,
                                 sizes: [CGSize(width: 900, height: 30)])
-        state.isStreaming = true
+        state.beginGeneration(sessionID: nil)
         ViewSmokeHarness.render(StatusBarView(), state: state,
                                 sizes: [CGSize(width: 900, height: 30)])
-        state.isStreaming = false
+        if let turn = state.environment.turnPhases.turn(for: nil) { state.endGeneration(turn) }
         state.isLoading = true
         ViewSmokeHarness.render(StatusBarView(), state: state,
                                 sizes: [CGSize(width: 900, height: 30)])

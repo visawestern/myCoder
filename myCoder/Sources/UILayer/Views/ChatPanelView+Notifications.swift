@@ -3,21 +3,6 @@ import AppKit
 import UniformTypeIdentifiers
 
 extension ChatPanelView {
-    @MainActor
-    /// - Input: нет.
-    /// - Output: нет.
-    /// - What: обновляет набор фоновых активностей из стриминговых сессий и вопроса.
-    /// - Dependencies: `messageStore`, `appState.pendingQuestionRequest`.
-    package func syncBackgroundActivity() {
-        var ids = messageStore.streamingSessionIDs
-        if let pending = appState.pendingQuestionRequest {
-            ids.insert(pending.sessionID)
-        }
-        if ids != appState.streamingSessionIDs {
-            appState.streamingSessionIDs = ids
-        }
-    }
-
     /// Whether the chat currently on screen has a live turn. The composer
     /// shows Stop only for that chat; a background turn is stopped from its
     /// own row/chat, not from an unrelated composer.

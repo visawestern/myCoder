@@ -17,18 +17,15 @@ extension AppState {
 
     /// - Input: workspace или nil.
     /// - Output: нет.
-    /// - What: выбирает workspace, закрывает фазу прошлой сессии и начинает новую задачу.
+    /// - What: выбирает workspace и открывает новый чат, не завершая фоновый ход.
     /// - Dependencies: `selectWorkspace`.
     package func startNewTask(in workspace: Workspace? = nil) {
         if let workspace {
             selectWorkspace(workspace)
         }
-        // Фазу закрываем у сессии, которую покидаем (после nil её уже нет).
-        let leavingSessionID = selectedSession?.id
         selectedSession = nil
         selectedTask = nil
         isLoading = false
-        endGeneration(sessionID: leavingSessionID)
         currentSteps = []
         vcsChanges = []
         sessionGitTotals = SessionGitTotals(additions: 0, deletions: 0)
@@ -270,7 +267,7 @@ extension AppState {
         // Вкладка удалённого чата закрывается сразу, а не при клике по ней.
         dropChatTab(id: id)
         forgetWizardChat(id: id)
-        streamingSessionIDs.remove(id)
+        environment.turnPhases.remove(sessionID: id)
         if selectedSession?.id == id {
             selectedSession = nil
         }

@@ -14,7 +14,6 @@ import MyCoderStorage
 @MainActor
 @Observable
 package final class GenerationState {
-    package var isStreaming: Bool = false
     @ObservationIgnored private let loadingSubject = PassthroughSubject<Bool, Never>()
 
     package var isLoading: Bool = false {
@@ -27,9 +26,6 @@ package final class GenerationState {
     package var loadingChanges: AnyPublisher<Bool, Never> {
         loadingSubject.eraseToAnyPublisher()
     }
-    /// Sessions with a live model turn (streaming or waiting for a plan
-    /// question); the sidebar shows an activity indicator on those rows.
-    package var streamingSessionIDs: Set<String> = []
     /// Session whose chat history load is currently in flight. The composer
     /// shows the loading line while this is non-nil (mirrors
     /// `MessageStore.loadingSessionID`).
@@ -64,18 +60,12 @@ package final class GenerationState {
 
 /// Прежние имена полей для кода и привязок `$appState.…` (книга, п. 3.2).
 extension AppState {
-    package var isStreaming: Bool {
-        get { generation.isStreaming }
-        set { generation.isStreaming = newValue }
-    }
+    package var isStreaming: Bool { environment.turnPhases.hasActiveTurn }
     package var isLoading: Bool {
         get { generation.isLoading }
         set { generation.isLoading = newValue }
     }
-    package var streamingSessionIDs: Set<String> {
-        get { generation.streamingSessionIDs }
-        set { generation.streamingSessionIDs = newValue }
-    }
+    package var streamingSessionIDs: Set<String> { environment.turnPhases.activeSessionIDs }
     package var loadingChatSessionID: String? {
         get { generation.loadingChatSessionID }
         set { generation.loadingChatSessionID = newValue }

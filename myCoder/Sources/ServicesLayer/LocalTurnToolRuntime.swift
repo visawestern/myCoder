@@ -66,6 +66,7 @@ package final class LocalTurnToolRuntime {
     private let accessLevel: () -> AccessLevel
     /// Центр фаз приложения: индикатор «ждёт подтверждения».
     private let phases: TurnPhaseCenter
+    private let turn: TurnPhaseCenter.Turn?
 
     /// - Input: исполнитель проекта, состояние хода, показ решений, id
     ///   сообщения и сессии, корень проекта, режим, текущий уровень доступа
@@ -76,7 +77,7 @@ package final class LocalTurnToolRuntime {
     package init(executor: ProjectWebToolExecutor, state: DirectTurnEngineState,
                  presenter: any TurnApprovalPresenter, assistantID: String, sessionID: String?,
                  projectRoot: String, agentMode: AgentMode, accessLevel: @escaping () -> AccessLevel,
-                 phases: TurnPhaseCenter) {
+                 phases: TurnPhaseCenter, turn: TurnPhaseCenter.Turn? = nil) {
         self.executor = executor
         self.state = state
         self.presenter = presenter
@@ -86,6 +87,7 @@ package final class LocalTurnToolRuntime {
         self.agentMode = agentMode
         self.accessLevel = accessLevel
         self.phases = phases
+        self.turn = turn
     }
 
     /// - Input: нет.
@@ -107,6 +109,7 @@ package final class LocalTurnToolRuntime {
     /// - Dependencies: `LocalToolCallPreparation`, `TurnApprovalPresenter`,
     ///   `TurnPhaseCenter`.
     package func approve(_ call: WebToolCall, afterExternalRead: Bool) async -> TurnApprovalVerdict {
+        if let turn, !phases.isActive(turn) { return .deny(reason: "cancelled") }
         let level = accessLevel()
         let prepared = LocalToolCallPreparation.prepare(
             [call], modelContext: state.finalText, projectRoot: projectRoot,
@@ -118,6 +121,7 @@ package final class LocalTurnToolRuntime {
             // Карточка доступа регистрируется ДО ожидания вердикта: иначе
             // ожидание ждёт карточку, которую никто не показал (F10).
             if let approval = item.approval {
+                if let turn { phases.move(to: .awaitingApproval(tool: call.name), for: turn) }
                 presenter.presentApprovals([approval], assistantID: assistantID)
             }
             switch await resolveOutOfProjectAccess(item) {
@@ -140,11 +144,10 @@ package final class LocalTurnToolRuntime {
         }
         if let denial = item.denialReason { return .deny(reason: denial) }
         if let approval = item.approval {
-            _ = state.phase.move(to: .awaitingApproval(tool: call.name))
-            phases.set(state.phase.phase, sessionID: sessionID)
+            if let turn { phases.move(to: .awaitingApproval(tool: call.name), for: turn) }
             presenter.presentApprovals([approval], assistantID: assistantID)
             let approved = await presenter.awaitVerdict(approval, assistantID: assistantID)
-            guard !Task.isCancelled else { return .deny(reason: "cancelled") }
+            guard !Task.isCancelled, turn.map(phases.isActive) != false else { return .deny(reason: "cancelled") }
             guard approved else {
                 return .deny(reason: "user denied permission: \(call.name) was not executed.")
             }
@@ -163,6 +166,7 @@ package final class LocalTurnToolRuntime {
     /// - Dependencies: `InteractiveQuestionRouter`, `ToolCallRepeatCache`,
     ///   `ProjectWebToolExecutor`.
     package func execute(_ call: WebToolCall) async -> String {
+        if let turn, !phases.isActive(turn) { return ToolCallSkipReason.cancelled.text }
         let presenter = presenter
         if let questionResult = await InteractiveQuestionRouter.routeIfQuestion(
             call: call, sessionID: sessionID ?? "",

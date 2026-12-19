@@ -160,11 +160,8 @@ extension ChatPanelView {
     /// - Dependencies: `MessageStore`, `AppState`.
     package func chatSessionObserversB<Content: View>(_ content: Content) -> some View {
         content
-            .onChange(of: messageStore.streamingSessionIDs) { _, _ in
-                syncBackgroundActivity()
-            }
             .onChange(of: appState.pendingQuestionRequest) { _, _ in
-                syncBackgroundActivity(); handleOrchestratorQuestion()
+                handleOrchestratorQuestion()
             }
             .onChange(of: appState.pendingSpecNodePrompt?.id) { _, _ in
                 flushPendingSpecNodePrompt()

@@ -1,4 +1,6 @@
 import Foundation
+
+import MyCoderServices
 import AppKit
 
 /// Декомпозиция `ChatPanelView` (audit B3): tool-loop-хелперы прямых
@@ -19,10 +21,13 @@ extension ChatPanelView {
     /// - Dependencies: `PendingToolApproval`, `ToolApprovalCenter.shared`, `AppNotification`, `Tool`, `Allow`, `MyCoderAPIServer.appendLog`
     package func enqueueLocalToolApprovals(
         _ approvals: [PendingToolApproval],
-        assistantID: String
+        assistantID: String,
+        sessionID capturedSessionID: String? = nil
     ) {
-        guard !approvals.isEmpty else { return }
-        let sessionID = messageStore.currentSessionID
+        guard !approvals.isEmpty, messageStore.message(id: assistantID)?.isFinished != true else { return }
+        let sessionID = capturedSessionID
+            ?? messageStore.sessionID(owningMessageID: assistantID)
+            ?? messageStore.currentSessionID
             ?? appState.selectedSession?.id
             ?? ""
         let sessionTitle = appState.sessions.first(where: { $0.id == sessionID })?.title
@@ -113,14 +118,15 @@ extension ChatPanelView {
     /// - Dependencies: `PendingToolApproval`, `ToolApprovalCenter.shared`, `MyCoderAPIServer.appendLog`, `AppEnvironment.console`, `ChatConsole.record`
     package func awaitLocalToolApproval(
         _ approval: PendingToolApproval,
-        assistantID: String
+        assistantID: String,
+        turn: TurnPhaseCenter.Turn? = nil
     ) async -> Bool {
         let approved = await appState.environment.approvals.awaitVerdict(id: approval.id)
+        appState.notificationService.remove(approval.id)
+        guard !Task.isCancelled, turn.map(appState.environment.turnPhases.isActive) != false else { return false }
         messageStore.update(id: assistantID) { msg in
             msg.pendingApprovals.removeAll { $0.id == approval.id }
-            msg.setStreaming(true)
         }
-        appState.notificationService.remove(approval.id)
         MyCoderAPIServer.appendLog(
             "⏸ local tool approval resolved: \(approval.tool) approved=\(approved) id=\(approval.id)"
         )

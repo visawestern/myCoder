@@ -101,7 +101,7 @@ struct SidebarRightPanelSmokeTests {
         let chat = session("Отдельный чат", id: "s1", directory: "")
         let node = SidebarProjectlessChatNode(id: chat.id, title: chat.title,
                                               session: chat, children: [], isPinned: true)
-        state.streamingSessionIDs = ["s1"]
+        state.beginGeneration(sessionID: "s1")
         ViewSmokeHarness.render(
             ProjectlessChatRow(node: node),
             state: state, sizes: [CGSize(width: 280, height: 40)])
