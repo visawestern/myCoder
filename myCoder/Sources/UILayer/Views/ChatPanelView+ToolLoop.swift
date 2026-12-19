@@ -30,7 +30,7 @@ extension ChatPanelView {
             ?? "myCoder"
         var needsUserAttention = false
         for approval in approvals {
-            ToolApprovalCenter.shared.register(
+            appState.environment.approvals.register(
                 approval,
                 sessionID: sessionID,
                 assistantID: assistantID
@@ -115,7 +115,7 @@ extension ChatPanelView {
         _ approval: PendingToolApproval,
         assistantID: String
     ) async -> Bool {
-        let approved = await ToolApprovalCenter.shared.awaitVerdict(id: approval.id)
+        let approved = await appState.environment.approvals.awaitVerdict(id: approval.id)
         messageStore.update(id: assistantID) { msg in
             msg.pendingApprovals.removeAll { $0.id == approval.id }
             msg.setStreaming(true)
@@ -145,7 +145,7 @@ extension ChatPanelView {
                 .filter { $0.role == .assistant }
                 .map(\.id)
         )
-        let grouped = ToolApprovalCenter.shared.pendingApprovals(matchingAssistantIDs: assistantIDs)
+        let grouped = appState.environment.approvals.pendingApprovals(matchingAssistantIDs: assistantIDs)
         guard !grouped.isEmpty else { return }
         messageStore.setPendingApprovals(grouped)
     }

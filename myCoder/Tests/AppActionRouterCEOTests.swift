@@ -114,7 +114,7 @@ struct AppActionRouterCEOTests {
     @MainActor
     @Test func approvalResolveRequiresID() {
         let state = AppState(defaults: TestDefaults("ceo-approval"))
-        let result = AppActionRouter.shared.ceoResolveApproval(params: ["approved": true])
+        let result = AppActionRouter.shared.ceoResolveApproval(params: ["approved": true], appState: state)
         #expect(result["ok"] as? Bool == false)
         _ = state
     }

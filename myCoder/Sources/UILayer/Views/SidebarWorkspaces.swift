@@ -291,7 +291,7 @@ package struct WorkspaceSidebarSection: View {
         projectNeedsAttentionNow = workspaceSessions.contains { session in
             SidebarAttentionLogic.chatNeedsAttention(
                 sessionID: session.id,
-                pendingApprovalCount: ToolApprovalCenter.shared.pendingCount(in: session.id),
+                pendingApprovalCount: appState.environment.approvals.pendingCount(in: session.id),
                 pendingQuestionSessionID: appState.pendingQuestionRequest?.sessionID
             )
         }

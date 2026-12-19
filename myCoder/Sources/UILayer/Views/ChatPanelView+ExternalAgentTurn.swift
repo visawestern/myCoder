@@ -65,7 +65,7 @@ extension ChatPanelView {
         } catch {
             state.phase.move(to: Task.isCancelled || error is CancellationError
                 ? .cancelled : .failed(reason: error.localizedDescription))
-            TurnPhaseCenter.shared.set(state.phase.phase, sessionID: sessionID)
+            appState.environment.turnPhases.set(state.phase.phase, sessionID: sessionID)
             throw error
         }
         guard let reply = received.reply else { throw CancellationError() }

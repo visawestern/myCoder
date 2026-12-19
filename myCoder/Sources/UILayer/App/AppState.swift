@@ -176,7 +176,7 @@ package class AppState: ObservableObject {
     /// Сервисы приложения (книга, п. 3.4): создаются здесь один раз и
     /// передаются вниз — вью получают их из окружения SwiftUI, ход и
     /// инструменты — параметрами.
-    package let environment: AppEnvironment
+    nonisolated package let environment: AppEnvironment
 
     /// Audit 2026-09-13 (user DB pollution): the XCTest check missed
     /// swift-testing runs entirely — `swift test` does NOT link XCTest into

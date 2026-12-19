@@ -386,7 +386,7 @@ package final class AppActionRouter {
             return try await gitAction(action: action, params: params, appState: appState)
 
         case "approval.list":
-            return ["approvals": ToolApprovalCenter.shared.allPendingApprovals().map { entry in
+            return ["approvals": appState.environment.approvals.allPendingApprovals().map { entry in
                 AppEventPayloads.approvalPayload(
                     entry.approval, sessionID: entry.sessionID, assistantID: entry.assistantID)
             }]
@@ -404,7 +404,7 @@ package final class AppActionRouter {
             let approved = try requireBool("approved", params)
             // Headless/CEO-путь: без окна единственный подписчик уведомления
             // отсутствует, поэтому сначала снимаем блокировку в самом центре.
-            ToolApprovalCenter.shared.resolve(id: approvalID, approved: approved)
+            appState.environment.approvals.resolve(id: approvalID, approved: approved)
             NotificationCenter.default.post(
                 name: .localToolApprovalResolved,
                 object: nil,
@@ -475,7 +475,7 @@ package final class AppActionRouter {
         case "ceo.stop":
             return ceoStop()
         case "ceo.approval.resolve":
-            return ceoResolveApproval(params: params)
+            return ceoResolveApproval(params: params, appState: appState)
 
         // Вкладки проектов в тонкой полосе над чатом.
         case "tabs.open":

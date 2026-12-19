@@ -64,7 +64,7 @@ package struct ProjectlessChatRow: View {
     private func refreshAttention() {
         needsAttentionNow = SidebarAttentionLogic.chatNeedsAttention(
             sessionID: node.id,
-            pendingApprovalCount: ToolApprovalCenter.shared.pendingCount(in: node.id),
+            pendingApprovalCount: appState.environment.approvals.pendingCount(in: node.id),
             pendingQuestionSessionID: appState.pendingQuestionRequest?.sessionID
         )
     }
@@ -197,7 +197,7 @@ package struct SessionTaskRow: View {
     private func refreshAttention() {
         needsAttentionNow = SidebarAttentionLogic.chatNeedsAttention(
             sessionID: session.id,
-            pendingApprovalCount: ToolApprovalCenter.shared.pendingCount(in: session.id),
+            pendingApprovalCount: appState.environment.approvals.pendingCount(in: session.id),
             pendingQuestionSessionID: appState.pendingQuestionRequest?.sessionID
         )
     }

@@ -239,12 +239,12 @@ extension ChatPanelView {
         Task { @MainActor in
             if let verdict = await OrchestratorAutoAnswerService()
                 .decideApproval(approval, contextSummary: summary) {
-                ToolApprovalCenter.shared.resolve(id: approval.id, approved: verdict)
+                appState.environment.approvals.resolve(id: approval.id, approved: verdict)
                 return
             }
             // Оркестратор не смог решить — одобрение осталось пользователю,
             // поэтому сигналим о нём как в обычном ручном пути.
-            guard ToolApprovalCenter.shared.pendingApprovals(in: sessionID)
+            guard appState.environment.approvals.pendingApprovals(in: sessionID)
                 .contains(where: { $0.id == approval.id }) else { return }
             let title = appState.sessions.first(where: { $0.id == sessionID })?.title
                 ?? appState.selectedSession?.title

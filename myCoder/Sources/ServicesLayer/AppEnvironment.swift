@@ -36,6 +36,13 @@ package final class AppEnvironment: Observable {
 
     // MARK: Ход и инструменты
 
+    /// Шина событий для внешнего API (long-poll).
+    nonisolated package let events: AppEventBus
+    /// Очередь подтверждений вызовов инструментов.
+    nonisolated package let approvals: ToolApprovalCenter
+    /// Фаза хода по чату для индикатора «Генерация…».
+    nonisolated package let turnPhases: TurnPhaseCenter
+
     /// Квоты запросов к провайдерам: общие для всех чатов приложения.
     nonisolated package let quotaGate: QuotaGate
     /// Паузы моделей после лимита или сбоя: переживают ход.
@@ -54,6 +61,10 @@ package final class AppEnvironment: Observable {
     ///   в чём не пересекаются.
     /// - Dependencies: конструкторы сервисов.
     package init(completionSound: CompletionSoundPlayer? = nil) {
+        let events = AppEventBus()
+        self.events = events
+        approvals = ToolApprovalCenter(events: events)
+        turnPhases = TurnPhaseCenter()
         renderedRows = RenderedMessageStore()
         imagePaths = ChatImagePathExtractionCache()
         base64Images = ChatBase64ImageCache()

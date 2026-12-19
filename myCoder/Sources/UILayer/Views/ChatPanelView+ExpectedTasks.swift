@@ -65,7 +65,7 @@ extension ChatPanelView {
             messages: isVisibleChat
                 ? messageStore.messages
                 : DatabaseBridge.shared.loadMessages(sessionId: task.sessionID),
-            approvals: ToolApprovalCenter.shared.pendingApprovals(in: task.sessionID),
+            approvals: appState.environment.approvals.pendingApprovals(in: task.sessionID),
             subagents: appState.subagentSessions.filter { $0.parentSessionID == task.sessionID },
             expectedTasks: ExpectedTaskStore.shared.tasks(for: task.sessionID),
             goalTitle: isVisibleChat ? appState.currentSessionGoal : nil,

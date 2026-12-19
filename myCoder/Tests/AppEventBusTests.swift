@@ -69,11 +69,11 @@ struct AppEventBusApprovalTests {
 
     @Test("register/resolve публикуют события в шину")
     func approvalHooksPublish() {
-        let center = ToolApprovalCenter.shared
-        // НЕ resetForTesting(): центр — общий синглтон, параллельные suite'ы
-        // держат свои регистрации; сброс сносил чужие pending (упавший прогон
-        // 2026-12-05). Убираем только свою регистрацию через resolve.
-        let before = AppEventBus.shared.lastSeq
+        // Своя шина и своя очередь (книга, п. 3.4): параллельные suite'ы
+        // больше не пишут в общую шину.
+        let bus = AppEventBus()
+        let center = ToolApprovalCenter(events: bus)
+        let before = bus.lastSeq
         let sessionID = "events-bus-\(UUID().uuidString)"
         let approval = PendingToolApproval(
             callID: "call-1", tool: "write_file", message: "Записать файл?",
@@ -81,7 +81,7 @@ struct AppEventBusApprovalTests {
         center.register(approval, sessionID: sessionID, assistantID: "a1")
         center.resolve(id: approval.id, approved: true)
 
-        let events = AppEventBus.shared.buffered(after: before)
+        let events = bus.buffered(after: before)
         let types = events.map(\.type)
         #expect(types.contains("tool.approval.pending"))
         #expect(types.contains("tool.approval.resolved"))

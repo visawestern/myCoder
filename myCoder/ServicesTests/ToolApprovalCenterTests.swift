@@ -11,8 +11,7 @@ struct ToolApprovalCenterTests {
     @Test("A verdict answered before the loop awaits is buffered")
     @MainActor
     func buffersEarlyVerdict() async {
-        let center = ToolApprovalCenter.shared
-        center.resetForTesting()
+        let center = ToolApprovalCenter(events: AppEventBus())
         center.register(.fixture(id: "early"), sessionID: "s1", assistantID: "a1")
 
         center.resolve(id: "early", approved: true)
@@ -24,8 +23,7 @@ struct ToolApprovalCenterTests {
     @Test("Awaiting suspends until the user resolves the queued call")
     @MainActor
     func awaitBlocksUntilResolved() async {
-        let center = ToolApprovalCenter.shared
-        center.resetForTesting()
+        let center = ToolApprovalCenter(events: AppEventBus())
         center.register(.fixture(id: "blocked"), sessionID: "s1", assistantID: "a1")
 
         let task = Task { @MainActor in
@@ -43,8 +41,7 @@ struct ToolApprovalCenterTests {
     @Test("Cancelling one chat denies only that chat")
     @MainActor
     func cancelIsScopedToSession() async {
-        let center = ToolApprovalCenter.shared
-        center.resetForTesting()
+        let center = ToolApprovalCenter(events: AppEventBus())
         center.register(.fixture(id: "a"), sessionID: "s1", assistantID: "a1")
         center.register(.fixture(id: "b"), sessionID: "s2", assistantID: "a2")
 
@@ -58,8 +55,7 @@ struct ToolApprovalCenterTests {
     @Test("Pending approvals can be reattached after switching chats")
     @MainActor
     func pendingApprovalsSurviveSessionSwitch() async {
-        let center = ToolApprovalCenter.shared
-        center.resetForTesting()
+        let center = ToolApprovalCenter(events: AppEventBus())
         center.register(
             .fixture(id: "kept", callID: "call-1", tool: "write_file"),
             sessionID: "s1",
@@ -78,8 +74,7 @@ struct ToolApprovalCenterTests {
     @Test("Multiple queued approvals resolve independently")
     @MainActor
     func multipleApprovalsAreIndependent() async {
-        let center = ToolApprovalCenter.shared
-        center.resetForTesting()
+        let center = ToolApprovalCenter(events: AppEventBus())
         center.register(.fixture(id: "first"), sessionID: "s1", assistantID: "a1")
         center.register(.fixture(id: "second"), sessionID: "s1", assistantID: "a1")
 
@@ -94,8 +89,7 @@ struct ToolApprovalCenterTests {
     @Test("Approvals are reattached by assistant message id, not by session id")
     @MainActor
     func reattachMatchesAssistantMessageID() async {
-        let center = ToolApprovalCenter.shared
-        center.resetForTesting()
+        let center = ToolApprovalCenter(events: AppEventBus())
         center.register(
             .fixture(id: "card", callID: "call-1", tool: "write_file"),
             sessionID: "session-that-moved",

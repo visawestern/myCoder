@@ -103,7 +103,7 @@ extension ChatPanelView {
         let engineState = DirectTurnEngineState()
         _ = engineState.phase.move(to: .preparing)
         _ = engineState.phase.move(to: .requesting)
-        TurnPhaseCenter.shared.set(engineState.phase.phase, sessionID: sendSessionID)
+        appState.environment.turnPhases.set(engineState.phase.phase, sessionID: sendSessionID)
         // Ротация, повторы и разбор стрима живут в Services; UI только
         // применяет события (книга, п. 2.2/3.1).
         let transport = RotatingChatTransport(
@@ -146,7 +146,8 @@ extension ChatPanelView {
         let tools = LocalTurnToolRuntime(
             executor: executor, state: engineState, presenter: ChatApprovalPresenter(view: self),
             assistantID: assistantID, sessionID: sendSessionID, projectRoot: projectRoot,
-            agentMode: agentMode, accessLevel: { self.appState.effectiveAccessLevel })
+            agentMode: agentMode, accessLevel: { self.appState.effectiveAccessLevel },
+            phases: appState.environment.turnPhases)
         let (toolExecutor, approvalGate) = tools.engineAdapters()
         // Ремонт битого текстового вызова (п. 2.4) — движок зовёт его только
         // в ходе без нативных tools (п. 2.1).
@@ -224,7 +225,7 @@ extension ChatPanelView {
         } catch {
             engineState.phase.move(to: Task.isCancelled || error is CancellationError
                 ? .cancelled : .failed(reason: error.localizedDescription))
-            TurnPhaseCenter.shared.set(engineState.phase.phase, sessionID: sendSessionID)
+            appState.environment.turnPhases.set(engineState.phase.phase, sessionID: sendSessionID)
             // Индикатор здоровья провайдера совпадает с последним ответом.
             ProviderHealthStore.shared.record(
                 ProviderHealthLogic.classify(error: error),

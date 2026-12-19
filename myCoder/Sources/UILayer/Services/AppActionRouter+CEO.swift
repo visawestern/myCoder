@@ -94,17 +94,18 @@ extension AppActionRouter {
     }
 
     /// Разрешает ожидающее одобрение инструмента без GUI (CEO/REST-путь).
-    /// - Input: `params` — [String: Any]
+    /// - Input: `params` — [String: Any], `appState` — состояние приложения.
     /// - Output: [String: Any]
     /// - What: Разрешает ожидающее одобрение инструмента без GUI (CEO/REST-путь).
-    /// - Dependencies: `ToolApprovalCenter.shared`
-    package func ceoResolveApproval(params: [String: Any]) -> [String: Any] {
+    /// - Dependencies: `AppEnvironment.approvals`
+    package func ceoResolveApproval(params: [String: Any], appState: AppState) -> [String: Any] {
         guard let id = params["id"] as? String else {
             return ["ok": false, "error": "id required"]
         }
         let approved = params["approved"] as? Bool ?? false
+        let approvals = appState.environment.approvals
         Task { @MainActor in
-            ToolApprovalCenter.shared.resolve(id: id, approved: approved)
+            approvals.resolve(id: id, approved: approved)
         }
         return ["ok": true, "id": id, "approved": approved]
     }

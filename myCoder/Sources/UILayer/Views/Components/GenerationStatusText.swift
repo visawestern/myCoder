@@ -43,21 +43,25 @@ package struct GenerationStatusText: View {
 /// (`requesting…`, `streaming…`, `running grep…`, `waiting for approval…`)
 /// вместо набора флагов; у терминальных фаз — прежняя строка.
 package struct GenerationPhaseText: View {
-    @ObservedObject private var center = TurnPhaseCenter.shared
+    /// Сервисы окна; фазы — `@Observable`, смена фазы перерисует подпись.
+    /// Без окна приложения фаз нет — показывается прежняя строка.
+    @Environment(AppEnvironment.self) private var environment: AppEnvironment?
     package let sessionID: String?
+
+    private var center: TurnPhaseCenter? { environment?.turnPhases }
 
     package init(sessionID: String?) {
         self.sessionID = sessionID
     }
 
     package var body: some View {
-        if center.phase(for: sessionID) == nil {
+        if center?.phase(for: sessionID) == nil {
             // Фазы ещё нет (другой маршрут) — прежняя строка.
             Text(L.t(AppLocalizationKey.statusBarGenerating))
                 .interfaceFont(size: 12)
                 .foregroundColor(Color.mimo.brand)
                 .accessibilityIdentifier("chatGenerationPhase")
-        } else if let label = center.label(for: sessionID) {
+        } else if let label = center?.label(for: sessionID) {
             Text(label)
                 .interfaceFont(size: 12)
                 .foregroundColor(Color.mimo.brand)

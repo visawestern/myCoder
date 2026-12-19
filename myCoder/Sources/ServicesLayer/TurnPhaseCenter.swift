@@ -1,16 +1,17 @@
 import Foundation
-import Combine
+import Observation
 
 import MyCoderCore
 
 /// Единое состояние хода по сессии (книга, п. 4.3): индикатор «Генерация…»
 /// читает его, а не набор флагов. Обновляется событиями `TurnEngine` через
 /// `DirectTurnPhaseLogic`; консоль и статус ещё на `GenerationLogStore`.
+/// Один центр на `AppEnvironment` (книга, п. 3.4); `@Observable`: вью,
+/// прочитавшая фазу, перерисуется при её смене.
 @MainActor
-package final class TurnPhaseCenter: ObservableObject {
-    package static let shared = TurnPhaseCenter()
-
-    @Published package private(set) var phases: [String: TurnPhase] = [:]
+@Observable
+package final class TurnPhaseCenter {
+    package private(set) var phases: [String: TurnPhase] = [:]
 
     package init() {}
 

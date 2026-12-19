@@ -45,7 +45,8 @@ extension ChatPanelView {
         let tools = LocalTurnToolRuntime(
             executor: executor, state: state, presenter: ChatApprovalPresenter(view: self),
             assistantID: assistantID, sessionID: sessionID, projectRoot: projectRoot,
-            agentMode: agentMode, accessLevel: { self.appState.effectiveAccessLevel })
+            agentMode: agentMode, accessLevel: { self.appState.effectiveAccessLevel },
+            phases: appState.environment.turnPhases)
         let (toolExecutor, approvalGate) = tools.engineAdapters()
         let repairer = toolCallRepairService(sessionID: sessionID, model: model, turnID: assistantID).engineRepairer()
         let engine = TurnEngine(

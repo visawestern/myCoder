@@ -14,7 +14,6 @@ import MyCoderStorage
 /// cards after the message history is reloaded from the database.
 @MainActor
 package final class ToolApprovalCenter {
-    package static let shared = ToolApprovalCenter()
 
     private struct Registration {
         package let approval: PendingToolApproval
@@ -26,14 +25,24 @@ package final class ToolApprovalCenter {
     private var bufferedVerdicts: [String: Bool] = [:]
     private var registrations: [String: Registration] = [:]
 
-    private init() {}
+    /// Шина событий API, куда уходят «ждёт подтверждения» и «решено».
+    private let events: AppEventBus
+
+    /// - Input: шина событий приложения.
+    /// - Output: пустая очередь подтверждений.
+    /// - What: одна очередь на `AppEnvironment` (книга, п. 3.4): у второго
+    ///   движка или теста — своя, решения не пересекаются.
+    /// - Dependencies: нет.
+    package init(events: AppEventBus) {
+        self.events = events
+    }
 
     /// Registers an approval before its card becomes visible. Must happen
     /// before the user can resolve it, otherwise the verdict would be lost.
     /// - Input: `approval` — PendingToolApproval, `sessionID` — String, `assistantID` — String
     /// - Output: нет
     /// - What: Registers an approval before its card becomes visible. Must happen before the user can resolve it, otherwise the verdict would be lost.
-    /// - Dependencies: `PendingToolApproval`, `Registration`, `SidebarAttentionNotification.post`, `AppEventBus.shared`, `AppEventPayloads.approvalPayload`
+    /// - Dependencies: `PendingToolApproval`, `Registration`, `SidebarAttentionNotification.post`, `AppEventBus`, `AppEventPayloads.approvalPayload`
     package func register(
         _ approval: PendingToolApproval,
         sessionID: String,
@@ -45,7 +54,7 @@ package final class ToolApprovalCenter {
             assistantID: assistantID
         )
         SidebarAttentionNotification.post()
-        AppEventBus.shared.publish(
+        events.publish(
             "tool.approval.pending",
             payload: AppEventPayloads.approvalPayload(approval, sessionID: sessionID, assistantID: assistantID))
     }
@@ -76,12 +85,12 @@ package final class ToolApprovalCenter {
     /// - Input: `id` — String, `approved` — Bool
     /// - Output: нет
     /// - What: Delivers one verdict. A verdict for an approval that is not awaited yet is buffered; later `awaitVerdict(id:)` consumes it.
-    /// - Dependencies: `AppEventBus.shared`, `SidebarAttentionNotification.post`
+    /// - Dependencies: `AppEventBus`, `SidebarAttentionNotification.post`
     package func resolve(id: String, approved: Bool) {
         guard registrations[id] != nil || waiters[id] != nil else { return }
         let sessionID = registrations[id]?.sessionID ?? ""
         registrations.removeValue(forKey: id)
-        AppEventBus.shared.publish(
+        events.publish(
             "tool.approval.resolved",
             payload: ["id": id, "approved": approved, "sessionId": sessionID])
         if let waiter = waiters.removeValue(forKey: id) {
@@ -172,15 +181,5 @@ package final class ToolApprovalCenter {
     /// - Dependencies: `registrations`.
     package func pendingCount(in sessionID: String) -> Int {
         registrations.values.filter { $0.sessionID == sessionID }.count
-    }
-
-    /// - Input: нет.
-    /// - Output: нет.
-    /// - What: очищает ожидания, буфер вердиктов и регистрации (для тестов).
-    /// - Dependencies: `waiters`, `bufferedVerdicts`, `registrations`.
-    package func resetForTesting() {
-        waiters.removeAll()
-        bufferedVerdicts.removeAll()
-        registrations.removeAll()
     }
 }

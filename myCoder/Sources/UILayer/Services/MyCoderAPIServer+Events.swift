@@ -24,10 +24,13 @@ extension MyCoderAPIServer {
             default: break
             }
         }
-        let events = await AppEventBus.shared.events(after: since, waitTimeout: wait)
+        guard let appState = await Self.mainRead({ currentAppState() }) else {
+            return jsonResponse(["error": "app not ready"])
+        }
+        let events = await appState.environment.events.events(after: since, waitTimeout: wait)
         let nextSeq = events.last?.seq ?? since
         let pending = await Self.mainRead { () -> [String: Any] in
-            let approvals = ToolApprovalCenter.shared.allPendingApprovals().map { entry in
+            let approvals = appState.environment.approvals.allPendingApprovals().map { entry in
                 AppEventPayloads.approvalPayload(
                     entry.approval, sessionID: entry.sessionID, assistantID: entry.assistantID)
             }

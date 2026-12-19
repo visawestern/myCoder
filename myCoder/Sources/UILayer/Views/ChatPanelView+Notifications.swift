@@ -347,8 +347,8 @@ extension ChatPanelView {
         guard let approvalID = notification.userInfo?["approvalID"] as? String,
               let approved = notification.userInfo?["approved"] as? Bool else { return }
         Task { @MainActor in
-            let assistantID = ToolApprovalCenter.shared.assistantID(for: approvalID)
-            ToolApprovalCenter.shared.resolve(id: approvalID, approved: approved)
+            let assistantID = appState.environment.approvals.assistantID(for: approvalID)
+            appState.environment.approvals.resolve(id: approvalID, approved: approved)
             appState.notificationService.remove(approvalID)
             if let assistantID {
                 messageStore.update(id: assistantID) { msg in

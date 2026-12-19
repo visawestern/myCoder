@@ -10,7 +10,7 @@ extension AppState {
     @MainActor
     package func beginGeneration(sessionID: String?) {
         isStreaming = true
-        TurnPhaseCenter.shared.set(.requesting, sessionID: sessionID)
+        environment.turnPhases.set(.requesting, sessionID: sessionID)
     }
 
     /// - Input: id сессии и терминальная фаза.
@@ -20,6 +20,6 @@ extension AppState {
     @MainActor
     package func endGeneration(sessionID: String?, phase: TurnPhase = .finished) {
         isStreaming = false
-        TurnPhaseCenter.shared.set(phase, sessionID: sessionID)
+        environment.turnPhases.set(phase, sessionID: sessionID)
     }
 }

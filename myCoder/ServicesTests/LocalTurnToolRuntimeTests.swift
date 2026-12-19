@@ -35,7 +35,8 @@ struct LocalTurnToolRuntimeTests {
         LocalTurnToolRuntime(
             executor: ProjectWebToolExecutor(projectRoot: root.path, accessLevel: .askBeforeChanges),
             state: state, presenter: presenter, assistantID: "a1", sessionID: nil,
-            projectRoot: root.path, agentMode: mode, accessLevel: { .askBeforeChanges })
+            projectRoot: root.path, agentMode: mode, accessLevel: { .askBeforeChanges },
+            phases: TurnPhaseCenter())
     }
 
     private func write(_ name: String) -> WebToolCall {

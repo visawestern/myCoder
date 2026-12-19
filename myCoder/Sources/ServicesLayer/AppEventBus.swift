@@ -18,7 +18,6 @@ import MyCoderStorage
 /// `Sendable` без `@unchecked` (раньше — `NSLock` и обещание в комментарии).
 package final class AppEventBus: Sendable {
 
-    package static let shared = AppEventBus()
 
     /// Максимум событий в кольцевом буфере.
     package static let bufferCapacity = 1000

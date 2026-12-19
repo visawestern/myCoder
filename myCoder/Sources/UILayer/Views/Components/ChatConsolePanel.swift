@@ -37,7 +37,8 @@ package struct ChatConsolePanel: View {
     @EnvironmentObject package var appState: AppState
     @ObservedObject private var store = GenerationLogStore.shared
     /// Единое состояние хода (книга, п. 4.3): фаза рядом со статусом.
-    @ObservedObject private var phases = TurnPhaseCenter.shared
+    /// Фазы хода приложения (`@Observable`: смена фазы перерисует панель).
+    private var phases: TurnPhaseCenter { appState.environment.turnPhases }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var filterText = ""
     /// Выбранные чипы-фильтры; пусто — показываются все виды строк.

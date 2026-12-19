@@ -64,15 +64,19 @@ package final class LocalTurnToolRuntime {
     /// Уровень доступа читается в момент решения: пользователь может
     /// поменять его посреди хода.
     private let accessLevel: () -> AccessLevel
+    /// Центр фаз приложения: индикатор «ждёт подтверждения».
+    private let phases: TurnPhaseCenter
 
     /// - Input: исполнитель проекта, состояние хода, показ решений, id
-    ///   сообщения и сессии, корень проекта, режим и текущий уровень доступа.
+    ///   сообщения и сессии, корень проекта, режим, текущий уровень доступа
+    ///   и центр фаз приложения.
     /// - Output: среда инструментов хода.
     /// - What: связывает решение и исполнение одного хода.
     /// - Dependencies: нет.
     package init(executor: ProjectWebToolExecutor, state: DirectTurnEngineState,
                  presenter: any TurnApprovalPresenter, assistantID: String, sessionID: String?,
-                 projectRoot: String, agentMode: AgentMode, accessLevel: @escaping () -> AccessLevel) {
+                 projectRoot: String, agentMode: AgentMode, accessLevel: @escaping () -> AccessLevel,
+                 phases: TurnPhaseCenter) {
         self.executor = executor
         self.state = state
         self.presenter = presenter
@@ -81,6 +85,7 @@ package final class LocalTurnToolRuntime {
         self.projectRoot = projectRoot
         self.agentMode = agentMode
         self.accessLevel = accessLevel
+        self.phases = phases
     }
 
     /// - Input: нет.
@@ -136,7 +141,7 @@ package final class LocalTurnToolRuntime {
         if let denial = item.denialReason { return .deny(reason: denial) }
         if let approval = item.approval {
             _ = state.phase.move(to: .awaitingApproval(tool: call.name))
-            TurnPhaseCenter.shared.set(state.phase.phase, sessionID: sessionID)
+            phases.set(state.phase.phase, sessionID: sessionID)
             presenter.presentApprovals([approval], assistantID: assistantID)
             let approved = await presenter.awaitVerdict(approval, assistantID: assistantID)
             guard !Task.isCancelled else { return .deny(reason: "cancelled") }

@@ -27,8 +27,8 @@ extension ChatPanelView {
         // A direct-model turn may be suspended on queued approvals. Deny
         // only this chat's queue; approvals in other chats keep waiting.
         if let sessionID = turnSessionID {
-            let pendingIDs = ToolApprovalCenter.shared.pendingApprovals(in: sessionID).map(\.id)
-            ToolApprovalCenter.shared.cancelPending(in: sessionID)
+            let pendingIDs = appState.environment.approvals.pendingApprovals(in: sessionID).map(\.id)
+            appState.environment.approvals.cancelPending(in: sessionID)
             for id in pendingIDs {
                 appState.notificationService.remove(id)
             }
