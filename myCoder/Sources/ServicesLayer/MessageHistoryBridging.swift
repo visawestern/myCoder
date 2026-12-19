@@ -73,3 +73,33 @@ package protocol MessageHistoryBridging: AnyObject, Sendable {
 }
 
 extension DatabaseBridge: MessageHistoryBridging {}
+
+
+/// The durable SQLite implementation can conditionally repair an incomplete
+/// snapshot. A bridge without this capability must never fall back to saveMessage.
+package protocol InterruptedTurnRepairPersisting: MessageHistoryBridging {
+    /// - Input: a checked partial update and the owning session.
+    /// - Output: true when the stored source still matched and the update committed.
+    /// - What: repairs only the unfinished state and affected text rows.
+    /// - Dependencies: `InterruptedTurnStorageRepair`.
+    func persistInterruptedTurnRepair(_ repair: InterruptedTurnStorageRepair, sessionId: String) -> Bool
+}
+
+extension DatabaseBridge: InterruptedTurnRepairPersisting {}
+
+extension MessageHistoryBridging {
+    /// - Input: original and transformed messages, actual in-memory live IDs and session.
+    /// - Output: none; non-durable bridges and live messages are never written.
+    /// - What: attempts bounded updates for dead turns, keeping an unchanged in-memory repair path.
+    /// - Dependencies: `InterruptedTurnRepairLogic.storageRepair`, `InterruptedTurnRepairPersisting`.
+    package func persistInterruptedTurns(
+        original: [Message], repaired: [Message], excluding liveIDs: Set<String>, sessionId: String
+    ) {
+        guard let storage = self as? any InterruptedTurnRepairPersisting else { return }
+        for (before, after) in zip(original, repaired) where !liveIDs.contains(before.id) {
+            if let repair = InterruptedTurnRepairLogic.storageRepair(from: before, to: after) {
+                _ = storage.persistInterruptedTurnRepair(repair, sessionId: sessionId)
+            }
+        }
+    }
+}

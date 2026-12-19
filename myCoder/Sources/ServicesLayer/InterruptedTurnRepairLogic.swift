@@ -30,8 +30,8 @@ package enum InterruptedTurnRepairLogic {
     ///
     /// - Input: `message`.
     /// - Output: закрытая копия для мёртвого хода, исходное сообщение — для прочих.
-    /// - What: закрывает ход; служебную статус-строку заменяет честной пометкой.
-    /// - Dependencies: `SendWaitAnswerLogic` (маркеры служебных строк).
+    /// - What: закрывает ход; подлинный текст сохраняет, служебную строку заменяет.
+    /// - Dependencies: `isStatusOnly`, `answerText`.
     package static func repaired(_ message: Message) -> Message {
         guard isDeadTurn(message) else { return message }
 
@@ -39,12 +39,19 @@ package enum InterruptedTurnRepairLogic {
         repaired.isFinished = true
 
         let trimmedContent = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
-        let statusOnlyContent = !trimmedContent.isEmpty
-            && isStatusOnly(message.content)
-            && !hasRealVisibleParts(message)
-        let completelyEmpty = trimmedContent.isEmpty && message.parts.isEmpty
-
-        guard statusOnlyContent || completelyEmpty else { return repaired }
+        if isStatusOnly(trimmedContent) {
+            let answer = answerText(in: message.parts)
+            if !answer.isEmpty {
+                // Старый статус мог сохраниться в content, хотя видимые
+                // части уже содержат ответ. Восстанавливаем только его
+                // текстовую проекцию, не трогая части и их порядок.
+                repaired.content = answer
+                return repaired
+            }
+            guard !hasNonTextVisibleParts(message.parts) else { return repaired }
+        } else {
+            guard trimmedContent.isEmpty && message.parts.isEmpty else { return repaired }
+        }
 
         repaired.content = interruptedNote
         var parts: [MessagePartContent] = []
@@ -64,6 +71,37 @@ package enum InterruptedTurnRepairLogic {
         }
         repaired.parts = parts
         return repaired
+    }
+
+    /// - Input: original lite assistant message and its in-memory repair.
+    /// - Output: conditional persistence plan for that exact unfinished row, never a full save.
+    /// - What: captures only the state/body and the exact status text offsets already transformed by repair.
+    /// - Dependencies: `isDeadTurn`, `isStatusOnly`, `InterruptedTurnStorageRepair`.
+    package static func storageRepair(
+        from original: Message, to repaired: Message
+    ) -> InterruptedTurnStorageRepair? {
+        guard isDeadTurn(original), repaired.isFinished, repaired.id == original.id else { return nil }
+
+        let textChanged = !original.parts.elementsEqual(repaired.parts) { before, after in
+            switch (before, after) {
+            case let (.text(a), .text(b)): return a.utf8.elementsEqual(b.utf8)
+            case (.text, _), (_, .text): return false
+            default: return true // repair never changes nontext parts
+            }
+        }
+        let textEdit: InterruptedTurnStorageRepair.TextEdit
+        if textChanged, repaired.content == interruptedNote {
+            let offsets = original.parts.indices.filter { index in
+                if case .text(let text) = original.parts[index] { return isStatusOnly(text) }
+                return false
+            }
+            textEdit = offsets.isEmpty
+                ? .insertNoteAtFront(interruptedNote)
+                : .replaceStatuses(offsets: offsets, note: interruptedNote)
+        } else {
+            textEdit = .unchanged
+        }
+        return InterruptedTurnStorageRepair(original: original, content: repaired.content, textEdit: textEdit)
     }
 
     /// Отремонтировать список сообщений (порядок и состав не меняются).
@@ -86,38 +124,77 @@ package enum InterruptedTurnRepairLogic {
         messages.filter(isDeadTurn(_:)).map(\.id)
     }
 
-    /// Служебная строка, а не ответ провайдера: «Waiting for …», «Thinking… (…)»,
-    /// «⏳ Running tools…» и т.п. (тот же набор маркеров, что отличает живой
-    /// статус от настоящего ответа в `SendWaitAnswerLogic`).
-    ///
-    /// - Input: `text` — проверяемая строка.
-    /// - Output: `true`, если строка целиком служебная.
-    /// - What: ищет маркеры статусов в обрезанной строке.
-    /// - Dependencies: `SendWaitAnswerLogic.statusMarkers`.
+    /// - Input: содержимое сообщения или его текстовой части.
+    /// - Output: true только для целой служебной строки.
+    /// - What: не удаляет ответ с упоминанием статуса или несколькими строками.
+    /// - Dependencies: формы `SendStatusText` и локальных сообщений web-чата.
     package static func isStatusOnly(_ text: String) -> Bool {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
-        return SendWaitAnswerLogic.statusMarkers.contains { trimmed.contains($0) }
+        let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !line.isEmpty, !line.contains(where: \.isNewline) else { return false }
+        if let label = statusPayload(in: line, prefix: "Waiting for ", suffix: " to respond…") {
+            return !label.trimmingCharacters(in: .whitespaces).isEmpty
+        }
+        if let model = statusPayload(in: line, prefix: "Thinking… (", suffix: ")") {
+            // thinkingPlaceholder допускает пустой ID и скобки в имени.
+            // Закрытие внешней скобки до конца строки означает иной текст.
+            var depth = 0
+            for character in model {
+                if character == "(" { depth += 1 }
+                if character == ")" {
+                    guard depth > 0 else { return false }
+                    depth -= 1
+                }
+            }
+            return depth == 0
+        }
+        if let method = statusPayload(in: line, prefix: "Sent via ", suffix: ", waiting for response…") {
+            return !method.trimmingCharacters(in: .whitespaces).isEmpty
+        }
+        switch line {
+        case "⏳ Running tools...", "Refreshing model catalog before retry…",
+             "Chat input not found — page may need manual login.":
+            return true
+        default:
+            return false
+        }
     }
 
-    /// Есть ли в сообщении видимая часть, кроме служебных статус-строк:
-    /// реальный текст, вызов инструмента, картинка или пакет контекста.
-    ///
-    /// - Input: `message`.
-    /// - Output: `true`, если видимая реальная часть есть.
-    /// - What: перебирает части и отличает реальный текст от статус-строк.
-    /// - Dependencies: `SendWaitAnswerLogic.isRealAnswer`.
-    private static func hasRealVisibleParts(_ message: Message) -> Bool {
-        for part in message.parts {
+    /// - Input: одна строка и точные границы локального шаблона.
+    /// - Output: значение между границами, либо nil для другой строки.
+    /// - What: сверяет и начало, и конец без поиска фрагмента внутри ответа.
+    /// - Dependencies: String.
+    private static func statusPayload(in line: String, prefix: String, suffix: String) -> Substring? {
+        guard line.hasPrefix(prefix), line.hasSuffix(suffix),
+              line.count >= prefix.count + suffix.count else { return nil }
+        return line.dropFirst(prefix.count).dropLast(suffix.count)
+    }
+
+    /// - Input: сохранённые части сообщения.
+    /// - Output: видимый текст без пустых и чисто служебных частей.
+    /// - What: использует тот же критерий, что и для content, и сохраняет
+    ///   исходный текст и порядок частей.
+    /// - Dependencies: `isStatusOnly`.
+    private static func answerText(in parts: [MessagePartContent]) -> String {
+        parts.compactMap { part -> String? in
+            guard case .text(let text) = part,
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !isStatusOnly(text) else { return nil }
+            return text
+        }.joined(separator: "\n\n")
+    }
+
+    /// - Input: сохранённые части сообщения.
+    /// - Output: есть ли видимая содержательная часть помимо текста.
+    /// - What: сохраняет прежнее поведение для инструментов и вложений.
+    /// - Dependencies: MessagePartContent.
+    private static func hasNonTextVisibleParts(_ parts: [MessagePartContent]) -> Bool {
+        parts.contains { part in
             switch part {
-            case .text(let text):
-                if SendWaitAnswerLogic.isRealAnswer(text) { return true }
             case .toolCall, .image, .compiledContext, .orchestratorNote:
                 return true
-            case .reasoning, .stepStart, .stepFinish, .routeInfo, .contextAssembly:
-                continue
+            case .text, .reasoning, .stepStart, .stepFinish, .routeInfo, .contextAssembly:
+                return false
             }
         }
-        return false
     }
 }

@@ -15,7 +15,7 @@ extension MessageStore {
     /// - Input: `sessionId` — String, `limit` — Int?
     /// - Output: нет
     /// - What: Загрузить сообщения сессии из локальной БД (вместо API). Грузит ХВОСТ (новейшие `limit`) — oldest-first прятал бы все новые сообщения, как только сессия перерастает страницу.
-    /// - Dependencies: `InterruptedTurnRepairLogic.changedIDs`, `InterruptedTurnRepairLogic.repaired`, `SessionFeed`, `UserMessageIndexLogic.merging`
+    /// - Dependencies: `MessageHistoryBridging.persistInterruptedTurns`, `InterruptedTurnRepairLogic.repaired`, `SessionFeed`, `UserMessageIndexLogic.merging`
     package func loadFromDatabase(sessionId: String, limit: Int? = nil) {
         // История читается из БД — сначала сбросим отложенные записи, иначе
         // БД может оказаться старше уже показанного в памяти ответа.
@@ -33,12 +33,10 @@ extension MessageStore {
             ((feeds[sessionId]?.messages ?? []) + (feeds[sessionId]?.detachedStreaming ?? []))
                 .filter(\.isStreaming).map(\.id)
         )
-        let repairedIDs = Set(InterruptedTurnRepairLogic.changedIDs(in: rawMessages))
-            .subtracting(liveStreamingIDs)
         let loadedMessages = InterruptedTurnRepairLogic.repaired(rawMessages)
-        for message in loadedMessages where repairedIDs.contains(message.id) {
-            dbBridge.saveMessage(message, sessionId: sessionId)
-        }
+        dbBridge.persistInterruptedTurns(
+            original: rawMessages, repaired: loadedMessages, excluding: liveStreamingIDs, sessionId: sessionId
+        )
 
         objectWillChange.send()
         var feed = feeds[sessionId] ?? SessionFeed()
@@ -532,7 +530,7 @@ extension MessageStore {
     /// - Input: `sessionId` — String, `limit` — Int?
     /// - Output: нет
     /// - What: Replace a middle window with the newest tail again (the scroll-to- bottom button after a jump).
-    /// - Dependencies: `InterruptedTurnRepairLogic.changedIDs`, `InterruptedTurnRepairLogic.repaired`, `SessionFeed`, `UserMessageIndexLogic.merging`
+    /// - Dependencies: `MessageHistoryBridging.persistInterruptedTurns`, `InterruptedTurnRepairLogic.repaired`, `SessionFeed`, `UserMessageIndexLogic.merging`
     package func resetToTail(sessionId: String, limit: Int? = nil) {
         streamingWriter.flushAll()
         guard currentSessionID == sessionId else { return }
@@ -542,12 +540,10 @@ extension MessageStore {
             ((feeds[sessionId]?.messages ?? []) + detachedRows)
                 .filter(\.isStreaming).map(\.id)
         )
-        let repairedIDs = Set(InterruptedTurnRepairLogic.changedIDs(in: rawMessages))
-            .subtracting(liveStreamingIDs)
         let repairedMessages = InterruptedTurnRepairLogic.repaired(rawMessages)
-        for message in repairedMessages where repairedIDs.contains(message.id) {
-            dbBridge.saveMessage(message, sessionId: sessionId)
-        }
+        dbBridge.persistInterruptedTurns(
+            original: rawMessages, repaired: repairedMessages, excluding: liveStreamingIDs, sessionId: sessionId
+        )
         // Живой стрим не хороним DB-копией: in-memory стримящие строки
         // поверх отремонтированного хвоста, как в loadFromDatabase.
         let liveByID = Dictionary(
