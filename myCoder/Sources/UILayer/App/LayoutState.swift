@@ -16,16 +16,44 @@ package final class LayoutState {
     /// Куда сохранять выбор раскладки (тесты дают свой домен).
     @ObservationIgnored package var defaults: UserDefaults
 
+    private enum RightPane {
+        case hidden
+        case projects
+        case console
+    }
+
     package var showTerminal = false
-    package var showGoal = false {
-        didSet {
-            defaults.set(showGoal, forKey: Self.showGoalKey)
-            if showGoal, consoleVisible { consoleVisible = false }
+    private var rightPane: RightPane = .hidden
+
+    package var showGoal: Bool {
+        get { rightPane == .projects }
+        set {
+            if newValue { updateRightPane(.projects) }
+            else if rightPane == .projects { updateRightPane(.hidden) }
         }
     }
-    package var consoleVisible = false {
-        didSet { if consoleVisible, showGoal { showGoal = false } }
+
+    package var consoleVisible: Bool {
+        get { rightPane == .console }
+        set {
+            if newValue { updateRightPane(.console) }
+            else if rightPane == .console { updateRightPane(.hidden) }
+        }
     }
+
+    /// - Input: правая панель, которую нужно показать, либо скрытое состояние.
+    /// - Output: одно изменение, видимое наблюдателям раскладки.
+    /// - What: переключает панели без промежуточного состояния «открыты обе».
+    /// - Dependencies: UserDefaults, Observation.
+    private func updateRightPane(_ pane: RightPane) {
+        guard rightPane != pane else { return }
+        let wasShowingProjects = rightPane == .projects
+        rightPane = pane
+        if wasShowingProjects != showGoal {
+            defaults.set(showGoal, forKey: Self.showGoalKey)
+        }
+    }
+
     /// Где показывать консоль: справа в сайдбаре или внизу с терминалом.
     package var consolePlacement: ConsolePlacement = .rightSidebar {
         didSet { defaults.set(consolePlacement.rawValue, forKey: Self.consolePlacementKey) }
