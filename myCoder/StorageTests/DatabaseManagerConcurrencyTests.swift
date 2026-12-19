@@ -44,6 +44,35 @@ struct DatabaseManagerConcurrencyTests {
         #expect(try manager.getAllProjects().map(\.id) == ["b"])
     }
 
+    @Test("Первая видимая связь после открытия уже содержит схему")
+    func reopenedConnectionIsPublishedAfterSchemaPreparation() throws {
+        let manager = DatabaseManager(inMemory: true)
+        for _ in 0..<40 {
+            manager.disconnectForReset()
+            let finished = DispatchGroup()
+            DispatchQueue.global(qos: .userInitiated).async(group: finished) {
+                manager.reopenAfterReset()
+            }
+
+            let deadline = ContinuousClock.now + .seconds(5)
+            var visible: Connection?
+            while ContinuousClock.now < deadline {
+                visible = manager.db
+                if visible != nil { break }
+                Thread.sleep(forTimeInterval: 0.000025)
+            }
+            let connection = try #require(visible)
+            // Check the actual snapshot already returned to a concurrent
+            // reader, not a later lookup that might hide the race.
+            #expect(throws: Never.self) {
+                _ = try connection.prepare("SELECT default_provider_id FROM projects LIMIT 0")
+                _ = try connection.prepare("SELECT provider_id FROM sessions LIMIT 0")
+                _ = try connection.prepare("SELECT content FROM messages_fts LIMIT 0")
+            }
+            try #require(finished.wait(timeout: .now() + 5) == .success)
+        }
+    }
+
     @Test("400 запросов из разных потоков, пока связь сбрасывают и открывают заново")
     func queriesWhileConnectionIsSwapped() throws {
         let manager = DatabaseManager(inMemory: true)
@@ -55,15 +84,16 @@ struct DatabaseManagerConcurrencyTests {
                 manager.reopenAfterReset()
                 return
             }
-            // Запрос может попасть между сбросом и открытием (notInitialized)
-            // или на свежую связь до создания схемы: это ожидаемые ошибки
-            // запроса. Тест ловит гонку за саму ссылку на связь: её видит
-            // TSan, а без замка чтение шло по освобождаемой связи.
+            // В промежутке между сбросом и открытием допустим notInitialized.
+            // Опубликованное соединение уже имеет схему; другие ошибки
+            // показали бы преждевременную публикацию или гонку за ссылку.
             do {
                 _ = try manager.getAllProjects()
                 answered.withLock { $0 += 1 }
-            } catch {
+            } catch DatabaseError.notInitialized {
                 return
+            } catch {
+                Issue.record("Запрос увидел неподготовленное соединение: \(error)")
             }
         }
 

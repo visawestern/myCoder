@@ -10,7 +10,15 @@ extension DatabaseManager {
     /// - What: чистит старые бэкапы миграций и прогоняет недостающие версии.
     /// - Dependencies: `MigrationBackupRetentionLogic`, `db`, `dbPath`.
     package func runMigrationsIfNeeded() throws {
-        guard let db = db else { return }
+        guard let db else { return }
+        try runMigrationsIfNeeded(on: db)
+    }
+
+    /// - Input: a single connection owned by the caller during schema setup.
+    /// - Output: none; throws on a failed migration.
+    /// - What: migrates that connection without consulting the published handle.
+    /// - Dependencies: `MigrationBackupRetentionLogic`.
+    func runMigrationsIfNeeded(on db: Connection) throws {
         // Старые бэкапы миграций не лежат вечно (книга, п. 5.4): самый новый
         // хранится всегда, остальные старше 30 дней уходят в Корзину.
         if !isInMemory, !dbPath.isEmpty, dbPath != ":memory:" {
@@ -39,7 +47,7 @@ extension DatabaseManager {
             // per-version log spam on every test/reset. Genuinely old stamped
             // databases (1..<latest) take the sequential chain below.
             try backupDatabaseBeforeMigrationIfPossible(label: "v9")
-            try ensureLatestSchemaColumns()
+            try ensureLatestSchemaColumns(on: db)
             try db.run("INSERT OR IGNORE INTO schema_version (version, migrated_at) VALUES (?, ?)",
                       Self.schemaVersion, Int64(Date().timeIntervalSince1970))
             return
@@ -47,7 +55,7 @@ extension DatabaseManager {
 
         // Run migrations sequentially
         for version in (currentVersion + 1)...Self.schemaVersion {
-            try runMigration(version)
+            try runMigration(version, on: db)
             try db.run("INSERT OR IGNORE INTO schema_version (version, migrated_at) VALUES (?, ?)",
                       version, Int64(Date().timeIntervalSince1970))
            AppLog.append("✅ Database migrated to schema version \(version)")
@@ -58,8 +66,7 @@ extension DatabaseManager {
     /// - Output: none.
     /// - What: creates the prompt-archive meta/fragment/term tables and indexes when missing (idempotent DDL shared by migration 7 and the fresh-database path).
     /// - Dependencies: none.
-    package func createPromptArchiveTablesIfNeeded() throws {
-        guard let db = db else { return }
+    private func createPromptArchiveTablesIfNeeded(on db: Connection) throws {
         try db.execute("""
             CREATE TABLE IF NOT EXISTS prompt_archive_meta (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -111,14 +118,13 @@ extension DatabaseManager {
     ///   (F-ET-10: раньше здесь были только колонки 5/8/9, и старая БД
     ///   помечалась v9 без session_goal/draft_text/session_routes/…).
     /// - Dependencies: `addColumnIfMissing`, `createPromptArchiveTablesIfNeeded`.
-    package func ensureLatestSchemaColumns() throws {
-        guard let db = db else { return }
+    func ensureLatestSchemaColumns(on db: Connection) throws {
         // v2
-        try addColumnIfMissing(table: "projects", column: "stable_id", definition: "TEXT")
-        try addColumnIfMissing(table: "projects", column: "auto_import_from_cli", definition: "INTEGER NOT NULL DEFAULT 0")
-        try addColumnIfMissing(table: "sessions", column: "session_goal", definition: "TEXT")
+        try addColumnIfMissing(table: "projects", column: "stable_id", definition: "TEXT", on: db)
+        try addColumnIfMissing(table: "projects", column: "auto_import_from_cli", definition: "INTEGER NOT NULL DEFAULT 0", on: db)
+        try addColumnIfMissing(table: "sessions", column: "session_goal", definition: "TEXT", on: db)
         // v3
-        try addColumnIfMissing(table: "sessions", column: "draft_text", definition: "TEXT")
+        try addColumnIfMissing(table: "sessions", column: "draft_text", definition: "TEXT", on: db)
         // v4
         try db.run(sessionRoutes.create(ifNotExists: true) { t in
             t.column(sessionRouteSessionId, primaryKey: true)
@@ -126,18 +132,18 @@ extension DatabaseManager {
             t.column(sessionRouteUpdatedAt)
         })
         // v5
-        try addColumnIfMissing(table: "sessions", column: "subagent_status", definition: "TEXT")
+        try addColumnIfMissing(table: "sessions", column: "subagent_status", definition: "TEXT", on: db)
         // v6
-        try addColumnIfMissing(table: "projects", column: "archived_at", definition: "INTEGER")
-        try addColumnIfMissing(table: "projects", column: "default_provider_id", definition: "TEXT")
-        try addColumnIfMissing(table: "projects", column: "default_model_id", definition: "TEXT")
+        try addColumnIfMissing(table: "projects", column: "archived_at", definition: "INTEGER", on: db)
+        try addColumnIfMissing(table: "projects", column: "default_provider_id", definition: "TEXT", on: db)
+        try addColumnIfMissing(table: "projects", column: "default_model_id", definition: "TEXT", on: db)
         // v7
-        try createPromptArchiveTablesIfNeeded()
+        try createPromptArchiveTablesIfNeeded(on: db)
         // v8 + v9
-        try addColumnIfMissing(table: "sessions", column: "draft_attachments", definition: "TEXT")
-        try addColumnIfMissing(table: "sessions", column: "context_mode", definition: "TEXT")
+        try addColumnIfMissing(table: "sessions", column: "draft_attachments", definition: "TEXT", on: db)
+        try addColumnIfMissing(table: "sessions", column: "context_mode", definition: "TEXT", on: db)
         // v10
-        try addColumnIfMissing(table: "expected_tasks", column: "defer_trigger", definition: "TEXT")
+        try addColumnIfMissing(table: "expected_tasks", column: "defer_trigger", definition: "TEXT", on: db)
     }
 
     /// Локальная копия БД перед миграцией, меняющей схему. Ошибка копирования
@@ -166,8 +172,7 @@ extension DatabaseManager {
     /// - Output: нет.
     /// - What: выполняет switch по версии и создаёт/меняет таблицы.
     /// - Dependencies: `db`, `addColumnIfMissing`.
-    package func runMigration(_ version: Int) throws {
-        guard let db = db else { return }
+    private func runMigration(_ version: Int, on db: Connection) throws {
         switch version {
         case 7:
             // Архив промптов Claude Code (Piebald, MIT): таблицы метаданных
@@ -175,7 +180,7 @@ extension DatabaseManager {
             // существующие не трогаются. Перед первой попыткой создаём
             // локальную копию БД рядом с файлом (один раз на файл).
             try backupDatabaseBeforeMigrationIfPossible(label: "v7")
-            try createPromptArchiveTablesIfNeeded()
+            try createPromptArchiveTablesIfNeeded(on: db)
         case 1:
             // Initial schema — all tables created in createTables()
             break
@@ -185,14 +190,14 @@ extension DatabaseManager {
             // path, `auto_import_from_cli` replaces the old "reimport if
             // in-memory sessions look empty" heuristic with an explicit,
             // per-project, default-off opt-in.
-            try addColumnIfMissing(table: "projects", column: "stable_id", definition: "TEXT")
-            try addColumnIfMissing(table: "projects", column: "auto_import_from_cli", definition: "INTEGER NOT NULL DEFAULT 0")
+            try addColumnIfMissing(table: "projects", column: "stable_id", definition: "TEXT", on: db)
+            try addColumnIfMissing(table: "projects", column: "auto_import_from_cli", definition: "INTEGER NOT NULL DEFAULT 0", on: db)
             // Session goal set via /goal, shown in the TopBar (plan Раздел 5 Блок 1 п.10).
-            try addColumnIfMissing(table: "sessions", column: "session_goal", definition: "TEXT")
+            try addColumnIfMissing(table: "sessions", column: "session_goal", definition: "TEXT", on: db)
         case 3:
             // Draft text persistence for sessions (Feature 5: projects don't
             // disappear without messages; store drafts + sent messages).
-            try addColumnIfMissing(table: "sessions", column: "draft_text", definition: "TEXT")
+            try addColumnIfMissing(table: "sessions", column: "draft_text", definition: "TEXT", on: db)
         case 4:
             // Durable session -> project routing so a session opened outside
             // the project's own sidebar still resolves its per-project store.
@@ -204,15 +209,15 @@ extension DatabaseManager {
         case 5:
             // Sub-agent chats: parent link (column exists since v1) and the
             // lifecycle status shown in the right panel.
-            try addColumnIfMissing(table: "sessions", column: "subagent_status", definition: "TEXT")
+            try addColumnIfMissing(table: "sessions", column: "subagent_status", definition: "TEXT", on: db)
         case 6:
             // Projects are the single source of truth (user directive
             // 2026-10-28): the archived flag and the per-project default
             // provider/model moved out of `~/.mycoder/projects.json` into the
             // `projects` table so Storage/Sidebar/backup read one database.
-            try addColumnIfMissing(table: "projects", column: "archived_at", definition: "INTEGER")
-            try addColumnIfMissing(table: "projects", column: "default_provider_id", definition: "TEXT")
-            try addColumnIfMissing(table: "projects", column: "default_model_id", definition: "TEXT")
+            try addColumnIfMissing(table: "projects", column: "archived_at", definition: "INTEGER", on: db)
+            try addColumnIfMissing(table: "projects", column: "default_provider_id", definition: "TEXT", on: db)
+            try addColumnIfMissing(table: "projects", column: "default_model_id", definition: "TEXT", on: db)
         case 8:
             // Черновик чата целиком (директива владельца 2026-12-05): текст
             // уже хранится в draft_text, сюда добавляются вложения
@@ -220,16 +225,16 @@ extension DatabaseManager {
             // поле ввода переживало даже жёсткое завершение приложения.
             // Локальная копия БД перед миграцией — как в v7.
             try backupDatabaseBeforeMigrationIfPossible(label: "v8")
-            try addColumnIfMissing(table: "sessions", column: "draft_attachments", definition: "TEXT")
+            try addColumnIfMissing(table: "sessions", column: "draft_attachments", definition: "TEXT", on: db)
         case 9:
             // Режим контекста на каждый чат (директива владельца 2026-12-05):
             // нормальный/точечный/оркестратор запоминается в строке сессии.
             try backupDatabaseBeforeMigrationIfPossible(label: "v9")
-            try addColumnIfMissing(table: "sessions", column: "context_mode", definition: "TEXT")
+            try addColumnIfMissing(table: "sessions", column: "context_mode", definition: "TEXT", on: db)
         case 10:
             // Условие отложенной директивы (директива владельца 2026-12-11):
             // задача остаётся в очереди с пометкой обстоятельства отправки.
-            try addColumnIfMissing(table: "expected_tasks", column: "defer_trigger", definition: "TEXT")
+            try addColumnIfMissing(table: "expected_tasks", column: "defer_trigger", definition: "TEXT", on: db)
         default:
             break
         }
@@ -239,8 +244,7 @@ extension DatabaseManager {
     /// - Output: нет.
     /// - What: читает PRAGMA table_info и добавляет колонку, если её нет.
     /// - Dependencies: `SQLiteSafeQuery`, `db`.
-    package func addColumnIfMissing(table: String, column: String, definition: String) throws {
-        guard let db = db else { return }
+    private func addColumnIfMissing(table: String, column: String, definition: String, on db: Connection) throws {
         let existingColumns = try SQLiteSafeQuery.rows(db.prepare("PRAGMA table_info(\(table))")).compactMap { row -> String? in
             row[1] as? String
         }
@@ -275,10 +279,10 @@ extension DatabaseManager {
         try db.execute("DROP TABLE IF EXISTS messages_fts")
         
         // Recreate
-        try createTables()
-        try createIndexes()
-        try createFTS5Index()
-        try runMigrationsIfNeeded()
+        try createTables(on: db)
+        try createIndexes(on: db)
+        try createFTS5Index(on: db)
+        try runMigrationsIfNeeded(on: db)
     }
 
     /// Close the live connection and drop it, so the on-disk file is no longer
@@ -295,7 +299,7 @@ extension DatabaseManager {
     package func disconnectForReset() {
         // SQLite.swift's `Connection` closes the handle in `deinit`, so
         // releasing the strong reference is the supported way to close it.
-        db = nil
+        lifecycleLock.withLock { db = nil }
     }
 
     /// Reopen the database after a reset (creates a brand-new empty file at
@@ -307,7 +311,7 @@ extension DatabaseManager {
     package func reopenAfterReset() {
         lifecycleLock.withLock {
             guard db == nil else { return }
-            initialize()
+            openPreparedConnection()
         }
     }
 
@@ -321,17 +325,19 @@ extension DatabaseManager {
     /// - What: Full wipe: close the connection, delete the database file and its SQLite sidecars (`-journal`, `-wal`, `-shm`), then reopen a fresh empty database. This is the honest implementation of "clear app cache" — the file on disk is really gone and a clean one is recreated, instead of dropping tables into an unlinked inode.
     /// - Dependencies: `FileManager.default`, `DatabaseError.notInitialized`
     package func wipeAndReopen() throws {
-        disconnectForReset()
-        for suffix in ["", "-journal", "-wal", "-shm"] {
-            let path = dbPath + suffix
-            // Сайдкаров может не быть — это не ошибка; ошибка удаления существующего файла видна в логе.
-            guard FileManager.default.fileExists(atPath: path) else { continue }
-            AppLog.attempt("Delete database file \(path)") {
-                try FileManager.default.removeItem(atPath: path)
+        try lifecycleLock.withLock {
+            db = nil
+            for suffix in ["", "-journal", "-wal", "-shm"] {
+                let path = dbPath + suffix
+                // Сайдкаров может не быть; ошибка удаления существующего файла видна в логе.
+                guard FileManager.default.fileExists(atPath: path) else { continue }
+                AppLog.attempt("Delete database file \(path)") {
+                    try FileManager.default.removeItem(atPath: path)
+                }
             }
+            openPreparedConnection()
+            guard db != nil else { throw DatabaseError.notInitialized }
         }
-        initialize()
-        guard db != nil else { throw DatabaseError.notInitialized }
     }
     
     // MARK: - Maintenance

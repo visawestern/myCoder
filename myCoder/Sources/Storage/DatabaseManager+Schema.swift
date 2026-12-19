@@ -9,8 +9,7 @@ extension DatabaseManager {
     /// - Output: нет.
     /// - What: создаёт все таблицы схемы, если их нет.
     /// - Dependencies: `db`, таблицы/колонки.
-    package func createTables() throws {
-        guard let db = db else { return }
+    func createTables(on db: Connection) throws {
         
         // Projects table
         try db.run(projects.create(ifNotExists: true) { t in
@@ -188,8 +187,7 @@ extension DatabaseManager {
     /// - Output: нет.
     /// - What: создаёт индексы для проектов и остальных таблиц.
     /// - Dependencies: `db`.
-    package func createIndexes() throws {
-        guard let db = db else { return }
+    func createIndexes(on db: Connection) throws {
         
         // Projects indexes
         try db.run(projects.createIndex(projectLastOpenedAt, ifNotExists: true))
@@ -231,8 +229,7 @@ extension DatabaseManager {
     /// - Output: нет.
     /// - What: создаёт FTS5-таблицу по сообщениям.
     /// - Dependencies: `db` (SQLite FTS5).
-    package func createFTS5Index() throws {
-        guard let db = db else { return }
+    func createFTS5Index(on db: Connection) throws {
         
         // Standalone FTS5 table (no external content mapping to avoid column mismatch issues)
         try db.execute("""

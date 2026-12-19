@@ -11,8 +11,8 @@ import MyCoderCore
 /// `Table`, `Expression`) не помечены `Sendable`, поэтому проверку компилятора
 /// получить нельзя. Безопасность держится на двух вещах:
 /// - ссылку на связь (`db`) читают и меняют только под `connectionLock`:
-///   сброс кэша (`disconnectForReset`) и повторное открытие идут параллельно
-///   с запросами других потоков;
+///   сброс и повторное открытие сериализованы отдельно; связь публикуется
+///   только после подготовки схемы, а запросы могут дочитать старый снимок;
 /// - сами запросы сериализует `Connection`: у SQLite.swift своя
 ///   последовательная очередь на каждую связь.
 /// Колонки (`Table`, `Expression`) — неизменяемые `let`.
@@ -27,9 +27,8 @@ package final class DatabaseManager: @unchecked Sendable {
     /// `db = nil` при сбросе кэша в другом — гонка данных за ссылку.
     private let connectionLock = NSLock()
     private var connectionStorage: Connection?
-    /// Делает «проверить, что связи нет, и открыть» одним шагом: два
-    /// одновременных `reopenAfterReset` иначе открыли бы две связи.
-    /// Отдельный от `connectionLock`, потому что `initialize` сам читает `db`.
+    /// Сериализует операции открытия, отсоединения и очистки. Не блокирует
+    /// обычные запросы: они читают снимок под коротким `connectionLock`.
     let lifecycleLock = NSLock()
 
     /// Текущая связь с базой; `nil` до открытия и после `disconnectForReset`.
@@ -236,7 +235,7 @@ package final class DatabaseManager: @unchecked Sendable {
             }
             self.dbPath = appDir.appendingPathComponent(MyCoderPaths.globalDatabaseFilename).path
         }
-        initialize()
+        openPreparedConnection()
     }
     
     /// Create in-memory database for testing purposes
@@ -254,13 +253,14 @@ package final class DatabaseManager: @unchecked Sendable {
     package init(inMemory: Bool) {
         self.isInMemory = true
         self.dbPath = ":memory:"
-        initialize()
+        openPreparedConnection()
     }
     
     /// - Input: none (uses `dbPath`).
     /// - Output: none; `db` is open when the file could be opened.
     /// - What: opens the database, creates missing tables, brings the schema
-    ///   up to date, then builds indexes and the search index. Migrations run
+    ///   up to date, then builds indexes and the search index. Constructors
+    ///   call before publishing self; reopens hold the lifecycle lock. Migrations run
     ///   BEFORE the indexes: an index over a new column used to fail on an old
     ///   file, which aborted start-up before the migration that adds the
     ///   column, every launch (audit 2026-12-11, F28). Each later step runs
@@ -268,29 +268,32 @@ package final class DatabaseManager: @unchecked Sendable {
     ///   every start, so a half-migrated file heals itself.
     /// - Dependencies: SQLite.swift, `createTables`, `runMigrationsIfNeeded`,
     ///   `ensureLatestSchemaColumns`, `createIndexes`, `createFTS5Index`.
-    package func initialize() {
+    func openPreparedConnection() {
+        let connection: Connection
         do {
-            let connection = try Connection(dbPath)
+            connection = try Connection(dbPath)
             connection.busyTimeout = 30.0
-            db = connection
         } catch {
            AppLog.append("❌ DatabaseManager open error: \(error)")
             return
         }
-        let steps: [(String, () throws -> Void)] = [
-            ("tables", createTables),
-            ("migrations", runMigrationsIfNeeded),
-            ("schema columns", ensureLatestSchemaColumns),
-            ("indexes", createIndexes),
-            ("search index", createFTS5Index),
+        let steps: [(String, (Connection) throws -> Void)] = [
+            ("tables", createTables(on:)),
+            ("migrations", runMigrationsIfNeeded(on:)),
+            ("schema columns", ensureLatestSchemaColumns(on:)),
+            ("indexes", createIndexes(on:)),
+            ("search index", createFTS5Index(on:)),
         ]
         for (name, step) in steps {
             do {
-                try step()
+                try step(connection)
             } catch {
                AppLog.append("❌ DatabaseManager init error (\(name)): \(error)")
             }
         }
+        // The lifecycle caller still owns this connection. Publishing before
+        // schema setup lets concurrent queries observe an empty database.
+        db = connection
     }
     
 }
