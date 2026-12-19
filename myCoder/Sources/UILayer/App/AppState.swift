@@ -19,7 +19,13 @@ package class AppState: ObservableObject {
         MyCoderAPIServer.appendLog("💀 AppState.deinit: id=\(instanceID)")
     }
     /// The UserDefaults instance used for persistence (tests inject their own).
-    package var defaults: UserDefaults = .standard
+    package var defaults: UserDefaults = .standard {
+        didSet { layout.defaults = defaults }
+    }
+    /// Раскладка окна — свой владелец (книга, п. 3.2).
+    package let layout = LayoutState()
+    /// Связь с провайдерами — свой владелец (книга, п. 3.2).
+    package let providerStatus = ProviderStatusState()
 
     /// Шов открытия папки в Finder именно этого инстанса (не глобал):
     /// тесты ставят рекордер на своём `AppState` и не трогают чужие швы.
@@ -38,15 +44,8 @@ package class AppState: ObservableObject {
             applyContextModeForSelectedSession()
         }
     }
-    @Published package var showTerminal = false
-    @Published package var showGoal = false { didSet { defaults.set(showGoal, forKey: "com.mycoder.showGoal"); if showGoal, consoleVisible { consoleVisible = false } } }
     /// Monotonic counter; incremented to move keyboard focus into the message input.
     @Published package var inputFocusRequest = 0
-    @Published package var consoleVisible = false { didSet { if consoleVisible, showGoal { showGoal = false } } }
-    /// Где показывать консоль: справа в сайдбаре или внизу с терминалом.
-    @Published package var consolePlacement: ConsolePlacement = .rightSidebar {
-        didSet { defaults.set(consolePlacement.rawValue, forKey: "com.mycoder.consolePlacement") }
-    }
     /// Кнопка «все инструменты на этот ход» (книга, п. 2.3): без сужения классификатором.
     @Published package var forceAllToolsForTurn = false
     /// Enable the in-input command palette dropdown (plan Раздел 6 Блок 3 п.30); saved across launches (M11).
@@ -145,20 +144,14 @@ package class AppState: ObservableObject {
 
     @Published package var selectedModel = ""
     @Published package var selectedProviderID = ""
-    @Published package var providerConnectivity: [String: Bool] = [:]
     @Published package var maxTokens = true
     @Published package var askBeforeChanges = true
-    @Published package var sidebarVisible = true
     
     @Published package var serverConnected = false
     @Published package var serverHost = "127.0.0.1"
     @Published package var serverPort = 4096
     @Published package var serverProviders: [MimoProviderResponse] = []
     @Published package var customProviders: [CustomProvider] = []
-    /// Per-provider result of the last model refresh. Exposed in Settings so a
-    /// bad URL, authentication failure, or unsupported response is actionable
-    /// instead of looking like a mysterious empty model list.
-    @Published package var providerModelLoadMessages: [String: String] = [:]
     /// Bumped whenever a local/web provider config or custom-provider list is
     /// saved. Provider options are computed from disk-backed stores, so without
     /// this SwiftUI would not re-render the chat model menu after a Settings
@@ -463,9 +456,8 @@ package class AppState: ObservableObject {
         contextMode = ContextModeLogic.migrated(
             stored: defaults.string(forKey: ContextMode.storageKey),
             legacyPointContext: defaults.object(forKey: "com.mycoder.pointContextEnabled") as? Bool ?? true)
-        showGoal = defaults.bool(forKey: "com.mycoder.showGoal")
-        consolePlacement = ConsolePlacement(
-            rawValue: defaults.string(forKey: "com.mycoder.consolePlacement") ?? "") ?? .rightSidebar
+        layout.defaults = defaults
+        layout.restore()
         inputDropdownEnabled = defaults.object(forKey: "com.mycoder.inputDropdownEnabled") as? Bool ?? true
         selectedVariant = {
             if let saved = defaults.string(forKey: "com.mycoder.selectedVariant"), !saved.isEmpty {

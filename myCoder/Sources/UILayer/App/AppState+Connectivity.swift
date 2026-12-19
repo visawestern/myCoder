@@ -12,6 +12,9 @@ extension AppState {
         // API work. Cache briefly: connectivity is session-scoped and flips
         // on minute timescales (login/logout/session expiry), never within
         // seconds, so a 5 s TTL keeps the status dot truthful.
+        // Чтение поля регистрирует зависимость представления от связи
+        // выбранного провайдера (`@Observable`) и при попадании в кэш.
+        _ = providerStatus.connectivity[selectedProviderID]
         let now = Date()
         if let cache = providerConnectedCache,
            cache.key == selectedProviderID,
