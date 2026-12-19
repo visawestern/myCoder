@@ -26,6 +26,12 @@ package class AppState: ObservableObject {
     package let layout = LayoutState()
     /// Связь с провайдерами — свой владелец (книга, п. 3.2).
     package let providerStatus = ProviderStatusState()
+    package let generation = GenerationState()
+    package let git = GitPanelState()
+    package let sidebar = SidebarState()
+    package let presentation = PresentationState()
+    package let routing = RoutingState()
+    package let tabs = WorkspaceTabsState()
 
     /// Шов открытия папки в Finder именно этого инстанса (не глобал):
     /// тесты ставят рекордер на своём `AppState` и не трогают чужие швы.
@@ -44,51 +50,11 @@ package class AppState: ObservableObject {
             applyContextModeForSelectedSession()
         }
     }
-    /// Monotonic counter; incremented to move keyboard focus into the message input.
-    @Published package var inputFocusRequest = 0
-    /// Кнопка «все инструменты на этот ход» (книга, п. 2.3): без сужения классификатором.
-    @Published package var forceAllToolsForTurn = false
     /// Enable the in-input command palette dropdown (plan Раздел 6 Блок 3 п.30); saved across launches (M11).
     @Published package var inputDropdownEnabled = true { didSet { defaults.set(inputDropdownEnabled, forKey: "com.mycoder.inputDropdownEnabled") } }
-    @Published package var showSearch = false
-    @Published package var showProjectCreation = false
-    /// Distinguishes the two entries in the sidebar's New Project dropdown:
-    /// gated until the project specification is finished or force-finished).
-    @Published package var projectCreationMode: ProjectCreationMode = .empty
-    /// Project whose spec wizard is currently blocking the chat area.
-    @Published package var activeSpecWizardProjectPath: String?
-    /// Чат, поверх которого открыт визард (nil — стартовый экран проекта).
-    @Published package var specWizardHostSessionID: String?
-    /// Незаконченные визарды: путь проекта → id его чата (пометка на вкладке).
-    @Published package var unfinishedWizardChats: [String: String] = [:]
     /// Paths the user explicitly left this session. Restarting the app forgets
     /// this, so an unfinished draft still gates chat after a relaunch.
     package var dismissedSpecWizardPaths: Set<String> = []
-    /// Coder prompt that must be sent once the selected chat is loaded.
-    @Published package var pendingSpecNodePrompt: PendingSpecNodePrompt?
-    @Published package var isStreaming = false
-    @Published package var isLoading = false
-    /// Sessions with a live model turn (streaming or waiting for a plan
-    /// question); the sidebar shows an activity indicator on those rows.
-    @Published package var streamingSessionIDs: Set<String> = []
-    /// Session whose chat history load is currently in flight. The composer
-    /// shows the loading line while this is non-nil (mirrors
-    /// `MessageStore.loadingSessionID`).
-    @Published package var loadingChatSessionID: String?
-    /// Sessions with a context-assembly run in flight (C1). The composer line
-    /// and the send guard read the SELECTED session's entry only, so a run in
-    /// one chat never paints or blocks another chat.
-    @Published package var contextCompilingSessionIDs: Set<String> = []
-    /// Current stage line per session (C1).
-    @Published package var contextPreparationStages: [String: String] = [:]
-    /// Complete context-assembly journal per session (C1). The composer status
-    /// line is a spoiler over the selected chat's journal.
-    @Published package var contextAssemblyLogs: [String: ContextAssemblyLogLogic.Log] = [:]
-    /// Compaction that follows a model switch into a smaller context window.
-    /// The chat compacts before it continues; the user can stop the
-    /// compaction, roll it back, or pick a model with a larger window
-    /// (user directive 2026-11-08).
-    @Published package var modelSwitchCompactionNotice: ModelSwitchCompactionNotice?
     /// Режим контекста текущего чата (директива 2026-12-05): обычный/точечный/
     /// оркестратор; прежние переключатели — проекции (см. AppState+ContextMode).
     @Published package var contextMode: ContextMode = .normal {
@@ -162,29 +128,12 @@ package class AppState: ObservableObject {
     /// signal to recalculate the window right after a Settings edit (C6).
     @Published package private(set) var modelMetadataRevision = 0
 
-    /// M1 model router: active routing configuration for the current
-    /// project/chat. Loaded from `ModelRoutingStore` whenever the project or
-    /// the open chat changes; assignments survive switching back to single
-    /// mode (they are kept as an inactive configuration).
-    @Published package var modelRoutingConfiguration = ModelRoutingConfiguration()
-    /// Whether the routing editor edits a chat override (true) or the project
-    /// default (false).
-    @Published package var modelRoutingScopeIsChat = false
-    /// Actually executed route nodes of the open chat — the panel only ever
-    /// shows real runs, never promised ones. Mutated only through the routing
-    /// APIs in `AppState+Routing.swift` (the setter must stay reachable from
-    /// that extension file, so it is internal, not private(set)).
-    @Published package var modelRouteJournal: [TurnRouteJournalEntry] = []
-    /// Bumped on every routing save so the composer label re-renders.
-    @Published package var modelRoutingRevision = 0
 
     @Published package var workspaces: [Workspace] = []
     /// Lightweight registry snapshot used to reconcile sidebar visibility with
     /// Storage archive actions without hiding an unknown legacy workspace.
     @Published package var projectRegistryEntries: [ProjectRegistryEntry] = []
     package var isNavigatingHistory = false
-    /// Pending message from local API. ChatPanelView observes this to trigger sends.
-    @Published package var apiPendingMessage: String?
     
     /// Guards navigationHistory/navigationIndex mutations. The `selectedWorkspace`
     /// didSet can fire from any thread (tests, background init tasks), so the
@@ -242,8 +191,6 @@ package class AppState: ObservableObject {
             navigationLock.unlock()
         }
     }
-    @Published package var navigationHistory: [Workspace] = []
-    @Published package var navigationIndex: Int = -1
     @Published package var settings = AppSettings.load() {
         didSet {
             settings.save()
@@ -273,85 +220,12 @@ package class AppState: ObservableObject {
             defaults.set(agentMode.rawValue, forKey: "com.mycoder.agentMode")
         }
     }
-    @Published package var showSettings = false
-    @Published package var showRemoteConnection = false
-    /// Панель защищённого соединения myCoder ↔ myCoder.
-    @Published package var showMyCoderRemote = false
-    /// Открытые вкладки проектов (тонкая полоса над чатом).
-    @Published package var openProjectTabIDs: [String] = []
-    /// Недавние проекты в порядке использования.
-    @Published package var recentProjectTabIDs: [String] = []
-    /// Открытые вкладки ЧАТОВ в строке заголовка окна (порядок слева направо).
-    @Published package var openChatTabs: [ChatTab] = []
-    /// Стек недавно закрытых вкладок для меню «Вернуть закрытую вкладку»
-    /// (не больше ChatTabStripLogic.maxRecentlyClosed записей).
-    @Published package var recentlyClosedChatTabs: [ChatTab] = []
-    @Published package var settingsTab: SettingsTab = .general
-    /// Execution steps per chat (C2). The header badge and the right panel
-    /// read the SELECTED chat's steps, so a plan from chat A never appears in
-    /// chat B.
-    @Published package var stepsBySessionID: [String: [TaskStep]] = [:]
     @Published package var pendingQuestionRequest: PendingQuestionRequest?
-    @Published package var vcsChanges: [MimoVcsFileDiff] = []
-    @Published package var sessionGitTotals = SessionGitTotals(additions: 0, deletions: 0)
-    /// Sub-agent chats of the selected session, shown in the right panel
-    /// between the GitHub tools and the plan. Clicking a row navigates into
-    /// the child chat transcript.
-    @Published package var subagentSessions: [ChatSession] = []
-    /// Parent chat when the selected session is a sub-agent. The right panel
-    /// keeps a back breadcrumb and lists the child's siblings instead of
-    /// emptying itself after navigation.
-    @Published package var subagentParentSession: ChatSession?
-    @Published package var gitBranch = "main"
-    @Published package var gitBranches: [String] = []
-    @Published package var gitStatusMessage: String?
-    /// Set by slash commands (`/commit`, `/pr`, `/review`) to open the
-    /// corresponding git dialog (E08, Раздел 5 п.13/15/16). ContentView
-    /// presents one `.sheet(item:)` that switches on this value.
-    @Published package var pendingGitAction: GitUIAction?
-    /// Set when a project is opened and its database fails the open-time
-    /// integrity check (E04, Раздел 8 п.48). ContentView offers to restore
-    /// the latest auto-backup.
-    @Published package var projectIntegrityAlert: ProjectIntegrityAlert?
-    @Published package var gitRepositoryPath: String?
     /// DI-швы для headless-тестов: подменяют реальные git-процессы.
     /// Дефолт nil — прод-поведение `GitRepository.commitAll/push`.
     package var gitCommitRunner: (@Sendable (String, String) async throws -> GitOperationResult)?
     package var gitPushRunner: (@Sendable (String) async throws -> GitOperationResult)?
-    @Published package var workspaceSortOrder: WorkspaceSortOrder = .recentUse
-    @Published package var workspaceViewMode: WorkspaceViewMode = .list
-    @Published package var workspaceFilterQuery: String = ""
-    @Published package var workspaceFilterPreset: WorkspaceFilterPreset = .all
-    @Published package var showWorkspaceSearchField = false
-    @Published package var workspacesSectionExpanded = true
-    /// Chats of every project, keyed by project id. Loaded per project so the
-    /// sidebar can show every project's children instead of only the selected
-    /// project's (F71).
-    @Published package var sidebarProjectSessions: [String: [ChatSession]] = [:]
-    /// Sub-agent chats of every loaded sidebar chat, keyed by the parent chat id.
-    @Published package var sidebarChildrenByParentID: [String: [ChatSession]] = [:]
-    /// Parent chats whose sub-agent list is expanded in the sidebar.
-    @Published package var expandedSidebarChatIDs: Set<String> = []
-    /// Chats that belong to no project. Each one becomes its own top-level
-    /// sidebar row (F71).
-    @Published package var sidebarProjectlessSessions: [ChatSession] = []
-    /// Sidebar rows pinned to the top (project ids and project-less chat ids).
-    @Published package var pinnedSidebarItemIDs: Set<String> = []
-    /// Quick archive popover from the sidebar (plan Раздел 11 Блок 2 п.16).
-    @Published package var showArchivePopover = false
-    @Published package var showNotifications = false
-    @Published package var showWorkspacesOverview = false
-    @Published package var showBranchPicker = false
-    @Published package var showRemoveProviderConfirmation = false
-    @Published package var pendingProviderToDelete: CustomProvider?
     @Published package var notificationService = NotificationService()
-    /// One-shot "show this message" request raised by a notification tap.
-    /// ChatPanelView consumes it after the target chat's history is loaded.
-    @Published package var messageFocusRequest: MessageFocusRequest?
-    @Published package var transientProviderNotification: AppNotification? = nil
-    /// Short-lived feedback for shell actions such as Cmd+Option+Z.
-    @Published package var shellActionNotice: String?
-    @Published package var shellActionNoticeTone: UndoActionFeedbackTone = .success
     private var providersObserver: NSObjectProtocol? = nil
     private var subagentObserver: NSObjectProtocol? = nil
     private var modelMetadataObserver: NSObjectProtocol? = nil
@@ -387,8 +261,6 @@ package class AppState: ObservableObject {
     package var mimoClient: MimoServeClient
     package var isSyncingAccessLevel = false
     package let gitRefreshCoalescer = GitRefreshCoalescer()
-    /// Число идущих git-операций; меняется только begin/endGitBusy.
-    @Published package var gitBusyCount = 0
     
     // Database integration. Production defaults to the shared bridge; tests
     // and embedders can provide isolated storage per AppState instance.
@@ -435,7 +307,7 @@ package class AppState: ObservableObject {
         self.mimoClient = MimoServeClient(host: initialHost, port: initialPort)
         self.serverConnectionManager = MimoServeConnectionManager(client: mimoClient)
         self.defaults = defaults
-        self.expandedSidebarChatIDs = SidebarChatExpansionStore.load(defaults: defaults)
+        sidebar.expandedSidebarChatIDs = SidebarChatExpansionStore.load(defaults: defaults)
         MyCoderAPIServer.appendLog("🆕 AppState.init: id=\(instanceID)")
 
         // Браузерная сессия AntiBrowser пошла в работу — сразу показываем
@@ -541,25 +413,8 @@ package class AppState: ObservableObject {
     
     /// Current session goal, shown in the TopBar (plan Раздел 5 Блок 1 п.9).
 
-    // Сеттер не private: запись журнала живёт в AppState+WebPanel (лимит
-    // 600 строк основного файла), других мест записи нет.
-    @Published package var webBrowserActionJournal: [WebBrowserActionRecord] = WebBrowserActionJournal.load()
 
-    /// User directive 2026-09-09: the web provider's live browser page must be
-    /// VISIBLE inside the chat as a mini-preview while a web provider is
-    /// selected — no hidden offscreen window. The panel shows the AntiBrowser
-    /// cast of the provider's tab, which keeps its login, conversation and
-    /// in-flight stream across requests; switching chats points the panel at
-    /// that chat's tab, exactly like opening another tab of the same site.
-    /// Non-web providers leave the panel untouched (it keeps showing the last
-    /// web provider's page).
-    @Published package var webBrowserPanelConfig: WebBrowserPanelConfig?
 
-    /// Last web provider whose panel was shown. Hiding the panel clears
-    /// `webBrowserPanelConfig` but keeps this id, so the top-bar Browser
-    /// button can re-open the same tab (login and stream intact) even when the
-    /// composer currently points at a non-web provider.
-    @Published package var webBrowserLastProviderID: String?
 
     /// Always-on cast of the active browser tab. It survives hiding the chat
     /// panel, so the right-sidebar CHROMECAST PiP keeps showing the live page.
