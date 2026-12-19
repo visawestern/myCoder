@@ -53,3 +53,64 @@ struct SessionTranscriptLogicTests {
         #expect(SessionTranscriptLogic.fileName(title: String(repeating: "x", count: 200)).count <= 63)
     }
 }
+
+@MainActor
+@Suite("Session transcript redaction")
+struct SessionTranscriptRedactionTests {
+
+    @Test(arguments: [false, true])
+    func sidebarTranscriptMasksRecordedValues(escapeSlashes: Bool) throws {
+        let fixture = "FIXTURE8-1/\"\\\n秘密-sentinel-8.1-x74n"
+        let titleKey = "FIXTURE81_UNIQUE_TITLE_x74n"
+        SecretRedactor.register(fixture)
+        SecretRedactor.register(titleKey)
+        let title = "Отчёт 中 \(titleKey)"
+        let note = "Примечание 🧪: \(fixture)"
+        let ordinary = "Строки: ё, 中, 🙂; обычные / \\ \" без изменений."
+        let data = try JSONSerialization.data(
+            withJSONObject: ["sample": fixture, "ordinary": ordinary],
+            options: escapeSlashes ? [.sortedKeys] : [.sortedKeys, .withoutEscapingSlashes]
+        )
+        let args = String(decoding: data, as: UTF8.self)
+        let original = Message(
+            role: .assistant,
+            content: ordinary + "\n" + fixture,
+            toolCalls: nil,
+            isStreaming: false,
+            parts: [
+                .toolCall(name: "read_file", args: args, result: fixture + "\n" + ordinary, callID: "fake-call"),
+                .orchestratorNote(note)
+            ],
+            isFinished: true
+        )
+
+        let markdown = SessionTranscriptLogic.markdown(
+            title: title,
+            messages: [original],
+            exportedAt: Date(timeIntervalSince1970: 0)
+        )
+        let containsFixture = markdown.contains("sentinel-8.1-x74n")
+        let containsTitleKey = markdown.contains(titleKey)
+        #expect(!containsFixture)
+        #expect(!containsTitleKey)
+        #expect(markdown.hasPrefix("# Отчёт 中 \(SecretRedactor.mask(titleKey))\n"))
+        #expect(markdown.contains(ordinary + "\n" + SecretRedactor.mask(fixture)))
+        #expect(markdown.contains("Примечание 🧪: " + SecretRedactor.mask(fixture)))
+        #expect(markdown.contains("\n```\n" + SecretRedactor.mask(fixture) + "\n" + ordinary + "\n```"))
+
+        let prefix = "`tool: read_file` "
+        let argumentLine = try #require(markdown.split(separator: "\n").first { $0.hasPrefix(prefix) })
+        let decoded = try #require(JSONSerialization.jsonObject(
+            with: Data(argumentLine.dropFirst(prefix.count).utf8)
+        ) as? [String: String])
+        let maskedSample = decoded["sample"] == SecretRedactor.mask(fixture)
+        #expect(maskedSample)
+        #expect(decoded["ordinary"] == ordinary)
+
+        let name = SessionTranscriptLogic.fileName(title: title)
+        let nameContainsTitleKey = name.contains(titleKey)
+        #expect(!nameContainsTitleKey)
+        #expect(name.hasPrefix("Отчёт 中 "))
+        #expect(name.hasSuffix(".md"))
+    }
+}
