@@ -97,15 +97,20 @@ package enum OpenCodeServeClient {
         return "\(base)/session/\(sessionID)/message"
     }
 
-    /// - Input: модель, текст, провайдер.
+    /// - Input: модель, текст, провайдер и необязательный id сообщения.
     /// - Output: JSON-тело сообщения.
-    /// - What: собирает model и parts с текстовой частью.
+    /// - What: собирает model и parts; не добавляет messageID, если он не задан.
     /// - Dependencies: `JSONValue`, `MessageContentPart`.
-    package static func messageBody(modelID: String, text: String, providerID: String = "opencode") -> JSONValue {
-        [
+    package static func messageBody(modelID: String, text: String, providerID: String = "opencode",
+                                    messageID: String? = nil) -> JSONValue {
+        var body: [String: JSONValue] = [
             "model": ["providerID": .string(providerID), "modelID": .string(modelID)],
             "parts": [MessageContentPart.text(text).json],
         ]
+        if let messageID {
+            body["messageID"] = .string(messageID)
+        }
+        return .object(body)
     }
 
     /// - Input: JSON-ответ.
@@ -185,8 +190,8 @@ package enum OpenCodeServeClient {
         let sid = try await resolveSession(baseURL: baseURL, headers: jsonHeaders,
                                            sessionID: sessionID, text: text, transport: transport)
         try Task.checkCancellation()
-        let msgBody = try messageBody(modelID: modelID, text: text, providerID: providerID)
-            .setting("messageID", to: .string(messageID)).encoded()
+        let msgBody = try messageBody(modelID: modelID, text: text, providerID: providerID,
+                                      messageID: messageID).encoded()
         guard let (status, data) = await transport.post(url: messageURL(baseURL: baseURL, sessionID: sid), headers: jsonHeaders, body: msgBody) else {
             throw OpenCodeServeError.transport("No response from \(baseURL)")
         }
@@ -336,8 +341,8 @@ package enum OpenCodeServeClient {
         let sid = try await resolveSession(baseURL: baseURL, headers: jsonHeaders,
                                            sessionID: sessionID, text: text, transport: transport)
         try Task.checkCancellation()
-        let msgBody = try messageBody(modelID: modelID, text: text, providerID: providerID)
-            .setting("messageID", to: .string(messageID)).encoded()
+        let msgBody = try messageBody(modelID: modelID, text: text, providerID: providerID,
+                                      messageID: messageID).encoded()
         guard let (status, data) = await transport.post(url: promptAsyncURL(baseURL: baseURL, sessionID: sid), headers: jsonHeaders, body: msgBody) else {
             throw OpenCodeServeError.transport("No response from \(baseURL)")
         }
