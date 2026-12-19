@@ -31,10 +31,10 @@ struct LocalTurnToolRuntimeTests {
     }
 
     private func runtime(root: URL, presenter: FakePresenter, mode: AgentMode = .build,
-                         state: DirectTurnEngineState = DirectTurnEngineState()) -> LocalTurnToolRuntime {
+                         state: DirectTurnEngineState? = nil) -> LocalTurnToolRuntime {
         LocalTurnToolRuntime(
             executor: ProjectWebToolExecutor(projectRoot: root.path, accessLevel: .askBeforeChanges),
-            state: state, presenter: presenter, assistantID: "a1", sessionID: nil,
+            state: state ?? DirectTurnEngineState(), presenter: presenter, assistantID: "a1", sessionID: nil,
             projectRoot: root.path, agentMode: mode, accessLevel: { .askBeforeChanges },
             phases: TurnPhaseCenter())
     }
