@@ -12,6 +12,7 @@ extension ChatPanelView {
     ///   `prepareMarkdownPrewarmProfile`, `SessionReloadLogic`, `loadSessionMessages`,
     ///   `appState.showPanelForChatIfPooled`.
     package func handleSelectedSessionChange(_ newSessionID: String?) {
+        messageStore.cancelOpeningHistory()
         guard let sessionID = newSessionID else {
             // Detach, do not clear: a model turn started in another chat keeps
             // streaming into its own feed and must survive "no chat selected".

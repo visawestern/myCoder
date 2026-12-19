@@ -131,6 +131,11 @@ package class MessageStore: ObservableObject {
     package var lastStreamingPublishAt: TimeInterval = 0
     package var isStreamingPublishScheduled = false
 
+    /// The visible chat owns only one network history request. A new visit
+    /// to the same ID must not accept the completion from its earlier visit.
+    @MainActor package var openingHistory: Task<Void, Never>?
+    @MainActor package var openingHistoryID: UUID?
+
     package init(maxVisible: Int = 100,
          pruneBuffer: Int = 30,
          streamingWriter: StreamingMessageWriter? = nil,
