@@ -55,14 +55,11 @@ package enum SessionSendLogic {
     ) -> MessageSendOptions {
         let agent = sendMode(for: agentMode)
         AppLog.append("📍 buildSendOptions: selectedProviderID=\(selectedProviderID), modelID=\(modelID)")
-        // Web providers are not part of the myCoder Serve provider catalog.
-        // Preserve the explicit `web:<config-id>` so the serve-only resolver
-        // does not erase it and trigger "Select a provider" before routing.
-        // Same for local provider ids (Ollama/OpenCode/ACP): they never appear
-        // in the serve catalog, and erasing them breaks local sends.
+        // History keeps its original provider ID; new wire options do not.
         let providerID: String?
-        if selectedProviderID.hasPrefix("web:")
-            || localProviderIDs.contains(selectedProviderID) {
+        if RetiredProviderSelection.matches(selectedProviderID, custom: customProviders, local: []) {
+            providerID = nil
+        } else if localProviderIDs.contains(selectedProviderID) {
             providerID = selectedProviderID
             AppLog.append("📍 buildSendOptions: preserved providerID=\(providerID ?? "nil")")
         } else {

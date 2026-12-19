@@ -214,7 +214,7 @@ struct AppStateCustomProviderModelsTests {
     func refreshLocalModels() async throws {
         let state = makeState()
         LocalProviderLogic.save([
-            LocalProviderConfig(id: "l1", kind: .ollama, isEnabled: true,
+            LocalProviderConfig(id: "l1", kind: .strata, isEnabled: true,
                                models: ["old"])
         ], defaults: state.defaults)
 

@@ -128,40 +128,6 @@ struct WebEffortFromLabelTests {
     }
 }
 
-@MainActor
-@Suite("WebChatError descriptions")
-struct WebChatErrorTests {
-
-    @Test func modelNotFoundDescription() {
-        let err = WebChatError.modelNotFound("GPT-5")
-        #expect(err.errorDescription?.contains("GPT-5") == true)
-    }
-
-    @Test func modeNotFoundDescription() {
-        let err = WebChatError.modeNotFound("Deep Research")
-        #expect(err.errorDescription?.contains("Deep Research") == true)
-    }
-
-    @Test func noModelSelectorDescription() {
-        let err = WebChatError.noModelSelector
-        #expect(err.errorDescription != nil)
-    }
-
-    @Test func remainingCasesHaveHonestDescriptions() {
-        #expect(WebChatError.effortNotFound("high").errorDescription == "Effort level 'high' not found")
-        #expect(WebChatError.modelInjectionFailed("m-fail").errorDescription == "m-fail")
-        #expect(WebChatError.effortInjectionFailed("e-fail").errorDescription == "e-fail")
-        #expect(WebChatError.remoteChatBindingFailed("r-fail").errorDescription == "r-fail")
-        #expect(WebChatError.providerLimitReached("p-limit").errorDescription == "p-limit")
-        #expect(WebChatError.selectorNotFound("#send").errorDescription?.contains("#send") == true)
-        #expect(WebChatError.responseTimeout.errorDescription?.contains("did not confirm a new response") == true)
-        #expect(WebChatError.noSession.errorDescription == "No active web session")
-        #expect(WebChatError.captchaResolutionTimedOut.errorDescription?.contains("wait timed out") == true)
-        #expect(WebChatError.captchaResolutionAborted.errorDescription?.contains("logged out") == true)
-        #expect(WebChatError.sessionLoggedOut.errorDescription?.contains("logged out") == true)
-        #expect(WebChatError.kimiInterrupted.errorDescription?.contains("turn continues") == true)
-    }
-}
 
 @MainActor
 @Suite("WebProviderCatalog selectors with new fields")

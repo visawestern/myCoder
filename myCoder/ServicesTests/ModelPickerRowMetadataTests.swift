@@ -113,9 +113,9 @@ struct ModelPickerRowMetadataTests {
 
     @Test("canBeInternal is true for an enabled local provider")
     func canBeInternalLocalEnabled() {
-        let local = LocalProviderConfig(id: "ollama", kind: .ollama, host: "127.0.0.1", port: 11434, isEnabled: true, models: [])
+        let local = LocalProviderConfig(id: "strata", kind: .strata, host: "127.0.0.1", port: 8399, isEnabled: true, models: [])
         #expect(ModelPickerRowMetadataBuilder.canBeInternalForProvider(
-            providerID: "ollama",
+            providerID: "strata",
             modelIDs: ["a"],
             customProviders: [],
             localProviders: [local],
@@ -123,10 +123,10 @@ struct ModelPickerRowMetadataTests {
         ))
     }
 
-    @Test("canBeInternal is true for a server catalog provider")
+    @Test("canBeInternal rejects a catalog without a direct API")
     func canBeInternalServerProvider() {
         let servers = [MimoProviderResponse(id: "nvidia", name: "NVIDIA", models: [:])]
-        #expect(ModelPickerRowMetadataBuilder.canBeInternalForProvider(
+        #expect(!ModelPickerRowMetadataBuilder.canBeInternalForProvider(
             providerID: "nvidia",
             modelIDs: ["a"],
             customProviders: [],

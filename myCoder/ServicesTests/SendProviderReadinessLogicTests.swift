@@ -20,8 +20,8 @@ struct SendProviderReadinessLogicTests {
         #expect(error?.contains("web provider") == true)
     }
 
-    @Test("connected web route is ready without Serve")
-    func connectedWebRouteDoesNotNeedServe() {
+    @Test("archived web route cannot be used even if previously connected")
+    func connectedWebRouteDoesNotNeedServeNoLongerAllowed() {
         #expect(SendProviderReadinessLogic.connectionValidationError(
             serverConnected: false,
             selectedProviderID: "web:qwen",
@@ -30,7 +30,7 @@ struct SendProviderReadinessLogicTests {
             webProviderIDs: ["qwen"],
             serverProviderIDs: [],
             webConnected: true
-        ) == nil)
+        ) != nil)
     }
 
     @Test("disconnected known Serve provider names Serve in the actionable error")

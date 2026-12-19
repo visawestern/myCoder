@@ -20,12 +20,10 @@ struct ChunkedSendSequencerTests {
         #expect(ChunkedSendSequencer.strategy(for: .none) == .singleRequest)
     }
 
-    @Test("Web/ACP/serve маршруты — последовательные запросы")
+    @Test("ACP/serve маршруты — последовательные запросы")
     func sequentialRoutesUseSequentialRequests() {
-        #expect(ChunkedSendSequencer.strategy(for: .web(configID: "w")) == .sequentialRequests)
         #expect(ChunkedSendSequencer.strategy(for: .acp) == .sequentialRequests)
         #expect(ChunkedSendSequencer.strategy(for: .mimoServe) == .sequentialRequests)
-        #expect(ChunkedSendSequencer.strategy(for: .openCodeServe(baseURL: "u", headers: [:], providerID: "p", model: "m")) == .sequentialRequests)
     }
 
     @Test("Пустой список — пустые пейлоады")

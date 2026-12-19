@@ -33,15 +33,5 @@ struct TransportErrorVisibilityTests {
         #expect(lines.value.isEmpty)
     }
 
-    @Test("Пустой data-кадр serve-потока — не ошибка, битый — в логе")
-    func serveEventFrames() {
-        let lines = SendableBox<[String]>([])
-        AppLog.$failureSink.withValue({ line in lines.mutate { $0.append(line) } }) {
-            #expect(OpenCodeServeClient.parseStreamEvent("data:") == nil)
-            #expect(lines.value.isEmpty)
-            #expect(OpenCodeServeClient.parseStreamEvent("data: {not json") == nil)
-        }
-        #expect(lines.value.count == 1)
-        #expect(lines.value.first?.contains("{not json") == true)
-    }
+
 }

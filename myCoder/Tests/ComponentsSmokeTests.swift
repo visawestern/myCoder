@@ -206,18 +206,6 @@ struct ComponentsSmokeTests {
             state: state, sizes: [CGSize(width: 800, height: 160)])
     }
 
-    @Test("CustomModelEditor и WebProviderLoginView")
-    func webProviderEditors() {
-        let state = ViewSmokeHarness.makeState("web-editors")
-        var config = WebProviderConfig(vendor: .kimi)
-        config.manuallyAddedModels = ["manual-model"]
-        ViewSmokeHarness.render(
-            CustomModelEditor(config: .constant(config), onSave: {}),
-            state: state, sizes: [CGSize(width: 600, height: 300)])
-        ViewSmokeHarness.render(
-            WebProviderLoginView(config: config, onConfirmed: {}),
-            state: state, sizes: [CGSize(width: 700, height: 500)])
-    }
 
     @Test("AgentResourceLibraryView: скиллы и MCP, с поиском и без")
     func resourceLibrary() {

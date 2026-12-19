@@ -4,9 +4,9 @@ import SwiftUI
 /// Блок 4 + Раздел 9 Блок 3). Uses ProviderAutoDetector / LocalProviderLogic.
 package struct LocalProvidersSection: View {
     @EnvironmentObject package var appState: AppState
-    @State private var address: String = "localhost:11434"
-    @State private var detectUsername: String = ""
-    @State private var detectPassword: String = ""
+    @State private var address: String = "localhost:8399"
+    @State private var detectUsername = ""
+    @State private var detectPassword = ""
     @State private var detecting = false
     @State private var detectResult: String = ""
     @State private var locals: [LocalProviderConfig] = LocalProviderLogic.load()
@@ -19,13 +19,13 @@ package struct LocalProvidersSection: View {
             Text(L.t(AppLocalizationKey.locLocalProviders))
                 .interfaceFont(size: 18, weight: .semibold)
                 .foregroundColor(Color.mimo.textPrimary)
-            Text(L.t(AppLocalizationKey.locRunModelsLocallyViaOllamaOpencodeMycoderCliserv))
+            Text("STRATA · OpenAI-compatible HTTP API")
                 .interfaceFont(size: 13)
                 .foregroundColor(Color.mimo.textSecondary)
 
             // Auto-detect by address
             HStack(spacing: 8) {
-                TextField("localhost:11434 or 192.168.1.10:4096", text: $address)
+                TextField("localhost:8399", text: $address)
                     .zcodeTextFieldStyle()
                     .interfaceFont(size: 13)
                 Button(action: { runAutoDetect() }) {
@@ -41,15 +41,12 @@ package struct LocalProvidersSection: View {
                 .disabled(detecting)
                 .help(L.t(AppLocalizationKey.locAutoDetect))
             }
-            // Optional basic-auth for locked servers (`opencode serve`
-            // answers 401 on every endpoint without it).
+            // Some local HTTP deployments require Basic authentication.
             HStack(spacing: 8) {
                 TextField(L.t("Username (optional)"), text: $detectUsername)
-                    .zcodeTextFieldStyle()
-                    .interfaceFont(size: 12)
+                    .zcodeTextFieldStyle().interfaceFont(size: 12)
                 SecureField(L.t("Password (optional)"), text: $detectPassword)
-                    .zcodeTextFieldStyle()
-                    .interfaceFont(size: 12)
+                    .zcodeTextFieldStyle().interfaceFont(size: 12)
             }
 
             if !detectResult.isEmpty {
@@ -60,7 +57,7 @@ package struct LocalProvidersSection: View {
 
             // Quick-add cards for the three local kinds
             HStack(spacing: 12) {
-                ForEach(LocalProviderKind.allCases) { kind in
+                ForEach(LocalProviderKind.selectableKinds) { kind in
                     LocalProviderCard(kind: kind, isAdded: locals.contains { $0.kind == kind }) {
                         addLocal(kind: kind)
                     }
@@ -68,15 +65,14 @@ package struct LocalProvidersSection: View {
             }
 
             // Configured local providers
-            if !locals.isEmpty {
+            let supported = locals.filter { $0.kind.supportsDirectAPI }
+            if !supported.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(locals) { cfg in
+                    ForEach(supported) { cfg in
                         LocalProviderRow(config: cfg,
                                          onRemove: { removeLocal(cfg) },
                                          onToggle: { toggleLocal(cfg, isEnabled: $0) },
-                                         onSelect: { model in selectLocalModel(model, from: cfg) },
-                                         onUpdate: { updateLocal($0) },
-                                         onPassword: { updated, secret in saveLocalPassword(updated, secret) })
+                                         onSelect: { model in selectLocalModel(model, from: cfg) })
                     }
                 }
                 .padding(12)
@@ -127,8 +123,8 @@ package struct LocalProvidersSection: View {
         // and then immediately wiped by `detectResult = ""` below, so the
         // "is this really your local server?" warning never displayed.
         let warning = AutoDetectStatusText.warningForNonLocal(host)
-        let headers = LocalProviderConfig.basicAuthHeader(
-            username: detectUsername, password: detectPassword).map { ["Authorization": $0] } ?? [:]
+        let headers = LocalProviderConfig.basicAuthHeader(username: detectUsername, password: detectPassword)
+            .map { ["Authorization": $0] } ?? [:]
         detecting = true
         detectResult = ""
         Task {
@@ -158,17 +154,15 @@ package struct LocalProvidersSection: View {
     private func confirmPendingDetection() {
         guard let pending = pendingDetection else { return }
         var cfg = LocalProviderConfirmLogic.config(from: pending.info, host: pending.host, port: pending.port)
-        cfg = LocalProviderConfirmLogic.applyCredentials(to: cfg, username: pending.username)
-        if !pending.password.isEmpty {
-            try? cfg.savePassword(pending.password)
-        }
+        cfg.username = pending.username
+        defer { detectPassword = "" }
         if !LocalProviderConfirmLogic.isDuplicate(locals, of: cfg) {
+            if !pending.password.isEmpty { try? cfg.savePassword(pending.password) }
             locals.append(cfg)
             LocalProviderLogic.save(locals)
         }
         detectResult = AutoDetectStatusText.confirmed(pending.info, host: pending.host, port: pending.port)
         pendingDetection = nil
-        detectPassword = ""
     }
 
     /// - Input: модель и конфиг.
@@ -189,7 +183,7 @@ package struct LocalProvidersSection: View {
     /// - What: добавляет конфиг, если такого вида ещё нет, и сохраняет.
     /// - Dependencies: `LocalProviderConfig`, `LocalProviderLogic.save`.
     private func addLocal(kind: LocalProviderKind) {
-        guard !locals.contains(where: { $0.kind == kind }) else { return }
+        guard kind.supportsDirectAPI, !locals.contains(where: { $0.kind == kind }) else { return }
         locals.append(LocalProviderConfig(kind: kind))
         LocalProviderLogic.save(locals)
     }
@@ -214,24 +208,6 @@ package struct LocalProvidersSection: View {
         locals = LocalProviderLogic.load()
     }
 
-    /// - Input: конфиг.
-    /// - Output: нет.
-    /// - What: заменяет по id и сохраняет.
-    /// - Dependencies: `locals`, `LocalProviderLogic.save`.
-    private func updateLocal(_ cfg: LocalProviderConfig) {
-        if let idx = locals.firstIndex(where: { $0.id == cfg.id }) {
-            locals[idx] = cfg
-            LocalProviderLogic.save(locals)
-        }
-    }
-
-    /// - Input: конфиг и секрет.
-    /// - Output: нет.
-    /// - What: пытается сохранить пароль в secure storage, ошибку глотает.
-    /// - Dependencies: `LocalProviderConfig.savePassword`.
-    private func saveLocalPassword(_ cfg: LocalProviderConfig, _ secret: String) {
-        try? cfg.savePassword(secret)
-    }
 }
 
 
@@ -242,10 +218,8 @@ package struct PendingDetection: Identifiable {
     package let info: DetectedProviderInfo
     package let host: String
     package let port: Int
-    /// Transient basic-auth for the confirm step (never persisted as-is:
-    /// username lands on the config, password goes to the UserDefaults).
-    package var username: String = ""
-    package var password: String = ""
+    package let username: String
+    package let password: String
 }
 
 package struct LocalProviderCard: View {
@@ -284,16 +258,9 @@ package struct LocalProviderRow: View {
     package let onRemove: () -> Void
     package let onToggle: (Bool) -> Void
     package let onSelect: (String) -> Void
-    /// Persisted credential edits (username stored on the config).
-    package let onUpdate: (LocalProviderConfig) -> Void
-    /// Password handoff — the section stores it in the UserDefaults.
-    package let onPassword: (LocalProviderConfig, String) -> Void
-
-    @State private var refreshing = false
     @State private var models: [String] = []
+    @State private var refreshing = false
     @State private var showModelPicker = false
-    @State private var username: String = ""
-    @State private var password: String = ""
 
     package var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -372,42 +339,10 @@ package struct LocalProviderRow: View {
                 }
                 .frame(maxHeight: 240)
             }
-            // `opencode serve` locks every endpoint behind basic auth
-            // (verified live) — credentials live here, password in UserDefaults.
-            if config.kind == .openCode {
-                HStack(spacing: 8) {
-                    TextField(L.t("Username (default: opencode)"), text: $username)
-                        .zcodeTextFieldStyle()
-                        .interfaceFont(size: 12)
-                        .onSubmit { commitCredentials() }
-                    SecureField(L.t("Password (OPENCODE_SERVER_PASSWORD)"), text: $password)
-                        .zcodeTextFieldStyle()
-                        .interfaceFont(size: 12)
-                        .onSubmit { commitCredentials() }
-                }
-            }
         }
         .padding(.vertical, 4)
         .onAppear {
             models = config.models
-            username = config.username
-        }
-    }
-
-    /// - Input: none (reads the username and password fields).
-    /// - Output: none.
-    /// - What: saves the username, and the password only when one was typed:
-    ///   the password field is always empty after a save, so Enter in the
-    ///   username field used to overwrite the stored password with ""
-    ///   (audit 2026-12-11, F31).
-    /// - Dependencies: `onUpdate`, `onPassword`.
-    private func commitCredentials() {
-        var updated = config
-        updated.username = username.trimmingCharacters(in: .whitespacesAndNewlines)
-        onUpdate(updated)
-        if !password.isEmpty {
-            onPassword(updated, password)
-            password = ""
         }
     }
 

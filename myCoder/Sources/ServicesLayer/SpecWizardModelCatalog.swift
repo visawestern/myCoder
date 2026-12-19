@@ -91,7 +91,7 @@ package enum SpecWizardModelCatalog {
         var groups: [SpecModelGroup] = []
 
         let customGroups = customProviders
-            .filter { $0.isEnabled && !$0.acpEnabled }
+            .filter { $0.type.supportsDirectAPI && $0.isEnabled && !$0.acpEnabled }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             .compactMap { provider -> SpecModelGroup? in
                 let models = provider.models
@@ -130,7 +130,7 @@ package enum SpecWizardModelCatalog {
         groups.append(contentsOf: customGroups)
 
         let localGroups = localProviders
-            .filter(\.isEnabled)
+            .filter { $0.kind.supportsDirectAPI && $0.isEnabled }
             .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
             .compactMap { provider -> SpecModelGroup? in
                 let models = provider.models

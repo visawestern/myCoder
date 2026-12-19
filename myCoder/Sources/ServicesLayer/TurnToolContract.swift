@@ -50,10 +50,10 @@ package struct TurnToolContract: Sendable {
             if cues.delegation { selected.insert(.task) }
         }
         switch route {
-        case .acp, .openCodeServe, .none:
+        case .acp, .none:
             selected.remove(.task)
             reasons[.task] = "нет моста делегирования"
-        case .mimoServe, .openAICompatible, .web:
+        case .mimoServe, .openAICompatible:
             break
         }
         for tool in WebEmulatedTool.allCases {

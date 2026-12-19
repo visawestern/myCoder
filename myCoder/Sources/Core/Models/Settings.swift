@@ -277,6 +277,10 @@ package struct CustomProvider: Identifiable, Codable, Sendable {
 extension CustomProvider {
     /// One list entry that may fail to decode on its own.
     private struct LossyEntry: Decodable {
+        private struct ArchivedHeader: Decodable {
+            let id: String
+            let type: ProviderType
+        }
         package let provider: CustomProvider?
 
         /// - Input: a decoder for one saved provider.
@@ -284,7 +288,16 @@ extension CustomProvider {
         /// - What: isolates a bad entry from the rest of the list.
         /// - Dependencies: `CustomProvider.init(from:)`.
         package init(from decoder: Decoder) throws {
-            provider = try? CustomProvider(from: decoder)
+            if let full = try? CustomProvider(from: decoder) {
+                provider = full
+            } else if let header = try? ArchivedHeader(from: decoder), !header.type.supportsDirectAPI {
+                // Known archived type with incompatible old fields: keep a typed, unsendable ID.
+                // Its original JSON is preserved on disk; no credential or endpoint is invented.
+                provider = CustomProvider(id: header.id, name: header.id, type: header.type,
+                                          baseURL: "", isEnabled: false, supportsTools: false)
+            } else {
+                provider = nil
+            }
         }
     }
 
@@ -336,6 +349,10 @@ package enum ProviderType: String, Codable, CaseIterable, Identifiable, Sendable
     case omni = "OmniRouter"
     case nvidia = "NVIDIA"
     case acp = "ACP (Agent Coder Protocol)"
+
+    /// Legacy tags remain Codable for saved configurations, never selectable.
+    package var supportsDirectAPI: Bool { self != .ollama && self != .openCodeZen }
+    package static let selectableTypes = allCases.filter(\.supportsDirectAPI)
     
     package var id: String { rawValue }
     
@@ -362,8 +379,8 @@ package enum ProviderType: String, Codable, CaseIterable, Identifiable, Sendable
         case .openAI: return "https://api.openai.com/v1"
         case .openRouter: return "https://openrouter.ai/api/v1"
         case .openModel: return "https://api.openmodel.ai/v1"
-        case .openCodeZen: return "https://opencode.ai"
-        case .ollama: return "http://localhost:11434/v1"
+        case .openCodeZen: return ""
+        case .ollama: return ""
         case .anthropic: return "https://api.anthropic.com/v1"
         case .google: return "https://generativelanguage.googleapis.com/v1"
         case .mistral: return "https://api.mistral.ai/v1"

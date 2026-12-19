@@ -38,7 +38,7 @@ struct SettingsComponentsSmokeTests {
     @Test("LocalProviderCard: добавлен и не добавлен")
     func localProviderCard() {
         let state = ViewSmokeHarness.makeState("local-card")
-        for kind in LocalProviderKind.allCases {
+        for kind in LocalProviderKind.selectableKinds {
             ViewSmokeHarness.render(
                 LocalProviderCard(kind: kind, isAdded: true, onAdd: {}),
                 state: state, sizes: [CGSize(width: 420, height: 120)])
@@ -51,19 +51,17 @@ struct SettingsComponentsSmokeTests {
     @Test("LocalProviderRow: включён, выключен, с моделями")
     func localProviderRow() {
         let state = ViewSmokeHarness.makeState("local-row")
-        var config = LocalProviderConfig(kind: .ollama, name: "Local Ollama",
+        var config = LocalProviderConfig(kind: .strata, name: "Local Ollama",
                                          models: ["llama3", "qwen2"], username: "user")
         ViewSmokeHarness.render(
             LocalProviderRow(config: config, onRemove: {}, onToggle: { _ in },
-                             onSelect: { _ in }, onUpdate: { _ in },
-                             onPassword: { _, _ in }),
+                             onSelect: { _ in }),
             state: state, sizes: [CGSize(width: 600, height: 400)])
         config.isEnabled = false
         config.models = []
         ViewSmokeHarness.render(
             LocalProviderRow(config: config, onRemove: {}, onToggle: { _ in },
-                             onSelect: { _ in }, onUpdate: { _ in },
-                             onPassword: { _, _ in }),
+                             onSelect: { _ in }),
             state: state, sizes: [CGSize(width: 600, height: 300)])
     }
 

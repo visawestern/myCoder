@@ -22,59 +22,8 @@ struct ComponentsBatch2RenderTests {
         ViewSmokeHarness.makeState("components-batch2")
     }
 
-    // MARK: - WebProviderCard
 
-    @Test("WebProviderCard: пустой конфиг, подключённый и с моделями")
-    func webProviderCard() {
-        let state = makeState()
 
-        var plain = WebProviderConfig(id: "w1", vendor: .kimi)
-        ViewSmokeHarness.renderStandalone(
-            WebProviderCard(config: Binding(get: { plain }, set: { plain = $0 }),
-                            onSave: {}, onLogin: {}, onChangeLogin: {}, onRemove: {},
-                            onRefreshModels: { nil }, onRefreshEffort: { nil })
-                .environmentObject(state))
-
-        var connected = WebProviderConfig(id: "w2", vendor: .qwen,
-                                  loginConfirmedAt: Date())
-        connected.manuallyAddedModels = ["qwen-max"]
-        ViewSmokeHarness.renderStandalone(
-            WebProviderCard(config: Binding(get: { connected }, set: { connected = $0 }),
-                            onSave: {}, onLogin: {}, onChangeLogin: {}, onRemove: {},
-                            onRefreshModels: { "2 модели" }, onRefreshEffort: { nil })
-                .environmentObject(state))
-    }
-
-    @Test("WebProviderCard: с найденными моделями, усилиями и промптом")
-    func webProviderCardRich() {
-        let state = makeState()
-
-        var rich = WebProviderConfig(id: "w1", vendor: .kimi,
-                                    loginConfirmedAt: Date())
-        rich.discoveredModels = [
-            WebProviderModel(name: "k2", availableEfforts: [.low, .high],
-                             isLiveDiscovered: true),
-            WebProviderModel(name: "k1", isLiveDiscovered: false)
-        ]
-        rich.manuallyAddedModels = ["kimi-custom"]
-        rich.selectedModel = "k2"
-        rich.systemPrompt = "Отвечай кратко."
-        rich.discoveredEffortLevels = [.low, .medium, .high]
-        ViewSmokeHarness.renderStandalone(
-            WebProviderCard(config: Binding(get: { rich }, set: { rich = $0 }),
-                            onSave: {}, onLogin: {}, onChangeLogin: {}, onRemove: {},
-                            onRefreshModels: { "3" }, onRefreshEffort: { "2" })
-                .environmentObject(state))
-
-        // Не выбранная модель и пустая строка системного промпта.
-        rich.selectedModel = ""
-        rich.systemPrompt = ""
-        ViewSmokeHarness.renderStandalone(
-            WebProviderCard(config: Binding(get: { rich }, set: { rich = $0 }),
-                            onSave: {}, onLogin: {}, onChangeLogin: {}, onRemove: {},
-                            onRefreshModels: { "0" }, onRefreshEffort: { "0" })
-                .environmentObject(state))
-    }
 
     // MARK: - CenteredInputCard
 

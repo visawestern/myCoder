@@ -10,7 +10,7 @@ extension AppState {
     /// - What: меняет isEnabled, сохраняет и при включении добавляет модели.
     /// - Dependencies: `saveCustomProviders`.
     package func setCustomProviderEnabled(_ providerID: String, isEnabled: Bool) {
-        guard let index = customProviders.firstIndex(where: { $0.id == providerID }) else { return }
+        guard let index = customProviders.firstIndex(where: { $0.id == providerID && $0.type.supportsDirectAPI }) else { return }
         customProviders[index].isEnabled = isEnabled
         saveCustomProviders()
         if isEnabled {
@@ -24,6 +24,7 @@ extension AppState {
     /// - What: сохраняет API-ключ в keychain-мост, чистит plain-поле и добавляет провайдера.
     /// - Dependencies: `databaseBridge`, `customProviders`.
     package func addCustomProvider(_ provider: CustomProvider) {
+        guard provider.type.supportsDirectAPI, !isRetiredProvider(provider.id) else { return }
         // Save API key to UserDefaults and clear plain storage before saving to UserDefaults
         if !provider.apiKey.isEmpty {
             databaseBridge.saveProviderAPIKey(providerId: provider.id, apiKey: provider.apiKey)
@@ -53,6 +54,7 @@ extension AppState {
     /// - What: удаляет ключ, пул, enablement и самого провайдера, затем сохраняет.
     /// - Dependencies: `databaseBridge`, `ProviderAPIKeyPoolStore`, `ProviderEnablementStore`.
     package func removeCustomProvider(_ provider: CustomProvider) {
+        guard !isRetiredProvider(provider.id) else { return }
         databaseBridge.deleteProviderAPIKey(providerId: provider.id)
         ProviderAPIKeyPoolStore.remove(providerID: provider.id, defaults: defaults)
         ProviderEnablementStore.clear(providerID: provider.id, defaults: defaults)
@@ -66,7 +68,7 @@ extension AppState {
     /// - What: сохраняет ключ и заменяет запись по id.
     /// - Dependencies: `databaseBridge`.
     package func updateCustomProvider(_ updated: CustomProvider) {
-        guard let index = customProviders.firstIndex(where: { $0.id == updated.id }) else { return }
+        guard updated.type.supportsDirectAPI, !isRetiredProvider(updated.id), let index = customProviders.firstIndex(where: { $0.id == updated.id }) else { return }
         // Save API key to UserDefaults and clear plain storage
         if !updated.apiKey.isEmpty {
             databaseBridge.saveProviderAPIKey(providerId: updated.id, apiKey: updated.apiKey)
@@ -93,7 +95,7 @@ extension AppState {
     package func renameCustomModel(providerID: String, modelID: String, to newName: String) {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != modelID else { return }
-        guard let index = customProviders.firstIndex(where: { $0.id == providerID }) else { return }
+        guard let index = customProviders.firstIndex(where: { $0.id == providerID && $0.type.supportsDirectAPI }) else { return }
         var provider = customProviders[index]
         provider.customModels.removeAll { $0 == modelID }
         if !provider.hiddenModels.contains(modelID) {
@@ -124,7 +126,7 @@ extension AppState {
     package func cloneCustomModel(providerID: String, modelID: String, newName: String) {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != modelID else { return }
-        guard let index = customProviders.firstIndex(where: { $0.id == providerID }) else { return }
+        guard let index = customProviders.firstIndex(where: { $0.id == providerID && $0.type.supportsDirectAPI }) else { return }
         var provider = customProviders[index]
         guard !provider.models.contains(trimmed) else { return }
         provider.customModels.append(trimmed)
@@ -143,7 +145,7 @@ extension AppState {
     package func addCustomModel(providerID: String, modelID: String) {
         let trimmed = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        guard let index = customProviders.firstIndex(where: { $0.id == providerID }) else { return }
+        guard let index = customProviders.firstIndex(where: { $0.id == providerID && $0.type.supportsDirectAPI }) else { return }
         var provider = customProviders[index]
         guard !provider.models.contains(trimmed) else { return }
         provider.customModels.append(trimmed)
@@ -159,7 +161,7 @@ extension AppState {
     /// - What: GET-запрос с таймаутом и проверкой ответа.
     /// - Dependencies: `ProviderEndpointLogic.modelsURL`, `URLSession`.
     package func testProvider(url: String, apiKey: String, type: ProviderType) async -> Bool {
-        guard let modelsURLString = ProviderEndpointLogic.modelsURL(for: url),
+        guard type.supportsDirectAPI, let modelsURLString = ProviderEndpointLogic.modelsURL(for: url),
               let testURL = URL(string: modelsURLString) else { return false }
         var request = URLRequest(url: testURL)
         request.timeoutInterval = 10

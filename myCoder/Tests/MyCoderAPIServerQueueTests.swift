@@ -35,7 +35,7 @@ struct MyCoderAPIServerQueueTests {
 
     @Test("Долгие GET (inspect/scroll/screenshot) тоже тяжёлые")
     func longReadsAreHeavy() {
-        #expect(MyCoderAPIServer.isHeavyRoute(method: "GET", path: "/api/inspect"))
+        #expect(!MyCoderAPIServer.isHeavyRoute(method: "GET", path: "/api/inspect"))
         #expect(MyCoderAPIServer.isHeavyRoute(method: "GET", path: "/api/scroll"))
         #expect(MyCoderAPIServer.isHeavyRoute(method: "GET", path: "/api/screenshot"))
     }

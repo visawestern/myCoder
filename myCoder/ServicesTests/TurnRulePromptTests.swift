@@ -8,7 +8,7 @@ import Testing
 struct TurnRulePromptTests {
     private static let routes: [SendRoute] = [
         .openAICompatible(baseURL: "https://example.invalid/v1", apiKey: nil, model: "synthetic"),
-        .web(configID: "synthetic"), .acp
+        .acp
     ]
 
     private func instruction(

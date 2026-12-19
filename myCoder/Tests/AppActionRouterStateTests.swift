@@ -147,8 +147,8 @@ struct AppActionRouterStateTests {
         #expect(snapshot["selectedWorkspaceId"] is NSNull)
 
         let providers = snapshot["providers"] as? [[String: Any]]
-        // srv + empty + custom + web1 + web2 = 5 строк
-        #expect(providers?.count == 5)
+        // Only srv + empty + custom are supported chat providers.
+        #expect(providers?.count == 3)
         let server = providers?.first { ($0["id"] as? String) == "srv" }
         let serverModels = server?["models"] as? [String]
         #expect(serverModels == ["a-model", "b-model"])
@@ -162,10 +162,9 @@ struct AppActionRouterStateTests {
         #expect(customModels == ["m1", "m0"])
         #expect(custom?["isConnected"] as? Bool == true)
         let webConnected = providers?.first { ($0["id"] as? String) == "web:web1" }
-        #expect(webConnected?["isConnected"] as? Bool == true)
-        #expect(webConnected?["models"] is [String])
+        #expect(webConnected == nil)
         let webOffline = providers?.first { ($0["id"] as? String) == "web:web2" }
-        #expect(webOffline?["isConnected"] as? Bool == false)
+        #expect(webOffline == nil)
     }
 
     @Test("snapshot: streaming/loading-состояние и регистр-зависимые ключи")

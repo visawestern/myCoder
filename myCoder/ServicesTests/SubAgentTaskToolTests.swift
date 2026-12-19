@@ -8,7 +8,7 @@ import XCTest
 /// Post-fix: returns an actionable error message instead.
 final class SubAgentTaskToolTests: XCTestCase {
 
-    func testExecuteTaskHandlesNilBridge() async {
+    func testExecuteTaskRequiresConfiguredLauncher() async {
         // Given: an executor with no bridge injected (the production nil case)
         let executor = ProjectWebToolExecutor(
             projectRoot: "/tmp/test-project",
@@ -26,9 +26,16 @@ final class SubAgentTaskToolTests: XCTestCase {
         let result = await executor.execute(call)
 
         // Then: it must NOT crash, and must surface a catchable error
-        XCTAssertTrue(result.lowercased().contains("error") || result.lowercased().contains("bridge"),
-                      "Expected an error message about missing bridge, got: \(result)")
-        XCTAssertFalse(result.isEmpty, "Result must not be empty")
+        XCTAssertEqual(result, "error: sub-agent launcher is unavailable")
+    }
+
+    func testConfiguredLauncherStillReceivesOriginalTask() async {
+        var executor = ProjectWebToolExecutor(projectRoot: "/tmp/test-project", accessLevel: .fullAccess)
+        executor.subagentLauncher = { description, prompt in "\(description):\(prompt)" }
+        let result = await executor.executeTask(call: WebToolCall(name: "task", arguments: [
+            "description": "описание", "prompt": "вопрос"
+        ]))
+        XCTAssertEqual(result, "описание:вопрос")
     }
 
     func testExecuteTaskHandlesMissingArgs() async {

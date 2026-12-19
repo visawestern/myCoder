@@ -70,10 +70,6 @@ extension ChatPanelView {
         // text, so nothing is duplicated on the wire.
         let turnProjectRoot = capturedToolRoot
         let turnParams = capturedParameters
-        let webUserRules: String
-        if case .web(let configID) = route {
-            webUserRules = WebProviderStore.load().first(where: { $0.id == configID })?.systemPrompt ?? ""
-        } else { webUserRules = "" }
         await MainActor.run {
             appState.startContextAction(
                 key: ContextAssemblyLogLogic.systemKey,
@@ -88,7 +84,7 @@ extension ChatPanelView {
         let mcpUnavailable = mcpDiscovery.unavailable
         let instruction = ChatPanelView.turnInstruction(
             route: route,
-            userRules: [webUserRules, turnParams.systemPrompt ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n"),
+            userRules: turnParams.systemPrompt ?? "",
             toolRoot: turnProjectRoot,
             isProject: !capturedProjectRoot.isEmpty,
             agentMode: agentMode,
@@ -232,7 +228,7 @@ extension ChatPanelView {
         if await abandonCancelledTurnIfNeeded(sendSessionID: sendSessionID) { return }
         let modelText: String
         switch route {
-        case .openAICompatible, .web:
+        case .openAICompatible:
             modelText = preparation.modelText
         default:
             modelText = TurnDelivery.withSystem(sysPrompt, modelText: preparation.modelText)
@@ -308,23 +304,6 @@ extension ChatPanelView {
         }
 
         do {
-            // ── Local `opencode serve` branch (OC-3) ──────────
-            // The user's own authenticated server: session REST API with
-            // basic auth, NOT OpenAI /v1. Serve sessions persist server-side;
-            // reuse ours per chat so follow-ups keep context.
-            if case .openCodeServe(let baseURL, let headers, let providerID, let model) = route {
-                try await runOpenCodeServeDirectTurn(
-                    baseURL: baseURL,
-                    headers: headers,
-                    providerID: providerID,
-                    model: model,
-                    assistantID: assistantID,
-                    earlyPreparedSessionID: earlyPreparedSessionID,
-                    modelText: modelText
-                )
-                return
-            }
-
             // ── Local / custom OpenAI-compatible branch ──────────
             if case .openAICompatible(let baseURL, let apiKey, let model) = route {
                 await runOpenAICompatibleDirectTurn(
@@ -344,29 +323,6 @@ extension ChatPanelView {
                 return
             }
 
-            // ── Web-chat provider branch (browser tool-emulation) ─
-            if case .web(let configID) = route {
-                guard let cfg = WebProviderStore.load().first(where: { $0.id == configID }) else {
-                    // Round 8 R2: the web config was deleted after selection —
-                    // surface it instead of falling through into the serve branch.
-                    let missing = SendRouteGuard.webConfigMissingMessage(configID: configID)
-                    await MainActor.run {
-                        self.appState.isLoading = false
-                        self.appState.endGeneration(sessionID: sendSessionID)
-                        self.messageStore.update(id: assistantID) { msg in
-                            msg.content = missing ?? "The web provider is no longer configured."
-                            msg.isFinished = true
-                            msg.setStreaming(false)
-                        }
-                        self.currentAssistantMessageID = nil
-                    }
-                    return
-                }
-                let chatID = sendSessionID ?? assistantID
-                activeWebChatID = chatID
-                await runWebChatTurn(config: cfg, text: modelText, assistantID: assistantID, chatID: chatID, preparedSystemPrompt: sysPrompt)
-                return
-            }
 
             if try await runACPDirectTurn(
                 route: route,

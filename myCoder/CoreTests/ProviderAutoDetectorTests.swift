@@ -19,13 +19,7 @@ struct ProviderAutoDetectorTests {
 
     // MARK: - Парсинг
 
-    @Test("parseOllamaTags: извлекает имена")
-    func ollamaTags() {
-        let data = body(#"{"models":[{"name":"llama3"},{"name":"qwen2"}]}"#)
-        #expect(ProviderAutoDetector.parseOllamaTags(data) == ["llama3", "qwen2"])
-        #expect(ProviderAutoDetector.parseOllamaTags(body(#"{"models":[]}"#)) == nil)
-        #expect(ProviderAutoDetector.parseOllamaTags(body("not json")) == nil)
-    }
+
 
     @Test("parseOpenAIModels: извлекает id")
     func openAIModels() {
@@ -34,24 +28,7 @@ struct ProviderAutoDetectorTests {
         #expect(ProviderAutoDetector.parseOpenAIModels(body(#"{"data":[]}"#)) == nil)
     }
 
-    @Test("parseOpenCodeProviders: opencode-приоритет, providerID, объединение")
-    func openCodeProviders() {
-        let data = body(#"""
-        {"providers":[
-          {"id":"ollama","models":{"llama3":{}}},
-          {"id":"opencode","models":{"opencode-model":{}}}
-        ]}
-        """#)
-        #expect(ProviderAutoDetector.parseOpenCodeProviders(data) == ["opencode-model"])
-        #expect(ProviderAutoDetector.parseOpenCodeProviders(data, providerID: "ollama") == ["llama3"])
-        #expect(ProviderAutoDetector.parseOpenCodeProviders(data, providerID: "missing") == nil)
-        // Объединение всех моделей.
-        let data2 = body(#"{"providers":[{"id":"a","models":{"m1":{}}},{"id":"b","models":{"m2":{}}}]}"#)
-        #expect(ProviderAutoDetector.parseOpenCodeProviders(data2) == ["m1", "m2"])
-        // Пусто/невалидно.
-        #expect(ProviderAutoDetector.parseOpenCodeProviders(body(#"{"providers":[]}"#)) == nil)
-        #expect(ProviderAutoDetector.parseOpenCodeProviders(body("not json")) == nil)
-    }
+
 
     // MARK: - isLikelyLocal
 
@@ -82,27 +59,9 @@ struct ProviderAutoDetectorTests {
     // detector then honestly returned nil and the test failed on load, not
     // on logic. Timing itself is covered by E23E24AutoDetectConfirmationTests.
 
-    @Test("detect: класса Ollama по /api/tags")
-    func detectOllama() async {
-        var probe = FakeProbe()
-        probe.responses["http://127.0.0.1:11434/api/tags"] = (200, body(#"{"models":[{"name":"llama3"}]}"#))
-        let info = await ProviderAutoDetector.detect(
-            host: "127.0.0.1", port: 11434, probe: probe, overallTimeout: 60)
-        #expect(info?.kind == .ollama)
-        #expect(info?.models == ["llama3"])
-        #expect(info?.baseURL == "http://127.0.0.1:11434")
-    }
 
-    @Test("detect: классифицирует OpenCode serve по health+providers")
-    func detectOpenCode() async {
-        var probe = FakeProbe()
-        probe.responses["http://127.0.0.1:4096/global/health"] = (200, body(#"{"ok":true}"#))
-        probe.responses["http://127.0.0.1:4096/config/providers"] = (200, body(#"{"providers":[{"id":"opencode","models":{"oc":{}}}]}"#))
-        let info = await ProviderAutoDetector.detect(
-            host: "127.0.0.1", port: 4096, probe: probe, overallTimeout: 60)
-        #expect(info?.kind == .openCode)
-        #expect(info?.models == ["oc"])
-    }
+
+
 
     @Test("detect: STRATA на порту 8399 по /v1/models")
     func detectStrata() async {
@@ -124,25 +83,9 @@ struct ProviderAutoDetectorTests {
 
     // MARK: - Edge/failing branches (coverage 2026-11-24)
 
-    @Test("detect: OpenCode health не 200 → не классифицируется как openCode")
-    func detectOpenCodeHealthNot200() async {
-        var probe = FakeProbe()
-        probe.responses["http://127.0.0.1:4096/global/health"] = (401, body(#"{"error":"locked"}"#))
-        probe.responses["http://127.0.0.1:4096/config/providers"] = (200, body(#"{"providers":[{"id":"opencode","models":{"oc":{}}}]}"#))
-        let info = await ProviderAutoDetector.detect(
-            host: "127.0.0.1", port: 4096, probe: probe, overallTimeout: 60)
-        #expect(info == nil)
-    }
 
-    @Test("detect: OpenCode providers без models — fallthrough к nil")
-    func detectOpenCodeNoModels() async {
-        var probe = FakeProbe()
-        probe.responses["http://127.0.0.1:4096/global/health"] = (200, body(#"{"ok":true}"#))
-        probe.responses["http://127.0.0.1:4096/config/providers"] = (200, body(#"{"providers":[{"id":"opencode","models":{}}]}"#))
-        let info = await ProviderAutoDetector.detect(
-            host: "127.0.0.1", port: 4096, probe: probe, overallTimeout: 60)
-        #expect(info == nil)
-    }
+
+
 
     @Test("detect: STRATA проверяется только на дефолтном порту")
     func detectStrataWrongPort() async {
@@ -162,11 +105,7 @@ struct ProviderAutoDetectorTests {
         #expect(info == nil)
     }
 
-    @Test("parseOpenCodeProviders: providerID с пустым models — nil")
-    func openCodeProvidersEmptyModels() {
-        let data = body(#"{"providers":[{"id":"ollama","models":{}}]}"#)
-        #expect(ProviderAutoDetector.parseOpenCodeProviders(data, providerID: "ollama") == nil)
-    }
+
 
     @Test("isLikelyLocal: регистр и пограничные подсети")
     func localHeuristicsEdges() {

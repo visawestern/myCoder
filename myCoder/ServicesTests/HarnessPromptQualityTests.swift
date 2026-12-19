@@ -121,8 +121,7 @@ struct HarnessPromptQualityTests {
     @Test func linterAndConventionRulesReachEveryRoute() {
         for route in [
             SendRoute.mimoServe,
-            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model"),
-            SendRoute.web(configID: "cfg")
+            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model")
         ] {
             let prompt = TurnDelivery.systemInstruction(
                 route: route, userRules: "", projectRoot: "/project",
@@ -160,8 +159,7 @@ struct HarnessPromptQualityTests {
     @Test func deliveryGateReachesEveryCodeRouteOnceAndNotReadOnly() {
         for route in [
             SendRoute.mimoServe,
-            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model"),
-            SendRoute.web(configID: "cfg")
+            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model")
         ] {
             let prompt = TurnDelivery.systemInstruction(
                 route: route, userRules: "", projectRoot: "/project",
@@ -200,8 +198,7 @@ struct HarnessPromptQualityTests {
     @Test func atomicIsolationRulesReachEveryCodeRouteOnce() {
         for route in [
             SendRoute.mimoServe,
-            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model"),
-            SendRoute.web(configID: "cfg")
+            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model")
         ] {
             let prompt = TurnDelivery.systemInstruction(
                 route: route, userRules: "", projectRoot: "/project",
@@ -245,8 +242,7 @@ struct HarnessPromptQualityTests {
     @Test func interfacePipelineReachesEveryRoute() {
         for route in [
             SendRoute.mimoServe,
-            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model"),
-            SendRoute.web(configID: "cfg")
+            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model")
         ] {
             let prompt = TurnDelivery.systemInstruction(
                 route: route, userRules: "", projectRoot: "/project",
@@ -262,8 +258,7 @@ struct HarnessPromptQualityTests {
     @Test func researchPhaseReachesEveryRoute() {
         for route in [
             SendRoute.mimoServe,
-            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model"),
-            SendRoute.web(configID: "cfg")
+            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model")
         ] {
             let prompt = TurnDelivery.systemInstruction(
                 route: route, userRules: "", projectRoot: "/project",
@@ -330,8 +325,7 @@ struct HarnessPromptQualityTests {
 
     @Test func webRoutesCarryCompactSafetyGuardrail() {
         for route in [
-            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model"),
-            SendRoute.web(configID: "cfg")
+            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model")
         ] {
             let prompt = TurnDelivery.systemInstruction(
                 route: route, userRules: "", projectRoot: "/project",
@@ -362,8 +356,7 @@ struct HarnessPromptQualityTests {
 
     @Test func webRoutesCarryCompactDeletionRule() {
         for route in [
-            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model"),
-            SendRoute.web(configID: "cfg")
+            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model")
         ] {
             let prompt = TurnDelivery.systemInstruction(
                 route: route, userRules: "", projectRoot: "/project",
@@ -387,8 +380,7 @@ struct HarnessPromptQualityTests {
 
     @Test func uncertaintyRuleReachesWebRoutesInCompactForm() {
         for route in [
-            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model"),
-            SendRoute.web(configID: "cfg")
+            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model")
         ] {
             let prompt = TurnDelivery.systemInstruction(
                 route: route, userRules: "", projectRoot: "/project",
@@ -404,8 +396,7 @@ struct HarnessPromptQualityTests {
         // Железное покрытие: эмулированная web/OpenAI-ветка получает ту же
         // дисциплину кода, что и нативная — через общий канонический блок.
         for route in [
-            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model"),
-            SendRoute.web(configID: "cfg")
+            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model")
         ] {
             let prompt = TurnDelivery.systemInstruction(
                 route: route, userRules: "", projectRoot: "/project",

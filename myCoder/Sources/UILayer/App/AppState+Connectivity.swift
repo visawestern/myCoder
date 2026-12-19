@@ -41,14 +41,8 @@ extension AppState {
     /// - What: проверяет web-подключение по id и локальную доступность провайдера.
     /// - Dependencies: `WebProviderConnectivity`, `WebProviderStore`, `LocalProviderLogic`.
     private func computeSelectedProviderConnected() -> Bool {
-        let webConnected: Bool?
-        if let webID = WebProviderConnectivity.configID(fromOptionID: selectedProviderID),
-           let config = WebProviderStore.load(defaults: defaults).first(where: { $0.id == webID }) {
-            webConnected = WebProviderConnectivity.isConnected(config)
-        } else {
-            webConnected = nil
-        }
-        let localEnabled = LocalProviderLogic.load().contains {
+        guard !isRetiredProvider(selectedProviderID) else { return false }
+        let localEnabled = LocalProviderLogic.load(defaults: defaults).contains {
             $0.id == selectedProviderID && $0.isEnabled
         }
         let customReady = customProviders.contains {
@@ -62,7 +56,7 @@ extension AppState {
                 .filter { !ProviderEnablementStore.isDisabled($0.id, defaults: defaults) }
                 .map(\.id),
             serverConnected: serverConnected,
-            webConnected: webConnected,
+            webConnected: nil,
             localEnabled: localEnabled,
             customReady: customReady,
             remembered: providerConnectivity[selectedProviderID]

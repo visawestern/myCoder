@@ -101,7 +101,7 @@ struct AppStateConnectivityTests {
         #expect(state.selectedProviderConnected == true, "после invalidate — новое")
     }
 
-    @Test("web-провайдер: подтверждённый логин → подключён; без — нет")
+    @Test("Архивный веб-провайдер: даже с сохранённым логином не подключён")
     func webProvider() {
         let state = makeState()
         let connected = WebProviderConfig(id: "w-on", vendor: .kimi,
@@ -111,7 +111,7 @@ struct AppStateConnectivityTests {
         WebProviderStore.save([connected, offline], defaults: state.defaults)
 
         state.selectedProviderID = "web:w-on"
-        #expect(state.selectedProviderConnected, "web: + loginConfirmedAt → connected")
+        #expect(!state.selectedProviderConnected, "Archived browser login is not an available model transport")
 
         state.selectedProviderID = "web:w-off"
         state.invalidateProviderConnectedCache()
@@ -121,14 +121,10 @@ struct AppStateConnectivityTests {
     @Test("локальный провайдер: enabled → подключён; выключенный — нет")
     func localProvider() {
         let state = makeState()
-        // computeSelectedProviderConnected читает LocalProviderLogic.load()
-        // БЕЗ defaults — то есть UserDefaults.standard. Сеем standard с
-        // cleanup (паттерн SendRoutingTests с UserDefaults).
         LocalProviderLogic.save([
-            LocalProviderConfig(id: "loc-on", kind: .ollama, isEnabled: true),
+            LocalProviderConfig(id: "loc-on", kind: .strata, isEnabled: true),
             LocalProviderConfig(id: "loc-off", kind: .strata, isEnabled: false)
-        ], defaults: .standard)
-        defer { UserDefaults.standard.removeObject(forKey: LocalProviderLogic.storageKey) }
+        ], defaults: state.defaults)
 
         state.selectedProviderID = "loc-on"
         #expect(state.selectedProviderConnected)

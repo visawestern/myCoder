@@ -12,10 +12,11 @@ extension ConversationSummarizer {
     /// - Dependencies: `DirectChatClient.send`, `URLSessionDirectChatTransport`,
     ///   `ConversationCompactionLogic.summaryRequestTimeout`.
     package static func openAICompatibleTransport(baseURL: String, apiKey: String?, model: String,
+                                                  providerID: String? = nil,
                                                   quotaGate: QuotaGate?) -> Transport {
         { prompt in
             let result = try await DirectChatClient.send(
-                baseURL: baseURL, apiKey: apiKey, model: model,
+                baseURL: baseURL, apiKey: apiKey, providerID: providerID, model: model,
                 messages: [DirectChatMessage(role: "user", content: prompt)],
                 transport: URLSessionDirectChatTransport(timeout: ConversationCompactionLogic.summaryRequestTimeout),
                 quotaGate: quotaGate)

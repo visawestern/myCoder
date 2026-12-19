@@ -189,14 +189,14 @@ struct ModelSettingsTests {
 
     @Test("ProviderType each case has unique id matching rawValue")
     func providerTypeIDs() {
-        for type in ProviderType.allCases {
+        for type in ProviderType.selectableTypes {
             #expect(type.id == type.rawValue)
         }
     }
 
     @Test("ProviderType icons are non-empty for all cases")
     func providerTypeIcons() {
-        for type in ProviderType.allCases {
+        for type in ProviderType.selectableTypes {
             #expect(!type.icon.isEmpty, "ProviderType \(type.rawValue) must have a non-empty icon")
         }
     }
@@ -213,7 +213,7 @@ struct ModelSettingsTests {
 
     @Test("ProviderType default URLs are non-empty and valid-looking")
     func providerTypeDefaultURLs() {
-        for type in ProviderType.allCases {
+        for type in ProviderType.selectableTypes {
             let url = type.defaultURL
             #expect(!url.isEmpty, "ProviderType \(type.rawValue) must have a non-empty defaultURL")
             #expect(url.hasPrefix("http"), "ProviderType \(type.rawValue) defaultURL should start with http")
@@ -223,7 +223,7 @@ struct ModelSettingsTests {
     @Test("ProviderType has expected default URLs for key providers")
     func providerTypeDefaultURLValues() {
         #expect(ProviderType.openAI.defaultURL == "https://api.openai.com/v1")
-        #expect(ProviderType.ollama.defaultURL == "http://localhost:11434/v1")
+        #expect(ProviderType.ollama.defaultURL.isEmpty)
         #expect(ProviderType.anthropic.defaultURL == "https://api.anthropic.com/v1")
         #expect(ProviderType.google.defaultURL == "https://generativelanguage.googleapis.com/v1")
         #expect(ProviderType.acp.defaultURL == "http://localhost:8080/acp/v1")

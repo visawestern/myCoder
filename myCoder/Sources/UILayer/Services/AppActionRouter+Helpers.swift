@@ -106,7 +106,7 @@ extension AppActionRouter {
     /// - What: представление стора `InternalModelStore.shared` для ответов API.
     /// - Dependencies: `InternalModelStore`.
     package func internalModelRows() -> [[String: Any]] {
-        InternalModelStore.shared.models.map {
+        internalModels().models.map {
             ["providerID": $0.providerID, "modelID": $0.modelID]
         }
     }
@@ -231,7 +231,7 @@ extension AppActionRouter {
             isACP: appState.isSelectedACPProvider,
             customProviders: appState.customProviders,
             localProviders: LocalProviderLogic.load(),
-            webProviderIDs: appState.webProviderIDs)
+            serverProviderIDs: appState.serverProviders.map(\.id))
         let fallback: SubagentRunner.Transport
         switch route {
         case .openAICompatible(let baseURL, let apiKey, let model):

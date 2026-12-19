@@ -35,7 +35,7 @@ extension AppState {
             ))
         }
 
-        for provider in customProviders where provider.isEnabled {
+        for provider in customProviders where provider.type.supportsDirectAPI && provider.isEnabled {
             catalogs.append(ModelSwitchCompactionLogic.ProviderModels(
                 providerID: provider.id,
                 providerName: provider.name,
@@ -55,7 +55,7 @@ extension AppState {
             ))
         }
 
-        for provider in LocalProviderLogic.load(defaults: defaults) where provider.isEnabled {
+        for provider in LocalProviderLogic.load(defaults: defaults) where provider.kind.supportsDirectAPI && provider.isEnabled {
             catalogs.append(ModelSwitchCompactionLogic.ProviderModels(
                 providerID: provider.id,
                 providerName: provider.displayName,

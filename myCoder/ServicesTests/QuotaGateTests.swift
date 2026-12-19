@@ -294,13 +294,13 @@ let originalLanguage = LocalizationRuntime.currentLanguage
         let gate = QuotaGate()
         let provider = CustomProvider(
             name: "Lim", type: .openAI,
-            baseURL: "https://lim.example.com/v1",
+            baseURL: "https://lim.example.com/v1", apiKey: "k",
             requestLimitPerMinute: 1
         )
         var waited: [String] = []
         // First call consumes the only request of the minute.
         _ = try await DirectChatClient.send(
-            baseURL: "https://lim.example.com/v1", apiKey: "k", model: "m",
+            baseURL: "https://lim.example.com/v1", apiKey: "k", providerID: provider.id, model: "m",
             messages: [DirectChatMessage(role: "user", content: "hi")],
             transport: FakeQuotaTransport(),
             quotaGate: gate, quotaProviders: [provider],
@@ -313,7 +313,7 @@ let originalLanguage = LocalizationRuntime.currentLanguage
         // Second call: maxWaitSeconds 0 → immediate honest block, no sleep.
         do {
             _ = try await DirectChatClient.send(
-                baseURL: "https://lim.example.com/v1", apiKey: "k", model: "m",
+                baseURL: "https://lim.example.com/v1", apiKey: "k", providerID: provider.id, model: "m",
                 messages: [DirectChatMessage(role: "user", content: "again")],
                 transport: FakeQuotaTransport(),
                 quotaGate: gate, quotaProviders: [provider],

@@ -10,8 +10,8 @@ import Testing
 struct TurnContractRoutesTests {
     private static let routes: [SendRoute] = [
         .openAICompatible(baseURL: "http://localhost/v1", apiKey: nil, model: "m"),
-        .web(configID: "synthetic"), .acp, .mimoServe,
-        .openCodeServe(baseURL: "http://localhost:4096", headers: [:], providerID: "p", model: "m"),
+        .acp, .mimoServe,
+
         .none
     ]
 

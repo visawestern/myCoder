@@ -12,8 +12,8 @@ struct ProviderCleanSlateResetTests {
         TestDefaults("cleanslate")
     }
 
-    @Test("wipes provider rows, selections and credentials once")
-    func wipesProviderStateOnce() {
+    @Test("only an explicit reset wipes provider rows, selections and credentials")
+    func explicitlyWipesProviderState() {
         let defaults = makeDefaults()
         defaults.set("data", forKey: "com.mycoder.serverProviders")
         defaults.set("openai", forKey: "com.mycoder.selectedProviderID")
@@ -22,7 +22,7 @@ struct ProviderCleanSlateResetTests {
         defaults.set("secret", forKey: "secret_local-provider-password-x")
         defaults.set("keep", forKey: "com.mycoder.settings")
 
-        #expect(ProviderCleanSlateReset.runIfNeeded(defaults: defaults))
+        ProviderCleanSlateReset.wipe(defaults: defaults)
 
         #expect(defaults.object(forKey: "com.mycoder.serverProviders") == nil)
         #expect(defaults.object(forKey: "com.mycoder.selectedProviderID") == nil)
@@ -31,11 +31,6 @@ struct ProviderCleanSlateResetTests {
         #expect(defaults.object(forKey: "secret_local-provider-password-x") == nil)
         // Unrelated preferences stay untouched.
         #expect(defaults.string(forKey: "com.mycoder.settings") == "keep")
-
-        // The wipe happens exactly once.
-        defaults.set("again", forKey: "com.mycoder.serverProviders")
-        #expect(!ProviderCleanSlateReset.runIfNeeded(defaults: defaults))
-        #expect(defaults.string(forKey: "com.mycoder.serverProviders") == "again")
     }
 
     @Test("tool-result fixes are part of the provider state")

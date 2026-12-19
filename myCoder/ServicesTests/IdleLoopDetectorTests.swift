@@ -47,8 +47,5 @@ struct IdleLoopDetectorTests {
 
     @Test func hardCapIs40() {
         #expect(IdleLoopDetector.hardIterationCap == 40)
-        #expect(WebChatDriver.effectiveMaxIterations(configured: 25) == 25)
-        #expect(WebChatDriver.effectiveMaxIterations(configured: 100) == 40)
-        #expect(WebChatDriver.effectiveMaxIterations(configured: 40) == 40)
     }
 }

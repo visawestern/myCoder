@@ -28,7 +28,7 @@ struct PureStaticFunctionsBatch4Tests {
         #expect(AnswerQualityGate.parseVerdict(from: text)?.score == 42)
     }
 
-    @Test("AgentResourceInstallError / OpenCodeServeError descriptions")
+    @Test("AgentResourceInstallError descriptions")
     func errorDescriptions() {
         #expect(AgentResourceInstallError.catalogMissing.errorDescription != nil)
     }

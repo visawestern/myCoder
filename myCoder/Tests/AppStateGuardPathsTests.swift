@@ -31,13 +31,6 @@ struct AppStateGuardPathsTests {
         #expect(state.importProjectHistory(Data()) == nil)
     }
 
-    @Test("selectedWebProviderConfig / efforts: без web-провайдера → nil/пусто")
-    func webProviderEmpty() {
-        let state = makeState()
-        #expect(state.selectedWebProviderConfig == nil)
-        #expect(state.availableWebEffortsForSelectedProvider.isEmpty)
-        #expect(state.selectedWebEffort == nil)
-    }
 
     @Test("goalContext: nil id → контекст без чата")
     func goalContextNil() {

@@ -109,11 +109,7 @@ package enum InternalModelResolver {
     /// - What: декодирует JSON по ключу.
     /// - Dependencies: `customProvidersKey`, `JSONDecoder`.
     package static func customProviders(defaults: UserDefaults = .standard) -> [CustomProvider] {
-        guard let data = defaults.data(forKey: customProvidersKey),
-              let providers = try? JSONDecoder().decode([CustomProvider].self, from: data) else {
-            return []
-        }
-        return providers
+        CustomProviderCatalogStore.load(defaults: defaults)
     }
 
     /// - Input: ссылка и опциональные каталоги провайдеров.
@@ -126,51 +122,27 @@ package enum InternalModelResolver {
                       serverProviders: [MimoProviderResponse]? = nil,
                       serverBaseURL: String? = nil) -> SpecPlannerRoute? {
         let customs = customProviders ?? Self.customProviders()
+        let locals = localProviders ?? LocalProviderLogic.load()
+        guard !RetiredProviderSelection.matches(ref.providerID, custom: customs, local: locals) else { return nil }
         if let custom = customs.first(where: { $0.id == ref.providerID && $0.isEnabled }) {
             let key = custom.getSecureAPIKey()?.trimmingCharacters(in: .whitespacesAndNewlines)
             return .openAICompatible(
                 baseURL: custom.baseURL,
                 apiKey: (key?.isEmpty == false) ? key : nil,
-                model: ref.modelID
+                model: ref.modelID,
+                providerID: ref.providerID
             )
         }
 
-        let locals = localProviders ?? LocalProviderLogic.load()
-        if let local = locals.first(where: { $0.id == ref.providerID && $0.isEnabled }) {
-            switch local.kind {
-            case .ollama, .strata:
-                return .openAICompatible(
-                    baseURL: "\(local.apiBaseURL)/v1",
-                    apiKey: nil,
-                    model: ref.modelID
-                )
-            case .openCode:
-                return .openCodeServe(
-                    baseURL: local.apiBaseURL,
-                    headers: local.authHeaders(),
-                    providerID: local.openCodeProviderID,
-                    model: ref.modelID
-                )
-            }
-        }
-
-        // Server-provided models (OpenCode serve catalog, e.g. Google/Nvidia)
-        // run through the same session REST API as the visible chat.
-        let servers = serverProviders ?? ServerProviderCatalogStore.load()
-        if servers.contains(where: { $0.id == ref.providerID }) {
-            return .openCodeServe(
-                baseURL: serverBaseURL ?? ServerProviderCatalogStore.serverBaseURL(),
-                headers: [:],
-                providerID: ref.providerID,
-                model: ref.modelID
-            )
+        if let local = locals.first(where: { $0.id == ref.providerID && $0.isEnabled && $0.kind.supportsDirectAPI }) {
+            return .openAICompatible(baseURL: "\(local.apiBaseURL)/v1", apiKey: nil, model: ref.modelID, providerID: ref.providerID)
         }
         return nil
     }
 
     /// - Input: каталоги провайдеров.
     /// - Output: доступные ссылки моделей без дублей.
-    /// - What: собирает из кастомных, локальных и серверных.
+    /// - What: перечисляет только настроенные прямые маршруты, исключая устаревшие ссылки.
     /// - Dependencies: `InternalModelRef`, `append`.
     package static func availableModels(customProviders: [CustomProvider],
                                 localProviders: [LocalProviderConfig],
@@ -182,21 +154,18 @@ package enum InternalModelResolver {
         /// - What: добавляет без дублей.
         /// - Dependencies: `seen`, `refs`.
         func append(_ ref: InternalModelRef) {
+            guard !RetiredProviderSelection.matches(ref.providerID, custom: customProviders, local: localProviders)
+            else { return }
             if seen.insert(ref).inserted { refs.append(ref) }
         }
-        for custom in customProviders where custom.isEnabled {
+        for custom in customProviders where custom.isEnabled && custom.type.supportsDirectAPI {
             for model in custom.models.sorted() {
                 append(InternalModelRef(providerID: custom.id, modelID: model))
             }
         }
-        for local in localProviders where local.isEnabled {
+        for local in localProviders where local.isEnabled && local.kind.supportsDirectAPI {
             for model in local.models.sorted() {
                 append(InternalModelRef(providerID: local.id, modelID: model))
-            }
-        }
-        for server in serverProviders ?? ServerProviderCatalogStore.load() {
-            for model in server.models.keys.sorted() {
-                append(InternalModelRef(providerID: server.id, modelID: model))
             }
         }
         return refs

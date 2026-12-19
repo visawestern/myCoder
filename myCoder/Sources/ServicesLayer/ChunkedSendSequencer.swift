@@ -23,7 +23,7 @@ package enum ChunkedSendSequencer {
     /// - Dependencies: `SendRoute`, `ChunkSendStrategy`
     package static func strategy(for route: SendRoute) -> ChunkSendStrategy {
         switch route {
-        case .web, .acp, .mimoServe, .openCodeServe:
+        case .acp, .mimoServe:
             return .sequentialRequests
         case .openAICompatible, .none:
             return .singleRequest

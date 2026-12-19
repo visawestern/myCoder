@@ -39,11 +39,9 @@ struct ErrorDescriptionTests {
         #expect(ProjectHistoryExporter.ExportError.unsupportedSchemaVersion(9).errorDescription?.contains("9") == true)
     }
 
-    @Test("DirectChatError и OpenCodeServeError")
+    @Test("DirectChatError")
     func chatErrors() {
         #expect(DirectChatError.emptyResponse.errorDescription == "The provider returned an empty response. Check the selected model and retry.")
         #expect(DirectChatError.transport("no route").errorDescription?.contains("no route") == true)
-        #expect(OpenCodeServeError.unauthorized.errorDescription?.contains("401") == true)
-        #expect(OpenCodeServeError.emptyResponse.errorDescription == "The local OpenCode server returned no text.")
     }
 }

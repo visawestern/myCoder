@@ -202,11 +202,6 @@ package class AppState: ObservableObject {
             ? FileManager.default.temporaryDirectory
                 .appendingPathComponent("mycoder-test-home-\(UUID().uuidString)", isDirectory: true)
             : FileManager.default.homeDirectoryForCurrentUser
-        // Clean slate (user directive): provider rows, API keys and model
-        // selections from an earlier project must never leak into this build (runs once).
-        if !Self.isRunningTests {
-            ProviderCleanSlateReset.runIfNeeded(defaults: defaults)
-        }
         let initialHost = Self.isRunningTests
             ? host
             : (defaults.string(forKey: ServerProviderCatalogStore.hostKey)
@@ -234,8 +229,13 @@ package class AppState: ObservableObject {
         }
 
         // Load persisted values from the injected defaults domain
-        selectedModel = defaults.string(forKey: "com.mycoder.selectedModel") ?? ""
-        selectedProviderID = defaults.string(forKey: "com.mycoder.selectedProviderID") ?? ""
+        let launch = ProviderStartupSelection.read(defaults: defaults)
+        selectedModel = launch.modelID
+        selectedProviderID = launch.providerID
+        // Recognize retired IDs even before ContentView loads the active catalog.
+        if let saved = launch.customCatalog, let decoded = CustomProvider.decodeList(saved) {
+            customProviders = decoded.providers.filter { !$0.type.supportsDirectAPI }
+        }
         // Миграция двух старых переключателей в один режим контекста.
         contextMode = ContextModeLogic.migrated(
             stored: defaults.string(forKey: ContextMode.storageKey),

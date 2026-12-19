@@ -156,7 +156,7 @@ struct ProviderManagementTests {
 
     @Test("Disabled local providers stay listed in Settings but not in the send picker")
     func disabledLocalProvidersStayVisibleInSettings() {
-        let local = LocalProviderConfig(id: "ollama-local", kind: .ollama, isEnabled: false, models: ["m1"])
+        let local = LocalProviderConfig(id: "ollama-local", kind: .strata, isEnabled: false, models: ["m1"])
         #expect(LocalProviderLogic.providerOptions(from: [local]).isEmpty)
         let manageable = LocalProviderLogic.providerOptions(from: [local], includeDisabled: true)
         #expect(manageable.count == 1)
@@ -168,7 +168,7 @@ struct ProviderManagementTests {
         let (defaults, suite) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
 
-        let config = LocalProviderConfig(id: "ollama-local", kind: .ollama, models: ["a", "b"])
+        let config = LocalProviderConfig(id: "ollama-local", kind: .strata, models: ["a", "b"])
         LocalProviderLogic.save([config], defaults: defaults)
 
         LocalProviderLogic.setEnabled(id: "ollama-local", isEnabled: false, defaults: defaults)

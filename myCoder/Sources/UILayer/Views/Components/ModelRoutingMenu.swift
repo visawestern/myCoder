@@ -217,11 +217,9 @@ package struct ModelRoutingPanel: View {
         }
         let provider = ModelRoutingPanelLogic.providerName(assignment.providerID, names: names)
         switch RoleTransportResolver.kind(for: assignment, context: context) {
-        case .webUnsupported:
-            return L.t("Web provider “%@” cannot make one-shot role requests. Assign a direct provider/model.", provider)
         case .unresolved:
             return L.t("Provider “%@” is unavailable, disabled, or its model was removed.", provider)
-        case .openAICompatible, .openCodeServe, .mimoServe, .acp:
+        case .openAICompatible, .mimoServe, .acp:
             break
         }
         if !(available[assignment.providerID]?.contains(assignment.modelID) ?? false) {

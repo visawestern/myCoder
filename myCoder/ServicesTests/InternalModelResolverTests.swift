@@ -15,7 +15,7 @@ struct InternalModelResolverTests {
         return MimoProviderResponse(id: id, name: name, models: catalog)
     }
 
-    @Test func availableModelsIncludesServerAndSupportedLocalModels() {
+    @Test func availableModelsIncludesOnlyDirectCustomAndSupportedLocalModels() {
         let custom = CustomProvider(id: "custom", name: "Custom", type: .openAI,
                                     baseURL: "https://api.example.com", isEnabled: true,
                                     models: ["custom-model"])
@@ -30,10 +30,10 @@ struct InternalModelResolverTests {
 
         #expect(refs.contains(InternalModelRef(providerID: "custom", modelID: "custom-model")))
         #expect(refs.contains(InternalModelRef(providerID: local.id, modelID: "strata-model")))
-        #expect(refs.contains(InternalModelRef(providerID: "google", modelID: "gemini-flash-latest")))
+        #expect(!refs.contains(InternalModelRef(providerID: "google", modelID: "gemini-flash-latest")))
     }
 
-    @Test func serverModelRoutesThroughOpenCodeServe() {
+    @Test func serverModelHasNoHiddenOpenCodeFallback() {
         let server = serverProvider(id: "google", name: "Google", models: ["gemini-flash-latest"])
         let ref = InternalModelRef(providerID: "google", modelID: "gemini-flash-latest")
         let route = InternalModelResolver.route(
@@ -43,12 +43,7 @@ struct InternalModelResolverTests {
             serverProviders: [server],
             serverBaseURL: "http://127.0.0.1:4096"
         )
-        #expect(route == .openCodeServe(
-            baseURL: "http://127.0.0.1:4096",
-            headers: [:],
-            providerID: "google",
-            model: "gemini-flash-latest"
-        ))
+        #expect(route == nil)
     }
 
     @Test func strataModelRoutesThroughOpenAIV1() {
@@ -63,7 +58,8 @@ struct InternalModelResolverTests {
         #expect(route == .openAICompatible(
             baseURL: "http://127.0.0.1:8399/v1",
             apiKey: nil,
-            model: "strata-model"
+            model: "strata-model",
+            providerID: local.id
         ))
     }
 

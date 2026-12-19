@@ -110,11 +110,8 @@ package enum TurnDelivery {
 
         var parts: [NamedBlock]
         switch route {
-        case .openAICompatible, .web:
-            // Fable-style conduct on one line: the full block would push
-            // emulated web pastes over vendor budgets (Kimi ~4000B). The 0.1
-            // uncertainty contract and the safety guardrail must reach web
-            // routes too — compact form.
+        case .openAICompatible:
+            // Keep the direct text-tool preamble compact for smaller API models.
             parts = [NamedBlock(title: "Tool preamble", text: WebToolProtocolEmulator.systemPreamble(
                 tools: tools, userSystemPrompt: rules, projectRoot: projectRoot,
                 isGitRepo: (try? GitRepository.repositoryRoot(for: projectRoot)) != nil))]
@@ -201,7 +198,7 @@ package enum TurnDelivery {
             let block = NamedBlock(title: "Owner rules",
                                    text: TurnRulePrompt.scoped(userRules, allowed: contract.names))
             switch route {
-            case .openAICompatible, .web:
+            case .openAICompatible:
                 parts.insert(block, at: 0)
             default:
                 let index = parts.firstIndex { $0.title == "Reference guidance" } ?? parts.count - 1

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Real OpenAI-compatible chat client for local (Ollama/OpenCode) and custom
+/// Real OpenAI-compatible chat client for local and custom
 /// providers so messages actually reach the selected model (fixes the empty-
 /// response bug for non-serve providers). Body building is pure/testable; the
 /// HTTP send uses an injectable transport.
@@ -11,7 +11,7 @@ package struct DirectChatMessage: Equatable {
     /// E01 (Раздел 9 п.10(c)): optional OpenAI-style multimodal parts
     /// (`[{"type":"text",...},{"type":"image_url","image_url":{"url":dataURL}}]`).
     /// When present, `content` is serialized as an array so images/files
-    /// actually reach Ollama/OpenCode/Local Agent/custom providers instead of
+    /// actually reach the selected compatible API instead of
     /// being silently dropped. nil keeps the old plain-string contract.
     package let parts: [MessageContentPart]?
 

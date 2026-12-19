@@ -160,7 +160,6 @@ package enum ModelRoutingError: Error, Equatable, LocalizedError {
     case unavailableProvider(providerID: String)
     case unavailableModel(role: ModelRole, modelID: String)
     case visionUnavailable
-    case webRoleUnsupported(role: ModelRole, configID: String)
     case imagesUnsupported(role: ModelRole, modelID: String)
 
     package var errorDescription: String? {
@@ -173,8 +172,6 @@ package enum ModelRoutingError: Error, Equatable, LocalizedError {
             return "Model \(modelID) assigned to \(role.displayName) is no longer available. Choose another model."
         case .visionUnavailable:
             return "The main model cannot process images. Assign an available Vision / OCR model before sending."
-        case .webRoleUnsupported(let role, let configID):
-            return "The web provider \"\(configID)\" cannot run the \(role.displayName) role: browser web chats only support the interactive single-model turn. Assign a direct provider/model to this role."
         case .imagesUnsupported(let role, let modelID):
             return "Model \(modelID) assigned to \(role.displayName) is reached through a text-only transport and cannot receive the attached images. Assign a vision-capable direct model to this role."
         }

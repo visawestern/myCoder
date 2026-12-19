@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 import MyCoderCore
@@ -12,6 +13,9 @@ package final class WebSessionState {
     /// Always-on cast of the active browser tab. It survives hiding the chat
     /// panel, so the right-sidebar CHROMECAST PiP keeps showing the live page.
     package let webBrowserCast = WebBrowserCastStore()
+    /// Window that hid this cast. AppState is shared by native windows,
+    /// but the Browser toolbar may only reopen a tab in its original window.
+    package weak var browserPanelHiddenByWindow: NSWindow?
     /// DI-шов для тестов `stopWebGeneration` вместо реальных синглтонов.
     /// nil в проде — поведение не меняется.
     package var webStopHook: (@MainActor (String) -> Bool)? = nil

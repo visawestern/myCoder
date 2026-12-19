@@ -47,8 +47,7 @@ struct HarnessPromptGuardrailTests {
     @Test("Web/OpenAI-маршруты несут компактную версию правила медиа")
     func webRoutesCarryCompactMediaGuardrail() throws {
         for route in [
-            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model"),
-            SendRoute.web(configID: "cfg")
+            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model")
         ] {
             let prompt = TurnDelivery.systemInstruction(
                 route: route, userRules: "", projectRoot: "/project",
@@ -105,8 +104,7 @@ struct HarnessPromptGuardrailTests {
     @Test("Web/OpenAI-маршруты несут компактную версию правил п.13")
     func webRoutesCarryCompactInteractiveQuestionsRule() {
         for route in [
-            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model"),
-            SendRoute.web(configID: "cfg")
+            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model")
         ] {
             let prompt = TurnDelivery.systemInstruction(
                 route: route, userRules: "", projectRoot: "/project",
@@ -141,8 +139,7 @@ struct HarnessPromptGuardrailTests {
         #expect(full.contains("Run the FULL test suite exactly ONCE"))
         for route in [
             SendRoute.mimoServe,
-            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model"),
-            SendRoute.web(configID: "cfg")
+            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model")
         ] {
             let fix = TurnDelivery.systemInstruction(
                 route: route, userRules: "", projectRoot: "/project",

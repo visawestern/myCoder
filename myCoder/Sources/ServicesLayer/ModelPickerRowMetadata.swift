@@ -87,14 +87,10 @@ package enum ModelPickerRowMetadataBuilder {
         localProviders: [LocalProviderConfig],
         serverProviders: [MimoProviderResponse]
     ) -> Bool {
-        guard !providerID.isEmpty, !modelIDs.isEmpty else { return false }
-        if customProviders.contains(where: { $0.id == providerID && $0.isEnabled }) {
-            return true
-        }
-        if localProviders.contains(where: { $0.id == providerID && $0.isEnabled }) {
-            return true
-        }
-        let servers = serverProviders.isEmpty ? ServerProviderCatalogStore.load() : serverProviders
-        return servers.contains(where: { $0.id == providerID })
+        guard !providerID.isEmpty, !modelIDs.isEmpty,
+              !RetiredProviderSelection.matches(providerID, custom: customProviders, local: localProviders)
+        else { return false }
+        return customProviders.contains { $0.id == providerID && $0.isEnabled && $0.type.supportsDirectAPI }
+            || localProviders.contains { $0.id == providerID && $0.isEnabled && $0.kind.supportsDirectAPI }
     }
 }

@@ -40,22 +40,6 @@ extension ChatPanelView {
             messageQueue.resume()
         }
 
-        if let providerID = activeWebProviderID {
-            let projectID = appState.selectedWorkspace?.id
-                ?? appState.selectedWorkspace?.path
-                ?? "global"
-            let chatID = activeWebChatID
-                ?? messageStore.currentSessionID
-                ?? appState.selectedSession?.id
-                ?? "provider-default"
-            Task { @MainActor in
-                await appState.stopWebGeneration(
-                    providerID: providerID,
-                    projectID: projectID,
-                    chatID: chatID
-                )
-            }
-        }
 
         if let sessionID = turnSessionID {
             Task {

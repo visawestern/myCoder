@@ -40,12 +40,9 @@ extension MyCoderAPIServer {
             let route = SendRouteResolver.route(
                 selectedProviderID: appState.selectedProviderID, selectedModel: appState.effectiveSelectedModel(),
                 serverConnected: appState.serverConnected, isACP: appState.isSelectedACPProvider,
-                customProviders: appState.customProviders, localProviders: LocalProviderLogic.load(),
-                webProviderIDs: appState.webProviderIDs)
-            let webRules: String
-            if case .web(let id) = route { webRules = WebProviderStore.load().first(where: { $0.id == id })?.systemPrompt ?? "" }
-            else { webRules = "" }
-            let rules = [webRules, params.systemPrompt ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
+                customProviders: appState.customProviders, localProviders: LocalProviderLogic.load(defaults: appState.defaults),
+                serverProviderIDs: appState.serverProviders.map(\.id))
+            let rules = params.systemPrompt ?? ""
             // Точка parity с отправкой: превью выбирает harness по тому же
             // «сообщение + план внутренней модели», что и реальный ход.
             // Черновая инструкция — до планирования; после него сборщик

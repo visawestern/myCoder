@@ -32,7 +32,7 @@ private actor RoutedTurnScriptedTransport: DirectChatTransport {
 private func routedTestContext(models: [String] = ["gemma4", "speakeasy-gemma4-e2b-cpu"]) -> RoleTransportContext {
     RoleTransportContext(
         customProviders: [],
-        localProviders: [LocalProviderConfig(id: "routed-ollama", kind: .ollama, port: 11434, models: models)],
+        localProviders: [LocalProviderConfig(id: "routed-strata", kind: .strata, port: 8399, models: models)],
         serverProviders: [],
         serverConnected: false,
         webProviderIDs: [],
@@ -47,7 +47,7 @@ private func openAIResponse(_ content: String, prompt: Int = 10, completion: Int
 
 private func makeEntry(
     role: ModelRole,
-    providerID: String = "routed-ollama",
+    providerID: String = "routed-strata",
     modelID: String = "gemma4",
     error: String? = nil,
     input: Int? = nil,
@@ -77,14 +77,14 @@ struct RoutedTurnLogicTests {
     func aggregateUsageSums() {
         let entries = [
             makeEntry(role: .dispatch, input: 10, output: 5),
-            makeEntry(role: .execution, providerID: "routed-ollama", modelID: "kimi", input: 1, output: 2),
+            makeEntry(role: .execution, providerID: "routed-strata", modelID: "kimi", input: 1, output: 2),
         ]
         let usage = RoutedTurnLogic.aggregateUsage(entries: entries)
         #expect(usage?.promptTokens == 11)
         #expect(usage?.completionTokens == 7)
         #expect(usage?.costUSD == nil)
         #expect(usage?.modelID == "routed:2 nodes")
-        #expect(usage?.providerID == "routed-ollama")
+        #expect(usage?.providerID == "routed-strata")
     }
 
     @Test("aggregateUsage joins multiple providers sorted with +")
@@ -109,7 +109,7 @@ struct RoutedTurnLogicTests {
             makeEntry(role: .review, modelID: "kimi", error: "boom", result: nil),
         ]
         let chips = RoutedTurnLogic.chips(entries: entries)
-        #expect(chips == ["Execution → routed-ollama/gemma4", "⚠️ Review → routed-ollama/kimi"])
+        #expect(chips == ["Execution → routed-strata/gemma4", "⚠️ Review → routed-strata/kimi"])
     }
 
     @Test("displayChip прячет UUID провайдера и чата, модель оставляет")
@@ -194,12 +194,12 @@ struct RoutedTurnLogicTests {
         let graph = TurnRouteGraph.build(agentMode: .compose)
         let resolver = ModelRouteResolver(
             configuration: ModelRoutingConfiguration(mode: .perRole),
-            primary: ModelAssignment(providerID: "routed-ollama", modelID: "deleted-model")
+            primary: ModelAssignment(providerID: "routed-strata", modelID: "deleted-model")
         )
         #expect(throws: ModelRoutingError.unavailableModel(role: .dispatch, modelID: "deleted-model")) {
             try RoutedTurnLogic.validateAllRoles(
                 graph: graph, resolver: resolver,
-                availableModels: ["routed-ollama": ["gemma4"]], visionSupport: [:]
+                availableModels: ["routed-strata": ["gemma4"]], visionSupport: [:]
             )
         }
     }
@@ -210,21 +210,21 @@ struct RoutedTurnLogicTests {
         #expect(graph.initialRoles.contains(.review))
         let resolver = ModelRouteResolver(
             configuration: ModelRoutingConfiguration(mode: .perRole, assignments: [
-                .dispatch: ModelAssignment(providerID: "routed-ollama", modelID: "gemma4"),
-                .planning: ModelAssignment(providerID: "routed-ollama", modelID: "gemma4"),
-                .research: ModelAssignment(providerID: "routed-ollama", modelID: "gemma4"),
-                .execution: ModelAssignment(providerID: "routed-ollama", modelID: "gemma4"),
-                .review: ModelAssignment(providerID: "routed-ollama", modelID: "gemma4"),
-                .finalResponse: ModelAssignment(providerID: "routed-ollama", modelID: "gemma4"),
+                .dispatch: ModelAssignment(providerID: "routed-strata", modelID: "gemma4"),
+                .planning: ModelAssignment(providerID: "routed-strata", modelID: "gemma4"),
+                .research: ModelAssignment(providerID: "routed-strata", modelID: "gemma4"),
+                .execution: ModelAssignment(providerID: "routed-strata", modelID: "gemma4"),
+                .review: ModelAssignment(providerID: "routed-strata", modelID: "gemma4"),
+                .finalResponse: ModelAssignment(providerID: "routed-strata", modelID: "gemma4"),
                 // correction deliberately points at a deleted model
-                .correction: ModelAssignment(providerID: "routed-ollama", modelID: "gone"),
+                .correction: ModelAssignment(providerID: "routed-strata", modelID: "gone"),
             ]),
-            primary: ModelAssignment(providerID: "routed-ollama", modelID: "gemma4")
+            primary: ModelAssignment(providerID: "routed-strata", modelID: "gemma4")
         )
         #expect(throws: ModelRoutingError.unavailableModel(role: .correction, modelID: "gone")) {
             try RoutedTurnLogic.validateAllRoles(
                 graph: graph, resolver: resolver,
-                availableModels: ["routed-ollama": ["gemma4"]], visionSupport: [:]
+                availableModels: ["routed-strata": ["gemma4"]], visionSupport: [:]
             )
         }
     }
@@ -233,17 +233,17 @@ struct RoutedTurnLogicTests {
     func validateVisionUnavailable() {
         let graph = TurnRouteGraph.build(agentMode: .compose, hasImages: true, mainSupportsVision: false)
         #expect(graph.requiresVisionFallback)
-        let visionAssignment = ModelAssignment(providerID: "routed-ollama", modelID: "gemma4")
+        let visionAssignment = ModelAssignment(providerID: "routed-strata", modelID: "gemma4")
         let resolver = ModelRouteResolver(
             configuration: ModelRoutingConfiguration(mode: .perRole, assignments: [
                 .vision: visionAssignment,
             ]),
-            primary: ModelAssignment(providerID: "routed-ollama", modelID: "gemma4")
+            primary: ModelAssignment(providerID: "routed-strata", modelID: "gemma4")
         )
         #expect(throws: ModelRoutingError.visionUnavailable) {
             try RoutedTurnLogic.validateAllRoles(
                 graph: graph, resolver: resolver,
-                availableModels: ["routed-ollama": ["gemma4"]],
+                availableModels: ["routed-strata": ["gemma4"]],
                 visionSupport: [visionAssignment: false]
             )
         }
@@ -284,14 +284,14 @@ struct RoutedTurnExecutorTests {
 
     private func composeSnapshot(
         configuration: ModelRoutingConfiguration,
-        primary: ModelAssignment = ModelAssignment(providerID: "routed-ollama", modelID: "gemma4"),
+        primary: ModelAssignment = ModelAssignment(providerID: "routed-strata", modelID: "gemma4"),
         request: String = "do the task"
     ) -> RoutedTurnSnapshot {
         RoutedTurnSnapshot(
             configuration: configuration,
             primary: primary,
             context: routedTestContext(models: ["gemma4", "kimi"]),
-            availableModels: ["routed-ollama": ["gemma4", "kimi"]],
+            availableModels: ["routed-strata": ["gemma4", "kimi"]],
             visionSupport: [:],
             mainSupportsVision: nil,
             agentMode: .compose,
@@ -310,9 +310,9 @@ struct RoutedTurnExecutorTests {
         ])
         let snapshot = composeSnapshot(
             configuration: ModelRoutingConfiguration(mode: .perRole, assignments: [
-                .dispatch: ModelAssignment(providerID: "routed-ollama", modelID: "gemma4"),
-                .execution: ModelAssignment(providerID: "routed-ollama", modelID: "kimi"),
-                .finalResponse: ModelAssignment(providerID: "routed-ollama", modelID: "gemma4"),
+                .dispatch: ModelAssignment(providerID: "routed-strata", modelID: "gemma4"),
+                .execution: ModelAssignment(providerID: "routed-strata", modelID: "kimi"),
+                .finalResponse: ModelAssignment(providerID: "routed-strata", modelID: "gemma4"),
             ])
         )
         let outcome = await RoutedTurnExecutor.run(snapshot: snapshot, transport: transport)
@@ -325,9 +325,9 @@ struct RoutedTurnExecutorTests {
         #expect(outcome.usage?.promptTokens == 20)
         #expect(outcome.usage?.modelID == "routed:3 nodes")
         #expect(outcome.chips == [
-            "Request routing → routed-ollama/gemma4",
-            "Execution → routed-ollama/kimi",
-            "Final response → routed-ollama/gemma4",
+            "Request routing → routed-strata/gemma4",
+            "Execution → routed-strata/kimi",
+            "Final response → routed-strata/gemma4",
         ])
     }
 
@@ -339,9 +339,9 @@ struct RoutedTurnExecutorTests {
         ])
         let snapshot = composeSnapshot(
             configuration: ModelRoutingConfiguration(mode: .perRole, assignments: [
-                .dispatch: ModelAssignment(providerID: "routed-ollama", modelID: "gemma4"),
-                .execution: ModelAssignment(providerID: "routed-ollama", modelID: "kimi"),
-                .finalResponse: ModelAssignment(providerID: "routed-ollama", modelID: "gemma4"),
+                .dispatch: ModelAssignment(providerID: "routed-strata", modelID: "gemma4"),
+                .execution: ModelAssignment(providerID: "routed-strata", modelID: "kimi"),
+                .finalResponse: ModelAssignment(providerID: "routed-strata", modelID: "gemma4"),
             ])
         )
         let outcome = await RoutedTurnExecutor.run(snapshot: snapshot, transport: transport)
@@ -364,7 +364,7 @@ struct RoutedTurnExecutorTests {
         let transport = RoutedTurnScriptedTransport(responses: [openAIResponse("never")])
         let snapshot = composeSnapshot(
             configuration: ModelRoutingConfiguration(mode: .perRole),
-            primary: ModelAssignment(providerID: "routed-ollama", modelID: "deleted-model")
+            primary: ModelAssignment(providerID: "routed-strata", modelID: "deleted-model")
         )
         let outcome = await RoutedTurnExecutor.run(snapshot: snapshot, transport: transport)
         if case .failed(let message) = outcome.status {
@@ -382,12 +382,12 @@ struct RoutedTurnExecutorTests {
         let transport = RoutedTurnScriptedTransport(responses: [openAIResponse("never")])
         var snapshot = composeSnapshot(
             configuration: ModelRoutingConfiguration(mode: .perRole, assignments: [
-                .vision: ModelAssignment(providerID: "routed-ollama", modelID: "gemma4"),
+                .vision: ModelAssignment(providerID: "routed-strata", modelID: "gemma4"),
             ])
         )
         snapshot.mainSupportsVision = false
         snapshot.images = [ClipboardImage(base64: "AAAA", mimeType: "image/png")]
-        snapshot.visionSupport = [ModelAssignment(providerID: "routed-ollama", modelID: "gemma4"): false]
+        snapshot.visionSupport = [ModelAssignment(providerID: "routed-strata", modelID: "gemma4"): false]
         let outcome = await RoutedTurnExecutor.run(snapshot: snapshot, transport: transport)
         if case .failed(let message) = outcome.status {
             #expect(message.lowercased().contains("vision"))

@@ -115,8 +115,6 @@ struct LocalProviderConfigModelsTests {
     @Test("fetchModels: ollama, openCode и strata")
     func fetchModelsKinds() async throws {
         for (kind, mode, expected) in [
-            (LocalProviderKind.ollama, "ollama", ["qwen3:latest", "llama3:8b"]),
-            (LocalProviderKind.openCode, "opencode", ["m1", "m2"]),
             (LocalProviderKind.strata, "strata", ["strata-a", "strata-b"])
         ] {
             let server = try startServer(mode: mode)
@@ -131,7 +129,7 @@ struct LocalProviderConfigModelsTests {
     func fetchModelsFailures() async throws {
         // Не-JSON → парсер возвращает nil.
         let garbage = try startServer(mode: "garbage")
-        let empty = await LocalProviderLogic.fetchModels(for: config(.ollama, port: garbage.port))
+        let empty = await LocalProviderLogic.fetchModels(for: config(.strata, port: garbage.port))
         #expect(empty == nil)
         stop(garbage)
 
@@ -140,7 +138,7 @@ struct LocalProviderConfigModelsTests {
     @Test("fetchModels: отказ соединения")
     func fetchModelsConnectionFailed() async {
         // Закрытый порт — connect refused → nil.
-        let models = await LocalProviderLogic.fetchModels(for: config(.ollama, port: 1))
+        let models = await LocalProviderLogic.fetchModels(for: config(.strata, port: 1))
         #expect(models == nil)
     }
 
@@ -149,14 +147,14 @@ struct LocalProviderConfigModelsTests {
         let server = try startServer(mode: "auth-required")
 
         // Без пароля сервер ответит 401 → nil.
-        let anonymous = config(.ollama, port: server.port)
+        let anonymous = config(.strata, port: server.port)
         #expect(await LocalProviderLogic.fetchModels(for: anonymous) == nil)
 
         // С паролем в UserDefaults — 200 и модели.
-        let withPassword = config(.ollama, port: server.port, username: "user")
+        let withPassword = config(.strata, port: server.port, username: "user")
         try withPassword.savePassword("secret")
         defer { try? withPassword.savePassword("") }
-        #expect(await LocalProviderLogic.fetchModels(for: withPassword) == ["qwen3:latest", "llama3:8b"])
+        #expect(await LocalProviderLogic.fetchModels(for: withPassword) == ["strata-a", "strata-b"])
         stop(server)
     }
 
@@ -174,13 +172,13 @@ struct LocalProviderConfigModelsTests {
     @Test("authHeaders: без имени пользователя — пусто")
     func authHeadersWithoutUsername() {
         // username пустой → заголовков нет, даже если пароль сохранён.
-        let config = self.config(.ollama, port: 1, username: "")
+        let config = self.config(.strata, port: 1, username: "")
         #expect(config.authHeaders().isEmpty)
     }
 
     @Test("savePassword: сохранение и очистка в UserDefaults")
     func savePasswordRoundTrip() throws {
-        let config = self.config(.ollama, port: 1, username: "user")
+        let config = self.config(.strata, port: 1, username: "user")
         // Очистка на всякий случай.
         try config.savePassword("")
 

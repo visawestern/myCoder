@@ -52,14 +52,6 @@ struct ClaudeWebVendorTests {
         #expect(!WebModelListParser.isValidModelLabel("Settings and preferences for the account", vendor: vendor))
     }
 
-    @MainActor
-    @Test func claudeEffortMapsToLiveMenuTiers() {
-        // Live 2026 Claude menu exposes "Effort" (Max tier verified on the
-        // real page); high must map to the live labels.
-        let candidates = SendRoutingForClaudeHelper.effortCandidates(.claude)
-        #expect(candidates?.contains("Max") == true)
-        #expect(candidates?.contains("High") == true)
-    }
 
     @Test func addAccountAcceptsClaudeVendorAfterExistingConfig() {
         // The clone path requires an existing config; simulate one.
@@ -67,48 +59,5 @@ struct ClaudeWebVendorTests {
         WebProviderStore.save([WebProviderConfig(vendor: .claude)], defaults: defaults)
         let loaded = WebProviderStore.load(defaults: defaults)
         #expect(loaded.first?.vendor == .claude)
-    }
-}
-
-/// Test-only bridge to the driver's private effort mapping.
-enum SendRoutingForClaudeHelper {
-    @MainActor
-    static func effortCandidates(_ vendor: WebChatVendor) -> [String]? {
-        var config = WebProviderConfig(vendor: vendor, toolCallDelayMs: 0)
-        config.selectedModel = ""
-        let driver = WebChatDriver(
-            bridge: ClaudeStubBridge(),
-            executor: ProjectWebToolExecutor(projectRoot: "/tmp"),
-            selectors: WebVendorSelectors(input: "i", sendButton: "s", responseContainer: "r", stopButton: "b"),
-            config: config,
-            projectRoot: "/tmp",
-            accessLevel: .fullAccess
-        )
-        return driver.effortCandidates(for: .high)
-    }
-
-    private final class ClaudeStubBridge: BrowserAutomationBridge {
-        struct Err: Error {}
-        func navigate(to url: String) async throws { throw Err() }
-        func typeText(_ text: String, into selector: String, humanized: Bool, pressEnter: Bool) async throws { throw Err() }
-        func click(selector: String) async throws { throw Err() }
-        @discardableResult func clickByText(selector: String, text: String) async throws -> Bool { false }
-        @discardableResult func clickVisibleTextExact(selector: String, text: String) async throws -> Bool { false }
-        func readText(selector: String) async throws -> String { "" }
-        func responseFingerprint(selector: String) async throws -> String { "" }
-        func exists(selector: String) async throws -> Bool { false }
-        func waitForSelector(selector: String, timeout: Int) async throws {}
-        func readModelItems(modelItemSelector: String) async throws -> [String] { [] }
-        func readModelCandidates(modelItemSelector: String) async throws -> [WebModelDOMItem] { [] }
-        func readVisibleModelCandidates() async throws -> [WebModelDOMItem] { [] }
-        func evaluateJS(_ script: String) async throws -> Any? { "" }
-        func pageText() async throws -> String { "" }
-        func currentURL() async throws -> String { "" }
-        func cookies() async throws -> [BrowserCookie] { [] }
-        func setCookies(_ cookies: [BrowserCookie]) async throws {}
-        func setLocalStorage(_ values: [String: String]) async throws {}
-        func screenshot(selector: String?) async throws -> Data { Data() }
-        func stopGeneration() async throws {}
-        func wait(ms: Int) async {}
     }
 }

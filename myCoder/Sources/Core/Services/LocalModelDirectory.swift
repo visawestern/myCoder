@@ -5,7 +5,7 @@ import Foundation
 package struct LocalModelCandidate: Equatable {
     package let providerID: String
     package let providerName: String
-    /// OpenAI-compatible base URL (Ollama/STRATA expose `/v1`).
+    /// OpenAI-compatible base URL of the direct endpoint.
     package let baseURL: String
     package let apiKey: String?
     package let model: String

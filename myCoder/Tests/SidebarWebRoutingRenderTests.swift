@@ -93,32 +93,8 @@ struct SidebarWebRoutingRenderTests {
 
     // MARK: - Web providers
 
-    @Test("WebProvidersSection: пустой список в тестовом домене")
-    func webProvidersSectionEmpty() {
-        ViewSmokeHarness.render(WebProvidersSection(), state: makeState())
-    }
 
-    @Test("CustomModelEditor: пусто, добавление и удаление")
-    func customModelEditor() {
-        var config = WebProviderConfig(id: "w1", vendor: .kimi)
-        config.manuallyAddedModels = ["kimi-k2"]
-        let binding = Binding(get: { config }, set: { config = $0 })
 
-        ViewSmokeHarness.renderStandalone(
-            CustomModelEditor(config: binding, onSave: {}))
-        config.manuallyAddedModels = []
-        ViewSmokeHarness.renderStandalone(
-            CustomModelEditor(config: binding, onSave: {}))
-    }
-
-    @Test("WebProviderLoginView: диалог подтверждения входа")
-    func webProviderLoginView() {
-        for vendor in WebChatVendor.allCases {
-            ViewSmokeHarness.renderStandalone(
-                WebProviderLoginView(config: WebProviderConfig(vendor: vendor),
-                                     onConfirmed: {}))
-        }
-    }
 
     // MARK: - Model routing menu
 

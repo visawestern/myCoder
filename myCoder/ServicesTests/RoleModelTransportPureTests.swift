@@ -5,7 +5,7 @@ import Testing
 @testable import MyCoderServices
 
 /// Чистые хелперы RoleModelTransport: карта доступных моделей и политика
-/// изображений. Изолированный UserDefaults для web-конфигов, без сети.
+/// изображений. Без сети и чтения пользовательских настроек.
 @Suite("RoleModelTransport — чистые функции")
 struct RoleModelTransportPureTests {
 
@@ -34,10 +34,8 @@ struct RoleModelTransportPureTests {
     @Test("RoutedImagesPolicy.canCarryImages: transports")
     func imagesPolicy() {
         #expect(RoutedImagesPolicy.canCarryImages(.openAICompatible(baseURL: "x", apiKey: nil, model: "m")))
-        #expect(!RoutedImagesPolicy.canCarryImages(.openCodeServe(baseURL: "x", headers: [:], providerID: "p", model: "m")))
         #expect(RoutedImagesPolicy.canCarryImages(.mimoServe(model: "m", providerID: "p")))
         #expect(RoutedImagesPolicy.canCarryImages(.acp(baseURL: "x", apiKey: "k", model: "m")))
-        #expect(!RoutedImagesPolicy.canCarryImages(.webUnsupported(configID: "w")))
         #expect(!RoutedImagesPolicy.canCarryImages(.unresolved))
     }
 }

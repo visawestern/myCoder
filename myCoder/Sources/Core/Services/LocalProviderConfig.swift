@@ -1,12 +1,6 @@
 import Foundation
 
-/// Local provider kinds configurable in the unified Providers tab.
-///
-/// The app is fully decoupled from any local CLI: it NEVER spawns `ollama`,
-/// `opencode`, or `mimo`, and it never launches a serve process. A local
-/// provider is only ever reached over HTTP at a `host:port` the **user** has
-/// already started themselves (e.g. `ollama serve`, an OpenCode server, or a
-/// local agent on localhost). No executable paths, no auto-start, no CLI mode.
+/// Only STRATA is available to connect. Older local kinds are Codable for history.
 package enum LocalProviderKind: String, Codable, CaseIterable, Identifiable {
     case ollama
     case openCode
@@ -14,6 +8,9 @@ package enum LocalProviderKind: String, Codable, CaseIterable, Identifiable {
     case strata
 
     package var id: String { rawValue }
+    /// Retired tags exist only so archives remain decodable.
+    package var supportsDirectAPI: Bool { self == .strata }
+    package static let selectableKinds = allCases.filter(\.supportsDirectAPI)
 
     package var displayName: String {
         switch self {
@@ -34,8 +31,8 @@ package enum LocalProviderKind: String, Codable, CaseIterable, Identifiable {
     /// Health-check endpoint path used to verify the local HTTP server is up.
     package var healthPath: String {
         switch self {
-        case .ollama: return "/api/tags"
-        case .openCode: return "/global/health"
+        case .ollama: return ""
+        case .openCode: return ""
         case .strata: return "/v1/models"
         }
     }
@@ -49,14 +46,7 @@ package enum LocalProviderKind: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// Configuration of a local provider reached over HTTP. There is exactly one
-/// way to reach it — connect to a server the user is already running on
-/// `host:port`. No CLI mode, no executable path, no auto-start.
-///
-/// `opencode serve` requires HTTP basic auth on every endpoint (verified live:
-/// without `OPENCODE_SERVER_PASSWORD` everything is 401), so OpenCode-kind
-/// configs carry a username + a UserDefaults-stored password. The password is
-/// deliberately excluded from Codable — it never lands in UserDefaults JSON.
+/// A typed record preserves prior settings; active local APIs use explicit HTTP addresses.
 package struct LocalProviderConfig: Identifiable, Codable, Equatable {
     package let id: String
     package var kind: LocalProviderKind
@@ -66,13 +56,10 @@ package struct LocalProviderConfig: Identifiable, Codable, Equatable {
     package var port: Int
     package var isEnabled: Bool
     package var models: [String]
-    /// Basic-auth username for servers that require it (opencode serve).
+    /// Basic-auth username for the local HTTP API, when configured.
     /// Empty = no auth header is sent.
     package var username: String
-    /// Provider id sent to an OpenCode server when creating a message.
-    /// `opencode serve` hosts several providers; the app default is the
-    /// built-in `opencode` provider, but a local server may expose an
-    /// OpenAI-compatible provider such as `ollama` under its own id.
+    /// Historical vendor field; never used to route a new request.
     package var openCodeProviderID: String
 
     package enum CodingKeys: String, CodingKey {
@@ -150,7 +137,7 @@ package struct LocalProviderConfig: Identifiable, Codable, Equatable {
     /// - What: HTTP headers for authenticated requests to this provider's server. Password comes from the UserDefaults; missing/empty password = no header.
     /// - Dependencies: `ProviderAPIKeyStore.shared`, `Authorization`
     package func authHeaders() -> [String: String] {
-        guard !username.isEmpty,
+        guard kind.supportsDirectAPI, !username.isEmpty,
               let password = try? ProviderAPIKeyStore.shared.getSecret(identifier: passwordStoreIdentifier),
               let header = Self.basicAuthHeader(username: username, password: password) else {
             return [:]
@@ -158,12 +145,13 @@ package struct LocalProviderConfig: Identifiable, Codable, Equatable {
         return ["Authorization": header]
     }
 
-    /// Store the basic-auth password in the UserDefaults (never in UserDefaults).
+    /// Store the basic-auth password separately from the serialized provider row.
     /// - Input: `password` — String
     /// - Output: нет
-    /// - What: Store the basic-auth password in the UserDefaults (never in UserDefaults).
+    /// - What: Store the basic-auth password separately from the serialized provider row.
     /// - Dependencies: `ProviderAPIKeyStore.shared`
     package func savePassword(_ password: String) throws {
+        guard kind.supportsDirectAPI else { return }
         if password.isEmpty {
             try? ProviderAPIKeyStore.shared.deleteSecret(identifier: passwordStoreIdentifier)
             return
@@ -182,7 +170,10 @@ package enum LocalProviderLogic {
     /// - What: Persist local providers to UserDefaults (plan Блок 4 п.38).
     /// - Dependencies: `LocalProviderConfig`, `UserDefaults`, `JSONEncoder`, `NotificationCenter.default`
     package static func save(_ providers: [LocalProviderConfig], defaults: UserDefaults = .standard) {
-        if let data = try? JSONEncoder().encode(providers) {
+        if let proposed = try? JSONEncoder().encode(providers),
+           let data = ArchivedProviderRows.preserving(
+               previous: defaults.data(forKey: storageKey), proposed: proposed, typeKey: "kind",
+               active: { LocalProviderKind(rawValue: $0)?.supportsDirectAPI == true }) {
             defaults.set(data, forKey: storageKey)
         }
         NotificationCenter.default.post(name: .providersChanged, object: nil)
@@ -202,17 +193,17 @@ package enum LocalProviderLogic {
         // wiping every other configured local provider.
         let decoder = JSONDecoder()
         var providers: [LocalProviderConfig] = []
-        var droppedEntry = false
         for item in raw {
-            guard let itemData = try? JSONSerialization.data(withJSONObject: item),
-                  let provider = try? decoder.decode(LocalProviderConfig.self, from: itemData) else {
-                droppedEntry = true
-                continue
+            guard let row = item as? [String: Any],
+                  let itemData = try? JSONSerialization.data(withJSONObject: row) else { continue }
+            if let provider = try? decoder.decode(LocalProviderConfig.self, from: itemData) {
+                providers.append(provider)
+            } else if let id = row["id"] as? String, let tag = row["kind"] as? String,
+                      let kind = LocalProviderKind(rawValue: tag), !kind.supportsDirectAPI {
+                // Even a damaged old row reserves its ID; do not route it to a different account.
+                providers.append(LocalProviderConfig(id: id, kind: kind, name: row["name"] as? String,
+                                                     host: "", port: 0, isEnabled: false))
             }
-            providers.append(provider)
-        }
-        if droppedEntry, let cleaned = try? JSONEncoder().encode(providers) {
-            defaults.set(cleaned, forKey: storageKey)
         }
         return providers
     }
@@ -223,6 +214,7 @@ package enum LocalProviderLogic {
     /// - What: Persist an edited local provider (host, port, credentials, models).
     /// - Dependencies: `LocalProviderConfig`, `UserDefaults`
     package static func update(_ config: LocalProviderConfig, defaults: UserDefaults = .standard) {
+        guard config.kind.supportsDirectAPI else { return }
         var providers = load(defaults: defaults)
         if let index = providers.firstIndex(where: { $0.id == config.id }) {
             providers[index] = config
@@ -240,7 +232,7 @@ package enum LocalProviderLogic {
     /// - Dependencies: `UserDefaults`, `LocalProviderConfig`
     package static func remove(id: String, defaults: UserDefaults = .standard) -> [LocalProviderConfig] {
         var providers = load(defaults: defaults)
-        providers.removeAll { $0.id == id }
+        providers.removeAll { $0.id == id && $0.kind.supportsDirectAPI }
         save(providers, defaults: defaults)
         return providers
     }
@@ -252,7 +244,7 @@ package enum LocalProviderLogic {
     /// - Dependencies: `UserDefaults`
     package static func setEnabled(id: String, isEnabled: Bool, defaults: UserDefaults = .standard) {
         var providers = load(defaults: defaults)
-        guard let index = providers.firstIndex(where: { $0.id == id }) else { return }
+        guard let index = providers.firstIndex(where: { $0.id == id && $0.kind.supportsDirectAPI }) else { return }
         providers[index].isEnabled = isEnabled
         save(providers, defaults: defaults)
     }
@@ -264,7 +256,7 @@ package enum LocalProviderLogic {
     /// - What: Current switch state of one local provider, read from the config so a card never shows the value it was created with.
     /// - Dependencies: `UserDefaults`
     package static func isEnabled(id: String, defaults: UserDefaults = .standard) -> Bool {
-        load(defaults: defaults).first(where: { $0.id == id })?.isEnabled ?? false
+        load(defaults: defaults).first(where: { $0.id == id && $0.kind.supportsDirectAPI })?.isEnabled ?? false
     }
 
     /// Remove one model from a local provider's stored catalog.
@@ -274,7 +266,7 @@ package enum LocalProviderLogic {
     /// - Dependencies: `UserDefaults`
     package static func removeModel(_ modelID: String, from providerID: String, defaults: UserDefaults = .standard) {
         var providers = load(defaults: defaults)
-        guard let index = providers.firstIndex(where: { $0.id == providerID }) else { return }
+        guard let index = providers.firstIndex(where: { $0.id == providerID && $0.kind.supportsDirectAPI }) else { return }
         providers[index].models.removeAll { $0 == modelID }
         save(providers, defaults: defaults)
     }
@@ -289,29 +281,18 @@ package enum LocalProviderLogic {
         from locals: [LocalProviderConfig],
         includeDisabled: Bool = false
     ) -> [ProviderOption] {
-        locals.filter { includeDisabled || $0.isEnabled }.map {
+        locals.filter { $0.kind.supportsDirectAPI && (includeDisabled || $0.isEnabled) }.map {
             ProviderOption(id: $0.id, name: $0.displayName, isCustom: true, isConnected: $0.isEnabled)
         }
     }
 
-    /// Fetch live models from a local provider's HTTP endpoint. Returns nil on
-    /// any failure so callers can keep the existing list rather than wiping it.
-    /// Authenticated when the config carries basic-auth credentials (opencode
-    /// serve locks every endpoint without them).
-    /// - Input: `config` — LocalProviderConfig
-    /// - Output: [String]?
-    /// - What: Fetch live models from a local provider's HTTP endpoint. Returns nil on any failure so callers can keep the existing list rather than wiping it. Authenticated when the config carries basic-auth credentials (opencode serve locks every endpoint without them).
-    /// - Dependencies: `LocalProviderConfig`, `URLRequest`, `URLSession.shared`, `HTTPURLResponse`, `ProviderAutoDetector.parseOpenCodeProviders`
+    /// - Input: a local provider record.
+    /// - Output: actual API models or nil on an unsupported kind or failure.
+    /// - What: exits before credential/transport access for historical records.
+    /// - Dependencies: URLSession, ProviderAutoDetector.parseOpenAIModels.
     package static func fetchModels(for config: LocalProviderConfig) async -> [String]? {
-        let endpoint: String
-        switch config.kind {
-        case .ollama:
-            endpoint = config.serveBaseURL + "/api/tags"
-        case .openCode:
-            endpoint = config.serveBaseURL + "/config/providers"
-        case .strata:
-            endpoint = config.serveBaseURL + "/v1/models"
-        }
+        guard config.kind.supportsDirectAPI else { return nil }
+        let endpoint = config.serveBaseURL + "/v1/models"
         guard let url = URL(string: endpoint) else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 5
@@ -321,34 +302,12 @@ package enum LocalProviderLogic {
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-            if config.kind == .openCode {
-                return ProviderAutoDetector.parseOpenCodeProviders(data, providerID: config.openCodeProviderID)
-            }
-            return parseModels(from: data, kind: config.kind)
+            return ProviderAutoDetector.parseOpenAIModels(data)
         } catch {
             return nil
         }
     }
 
-    /// Parse model list from each vendor's JSON shape.
-    /// - Input: `data` — Data, `kind` — LocalProviderKind
-    /// - Output: [String]?
-    /// - What: Parse model list from each vendor's JSON shape.
-    /// - Dependencies: `LocalProviderKind`, `JSONValue.parsedIfJSON`, `ProviderAutoDetector.parseOpenAIModels`
-    private static func parseModels(from data: Data, kind: LocalProviderKind) -> [String]? {
-        guard let json = JSONValue.parsedIfJSON(data) else { return nil }
-        var names: [String] = []
-        switch kind {
-        case .ollama:
-            names = (json["models"]?.arrayValue ?? []).compactMap { $0["name"]?.stringValue }
-        case .openCode:
-            let models = json["models"]?.arrayValue ?? json.arrayValue ?? []
-            names = models.compactMap { $0["id"]?.stringValue ?? $0["name"]?.stringValue }
-        case .strata:
-            return ProviderAutoDetector.parseOpenAIModels(data)
-        }
-        return names.isEmpty ? nil : names
-    }
 }
 
 /// Confirmation step for auto-detection (E23 — Раздел 9 п.30): the detector
@@ -376,18 +335,13 @@ package enum LocalProviderConfirmLogic {
         "Found a \(displayName(for: info.kind)) provider at \(host):\(port) with \(info.models.count) model(s). Add it?"
     }
 
-    /// The config that confirming would add — maps the detected kind to the
-    /// unified local-provider card set. ACP stays ACP (never folded into
-    /// OpenCode, which would route to an endpoint the ACP server doesn't speak).
-    /// - Input: `info` — DetectedProviderInfo, `host` — String, `port` — Int
-    /// - Output: LocalProviderConfig
-    /// - What: The config that confirming would add — maps the detected kind to the unified local-provider card set. ACP stays ACP (never folded into OpenCode, which would route to an endpoint the ACP server doesn't speak).
-    /// - Dependencies: `DetectedProviderInfo`, `LocalProviderConfig`, `LocalProviderKind`
+    /// - Input: a confirmed detection and its address.
+    /// - Output: an unsaved local provider record.
+    /// - What: constructs the supported local API connection without changing preferences.
+    /// - Dependencies: DetectedProviderInfo, LocalProviderConfig.
     package static func config(from info: DetectedProviderInfo, host: String, port: Int) -> LocalProviderConfig {
         let kind: LocalProviderKind
         switch info.kind {
-        case .ollama: kind = .ollama
-        case .openCode: kind = .openCode
         case .strata: kind = .strata
         }
         return LocalProviderConfig(kind: kind, host: host, port: port, models: info.models)
@@ -419,13 +373,11 @@ package enum LocalProviderConfirmLogic {
     }
 
     /// - Input: вид найденного провайдера.
-    /// - Output: человекочитаемое имя (Ollama, OpenCode, STRATA, …).
+    /// - Output: имя поддерживаемого обнаруженного сервиса.
     /// - What: switch по `DetectedProviderInfo.Kind`.
     /// - Dependencies: `DetectedProviderInfo`.
     package static func displayName(for kind: DetectedProviderInfo.Kind) -> String {
         switch kind {
-        case .ollama: return "Ollama"
-        case .openCode: return "OpenCode"
         case .strata: return "STRATA"
         }
     }

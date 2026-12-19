@@ -50,6 +50,7 @@ package enum ProviderSettingsLogic {
         customProviders: [CustomProvider]
     ) -> [String] {
         if let custom = customProviders.first(where: { $0.id == providerID && $0.isEnabled }) {
+            guard custom.type.supportsDirectAPI else { return [] }
             return custom.models.sorted()
         }
         if let provider = providers.first(where: { $0.id == providerID }) {
@@ -80,10 +81,11 @@ package enum ProviderSettingsLogic {
         customProviders: [CustomProvider],
         includeDisabled: Bool = false
     ) -> [ProviderOption] {
-        var options = serverProviders.map {
+        let archivedIDs = Set(customProviders.filter { !$0.type.supportsDirectAPI }.map(\.id))
+        var options = serverProviders.filter { !archivedIDs.contains($0.id) }.map {
             ProviderOption(id: $0.id, name: $0.name, isCustom: false, isConnected: true)
         }
-        for custom in customProviders where includeDisabled || custom.isEnabled {
+        for custom in customProviders where custom.type.supportsDirectAPI && (includeDisabled || custom.isEnabled) {
             options.append(ProviderOption(
                 id: custom.id,
                 name: custom.name,
@@ -114,7 +116,7 @@ package enum ProviderSettingsLogic {
         if let serverID = providerID(for: modelID, in: providers) {
             return serverID
         }
-        return customProviders.first(where: { $0.isEnabled && $0.models.contains(modelID) })?.id
+        return customProviders.first(where: { $0.type.supportsDirectAPI && $0.isEnabled && $0.models.contains(modelID) })?.id
     }
 
     /// - Input: id и кастомные провайдеры.
@@ -271,7 +273,7 @@ package enum ProviderSettingsLogic {
                 merged.append(modelID)
             }
         }
-        for custom in customProviders where custom.isEnabled {
+        for custom in customProviders where custom.type.supportsDirectAPI && custom.isEnabled {
             for modelID in custom.models.sorted() {
                 if isDisabled?(custom.id, modelID) == true { continue }
                 guard seen.insert(modelID).inserted else { continue }

@@ -57,7 +57,7 @@ extension ChatPanelView {
             isACP: appState.isSelectedACPProvider,
             customProviders: appState.customProviders,
             localProviders: LocalProviderLogic.load(),
-            webProviderIDs: appState.webProviderIDs
+            serverProviderIDs: appState.serverProviders.map(\.id)
         )
     }
 
@@ -76,6 +76,7 @@ extension ChatPanelView {
         switch route {
         case .openAICompatible(let baseURL, let apiKey, let model):
             return ConversationSummarizer.openAICompatibleTransport(baseURL: baseURL, apiKey: apiKey, model: model,
+                                                                    providerID: appState.selectedProviderID,
                                                                     quotaGate: appState.environment.quotaGate)
         default:
             return { _ in throw ConversationSummarizerError.nothingToCompact }

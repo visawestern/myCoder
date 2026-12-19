@@ -147,47 +147,23 @@ try? FileManager.default.removeItem(at: root)
         #expect((payload["projectPath"] as? String ?? "").contains("mycoder-ctx-"))
     }
 
-    @Test("contextPreview: web-роут — systemPrompt конфига входит в сводку")
-    func contextPreviewWebRoute() async throws {
-        defer { BrowserAPIHarness.clearProviders() }
-        BrowserAPIHarness.seedProviders([
-            WebProviderConfig(id: "p1", vendor: .kimi,
-                              systemPrompt: "ВСЕГДА ОТВЕЧАЙ ПО-РУССКИ")
-        ])
+    @Test("Context preview never includes an archived web account's system rules")
+    func archivedAccountRulesAreNotActive() async throws {
         let state = BrowserAPIHarness.makeAppState()
         state.isLocalQueryPlannerEnabled = false
         state.isPointContextEnabled = false
-        state.selectedProviderID = "web:p1"
-        __myCoderAppState = state
-        // Без modelId: окно берётся от effectiveSelectedModel.
-        let payload = json(await contextAPIServer.handleContextPreview(
-            body: contextBody(["message": "hi"]))
-        )
-        #expect(payload["error"] == nil)
-        // systemInstruction собран с web-rules — видно по байтам промпта.
-        #expect((payload["systemPromptBytes"] as? Int ?? 0) > 0)
-    }
-
-    @Test("contextPreview: web-роут + modelId в теле — окно из тела, роут остаётся web")
-    func contextPreviewWebRouteWithModelOverride() async throws {
-        defer { BrowserAPIHarness.clearProviders() }
-        BrowserAPIHarness.seedProviders([
-            WebProviderConfig(id: "p1", vendor: .kimi,
-                              systemPrompt: "ВСЕГДА ОТВЕЧАЙ ПО-РУССКИ")
-        ])
-        let state = BrowserAPIHarness.makeAppState()
-        state.isLocalQueryPlannerEnabled = false
-        state.isPointContextEnabled = false
-        state.selectedProviderID = "web:p1"
-        __myCoderAppState = state
-        // С modelId: ветка requested.isEmpty == false в windowModel-closure
-        // (эффективная модель не спрашивается) + web-роут в mainRead.
-        let payload = json(await contextAPIServer.handleContextPreview(
-            body: contextBody(["message": "переведи", "modelId": "gpt-4o-mini"]))
-        )
-        #expect(payload["error"] == nil)
-        #expect(payload["selectedModel"] as? String == "gpt-4o-mini")
-        #expect(payload["contextWindow"] as? Int == ContextWindowCatalog.limit(for: "gpt-4o-mini"))
-        #expect((payload["systemPromptBytes"] as? Int ?? 0) > 0)
+        state.selectedProviderID = "web:archived"
+        let server = MyCoderAPIServer()
+        server.appStateProvider = { state }
+        let request = contextBody(["message": "hi", "modelId": "gpt-4o-mini"])
+        let initial = json(await server.handleContextPreview(body: request))
+        WebProviderStore.save([WebProviderConfig(id: "archived", vendor: .kimi,
+            systemPrompt: String(repeating: "ARCHIVED_ONLY", count: 80))], defaults: state.defaults)
+        let after = json(await server.handleContextPreview(body: request))
+        let originalBytes = try #require(initial["systemPromptBytes"] as? Int)
+        #expect(originalBytes > 0)
+        #expect(after["systemPromptBytes"] as? Int == originalBytes)
+        #expect(after["selectedModel"] as? String == "gpt-4o-mini")
+        #expect(after["contextWindow"] as? Int == ContextWindowCatalog.limit(for: "gpt-4o-mini"))
     }
 }

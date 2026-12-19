@@ -18,33 +18,18 @@ extension AppState {
         )
     }
 
-    /// Effective selected model — for web providers resolve from their config
-    /// since AppState.selectedModel is empty for web providers.
-    ///
-    /// The web config is read from the state's OWN defaults domain — the same
-    /// domain `modelsForSelectedProvider` and `updateWebProvider` use. Reading
-    /// the process-wide standard domain made the result depend on unrelated
-    /// suites/embedders that share that domain (flaky selection, 2026-12-02).
-    /// - Input: нет
-    /// - Output: String
-    /// - What: Effective selected model — for web providers resolve from their config since AppState.selectedModel is empty for web providers.
-    /// - Dependencies: `WebProviderConnectivity.configID`, `WebProviderStore.load`, `WebProviderSelectionLogic.effectiveSelectedModel`
+    /// - Input: the selected session model.
+    /// - Output: its stored identifier.
+    /// - What: reads the current model without resolving retired vendor settings.
+    /// - Dependencies: selectedModel.
     package func effectiveSelectedModel() -> String {
-        if let webID = WebProviderConnectivity.configID(fromOptionID: selectedProviderID),
-           let cfg = WebProviderStore.load(defaults: defaults).first(where: { $0.id == webID }) {
-            return WebProviderSelectionLogic.effectiveSelectedModel(for: cfg)
-        }
         return selectedModel
     }
 
     package var modelsForSelectedProvider: [String] {
-        // Web provider selected → its real (discovered) models (plan Раздел 13 п.4).
-        if let webID = WebProviderConnectivity.configID(fromOptionID: selectedProviderID),
-           let cfg = WebProviderStore.load(defaults: defaults).first(where: { $0.id == webID }) {
-            return WebProviderConnectivity.models(for: cfg)
-        }
+        guard !isRetiredProvider(selectedProviderID) else { return [] }
         // Local provider selected → its loaded models.
-        if let local = LocalProviderLogic.load(defaults: defaults).first(where: { $0.id == selectedProviderID }) {
+        if let local = LocalProviderLogic.load(defaults: defaults).first(where: { $0.id == selectedProviderID && $0.kind.supportsDirectAPI }) {
             let disabled = DisabledModelStore.disabledModels(for: local.id, defaults: defaults)
             return local.models.filter { !disabled.contains($0) }
         }
@@ -83,10 +68,11 @@ extension AppState {
     ///
     /// - Input: modelID — id модели (пустая строка сбрасывает выбор); persistPreference — записывать ли выбор как предпочтение пользователя (false для временных откатов).
     /// - Output: нет — обновляет selectedModel, selectedVariant, UserDefaults и модель открытого чата.
-    /// - What: Пустой id очищает selectedModel (и предпочтение при persistPreference). Модель вне modelsForSelectedProvider отвергается. Для веб-провайдера обновляет модель в WebProviderStore, пишет запись в журнал браузерных действий и сбрасывает вариант. Иначе нормализует вариант через ProviderSettingsLogic. В конце (defer) сохраняет выбор в выбранный чат.
-    /// - Dependencies: UserDefaults, WebProviderStore, WebProviderSelectionLogic, ProviderSettingsLogic, recordWebBrowserAction, persistSelectionToSelectedSession
-    package func selectModel(_ modelID: String, persistPreference: Bool = true) {
-        defer { persistSelectionToSelectedSession() }
+    /// - What: Архивный провайдер остаётся без изменений. Для активного провайдера проверяет доступность модели, нормализует вариант и сохраняет выбор в открытый чат.
+    /// - Dependencies: UserDefaults, ProviderSettingsLogic, persistSelectionToSelectedSession
+    package func selectModel(_ modelID: String, persistPreference: Bool = true, persistToSession: Bool = true) {
+        guard !isRetiredProvider(selectedProviderID) else { return }
+        defer { if persistToSession { persistSelectionToSelectedSession() } }
         if modelID.isEmpty {
             selectedModel = ""
             defaults.set("", forKey: "com.mycoder.selectedModel")
@@ -100,33 +86,6 @@ extension AppState {
         defaults.set(modelID, forKey: "com.mycoder.selectedModel")
         if persistPreference {
             defaults.set(modelID, forKey: "com.mycoder.preferredModelID")
-        }
-        // Audit 2026-09-06: for a WEB provider the model lives in the web
-        // config, not in `selectedModel`. Without this, the API/UI selection
-        // never reached WebChatDriver and sends fell back to a stale model.
-        if let webID = WebProviderConnectivity.configID(fromOptionID: selectedProviderID) {
-            var configs = WebProviderStore.load(defaults: defaults)
-            if let idx = configs.firstIndex(where: { $0.id == webID }) {
-                let updated = WebProviderSelectionLogic.selectingModel(modelID, in: configs[idx])
-                if updated != configs[idx] {
-                    configs[idx] = updated
-                    WebProviderStore.save(configs, defaults: defaults)
-                }
-            }
-        }
-        if let webID = WebProviderConnectivity.configID(fromOptionID: selectedProviderID) {
-            updateWebProvider(webID, modelID: modelID)
-            if let config = WebProviderStore.load(defaults: defaults).first(where: { $0.id == webID }) {
-                Task { @MainActor in
-                    self.recordWebBrowserAction(action: "model_selected",
-                                                config: config,
-                                                modelID: modelID,
-                                                effort: self.selectedWebEffort,
-                                                detail: "Composer model selection")
-                }
-            }
-            selectedVariant = ""
-            return
         }
         selectedVariant = ProviderSettingsLogic.normalizedVariant(
             selectedVariant.isEmpty ? nil : selectedVariant,
@@ -170,6 +129,13 @@ extension AppState {
             preferredModelID: defaults.string(forKey: "com.mycoder.preferredModelID")
         )
         guard !selection.providerID.isEmpty else { return }
+        if isRetiredProvider(selection.providerID) {
+            // Read-only history: no selectProvider call, probe, fallback or persistence.
+            selectedProviderID = selection.providerID
+            selectedModel = selection.modelID
+            selectedVariant = ""
+            return
+        }
         if selection.providerID != selectedProviderID {
             selectProvider(selection.providerID, persistPreference: false)
         }
@@ -197,6 +163,7 @@ extension AppState {
     /// - What: Приводит провайдера к каноническому id, при отсутствии опций выбирает первый включённый серверный провайдер. Восстанавливает явное предпочтение пользователя, как только оно снова доступно; иначе временно берёт первый доступный (не затирая предпочтение). Затем восстанавливает предпочтительную модель и каскадом ProviderSelectionLogic подбирает модель и вариант.
     /// - Dependencies: ProviderDuplicationLogic, SelectionRestoreLogic, ProviderSelectionLogic, ProviderEnablementStore, UserDefaults
     package func validateAndReconcileSelections() {
+        guard !isRetiredProvider(selectedProviderID) else { return }
         let rawOptions = rawProviderOptions(includeDisabled: false)
         let canonicalID = ProviderDuplicationLogic.canonicalID(
             for: selectedProviderID,
@@ -254,26 +221,9 @@ extension AppState {
     ///
     /// - Input: нет
     /// - Output: нет — может сменить selectedModel.
-    /// - What: Для веб-провайдера вычисляет модель через WebSelectionReconciliationLogic, записывает её в конфиг и selectedModel. Для остальных берёт SelectionRestoreLogic.resolvedModelID и вызывает selectModel без изменения предпочтения.
-    /// - Dependencies: WebProviderStore, WebSelectionReconciliationLogic, SelectionRestoreLogic, selectModel
+    /// - What: Восстанавливает доступную модель активного провайдера без изменения предпочтения.
+    /// - Dependencies: SelectionRestoreLogic, selectModel
     private func restorePreferredModelIfAvailable() {
-        if let webID = WebProviderConnectivity.configID(fromOptionID: selectedProviderID),
-           let config = WebProviderStore.load(defaults: defaults).first(where: { $0.id == webID }) {
-            let resolved = WebSelectionReconciliationLogic.modelForRestore(
-                config: config,
-                globalPreferredModel: preferredModelID,
-                availableModels: WebProviderConnectivity.models(for: config)
-            )
-            var providers = WebProviderStore.load(defaults: defaults)
-            if let index = providers.firstIndex(where: { $0.id == webID }),
-               providers[index].selectedModel != resolved {
-                providers[index].selectedModel = resolved
-                WebProviderStore.save(providers, defaults: defaults)
-            }
-            selectedModel = resolved
-            defaults.set(resolved, forKey: "com.mycoder.selectedModel")
-            return
-        }
         if let restoredModel = SelectionRestoreLogic.resolvedModelID(
             preferred: preferredModelID,
             current: selectedModel,

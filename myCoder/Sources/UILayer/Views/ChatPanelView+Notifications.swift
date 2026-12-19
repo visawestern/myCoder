@@ -86,12 +86,6 @@ extension ChatPanelView {
         // сессию. Очередь не трогаем — её сообщения уйдут после отката.
         if messageStore.currentSessionID == sessionID {
             stopGeneration(cancelQueued: false)
-        } else {
-            await appState.stopWebGeneration(
-                providerID: appState.selectedProviderID,
-                projectID: sessionID,
-                chatID: sessionID
-            )
         }
         // Фоновые команды чата: без этого откат правит файлы из-под процесса,
         // который в них же пишет. Центр — @MainActor, поэтому идём через

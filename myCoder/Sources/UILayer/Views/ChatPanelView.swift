@@ -108,8 +108,6 @@ package struct ChatPanelView: View {
     @State package var modelSwitchCompactionGeneration = 0
     /// Model that was selected before the last switch: the notice names both.
     @State package var lastSelectedModel = ""
-    @State package var activeWebProviderID: String?
-    @State package var activeWebChatID: String?
     @State package var webCatalogRefreshKeys: Set<String> = []
     @State package var captchaSolverContext: WebCaptchaSolverContext?
     /// Approval mailbox of the CURRENT web-agent turn: the Allow/Deny card

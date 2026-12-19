@@ -24,19 +24,14 @@ extension MyCoderAPIServer {
         let modelId = json["modelId"] as? String
         let timeoutSec = (json["timeoutSec"] as? Int) ?? 180
 
-        // Resolve target + post the send exactly like /api/send.
-        let target = await Self.mainRead {
-            let target = Self.resolveSendTargets(appState: appState,
-                                                 providerId: providerId,
-                                                 modelId: modelId,
-                                                 chatId: json["chatId"] as? String,
-                                                 message: message)
-            NotificationCenter.default.post(
-                name: Notification.Name("apiSendRequested"),
-                object: nil,
-                userInfo: ["message": message, "chatId": target.chatID]
-            )
-            return target
+        let result = await Self.mainRead {
+            Self.dispatchAPISend(appState: appState, providerId: providerId,
+                                 modelId: modelId, chatId: json["chatId"] as? String, message: message)
+        }
+        let target: ResolvedSendTarget
+        switch result {
+        case .success(let resolved): target = resolved
+        case .failure(let refusal): return jsonResponse(["error": refusal.rawValue])
         }
 
         // Poll messages until the last assistant message finishes.

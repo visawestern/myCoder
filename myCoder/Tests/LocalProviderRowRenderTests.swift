@@ -26,7 +26,7 @@ struct LocalProviderRowRenderTests {
     }
 
     private func config(
-        kind: LocalProviderKind = .ollama,
+        kind: LocalProviderKind = .strata,
         models: [String] = ["qwen3", "qwen2"],
         username: String = "",
         isEnabled: Bool = true,
@@ -41,9 +41,7 @@ struct LocalProviderRowRenderTests {
     private func renderRow(_ config: LocalProviderConfig, state: AppState) {
         ViewSmokeHarness.renderStandalone(
             LocalProviderRow(config: config, onRemove: {}, onToggle: { _ in },
-                             onSelect: { _ in },
-                             onUpdate: { _ in },
-                             onPassword: { _, _ in })
+                             onSelect: { _ in })
                 .environmentObject(state))
     }
 
@@ -63,7 +61,7 @@ struct LocalProviderRowRenderTests {
         renderRow(config(models: []), state: makeState())
         renderRow(config(username: "admin"), state: makeState())
         // OpenCode-провайдер с именем пользователя и моделями.
-        renderRow(config(kind: .openCode, models: ["opencode"],
+        renderRow(config(kind: .strata, models: ["opencode"],
                          username: "tester"), state: makeState())
         // STRATA — третий вид провайдера.
         renderRow(config(kind: .strata, models: ["strata-1"]),

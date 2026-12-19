@@ -84,15 +84,15 @@ struct URLSessionProviderProbeTests {
     /// `overallTimeout: 60` — load-proof харнесс (прогон 2026-12-09: под
     /// нагрузкой URLSession-делегаты не успевали за дефолтные 10с). Политика
     /// дефолтного таймаута проверяется в E23E24-тестах.
-    @Test("detect: реальный URLSessionProviderProbe + фейк → ollama")
+    @Test("detect: реальный URLSessionProviderProbe + фейк → STRATA")
     func detectWithLiveProbe() async {
         let h = host()
         FakeProbeProtocol.register(host: h, status: 200,
-                                   body: Data(#"{"models":[{"name":"llama3"}]}"#.utf8))
+                                   body: Data(#"{"data":[{"id":"strata-model"}]}"#.utf8))
         let probe = URLSessionProviderProbe(session: session())
-        let info = await ProviderAutoDetector.detect(host: h, port: 11434, probe: probe, overallTimeout: 60)
-        #expect(info?.kind == .ollama)
-        #expect(info?.models == ["llama3"])
-        #expect(info?.baseURL == "http://\(h):11434")
+        let info = await ProviderAutoDetector.detect(host: h, port: 8399, probe: probe, overallTimeout: 60)
+        #expect(info?.kind == .strata)
+        #expect(info?.models == ["strata-model"])
+        #expect(info?.baseURL == "http://\(h):8399")
     }
 }

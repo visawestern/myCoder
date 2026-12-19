@@ -103,18 +103,15 @@ extension MyCoderAPIServerBrowserAPITests {
 
     // MARK: - providersInfo / handleState
 
-    @Test("actions: providers — web-провайдер из store попадает в список")
+    @Test("Archived accounts are absent from the provider API")
     func providersInfoWithWeb() async throws {
-        defer { BrowserAPIHarness.clearProviders() }
-        BrowserAPIHarness.seedProviders([WebProviderConfig(id: "p1", vendor: .kimi, displayName: "Kimi Actions")])
-        __myCoderAppState = actionsState()
-        let info = await actionsServer.providersInfo()
-        #expect(info["error"] == nil)
-        let providers = info["providers"] as? [[String: Any]] ?? []
-        #expect(providers.contains { $0["id"] as? String == "web:p1" })
-        let row = try #require(providers.first { $0["id"] as? String == "web:p1" })
-        #expect(row["name"] as? String == "Kimi Actions")
-        #expect(row["vendor"] is String)
+        let state = actionsState()
+        WebProviderStore.save([WebProviderConfig(id: "p1", vendor: .kimi)], defaults: state.defaults)
+        let server = MyCoderAPIServer()
+        server.appStateProvider = { state }
+        let info = await server.providersInfo()
+        let providers = try #require(info["providers"] as? [[String: Any]])
+        #expect(!providers.contains { $0["id"] as? String == "web:p1" })
     }
 
     @Test("actions: providers без state — app not ready")

@@ -229,19 +229,6 @@ struct MutexConversionStressTests {
         #expect(store.peek(goal) == 0)
     }
 
-    @Test("OpenCodeServeSessionStore: параллельные записи все видны")
-    func serveSessionStoreKeepsEveryMapping() async {
-        let store = OpenCodeServeSessionStore()
-        await withTaskGroup(of: Void.self) { group in
-            for index in 0..<Self.operations {
-                group.addTask { store.remember(sessionID: "ses\(index)", for: "chat\(index)") }
-            }
-        }
-        let missing = (0..<Self.operations).filter { store.sessionID(for: "chat\($0)") != "ses\($0)" }
-        #expect(missing.isEmpty)
-        store.forget(chatID: "chat0")
-        #expect(store.sessionID(for: "chat0") == nil)
-    }
 
     @Test("ModelCooldownStore: параллельные лимиты все записаны, истёкший свободен для всех и ждёт проверки")
     func cooldownStoreKeepsEveryModel() async {

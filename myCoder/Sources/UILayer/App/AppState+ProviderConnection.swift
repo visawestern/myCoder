@@ -8,35 +8,17 @@ extension AppState {
     ///
     /// - Input: providerID — id провайдера; persistPreference — записывать ли выбор как предпочтение пользователя.
     /// - Output: нет — меняет selectedProviderID, модель, вариант, providerConnectivity, UserDefaults.
-    /// - What: Сбрасывает статус связи и запускает фоновую проверку. Веб-провайдер: берёт сохранённую/обнаруженную модель и обнуляет вариант. Локальный: сверяет модель со своим списком и обновляет его в фоне. Остальные: каскад ProviderSelectionLogic. Если режим plan не поддерживается — переключает на build с уведомлением. В конце (defer) сохраняет выбор в чат.
+    /// - What: Сбрасывает статус связи и запускает фоновую проверку. Локальный: сверяет модель со своим списком и обновляет его в фоне. Остальные: каскад ProviderSelectionLogic. Если режим plan не поддерживается — переключает на build с уведомлением. В конце (defer) сохраняет выбор в чат.
     /// - Dependencies: UserDefaults, WebProviderStore, LocalProviderLogic, ProviderSelectionLogic, ProviderCapabilityGates, notificationService, refreshProviderConnectivity
-    package func selectProvider(_ providerID: String, persistPreference: Bool = true) {
-        defer { persistSelectionToSelectedSession() }
+    package func selectProvider(_ providerID: String, persistPreference: Bool = true, persistToSession: Bool = true) {
+        guard !isRetiredProvider(providerID) else { return }
+        defer { if persistToSession { persistSelectionToSelectedSession() } }
         selectedProviderID = providerID
         providerConnectivity[providerID] = false
         Task { await refreshProviderConnectivity(providerID) }
         defaults.set(providerID, forKey: "com.mycoder.selectedProviderID")
         if persistPreference {
             defaults.set(providerID, forKey: "com.mycoder.preferredProviderID")
-        }
-
-        // Web providers are persisted locally rather than returned by
-        // `mimo serve`, so ProviderSelectionLogic cannot resolve their models.
-        // Select their discovered model (or the clearly-labelled pre-discovery
-        // fallback) directly instead of leaving the chat with an empty model.
-        if let webID = WebProviderConnectivity.configID(fromOptionID: providerID),
-           let config = WebProviderStore.load(defaults: defaults).first(where: { $0.id == webID }) {
-            let models = WebProviderConnectivity.models(for: config)
-            let preferred = WebSelectionReconciliationLogic.modelForRestore(
-                config: config,
-                globalPreferredModel: selectedModel,
-                availableModels: models
-            )
-            selectedModel = preferred
-            defaults.set(preferred, forKey: "com.mycoder.selectedModel")
-            selectedVariant = ""
-            updateWebProvider(webID, modelID: preferred)
-            return
         }
 
         // Local providers carry their own model lists (persisted at
@@ -88,7 +70,7 @@ extension AppState {
     /// - Dependencies: ProviderEnablementStore, WebProviderConnectivity, LocalProviderLogic, customProviders, probeProviderURL
     @MainActor
     private func refreshProviderConnectivity(_ providerID: String) async {
-        guard !providerID.isEmpty else { return }
+        guard !providerID.isEmpty, !isRetiredProvider(providerID) else { return }
         // A row the user switched off is never probed — it stays "offline".
         if ProviderEnablementStore.isDisabled(providerID, defaults: defaults) {
             providerConnectivity[providerID] = false
@@ -98,12 +80,7 @@ extension AppState {
             providerConnectivity[providerID] = true
             return
         }
-        if let webID = WebProviderConnectivity.configID(fromOptionID: providerID),
-           let config = WebProviderStore.load(defaults: defaults).first(where: { $0.id == webID }) {
-            providerConnectivity[providerID] = WebProviderConnectivity.isConnected(config)
-            return
-        }
-        if let local = LocalProviderLogic.load().first(where: { $0.id == providerID && $0.isEnabled }) {
+        if let local = LocalProviderLogic.load(defaults: defaults).first(where: { $0.id == providerID && $0.isEnabled }) {
             providerConnectivity[providerID] = await probeProviderURL(local.healthURL, headers: local.authHeaders())
             return
         }

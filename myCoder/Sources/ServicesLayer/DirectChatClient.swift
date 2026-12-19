@@ -270,12 +270,13 @@ package enum DirectChatClient {
     /// - Dependencies: `DirectChatMessage`, `ModelCallParameters`, `DirectChatTransport`, `URLSessionDirectChatTransport`, `QuotaGate`
     package static func send(baseURL: String,
                     apiKey: String?,
+                    providerID requestedProviderID: String? = nil,
                     model: String,
                     messages: [DirectChatMessage],
                     parameters: ModelCallParameters = ModelCallParameters(),
                     transport: DirectChatTransport = URLSessionDirectChatTransport(),
                     quotaGate: QuotaGate?,
-                    quotaProviders: [CustomProvider] = CustomProviderCatalogStore.load(),
+                    quotaProviders: [CustomProvider]? = nil,
                     quotaDefaults: UserDefaults = .standard,
                     onQuotaWait: ((String) -> Void)? = nil,
                     maxWaitSeconds: Int = 60) async throws -> DirectChatResult {
@@ -283,21 +284,23 @@ package enum DirectChatClient {
 
         // Quota pre-flight: pick the pool key and (when limited) wait.
         let resolved = QuotaPolicyResolver.resolve(
-            baseURL: baseURL, model: model,
-            providers: quotaProviders,
+            baseURL: baseURL, model: model, providerID: requestedProviderID, callerKey: apiKey,
+            providers: quotaProviders ?? CustomProviderCatalogStore.load(defaults: quotaDefaults),
             defaults: quotaDefaults
         )
+        guard !resolved.unavailable else { throw DirectChatError.provider("The selected provider is unavailable.") }
         let providerID = resolved.providerID ?? "provider:\(baseURL)"
         let effectiveKey = try await QuotaPreflight.run(
             gate: quotaGate,
             providerID: providerID,
             model: model,
-            primaryKey: resolved.primaryKey ?? apiKey,
+            primaryKey: resolved.primaryKey,
             pool: resolved.pool,
             limits: resolved.limits,
             contextBytes: messages.reduce(0) { $0 + $1.content.utf8.count },
             parameters: parameters,
             maxWaitSeconds: maxWaitSeconds,
+            defaults: quotaDefaults,
             onWait: onQuotaWait
         )
 

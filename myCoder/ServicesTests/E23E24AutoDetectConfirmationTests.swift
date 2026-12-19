@@ -36,11 +36,8 @@ struct E23E24AutoDetectConfirmationTests {
 
     @Test("detection stops once the overall deadline passes instead of probing every step")
     func overallTimeoutStopsSequentialProbes() async {
-        // Only the last probe (/v1/models on the STRATA port) would succeed,
-        // but each probe is slow (100ms) while the overall budget is 150ms →
-        // the deadline must cut the sequence short and return nil instead of
-        // reaching the hit.
-        let probe = SlowCountingProbe(delay: 0.1, routes: [
+        // Even the supported endpoint may not finish after its overall deadline.
+        let probe = SlowCountingProbe(delay: 1, routes: [
             ("/v1/models", 200, data(#"{"data":[{"id":"llama"}]}"#))
         ])
         let info = await ProviderAutoDetector.detect(host: "localhost", port: 8399,
@@ -56,11 +53,11 @@ struct E23E24AutoDetectConfirmationTests {
     @Test("fast detection still succeeds when the deadline is far away")
     func fastDetectionUnaffectedByDeadline() async {
         let probe = SlowCountingProbe(delay: 0, routes: [
-            ("/api/tags", 200, data(#"{"models":[{"name":"llama3"}]}"#))
+            ("/v1/models", 200, data(#"{"data":[{"id":"llama3"}]}"#))
         ])
-        let info = await ProviderAutoDetector.detect(host: "localhost", port: 11434,
+        let info = await ProviderAutoDetector.detect(host: "localhost", port: 8399,
                                                      probe: probe, overallTimeout: 10)
-        #expect(info?.kind == .ollama)
+        #expect(info?.kind == .strata)
         #expect(info?.models == ["llama3"])
     }
 
@@ -69,18 +66,18 @@ struct E23E24AutoDetectConfirmationTests {
         #expect(ProviderAutoDetector.overallTimeout == 10)
         // With a 10s budget and instant probes the whole sequence runs.
         let probe = SlowCountingProbe(delay: 0, routes: [
-            ("/api/tags", 200, data(#"{"models":[{"name":"m"}]}"#))
+            ("/v1/models", 200, data(#"{"data":[{"id":"m"}]}"#))
         ])
-        let info = await ProviderAutoDetector.detect(host: "localhost", port: 11434, probe: probe)
-        #expect(info?.kind == .ollama)
+        let info = await ProviderAutoDetector.detect(host: "localhost", port: 8399, probe: probe)
+        #expect(info?.kind == .strata)
     }
 
     // MARK: - E23: confirmation before adding
 
     @Test("confirmation title names the detected provider")
     func confirmationTitleNamesProvider() {
-        let info = DetectedProviderInfo(kind: .ollama, baseURL: "http://localhost:11434", models: ["llama3", "qwen"])
-        #expect(LocalProviderConfirmLogic.title(for: info) == "Detected: Ollama")
+        let info = DetectedProviderInfo(kind: .strata, baseURL: "http://localhost:8399", models: ["llama3", "qwen"])
+        #expect(LocalProviderConfirmLogic.title(for: info) == "Detected: STRATA")
     }
 
     @Test("confirmation message includes host:port and model count")
@@ -93,11 +90,11 @@ struct E23E24AutoDetectConfirmationTests {
 
     @Test("confirming builds the local provider config with detected kind + models")
     func confirmationBuildsConfig() {
-        let info = DetectedProviderInfo(kind: .ollama, baseURL: "http://localhost:11434", models: ["llama3"])
-        let cfg = LocalProviderConfirmLogic.config(from: info, host: "localhost", port: 11434)
-        #expect(cfg.kind == .ollama)
+        let info = DetectedProviderInfo(kind: .strata, baseURL: "http://localhost:8399", models: ["llama3"])
+        let cfg = LocalProviderConfirmLogic.config(from: info, host: "localhost", port: 8399)
+        #expect(cfg.kind == .strata)
         #expect(cfg.host == "localhost")
-        #expect(cfg.port == 11434)
+        #expect(cfg.port == 8399)
         #expect(cfg.models == ["llama3"])
         #expect(cfg.isEnabled)
     }
@@ -153,7 +150,7 @@ struct E23E24AutoDetectConfirmationTests {
         // cooperative sleeps). On the OLD code the race didn't cancel at all,
         // so `wasCancelled` was false — caught by the assertion below.
         let probe = CancelTrackingProbe(sleepDuration: 3)
-        let info = await ProviderAutoDetector.detect(host: "localhost", port: 9999,
+        let info = await ProviderAutoDetector.detect(host: "localhost", port: 8399,
                                                      probe: probe, overallTimeout: 0.25)
         #expect(info == nil)
         #expect(probe.wasCancelled, "the in-flight probe must be cancelled when the deadline hits")
@@ -163,7 +160,7 @@ struct E23E24AutoDetectConfirmationTests {
     @Test("zero overall timeout attempts no probes at all")
     func zeroTimeoutAttemptsNoProbes() async {
         let probe = CancelTrackingProbe(sleepDuration: 0)
-        let info = await ProviderAutoDetector.detect(host: "localhost", port: 9999,
+        let info = await ProviderAutoDetector.detect(host: "localhost", port: 8399,
                                                      probe: probe, overallTimeout: 0)
         #expect(info == nil)
         #expect(probe.callCount == 0)
@@ -172,7 +169,7 @@ struct E23E24AutoDetectConfirmationTests {
     @Test("negative overall timeout attempts no probes at all")
     func negativeTimeoutAttemptsNoProbes() async {
         let probe = CancelTrackingProbe(sleepDuration: 0)
-        let info = await ProviderAutoDetector.detect(host: "localhost", port: 9999,
+        let info = await ProviderAutoDetector.detect(host: "localhost", port: 8399,
                                                      probe: probe, overallTimeout: -5)
         #expect(info == nil)
         #expect(probe.callCount == 0)
@@ -188,15 +185,7 @@ struct E23E24AutoDetectConfirmationTests {
         #expect(cfg.apiBaseURL == "http://localhost:8399")
     }
 
-    @Test("every detected kind maps to a local kind without losing protocol")
-    func allDetectedKindsMapSensibly() {
-        let ollama = DetectedProviderInfo(kind: .ollama, baseURL: "http://x", models: ["a"])
-        #expect(LocalProviderConfirmLogic.config(from: ollama, host: "x", port: 1).kind == .ollama)
-        let strata = DetectedProviderInfo(kind: .strata, baseURL: "http://x", models: ["a"])
-        #expect(LocalProviderConfirmLogic.config(from: strata, host: "x", port: 1).kind == .strata)
-        let oc = DetectedProviderInfo(kind: .openCode, baseURL: "http://x", models: ["a"])
-        #expect(LocalProviderConfirmLogic.config(from: oc, host: "x", port: 1).kind == .openCode)
-    }
+
 
     @Test("an auto-detected STRATA local provider routes through OpenAI-compatible /v1")
     func strataLocalProviderRoutesToOpenAICompatible() {
@@ -213,42 +202,27 @@ struct E23E24AutoDetectConfirmationTests {
         #expect(route == .openAICompatible(baseURL: "http://localhost:8399/v1", apiKey: nil, model: "m"))
     }
 
-    @Test("Ollama/STRATA locals route as OpenAI-compatible; OpenCode locals use the session API")
-    func supportedLocalsStillRouteCorrectly() {
-        let openCode = LocalProviderConfig(kind: .openCode, host: "localhost", port: 4096)
-        let route = SendRouteResolver.route(
-            selectedProviderID: openCode.id, selectedModel: "m",
-            serverConnected: false, isACP: false,
-            customProviders: [], localProviders: [openCode], webProviderIDs: [])
-        guard case .openCodeServe(let baseURL, _, let providerID, let model) = route else {
-            Issue.record("expected openCodeServe route, got \(route)")
-            return
+    @Test("Retired local records never reach another transport")
+    func retiredKindsFailClosed() {
+        for kind in [LocalProviderKind.openCode, .ollama] {
+            let saved = LocalProviderConfig(kind: kind)
+            let route = SendRouteResolver.route(
+                selectedProviderID: saved.id, selectedModel: "m", serverConnected: true,
+                isACP: true, customProviders: [], localProviders: [saved], serverProviderIDs: [saved.id])
+            #expect(route == .none)
         }
-        #expect(baseURL == "http://localhost:4096")
-        #expect(providerID == "opencode")
-        #expect(model == "m")
-        let ollama = LocalProviderConfig(kind: .ollama, host: "localhost", port: 11434)
-        let oroute = SendRouteResolver.route(
-            selectedProviderID: ollama.id, selectedModel: "m",
-            serverConnected: false, isACP: false,
-            customProviders: [], localProviders: [ollama], webProviderIDs: [])
-        guard case .openAICompatible(let obase, _, _) = oroute else {
-            Issue.record("expected openAICompatible route, got \(oroute)")
-            return
-        }
-        #expect(obase == "http://localhost:11434/v1")
     }
 
     // MARK: - E23: dedupe + status text (testable out of the view)
 
     @Test("confirming an already-present host:port is a duplicate and adds nothing")
     func duplicateHostPortIsDetected() {
-        let existing = LocalProviderConfig(kind: .ollama, host: "localhost", port: 11434)
-        let info = DetectedProviderInfo(kind: .ollama, baseURL: "http://localhost:11434", models: ["llama3"])
-        let cfg = LocalProviderConfirmLogic.config(from: info, host: "localhost", port: 11434)
+        let existing = LocalProviderConfig(kind: .strata, host: "localhost", port: 8399)
+        let info = DetectedProviderInfo(kind: .strata, baseURL: "http://localhost:8399", models: ["llama3"])
+        let cfg = LocalProviderConfirmLogic.config(from: info, host: "localhost", port: 8399)
         #expect(LocalProviderConfirmLogic.isDuplicate([existing], of: cfg))
 
-        let different = LocalProviderConfig(kind: .ollama, host: "localhost", port: 1234)
+        let different = LocalProviderConfig(kind: .strata, host: "localhost", port: 1234)
         #expect(!LocalProviderConfirmLogic.isDuplicate([existing], of: different))
     }
 
@@ -269,16 +243,16 @@ struct E23E24AutoDetectConfirmationTests {
 
     @Test("confirmed detection reports the added provider + endpoint")
     func confirmedStatusText() {
-        let info = DetectedProviderInfo(kind: .ollama, baseURL: "http://localhost:11434", models: ["llama3"])
-        let text = AutoDetectStatusText.confirmed(info, host: "localhost", port: 11434)
-        #expect(text.contains("Ollama"))
-        #expect(text.contains("localhost:11434"))
+        let info = DetectedProviderInfo(kind: .strata, baseURL: "http://localhost:8399", models: ["llama3"])
+        let text = AutoDetectStatusText.confirmed(info, host: "localhost", port: 8399)
+        #expect(text.contains("STRATA"))
+        #expect(text.contains("localhost:8399"))
     }
 
     @Test("detected status asks for confirmation, it does not claim an add")
     func detectedStatusTextAsksToConfirm() {
-        let info = DetectedProviderInfo(kind: .ollama, baseURL: "http://localhost:11434", models: ["llama3", "qwen"])
-        let text = AutoDetectStatusText.detected(info, host: "localhost", port: 11434)
+        let info = DetectedProviderInfo(kind: .strata, baseURL: "http://localhost:8399", models: ["llama3", "qwen"])
+        let text = AutoDetectStatusText.detected(info, host: "localhost", port: 8399)
         #expect(text.localizedCaseInsensitiveContains("confirm"))
         #expect(text.contains("2"))
     }

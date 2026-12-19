@@ -50,7 +50,7 @@ extension AppActionRouter {
                 isLocalQueryPlannerEnabled: appState.isLocalQueryPlannerEnabled,
                 isCompiling: appState.isCompilingContext,
                 stageLine: appState.contextPreparationStage,
-                internalModels: InternalModelStore.shared.models,
+                internalModels: internalModels().models,
                 indexedFileCount: appState.selectedWorkspace
                     .map { ProjectFileIndexStore.load(projectPath: $0.path).count } ?? 0,
                 log: appState.contextAssemblyLog,
@@ -239,7 +239,7 @@ extension AppActionRouter {
                 "isConnected": appState.providerConnectivity[provider.id] ?? false
             ])
         }
-        for provider in appState.customProviders {
+        for provider in appState.customProviders where provider.type.supportsDirectAPI {
             rows.append([
                 "id": provider.id,
                 "name": provider.name,
@@ -247,20 +247,12 @@ extension AppActionRouter {
                 "isConnected": provider.isEnabled
             ])
         }
-        for local in (localProviders ?? LocalProviderLogic.load()) where local.isEnabled {
+        for local in (localProviders ?? LocalProviderLogic.load(defaults: appState.defaults)) where local.kind.supportsDirectAPI && local.isEnabled {
             rows.append([
                 "id": local.id,
                 "name": local.kind.displayName,
                 "models": local.models,
                 "isConnected": true
-            ])
-        }
-        for web in WebProviderStore.load(defaults: appState.defaults) {
-            rows.append([
-                "id": "web:\(web.id)",
-                "name": web.displayName,
-                "models": web.allModels,
-                "isConnected": WebProviderConnectivity.isConnected(web)
             ])
         }
         return rows

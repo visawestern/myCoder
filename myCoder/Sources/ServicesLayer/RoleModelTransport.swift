@@ -11,7 +11,6 @@ package struct RoleTransportContext: Sendable {
     package let localProviders: [LocalProviderConfig]
     package let serverProviders: [MimoProviderResponse]
     package let serverConnected: Bool
-    package let webProviderIDs: [String]
     /// Port of the local MiMo Serve used for ephemeral role sessions.
     package let serverPort: Int
     package let agentMode: AgentMode
@@ -23,7 +22,7 @@ package struct RoleTransportContext: Sendable {
         localProviders: [LocalProviderConfig],
         serverProviders: [MimoProviderResponse],
         serverConnected: Bool,
-        webProviderIDs: [String],
+        webProviderIDs _: [String] = [],
         serverPort: Int,
         agentMode: AgentMode,
         quotaGate: QuotaGate? = nil
@@ -32,7 +31,6 @@ package struct RoleTransportContext: Sendable {
         self.localProviders = localProviders
         self.serverProviders = serverProviders
         self.serverConnected = serverConnected
-        self.webProviderIDs = webProviderIDs
         self.serverPort = serverPort
         self.agentMode = agentMode
         self.quotaGate = quotaGate
@@ -43,16 +41,12 @@ package struct RoleTransportContext: Sendable {
 /// shape is an explicit case — the executor fails honestly instead of quietly
 /// choosing another provider (M1: hidden cross-provider fallback is banned).
 package enum RoleTransportKind: Equatable {
-    /// OpenAI-compatible HTTP endpoint (Ollama/STRATA/custom cloud providers).
+    /// OpenAI-compatible HTTP endpoint (STRATA/custom API providers).
     case openAICompatible(baseURL: String, apiKey: String?, model: String)
-    /// Local `opencode serve` session REST API (ephemeral session per role).
-    case openCodeServe(baseURL: String, headers: [String: String], providerID: String, model: String)
     /// Built-in MiMo Serve (ephemeral session per role request).
     case mimoServe(model: String, providerID: String)
     /// ACP-enabled custom provider (ACPClient chat completion).
     case acp(baseURL: String, apiKey: String, model: String)
-    /// Browser web-chat provider: cannot run one-shot role requests.
-    case webUnsupported(configID: String)
     /// Nothing usable: the provider is unknown, disabled or disconnected.
     case unresolved
 }
@@ -66,32 +60,25 @@ package enum RoleTransportResolver {
     /// Вход: назначение роли (provider/model), снимок каталога провайдеров.
     /// Выход: конкретный `RoleTransportKind`; web и неизвестные провайдеры —
     /// явные неуспешные кейсы, никогда не подмена другим провайдером.
-    /// Зависимости: `WebProviderConnectivity`, `LocalProviderConfig.authHeaders`,
+    /// Зависимости: `RetiredProviderSelection`,
     /// `CustomProvider.getSecureAPIKey`.
     /// - Input: `assignment` — ModelAssignment, `context` — RoleTransportContext
     /// - Output: RoleTransportKind
     /// - What: Determines the transport for one assignment against the catalog.
-    /// - Dependencies: `ModelAssignment`, `RoleTransportContext`, `RoleTransportKind`, `WebProviderConnectivity.configID`
+    /// - Dependencies: `ModelAssignment`, `RoleTransportContext`, `RoleTransportKind`, `RetiredProviderSelection.matches`
     package static func kind(for assignment: ModelAssignment, context: RoleTransportContext) -> RoleTransportKind {
-        // 1) Web provider (option id "web:<id>") — interactive browser only.
-        if let webID = WebProviderConnectivity.configID(fromOptionID: assignment.providerID),
-           context.webProviderIDs.contains(webID) {
-            return .webUnsupported(configID: webID)
-        }
-        // 2) Local provider (Ollama/STRATA → OpenAI HTTP; OpenCode → serve REST).
-        if let local = context.localProviders.first(where: { $0.id == assignment.providerID && $0.isEnabled }) {
-            switch local.kind {
-            case .ollama, .strata:
-                return .openAICompatible(baseURL: "\(local.apiBaseURL)/v1", apiKey: nil, model: assignment.modelID)
-            case .openCode:
-                return .openCodeServe(baseURL: local.apiBaseURL, headers: local.authHeaders(),
-                                      providerID: local.openCodeProviderID, model: assignment.modelID)
-            }
+        let id = assignment.providerID
+        guard !RetiredProviderSelection.matches(id, custom: context.customProviders, local: context.localProviders)
+        else { return .unresolved }
+        if let local = context.localProviders.first(where: { $0.id == id }) {
+            guard local.isEnabled, local.kind.supportsDirectAPI else { return .unresolved }
+            return .openAICompatible(baseURL: "\(local.apiBaseURL)/v1", apiKey: nil, model: assignment.modelID)
         }
         // 3) Custom provider: ACP-enabled ones speak the ACP protocol, the
         //    rest are OpenAI-compatible. The key is resolved through the same
         //    secure accessor the single-model route uses (audit ARCH-04).
-        if let custom = context.customProviders.first(where: { $0.id == assignment.providerID && $0.isEnabled }) {
+        if let custom = context.customProviders.first(where: { $0.id == id }) {
+            guard custom.isEnabled, custom.type.supportsDirectAPI else { return .unresolved }
             let key = (custom.getSecureAPIKey() ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if custom.type == .acp && custom.acpEnabled {
                 return .acp(baseURL: custom.baseURL, apiKey: key, model: assignment.modelID)
@@ -108,32 +95,23 @@ package enum RoleTransportResolver {
         return .unresolved
     }
 
-    /// providerID → modelIDs map for catalog validation of role assignments
-    /// (web option ids included so the picker can offer them and the send can
-    /// fail with the honest web-unsupported error instead of "model gone").
-    ///
-    /// Вход: снимок каталога. Выход: карта доступных моделей.
-    /// Зависимости: `WebProviderStore`, `WebProviderConnectivity`.
-    /// - Input: `context` — RoleTransportContext
-    /// - Output: [String: [String]]
-    /// - What: providerID → modelIDs map for catalog validation of role assignments (web option ids included so the picker can offer them and the send can fail with the honest web-unsupported error instead of "model gone").
-    /// - Dependencies: `RoleTransportContext`, `WebProviderStore.load`, `WebProviderConnectivity.models`
+    /// - Input: the assignment's current provider catalog.
+    /// - Output: provider IDs mapped to their selectable model IDs.
+    /// - What: removes retired entries even when a connected server advertises a colliding ID.
+    /// - Dependencies: RoleTransportContext, RetiredProviderSelection.
     package static func availableModels(context: RoleTransportContext) -> [String: [String]] {
         var result: [String: [String]] = [:]
-        for local in context.localProviders where local.isEnabled {
+        for local in context.localProviders where local.isEnabled && local.kind.supportsDirectAPI {
             result[local.id] = local.models
         }
-        for custom in context.customProviders where custom.isEnabled {
+        for custom in context.customProviders where custom.isEnabled && custom.type.supportsDirectAPI {
             result[custom.id] = custom.models.sorted()
         }
-        for server in context.serverProviders {
+        for server in context.serverProviders where !RetiredProviderSelection.matches(
+            server.id, custom: context.customProviders, local: context.localProviders) {
             result[server.id] = server.models.keys.sorted()
         }
-        for config in WebProviderStore.load() where context.webProviderIDs.contains(config.id) {
-            // Option ids are built exactly like `WebProviderConnectivity.providerOptions`.
-            result["web:\(config.id)"] = WebProviderConnectivity.models(for: config)
-        }
-        return result
+        return result.filter { !RetiredProviderSelection.matches($0.key, custom: context.customProviders, local: context.localProviders) }
     }
 }
 
@@ -152,7 +130,7 @@ package enum RoutedImagesPolicy {
     package static func canCarryImages(_ kind: RoleTransportKind) -> Bool {
         switch kind {
         case .openAICompatible, .mimoServe, .acp: return true
-        case .openCodeServe, .webUnsupported, .unresolved: return false
+        case .unresolved: return false
         }
     }
 
@@ -246,7 +224,7 @@ package struct RoleRequestExecutor {
     /// вход узла, вложения (только для vision-узлов).
     /// Выход: реальный ответ модели с usage; любая недоступность — явная ошибка.
     /// Зависимости: `RoleTransportResolver`, `DirectChatClient`,
-    /// `OpenCodeServeClient`, `MimoServeClient`, `ACPClient`.
+    /// `MimoServeClient`, `ACPClient`.
     /// - Input: `role` — ModelRole, `assignment` — ModelAssignment, `input` — String, `images` — [ClipboardImage]
     /// - Output: ModelRoleResult
     /// - What: Sends one role request to exactly the assigned model.
@@ -262,18 +240,6 @@ package struct RoleRequestExecutor {
                 baseURL: baseURL, apiKey: apiKey, model: model,
                 assignment: assignment, input: input, images: images
             )
-        case .openCodeServe(let baseURL, let headers, let providerID, let model):
-            // The serve REST message body is text-only: refuse images loudly
-            // instead of dropping the attachment (M1 honesty rule).
-            guard images.isEmpty else {
-                throw ModelRoutingError.imagesUnsupported(role: role, modelID: model)
-            }
-            let result = try await OpenCodeServeClient.send(
-                baseURL: baseURL, headers: headers, modelID: model,
-                text: input, providerID: providerID, sessionID: nil,
-                transport: directTransport
-            )
-            return ModelRoleResult(text: result.content)
         case .mimoServe:
             if let mimoSendOverride {
                 return try await mimoSendOverride(assignment, input, images, context.agentMode)
@@ -287,8 +253,6 @@ package struct RoleRequestExecutor {
                 baseURL: baseURL, apiKey: apiKey, model: model,
                 assignment: assignment, input: input, images: images
             )
-        case .webUnsupported(let configID):
-            throw ModelRoutingError.webRoleUnsupported(role: role, configID: configID)
         case .unresolved:
             throw ModelRoutingError.unavailableProvider(providerID: assignment.providerID)
         }
@@ -322,11 +286,13 @@ package struct RoleRequestExecutor {
         let result = try await DirectChatClient.send(
             baseURL: baseURL,
             apiKey: apiKey,
+            providerID: assignment.providerID,
             model: model,
             messages: [message],
             parameters: assignment.parameters,
             transport: directTransport,
-            quotaGate: context.quotaGate
+            quotaGate: context.quotaGate,
+            quotaProviders: context.customProviders
         )
         return ModelRoleResult(
             text: result.content,

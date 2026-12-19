@@ -58,24 +58,24 @@ private func testContext(
 @Suite("Role transport resolution (M1)")
 struct RoleTransportResolverTests {
 
-    @Test("Local Ollama assignment resolves to the OpenAI-compatible /v1 route")
-    func ollamaResolvesToOpenAICompatible() {
+    @Test("Retired local Ollama assignment is unavailable")
+    func ollamaIsUnavailable() {
         let local = LocalProviderConfig(id: "loc-ollama-1", kind: .ollama, port: 11434, models: ["llama3"])
         let kind = RoleTransportResolver.kind(
             for: ModelAssignment(providerID: "loc-ollama-1", modelID: "llama3"),
             context: testContext(local: [local])
         )
-        #expect(kind == .openAICompatible(baseURL: "http://127.0.0.1:11434/v1", apiKey: nil, model: "llama3"))
+        #expect(kind == .unresolved)
     }
 
-    @Test("Local OpenCode assignment resolves to the session REST route")
-    func openCodeResolvesToServe() {
+    @Test("Retired OpenCode assignment is unavailable")
+    func openCodeIsUnavailable() {
         let local = LocalProviderConfig(id: "loc-oc-1", kind: .openCode, openCodeProviderID: "opencode")
         let kind = RoleTransportResolver.kind(
             for: ModelAssignment(providerID: "loc-oc-1", modelID: "gpt-x"),
             context: testContext(local: [local])
         )
-        #expect(kind == .openCodeServe(baseURL: "http://127.0.0.1:4096", headers: [:], providerID: "opencode", model: "gpt-x"))
+        #expect(kind == .unresolved)
     }
 
     @Test("Custom cloud provider resolves with its own endpoint and key")
@@ -123,7 +123,7 @@ struct RoleTransportResolverTests {
             for: ModelAssignment(providerID: "web:cfg-routing-1", modelID: "chatgpt"),
             context: testContext(webIDs: ["cfg-routing-1"])
         )
-        #expect(kind == .webUnsupported(configID: "cfg-routing-1"))
+        #expect(kind == .unresolved)
     }
 
     @Test("Unknown and disabled providers never resolve — no silent fallback")
@@ -199,26 +199,17 @@ struct RoleRequestExecutorTests {
         #expect(calls[0].body.contains("Describe the screenshot"))
     }
 
-    @Test("OpenCode serve kind runs exactly one ephemeral session turn")
-    func serveKindRunsEphemeralSession() async throws {
-        let transport = ScriptedRoleTransport(responses: [
-            (200, #"{"id":"ses_routing_1"}"#),
-            (200, #"{"parts":[{"type":"text","text":"served answer"}]}"#),
-        ])
-        let local = LocalProviderConfig(id: "routetest-oc-exec", kind: .openCode)
-        let executor = RoleRequestExecutor(context: testContext(local: [local]),
+    @Test("A saved OpenCode role makes zero requests, including when a server is connected")
+    func archivedRoleDoesNotSend() async {
+        let transport = ScriptedRoleTransport(responses: [])
+        let local = LocalProviderConfig(id: "archived", kind: .openCode)
+        let server = MimoProviderResponse(id: local.id, name: "Unrelated", models: [:])
+        let executor = RoleRequestExecutor(context: testContext(local: [local], server: [server], serverConnected: true),
                                            directTransport: transport)
-        let result = try await executor.send(
-            role: .execution,
-            assignment: ModelAssignment(providerID: "routetest-oc-exec", modelID: "gpt-x"),
-            input: "Do the work"
-        )
-        #expect(result.text == "served answer")
-        let calls = await transport.recorded()
-        #expect(calls.count == 2)
-        #expect(calls[0].url == "http://127.0.0.1:4096/session")
-        #expect(calls[1].url == "http://127.0.0.1:4096/session/ses_routing_1/message")
-        #expect(calls[1].body.contains("Do the work"))
+        await #expect(throws: ModelRoutingError.unavailableProvider(providerID: local.id)) {
+            try await executor.send(role: .execution, assignment: ModelAssignment(providerID: local.id, modelID: "m"), input: "private")
+        }
+        #expect(await transport.recorded().isEmpty)
     }
 
     @Test("HTTP failures are thrown as-is — no fallback to another provider")
@@ -255,7 +246,7 @@ struct RoleRequestExecutorTests {
             )
             Issue.record("Web role assignment must fail explicitly")
         } catch let error as ModelRoutingError {
-            #expect(error == .webRoleUnsupported(role: .execution, configID: "cfg-routing-2"))
+            #expect(error == .unavailableProvider(providerID: "web:cfg-routing-2"))
         }
         do {
             _ = try await executor.send(
@@ -283,7 +274,7 @@ struct RoleRequestExecutorTests {
             )
             Issue.record("Serve transport cannot carry images and must say so")
         } catch let error as ModelRoutingError {
-            #expect(error == .imagesUnsupported(role: .vision, modelID: "gpt-x"))
+            #expect(error == .unavailableProvider(providerID: "routetest-oc-vis"))
         }
     }
 
@@ -359,7 +350,7 @@ struct RoutedImagesPolicyTests {
         .openAICompatible(baseURL: "http://x/v1", apiKey: nil, model: assignment.modelID)
     }
     private let serveKind: (ModelAssignment) -> RoleTransportKind = { assignment in
-        .openCodeServe(baseURL: "http://x", headers: [:], providerID: "oc", model: assignment.modelID)
+        .unresolved
     }
 
     @Test("The vision fallback node always carries the images")

@@ -4,12 +4,9 @@ import Synchronization
 import FoundationNetworking
 #endif
 
-/// Auto-detection of a local provider by probing host:port (plan Раздел 9 Блок 3).
-/// Only the three supported local kinds are detected: Ollama, OpenCode serve,
-/// and STRATA. Unsupported legacy kinds are never classified or auto-added.
-
+/// Only the supported STRATA HTTP endpoint is probed; archived types cannot be rediscovered.
 package struct DetectedProviderInfo: Equatable {
-    package enum Kind: Equatable { case ollama, openCode, strata }
+    package enum Kind: Equatable { case strata }
     package let kind: Kind
     package let baseURL: String
     /// Model ids discovered during probing (may be empty if the probe
@@ -40,20 +37,10 @@ package enum ProviderAutoDetector {
     /// Overall timeout for the whole detection sequence.
     package static let overallTimeout: TimeInterval = 10
 
-    /// Probe an endpoint and classify it. Probes run from most-specific to
-    /// least-specific to avoid misclassifying one server as another
-    /// (plan Блок 3 п.26). The whole sequence is bounded by
-    /// `overallTimeout` (E24): each probe is raced against the deadline and
-    /// cancelled in-flight once it passes, so a misbehaving endpoint cannot
-    /// stretch detection beyond the budget (a start-gate alone would still
-    /// allow a single hanging probe to eat a full step timeout, and the
-    /// default 4 × stepTimeout would then exceed the overall timeout).
-    /// Basic-auth headers ride every probe (opencode serve locks all
-    /// endpoints without them). Empty by default — old callers unaffected.
-    /// - Input: `host` — String, `port` — Int, `headers` — [String: String], `probe` — ProviderProbe
-    /// - Output: DetectedProviderInfo?
-    /// - What: Probe an endpoint and classify it. Probes run from most-specific to least-specific to avoid misclassifying one server as another (plan Блок 3 п.26). The whole sequence is bounded by `overallTimeout` (E24): each probe is raced against the deadline and cancelled in-flight once it passes, so a misbehaving endpoint cannot stretch detection beyond the budget (a start-gate alone would still allow a single hanging probe to eat a full step timeout, and the default 4 × stepTimeout would then exceed the overall timeout). Basic-auth headers ride every probe (opencode serve locks all endpoints without them). Empty by default — old callers unaffected.
-    /// - Dependencies: `ProviderProbe`, `DetectedProviderInfo`
+    /// - Input: host, port, optional HTTP headers and injectable transport.
+    /// - Output: a supported STRATA service with its real models, or nil.
+    /// - What: starts only the supported /v1/models probe within a single deadline.
+    /// - Dependencies: ProviderProbe.
     package static func detect(host: String, port: Int, headers: [String: String] = [:], probe: ProviderProbe) async -> DetectedProviderInfo? {
         await detect(host: host, port: port, headers: headers, probe: probe, overallTimeout: overallTimeout)
     }
@@ -76,62 +63,17 @@ package enum ProviderAutoDetector {
         let base = "http://\(host):\(port)"
         let deadline = Date().addingTimeInterval(overallTimeout)
 
-        // (1) Ollama: GET /api/tags
-        if let result = await probeOnce(probe, url: "\(base)/api/tags", headers: headers, deadline: deadline),
-           let models = parseOllamaTags(result.1) {
-            return DetectedProviderInfo(kind: .ollama, baseURL: base, models: models)
-        }
-
-        // (1b) OpenCode serve: GET /global/health (200) + /config/providers
-        // with the opencode entry. MUST precede the generic /v1/models probe:
-        // only the session REST API sends to opencode correctly (verified live
-        // against 1.18.29). Without credentials a locked serve answers 401 and
-        // detection honestly yields nil.
-        if let health = await probeOnce(probe, url: "\(base)/global/health", headers: headers, deadline: deadline),
-           health.0 == 200,
-           let providers = await probeOnce(probe, url: "\(base)/config/providers", headers: headers, deadline: deadline),
-           let models = parseOpenCodeProviders(providers.1) {
-            return DetectedProviderInfo(kind: .openCode, baseURL: base, models: models)
-        }
-
-        // (2) STRATA: OpenAI-compatible /v1/models on its default port. A
+        // STRATA: OpenAI-compatible /v1/models on its default port. A
         // generic server on 8399 is indistinguishable by protocol, and STRATA
         // is the supported server for that port.
         if port == LocalProviderKind.strata.defaultPort,
            let result = await probeOnce(probe, url: "\(base)/v1/models", headers: headers, deadline: deadline),
+           result.0 == 200,
            let models = parseOpenAIModels(result.1) {
             return DetectedProviderInfo(kind: .strata, baseURL: base, models: models)
         }
 
         return nil
-    }
-
-    /// Parse model ids from an opencode serve `/config/providers` payload:
-    /// `{providers: [{id, models: {<modelID>: {...}}}]}. Prefers the entry
-    /// with id "opencode"; without it, unions every entry's model keys.
-    /// Returns nil when nothing parses (caller falls through to the next
-    /// probe branch instead of misclassifying).
-    /// - Input: `data` — Data, `providerID` — String?
-    /// - Output: [String]?
-    /// - What: Parse model ids from an opencode serve `/config/providers` payload: `{providers: [{id, models: {<modelID>: {...}}}]}. Prefers the entry with id "opencode"; without it, unions every entry's model keys. Returns nil when nothing parses (caller falls through to the next probe branch instead of misclassifying).
-    /// - Dependencies: `JSONValue.parsedIfJSON`
-    package static func parseOpenCodeProviders(_ data: Data, providerID: String? = nil) -> [String]? {
-        guard let providers = JSONValue.parsedIfJSON(data)?["providers"]?.arrayValue, !providers.isEmpty else {
-            return nil
-        }
-        if let providerID, !providerID.isEmpty {
-            guard let match = providers.first(where: { $0["id"]?.stringValue == providerID }),
-                  let models = match["models"]?.objectValue, !models.isEmpty else {
-                return nil
-            }
-            return models.keys.sorted()
-        }
-        if let opencode = providers.first(where: { $0["id"] == "opencode" }),
-           let models = opencode["models"]?.objectValue, !models.isEmpty {
-            return models.keys.sorted()
-        }
-        let all = Set(providers.compactMap { $0["models"]?.objectValue }.flatMap(\.keys))
-        return all.isEmpty ? nil : all.sorted()
     }
 
     /// Runs one probe but refuses to wait past `deadline`. The probe races a
@@ -195,16 +137,6 @@ package enum ProviderAutoDetector {
     }
 
     // MARK: - Parsing helpers
-
-    /// - Input: JSON-ответ Ollama.
-    /// - Output: имена моделей или nil.
-    /// - What: читает `models[].name`, пустой список → nil.
-    /// - Dependencies: `JSONValue.parsedIfJSON`.
-    package static func parseOllamaTags(_ data: Data) -> [String]? {
-        guard let models = JSONValue.parsedIfJSON(data)?["models"]?.arrayValue else { return nil }
-        let names = models.compactMap { $0["name"]?.stringValue }
-        return names.isEmpty ? nil : names
-    }
 
     /// - Input: JSON-ответ OpenAI-совместимого API.
     /// - Output: id моделей или nil.

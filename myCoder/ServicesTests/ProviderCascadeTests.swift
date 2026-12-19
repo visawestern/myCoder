@@ -219,14 +219,14 @@ struct ProviderCascadeTests {
         )
     }
 
-    @Test("Send readiness accepts a connected web provider without MiMo Serve")
-    func sendReadinessAcceptsWebWithoutServe() {
+    @Test("Send readiness rejects archived browser providers even with a saved login")
+    func sendReadinessAcceptsWebWithoutServeNoLongerAllowed() {
         #expect(SendReadinessLogic.connectionValidationError(
             serverConnected: false,
             selectedProviderID: "web:qwen",
             webProviderIDs: ["qwen"],
             webConnected: true
-        ) == nil)
+        ) != nil)
     }
 
     @Test("Restore providerID from session messages")

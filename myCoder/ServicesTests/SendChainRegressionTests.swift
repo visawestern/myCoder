@@ -146,7 +146,6 @@ struct SendChainRegressionTests {
         #expect(SendRouteGuard.errorMessage(for: .none, serverConnected: true) != nil)
         #expect(SendRouteGuard.errorMessage(for: .mimoServe, serverConnected: false) == nil)
         #expect(SendRouteGuard.errorMessage(for: .acp, serverConnected: false) == nil)
-        #expect(SendRouteGuard.errorMessage(for: .web(configID: "x"), serverConnected: false) == nil)
         #expect(SendRouteGuard.errorMessage(for: .openAICompatible(baseURL: "u", apiKey: nil, model: "m"), serverConnected: false) == nil)
     }
 
@@ -154,59 +153,6 @@ struct SendChainRegressionTests {
     func p3GuardMessageIsActionable() {
         let msg = SendRouteGuard.errorMessage(for: .none, serverConnected: false)
         #expect(msg?.contains("provider") == true)
-    }
-
-    // MARK: - P2: web-turn events must persist into the assistant message
-
-    @Test("P2 final answer replaces content and finishes")
-    func p2FinalAnswerMutation() {
-        let m = WebChatTurnMutation.mutation(for: .answer("done"))
-        guard case .replaceText(let text, let finished, let streaming) = m else {
-            Issue.record("expected replaceText, got \(m)"); return
-        }
-        #expect(text == "done")
-        #expect(finished)
-        #expect(!streaming)
-    }
-
-    @Test("P2 error replaces content with visible error and finishes")
-    func p2ErrorMutation() {
-        let m = WebChatTurnMutation.mutation(for: .error("boom"))
-        guard case .replaceText(let text, let finished, _) = m else {
-            Issue.record("expected replaceText, got \(m)"); return
-        }
-        #expect(text.contains("boom"))
-        #expect(finished)
-    }
-
-    @Test("P2 logout/iteration-limit status is NOT lost — it appends to the message")
-    func p2StatusPersistsIntoMessage() {
-        for presentation in [
-            WebChatEventPresenter.Presentation.status("Session expired — log in again to continue."),
-            WebChatEventPresenter.Presentation.status("Reached the tool-iteration limit for this turn."),
-        ] {
-            let m = WebChatTurnMutation.mutation(for: presentation)
-            guard case .appendStatus(let line) = m else {
-                Issue.record("status must append into the message, got \(m)"); return
-            }
-            #expect(!line.isEmpty)
-        }
-    }
-
-    @Test("P2 captcha appends into the message and does NOT finish the turn")
-    func p2CaptchaAppends() {
-        let m = WebChatTurnMutation.mutation(
-            for: .captcha(pngBase64: "AAAA", note: "Solve the captcha below")
-        )
-        guard case .appendStatus(let line) = m else {
-            Issue.record("captcha must be visible in the message, got \(m)"); return
-        }
-        #expect(line.contains("captcha") || line.contains("AAAA"))
-    }
-
-    @Test("P2 suppressed streaming produces no mutation")
-    func p2StreamingSuppressed() {
-        #expect(WebChatTurnMutation.mutation(for: .none) == .none)
     }
 
     // MARK: - P4: visible waiting/thinking state while a provider answers
@@ -227,30 +173,10 @@ struct SendChainRegressionTests {
 
     // MARK: - Round 2 edge cases (devil's-advocate re-analysis)
 
-    @Test("R2 an empty web-model answer is surfaced, not shown as an empty bubble")
-    func r2EmptyAnswerIsVisible() {
-        let m = WebChatTurnMutation.mutation(for: .answer("   "))
-        guard case .replaceText(let text, let finished, _) = m else {
-            Issue.record("expected replaceText, got \(m)"); return
-        }
-        // The mutation must substitute the localized "empty response" notice —
-        // never keep the blank string. Compare against the same key the
-        // presenter uses so the check is locale-independent.
-        #expect(text == L.t(AppLocalizationKey.locWebEmptyResponse), "Empty model answer must be reported, got \(text)")
-        #expect(finished)
-    }
-
     @Test("R2 waiting text handles a missing model id without awkward double spaces")
     func r2WaitingWithoutModelID() {
         let t = SendStatusText.waitingForResponse(modelID: "", providerName: nil)
         #expect(t.contains("Waiting"))
         #expect(!t.contains("  "), "No double space when the model id is empty: \(t)")
-    }
-
-    @Test("R2 a web route whose config was deleted must not silently fall into serve")
-    func r2MissingWebConfigIsReported() {
-        #expect(SendRouteGuard.webConfigMissingMessage(configID: "gone") != nil)
-        let msg = SendRouteGuard.webConfigMissingMessage(configID: "gone")
-        #expect(msg?.contains("web provider") == true)
     }
 }

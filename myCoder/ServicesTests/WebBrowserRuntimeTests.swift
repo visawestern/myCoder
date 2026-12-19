@@ -8,23 +8,6 @@ import MyCoderTestSupport
 @MainActor
 @Suite("Dynamic web browser runtime")
 struct WebBrowserRuntimeTests {
-    @Test("Effort capabilities belong to the selected live model")
-    func modelSpecificEffortCapabilities() {
-        let config = WebProviderConfig(
-            vendor: .qwen,
-            selectedModel: "Qwen3.8-Max",
-            discoveredModels: [
-                WebProviderModel(name: "Qwen3.8-Max", availableEfforts: [.low, .high]),
-                WebProviderModel(name: "Qwen3-Coder", availableEfforts: [])
-            ],
-            discoveredEffortLevels: [.low, .medium, .high]
-        )
-        #expect(WebProviderSelectionLogic.availableEfforts(for: config) == [.low, .high])
-
-        var noThinking = config
-        noThinking.selectedModel = "Qwen3-Coder"
-        #expect(WebProviderSelectionLogic.availableEfforts(for: noThinking).isEmpty)
-    }
 
     @Test("Old model records decode without availableEfforts")
     func oldModelDecodeMigration() throws {
@@ -134,7 +117,6 @@ struct WebBrowserRuntimeTests {
                                        discoveredModels: [invalid, active])
         #expect(config.discoveredModels.count == 2)
         #expect(config.allModels == ["Qwen3-Coder"])
-        #expect(WebProviderSelectionLogic.selectingModel("Model Comparison", in: config) == config)
     }
 
     @Test("Browser instance identity isolates project, chat and provider")

@@ -23,7 +23,12 @@ package struct RollbackRequest: Equatable, Sendable {
 package final class AppActionRouter {
     package static let shared = AppActionRouter()
 
-    private init() {}
+    /// Lazily resolve the saved internal models; fixture stores stay isolated from user settings.
+    package let internalModels: () -> InternalModelStore
+
+    package init(internalModels: @escaping () -> InternalModelStore = { .shared }) {
+        self.internalModels = internalModels
+    }
 
     // MARK: - Dispatch
 
@@ -282,24 +287,20 @@ package final class AppActionRouter {
             return ["path": destination.path, "bytes": markdown.utf8.count]
         case "chat.send":
             let message = try requireString("message", params)
-            let target = MyCoderAPIServer.resolveSendTargets(
+            let result = MyCoderAPIServer.dispatchAPISend(
                 appState: appState,
                 providerId: params["providerId"] as? String,
                 modelId: params["modelId"] as? String,
                 chatId: params["chatId"] as? String,
                 message: message
             )
-            // A sub-agent chat is driven by its parent agent; sending into it
-            // through the API would race the parent's own writes.
-            if let targetSession = appState.liveSession(forChatTab: target.chatID),
-               SubagentChatAccessLogic.isReadOnly(targetSession) {
-                return ["status": "refused", "reason": "subagent chat is read-only"]
+            let target: MyCoderAPIServer.ResolvedSendTarget
+            switch result {
+            case .success(let resolved): target = resolved
+            case .failure(.readOnly):
+                return ["status": "refused", "reason": MyCoderAPIServer.APISendRefusal.readOnly.rawValue]
+            case .failure(let refusal): throw AppActionError.failed(refusal.rawValue)
             }
-            NotificationCenter.default.post(
-                name: .apiSendRequested,
-                object: nil,
-                userInfo: ["message": message, "chatId": target.chatID]
-            )
             return [
                 "status": "sent",
                 "chatId": target.chatID,
@@ -340,6 +341,9 @@ package final class AppActionRouter {
             // reachable without the accessibility tree.
             let providerID = try requireString("providerID", params)
             let modelID = try requireString("modelID", params)
+            guard !appState.isRetiredProvider(providerID) else {
+                throw AppActionError.invalidParameter("providerID", "This provider is no longer supported.")
+            }
             NotificationCenter.default.post(
                 name: .apiCompactionControlRequested,
                 object: nil,
@@ -361,6 +365,9 @@ package final class AppActionRouter {
             return ["providers": providerRows(appState: appState)]
         case "provider.select":
             let id = try requireString("id", params)
+            guard !appState.isRetiredProvider(id) else {
+                throw AppActionError.invalidParameter("id", "This provider is no longer supported.")
+            }
             appState.selectProvider(id, persistPreference: false)
             return ["providerId": appState.selectedProviderID, "modelId": appState.effectiveSelectedModel()]
         case "model.select":
@@ -374,12 +381,15 @@ package final class AppActionRouter {
         case "internalModel.add":
             let providerID = try requireString("providerId", params)
             let modelID = try requireString("modelId", params)
-            InternalModelStore.shared.add(InternalModelRef(providerID: providerID, modelID: modelID))
+            guard !appState.isRetiredProvider(providerID) else {
+                throw AppActionError.invalidParameter("providerId", "This provider is no longer supported.")
+            }
+            internalModels().add(InternalModelRef(providerID: providerID, modelID: modelID))
             return ["models": internalModelRows()]
         case "internalModel.remove":
             let providerID = try requireString("providerId", params)
             let modelID = try requireString("modelId", params)
-            InternalModelStore.shared.remove(InternalModelRef(providerID: providerID, modelID: modelID))
+            internalModels().remove(InternalModelRef(providerID: providerID, modelID: modelID))
             return ["models": internalModelRows()]
 
         case "git.refresh", "git.commit", "git.push", "git.branch.checkout", "git.pr.create":

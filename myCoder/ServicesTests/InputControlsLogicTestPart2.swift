@@ -59,7 +59,7 @@ struct ProviderSelectionLogicTests {
     @Test("resolveProviderID falls back to custom provider when server has no match")
     func resolveProviderIDFallsBackToCustom() {
         let custom = CustomProvider(
-            id: "my-local", name: "Local", type: .ollama, baseURL: "http://localhost:11434",
+            id: "my-local", name: "Local", type: .openAI, baseURL: "http://localhost:11434",
             models: ["local-model"], supportsTools: true
         )
         let result = ProviderSettingsLogic.resolveProviderID(
@@ -278,7 +278,7 @@ struct SendReadinessLogicTests {
     @Test("connectionValidationError nil when custom provider does not require API key")
     func connectionValidCustomProviderNoAPIKey() {
         let custom = CustomProvider(
-            id: "local-llm", name: "Local", type: .ollama, baseURL: "http://localhost:11434",
+            id: "local-llm", name: "Local", type: .openAI, baseURL: "http://localhost:11434",
             apiKey: "", isEnabled: true, requiresAPIKey: false
         )
         let error = SendReadinessLogic.connectionValidationError(
@@ -456,7 +456,7 @@ struct SendReadinessLogicTests {
     @Test("canSendMessage true with custom provider that does not require API key and server is disconnected")
     func canSendCustomProviderNoAPIKey() {
         let custom = CustomProvider(
-            id: "local", name: "Local", type: .ollama, baseURL: "http://localhost",
+            id: "local", name: "Local", type: .openAI, baseURL: "http://localhost",
             isEnabled: true, requiresAPIKey: false
         )
         let result = SendReadinessLogic.canSendMessage(
@@ -487,7 +487,7 @@ struct SendReadinessLogicTests {
     @Test("canSendMessage false when server disconnected and custom provider is disabled")
     func canSendDisabledCustomProvider() {
         let custom = CustomProvider(
-            id: "local", name: "Local", type: .ollama, baseURL: "http://localhost",
+            id: "local", name: "Local", type: .openAI, baseURL: "http://localhost",
             isEnabled: false, requiresAPIKey: false
         )
         let result = SendReadinessLogic.canSendMessage(

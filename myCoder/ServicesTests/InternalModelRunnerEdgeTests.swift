@@ -101,7 +101,7 @@ struct InternalModelRunnerEdgeTests {
             store: store(refs),
             roundDelay: 0,
             completer: { request in
-                if case .openAICompatible(_, _, let model) = request.route, model == "m1" { return "  " }
+                if case .openAICompatible(_, _, let model, _) = request.route, model == "m1" { return "  " }
                 return "answer"
             },
             routeResolver: { self.route($0) })

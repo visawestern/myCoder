@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// Панель веб-провайдера и связи удалённых чатов.
@@ -52,27 +53,66 @@ extension AppState {
     /// - What: Hide the visible panel. The AntiBrowser tab keeps its state (login, conversation, stream) for the next web turn because the profile is persistent and the tab is not closed.
     /// - Dependencies: нет
     package func hideWebBrowserPanel() {
-        // Only visibility changes. `webBrowserCast` keeps running: CHROMECAST
-        // is always on in the browser (user directive 2026-11-13).
+        hideWebBrowserPanel(in: NSApp?.keyWindow)
+    }
+
+    /// - Input: native window which owns the hide action (nil if unknown).
+    /// - Output: hidden panel, with the live cast still running.
+    /// - What: stores only weak window ownership for the next toolbar click.
+    /// - Dependencies: `WebSessionState`.
+    @MainActor
+    private func hideWebBrowserPanel(in window: NSWindow?) {
+        guard webBrowserPanelConfig != nil else { return }
+        webSession.browserPanelHiddenByWindow = window
         webBrowserPanelConfig = nil
     }
 
-    /// Next action of the top-bar Browser button, or nil when there is no web
-    /// provider to open (the button is hidden in that case).
-    ///
-    /// Input: visible panel, composer provider, last shown web provider and
-    /// the configured web providers. Output: `.hide`, `.show(config)` or nil.
-    /// Dependencies: `WebBrowserToggleLogic` (pure rules).
+    /// - Input: видимая панель, живой показ и текущие проект/чат.
+    /// - Output: скрыть панель, показать прежнюю вкладку или ничего.
+    /// - What: не создаёт новую вкладку и не открывает архивный аккаунт.
+    /// - Dependencies: `WebBrowserCastStore`, `reusableBrowserCast`.
     @MainActor
     package var webBrowserToggleAction: WebBrowserToggleAction? {
-        WebBrowserToggleLogic.action(
-            panelConfig: webBrowserPanelConfig,
-            selectedProviderOptionID: selectedProviderID,
-            activeProviderID: webBrowserLastProviderID,
-            configs: WebProviderStore.load(defaults: defaults),
-            projectID: selectedWorkspace?.id ?? selectedWorkspace?.path ?? "global",
-            chatID: selectedSession?.id ?? "provider-default"
+        webBrowserToggleAction(in: NSApp?.keyWindow)
+    }
+
+    /// - Input: native window which will execute the toolbar action.
+    /// - Output: scoped toolbar action or nil when reuse cannot be established.
+    /// - What: rejects reopening if another window hid the cast or ownership is unknown.
+    /// - Dependencies: `WebSessionState`, `reusableBrowserCast`.
+    @MainActor
+    package func webBrowserToggleAction(in window: NSWindow?) -> WebBrowserToggleAction? {
+        if webBrowserPanelConfig != nil { return .hide }
+        guard let window, webSession.browserPanelHiddenByWindow === window else { return nil }
+        let current = Self.reusableBrowserCast(
+            webBrowserCast.config, workspace: selectedWorkspace, session: selectedSession
         )
+        return current.map { .show($0) }
+    }
+
+    /// - Input: живой показ, текущие проект и чат.
+    /// - Output: прежняя конфигурация, только если это обычная вкладка именно этого чата.
+    /// - What: сохраняет точный ключ вкладки; не возобновляет провайдеров из архива.
+    /// - Dependencies: правила ключей обычного браузера и просмотра локального файла.
+    package static func reusableBrowserCast(
+        _ config: WebBrowserPanelConfig?, workspace: Workspace?, session: ChatSession?
+    ) -> WebBrowserPanelConfig? {
+        guard let config else { return nil }
+        let projectID: String
+        let chatID: String
+        switch config.providerID {
+        case AntiBrowserSessionProvider.id:
+            projectID = workspace?.id ?? "global"
+            chatID = session?.id ?? "provider-default"
+        case "local-file":
+            projectID = workspace?.id ?? session?.directory ?? ""
+            chatID = session?.id ?? "local-file"
+        default:
+            // The only other historical identifiers were web model accounts.
+            return nil
+        }
+        guard config.projectID == projectID, config.chatID == chatID else { return nil }
+        return config
     }
 
     /// Показать миниокно браузера для текущего чата сразу, как только
@@ -83,20 +123,19 @@ extension AppState {
     /// - Input: нет
     /// - Output: нет
     /// - What: Показать миниокно браузера для текущего чата сразу, как только браузерная сессия реально заработала (owner directive 2026-12-03): картинка идёт через CHROMECAST, поэтому ждать её показа до конца вызова значит показывать пустоту.
-    /// - Dependencies: `WebProviderStore.load`, `WebBrowserPanelConfig`
+    /// - Dependencies: `WebBrowserCastStore`, `WebBrowserPanelConfig`
     package func presentBrowserPanelForCurrentChat() {
-        let projectID = selectedWorkspace?.id ?? selectedWorkspace?.path ?? "global"
-        let chatID = selectedSession?.id ?? "provider-default"
-        let providerID = webBrowserLastProviderID
-            ?? WebProviderStore.load(defaults: defaults).first?.id
-            ?? selectedProviderID
-        guard !providerID.isEmpty else { return }
+        if let current = Self.reusableBrowserCast(
+            webBrowserCast.config, workspace: selectedWorkspace, session: selectedSession
+        ) {
+            openWebBrowserPanel(current)
+            return
+        }
         openWebBrowserPanel(WebBrowserPanelConfig(
-            providerID: providerID,
-            providerName: WebProviderStore.load(defaults: defaults)
-                .first(where: { $0.id == providerID })?.displayName ?? providerID,
-            projectID: projectID,
-            chatID: chatID
+            providerID: AntiBrowserSessionProvider.id,
+            providerName: AntiBrowserSessionProvider.displayName,
+            projectID: selectedWorkspace?.id ?? "global",
+            chatID: selectedSession?.id ?? "provider-default"
         ))
     }
 
@@ -109,12 +148,21 @@ extension AppState {
     /// - What: Hide a visible browser panel or re-open it for the current chat. The AntiBrowser tab itself is never closed: hiding only stops showing the cast, so login and an in-flight stream survive.
     /// - Dependencies: нет
     package func toggleWebBrowserPanel() {
-        guard let action = webBrowserToggleAction else { return }
+        toggleWebBrowserPanel(in: NSApp?.keyWindow)
+    }
+
+    /// - Input: key window at the time of the click (nil when unknown).
+    /// - Output: toggled panel, or unchanged if reopening would leave its scope.
+    /// - What: evaluates the browser action again at click time, not SwiftUI render time.
+    /// - Dependencies: `webBrowserToggleAction(in:)`.
+    @MainActor
+    package func toggleWebBrowserPanel(in window: NSWindow?) {
+        guard let action = webBrowserToggleAction(in: window) else { return }
         switch action {
         case .show(let config):
             openWebBrowserPanel(config)
         case .hide:
-            hideWebBrowserPanel()
+            hideWebBrowserPanel(in: window)
         }
     }
 
@@ -128,11 +176,9 @@ extension AppState {
     /// - Dependencies: `WebProviderStore.load`, `WebBrowserPanelConfig`
     package func showPanelForChatIfPooled(projectID: String, chatID: String) {
         guard let existing = webBrowserPanelConfig else { return }
-        guard let provider = WebProviderStore.load(defaults: defaults)
-            .first(where: { $0.id == existing.providerID }) else { return }
         webBrowserPanelConfig = WebBrowserPanelConfig(
-            providerID: provider.id,
-            providerName: provider.displayName,
+            providerID: existing.providerID,
+            providerName: existing.providerName,
             projectID: projectID,
             chatID: chatID
         )

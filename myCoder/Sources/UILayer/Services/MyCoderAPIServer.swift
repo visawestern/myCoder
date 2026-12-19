@@ -308,10 +308,10 @@ package final class MyCoderAPIServer {
     /// чтениями. Само выполнение всегда идёт в отдельной задаче.
     ///
     /// Вход: HTTP-метод и путь. Выход: true для POST и долгих GET
-    /// (inspect/scroll/screenshot). Зависимости: нет.
+    /// (scroll/screenshot). Зависимости: нет.
     package static func isHeavyRoute(method: String, path: String) -> Bool {
         if method == "POST" { return true }
-        let heavyReads = ["/api/inspect", "/api/scroll", "/api/screenshot"]
+        let heavyReads = ["/api/scroll", "/api/screenshot"]
         return heavyReads.contains(path)
     }
 
@@ -382,38 +382,14 @@ package final class MyCoderAPIServer {
             return await handleSend(body: body)
         case ("POST", "/api/select"):
             return await handleSelect(body: body)
-        case ("POST", "/api/refresh-models"):
-            return await handleRefreshModels(body: body)
         case ("POST", "/api/evaluate"):
             return await handleEvaluate(body: body)
         case ("GET", "/api/webviews"):
             return await handleWebviews()
-        case ("POST", "/api/save-session"):
-            return await handleSaveSession(body: body)
-        case ("GET", "/api/inspect"):
-            return await handleInspect(body: body)
-        case ("POST", "/api/inspect"):
-            return await handleInspect(body: body)
         case ("GET", "/api/debug/cursor"):
             return await handleCursorDebug()
-        case ("POST", "/api/discover-models"):
-            return await handleDiscoverModels()
-        case ("POST", "/api/add-account"):
-            return await handleAddAccount(body: body)
-        case ("POST", "/api/add-vendor"):
-            return await handleAddVendor(body: body)
-        case ("POST", "/api/web-login-check"):
-            return await handleWebLoginCheck(body: body)
-        case ("GET", "/api/web-login-status"):
-            return await handleWebLoginStatus()
-        case ("POST", "/api/open-login"):
-            return await handleOpenLogin(body: body)
         case ("POST", "/api/send-and-wait"):
             return await handleSendAndWait(body: body)
-        case ("POST", "/api/update-provider-url"):
-            return await handleUpdateProviderURL(body: body)
-        case ("POST", "/api/set-web-model"):
-            return await handleSetWebModel(body: body)
         case ("GET", "/api/scroll"):
             return await handleScroll(query: query)
         case ("POST", "/api/scroll"):

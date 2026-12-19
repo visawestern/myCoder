@@ -26,7 +26,7 @@ struct SpecWizardModelCatalogTests {
 
     private func localProvider(
         id: String = "l1",
-        kind: LocalProviderKind = .ollama,
+        kind: LocalProviderKind = .strata,
         isEnabled: Bool = true,
         models: [String] = ["local-b", "local-a"]
     ) -> LocalProviderConfig {

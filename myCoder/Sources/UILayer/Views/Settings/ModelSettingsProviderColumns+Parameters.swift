@@ -1,11 +1,6 @@
 import SwiftUI
 
 extension ModelSettingsProviderColumns {
-    package var selectedWebModel: WebProviderModel? {
-        guard !parameterModelID.isEmpty,
-              let web = webConfig(for: parameterProviderID) else { return nil }
-        return web.discoveredModels.first(where: { $0.name == parameterModelID })
-    }
 
     @ViewBuilder
     package var modelParametersPanel: some View {
@@ -33,21 +28,16 @@ extension ModelSettingsProviderColumns {
                 .accessibilityLabel(L.t(AppLocalizationKey.locCloseModelParameters))
             }
 
-            if let webModel = selectedWebModel {
-                webProfilePanel(webModel)
-            }
 
-            if selectedWebModel == nil {
-                ModelMetadataEditor(
-                    modelID: parameterModelID,
-                    providerID: parameterProviderID,
-                    serverModel: ProviderSettingsLogic.model(
-                        for: parameterModelID,
-                        in: appState.serverProviders,
-                        providerID: parameterProviderID.isEmpty ? nil : parameterProviderID
-                    )
+            ModelMetadataEditor(
+                modelID: parameterModelID,
+                providerID: parameterProviderID,
+                serverModel: ProviderSettingsLogic.model(
+                    for: parameterModelID,
+                    in: appState.serverProviders,
+                    providerID: parameterProviderID.isEmpty ? nil : parameterProviderID
                 )
-            }
+            )
 
             HStack(spacing: 10) {
                 InlineEditableField(
@@ -114,41 +104,6 @@ extension ModelSettingsProviderColumns {
         .transition(.move(edge: .top).combined(with: .opacity))
     }
 
-    /// - Input: web-модель.
-    /// - Output: панель метаданных профиля.
-    /// - What: показывает доступные параметры и ключи модели.
-    /// - Dependencies: `WebProviderModel`, `Color.mimo`, `L.t`.
-    package func webProfilePanel(_ model: WebProviderModel) -> some View {
-        let metadataBackground: Color = Color.mimo.backgroundAlt.opacity(0.45)
-        return VStack(alignment: .leading, spacing: 7) {
-            Text(L.t(AppLocalizationKey.locLiveWebProfile))
-                .interfaceFont(size: 11, weight: .semibold)
-                .foregroundColor(Color.mimo.textSecondary)
-            HStack(spacing: 6) {
-                Text(model.discoveryStatus == .active ? L.t(AppLocalizationKey.locActive) : L.t(model.discoveryStatus.rawValue))
-                    .interfaceFont(size: 10, weight: .medium)
-                    .foregroundColor(model.discoveryStatus == .active ? Color.mimo.success : Color.mimo.warning)
-                Text(model.parameterProfile.availableKeys.isEmpty ? L.t(AppLocalizationKey.locNoParameterControls) : model.parameterProfile.availableKeys.joined(separator: ", "))
-                    .interfaceFont(size: 10, design: .monospaced)
-                    .foregroundColor(Color.mimo.textMuted)
-                    .lineLimit(2)
-            }
-            let detected = model.parameterProfile.values
-            Text(L.t(AppLocalizationKey.locDetectedDefaults, "temperature \(detected.temperature.map { String(describing: $0) } ?? "—") · max tokens \(detected.maxTokens.map { String(describing: $0) } ?? "—") · top P \(detected.topP.map { String(describing: $0) } ?? "—")"))
-                .interfaceFont(size: 10, design: .monospaced)
-                .foregroundColor(Color.mimo.textMuted)
-                .lineLimit(2)
-            if !model.parameterProfile.labels.isEmpty {
-                Text(L.t(AppLocalizationKey.locDetectedLabels, model.parameterProfile.labels.joined(separator: ", ")))
-                    .interfaceFont(size: 10)
-                    .foregroundColor(Color.mimo.textMuted)
-                    .lineLimit(2)
-            }
-        }
-        .padding(8)
-        .background(metadataBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 7))
-    }
 
     /// - Input: id модели и провайдера.
     /// - Output: нет.

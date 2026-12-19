@@ -115,6 +115,6 @@ struct ModelRoutingWiringTests {
         // Capability badges come from the catalog, never from the model name.
         #expect(source.contains("ModelMetadataResolver.resolve"))
         // Pre-send warnings for shapes that cannot execute.
-        #expect(source.contains("webUnsupported"))
+        #expect(source.contains("unresolved"))
     }
 }

@@ -291,14 +291,14 @@ struct ProviderConnectionTests {
 
     @Test("ProviderType default URLs are non-empty")
     func providerTypeDefaultURLs() {
-        for provider in ProviderType.allCases {
+        for provider in ProviderType.selectableTypes {
             #expect(!provider.defaultURL.isEmpty, "\(provider.rawValue) defaultURL should not be empty")
         }
     }
 
     @Test("ProviderType default URLs start with http")
     func providerTypeDefaultURLsScheme() {
-        for provider in ProviderType.allCases {
+        for provider in ProviderType.selectableTypes {
             let hasHttpScheme = provider.defaultURL.hasPrefix("http://") || provider.defaultURL.hasPrefix("https://")
             #expect(hasHttpScheme, "\(provider.rawValue) defaultURL should start with http:// or https://")
         }
@@ -309,9 +309,9 @@ struct ProviderConnectionTests {
         #expect(ProviderType.openAI.defaultURL == "https://api.openai.com/v1")
     }
 
-    @Test("Ollama default URL is localhost")
+    @Test("Archived Ollama has no default endpoint")
     func ollamaDefaultURL() {
-        #expect(ProviderType.ollama.defaultURL == "http://localhost:11434/v1")
+        #expect(ProviderType.ollama.defaultURL.isEmpty)
     }
 
     @Test("ACP default URL is localhost")

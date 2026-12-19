@@ -42,11 +42,7 @@ package struct CenteredInputCard: View {
             serverConnected: appState.serverConnected,
             customProviders: appState.customProviders,
             localProviderIDs: appState.localProviderIDs,
-            webProviderIDs: appState.webProviderIDs,
-            serverProviderIDs: appState.serverProviders.map(\.id),
-            webConnected: WebProviderConnectivity.configID(fromOptionID: appState.selectedProviderID) == nil
-                ? nil
-                : appState.selectedProviderConnected
+            serverProviderIDs: appState.serverProviders.map(\.id)
         )
     }
 
@@ -62,11 +58,7 @@ package struct CenteredInputCard: View {
             serverConnected: appState.serverConnected,
             customProviders: appState.customProviders,
             localProviderIDs: appState.localProviderIDs,
-            webProviderIDs: appState.webProviderIDs,
             serverProviderIDs: appState.serverProviders.map(\.id),
-            webConnected: WebProviderConnectivity.configID(fromOptionID: appState.selectedProviderID) == nil
-                ? nil
-                : appState.selectedProviderConnected,
             effectiveModelID: appState.effectiveSelectedModel()
         )
     }

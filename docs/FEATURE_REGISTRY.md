@@ -1,5 +1,7 @@
 # myCoder — Canonical Feature Registry
 
+**Provider scope (2026-12-19):** OpenCode, the built-in Ollama adapter and browser-driven model providers are retired. Their historical entries below are not implementation requirements. Direct custom APIs and ordinary browsing tools remain in scope. See the [current audit book](audit/myCoder-improvement-book.html).
+
 Generated: 2026-07-23 · Updated: 2026-10-23 (F69 direct tool loop + queued inline approvals; plan extended with F71–F75 — 2717 tests, 418 suites)
 Source: Full codebase analysis; 2717 executed tests, 418 suites
 

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import myCoder
@@ -16,90 +17,79 @@ struct AppStateWebPanelTests {
         AppState(defaults: TestDefaults("web-panel"))
     }
 
-    private func makeConfig(id: String = "w1") -> WebProviderConfig {
-        WebProviderConfig(id: id, vendor: .kimi, displayName: "Kimi",
-                          loginConfirmedAt: Date())
-    }
-
-    @Test("showWebBrowserPanel/hideWebBrowserPanel: состояния")
+    @Test("openWebBrowserPanel/hideWebBrowserPanel: состояния")
     func showAndHide() {
         let state = makeState()
-        let config = makeConfig()
 
         // До показа панель скрыта (настройки по умолчанию закрывают её).
         state.hideWebBrowserPanel()
 
-        state.showWebBrowserPanel(for: config, projectID: "proj-1", chatID: "chat-1")
+        state.openWebBrowserPanel(WebBrowserPanelConfig(providerID: "internal", providerName: "Browser", projectID: "proj-1", chatID: "chat-1"))
         #expect(state.webBrowserPanelConfig != nil)
         state.hideWebBrowserPanel()
         #expect(state.webBrowserPanelConfig == nil)
     }
 
-    @Test("toggleWebBrowserPanel: переключение туда и обратно")
+    @Test("A generic panel can be hidden without any model-account configuration")
     func toggle() {
         let state = makeState()
-        let config = makeConfig()
-        state.showWebBrowserPanel(for: config, projectID: "p", chatID: "c")
-
+        state.openWebBrowserPanel(WebBrowserPanelConfig(providerID: "internal", providerName: "Browser", projectID: "p", chatID: "c"))
+        #expect(state.webBrowserToggleAction == .hide)
         state.toggleWebBrowserPanel()
-        #expect(state.webBrowserToggleAction == nil)
-
-        state.toggleWebBrowserPanel()
-        #expect(state.webBrowserToggleAction == nil)
+        #expect(state.webBrowserPanelConfig == nil)
     }
 
-    @Test("showPanelForChatIfPooled: без маппинга панель не показывается")
+    @Test("The same browser tab reopens without a placeholder")
+    func reopenOrdinaryBrowserInSameChat() {
+        let state = makeState()
+        let config = WebBrowserPanelConfig(providerID: AntiBrowserSessionProvider.id, providerName: "One tab",
+                                           projectID: "global", chatID: "provider-default")
+        _ = NSApplication.shared
+        let originalWindow = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: true)
+        let anotherWindow = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: true)
+        originalWindow.isReleasedWhenClosed = false
+        anotherWindow.isReleasedWhenClosed = false
+        defer {
+            originalWindow.close()
+            anotherWindow.close()
+        }
+        state.openWebBrowserPanel(config)
+        state.toggleWebBrowserPanel(in: originalWindow)
+        #expect(state.webBrowserPanelConfig == nil)
+        #expect(state.webBrowserToggleAction(in: originalWindow) == .show(config))
+        #expect(state.webBrowserToggleAction(in: anotherWindow) == nil)
+        #expect(state.webBrowserToggleAction(in: nil) == nil)
+        state.toggleWebBrowserPanel(in: anotherWindow)
+        #expect(state.webBrowserPanelConfig == nil)
+        state.toggleWebBrowserPanel(in: originalWindow)
+        #expect(state.webBrowserPanelConfig == config)
+        #expect(state.webBrowserCast.config == config)
+    }
+
+    @Test("An ordinary local-file cast belongs to its original chat and project")
+    func ordinaryFileAndScope() {
+        let session = ChatSession(id: "chat", directory: "/tmp/workspace")
+        let other = ChatSession(id: "sibling", directory: "/tmp/workspace")
+        let cast = WebBrowserPanelConfig(providerID: "local-file", providerName: "Local file",
+                                         projectID: "/tmp/workspace", chatID: "chat")
+        let archived = WebBrowserPanelConfig(providerID: "old-account", providerName: "Archived",
+                                             projectID: "global", chatID: "chat")
+        let workspace = Workspace(id: "project", name: "Project", path: "/tmp/workspace")
+        #expect(AppState.reusableBrowserCast(cast, workspace: nil, session: session) == cast)
+        #expect(AppState.reusableBrowserCast(cast, workspace: nil, session: other) == nil)
+        #expect(AppState.reusableBrowserCast(cast, workspace: workspace, session: session) == nil)
+        #expect(AppState.reusableBrowserCast(archived, workspace: nil, session: session) == nil)
+        #expect(AppState.reusableBrowserCast(nil, workspace: nil, session: session) == nil)
+    }
+
+    @Test("Generic panel follows its displayed chat without consulting a model account")
     func showForChatIfPooled() {
         let state = makeState()
-        // Без уже открытой панели ничего не происходит.
         state.showPanelForChatIfPooled(projectID: "p1", chatID: "c1")
         #expect(state.webBrowserPanelConfig == nil)
-
-        // Сохраняем маппинг → ключ читается обратно; showPanelForChatIfPooled
-        // лишь переносит ОТКРЫТУЮ панель на другой чат.
-        let config = makeConfig()
-        let key = state.webRemoteChatKey(for: config, projectID: "p1", chatID: "c1")
-        let mapping = WebRemoteChatMapping(key: key, remoteChatID: "remote-1",
-                                          remoteURL: "https://kimi.moonshot.cn/chat/remote-1")
-        state.saveWebRemoteChatMapping(mapping)
-
-        state.showWebBrowserPanel(for: config, projectID: "p0", chatID: "c0")
-        let beforeChatID = state.webBrowserPanelConfig?.chatID
-        #expect(beforeChatID == "c0")
-        // В dom провайдера нет → переноса нет (guard возвращает silently).
+        state.openWebBrowserPanel(WebBrowserPanelConfig(providerID: "internal", providerName: "Browser", projectID: "p0", chatID: "c0"))
         state.showPanelForChatIfPooled(projectID: "p1", chatID: "c1")
-        #expect(state.webBrowserPanelConfig?.chatID == beforeChatID)
-        #expect(state.webRemoteChatMapping(for: config, projectID: "p1", chatID: "c1") == mapping)
-    }
-
-    @Test("webRemoteChatMapping: сохранение, чтение и очистка")
-    func remoteChatMapping() {
-        let state = makeState()
-        let config = makeConfig()
-
-        #expect(state.webRemoteChatMapping(for: config, projectID: "p1", chatID: "c1") == nil)
-
-        let key = state.webRemoteChatKey(for: config, projectID: "p1", chatID: "c1")
-        let mapping = WebRemoteChatMapping(key: key, remoteChatID: "remote-1",
-                                          remoteURL: "https://kimi.moonshot.cn/chat/remote-1")
-        state.saveWebRemoteChatMapping(mapping)
-
-        let read = state.webRemoteChatMapping(for: config, projectID: "p1", chatID: "c1")
-        #expect(read == mapping)
-
-        // Очистка по провайдеру сохраняет активную сессию.
-        state.clearWebRemoteChats(providerID: config.id, activeSessionID: "c1")
-        #expect(state.webRemoteChatMapping(for: config, projectID: "p1", chatID: "c1") == mapping)
-
-        state.clearWebRemoteChats(providerID: config.id, activeSessionID: nil)
-        #expect(state.webRemoteChatMapping(for: config, projectID: "p1", chatID: "c1") == nil)
-    }
-
-    @Test("stopWebGeneration: без активной генерации не падает")
-    func stopWebGeneration() async {
-        let state = makeState()
-        let config = makeConfig()
-        await state.stopWebGeneration(providerID: config.id, projectID: "p1", chatID: "c1")
-        #expect(Bool(true))
+        #expect(state.webBrowserPanelConfig?.providerID == "internal")
+        #expect(state.webBrowserPanelConfig?.chatID == "c1")
     }
 }

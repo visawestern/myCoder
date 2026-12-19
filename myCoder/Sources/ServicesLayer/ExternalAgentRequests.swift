@@ -34,31 +34,6 @@ extension ExternalAgentReply {
             usage: response.usage.map { UsageCapture(acpUsage: $0, modelID: response.model, providerID: providerID) })
     }
 
-    /// - Input: адрес и заголовки `opencode serve`, провайдер, модель, текст
-    ///   хода, ключ чата для сессии сервера, «Повторить сейчас», показ
-    ///   повтора и живого хода инструментов сервера.
-    /// - Output: ответ агента.
-    /// - What: один путь с повторами (книга, п. 1.2): после принятия запроса
-    ///   ответ восстанавливается чтением, а не повторной отправкой; сессия
-    ///   сервера запоминается для следующего хода чата.
-    /// - Dependencies: `OpenCodeServeClient.retryingTurn`, `OpenCodeServeSessionStore`.
-    package static func openCode(baseURL: String,
-                                 headers: [String: String],
-                                 providerID: String,
-                                 model: String,
-                                 text: String,
-                                 chatKey: String,
-                                 retryNow: RetryNowSignal?,
-                                 onRetry: @escaping (RetryNotice) async -> Void,
-                                 onProgress: @escaping (String, [StreamingToolCard], [String]) async -> Void)
-        async throws -> ExternalAgentReply {
-        let result = try await OpenCodeServeClient.retryingTurn(
-            baseURL: baseURL, headers: headers, modelID: model, text: text,
-            providerID: providerID, sessionID: OpenCodeServeSessionStore.shared.sessionID(for: chatKey),
-            retryNow: retryNow, onStatus: onRetry, onProgress: onProgress)
-        OpenCodeServeSessionStore.shared.remember(sessionID: result.sessionID, for: chatKey)
-        return ExternalAgentReply(text: result.content)
-    }
 }
 
 extension MimoServeClient {

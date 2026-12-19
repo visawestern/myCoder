@@ -366,13 +366,21 @@ struct MessageIDGeneratorTests {
             agentMode: .build,
             selectedVariant: nil,
             modelID: "big-pickle",
-            selectedProviderID: "oc-local-e2e",
+            selectedProviderID: "generic-local-e2e",
             providers: [],
             customProviders: [],
-            localProviderIDs: ["oc-local-e2e"]
+            localProviderIDs: ["generic-local-e2e"]
         )
-        #expect(options.providerID == "oc-local-e2e")
+        #expect(options.providerID == "generic-local-e2e")
         #expect(options.modelID == "big-pickle")
+    }
+
+    @Test("A saved web selection is never copied into an outbound request")
+    func archivedWebProviderDoesNotReachWireOptions() {
+        let options = SessionSendLogic.buildSendOptions(
+            agentMode: .build, selectedVariant: nil, modelID: "saved",
+            selectedProviderID: "web:old", providers: [], customProviders: [], localProviderIDs: ["web:old"])
+        #expect(options.providerID == nil)
     }
 
     @Test("Unknown provider ID still resolves via catalog")

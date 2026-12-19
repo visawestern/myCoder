@@ -241,8 +241,7 @@ struct ContextAssemblyChatPartTests {
         #expect(toolLoop.contains("into: MessageResponseMergeLogic.preservingContextAssemblyParts("))
         for path in [
             "myCoder/Sources/UILayer/Views/ChatPanelView+DirectOpenAI.swift",
-            "myCoder/Sources/UILayer/Views/ChatPanelView+ToolLoop.swift",
-            "myCoder/Sources/UILayer/Views/ChatPanelView+WebChat.swift"
+            "myCoder/Sources/UILayer/Views/ChatPanelView+ToolLoop.swift"
         ] {
             let source = try RepoRoot.sourceText(path)
             let keeps = source.contains("preservingContextAssemblyParts(") || source.contains("mergedDisplayParts(existing:")

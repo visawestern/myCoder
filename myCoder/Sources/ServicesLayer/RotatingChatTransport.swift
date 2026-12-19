@@ -150,6 +150,7 @@ package final class RotatingChatTransport: ChatTransport {
             let result = try await DirectChatStreamer.stream(
                 baseURL: target.baseURL,
                 apiKey: target.apiKey,
+                providerID: target.providerID,
                 model: target.model,
                 messages: request.messages,
                 parameters: parameters,
@@ -199,6 +200,7 @@ package final class RotatingChatTransport: ChatTransport {
             let fallback = try await DirectChatClient.send(
                 baseURL: target.baseURL,
                 apiKey: target.apiKey,
+                providerID: target.providerID,
                 model: target.model,
                 messages: request.messages,
                 parameters: parameters,

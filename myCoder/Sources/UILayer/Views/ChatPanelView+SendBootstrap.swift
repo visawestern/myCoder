@@ -20,7 +20,7 @@ extension ChatPanelView {
         _ route: SendRoute, sessionID: String?
     ) async -> (tools: [MCPToolDescriptor], unavailable: [String]) {
         switch route {
-        case .openAICompatible, .web:
+        case .openAICompatible:
             let servers = AgentResourcesLoader.loadMCPServers().filter(\.isEnabled)
             guard !servers.isEmpty else { return ([], []) }
             let discovered = await LiveMCPRuntime.shared.discover(servers: servers)

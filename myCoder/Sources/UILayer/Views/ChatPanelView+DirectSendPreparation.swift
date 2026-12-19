@@ -72,11 +72,7 @@ extension ChatPanelView {
             selectedProviderID: appState.selectedProviderID,
             customProviders: appState.customProviders,
             localProviderIDs: appState.localProviderIDs,
-            webProviderIDs: appState.webProviderIDs,
-            serverProviderIDs: appState.serverProviders.map(\.id),
-            webConnected: WebProviderConnectivity.configID(fromOptionID: appState.selectedProviderID) == nil
-                ? nil
-                : appState.selectedProviderConnected
+            serverProviderIDs: appState.serverProviders.map(\.id)
         ) {
             await MainActor.run {
                 self.recordRejectedSend(
@@ -124,7 +120,7 @@ extension ChatPanelView {
             return nil
         }
 
-        let localProviders = LocalProviderLogic.load()
+        let localProviders = LocalProviderLogic.load(defaults: appState.defaults)
         let route = SendRouteResolver.route(
             selectedProviderID: appState.selectedProviderID,
             selectedModel: appState.effectiveSelectedModel(),
@@ -132,7 +128,7 @@ extension ChatPanelView {
             isACP: appState.isSelectedACPProvider,
             customProviders: appState.customProviders,
             localProviders: localProviders,
-            webProviderIDs: appState.webProviderIDs
+            serverProviderIDs: appState.serverProviders.map(\.id)
         )
         // A turn belongs to the chat it was started in. Every `await` below
         // can span a chat switch (background generation), so the turn must
@@ -297,4 +293,16 @@ extension ChatPanelView {
         result.focusFiles = priorWork.focus
         return result
     }
+    /// - Input: `role`.
+    /// - Output: `user`, `assistant` или `system`.
+    /// - What: строковое имя роли.
+    /// - Dependencies: `MessageRole`.
+    package func roleString(_ role: MessageRole) -> String {
+        switch role {
+        case .user: return "user"
+        case .assistant: return "assistant"
+        case .system: return "system"
+        }
+    }
+
 }

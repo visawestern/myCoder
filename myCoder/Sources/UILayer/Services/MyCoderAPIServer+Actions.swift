@@ -81,17 +81,6 @@ extension MyCoderAPIServer {
         var providers: [[String: Any]] = []
         
         // Web providers
-        let webConfigs = WebProviderStore.load()
-        for config in webConfigs {
-            providers.append([
-                "id": "web:\(config.id)",
-                "name": config.displayName,
-                "vendor": config.vendor.id,
-                "isConnected": WebProviderConnectivity.isConnected(config),
-                "models": config.allModels,
-                "selectedModel": config.selectedModel
-            ])
-        }
         
         return ["providers": providers]
     }
@@ -146,23 +135,15 @@ extension MyCoderAPIServer {
         let providerId = json["providerId"] as? String
         let modelId = json["modelId"] as? String
 
-        // Round 29 R4: apply all @Published mutations on the main thread AND
-        // wait for them here, so the HTTP response reports the post-mutation
-        // state. The previous fire-and-forget version returned stale values:
-        // for a new chat the response carried "" / the previously selected
-        // session instead of the freshly created one.
-        let target = await Self.mainRead {
-            let target = Self.resolveSendTargets(appState: appState,
-                                                 providerId: providerId,
-                                                 modelId: modelId,
-                                                 chatId: chatId,
-                                                 message: message)
-            NotificationCenter.default.post(
-                name: Notification.Name("apiSendRequested"),
-                object: nil,
-                userInfo: ["message": message, "chatId": target.chatID]
-            )
-            return target
+        // Resolve, apply and dispatch atomically on the main actor.
+        let result = await Self.mainRead {
+            Self.dispatchAPISend(appState: appState, providerId: providerId,
+                                 modelId: modelId, chatId: chatId, message: message)
+        }
+        let target: ResolvedSendTarget
+        switch result {
+        case .success(let resolved): target = resolved
+        case .failure(let refusal): return jsonResponse(["error": refusal.rawValue])
         }
         return jsonResponse([
             "status": "sent",
@@ -171,6 +152,41 @@ extension MyCoderAPIServer {
             "providerId": target.providerID,
             "modelId": target.modelID
         ])
+    }
+
+    package enum APISendRefusal: String, Error {
+        case retired = "This provider is no longer supported. Select a direct API provider for the chat before sending."
+        case readOnly = "subagent chat is read-only"
+        case chatNotFound = "Target chat was not found. Omit chatId to create a new chat."
+    }
+
+    /// - Input: requested chat, provider and model (when specified), and text.
+    /// - Output: refusal without mutations, or the actual target of the posted turn.
+    /// - What: inspects the addressed chat before ever touching the selected conversation.
+    /// - Dependencies: `resolveSendTargets`, chat metadata and `SubagentChatAccessLogic`.
+    @MainActor
+    package static func dispatchAPISend(appState: AppState, providerId: String?, modelId: String?,
+                                        chatId: String?, message: String) -> Result<ResolvedSendTarget, APISendRefusal> {
+        let requestedChatID = chatId.flatMap { $0.isEmpty ? nil : $0 }
+        let named = requestedChatID.flatMap { id in
+            appState.sessions.first { $0.id == id }
+                ?? appState.databaseBridge.loadStandaloneSessions().first { $0.id == id }
+        }
+        if SubagentChatAccessLogic.isReadOnly(named ?? requestedChatID.flatMap(appState.liveSession(forChatTab:))) {
+            return .failure(.readOnly)
+        }
+        if requestedChatID != nil, named == nil { return .failure(.chatNotFound) }
+        let stored = named?.providerID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let explicit = providerId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let planned = explicit.isEmpty ? (stored.isEmpty ? appState.selectedProviderID : stored) : explicit
+        guard !appState.isRetiredProvider(stored), !appState.isRetiredProvider(planned) else {
+            return .failure(.retired)
+        }
+        let target = resolveSendTargets(appState: appState, providerId: explicit.isEmpty ? nil : explicit,
+                                        modelId: modelId, chatId: chatId, message: message)
+        NotificationCenter.default.post(name: .apiSendRequested, object: nil,
+                                        userInfo: ["message": message, "chatId": target.chatID])
+        return .success(target)
     }
 
     package struct ResolvedSendTarget {
@@ -198,51 +214,35 @@ extension MyCoderAPIServer {
                                    modelId: String?,
                                    chatId: String?,
                                    message: String = "") -> ResolvedSendTarget {
-        if let providerId = providerId {
-            appState.selectProvider(providerId, persistPreference: false)
-        }
-        if let modelId = modelId, !modelId.isEmpty {
-            appState.selectModel(modelId, persistPreference: false)
-        }
-
-        var targetSession: ChatSession?
-        if let cid = chatId {
-            // Audit 2026-09-09: resolve through the database as well — a
-            // request arriving during startup (or for a persisted chat never
-            // merged into memory) must hit the STORED chat, not spawn a
-            // duplicate "API Chat".
-            targetSession = appState.materializeSessionFromDatabase(id: cid)
-        }
-        if targetSession == nil {
-            // Audit 2026-09-08: API chats used to be in-memory-only (temp
-            // directory, never persisted) and vanished after restart. Create
-            // a persisted chat so it survives and shows in the sidebar.
-            // Live run 2026-11-03: an OPEN PROJECT must produce a project
-            // chat, otherwise the working directory falls back to home and the
-            // model is told `cwd: /Users/apple` while the context pack lists
-            // project files — it then answers "project not in current
-            // directory" and searches the whole disk.
-            let plan = SendTargetPlanLogic.plan(
-                chatId: chatId,
-                selectedWorkspace: appState.selectedWorkspace
-            )
-            if plan.createsStandalone {
-                targetSession = appState.createStandaloneSession(
-                    title: message.isEmpty ? "API Chat" : message
-                )
-            } else if let workspace = appState.selectedWorkspace {
-                targetSession = appState.createProjectSession(
-                    in: workspace,
-                    title: message.isEmpty ? "API Chat" : message
-                )
-            } else {
-                targetSession = appState.createStandaloneSession(
-                    title: message.isEmpty ? "API Chat" : message
-                )
+        // Materialize the explicitly addressed session first. Changing a
+        // selection through AppState writes to the current conversation.
+        let existing = chatId.flatMap { appState.materializeSessionFromDatabase(id: $0) }
+        if let existing {
+            appState.selectedSession = existing
+            if let providerId {
+                appState.selectedModel = existing.providerID == providerId ? existing.modelID ?? "" : ""
+                appState.selectedVariant = ""
+            } else if let provider = existing.providerID,
+                      !provider.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                appState.restoreSelection(for: existing)
             }
         }
-        if let session = targetSession {
-            appState.selectedSession = session
+        // New chats are seeded with the final provider/model at creation;
+        // no selection made for a new chat may be saved back onto the old one.
+        if let providerId {
+            appState.selectProvider(providerId, persistPreference: false, persistToSession: existing != nil)
+        }
+        if let modelId, !modelId.isEmpty {
+            appState.selectModel(modelId, persistPreference: false, persistToSession: existing != nil)
+        }
+        if existing == nil {
+            let plan = SendTargetPlanLogic.plan(chatId: chatId, selectedWorkspace: appState.selectedWorkspace)
+            let title = message.isEmpty ? "API Chat" : message
+            if !plan.createsStandalone, let workspace = appState.selectedWorkspace {
+                appState.selectedSession = appState.createProjectSession(in: workspace, title: title)
+            } else {
+                appState.selectedSession = appState.createStandaloneSession(title: title)
+            }
         }
 
         return ResolvedSendTarget(
@@ -328,8 +328,9 @@ extension MyCoderAPIServer {
         
         // Выбор применяется до ответа: клиент, который сразу читает
         // /api/chats, обязан увидеть уже выбранный чат и модель.
-        await Self.mainRead {
+        let accepted = await Self.mainRead {
             if let providerId = json["providerId"] as? String {
+                guard !appState.isRetiredProvider(providerId) else { return false }
                 appState.selectProvider(providerId, persistPreference: false)
             }
             if let modelId = json["modelId"] as? String {
@@ -340,8 +341,9 @@ extension MyCoderAPIServer {
                     appState.selectedSession = session
                 }
             }
+            return true
         }
-        
+        guard accepted else { return jsonResponse(["error": "This provider is no longer supported."]) }
         return jsonResponse(["status": "selected"])
     }
     

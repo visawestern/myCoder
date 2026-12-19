@@ -45,9 +45,9 @@ package final class SpecWizardSessionStore {
                     isACP: isACP,
                     customProviders: appState.customProviders,
                     localProviders: LocalProviderLogic.load(),
-                    webProviderIDs: appState.webProviderIDs
+                    serverProviderIDs: appState.serverProviders.map(\.id)
                 )
-                return SpecPlannerRoute(sendRoute: route, model: model)
+                return SpecPlannerRoute(sendRoute: route, model: model, providerID: resolvedProviderID)
             },
             languageProvider: { [weak appState] in
                 appState?.appLanguage ?? .english

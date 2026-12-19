@@ -12,7 +12,6 @@ final class RequestRetryPolicyTests: XCTestCase {
 
     func testEmptyResponsesAreRetryableForAllProviders() {
         XCTAssertTrue(RequestRetryPolicy.isRetryable(DirectChatError.emptyResponse))
-        XCTAssertTrue(RequestRetryPolicy.isRetryable(OpenCodeServeError.emptyResponse))
         XCTAssertTrue(RequestRetryPolicy.isRetryable(ACPError.emptyResponse))
         XCTAssertTrue(RequestRetryPolicy.isRetryable(MimoServeError.emptyResponse))
     }
@@ -21,8 +20,6 @@ final class RequestRetryPolicyTests: XCTestCase {
         for status in [408, 429, 500, 502, 503, 504] {
             XCTAssertTrue(RequestRetryPolicy.isRetryable(DirectChatError.http(status: status, body: "")),
                          "DirectChat 500 should be retryable")
-            XCTAssertTrue(RequestRetryPolicy.isRetryable(OpenCodeServeError.http(status: status, body: "")),
-                         "OpenCodeServe \(status) should be retryable")
             XCTAssertTrue(RequestRetryPolicy.isRetryable(ACPError.httpError(statusCode: status, message: "")),
                          "ACP \(status) should be retryable")
             XCTAssertTrue(RequestRetryPolicy.isRetryable(MimoServeError.httpError(statusCode: status, message: "")),
@@ -36,7 +33,6 @@ final class RequestRetryPolicyTests: XCTestCase {
         // (между повторами вызывающий исправляет ключ/тело).
         XCTAssertTrue(RequestRetryPolicy.isRetryable(DirectChatError.http(status: 401, body: "unauthorized")))
         XCTAssertTrue(RequestRetryPolicy.isRetryable(DirectChatError.http(status: 404, body: "not found")))
-        XCTAssertTrue(RequestRetryPolicy.isRetryable(OpenCodeServeError.http(status: 403, body: "")))
         XCTAssertTrue(RequestRetryPolicy.isRetryable(DirectChatError.transport("unreachable")))
         XCTAssertTrue(RequestRetryPolicy.isRetryable(DirectChatError.decode))
         XCTAssertFalse(RequestRetryPolicy.isRetryable(CancellationError()))

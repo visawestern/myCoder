@@ -6,6 +6,15 @@ import Testing
 @MainActor
 @Suite("Selected provider connection status")
 struct ProviderConnectionStatusLogicTests {
+    @Test("Saved web logins never light up even if their ID collides with a connected server")
+    func archivedCannotMasqueradeAsConnected() {
+        #expect(!ProviderConnectionStatusLogic.isConnected(
+            selectedID: "web:old", serverProviderIDs: ["web:old"], serverConnected: true,
+            webConnected: true, localEnabled: true, customReady: true, remembered: true))
+        #expect(ProviderConnectionStatusLogic.endpointLabel(
+            selectedID: "web:old", serverProviderIDs: ["web:old"], serverConnected: true,
+            serverHost: "localhost", serverPort: 8766) == "web:old")
+    }
     @Test("Serve connectivity cannot masquerade as an expired web login")
     func serverDoesNotMaskWeb() {
         #expect(!ProviderConnectionStatusLogic.isConnected(

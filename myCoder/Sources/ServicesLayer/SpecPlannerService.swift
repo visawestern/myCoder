@@ -8,25 +8,18 @@ import MyCoderStorage
 /// ACP, the MiMo serve session API) are deliberately not listed: the wizard
 /// must not create visible chat sessions for its internal turns.
 package enum SpecPlannerRoute: Equatable {
-    case openAICompatible(baseURL: String, apiKey: String?, model: String)
-    case openCodeServe(baseURL: String, headers: [String: String], providerID: String, model: String)
+    case openAICompatible(baseURL: String, apiKey: String?, model: String, providerID: String? = nil)
 
-    package init?(sendRoute: SendRoute, model: String) {
+    package init?(sendRoute: SendRoute, model: String, providerID: String? = nil) {
         switch sendRoute {
         case .openAICompatible(let baseURL, let apiKey, let routeModel):
             self = .openAICompatible(
                 baseURL: baseURL,
                 apiKey: apiKey,
-                model: model.isEmpty ? routeModel : model
+                model: model.isEmpty ? routeModel : model,
+                providerID: providerID
             )
-        case .openCodeServe(let baseURL, let headers, let providerID, let routeModel):
-            self = .openCodeServe(
-                baseURL: baseURL,
-                headers: headers,
-                providerID: providerID,
-                model: model.isEmpty ? routeModel : model
-            )
-        case .mimoServe, .acp, .web, .none:
+        case .mimoServe, .acp, .none:
             return nil
         }
     }
@@ -95,10 +88,10 @@ package struct LiveSpecCompletionProvider: SpecCompletionProviding {
     /// - Input: request.
     /// - Output: answer text and the model's reasoning when the API returns it.
     /// - What: F6 — reasoning goes to the auto-answer spoiler in the chat.
-    /// - Dependencies: `DirectChatClient`, `OpenCodeServeClient`.
+    /// - Dependencies: `DirectChatClient`, `DirectChatStreamer`.
     package func completeDetailed(_ request: SpecCompletionRequest) async throws -> (content: String, reasoning: String?) {
         switch request.route {
-        case .openAICompatible(let baseURL, let apiKey, let model):
+        case .openAICompatible(let baseURL, let apiKey, let model, let providerID):
             if let onStream, transport == nil {
                 // Стрим: те же два лимита (тишина канала и общий), что у
                 // запроса без стрима, — молчащая модель уступает следующей.
@@ -107,6 +100,7 @@ package struct LiveSpecCompletionProvider: SpecCompletionProviding {
                 let result = try await DirectChatStreamer.stream(
                     baseURL: baseURL,
                     apiKey: apiKey,
+                    providerID: providerID,
                     model: model,
                     messages: request.messages,
                     quotaGate: quotaGate,
@@ -118,6 +112,7 @@ package struct LiveSpecCompletionProvider: SpecCompletionProviding {
             let result = try await DirectChatClient.send(
                 baseURL: baseURL,
                 apiKey: apiKey,
+                providerID: providerID,
                 model: model,
                 messages: request.messages,
                 transport: transport ?? URLSessionDirectChatTransport(
@@ -127,21 +122,6 @@ package struct LiveSpecCompletionProvider: SpecCompletionProviding {
             )
             return (result.content, result.reasoning)
 
-        case .openCodeServe(let baseURL, let headers, let providerID, let model):
-            let text = request.messages
-                .map { "\($0.role): \($0.content)" }
-                .joined(separator: "\n\n")
-            let result = try await OpenCodeServeClient.send(
-                baseURL: baseURL,
-                headers: headers,
-                modelID: model,
-                text: text,
-                providerID: providerID,
-                transport: transport ?? URLSessionDirectChatTransport(
-                    requestTimeout: idleTimeout,
-                    resourceTimeout: timeout)
-            )
-            return (result.content, nil)
 
         }
     }

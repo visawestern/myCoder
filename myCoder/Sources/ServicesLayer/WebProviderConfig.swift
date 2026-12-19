@@ -344,9 +344,7 @@ package enum WebProviderStore {
             return []
         }
         let sanitized = providers.map(sanitize)
-        if let sanitizedData = try? JSONEncoder().encode(sanitized), sanitizedData != data {
-            defaults.set(sanitizedData, forKey: storageKey)
-        }
+        // Reading archived provider metadata never rewrites the original blob.
         if defaults == UserDefaults.standard {
             cachedStandard.withLock { $0 = (at: Date(), value: sanitized) }
         }

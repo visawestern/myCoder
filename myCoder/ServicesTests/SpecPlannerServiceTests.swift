@@ -50,12 +50,6 @@ struct SpecPlannerServiceTests {
             baseURL: "http://localhost:11434/v1", apiKey: nil, model: "llama"
         ), model: "") == .openAICompatible(baseURL: "http://localhost:11434/v1", apiKey: nil, model: "llama"))
 
-        #expect(SpecPlannerRoute(sendRoute: .openCodeServe(
-            baseURL: "http://localhost:4096", headers: [:], providerID: "ollama", model: "m"
-        ), model: "") == .openCodeServe(
-            baseURL: "http://localhost:4096", headers: [:], providerID: "ollama", model: "m"
-        ))
-        #expect(SpecPlannerRoute(sendRoute: .web(configID: "w"), model: "m") == nil)
         #expect(SpecPlannerRoute(sendRoute: .none, model: "m") == nil)
     }
 

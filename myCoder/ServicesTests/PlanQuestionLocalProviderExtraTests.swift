@@ -234,7 +234,7 @@ struct PlanQuestionLocalProviderExtraTests {
     @Test("LocalProviderLogic: save/load/update/remove/isEnabled/setEnabled")
     func localProviderLifecycle() throws {
         let defaults = makeDefaults()
-        let base = LocalProviderConfig(id: "l1", kind: .ollama, port: 11434,
+        let base = LocalProviderConfig(id: "l1", kind: .strata, port: 11434,
                                       isEnabled: true, models: ["m1"])
         LocalProviderLogic.save([base], defaults: defaults)
         let loaded = LocalProviderLogic.load(defaults: defaults)
@@ -243,7 +243,7 @@ struct PlanQuestionLocalProviderExtraTests {
         #expect(loaded.first?.displayName == "Ollama local"
                 || loaded.first?.displayName == base.displayName)
 
-        LocalProviderLogic.update(LocalProviderConfig(id: "l1", kind: .ollama,
+        LocalProviderLogic.update(LocalProviderConfig(id: "l1", kind: .strata,
                                                      port: 11434, isEnabled: true,
                                                      models: ["m1", "m2"]),
                                  defaults: defaults)
@@ -277,7 +277,7 @@ struct PlanQuestionLocalProviderExtraTests {
         #expect(LocalProviderLogic.load(defaults: defaults).isEmpty)
 
         LocalProviderLogic.save([
-            LocalProviderConfig(id: "l2", kind: .ollama, port: 1, isEnabled: true,
+            LocalProviderConfig(id: "l2", kind: .strata, port: 1, isEnabled: true,
                                models: ["a", "b"])
         ], defaults: defaults)
         LocalProviderLogic.removeModel("a", from: "l2", defaults: defaults)
@@ -316,7 +316,7 @@ struct PlanQuestionLocalProviderExtraTests {
             == "Nothing detected at localhost:11434. Add manually below.")
         #expect(AutoDetectStatusText.cancelled().contains("cancelled"))
 
-        let info = DetectedProviderInfo(kind: .ollama, baseURL: "http://localhost:11434",
+        let info = DetectedProviderInfo(kind: .strata, baseURL: "http://localhost:11434",
                                        models: ["m1"])
         #expect(AutoDetectStatusText.confirmed(info, host: "localhost", port: 11434)
             .contains("localhost:11434"))

@@ -20,10 +20,9 @@ extension AppState {
     package func roleTransportContext(agentMode: AgentMode? = nil) -> RoleTransportContext {
         RoleTransportContext(
             customProviders: customProviders,
-            localProviders: LocalProviderLogic.load(),
+            localProviders: LocalProviderLogic.load(defaults: defaults),
             serverProviders: serverProviders,
             serverConnected: serverConnected,
-            webProviderIDs: webProviderIDs,
             serverPort: serverPort,
             agentMode: agentMode ?? self.agentMode,
             quotaGate: environment.quotaGate

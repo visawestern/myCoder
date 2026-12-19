@@ -27,6 +27,16 @@ struct MyCoderAPIServerHTTPTests {
     /// свой свободный порт от ОС. Фиксированный номер делился между
     /// процессами параллельного прогона (allowLocalEndpointReuse) и запрос
     /// уходил в чужой instance.
+    /// Former vendor-model HTTP paths must stay absent on the actual listener.
+    private func expectedStatus(for path: String) -> String {
+        let retired: Set<String> = [
+            "/api/refresh-models", "/api/save-session", "/api/inspect", "/api/discover-models",
+            "/api/add-account", "/api/add-vendor", "/api/web-login-check", "/api/web-login-status",
+            "/api/open-login", "/api/update-provider-url", "/api/set-web-model"
+        ]
+        return retired.contains(path) ? "404" : "200"
+    }
+
     private var port: UInt16 { server.boundPort() ?? 0 }
     /// Токен API (аудит C4): listener отклоняет запросы без него, поэтому
     /// helper вставляет `X-MyCoder-Token` в каждый запрос.
@@ -189,7 +199,7 @@ struct MyCoderAPIServerHTTPTests {
     func heavyRouteClassification() {
         #expect(MyCoderAPIServer.isHeavyRoute(method: "POST", path: "/api/actions") == true)
         #expect(MyCoderAPIServer.isHeavyRoute(method: "POST", path: "/api/send") == true)
-        for read in ["/api/inspect", "/api/scroll", "/api/screenshot"] {
+        for read in ["/api/scroll", "/api/screenshot"] {
             #expect(MyCoderAPIServer.isHeavyRoute(method: "GET", path: read) == true)
             #expect(MyCoderAPIServer.isHeavyRoute(method: "GET", path: "\(read)/") == false,
                     "точное совпадение пути — лишний слэш уже другой маршрут")
@@ -223,7 +233,7 @@ struct MyCoderAPIServerHTTPTests {
             "/api/markdown-perf"
         ] {
             let response = try await httpRoundTrip("GET \(path) HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
-            #expect(response.statusLine.contains("200"), "GET \(path) → \(response.statusLine)")
+            #expect(response.statusLine.contains(expectedStatus(for: path)), "GET \(path) → \(response.statusLine)")
             // Тело — JSON (или ошибка app-not-ready, всё равно JSON).
             let parsed = try JSONSerialization.jsonObject(with: Data(response.body.utf8))
             #expect(parsed is [String: Any] || parsed is [Any], "\(path) body=\(response.body.prefix(120))")
@@ -311,7 +321,7 @@ struct MyCoderAPIServerHTTPTests {
         ] {
             let response = try await httpRoundTrip(
                 "POST \(path) HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body)
-            #expect(response.statusLine.contains("200"), "\(path) → \(response.statusLine)")
+            #expect(response.statusLine.contains(expectedStatus(for: path)), "\(path) → \(response.statusLine)")
         }
     }
 
@@ -354,7 +364,7 @@ struct MyCoderAPIServerHTTPTests {
         ] {
             let response = try await httpRoundTrip(
                 "POST \(path) HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body)
-            #expect(response.statusLine.contains("200"), "\(path) → \(response.statusLine)")
+            #expect(response.statusLine.contains(expectedStatus(for: path)), "\(path) → \(response.statusLine)")
             let parsed = try JSONSerialization.jsonObject(with: Data(response.body.utf8))
             #expect(parsed is [String: Any], "\(path) body=\(response.body.prefix(120))")
         }

@@ -174,14 +174,14 @@ struct InternalModelStoreTests {
     func routeCustomWithKey() {
         let p = customProvider(apiKey: "sk-secret")
         let r = InternalModelResolver.route(for: ref(p.id, "m"), customProviders: [p], localProviders: [], serverProviders: [])
-        #expect(r == .openAICompatible(baseURL: p.baseURL, apiKey: "sk-secret", model: "m"))
+        #expect(r == .openAICompatible(baseURL: p.baseURL, apiKey: "sk-secret", model: "m", providerID: p.id))
     }
 
     @Test("route: включённый custom с пустым ключом → apiKey nil")
     func routeCustomEmptyKey() {
         let p = customProvider(apiKey: "   ")
         let r = InternalModelResolver.route(for: ref(p.id, "m"), customProviders: [p], localProviders: [], serverProviders: [])
-        #expect(r == .openAICompatible(baseURL: p.baseURL, apiKey: nil, model: "m"))
+        #expect(r == .openAICompatible(baseURL: p.baseURL, apiKey: nil, model: "m", providerID: p.id))
     }
 
     @Test("route: выключённый custom игнорируется → nil")
@@ -190,32 +190,32 @@ struct InternalModelStoreTests {
         #expect(InternalModelResolver.route(for: ref(p.id, "m"), customProviders: [p], localProviders: [], serverProviders: []) == nil)
     }
 
-    @Test("route: local ollama → openAICompatible /v1")
+    @Test("route: legacy local ollama → nil")
     func routeLocalOllama() {
         let l = localProvider(kind: .ollama)
         let r = InternalModelResolver.route(for: ref(l.id, "m"), customProviders: [], localProviders: [l], serverProviders: [])
-        #expect(r == .openAICompatible(baseURL: "http://127.0.0.1:11434/v1", apiKey: nil, model: "m"))
+        #expect(r == nil)
     }
 
     @Test("route: local strata → openAICompatible /v1")
     func routeLocalStrata() {
         let l = localProvider(kind: .strata)
         let r = InternalModelResolver.route(for: ref(l.id, "m"), customProviders: [], localProviders: [l], serverProviders: [])
-        #expect(r == .openAICompatible(baseURL: "http://127.0.0.1:8399/v1", apiKey: nil, model: "m"))
+        #expect(r == .openAICompatible(baseURL: "http://127.0.0.1:8399/v1", apiKey: nil, model: "m", providerID: l.id))
     }
 
-    @Test("route: local openCode → openCodeServe")
+    @Test("route: legacy openCode → nil")
     func routeLocalOpenCode() {
         let l = localProvider(kind: .openCode, openCodeProviderID: "myoc")
         let r = InternalModelResolver.route(for: ref(l.id, "m"), customProviders: [], localProviders: [l], serverProviders: [])
-        #expect(r == .openCodeServe(baseURL: "http://127.0.0.1:4096", headers: [:], providerID: "myoc", model: "m"))
+        #expect(r == nil)
     }
 
-    @Test("route: server-провайдер → openCodeServe")
+    @Test("route: server-only без прямого API → nil")
     func routeServer() {
         let s = serverProvider()
         let r = InternalModelResolver.route(for: ref(s.id, "srv-a"), customProviders: [], localProviders: [], serverProviders: [s], serverBaseURL: "http://server")
-        #expect(r == .openCodeServe(baseURL: "http://server", headers: [:], providerID: s.id, model: "srv-a"))
+        #expect(r == nil)
     }
 
     @Test("route: ничего не найдено → nil")
@@ -228,7 +228,7 @@ struct InternalModelStoreTests {
     @Test("availableModels собирает custom+local+server, дедуплицирует и сортирует")
     func availableModelsMergesAndDeduplicates() {
         let custom = customProvider(models: ["z-model", "a-model"])
-        let local = localProvider(kind: .ollama, models: ["m1", "m1", "m0"])
+        let local = localProvider(kind: .strata, models: ["m1", "m1", "m0"])
         let server = serverProvider(models: ["s2", "s1"])
         let refs = InternalModelResolver.availableModels(customProviders: [custom], localProviders: [local], serverProviders: [server])
         let ids = refs.map(\.id)
@@ -236,8 +236,8 @@ struct InternalModelStoreTests {
         #expect(ids.firstIndex(of: "custom-1::z-model") != nil)
         #expect(ids.firstIndex(of: "local-1::m0") != nil)
         #expect(ids.firstIndex(of: "local-1::m1") != nil)
-        #expect(ids.firstIndex(of: "srv-1::s1") != nil)
-        #expect(ids.firstIndex(of: "srv-1::s2") != nil)
+        #expect(ids.firstIndex(of: "srv-1::s1") == nil)
+        #expect(ids.firstIndex(of: "srv-1::s2") == nil)
         #expect(Set(ids).count == ids.count, "дубликаты должны быть устранены")
     }
 
@@ -287,10 +287,10 @@ struct InternalModelStoreTests {
     func providerKinds() {
         #expect(LocalProviderKind.ollama.id == "ollama")
         #expect(LocalProviderKind.ollama.displayName == "Ollama")
-        #expect(LocalProviderKind.ollama.healthPath == "/api/tags")
+        #expect(LocalProviderKind.ollama.healthPath.isEmpty)
         #expect(LocalProviderKind.ollama.defaultPort == 11434)
         #expect(LocalProviderKind.openCode.displayName == "OpenCode")
-        #expect(LocalProviderKind.openCode.healthPath == "/global/health")
+        #expect(LocalProviderKind.openCode.healthPath.isEmpty)
         #expect(LocalProviderKind.openCode.defaultPort == 4096)
         #expect(LocalProviderKind.strata.displayName == "STRATA")
         #expect(LocalProviderKind.strata.healthPath == "/v1/models")
@@ -305,7 +305,7 @@ struct InternalModelStoreTests {
         let l = localProvider(kind: .ollama, name: "  ")
         #expect(l.serveBaseURL == "http://127.0.0.1:11434")
         #expect(l.apiBaseURL == l.serveBaseURL)
-        #expect(l.healthURL == "http://127.0.0.1:11434/api/tags")
+        #expect(l.kind.healthPath.isEmpty)
         #expect(l.displayName == "Ollama", "пустое имя → имя вида")
         #expect(l.passwordStoreIdentifier == "local-provider-password-local-1")
     }

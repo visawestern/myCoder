@@ -19,13 +19,14 @@ extension AppState {
             customProviders = decoded?.providers ?? []
             // Restore apiKey from UserDefaults for any provider that has been migrated
             for i in customProviders.indices {
-                if customProviders[i].apiKey.isEmpty {
+                if customProviders[i].type.supportsDirectAPI && customProviders[i].apiKey.isEmpty {
                     if let apiKeyStoreKey = databaseBridge.getProviderAPIKey(providerId: customProviders[i].id) {
                         customProviders[i].apiKey = apiKeyStoreKey
                     }
                 }
             }
-            let deduplicated = ProviderDuplicationLogic.removingDuplicates(customProviders)
+            let deduplicated = ProviderDuplicationLogic.removingDuplicates(customProviders.filter { $0.type.supportsDirectAPI })
+                + customProviders.filter { !$0.type.supportsDirectAPI }
             if deduplicated.count != customProviders.count {
                 for removed in customProviders where !deduplicated.contains(where: { $0.id == removed.id }) {
                     databaseBridge.deleteProviderAPIKey(providerId: removed.id)
@@ -34,7 +35,7 @@ extension AppState {
                 saveCustomProviders()
             }
         }
-        for provider in customProviders where provider.isEnabled {
+        for provider in customProviders where provider.type.supportsDirectAPI && provider.isEnabled {
             loadModelsFromCustomProvider(provider)
         }
         validateAndReconcileSelections()
@@ -90,8 +91,9 @@ extension AppState {
             // Disconnecting also drops the opt-in for the startup probe.
             self.defaults.set(false, forKey: "com.mycoder.serverConnectionEnabled")
             ServerProviderCatalogStore.save([], defaults: self.defaults)
+            guard !self.isRetiredProvider(self.selectedProviderID) else { return }
             if !self.customProviders.contains(where: { $0.id == self.selectedProviderID && $0.isEnabled }) {
-                if let firstCustom = self.customProviders.first(where: { $0.isEnabled }) {
+                if let firstCustom = self.customProviders.first(where: { $0.type.supportsDirectAPI && $0.isEnabled }) {
                     self.selectProvider(firstCustom.id)
                 } else {
                     self.selectedProviderID = ""

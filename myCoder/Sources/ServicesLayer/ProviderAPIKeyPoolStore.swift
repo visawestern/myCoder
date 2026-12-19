@@ -92,9 +92,9 @@ package enum CustomProviderCatalogStore {
     /// - Dependencies: `providersKey`, `JSONDecoder`, `CustomProvider`.
     package static func load(defaults: UserDefaults = .standard) -> [CustomProvider] {
         guard let data = defaults.data(forKey: ProviderAPIKeyPoolStore.providersKey),
-              let providers = try? JSONDecoder().decode([CustomProvider].self, from: data) else {
+              let decoded = CustomProvider.decodeList(data) else {
             return []
         }
-        return providers
+        return decoded.providers
     }
 }

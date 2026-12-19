@@ -345,57 +345,7 @@ struct InputsGoalsModelsViewSmokeTests {
             state: state, sizes: [CGSize(width: 500, height: 300)])
     }
 
-    @Test("WebProviderCard: подключён и не подключён")
-    func webProviderCard() {
-        let state = ViewSmokeHarness.makeState("web-card")
-        var config = WebProviderConfig(vendor: .kimi)
-        config.discoveredModels = [
-            WebProviderModel(name: "kimi-k2", isLiveDiscovered: true),
-        ]
-        config.discoveredEffortLevels = [.low, .high]
-        ViewSmokeHarness.render(
-            WebProviderCard(config: .constant(config), onSave: {}, onLogin: {},
-                            onChangeLogin: {}, onRemove: {},
-                            onRefreshModels: { nil }, onRefreshEffort: { nil }),
-            state: state, sizes: [CGSize(width: 700, height: 600)])
-        var disconnected = WebProviderConfig(vendor: .qwen)
-        disconnected.loginConfirmedAt = nil
-        ViewSmokeHarness.render(
-            WebProviderCard(config: .constant(disconnected), onSave: {}, onLogin: {},
-                            onChangeLogin: {}, onRemove: {},
-                            onRefreshModels: { "ошибка" }, onRefreshEffort: { nil }),
-            state: state, sizes: [CGSize(width: 700, height: 500)])
-    }
 
-    @Test("WebProvidersSection и WebModeSelectorView")
-    func webSections() {
-        let state = ViewSmokeHarness.makeState("web-sections")
-        let kimi = WebProviderConfig(vendor: .kimi)
-        let qwen = WebProviderConfig(vendor: .qwen)
-        _ = qwen
-        ViewSmokeHarness.render(WebProvidersSection(),
-                                state: state, sizes: [CGSize(width: 800, height: 700)])
-        ViewSmokeHarness.render(WebProvidersSection(),
-                                state: state, sizes: [CGSize(width: 800, height: 400)])
-        var modeConfig = kimi
-        modeConfig.discoveredModels = [
-            WebProviderModel(name: "kimi-k2", availableEfforts: [.low, .high],
-                             isLiveDiscovered: true),
-        ]
-        modeConfig.discoveredEffortLevels = [.low, .high]
-        modeConfig.discoveredFeatureModes = [FeatureMode(name: "deep", icon: "sparkles")]
-        ViewSmokeHarness.render(WebModeSelectorView(config: .constant(modeConfig)),
-                                state: state, sizes: [CGSize(width: 600, height: 400)])
-        ViewSmokeHarness.render(
-            ModelPill(model: WebProviderModel(name: "kimi-k2"), isSelected: true,
-                      action: {}),
-            state: state, sizes: [CGSize(width: 200, height: 40)])
-        ViewSmokeHarness.render(
-            FeatureModeToggle(mode: FeatureMode(name: "deep", icon: "sparkles"),
-                              isSelected: false,
-                              action: {}),
-            state: state, sizes: [CGSize(width: 200, height: 40)])
-    }
 
     @Test("ProjectAvatarView: с картинкой и без")
     func projectAvatar() {

@@ -18,7 +18,10 @@ package enum SendReadinessLogic {
         serverProviderIDs: [String] = [],
         webConnected: Bool? = nil
     ) -> String? {
-        SendProviderReadinessLogic.connectionValidationError(
+        if customProviders.contains(where: { $0.id == selectedProviderID && !$0.type.supportsDirectAPI }) {
+            return "This saved provider is no longer supported. Select an API provider before sending."
+        }
+        return SendProviderReadinessLogic.connectionValidationError(
             serverConnected: serverConnected,
             selectedProviderID: selectedProviderID,
             customProviders: customProviders.map {
@@ -108,7 +111,7 @@ package enum SendReadinessReason {
         serverConnected: Bool,
         customProviders: [CustomProvider],
         localProviderIDs: [String],
-        webProviderIDs: [String],
+        webProviderIDs: [String] = [],
         serverProviderIDs: [String] = [],
         webConnected: Bool? = nil,
         effectiveModelID: String? = nil

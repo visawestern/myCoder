@@ -12,9 +12,8 @@ struct PureStaticFunctionsBatch3Tests {
         PromptChunk(index: i, total: total, text: text)
     }
 
-    @Test("strategy: web/acp/serve → sequential, openAI/none → single")
+    @Test("strategy: acp/serve → sequential, openAI/none → single")
     func strategy() {
-        #expect(ChunkedSendSequencer.strategy(for: .web(configID: "w")) == .sequentialRequests)
         #expect(ChunkedSendSequencer.strategy(for: .acp) == .sequentialRequests)
         #expect(ChunkedSendSequencer.strategy(for: .mimoServe) == .sequentialRequests)
         #expect(ChunkedSendSequencer.strategy(for: .openAICompatible(baseURL: "x", apiKey: nil, model: "m")) == .singleRequest)

@@ -31,27 +31,33 @@ struct AppStateModelSelectionWebTests {
     private func localState() -> AppState {
         let state = makeState()
         LocalProviderLogic.save([
-            LocalProviderConfig(id: "l1", kind: .ollama, port: 11434,
+            LocalProviderConfig(id: "l1", kind: .strata, port: 8399,
                                isEnabled: true, models: ["qwen3"])
         ], defaults: state.defaults)
         return state
     }
 
+    @Test("Opening old settings does not republish the provider or rewrite its blob")
+    func retiredWebSelectionIsReadOnly() throws {
+        let state = webState()
+        let original = try #require(state.defaults.data(forKey: WebProviderStore.storageKey))
+        var records = try #require(JSONSerialization.jsonObject(with: original) as? [[String: Any]])
+        records[0]["futureMetadata"] = "must survive readback"
+        let archived = try JSONSerialization.data(withJSONObject: records, options: [.prettyPrinted, .sortedKeys])
+        state.defaults.set(archived, forKey: WebProviderStore.storageKey)
+        state.selectedProviderID = "web:w1"
+        state.selectedModel = "archived-label"
+        state.validateAndReconcileSelections()
+        #expect(state.selectedProviderID == "web:w1")
+        #expect(state.selectedModel == "archived-label")
+        #expect(!state.providerOptions.contains { $0.id == "web:w1" })
+        #expect(state.modelsForSelectedProvider.isEmpty)
+        #expect(!WebProviderStore.load(defaults: state.defaults).isEmpty)
+        #expect(state.defaults.data(forKey: WebProviderStore.storageKey) == archived)
+    }
+
     // MARK: - effectiveSelectedModel
 
-    @Test("effectiveSelectedModel: веб-провайдер — модель из его конфига")
-    func effectiveSelectedModelWeb() {
-        let state = webState()
-        state.selectedProviderID = "web:w1"
-        // Модель веб-провайдера живёт в его конфиге, а конфиг лежит в домене
-        // СОСТОЯНИЯ. Раньше конфиг читался из стандартного домена — значение
-        // зависело от чужих suite (флап в полном прогоне, 2026-12-02):
-        // чужой конфиг с тем же id перебивал выбор модели.
-        #expect(state.effectiveSelectedModel() == "kimi-k2")
-        // `selectedModel` состояния для веб-провайдера не используется.
-        state.selectedModel = "k2"
-        #expect(state.effectiveSelectedModel() == "kimi-k2")
-    }
 
     @Test("effectiveSelectedModel: без веб-провайдера — selectedModel состояния")
     func effectiveSelectedModelWithoutWebProvider() {
@@ -73,7 +79,7 @@ struct AppStateModelSelectionWebTests {
     func modelsForSelectedProvider() {
         let web = webState()
         web.selectedProviderID = "web:w1"
-        #expect(web.modelsForSelectedProvider == ["kimi-k2"])
+        #expect(web.modelsForSelectedProvider.isEmpty)
 
         let local = localState()
         local.selectedProviderID = "l1"
@@ -94,29 +100,6 @@ struct AppStateModelSelectionWebTests {
 
     // MARK: - selectModel
 
-    @Test("selectModel: веб-выбор пишет модель в конфиг провайдера")
-    func selectModelWeb() {
-        let state = webState()
-        let webID = "web:w1"
-        state.selectedProviderID = webID
-
-        // Модель из списка веб-провайдера — выбирается.
-        state.selectModel("kimi-k2")
-        let config = WebProviderStore.load(defaults: state.defaults)
-            .first(where: { $0.id == "w1" })
-        #expect(config?.selectedModel == "kimi-k2")
-
-        // Модель не из списка — selectedModel не меняется.
-        let before = state.selectedModel
-        state.selectModel("not-in-list")
-        #expect(state.selectedModel == before)
-
-        // Пустая модель очищает выбор.
-        state.selectedModel = "kimi-k2"
-        state.selectModel("")
-        #expect(state.selectedModel == "")
-        #expect(state.defaults.string(forKey: "com.mycoder.selectedModel") == "")
-    }
 
     @Test("selectModel: серверный провайдер — обычное сохранение")
     func selectModelServer() {
@@ -186,24 +169,4 @@ struct AppStateModelSelectionWebTests {
 
     // MARK: - recordWebBrowserAction
 
-    @Test("recordWebBrowserAction: журнал действий наполняется")
-    func recordWebBrowserAction() {
-        let state = webState()
-        let config = WebProviderStore.load(defaults: state.defaults).first!
-        #expect(state.webBrowserActionJournal.isEmpty)
-
-        state.recordWebBrowserAction(
-            action: "model_selected", config: config, modelID: "kimi-k2",
-            effort: .high, detail: "from test")
-        #expect(state.webBrowserActionJournal.count == 1)
-        #expect(state.webBrowserActionJournal.first?.action == "model_selected")
-        #expect(state.webBrowserActionJournal.first?.modelID == "kimi-k2")
-        #expect(state.webBrowserActionJournal.first?.effort == .high)
-        #expect(state.webBrowserActionJournal.first?.projectID == "global")
-
-        // Второе действие дополняет журнал.
-        state.recordWebBrowserAction(action: "login_failed", config: config)
-        #expect(state.webBrowserActionJournal.count == 2)
-        #expect(state.webBrowserActionJournal.last?.chatID == "unknown-chat")
-    }
 }

@@ -13,12 +13,12 @@ struct NearFullCoverTests2 {
     @Test("LocalModelDirectory: пустой, name из kind, пробельные модели")
     func localModelDirectory() {
         #expect(LocalModelDirectory(candidates: []).isEmpty)
-        let p = LocalProviderConfig(id: "o1", kind: .ollama, name: "  ",
+        let p = LocalProviderConfig(id: "o1", kind: .strata, name: "  ",
                                     models: ["llama3", "  ", "qwen"])
         let dir = LocalModelDirectoryBuilder.build(localProviders: [p])
         #expect(!dir.isEmpty)
         #expect(dir.candidates.count == 2)
-        #expect(dir.candidates[0].providerName == LocalProviderKind.ollama.displayName)
+        #expect(dir.candidates[0].providerName == LocalProviderKind.strata.displayName)
         #expect(dir.candidates[0].baseURL.hasSuffix("/v1"))
     }
 

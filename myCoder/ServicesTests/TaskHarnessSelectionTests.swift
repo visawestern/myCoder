@@ -151,7 +151,7 @@ struct TaskHarnessSelectionTests {
 
     @Test("Все транспорты получают одинаковый активный harness")
     func everyRouteReceivesSelectedHarness() {
-        for route in [nativeRoute, directRoute, .web(configID: "cfg")] {
+        for route in [nativeRoute, directRoute] {
             let prompt = TurnDelivery.systemInstruction(
                 route: route, userRules: "", projectRoot: "/project",
                 isProject: true, agentMode: .build,
@@ -325,7 +325,7 @@ struct TaskHarnessSelectionTests {
 
     @Test("Ход только для чтения не рекламирует инструменты записи и команд")
     func readOnlyTurnAdvertisesNoMutationTools() {
-        for route in [directRoute, .web(configID: "cfg")] {
+        for route in [directRoute] {
             let prompt = TurnDelivery.systemInstruction(
                 route: route, userRules: "", projectRoot: "/project",
                 isProject: true, agentMode: .build,
@@ -444,18 +444,6 @@ struct TaskHarnessSelectionTests {
         #expect(TaskHarnessCues(message: "создай 3D модель").media)
     }
 
-    @Test("Перезапуск web-сессии не подменяет harness задачи общим промптом")
-    func webSessionRestartKeepsActiveHarness() throws {
-        let sources = try RepoRoot.sourceTextOfFamily(
-            in: "myCoder/Sources/ServicesLayer", prefixes: ["WebChatDriver"])
-        // Общая преамбула собирается в одном месте: и запуск хода, и оба
-        // перезапуска сессии берут её оттуда — активный harness не теряется.
-        let builds = sources.components(separatedBy: "WebToolProtocolEmulator.systemPreamble(").count - 1
-        #expect(builds == 1,
-                "преамбула должна собираться только в turnSystemPreamble, а собрана \(builds) раз")
-        #expect(sources.contains("func turnSystemPreamble() -> String"))
-        #expect(sources.components(separatedBy: "let preamble = turnSystemPreamble()").count - 1 == 3)
-    }
 
     // MARK: - Общие императивы («сделай», «напиши»)
 

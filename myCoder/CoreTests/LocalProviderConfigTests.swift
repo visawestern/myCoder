@@ -8,11 +8,11 @@ import MyCoderTestSupport
 struct LocalProviderConfigTests {
 
     @Test func kindDefaults() {
-        #expect(LocalProviderKind.allCases == [.ollama, .openCode, .strata])
+        #expect(LocalProviderKind.selectableKinds == [.strata])
         #expect(LocalProviderKind.ollama.defaultPort == 11434)
         #expect(LocalProviderKind.openCode.defaultPort == 4096)
         #expect(LocalProviderKind.strata.defaultPort == 8399)
-        #expect(LocalProviderKind.ollama.healthPath == "/api/tags")
+        #expect(LocalProviderKind.ollama.healthPath.isEmpty)
         #expect(LocalProviderKind.strata.healthPath == "/v1/models")
     }
 
@@ -21,7 +21,7 @@ struct LocalProviderConfigTests {
         let ollama = LocalProviderConfig(kind: .ollama)
         #expect(ollama.port == 11434)
         #expect(ollama.serveBaseURL == "http://127.0.0.1:11434")
-        #expect(ollama.healthURL == "http://127.0.0.1:11434/api/tags")
+        #expect(!ollama.kind.supportsDirectAPI)
 
         let strata = LocalProviderConfig(kind: .strata)
         #expect(strata.port == 8399)
@@ -57,19 +57,18 @@ struct LocalProviderConfigTests {
         let loaded = LocalProviderLogic.load(defaults: defaults)
         #expect(loaded.count == 1)
         #expect(loaded.first?.kind == .ollama)
-        let persisted = try JSONDecoder().decode([LocalProviderConfig].self,
-                                                 from: defaults.data(forKey: LocalProviderLogic.storageKey)!)
-        #expect(persisted.count == 1)
+        #expect(defaults.data(forKey: LocalProviderLogic.storageKey) == Data(legacy.utf8))
     }
 
     @Test func providerOptionsIncludeOnlyEnabledLocals() {
         let providers = [
             LocalProviderConfig(kind: .ollama, isEnabled: true),
-            LocalProviderConfig(kind: .openCode, isEnabled: false)
+            LocalProviderConfig(kind: .openCode, isEnabled: false),
+            LocalProviderConfig(kind: .strata, isEnabled: true)
         ]
         let options = LocalProviderLogic.providerOptions(from: providers)
         #expect(options.count == 1)
-        #expect(options.first?.name == "Ollama")
+        #expect(options.first?.name == "STRATA")
         #expect(options.first?.isCustom == true)
     }
 
@@ -105,24 +104,5 @@ struct LocalProviderConfigTests {
         #expect(LocalModelRefreshLogic.reconcile(current: "", fresh: ["a-free"]) == "a-free")
     }
 
-    @Test func livePayloadYieldsOnlyFreeModels() {
-        // Shape captured live from `opencode serve` /config/providers
-        // 2026-10-15: the "opencode" entry must win so the picker shows
-        // only models that need no extra provider keys (free filter).
-        let payload = """
-        {"providers":[
-          {"id":"google","models":{"gemini-flash-latest":{}}},
-          {"id":"opencode","models":{
-            "big-pickle":{},"cat-jam-free":{},"space-bunny-free":{},
-            "mimo-v2.6-flash-free":{},"nemotron-3-ultra-free":{},
-            "nemotron-3.5-lightning-free":{},
-            "muse-spark-1.3-contributor-free":{},
-            "longcat-2.5-preview-free":{},"step-5-preview-free":{}}}
-        ]}
-        """
-        let data = payload.data(using: .utf8)!
-        let models = ProviderAutoDetector.parseOpenCodeProviders(data)
-        #expect(models?.count == 9)
-        #expect(models?.allSatisfy { $0 == "big-pickle" || $0.hasSuffix("-free") } == true)
-    }
+
 }

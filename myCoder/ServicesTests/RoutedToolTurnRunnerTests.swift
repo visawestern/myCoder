@@ -35,17 +35,17 @@ struct RoutedToolTurnRunnerTests {
 
     @Test("Модель роли не в каталоге: ход закрыт с причиной до запросов и писателя")
     func invalidAssignmentStopsBeforeRequests() async {
-        let missing = ModelAssignment(providerID: "routed-ollama", modelID: "absent-model")
+        let missing = ModelAssignment(providerID: "routed-strata", modelID: "absent-model")
         let configuration = ModelRoutingConfiguration(mode: .perRole, assignments: [
             .dispatch: missing, .execution: missing, .finalResponse: missing,
         ])
         let context = RoleTransportContext(
             customProviders: [],
-            localProviders: [LocalProviderConfig(id: "routed-ollama", kind: .ollama, port: 11434, models: ["gemma4"])],
+            localProviders: [LocalProviderConfig(id: "routed-strata", kind: .strata, port: 8399, models: ["gemma4"])],
             serverProviders: [], serverConnected: false, webProviderIDs: [], serverPort: 4096, agentMode: .build)
         let snapshot = RoutedTurnSnapshot(
             configuration: configuration, primary: missing, context: context,
-            availableModels: ["routed-ollama": ["gemma4"]], visionSupport: [:], mainSupportsVision: nil,
+            availableModels: ["routed-strata": ["gemma4"]], visionSupport: [:], mainSupportsVision: nil,
             agentMode: .build, sessionID: "s1", request: "do it", images: [])
         let input = RoutedToolTurnInput(
             assistantID: "a1", sendSessionID: "s1", request: "do it", modelText: "do it", files: [], images: [],

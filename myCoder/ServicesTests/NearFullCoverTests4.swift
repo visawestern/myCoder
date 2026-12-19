@@ -38,25 +38,5 @@ struct NearFullCoverTests4 {
         #expect(CodeLineNumberingLogic.embeddedLineNumbers(in: "no numbers") == nil)
     }
 
-    @Test("OpenCodeModelWindows.load: реальный JSON с context/output")
-    func modelWindowsLoad() throws {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("oc-windows-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let file = dir.appendingPathComponent("models.json")
-        let json = """
-        {"provider":{"p1":{"models":{
-          "m1":{"limit":{"context":8192,"output":2048}},
-          "m2":{"limit":{"context":4096}}
-        }},"p2":{"models":{"m3":{}}}}}
-        """
-        try json.write(to: file, atomically: true, encoding: .utf8)
-        let windows = OpenCodeModelWindows.load(from: file.path)
-        #expect(windows["m1"]?.context == 8192)
-        #expect(windows["m1"]?.output == 2048)
-        #expect(windows["m2"]?.context == 4096)
-        #expect(windows["m3"] == nil)
-        #expect(OpenCodeModelWindows.load(from: "/nonexistent/file").isEmpty)
-    }
+
 }

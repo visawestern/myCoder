@@ -19,16 +19,16 @@ struct ProviderAutoDetectorFlowTests {
         }
     }
 
-    @Test("Ollama: /api/tags с моделями → .ollama")
+    @Test("Ollama: /api/tags с моделями → не обнаруживается")
     func detectsOllama() async {
         let tags = Data(#"{"models":[{"name":"llama3"}]}"#.utf8)
         let probe = Probe(responses: ["http://h:1/api/tags": (200, tags)])
         let info = await ProviderAutoDetector.detect(host: "h", port: 1, probe: probe, overallTimeout: 60)
-        #expect(info?.kind == .ollama)
-        #expect(info?.models == ["llama3"])
+        #expect(info == nil)
+
     }
 
-    @Test("OpenCode: health 200 + providers → .openCode")
+    @Test("OpenCode: health 200 + providers → не обнаруживается")
     func detectsOpenCode() async {
         let health = Data(#"{"status":"ok"}"#.utf8)
         let providers = Data(#"{"providers":[{"id":"opencode","models":{"m1":{}}}]}"#.utf8)
@@ -37,8 +37,8 @@ struct ProviderAutoDetectorFlowTests {
             "http://h:2/config/providers": (200, providers)
         ])
         let info = await ProviderAutoDetector.detect(host: "h", port: 2, probe: probe, overallTimeout: 60)
-        #expect(info?.kind == .openCode)
-        #expect(info?.models == ["m1"])
+        #expect(info == nil)
+
     }
 
     @Test("STRATA: только на собственном порту → .strata")

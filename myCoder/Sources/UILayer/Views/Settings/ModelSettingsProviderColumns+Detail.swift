@@ -17,9 +17,6 @@ extension ModelSettingsProviderColumns {
                     if let local = localProvider(for: option.id) {
                         localProviderFields(local)
                     }
-                    if let web = webConfig(for: option.id) {
-                        webProviderFields(web)
-                    }
 
                     providerActions(option)
 
@@ -256,21 +253,6 @@ extension ModelSettingsProviderColumns {
         }
     }
 
-    /// - Input: web-провайдер.
-    /// - Output: строка URL и действия web-провайдера.
-    /// - What: показывает chatURL и кнопки управления.
-    /// - Dependencies: `WebProviderConfig`, `Color.mimo`.
-    package func webProviderFields(_ web: WebProviderConfig) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(web.chatURL)
-                .interfaceFont(size: 11, design: .monospaced)
-                .foregroundColor(Color.mimo.textMuted)
-                .lineLimit(2)
-            Text(WebProviderConnectivity.connectionSummary(web, connected: true))
-                .interfaceFont(size: 10)
-                .foregroundColor(Color.mimo.textSecondary)
-        }
-    }
 
     /// - Input: опция провайдера.
     /// - Output: панель действий провайдера.

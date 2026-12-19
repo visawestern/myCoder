@@ -3,7 +3,7 @@ import Foundation
 import MyCoderCore
 import MyCoderStorage
 /// Resolves how an outgoing message should be delivered based on the currently
-/// selected provider, so sending adapts to web / local / custom / ACP / serve
+/// selected provider, so sending adapts to direct / ACP / serve
 /// providers instead of only the MiMo Serve path (fixes the "message sends
 /// nothing" bug). Pure/testable — the send code executes the resolved route.
 package enum SendRoute: Equatable {
@@ -11,24 +11,18 @@ package enum SendRoute: Equatable {
     case acp
     /// Built-in MiMo Serve transport.
     case mimoServe
-    /// OpenAI-compatible HTTP endpoint (Ollama/OpenCode/custom OpenAI providers).
+    /// OpenAI-compatible HTTP endpoint for an explicitly configured direct provider.
     case openAICompatible(baseURL: String, apiKey: String?, model: String)
-    /// Local `opencode serve` session REST API (verified live: it does NOT
-    /// speak OpenAI /v1 — POST /session then POST /session/:id/message).
-    /// Headers carry basic auth when the serve instance requires it.
-    case openCodeServe(baseURL: String, headers: [String: String], providerID: String, model: String)
-    /// Web-chat provider driven through the browser (WebChatDriver).
-    case web(configID: String)
     /// Nothing usable selected.
     case none
 }
 
 package enum SendRouteResolver {
     /// Determine the route for the selected provider id.
-    /// - Input: `selectedProviderID` — String, `selectedModel` — String, `serverConnected` — Bool, `isACP` — Bool, `customProviders` — [CustomProvider], `localProviders` — [LocalProviderConfig], `webProviderIDs` — [String]
+    /// - Input: `selectedProviderID` — String, `selectedModel` — String, `serverConnected` — Bool, `isACP` — Bool, `customProviders` — [CustomProvider], `localProviders` — [LocalProviderConfig], `serverProviderIDs` — [String]
     /// - Output: SendRoute
     /// - What: Determine the route for the selected provider id.
-    /// - Dependencies: `CustomProvider`, `LocalProviderConfig`, `SendRoute`, `WebProviderConnectivity.configID`
+    /// - Dependencies: `CustomProvider`, `LocalProviderConfig`, `SendRoute`, `RetiredProviderSelection.matches`
     package static func route(
         selectedProviderID: String,
         selectedModel: String,
@@ -36,23 +30,15 @@ package enum SendRouteResolver {
         isACP: Bool,
         customProviders: [CustomProvider],
         localProviders: [LocalProviderConfig],
-        webProviderIDs: [String]
+        webProviderIDs _: [String] = [],
+        serverProviderIDs: [String] = []
     ) -> SendRoute {
-        // 1) Web provider (option id "web:<id>").
-        if let webID = WebProviderConnectivity.configID(fromOptionID: selectedProviderID),
-           webProviderIDs.contains(webID) {
-            return .web(configID: webID)
-        }
-        // 2) Local provider (Ollama/STRATA) → OpenAI-compatible HTTP, except
-        //    OpenCode which keeps its session REST route.
-        if let local = localProviders.first(where: { $0.id == selectedProviderID && $0.isEnabled }) {
-            switch local.kind {
-            case .ollama, .strata:
-                return .openAICompatible(baseURL: "\(local.apiBaseURL)/v1", apiKey: nil, model: selectedModel)
-            case .openCode:
-                return .openCodeServe(baseURL: local.apiBaseURL, headers: local.authHeaders(),
-                                      providerID: local.openCodeProviderID, model: selectedModel)
-            }
+        // Historical selections are tombstones, never aliases for another transport.
+        guard !RetiredProviderSelection.matches(selectedProviderID, custom: customProviders, local: localProviders)
+        else { return .none }
+        if let local = localProviders.first(where: { $0.id == selectedProviderID }) {
+            guard local.isEnabled, local.kind.supportsDirectAPI else { return .none }
+            return .openAICompatible(baseURL: "\(local.apiBaseURL)/v1", apiKey: nil, model: selectedModel)
         }
         // 3) ACP provider.
         if isACP { return .acp }
@@ -70,7 +56,7 @@ package enum SendRouteResolver {
                                      model: selectedModel)
         }
         // 5) MiMo Serve when connected (server-provided providers).
-        if serverConnected { return .mimoServe }
+        if serverConnected, serverProviderIDs.contains(selectedProviderID) { return .mimoServe }
         return .none
     }
 
@@ -100,17 +86,20 @@ package enum SendRouteGuard {
         if serverConnected {
             return "No provider is ready. Choose a provider or model before sending."
         }
-        return "No provider is ready. Connect a local agent, add a custom provider, configure a local model, or connect a web provider."
+        return "No provider is ready. Select a configured API provider before sending."
     }
+}
 
-    /// Message shown when a web route's stored config no longer exists
-    /// (deleted after selection) — Round 8 R2: the old flow fell through into
-    /// the serve branch and produced a confusing error.
-    /// - Input: `configID` — String
-    /// - Output: String?
-    /// - What: Message shown when a web route's stored config no longer exists (deleted after selection) — Round 8 R2: the old flow fell through into the serve branch and produced a confusing error.
-    /// - Dependencies: `The`, `Reconnect`, `Settings`
-    package static func webConfigMissingMessage(configID: String) -> String? {
-        "The web provider \"\(configID)\" is no longer configured. Reconnect it in Settings before sending."
+/// Retired selections can still be decoded with their original histories.
+/// Match stored types and the reserved web namespace, never model names or URLs.
+package enum RetiredProviderSelection {
+    /// - Input: a stored provider id and its catalogs, including disabled records.
+    /// - Output: whether this selection must never resolve to a transport.
+    /// - What: guards fallback paths before looking up any credential.
+    /// - Dependencies: CustomProvider, LocalProviderConfig.
+    package static func matches(_ id: String, custom: [CustomProvider], local: [LocalProviderConfig]) -> Bool {
+        id.hasPrefix("web:")
+            || local.contains { $0.id == id && !$0.kind.supportsDirectAPI }
+            || custom.contains { $0.id == id && !$0.type.supportsDirectAPI }
     }
 }

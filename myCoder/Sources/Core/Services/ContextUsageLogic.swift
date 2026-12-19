@@ -376,13 +376,6 @@ package enum ContextWindowCatalog {
         if let reported, reported > 0 { return reported }
         let id = modelID.lowercased()
 
-        // Exact id match from the user's opencode.json reference dictionary
-        // (loaded automatically by model name) wins over the static map and
-        // the generic suffix/family rules, but still yields to `reported`.
-        if let window = opencodeWindows[id], let context = window.context {
-            return context
-        }
-
         // Exact id match from the embedded opencode snapshot (fallback when the
         // live reference dictionary is unavailable).
         if let opencodeWindow = opencodeContextWindows[id] { return opencodeWindow }
@@ -405,31 +398,9 @@ package enum ContextWindowCatalog {
     package static func outputLimit(for modelID: String, reported: Int? = nil) -> Int {
         if let reported, reported > 0 { return reported }
         let id = modelID.lowercased()
-        if let window = opencodeWindows[id], let output = window.output {
-            return output
-        }
         if let opencodeWindow = opencodeOutputWindows[id] { return opencodeWindow }
         if let suffix = explicitOutputWindow(in: id) { return suffix }
         return fallbackOutputLimit
-    }
-
-    // MARK: - OpenCode reference dictionary
-
-    /// Path to the user's `opencode.json` reference dictionary. Tests can point
-    /// this at a fixture; the production default is the standard location.
-    package static let defaultOpencodePath = OpenCodeModelWindows.defaultPath
-    package static var opencodeReferencePath: String = defaultOpencodePath
-
-    /// Lazily parsed reference dictionary, invalidated when the path changes.
-    private static var cachedOpencodePath: String?
-    private static var cachedOpencodeWindows: [String: ModelWindow]?
-
-    private static var opencodeWindows: [String: ModelWindow] {
-        if cachedOpencodePath != opencodeReferencePath {
-            cachedOpencodePath = opencodeReferencePath
-            cachedOpencodeWindows = OpenCodeModelWindows.load(from: opencodeReferencePath)
-        }
-        return cachedOpencodeWindows ?? [:]
     }
 
     /// Matches suffixes like `:32k`, `-128k`, `_1m`. Must run before family

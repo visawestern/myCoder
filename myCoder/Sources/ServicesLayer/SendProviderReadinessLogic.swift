@@ -35,12 +35,8 @@ package enum SendProviderReadinessLogic {
             return genericProviderError
         }
 
-        if let webID = webID(from: selected) {
-            guard webProviderIDs.contains(webID) else { return genericProviderError }
-            guard webConnected != false else {
-                return "The selected web provider is not connected. Reconnect it in Settings before sending."
-            }
-            return nil
+        if selected.hasPrefix("web:") {
+            return "This saved web provider is no longer supported. Select an API provider before sending."
         }
 
         if localProviderIDs.contains(selected) { return nil }
@@ -56,7 +52,7 @@ package enum SendProviderReadinessLogic {
             return nil
         }
 
-        if serverConnected && (serverProviderIDs.isEmpty || serverProviderIDs.contains(selected)) {
+        if serverConnected && serverProviderIDs.contains(selected) {
             return nil
         }
         return genericProviderError
@@ -72,16 +68,6 @@ package enum SendProviderReadinessLogic {
         return selectedModel.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// - Input: id провайдера.
-    /// - Output: web-id без префикса `web:` или nil.
-    /// - What: разбирает префикс и отбрасывает пустое.
-    /// - Dependencies: нет.
-    private static func webID(from providerID: String) -> String? {
-        guard providerID.hasPrefix("web:") else { return nil }
-        let value = String(providerID.dropFirst(4))
-        return value.isEmpty ? nil : value
-    }
-
     private static let genericProviderError =
-        "No provider is ready. Connect the local agent, add a custom provider, configure a local model, or connect a web provider."
+        "No provider is ready. Select a configured API provider before sending."
 }

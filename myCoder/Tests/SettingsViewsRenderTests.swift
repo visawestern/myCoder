@@ -30,7 +30,7 @@ struct SettingsViewsRenderTests {
                            baseURL: "https://api.example.com", isEnabled: true, models: ["gpt-4o"])
         ]
         LocalProviderLogic.save([
-            LocalProviderConfig(id: "l1", kind: .ollama, name: "Ollama local",
+            LocalProviderConfig(id: "l1", kind: .strata, name: "STRATA local",
                                 port: 11434, isEnabled: true, models: ["qwen3"])
         ], defaults: state.defaults)
         WebProviderStore.save([
@@ -90,13 +90,12 @@ struct SettingsViewsRenderTests {
         let state = ViewSmokeHarness.makeState()
         ViewSmokeHarness.render(LocalProvidersSection(), state: state)
 
-        let config = LocalProviderConfig(id: "l1", kind: .ollama, name: "Ollama",
+        let config = LocalProviderConfig(id: "l1", kind: .strata, name: "STRATA",
                                          port: 11434, isEnabled: true, models: ["qwen3"])
         ViewSmokeHarness.renderStandalone(
             LocalProviderRow(config: config, onRemove: {}, onToggle: { _ in },
-                             onSelect: { _ in }, onUpdate: { _ in },
-                             onPassword: { _, _ in }).environmentObject(state))
-        for kind in LocalProviderKind.allCases {
+                             onSelect: { _ in }).environmentObject(state))
+        for kind in LocalProviderKind.selectableKinds {
             ViewSmokeHarness.renderStandalone(
                 LocalProviderCard(kind: kind, isAdded: false, onAdd: {}))
             ViewSmokeHarness.renderStandalone(

@@ -36,8 +36,7 @@ extension ChatPanelView {
         // вкладкой на весь чат. Webview пула остаётся живым в обоих режимах.
         GeometryReader { chatArea in
             if !webBrowserPanelExpanded,
-               let panelConfig = appState.webBrowserPanelConfig,
-               WebProviderStore.load().contains(where: { $0.id == panelConfig.providerID }) {
+               let panelConfig = appState.webBrowserPanelConfig {
                 WebProviderBrowserPanel(
                     config: panelConfig,
                     isExpanded: false,

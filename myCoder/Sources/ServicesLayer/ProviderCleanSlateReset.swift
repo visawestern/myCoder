@@ -1,17 +1,8 @@
 import Foundation
 
-import MyCoderCore
-import MyCoderStorage
-/// One-time clean slate for provider state.
-///
-/// User directive: the app must start from scratch — no provider rows, no
-/// API keys and no model selections carried over from an earlier project or
-/// an earlier build. The wipe runs exactly once (guarded by a marker key) and
-/// only touches provider state; chats, projects and UI preferences stay.
+/// Explicit provider-preferences reset only. Reading a new or upgraded profile
+/// must never be interpreted as consent to erase accounts, secrets or history.
 package enum ProviderCleanSlateReset {
-    /// Marker written after the wipe so it never runs twice.
-    package static let markerKey = "com.mycoder.providerCleanSlate.v1"
-
     /// Persisted provider state that must not survive the clean slate.
     package static let providerStateKeys: [String] = [
         // Server catalog + connection
@@ -48,26 +39,13 @@ package enum ProviderCleanSlateReset {
         "com.mycoder.toolResultFix.",
     ]
 
-    /// Wipe once. Returns true when the wipe actually ran.
-    @discardableResult
-    /// - Input: `defaults` — UserDefaults
-    /// - Output: Bool
-    /// - What: Wipe once. Returns true when the wipe actually ran.
-    /// - Dependencies: `UserDefaults`
-    package static func runIfNeeded(defaults: UserDefaults = .standard) -> Bool {
-        guard !defaults.bool(forKey: markerKey) else { return false }
-        wipe(defaults: defaults)
-        defaults.set(true, forKey: markerKey)
-        return true
-    }
-
     /// Remove every persisted provider artefact (rows, credentials, switches,
     /// selections). Idempotent.
     /// - Input: `defaults` — UserDefaults
     /// - Output: нет
     /// - What: Remove every persisted provider artefact (rows, credentials, switches, selections). Idempotent.
     /// - Dependencies: `UserDefaults`
-    package static func wipe(defaults: UserDefaults = .standard) {
+    package static func wipe(defaults: UserDefaults) {
         for key in providerStateKeys {
             defaults.removeObject(forKey: key)
         }
@@ -77,14 +55,5 @@ package enum ProviderCleanSlateReset {
         for key in dynamicKeys {
             defaults.removeObject(forKey: key)
         }
-    }
-
-    /// Test hook: forget that the wipe already happened.
-    /// - Input: `defaults` — UserDefaults
-    /// - Output: нет
-    /// - What: Test hook: forget that the wipe already happened.
-    /// - Dependencies: `UserDefaults`
-    package static func resetMarker(defaults: UserDefaults = .standard) {
-        defaults.removeObject(forKey: markerKey)
     }
 }

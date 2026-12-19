@@ -76,9 +76,5 @@ struct PureStaticFunctionsTests {
         }
     }
 
-    @Test("requestID: уникальность")
-    func openCodeContext() {
-        #expect(!OpenCodeRequestContext.requestID().isEmpty)
-        #expect(OpenCodeRequestContext.requestID() != OpenCodeRequestContext.requestID())
-    }
+
 }

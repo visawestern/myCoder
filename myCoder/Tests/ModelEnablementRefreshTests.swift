@@ -98,7 +98,7 @@ struct ModelEnablementRefreshTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
 
-        var config = LocalProviderConfig(kind: .ollama)
+        var config = LocalProviderConfig(kind: .strata)
         config.isEnabled = true
         LocalProviderLogic.save([config], defaults: defaults)
         #expect(LocalProviderLogic.isEnabled(id: config.id, defaults: defaults))

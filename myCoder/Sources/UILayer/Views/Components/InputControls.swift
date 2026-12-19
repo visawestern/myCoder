@@ -325,9 +325,7 @@ package struct MessageInputToolbar: View {
     @Environment(\.interfaceFontScale) private var interfaceFontScale
 
     private var showsVariantMenu: Bool {
-        appState.availableWebEffortsForSelectedProvider.isEmpty
-            && !appState.isSelectedWebProvider
-            && !appState.availableVariantsForSelectedModel.isEmpty
+        !appState.availableVariantsForSelectedModel.isEmpty
     }
 
     private var showsParametersButton: Bool {

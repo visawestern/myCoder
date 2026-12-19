@@ -5,21 +5,13 @@ extension ModelSettingsProviderColumns {
         appState.manageableProviderOptions
     }
 
-    /// - Input: id опции провайдера.
-    /// - Output: web-конфиг или nil.
-    /// - What: достаёт configID и ищет конфиг в store.
-    /// - Dependencies: `WebProviderConnectivity.configID`, `WebProviderStore.load`.
-    package func webConfig(for providerID: String) -> WebProviderConfig? {
-        guard let id = WebProviderConnectivity.configID(fromOptionID: providerID) else { return nil }
-        return WebProviderStore.load().first(where: { $0.id == id })
-    }
 
     /// - Input: `option`.
     /// - Output: true для кастомного, локального или web-провайдера.
     /// - What: объединяет три источника.
     /// - Dependencies: `localProvider`, `webConfig`.
     package func isMutableProvider(_ option: ProviderOption) -> Bool {
-        option.isCustom || localProvider(for: option.id) != nil || webConfig(for: option.id) != nil
+        option.isCustom || localProvider(for: option.id) != nil
     }
 
     /// - Input: id провайдера.
@@ -83,12 +75,6 @@ extension ModelSettingsProviderColumns {
             local.name = trimmed
             LocalProviderLogic.update(local)
             return
-        }
-        if let web = webConfig(for: option.id) {
-            var configs = WebProviderStore.load()
-            guard let index = configs.firstIndex(where: { $0.id == web.id }) else { return }
-            configs[index].displayName = trimmed
-            WebProviderStore.save(configs)
         }
     }
 
@@ -165,12 +151,6 @@ extension ModelSettingsProviderColumns {
             }
             return
         }
-        if let web = webConfig(for: option.id) {
-            Task {
-                let message = await appState.refreshWebModels(for: web)
-                await MainActor.run { localRefreshMessage = message }
-            }
-        }
     }
 
     /// - Input: `option`.
@@ -198,12 +178,6 @@ extension ModelSettingsProviderColumns {
             DisabledModelStore.clear(providerID: local.id)
             if appState.selectedProviderID == option.id { appState.selectProvider("") }
             return
-        }
-        if let web = webConfig(for: option.id) {
-            var configs = WebProviderStore.load()
-            configs.removeAll { $0.id == web.id }
-            WebProviderStore.save(configs)
-            if appState.selectedProviderID == option.id { appState.selectProvider("") }
         }
     }
 
@@ -341,9 +315,6 @@ extension ModelSettingsProviderColumns {
     /// - What: для web берёт модели конфига, иначе объединяет источники.
     /// - Dependencies: `webConfig`, `WebProviderConnectivity.models`, `appState`.
     package func models(for providerID: String) -> [String] {
-        if let web = webConfig(for: providerID) {
-            return WebProviderConnectivity.models(for: web)
-        }
         if let local = localProvider(for: providerID) {
             return local.models
         }

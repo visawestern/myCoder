@@ -15,11 +15,11 @@ package struct InternalModelsSection: View {
     @State private var isAddPopoverOpen = false
 
     private var customProviders: [CustomProvider] {
-        appState.customProviders
+        appState.customProviders.filter { $0.type.supportsDirectAPI }
     }
 
     private var localProviders: [LocalProviderConfig] {
-        LocalProviderLogic.load()
+        LocalProviderLogic.load(defaults: appState.defaults).filter { $0.kind.supportsDirectAPI }
     }
 
     /// Live server catalog while connected, persisted catalog otherwise so

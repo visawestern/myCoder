@@ -27,17 +27,4 @@ extension ChatPanelView {
         GenerationLogStore.shared.setStatus(sessionID: sessionID, nil)
     }
 
-    /// - Input: чат веб-хода.
-    /// - Output: управление паузами повторов веб-пути.
-    /// - What: веб-путь получает ту же кнопку «Повторить сейчас», ту же строку
-    ///   повтора с обратным отсчётом и ту же уборку статуса, что и прямые
-    ///   провайдеры (книга, п. 1.2).
-    /// - Dependencies: RetryNowSignal, publishProviderRetry, clearProviderRetry.
-    @MainActor
-    package func webRetryControls(sessionID: String) -> WebRetryControls {
-        WebRetryControls(
-            retryNow: retryNowSignal,
-            onStatus: { notice in self.publishProviderRetry(notice, sessionID: sessionID) },
-            onResume: { self.clearProviderRetry(sessionID: sessionID) })
-    }
 }

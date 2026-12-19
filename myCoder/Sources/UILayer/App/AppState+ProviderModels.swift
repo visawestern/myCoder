@@ -27,10 +27,12 @@ extension AppState {
         _ providerID: String,
         fetch: @escaping (LocalProviderConfig) async -> [String]? = { await LocalProviderLogic.fetchModels(for: $0) }
     ) async {
+        guard !isRetiredProvider(providerID) else { return }
         let locals = LocalProviderLogic.load(defaults: defaults)
-        guard let config = locals.first(where: { $0.id == providerID && $0.isEnabled }) else { return }
+        guard let config = locals.first(where: { $0.id == providerID && $0.kind.supportsDirectAPI && $0.isEnabled }) else { return }
         let fresh = await fetch(config)
         await MainActor.run {
+            guard !self.isRetiredProvider(providerID) else { return }
             guard let fresh, !fresh.isEmpty else {
                 self.providerModelLoadMessages[providerID] =
                     "Could not refresh models from \(config.serveBaseURL). Check the server and credentials; keeping existing list."
@@ -57,7 +59,7 @@ extension AppState {
     /// - What: убирает модель и из models, и из customModels, и помечает скрытой.
     /// - Dependencies: `customProviders`.
     package func removeModel(_ modelID: String, from providerID: String) {
-        guard let index = customProviders.firstIndex(where: { $0.id == providerID }) else { return }
+        guard !isRetiredProvider(providerID), let index = customProviders.firstIndex(where: { $0.id == providerID }) else { return }
         customProviders[index].models.removeAll { $0 == modelID }
         customProviders[index].customModels.removeAll { $0 == modelID }
         if !customProviders[index].hiddenModels.contains(modelID) {
@@ -87,6 +89,7 @@ extension AppState {
     /// - Dependencies: `CustomProvider`, `providerModelLoadMessages`.
     package func loadModelsFromCustomProvider(_ provider: CustomProvider,
                                               probeToolSupport: Bool = false) {
+        guard provider.type.supportsDirectAPI, !isRetiredProvider(provider.id) else { return }
         // Custom providers are stored locally and merged into the picker only.
         // MiMo Serve reads provider credentials from mimocode.json on disk; this
         // app does not push custom provider config to the server API.
@@ -126,8 +129,7 @@ extension AppState {
                     }
                     return
                 }
-                // OpenAI-compatible: { data: [{ id }] }; Ollama: { models:
-                // [{ name }] }; Google: { models: [{ name: "models/..." }] }.
+                // Direct APIs expose either data[].id or models[].name.
                 // Keep refresh and Test Connection on one canonical parser so
                 // blank IDs, fallback names, and duplicate rows behave alike.
                 let discoveredModels = ProviderConnectionValidationLogic.modelIDs(from: data)
@@ -144,6 +146,7 @@ extension AppState {
                 let modelCount = loadedModels.count
                 let modelLoadMessage = "Loaded \(modelCount) model\(modelCount == 1 ? "" : "s")."
                 await MainActor.run { [providerID, loadedModels, modelLoadMessage, discoveredLimits] in
+                    guard !isRetiredProvider(providerID) else { return }
                     if let index = customProviders.firstIndex(where: { $0.id == providerID }) {
                         customProviders[index].models = CustomModelListLogic.mergedModels(
                             provider: customProviders[index],
@@ -160,11 +163,11 @@ extension AppState {
                 // Поддержка нативных инструментов проверяется фактом, а не
                 // галочкой: короткий запрос с list_dir при добавлении провайдера
                 // (книга, п. 2.1). Неоднозначный ответ флаг не меняет.
-                if probeToolSupport,
+                if probeToolSupport, !isRetiredProvider(providerID),
                    let support = await ProviderToolSupportProbe.probe(
                     baseURL: provider.baseURL, apiKey: apiKey, model: loadedModels[0]) {
                     await MainActor.run { [providerID, support] in
-                        guard let index = customProviders.firstIndex(where: { $0.id == providerID }) else { return }
+                        guard !isRetiredProvider(providerID), let index = customProviders.firstIndex(where: { $0.id == providerID }) else { return }
                         customProviders[index].supportsTools = support
                         saveCustomProviders()
                         let verdict = support
@@ -189,11 +192,15 @@ extension AppState {
     package func saveCustomProviders() {
         // Strip apiKey fields before saving to UserDefaults — keys live in UserDefaults
         let cleanProviders = customProviders.map { provider -> CustomProvider in
+            guard provider.type.supportsDirectAPI else { return provider }
             var clean = provider
             clean.apiKey = ""
             return clean
         }
-        if let data = try? JSONEncoder().encode(cleanProviders) {
+        if let proposed = try? JSONEncoder().encode(cleanProviders),
+           let data = ArchivedProviderRows.preserving(
+               previous: defaults.data(forKey: "com.mycoder.customProviders"), proposed: proposed, typeKey: "type",
+               active: { ProviderType(rawValue: $0)?.supportsDirectAPI == true }) {
             defaults.set(data, forKey: "com.mycoder.customProviders")
         }
         NotificationCenter.default.post(name: .providersChanged, object: nil)

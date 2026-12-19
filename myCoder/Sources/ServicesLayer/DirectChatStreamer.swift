@@ -117,6 +117,7 @@ package enum DirectChatStreamer {
     package static func stream(
         baseURL: String,
         apiKey: String?,
+        providerID requestedProviderID: String? = nil,
         model: String,
         messages: [DirectChatMessage],
         parameters: ModelCallParameters = ModelCallParameters(),
@@ -130,7 +131,8 @@ package enum DirectChatStreamer {
         retryNow: RetryNowSignal? = nil,
         retrySleep: @Sendable (TimeInterval) async throws -> Void = RequestRetryPolicy.defaultSleep,
         quotaGate: QuotaGate?,
-        quotaProviders: [CustomProvider] = CustomProviderCatalogStore.load(),
+        quotaProviders: [CustomProvider]? = nil,
+        quotaDefaults: UserDefaults = .standard,
         onQuotaWait: ((String) -> Void)? = nil,
         maxWaitSeconds: Int = 60,
         session: URLSession? = nil,
@@ -148,21 +150,23 @@ package enum DirectChatStreamer {
 
         // Quota pre-flight: pick the pool key and (when limited) wait.
         let resolved = QuotaPolicyResolver.resolve(
-            baseURL: baseURL, model: model,
-            providers: quotaProviders
+            baseURL: baseURL, model: model, providerID: requestedProviderID, callerKey: apiKey,
+            providers: quotaProviders ?? CustomProviderCatalogStore.load(defaults: quotaDefaults), defaults: quotaDefaults
         )
+        guard !resolved.unavailable else { throw DirectChatError.provider("The selected provider is unavailable.") }
         let providerID = resolved.providerID ?? "provider:\(baseURL)"
         let contextBytes = messages.reduce(0) { $0 + $1.content.utf8.count }
         let effectiveKey = try await QuotaPreflight.run(
             gate: quotaGate,
             providerID: providerID,
             model: model,
-            primaryKey: resolved.primaryKey ?? apiKey,
+            primaryKey: resolved.primaryKey,
             pool: resolved.pool,
             limits: resolved.limits,
             contextBytes: contextBytes,
             parameters: parameters,
             maxWaitSeconds: maxWaitSeconds,
+            defaults: quotaDefaults,
             onWait: onQuotaWait,
             onKeyNotice: onNotice == nil ? nil : { text in
                 Task { @MainActor in onNotice?(text) }
@@ -287,7 +291,7 @@ package enum DirectChatStreamer {
                    let rejectedProviderID = resolved.providerID {
                     // Ключ отклонён: в пул-кулдаун и повторить другим ключом
                     // (внешняя политика повторов снова пройдёт preflight).
-                    ProviderKeyHealthStore.markRejected(providerID: rejectedProviderID, key: key)
+                    ProviderKeyHealthStore.markRejected(providerID: rejectedProviderID, key: key, defaults: quotaDefaults)
                     let note = L.t("Provider rejected the API key (HTTP %@): switching to the next key from the pool",
                                    String(failure.status))
                     StreamDiagnostics.log("[KEY] " + note)

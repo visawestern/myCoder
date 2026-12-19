@@ -28,57 +28,47 @@ struct SendRoutingTests {
         #expect(route == .openAICompatible(baseURL: "https://api.example.com/v1", apiKey: nil, model: "gpt-4o"))
     }
 
-    @Test func everySupportedWebProviderUsesBrowserRoute() {
-        for id in ["kimi", "qwen", "chatgpt"] {
-            let route = SendRouteResolver.route(
-                selectedProviderID: "web:\(id)", selectedModel: "live-model",
-                serverConnected: false, isACP: false,
-                customProviders: [], localProviders: [], webProviderIDs: [id]
-            )
-            #expect(route == .web(configID: id))
-            #expect(!SendRouteResolver.requiresServer(route))
+    @Test(arguments: ["web:kimi", "web:qwen", "web:chatgpt", "web:missing-config"])
+    func retiredWebCannotReachAnyReadyEndpoint(_ id: String) {
+        #expect(SendRouteResolver.route(selectedProviderID: id, selectedModel: "m",
+            serverConnected: true, isACP: true, customProviders: [], localProviders: [],
+            serverProviderIDs: [id]) == .none)
+        #expect(SendReadinessLogic.connectionValidationError(serverConnected: true,
+            selectedProviderID: id, serverProviderIDs: [id]) != nil)
+    }
+
+    @Test(arguments: [LocalProviderKind.ollama, .openCode])
+    func retiredLocalCannotReachAnyReadyEndpoint(_ kind: LocalProviderKind) {
+        for enabled in [false, true] {
+            let saved = LocalProviderConfig(id: "existing-local-record", kind: kind, isEnabled: enabled)
+            #expect(SendRouteResolver.route(selectedProviderID: saved.id, selectedModel: "m",
+                serverConnected: true, isACP: true, customProviders: [], localProviders: [saved],
+                serverProviderIDs: [saved.id]) == .none)
         }
     }
 
-    @Test func everySupportedWebProviderPassesReadinessWithoutServe() {
-        for id in ["kimi", "qwen", "chatgpt"] {
-            #expect(SendReadinessLogic.connectionValidationError(
-                serverConnected: false,
-                selectedProviderID: "web:\(id)",
-                webProviderIDs: [id]
-            ) == nil)
-        }
+    @Test(arguments: [ProviderType.ollama, .openCodeZen])
+    func retiredCustomCannotReachAnyReadyEndpoint(_ type: ProviderType) {
+        let saved = CustomProvider(id: "existing-custom-record", name: "Old", type: type, baseURL: "https://api.example/v1")
+        #expect(SendRouteResolver.route(selectedProviderID: saved.id, selectedModel: "m",
+            serverConnected: true, isACP: true, customProviders: [saved], localProviders: [],
+            serverProviderIDs: [saved.id]) == .none)
+        #expect(SendReadinessLogic.connectionValidationError(serverConnected: true,
+            selectedProviderID: saved.id, customProviders: [saved], serverProviderIDs: [saved.id]) != nil)
     }
 
-    @Test func webProviderRoutesToWeb() {
-        let route = SendRouteResolver.route(
-            selectedProviderID: "web:abc", selectedModel: "k2",
-            serverConnected: false, isACP: false,
-            customProviders: [], localProviders: [], webProviderIDs: ["abc"]
-        )
-        #expect(route == .web(configID: "abc"))
+    @Test func customAPIsAreNotBlockedByHostPortOrModelName() {
+        let custom = CustomProvider(id: "deliberate-api", name: "Ollama", type: .openAI,
+            baseURL: "http://127.0.0.1:11434/v1", apiKey: "fixture")
+        #expect(SendRouteResolver.route(selectedProviderID: custom.id, selectedModel: "opencode",
+            serverConnected: false, isACP: false, customProviders: [custom], localProviders: [])
+            == .openAICompatible(baseURL: custom.baseURL, apiKey: "fixture", model: "opencode"))
     }
 
-    @Test func localOllamaRoutesToOpenAICompatibleV1() {
-        let ollama = LocalProviderConfig(kind: .ollama, host: "127.0.0.1", port: 11434)
-        let route = SendRouteResolver.route(
-            selectedProviderID: ollama.id, selectedModel: "llama3",
-            serverConnected: false, isACP: false,
-            customProviders: [], localProviders: [ollama], webProviderIDs: []
-        )
-        #expect(route == .openAICompatible(baseURL: "http://127.0.0.1:11434/v1", apiKey: nil, model: "llama3"))
-    }
-
-    @Test func openCodeLocalRoutesToServeSessionAPI() {
-        // A real `opencode serve` speaks the session REST API, not OpenAI /v1
-        // (verified live against 1.18.29) — route it to the session client.
-        let oc = LocalProviderConfig(kind: .openCode, host: "127.0.0.1", port: 4096)
-        let route = SendRouteResolver.route(
-            selectedProviderID: oc.id, selectedModel: "big-pickle",
-            serverConnected: false, isACP: false,
-            customProviders: [], localProviders: [oc], webProviderIDs: []
-        )
-        #expect(route == .openCodeServe(baseURL: "http://127.0.0.1:4096", headers: [:], providerID: "opencode", model: "big-pickle"))
+    @Test func unknownIDDoesNotDefaultToConnectedServer() {
+        #expect(SendRouteResolver.route(selectedProviderID: "lost-legacy-id", selectedModel: "m",
+            serverConnected: true, isACP: false, customProviders: [], localProviders: [],
+            serverProviderIDs: ["different-id"]) == .none)
     }
 
     @Test func strataLocalRoutesToOpenAICompatibleV1() {
@@ -138,7 +128,7 @@ struct SendRoutingTests {
         let route = SendRouteResolver.route(
             selectedProviderID: "srv", selectedModel: "m",
             serverConnected: true, isACP: false,
-            customProviders: [], localProviders: [], webProviderIDs: []
+            customProviders: [], localProviders: [], serverProviderIDs: ["srv"]
         )
         #expect(route == .mimoServe)
     }

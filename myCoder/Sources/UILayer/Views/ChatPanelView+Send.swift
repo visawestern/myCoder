@@ -316,11 +316,7 @@ extension ChatPanelView {
             selectedProviderID: appState.selectedProviderID,
             customProviders: appState.customProviders,
             localProviderIDs: appState.localProviderIDs,
-            webProviderIDs: appState.webProviderIDs,
-            serverProviderIDs: appState.serverProviders.map(\.id),
-            webConnected: WebProviderConnectivity.configID(fromOptionID: appState.selectedProviderID) == nil
-                ? nil
-                : appState.selectedProviderConnected
+            serverProviderIDs: appState.serverProviders.map(\.id)
         ) {
             let rejectedText = messageText
             let rejectedFiles = attachmentStore.attachedFiles

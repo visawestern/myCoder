@@ -30,13 +30,13 @@ struct RoleTransportResolverEdgeTests {
 
     @Test("availableModels: локальные провайдеры дают список моделей")
     func localProviderModels() {
-        let local = LocalProviderConfig(id: "ollama-1", kind: .ollama,
+        let local = LocalProviderConfig(id: "strata-1", kind: .strata,
                                         models: ["llama3", "qwen"])
         let disabled = LocalProviderConfig(id: "off", kind: .strata,
                                            isEnabled: false, models: ["should-not-appear"])
         let map = RoleTransportResolver.availableModels(
             context: context(local: [local, disabled]))
-        #expect(map["ollama-1"] == ["llama3", "qwen"])
+        #expect(map["strata-1"] == ["llama3", "qwen"])
         #expect(map["off"] == nil)
     }
 

@@ -9,14 +9,14 @@ import Foundation
 struct LocalModelDirectoryTests {
 
     private func provider(id: String = "p1",
-                          kind: LocalProviderKind = .ollama,
+                          kind: LocalProviderKind = .strata,
                           enabled: Bool = true,
                           models: [String] = ["qwen3:8b", "qwen3:14b"]) -> LocalProviderConfig {
         LocalProviderConfig(id: id,
                             kind: kind,
                             name: nil,
                             host: "127.0.0.1",
-                            port: kind == .ollama ? 11434 : 8399,
+                            port: 8399,
                             isEnabled: enabled,
                             models: models,
                             username: "",
@@ -31,7 +31,7 @@ struct LocalModelDirectoryTests {
         ])
         #expect(directory.candidates.map(\.model) == ["a:3b", "b:7b", "c:14b"])
         #expect(directory.candidates.map(\.providerID) == ["p1", "p1", "p2"])
-        #expect(directory.candidates.first?.baseURL == "http://127.0.0.1:11434/v1")
+        #expect(directory.candidates.first?.baseURL == "http://127.0.0.1:8399/v1")
         #expect(directory.candidates.last?.baseURL == "http://127.0.0.1:8399/v1")
     }
 
@@ -39,6 +39,7 @@ struct LocalModelDirectoryTests {
     func disabledAndSessionProvidersAreSkipped() {
         let directory = LocalModelDirectoryBuilder.build(localProviders: [
             provider(id: "off", enabled: false, models: ["x:3b"]),
+            provider(id: "ollama", kind: .ollama, models: ["never"]),
             provider(id: "session", kind: .openCode, models: ["y:7b"]),
             provider(id: "on", kind: .strata, models: ["z:8b"])
         ])

@@ -16,7 +16,7 @@ package enum ProviderConnectionStatusLogic {
     ) -> String {
         guard !selectedID.isEmpty else { return "" }
         let host = serverHost.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard serverConnected,
+        guard !selectedID.hasPrefix("web:"), serverConnected,
               serverProviderIDs.contains(selectedID),
               !host.isEmpty,
               (1...65535).contains(serverPort) else {
@@ -33,17 +33,14 @@ package enum ProviderConnectionStatusLogic {
         selectedID: String,
         serverProviderIDs: [String],
         serverConnected: Bool,
-        webConnected: Bool?,
+        webConnected _: Bool?,
         localEnabled: Bool,
         customReady: Bool,
         remembered: Bool?
     ) -> Bool {
-        guard !selectedID.isEmpty else { return false }
+        guard !selectedID.isEmpty, !selectedID.hasPrefix("web:") else { return false }
         if serverProviderIDs.contains(selectedID) {
             return serverConnected
-        }
-        if selectedID.hasPrefix("web:") {
-            return webConnected == true
         }
         if let remembered {
             return remembered

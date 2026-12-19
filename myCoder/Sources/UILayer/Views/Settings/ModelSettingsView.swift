@@ -280,7 +280,7 @@ package struct AddProviderSheet: View {
                             .foregroundColor(Color.mimo.textPrimary)
                         
                         Picker(L.t(AppLocalizationKey.locProviderType), selection: $type) {
-                            ForEach(ProviderType.allCases) { t in
+                            ForEach(ProviderType.selectableTypes) { t in
                                 Label(t.rawValue, systemImage: t.icon).tag(t)
                             }
                         }
@@ -290,10 +290,6 @@ package struct AddProviderSheet: View {
                         .onChange(of: type) { _, newType in
                             url = newType.defaultURL
                             requiresAPIKey = ProviderEndpointLogic.defaultRequiresAPIKey(for: newType)
-                            if newType == .openCodeZen,
-                               name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                name = L.t(AppLocalizationKey.locOpenCodeZen)
-                            }
                         }
                     }
                     
@@ -323,22 +319,17 @@ package struct AddProviderSheet: View {
                         }
                     }
                     
-                    if type != .ollama && type != .acp && (requiresAPIKey || type == .openCodeZen) {
+                    if type != .acp && requiresAPIKey {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(type == .openCodeZen ? L.t(AppLocalizationKey.locOpenCodeZenApiKeyOptional) : L.t(AppLocalizationKey.locAPIKeyPool))
+                            Text(L.t(AppLocalizationKey.locAPIKeyPool))
                                 .interfaceFont(size: 13, weight: .medium)
                                 .foregroundColor(Color.mimo.textPrimary)
                             APIKeyListEditorView(keys: $keys)
-                            if type == .openCodeZen {
-                                Text(L.t(AppLocalizationKey.locNoZenKeyDescription))
-                                    .interfaceFont(size: 11)
-                                    .foregroundColor(Color.mimo.textSecondary)
-                            }
                         }
                     }
                     
                     VStack(alignment: .leading, spacing: 8) {
-                        Toggle(type == .openCodeZen ? "Require a Zen API key" : L.t(AppLocalizationKey.locRequiresAPIKey), isOn: $requiresAPIKey)
+                        Toggle(L.t(AppLocalizationKey.locRequiresAPIKey), isOn: $requiresAPIKey)
                             .interfaceFont(size: 13, weight: .medium)
                         Text(L.t(AppLocalizationKey.locDisableForLocalModelsProvidersThatDontNeedAuthe))
                             .interfaceFont(size: 11)

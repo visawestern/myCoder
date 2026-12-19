@@ -24,7 +24,7 @@ extension AppState {
 
     /// Whether the currently selected provider is an ACP-enabled custom provider.
     package var isSelectedACPProvider: Bool {
-        guard let custom = customProviders.first(where: { $0.id == selectedProviderID }) else {
+        guard !isRetiredProvider(selectedProviderID), let custom = customProviders.first(where: { $0.id == selectedProviderID }) else {
             return false
         }
         return custom.type == .acp && custom.acpEnabled
@@ -56,6 +56,14 @@ extension AppState {
     /// - What: Пустые и nil поля пропускаются. Провайдер выбирается только если он есть в providerOptions. Модель применяется, если она есть у провайдера или провайдер существует в списке. Вариант нормализуется под модель. Если режим plan не поддерживается моделью — откат на build.
     /// - Dependencies: selectProvider, selectModel, ProviderSettingsLogic, ProviderCapabilityGates
     package func applySendSelections(_ selections: SessionSendSelections) {
+        // A restored remote conversation retains its own archived provider/model.
+        // Do not silently apply model settings or permissions to another provider.
+        if let provider = selections.providerID, isRetiredProvider(provider) {
+            selectedProviderID = provider
+            if let model = selections.modelID { selectedModel = model }
+            selectedVariant = ""
+            return
+        }
         if let agentMode = selections.agentMode {
             self.agentMode = agentMode
         }

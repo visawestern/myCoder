@@ -14,7 +14,7 @@ struct LocalProviderLogicCRUDTests {
 
     private func config(id: String, enabled: Bool = true,
                         models: [String] = []) -> LocalProviderConfig {
-        LocalProviderConfig(id: id, kind: .ollama, isEnabled: enabled, models: models)
+        LocalProviderConfig(id: id, kind: .strata, isEnabled: enabled, models: models)
     }
 
     @Test("update: добавляет новую и заменяет существующую запись")

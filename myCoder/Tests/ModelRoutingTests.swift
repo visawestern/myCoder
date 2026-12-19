@@ -173,7 +173,6 @@ struct ModelRoutingTests {
             .unavailableProvider(providerID: "p1"),
             .unavailableModel(role: .review, modelID: "m9"),
             .visionUnavailable,
-            .webRoleUnsupported(role: .vision, configID: "w1"),
             .imagesUnsupported(role: .vision, modelID: "m1")
         ]
         for error in cases {

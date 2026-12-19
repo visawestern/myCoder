@@ -11,8 +11,6 @@ package struct UnifiedProvidersView: View {
             ModelSettingsView(availableWidth: availableWidth)
             Divider().background(Color.mimo.border)
             LocalProvidersSection()
-            Divider().background(Color.mimo.border)
-            WebProvidersSection()
         }
     }
 }
