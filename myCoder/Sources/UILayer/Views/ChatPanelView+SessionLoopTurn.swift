@@ -18,8 +18,8 @@ extension ChatPanelView {
     /// - Output: последний текст модели и признак «упёрлись в лимит шагов».
     /// - What: строит исполнитель и адаптеры движка, прогоняет ход и
     ///   применяет события тем же редьюсером, что и DirectOpenAI.
-    /// - Dependencies: `SessionLoopTransport`, `TurnEngine`, `engineApproval`,
-    ///   `engineExecute`, `reduceEngineEvent`, `repairToolCalls`.
+    /// - Dependencies: `SessionLoopTransport`, `TurnEngine`, `LocalTurnToolRuntime`,
+    ///   `reduceEngineEvent`, `repairToolCalls`.
     package func runSessionToolLoop(firstText: String,
                                     sessionID: String,
                                     assistantID: String,
@@ -42,15 +42,11 @@ extension ChatPanelView {
         }
         let state = DirectTurnEngineState()
         let model = appState.effectiveSelectedModel()
-        let toolExecutor = ChatTurnToolExecutor { call in
-            await self.engineExecute(call, executor: executor, sessionID: sessionID, state: state)
-        }
-        let approvalGate = ChatTurnApprovalGate { call, afterExternalRead in
-            await self.engineApproval(
-                for: call, executor: executor, assistantID: assistantID,
-                projectRoot: projectRoot, agentMode: agentMode,
-                modelContext: state.finalText, afterExternalRead: afterExternalRead, state: state)
-        }
+        let tools = LocalTurnToolRuntime(
+            executor: executor, state: state, presenter: ChatApprovalPresenter(view: self),
+            assistantID: assistantID, sessionID: sessionID, projectRoot: projectRoot,
+            agentMode: agentMode, accessLevel: { self.appState.effectiveAccessLevel })
+        let (toolExecutor, approvalGate) = tools.engineAdapters()
         let repairer = ChatTurnToolCallRepairer { response, finishReason, conversation in
             await self.repairToolCalls(
                 response: response, finishReason: finishReason, conversation: conversation,

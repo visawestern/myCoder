@@ -150,18 +150,13 @@ extension ChatPanelView {
                     result: (reason == .recovered || reason == .priority) ? note : nil, usage: nil, rawResponses: nil,
                     error: (reason == .recovered || reason == .priority) ? nil : reason == .limit ? "limit: \(note)" : note))
             })
-        let toolExecutor = ChatTurnToolExecutor { call in
-            await self.engineExecute(
-                call, executor: executor, sessionID: sendSessionID, state: engineState)
-        }
-        let approvalGate = ChatTurnApprovalGate { call, afterExternalRead in
-            await self.engineApproval(
-                for: call, executor: executor, assistantID: assistantID,
-                projectRoot: projectRoot, agentMode: agentMode,
-                modelContext: engineState.finalText,
-                afterExternalRead: afterExternalRead,
-                state: engineState)
-        }
+        // Решение и исполнение вызовов — в Services (книга, п. 3.1); вью
+        // только показывает карточки и вопросы.
+        let tools = LocalTurnToolRuntime(
+            executor: executor, state: engineState, presenter: ChatApprovalPresenter(view: self),
+            assistantID: assistantID, sessionID: sendSessionID, projectRoot: projectRoot,
+            agentMode: agentMode, accessLevel: { self.appState.effectiveAccessLevel })
+        let (toolExecutor, approvalGate) = tools.engineAdapters()
         // Ремонт битого текстового вызова (п. 2.4) — движок зовёт его только
         // в ходе без нативных tools (п. 2.1).
         let repairer = ChatTurnToolCallRepairer { response, finishReason, conversation in

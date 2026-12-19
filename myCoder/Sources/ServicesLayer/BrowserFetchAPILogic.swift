@@ -51,6 +51,27 @@ package enum BrowserFetchAPILogic {
         return result(output: output)
     }
 
+    /// Вкладка внутреннего API для browser_fetch.
+    package static let tabKey = "internal-api|global|browser-fetch"
+
+    @MainActor
+    /// - Input: `params`, рабочая папка и уровень доступа приложения.
+    /// - Output: словарь-результат с полями ответа.
+    /// - What: исполняет browser_fetch исполнителем проекта во вкладке
+    ///   внутреннего API (книга, п. 3.1: исполнение инструментов не в UI).
+    ///   Мост берётся только после успешной проверки аргументов, поэтому
+    ///   обычный жизненный цикл браузера сохраняется.
+    /// - Dependencies: `perform`, `AntiBrowserTabManager`, `ProjectWebToolExecutor`.
+    package static func performInApp(params: [String: Any], projectRoot: String,
+                                      accessLevel: AccessLevel) async throws -> [String: Any] {
+        try await perform(params: params) { arguments in
+            var executor = ProjectWebToolExecutor(projectRoot: projectRoot, accessLevel: accessLevel)
+            executor.bridge = AntiBrowserTabManager.shared.bridge(tabKey: tabKey)
+            return await executor.execute(WebToolCall(name: WebEmulatedTool.browserFetch.rawValue,
+                                                      arguments: arguments))
+        }
+    }
+
     /// - Input: `output` — текстовый вывод инструмента.
     /// - Output: словарь с текстом, флагом ошибки и вложенным изображением.
     /// - What: распознаёт `error:` и `ATTACHED_IMAGE:image/png:` в конце вывода.

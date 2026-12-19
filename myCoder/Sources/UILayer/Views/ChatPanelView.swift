@@ -32,20 +32,6 @@ package struct ComposerDraftSnapshot {
     }
 }
 
-package struct PreparedLocalToolCall {
-    package let call: WebToolCall
-    package let callID: String
-    package let validationError: WebToolValidationError?
-    package let approval: PendingToolApproval?
-    /// Set in plan mode for mutating tools: the call is refused without a
-    /// user prompt, and this reason is reported back to the model.
-    package let denialReason: String?
-
-    package var argsSummary: String {
-        call.arguments.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
-    }
-}
-
 package struct ChatPanelView: View {
     @EnvironmentObject package var appState: AppState
     @StateObject package var messageStore = MessageStore()

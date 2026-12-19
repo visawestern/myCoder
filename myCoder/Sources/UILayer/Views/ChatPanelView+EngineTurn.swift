@@ -4,108 +4,38 @@ import MyCoderCore
 import MyCoderServices
 import MyCoderStorage
 
+/// Показ решений хода в чате (книга, п. 3.1): карточки одобрения, ожидание
+/// вердикта и вопросы модели. Исполнение инструментов — в `LocalTurnToolRuntime`.
+@MainActor
+package struct ChatApprovalPresenter: TurnApprovalPresenter {
+    let view: ChatPanelView
+
+    /// - Input: карточки и id сообщения.
+    /// - Output: нет.
+    /// - What: регистрирует карточки, уведомление и звук.
+    /// - Dependencies: `ChatPanelView.enqueueLocalToolApprovals`.
+    package func presentApprovals(_ approvals: [PendingToolApproval], assistantID: String) {
+        view.enqueueLocalToolApprovals(approvals, assistantID: assistantID)
+    }
+
+    /// - Input: карточка и id сообщения.
+    /// - Output: вердикт пользователя.
+    /// - What: ждёт ответ на показанную карточку.
+    /// - Dependencies: `ChatPanelView.awaitLocalToolApproval`.
+    package func awaitVerdict(_ approval: PendingToolApproval, assistantID: String) async -> Bool {
+        await view.awaitLocalToolApproval(approval, assistantID: assistantID)
+    }
+
+    /// - Input: вопрос или nil.
+    /// - Output: нет.
+    /// - What: показывает или скрывает вопрос модели.
+    /// - Dependencies: `ChatPanelView.presentLocalQuestion`.
+    package func presentQuestion(_ pending: PendingQuestionRequest?) {
+        view.presentLocalQuestion(pending)
+    }
+}
+
 extension ChatPanelView {
-    /// - Input: вызов, исполнитель, id сообщения, корень проекта, режим,
-    ///   контекст модели и состояние хода.
-    /// - Output: вердикт «разрешить/отказать с причиной».
-    /// - What: та же логика, что была в цикле DirectOpenAI: plan-режим,
-    ///   валидация, граница проекта (карточка доступа), карточка одобрения.
-    ///   Одобренные вызовы запоминаются для исполнителя.
-    /// - Dependencies: `prepareLocalToolCalls`, `resolveOutOfProjectAccess`,
-    ///   `enqueueLocalToolApprovals`, `awaitLocalToolApproval`.
-    @MainActor
-    package func engineApproval(for call: WebToolCall,
-                                executor: ProjectWebToolExecutor,
-                                assistantID: String,
-                                projectRoot: String,
-                                agentMode: AgentMode,
-                                modelContext: String,
-                                afterExternalRead: Bool = false,
-                                state: DirectTurnEngineState) async -> TurnApprovalVerdict {
-        let prepared = prepareLocalToolCalls(
-            [call], modelContext: modelContext, projectRoot: projectRoot,
-            accessLevel: appState.effectiveAccessLevel, agentMode: agentMode,
-            afterExternalRead: afterExternalRead)
-        guard let item = prepared.first else {
-            return .deny(reason: "error: the call was not prepared")
-        }
-        if case .pathEscapesProject = item.validationError {
-            // Карточка доступа регистрируется ДО ожидания вердикта: иначе
-            // awaitVerdict ждёт approval, которого никто не показал (F10).
-            if let approval = item.approval {
-                enqueueLocalToolApprovals([approval], assistantID: assistantID)
-            }
-            switch await resolveOutOfProjectAccess(item, assistantID: assistantID) {
-            case .allowed(let grantedRoots):
-                if let error = WebToolProtocolEmulator.validate(
-                    item.call, projectRoot: projectRoot,
-                    accessLevel: appState.effectiveAccessLevel,
-                    grantedRoots: grantedRoots) {
-                    return .deny(reason: WebToolProtocolEmulator.validationResultText(
-                        for: error, callName: call.name))
-                }
-                state.approvedCalls.insert(DirectTurnEngineState.fingerprint(call))
-                return .allow
-            case .denied(let message):
-                return .deny(reason: message)
-            case .notApplicable:
-                break
-            }
-        }
-        if let validationError = item.validationError {
-            return .deny(reason: WebToolProtocolEmulator.validationResultText(
-                for: validationError, callName: call.name))
-        }
-        if let denial = item.denialReason { return .deny(reason: denial) }
-        if let approval = item.approval {
-            _ = state.phase.move(to: .awaitingApproval(tool: call.name))
-            TurnPhaseCenter.shared.set(
-                state.phase.phase,
-                sessionID: messageStore.sessionID(owningMessageID: assistantID))
-            enqueueLocalToolApprovals([approval], assistantID: assistantID)
-            let approved = await awaitLocalToolApproval(approval, assistantID: assistantID)
-            guard !Task.isCancelled else { return .deny(reason: "cancelled") }
-            guard approved else {
-                return .deny(reason: "user denied permission: \(call.name) was not executed.")
-            }
-            let key = DirectTurnEngineState.fingerprint(call)
-            state.approvedCalls.insert(key)
-            if approval.isDestructive { state.destructiveApproved.insert(key) }
-        }
-        return .allow
-    }
-
-    /// - Input: вызов, исполнитель, id сессии и состояние хода.
-    /// - Output: результат инструмента.
-    /// - What: вопросы обслуживает хост, повторный идентичный вызов берётся из
-    ///   кэша, одобренный вызов идёт с `userApproved` (и красной карточкой),
-    ///   остальные — через обычный гейт исполнителя.
-    /// - Dependencies: `InteractiveQuestionRouter`, `ToolCallRepeatCache`,
-    ///   `ProjectWebToolExecutor`.
-    @MainActor
-    package func engineExecute(_ call: WebToolCall,
-                               executor: ProjectWebToolExecutor,
-                               sessionID: String?,
-                               state: DirectTurnEngineState) async -> String {
-        if let questionResult = await InteractiveQuestionRouter.routeIfQuestion(
-            call: call,
-            sessionID: sessionID ?? "",
-            present: { pending in self.presentLocalQuestion(pending) }) {
-            return questionResult
-        }
-        if let cached = state.repeatCache.cachedResult(for: call) {
-            return cached + "\n[identical call already executed in this turn — cached result returned, tool not re-run]"
-        }
-        let key = DirectTurnEngineState.fingerprint(call)
-        let approved = state.approvedCalls.contains(key)
-        let destructive = state.destructiveApproved.contains(key)
-        let result = approved
-            ? await executor.execute(call, userApproved: true, destructiveCardApproved: destructive)
-            : await executor.execute(call)
-        state.repeatCache.record(call: call, result: result)
-        return result
-    }
-
     /// - Input: состояние хода.
     /// - Output: накопленный reasoning или nil.
     /// - What: склеивает порции reasoning для живого показа.

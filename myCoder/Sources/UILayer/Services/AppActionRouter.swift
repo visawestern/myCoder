@@ -353,17 +353,9 @@ package final class AppActionRouter {
                     "providerID": providerID, "modelID": modelID]
 
         case "browser.fetch":
-            return try await BrowserFetchAPILogic.perform(params: params) { arguments in
-                // This closure is entered only after pure validation succeeds.
-                // Acquiring the app-owned bridge preserves the normal lazy
-                // EngineStatusCenter -> BrowserProcess lifecycle.
-                let bridge = AntiBrowserTabManager.shared.bridge(tabKey: "internal-api|global|browser-fetch")
-                var executor = ProjectWebToolExecutor(projectRoot: appState.toolWorkingDirectory,
-                                                      accessLevel: appState.effectiveAccessLevel)
-                executor.bridge = bridge
-                return await executor.execute(WebToolCall(name: WebEmulatedTool.browserFetch.rawValue,
-                                                          arguments: arguments))
-            }
+            return try await BrowserFetchAPILogic.performInApp(
+                params: params, projectRoot: appState.toolWorkingDirectory,
+                accessLevel: appState.effectiveAccessLevel)
 
         case "provider.list":
             return ["providers": providerRows(appState: appState)]
