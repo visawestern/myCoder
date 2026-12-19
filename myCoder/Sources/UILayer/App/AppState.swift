@@ -32,6 +32,9 @@ package class AppState: ObservableObject {
     package let presentation = PresentationState()
     package let routing = RoutingState()
     package let tabs = WorkspaceTabsState()
+    package let server = ServerConnectionState()
+    package let webSession = WebSessionState()
+    package let fileIndex = ProjectFileIndexState()
 
     /// Шов открытия папки в Finder именно этого инстанса (не глобал):
     /// тесты ставят рекордер на своём `AppState` и не трогают чужие швы.
@@ -67,56 +70,11 @@ package class AppState: ObservableObject {
 
     package var applyingContextModeFromSession = false
 
-    /// Режим, который реально применяется к ходу. Без назначенной внутренней
-    /// модели точечный и оркестратор не работают (собирать контекст некому),
-    /// поэтому ход идёт как обычный, а UI требует назначить модель.
-    package var effectiveContextMode: ContextMode {
-        ContextModeLogic.effectiveMode(
-            selected: contextMode,
-            hasInternalModel: !InternalModelStore.shared.models.isEmpty)
-    }
-
-    /// Сбор точечного контекста перед отправкой. Чтение — из эффективного
-    /// режима; запись оставлена для старых вызовов/тестов и переводится в
-    /// режим (`false` → обычный, `true` → точечный).
-    package var isPointContextEnabled: Bool {
-        get { ContextModeLogic.collectsPointContext(effectiveContextMode) }
-        set {
-            if !newValue {
-                contextMode = .normal
-            } else if contextMode == .normal {
-                contextMode = .pointContext
-            }
-        }
-    }
-
-    /// Внутренняя модель планирует запрос. Больше не отдельный переключатель:
-    /// точечный режим и оркестратор включают её сами.
-    package var isLocalQueryPlannerEnabled: Bool {
-        get { ContextModeLogic.usesInternalPlanner(effectiveContextMode) }
-        set {
-            if !newValue {
-                contextMode = .normal
-            } else if contextMode == .normal {
-                contextMode = .pointContext
-            }
-        }
-    }
-
-    /// Разбор «адвоката дьявола» после каждого ответа — только оркестратор.
-    package var runsDevilsAdvocate: Bool {
-        ContextModeLogic.runsDevilsAdvocate(effectiveContextMode)
-    }
-
     @Published package var selectedModel = ""
     @Published package var selectedProviderID = ""
     @Published package var maxTokens = true
     @Published package var askBeforeChanges = true
     
-    @Published package var serverConnected = false
-    @Published package var serverHost = "127.0.0.1"
-    @Published package var serverPort = 4096
-    @Published package var serverProviders: [MimoProviderResponse] = []
     @Published package var customProviders: [CustomProvider] = []
     /// Bumped whenever a local/web provider config or custom-provider list is
     /// saved. Provider options are computed from disk-backed stores, so without
@@ -126,7 +84,7 @@ package class AppState: ObservableObject {
     /// Bumped whenever a manual model-metadata override changes. The context
     /// badge reads `ModelMetadataStore` directly, so SwiftUI needs a published
     /// signal to recalculate the window right after a Settings edit (C6).
-    @Published package private(set) var modelMetadataRevision = 0
+    @Published package internal(set) var modelMetadataRevision = 0
 
 
     @Published package var workspaces: [Workspace] = []
@@ -143,53 +101,7 @@ package class AppState: ObservableObject {
     package let navigationLock = NSLock()
     
     @Published package var selectedWorkspace: Workspace? {
-        didSet {
-            if ProjectFileIndexWatcherLifecycleLogic.shouldRestart(
-                oldProjectPath: oldValue?.path,
-                newProjectPath: selectedWorkspace?.path
-            ) {
-                updateProjectFileIndexWatcher(for: selectedWorkspace)
-            }
-            guard let workspace = selectedWorkspace else { return }
-
-            // E04 (Раздел 8 п.48): open-time integrity check — a corrupted
-            // per-project DB must surface an offer to restore the latest
-            // backup instead of silently crashing or serving stale data.
-            // Only on a real project switch: the workspace is reassigned on
-            // every click and git refresh, and each check read the whole
-            // database (audit 2026-12-11, F37).
-            let path = workspace.path
-            if oldValue?.path != path {
-                Task.detached(priority: .utility) {
-                    if case .corrupt(let message) = ProjectOpenIntegrity.checkOnOpen(projectPath: path) {
-                        let alert = ProjectIntegrityAlert(projectPath: path, message: message)
-                        await MainActor.run { self.projectIntegrityAlert = alert }
-                    }
-                }
-            }
-
-            navigationLock.lock()
-            guard !isNavigatingHistory else {
-                navigationLock.unlock()
-                return
-            }
-            if navigationHistory.isEmpty || navigationHistory.last?.id != workspace.id {
-                // Atomically recompute the safe truncation point under the lock:
-                // both the bounds check AND the mutation now happen on the same
-                // thread, so a concurrent didSet can't interleave.
-                if navigationIndex >= 0 && navigationIndex < navigationHistory.count {
-                    let cutoff = navigationIndex + 1
-                    if cutoff < navigationHistory.count {
-                        navigationHistory.removeSubrange(cutoff..<navigationHistory.count)
-                    } else {
-                        navigationHistory = [navigationHistory[navigationIndex]]
-                    }
-                }
-                navigationHistory.append(workspace)
-                navigationIndex = navigationHistory.count - 1
-            }
-            navigationLock.unlock()
-        }
+        didSet { selectedWorkspaceDidChange(from: oldValue) }
     }
     @Published package var settings = AppSettings.load() {
         didSet {
@@ -221,16 +133,12 @@ package class AppState: ObservableObject {
         }
     }
     @Published package var pendingQuestionRequest: PendingQuestionRequest?
-    /// DI-швы для headless-тестов: подменяют реальные git-процессы.
-    /// Дефолт nil — прод-поведение `GitRepository.commitAll/push`.
-    package var gitCommitRunner: (@Sendable (String, String) async throws -> GitOperationResult)?
-    package var gitPushRunner: (@Sendable (String) async throws -> GitOperationResult)?
     @Published package var notificationService = NotificationService()
-    private var providersObserver: NSObjectProtocol? = nil
-    private var subagentObserver: NSObjectProtocol? = nil
-    private var modelMetadataObserver: NSObjectProtocol? = nil
+    var providersObserver: NSObjectProtocol? = nil
+    var subagentObserver: NSObjectProtocol? = nil
+    var modelMetadataObserver: NSObjectProtocol? = nil
     /// Kept so `deinit` can remove it (audit 2026-12-11, F58).
-    private var browserSessionObserver: NSObjectProtocol? = nil
+    var browserSessionObserver: NSObjectProtocol? = nil
     /// Режим выбора темы: вручную или «Авто» (owner directive 2026-12-07).
     /// В «Авто» приложение само переключает Sci-Fi Light (10:00–18:00) и
     /// Dark (остальное время) и перепроверяет каждую минуту.
@@ -278,8 +186,6 @@ package class AppState: ObservableObject {
     /// database, which is in-memory under the test runner.
     package let registryHomeDirectory: URL
 
-    // MiMo Serve connection manager (now optional)
-    @Published package var serverConnectionManager: MimoServeConnectionManager?
 
     package init(host: String = "127.0.0.1",
          port: Int = 4096,
@@ -302,11 +208,11 @@ package class AppState: ObservableObject {
         let initialPort = Self.isRunningTests
             ? port
             : (defaults.object(forKey: ServerProviderCatalogStore.portKey) as? Int ?? port)
-        self.serverHost = initialHost
-        self.serverPort = initialPort
         self.mimoClient = MimoServeClient(host: initialHost, port: initialPort)
-        self.serverConnectionManager = MimoServeConnectionManager(client: mimoClient)
         self.defaults = defaults
+        server.serverHost = initialHost
+        server.serverPort = initialPort
+        server.serverConnectionManager = MimoServeConnectionManager(client: mimoClient)
         sidebar.expandedSidebarChatIDs = SidebarChatExpansionStore.load(defaults: defaults)
         MyCoderAPIServer.appendLog("🆕 AppState.init: id=\(instanceID)")
 
@@ -363,83 +269,13 @@ package class AppState: ObservableObject {
         // Sync LocalizationRuntime with the loaded language
         LocalizationRuntime.currentLanguage = appLanguage
 
-        providersObserver = NotificationCenter.default.addObserver(
-            forName: .providersChanged,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.providerCatalogRevision &+= 1
-            }
-        }
-
-        subagentObserver = NotificationCenter.default.addObserver(
-            forName: .subagentSessionChanged,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.refreshSubagentSessions()
-                self?.reloadSidebarChildrenForSelectedProject()
-            }
-        }
-
-        modelMetadataObserver = NotificationCenter.default.addObserver(
-            forName: .modelMetadataChanged,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.modelMetadataRevision &+= 1
-            }
-        }
+        installNotificationObservers()
 
         // Авто-тема: применяем сразу при запуске и дальше каждую минуту.
         startAutomaticThemeIfNeeded(isRunningTests: Self.isRunningTests)
 
         guard !Self.isRunningTests else { return }
 
-        // Initialize database and perform migrations
-        Task {
-            await initializeDatabase()
-            // Attempt server connection (non-blocking) — only when the user
-            // explicitly connected to a server before. An automatic probe
-            // would import another tool's provider catalog (user directive).
-            if Self.serverConnectionEnabled(defaults: defaults) {
-                serverConnectionManager?.attemptConnection()
-            }
-        }
+        startDatabaseAndServerConnection()
     }
-    
-    /// Current session goal, shown in the TopBar (plan Раздел 5 Блок 1 п.9).
-
-
-
-
-    /// Always-on cast of the active browser tab. It survives hiding the chat
-    /// panel, so the right-sidebar CHROMECAST PiP keeps showing the live page.
-    package let webBrowserCast = WebBrowserCastStore()
-
-    /// DI-шов для тестов `stopWebGeneration` вместо реальных синглтонов.
-    /// nil в проде — поведение не меняется.
-    package var webStopHook: (@MainActor (String) -> Bool)? = nil
-
-    /// Web providers whose chat session has already been seeded with the tool
-    /// preamble this app run — so we send the preamble only on the first turn
-    /// (audit P2). Reset when the session is (re)started/logged out.
-    package var webSessionStarted: Set<String> = []
-
-    package static let providerConnectedCacheTTL: TimeInterval = 5
-    package var providerConnectedCache: (key: String, value: Bool, at: Date)?
-
-    /// Build the data context for the in-input command dropdown (plan Раздел 6).
-    /// Serializes baseline builds and event-driven updates: two batches must
-    /// never load the same snapshot, apply different changes and overwrite
-    /// each other (last-writer-wins would silently lose an edit).
-    package let projectIndexUpdateQueue = DispatchQueue(
-        label: "com.mycoder.project-index-update",
-        qos: .utility
-    )
-    package var projectFileIndexWatcher: ProjectFileIndexWatcher?
-    package var projectFileIndexGeneration: UInt64 = 0
 }

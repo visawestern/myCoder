@@ -30,6 +30,10 @@ package final class GitPanelState {
     /// the latest auto-backup.
     package var projectIntegrityAlert: ProjectIntegrityAlert? = nil
 
+    /// DI-швы для headless-тестов: подменяют реальные git-процессы.
+    @ObservationIgnored package var commitRunner: (@Sendable (String, String) async throws -> GitOperationResult)?
+    @ObservationIgnored package var pushRunner: (@Sendable (String) async throws -> GitOperationResult)?
+
     /// - Input: нет.
     /// - Output: состояние по умолчанию.
     /// - What: значения задаёт `AppState` и его расширения.

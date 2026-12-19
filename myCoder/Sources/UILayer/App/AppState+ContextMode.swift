@@ -2,9 +2,51 @@ import Foundation
 
 /// Режим контекста в состоянии приложения (директива 2026-12-05).
 ///
-/// Хранимые свойства режима живут в `AppState.swift`; здесь — выбор режима:
-/// гейт на внутреннюю модель, чтобы нерабочий режим нельзя было выбрать.
+/// Хранимые свойства режима живут в `AppState.swift`; здесь — проекции режима
+/// и выбор режима: гейт на внутреннюю модель, чтобы нерабочий режим нельзя
+/// было выбрать.
 extension AppState {
+    /// Режим, который реально применяется к ходу. Без назначенной внутренней
+    /// модели точечный и оркестратор не работают (собирать контекст некому),
+    /// поэтому ход идёт как обычный, а UI требует назначить модель.
+    package var effectiveContextMode: ContextMode {
+        ContextModeLogic.effectiveMode(
+            selected: contextMode,
+            hasInternalModel: !InternalModelStore.shared.models.isEmpty)
+    }
+
+    /// Сбор точечного контекста перед отправкой. Чтение — из эффективного
+    /// режима; запись оставлена для старых вызовов/тестов и переводится в
+    /// режим (`false` → обычный, `true` → точечный).
+    package var isPointContextEnabled: Bool {
+        get { ContextModeLogic.collectsPointContext(effectiveContextMode) }
+        set {
+            if !newValue {
+                contextMode = .normal
+            } else if contextMode == .normal {
+                contextMode = .pointContext
+            }
+        }
+    }
+
+    /// Внутренняя модель планирует запрос. Больше не отдельный переключатель:
+    /// точечный режим и оркестратор включают её сами.
+    package var isLocalQueryPlannerEnabled: Bool {
+        get { ContextModeLogic.usesInternalPlanner(effectiveContextMode) }
+        set {
+            if !newValue {
+                contextMode = .normal
+            } else if contextMode == .normal {
+                contextMode = .pointContext
+            }
+        }
+    }
+
+    /// Разбор «адвоката дьявола» после каждого ответа — только оркестратор.
+    package var runsDevilsAdvocate: Bool {
+        ContextModeLogic.runsDevilsAdvocate(effectiveContextMode)
+    }
+
 
     /// - Input: `mode` — режим, который просит пользователь.
     /// - Output: true, если режим применён; false, если ему не хватает

@@ -52,6 +52,23 @@ struct AppStateStoresTests {
         #expect(counter.count == 0)
     }
 
+    @Test("Ход, Git, сайдбар, листы, маршрут, вкладки и сервер не будят подписчиков AppState")
+    func otherOwnersDoNotWakeAppState() {
+        let state = makeState()
+        let counter = ChangeCounter()
+        counter.cancellable = state.objectWillChange.sink { _ in counter.count += 1 }
+        state.isLoading = true
+        state.streamingSessionIDs.insert("s1")
+        state.gitBranch = "feature"
+        state.workspaceFilterQuery = "app"
+        state.showSettings = true
+        state.modelRoutingRevision += 1
+        state.openChatTabs = []
+        state.serverConnected = true
+        #expect(counter.count == 0)
+        #expect(state.isLoading && state.gitBranch == "feature" && state.serverConnected)
+    }
+
     @Test("Остальные поля AppState по-прежнему публикуют изменения")
     func publishedFieldsStillPublish() {
         let state = makeState()

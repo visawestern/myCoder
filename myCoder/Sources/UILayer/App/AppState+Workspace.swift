@@ -142,4 +142,59 @@ extension AppState {
             projectKey: projectKey
         )
     }
+
+    /// - Input: прежний проект.
+    /// - Output: нет.
+    /// - What: перезапускает индекс файлов при смене проекта, проверяет базу
+    ///   нового проекта на целостность и ведёт историю переходов «назад/
+    ///   вперёд» (обрезка хвоста и добавление — под замком).
+    /// - Dependencies: `ProjectFileIndexWatcherLifecycleLogic`,
+    ///   `ProjectOpenIntegrity`, `navigationLock`.
+    func selectedWorkspaceDidChange(from previous: Workspace?) {
+        if ProjectFileIndexWatcherLifecycleLogic.shouldRestart(
+            oldProjectPath: previous?.path,
+            newProjectPath: selectedWorkspace?.path
+        ) {
+            updateProjectFileIndexWatcher(for: selectedWorkspace)
+        }
+        guard let workspace = selectedWorkspace else { return }
+
+        // E04 (Раздел 8 п.48): open-time integrity check — a corrupted
+        // per-project DB must surface an offer to restore the latest
+        // backup instead of silently crashing or serving stale data.
+        // Only on a real project switch: the workspace is reassigned on
+        // every click and git refresh, and each check read the whole
+        // database (audit 2026-12-11, F37).
+        let path = workspace.path
+        if previous?.path != path {
+            Task.detached(priority: .utility) {
+                if case .corrupt(let message) = ProjectOpenIntegrity.checkOnOpen(projectPath: path) {
+                    let alert = ProjectIntegrityAlert(projectPath: path, message: message)
+                    await MainActor.run { self.projectIntegrityAlert = alert }
+                }
+            }
+        }
+
+        navigationLock.lock()
+        guard !isNavigatingHistory else {
+            navigationLock.unlock()
+            return
+        }
+        if navigationHistory.isEmpty || navigationHistory.last?.id != workspace.id {
+            // Atomically recompute the safe truncation point under the lock:
+            // both the bounds check AND the mutation now happen on the same
+            // thread, so a concurrent didSet can't interleave.
+            if navigationIndex >= 0 && navigationIndex < navigationHistory.count {
+                let cutoff = navigationIndex + 1
+                if cutoff < navigationHistory.count {
+                    navigationHistory.removeSubrange(cutoff..<navigationHistory.count)
+                } else {
+                    navigationHistory = [navigationHistory[navigationIndex]]
+                }
+            }
+            navigationHistory.append(workspace)
+            navigationIndex = navigationHistory.count - 1
+        }
+        navigationLock.unlock()
+    }
 }

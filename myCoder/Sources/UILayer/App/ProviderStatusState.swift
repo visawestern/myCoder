@@ -14,6 +14,9 @@ package final class ProviderStatusState {
     /// bad URL, authentication failure, or unsupported response is actionable
     /// instead of looking like a mysterious empty model list.
     package var modelLoadMessages: [String: String] = [:]
+    /// Кэш статуса выбранного провайдера: служебный, представления за ним
+    /// не следят (они читают `connectivity`).
+    @ObservationIgnored package var connectedCache: (key: String, value: Bool, at: Date)?
 
     /// - Input: нет.
     /// - Output: пустое состояние.
