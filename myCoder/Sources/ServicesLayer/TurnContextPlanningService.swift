@@ -17,21 +17,10 @@ package enum TurnContextPlanningService {
                                     focusFiles: [String] = [],
                                     retries: InternalReviewRetries = InternalReviewRetries(),
                                     complete: (@Sendable ([DirectChatMessage]) async throws -> String)? = nil) async -> LocalQueryPlanResult {
-        let skillsRoot = MyCoderPaths.skillsDir(homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
-        let catalog = TurnEvidence.skillCatalog(directory: skillsRoot)
-        let recent = TurnContextCompiler.historySection(priorTurns).body
-        let facts = ProjectMemoryRanker.rank(memories, query: message, limit: 5)
-            .map { "[\($0.kind)] \($0.text)" }.joined(separator: "\n")
-        let taskContext = taskEvidence(history: recent, ledger: ledger?.summaryText ?? "", facts: facts,
-                                       rules: TurnEvidence.projectInstructions(projectPath: board.projectPath)?.body ?? "",
-                                       skills: catalog.map { "Skill \($0.id): \($0.summary)" }.joined(separator: "\n"))
-        let graphContext = (try? TurnEvidence.graph(projectPath: board.projectPath,
-                                                    query: message, records: records).body)
-            ?? "Граф недоступен; проверь зависимости поиском в коде."
-        let context = LocalPlannerContextBuilder.build(message: message, board: board, memories: memories,
-                                                       taskContext: taskContext, graphContext: graphContext,
-                                                       skillIDs: catalog.map(\.id),
-                                                       focusFiles: focusFiles)
+        let context = buildContext(
+            message: message, board: board, memories: memories, records: records,
+            priorTurns: priorTurns, ledger: ledger, focusFiles: focusFiles,
+            skillsRoot: MyCoderPaths.skillsDir(homeDirectory: FileManager.default.homeDirectoryForCurrentUser))
         // M1: per-role routing may inject the routed .planning transport; nil
         // keeps the default internal-model completion. Passthrough only — the
         // fallback semantics (catch → .fallback(reason:)) stay in the planner.
@@ -40,6 +29,33 @@ package enum TurnContextPlanningService {
         }
         return await InternalContextPlanner.plan(message: message, context: context, retries: retries)
     }
+
+    /// - Input: материалы хода, каталог навыков и источник графа кода.
+    /// - Output: контекст для запроса модели планирования.
+    /// - What: собирает реальные источники, но не вызывает модель.
+    /// - Dependencies: TurnEvidence, ProjectMemoryRanker, LocalPlannerContextBuilder.
+    static func buildContext(
+        message: String, board: ContextBoard, memories: [ProjectMemoryChunk],
+        records: [FileIndexRecord], priorTurns: [ChatHistoryBuilder.Turn],
+        ledger: TaskLedger?, focusFiles: [String], skillsRoot: URL,
+        buildGraph: (String, String, [FileIndexRecord]) throws -> String = { path, query, records in
+            try TurnEvidence.graph(projectPath: path, query: query, records: records).body
+        }
+    ) -> LocalPlannerContext {
+        let catalog = TurnEvidence.skillCatalog(directory: skillsRoot)
+        let recent = TurnContextCompiler.historySection(priorTurns).body
+        let facts = ProjectMemoryRanker.rank(memories, query: message, limit: 5)
+            .map { "[\($0.kind)] \($0.text)" }.joined(separator: "\n")
+        let taskContext = taskEvidence(history: recent, ledger: ledger?.summaryText ?? "", facts: facts,
+                                       rules: TurnEvidence.projectInstructions(projectPath: board.projectPath)?.body ?? "",
+                                       skills: catalog.map { "Skill \($0.id): \($0.summary)" }.joined(separator: "\n"))
+        let graphContext = (try? buildGraph(board.projectPath, message, records))
+            ?? "Граф недоступен; проверь зависимости поиском в коде."
+        return LocalPlannerContextBuilder.build(message: message, board: board, memories: memories,
+                                               taskContext: taskContext, graphContext: graphContext,
+                                               skillIDs: catalog.map(\.id), focusFiles: focusFiles)
+    }
+
     /// Reserve room for every source so a long transcript cannot evict rules or memory.
     /// - Input: `history` — String, `ledger` — String, `facts` — String, `rules` — String, `skills` — String
     /// - Output: String

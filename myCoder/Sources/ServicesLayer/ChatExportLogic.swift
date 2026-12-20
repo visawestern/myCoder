@@ -118,19 +118,22 @@ package enum ChatExportLogic {
         entries(from: messages) { SecretRedactor.redact($0) }
     }
 
-    /// - Input: messages, an opt-in JSON status marker and a redactor for typed tool fields.
+    /// - Input: messages, a JSON-only progress flag and a redactor for typed tool fields.
     /// - Output: the existing display entries with redacted tool fields.
     /// - What: enables structured redaction for JSON while leaving text formats unchanged.
     /// - Dependencies: MessageDisplayLogic, MessageContentSanitizerLogic, ChatExportStreamingLogic.
-    private static func entries(from messages: [Message], includeNativeStatus: Bool = false,
+    private static func entries(from messages: [Message], includeProgressStatus: Bool = false,
                                 redactToolField: (String) -> String) -> [MessageExport] {
-        // Display normalization may fold live, empty rows into their neighbors.
-        // Track the status from the original snapshot, not from merged previews.
-        var pendingNativeIDs = includeNativeStatus
-            ? Set(messages.filter(ChatExportStreamingLogic.hasIncompleteNativeToolCall).map(\.id))
-            : []
-        let visibleEntries = MessageDisplayLogic.messagesForDisplay(messages).compactMap { message -> MessageExport? in
-            let nativeStatus = pendingNativeIDs.remove(message.id) != nil
+        // Display normalization can fold away rows with no visible text.
+        // JSON keeps progress from the original snapshot, without its hidden payload.
+        let progress: [String: MessageExport] = includeProgressStatus
+            ? Dictionary(messages.compactMap { message in
+                jsonProgressEntry(message).map { (message.id, $0) }
+            }, uniquingKeysWith: { first, _ in first })
+            : [:]
+        let visibleEntries = MessageDisplayLogic.messagesForDisplay(messages).compactMap {
+            message -> (String, MessageExport)? in
+            let snapshotStatus = progress[message.id]
             let split = ChatExportStreamingLogic.split(message)
             var textChunks: [String] = []
             var tools: [ToolActivity] = []
@@ -155,27 +158,39 @@ package enum ChatExportLogic {
                let sanitized = MessageContentSanitizerLogic.sanitizedTextPart(split.content) {
                 text = sanitized
             }
-            guard !text.isEmpty || !tools.isEmpty || split.partialToolCall != nil || nativeStatus else { return nil }
+            guard !text.isEmpty || !tools.isEmpty || split.partialToolCall != nil else { return nil }
             let role: String
             switch message.role {
             case .user: role = "User"
             case .assistant: role = "Assistant"
             case .system: role = "System"
             }
-            let state = ChatExportStreamingLogic.state(of: message)
-            return MessageExport(role: role, text: SecretRedactor.redact(text), tools: tools,
-                                 isStreaming: nativeStatus || state == ChatExportStreamingLogic.streamingState,
-                                 partialToolCall: split.partialToolCall.map { SecretRedactor.redact($0) },
-                                 hasIncompleteNativeToolCall: nativeStatus,
-                                 isInterrupted: state == ChatExportStreamingLogic.interruptedState)
+            let state = snapshotStatus?.state ?? ChatExportStreamingLogic.state(of: message)
+            let entry = MessageExport(role: role, text: SecretRedactor.redact(text), tools: tools,
+                                      isStreaming: state == ChatExportStreamingLogic.streamingState,
+                                      partialToolCall: split.partialToolCall.map { SecretRedactor.redact($0) },
+                                      hasIncompleteNativeToolCall: snapshotStatus?.hasIncompleteNativeToolCall ?? false,
+                                      isInterrupted: state == ChatExportStreamingLogic.interruptedState)
+            return (message.id, entry)
         }
-        guard !pendingNativeIDs.isEmpty else { return visibleEntries }
-        // If a live row vanished entirely, preserve only its status, not hidden text or metadata.
-        return visibleEntries + messages.compactMap { message in
-            guard pendingNativeIDs.remove(message.id) != nil else { return nil }
-            return MessageExport(role: "Assistant", text: "", tools: [], isStreaming: true,
-                                 hasIncompleteNativeToolCall: true)
-        }
+        guard !progress.isEmpty else { return visibleEntries.map { $0.1 } }
+        // Where an otherwise hidden row is needed for its state, keep its original position.
+        var orderedEntries = progress
+        for (id, entry) in visibleEntries { orderedEntries[id] = entry }
+        return messages.compactMap { orderedEntries.removeValue(forKey: $0.id) }
+    }
+
+    /// - Input: a row in the original export snapshot.
+    /// - Output: an empty JSON entry carrying only live or stopped progress, or nil.
+    /// - What: the absence of visible content does not make an assistant turn finished.
+    /// - Dependencies: ChatExportStreamingLogic, Message.
+    private static func jsonProgressEntry(_ message: Message) -> MessageExport? {
+        guard message.role == .assistant else { return nil }
+        let isStreaming = ChatExportStreamingLogic.isInProgress(message)
+        guard isStreaming || message.wasInterrupted else { return nil }
+        return MessageExport(role: "Assistant", text: "", tools: [], isStreaming: isStreaming,
+                             hasIncompleteNativeToolCall: ChatExportStreamingLogic.hasIncompleteNativeToolCall(message),
+                             isInterrupted: message.wasInterrupted)
     }
 
     /// - Input: `messages`.
@@ -270,7 +285,7 @@ package enum ChatExportLogic {
                 "messages": messages.map(fullMessage)
             ]
         } else {
-            let jsonEntries = entries(from: messages, includeNativeStatus: true,
+            let jsonEntries = entries(from: messages, includeProgressStatus: true,
                                       redactToolField: RawDiagnosticRedaction.redact)
             root = [
                 "title": title,
@@ -351,7 +366,7 @@ package enum ChatExportLogic {
     package static func content(for variant: ChatExportVariant, messages: [Message],
                         title: String, exportedAt: Date = Date()) -> String? {
         let jsonVariant = variant == .copyFullJSON || variant == .saveJSON
-        guard (jsonVariant && messages.contains(where: ChatExportStreamingLogic.hasIncompleteNativeToolCall))
+        guard (jsonVariant && messages.contains { jsonProgressEntry($0) != nil })
                 || hasContent(messages) else { return nil }
         let text: String
         switch variant {

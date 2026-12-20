@@ -152,6 +152,29 @@ class DiffCoverageGitTests(unittest.TestCase):
         self.assertIn("0.0%", low.stdout)
         self.assertNotIn("отчёт LCOV", low.stderr)
 
+    def test_duplicate_file_records_or_source_aliases_are_not_a_coverage_result(self):
+        source = self.write("Sources/Measure.swift", OLD_SWIFT)
+        self.commit()
+        self.write("Sources/Measure.swift", NEW_SWIFT)
+        self.git("add", ".")
+        diff = self.diff()
+
+        def record(path, covered):
+            return f"SF:{path}\nDA:5,1\nDA:6,{covered}\nLF:2\nLH:{1 + covered}\nend_of_record\n"
+
+        low = record(source, 0)
+        self.assertEqual(self.report(diff, low).returncode, 1)
+        self.assertEqual(self.report(diff, record("Sources/Measure.swift", 1)).returncode, 0)
+        for alias in (str(source), f"{self.root}/./Sources/Measure.swift", "Sources/Measure.swift",
+                      "./Sources/Measure.swift"):
+            for records in (low + record(alias, 1), record(alias, 1) + low):
+                with self.subTest(alias=alias, records=records):
+                    result = self.report(diff, records)
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn("отчёт LCOV", result.stderr)
+                    self.assertIn("запис", result.stderr)
+                    self.assertEqual(result.stdout, "")
+
     def test_llvm_summary_overcount_is_ignored_only_for_unscored_records(self):
         source = self.write("Sources/Measure.swift", OLD_SWIFT)
         self.commit()
@@ -220,6 +243,8 @@ class DiffCoverageGitTests(unittest.TestCase):
                 with self.subTest(record=bad), self.assertRaises(ValueError):
                     parse_lcov(bad, **opts)
             self.assertEqual(invoked.call_count, 1)
+            relative_records = records.replace(f"SF:{source}", "SF:Tests/Changed.swift")
+            self.assertEqual(parse_lcov(relative_records, **opts), {"Tests/Changed.swift": {1: 1, 3: 0}})
         with patch("diff_coverage.subprocess.run", side_effect=subprocess.TimeoutExpired("llvm-cov", 15)):
             verifier = native_line_verifier(self.root, binary, profile)
             with self.assertRaises(ValueError):

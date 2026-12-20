@@ -36,6 +36,8 @@ def parse_lcov(text, *, is_measured_path=None, verify_measured_path=None):
             current = line[3:].strip()
             if not current:
                 raise ValueError(f"строка {position}: пустое имя файла SF")
+            if current in files:
+                raise ValueError(f"строка {position}: повторная запись SF")
             executable, totals = {}, {}
         elif line == "end_of_record":
             if current is None:
@@ -55,7 +57,7 @@ def parse_lcov(text, *, is_measured_path=None, verify_measured_path=None):
                         or (is_measured_path(current) and
                             (verify_measured_path is None or not verify_measured_path(current, executable)))):
                     raise ValueError(f"строка {position}: итог {mismatch} не совпадает с DA")
-            files.setdefault(current, {}).update(executable)
+            files[current] = executable
             current = None
         elif line.startswith(("DA:", "LF:", "LH:")):
             if current is None:
@@ -128,7 +130,7 @@ def native_line_verifier(root, binary, profile):
     @lru_cache(maxsize=16)
     def load(path):
         try:
-            path = Path(path).resolve(strict=True)
+            path = (root / path).resolve(strict=True)
             path.relative_to(root)
             with path.open("rb") as original:
                 source = original.read(_MAX_SWIFT_SOURCE_BYTES + 1)
@@ -231,7 +233,8 @@ def relative(path, root):
     - Output: путь относительно корня (или исходный).
     - What: lcov пишет абсолютные SF-пути, diff — относительные."""
     try:
-        return str(Path(path).resolve().relative_to(Path(root).resolve()))
+        base = Path(root).resolve()
+        return str((base / path).resolve().relative_to(base))
     except (ValueError, OSError):
         return path
 
@@ -257,13 +260,18 @@ def report_with_missing(coverage, changed, root):
     - Output: (строки отчёта, изменённые Swift-файлы без данных покрытия).
     - What: называет отсутствующие в LCOV файлы. Пустая запись SF —
       отдельный случай: отчёт явно не указывает ни одной исполняемой строки."""
-    coverage = {relative(path, root): lines for path, lines in coverage.items()}
+    by_path = {}
+    for source, lines in coverage.items():
+        path = relative(source, root)
+        if path in by_path:
+            raise ValueError(f"несколько записей SF для одного файла: {path}")
+        by_path[path] = lines
     rows = []
     missing = []
     for path, lines in sorted(changed.items()):
         if not path.endswith(".swift"):
             continue
-        covered = coverage.get(path)
+        covered = by_path.get(path)
         if covered is None:
             missing.append(path)
             continue
@@ -391,11 +399,11 @@ def main(argv=None):
             is_measured_path=lambda source: relative(source, args.root) in measured,
             verify_measured_path=verifier,
         )
+        rows, missing = report_with_missing(coverage, changed, args.root)
     except (OSError, UnicodeError) as error:
         parser.error(f"не удалось прочитать отчёт LCOV ({type(error).__name__})")
     except ValueError as error:
         parser.error(f"некорректный отчёт LCOV: {error}")
-    rows, missing = report_with_missing(coverage, changed, args.root)
     rows, overall, passed = summarize(rows, args.threshold)
     print(render(rows, overall, args.threshold, missing))
     return 0 if passed else 1
