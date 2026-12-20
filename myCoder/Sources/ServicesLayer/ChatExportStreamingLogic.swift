@@ -14,9 +14,8 @@ package enum ChatExportStreamingLogic {
     package static let streamingState = "streaming"
     /// Значение поля `state` для законченного хода.
     package static let finishedState = "finished"
-    /// Значение поля `state` для хода, который закончился (стоп, ошибка,
-    /// обрыв лимитом) посреди вызова: вызов без результата или недописанный
-    /// ```tool блок; у такого вызова то же `state`.
+    /// Значение поля `state` для остановленного хода или хода, оборванного
+    /// посреди вызова без результата или записи ```tool блока.
     package static let interruptedState = "interrupted"
     /// Значение поля `state` у вызова инструмента идущего хода, который ещё
     /// не вернул результат (нативный или уже разобранный текстовый вызов).
@@ -54,14 +53,13 @@ package enum ChatExportStreamingLogic {
     /// - Input: сообщение чата.
     /// - Output: `"streaming"`, `"interrupted"` или `"finished"`.
     /// - What: однозначная метка состояния для экспорта: идущий ход —
-    ///   streaming; законченный ход, оборванный посреди вызова (вызов без
-    ///   результата или недописанный ```tool блок в тексте), — interrupted;
+    ///   streaming; остановленный или оборванный посреди вызова — interrupted;
     ///   иначе finished.
     /// - Dependencies: `isInProgress`, `isUnfinishedCall`, `hasOpenToolFence`.
     package static func state(of message: Message) -> String {
         if isInProgress(message) { return streamingState }
         guard message.role == .assistant else { return finishedState }
-        let interrupted = hasOpenToolFence(message)
+        let interrupted = message.wasInterrupted || hasOpenToolFence(message)
             || message.parts.contains { isUnfinishedCall($0, in: message) }
         return interrupted ? interruptedState : finishedState
     }

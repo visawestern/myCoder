@@ -105,13 +105,9 @@ extension AppState {
     /// - What: Set the goal on the selected session, persist in-memory and to the DB so it survives restarts (plan Раздел 5 Блок 1 п.10).
     /// - Dependencies: `SessionGoalPersistenceLogic.normalizedGoal`
     package func setCurrentSessionGoal(_ goal: String) {
-        guard var session = selectedSession else { return }
+        guard let sessionID = sessionRecords.selectedID else { return }
         let value = SessionGoalPersistenceLogic.normalizedGoal(goal)
-        session.sessionGoal = value
-        selectedSession = session
-        if let idx = sessions.firstIndex(where: { $0.id == session.id }) {
-            sessions[idx].sessionGoal = value
-        }
-        databaseBridge.setSessionGoal(sessionId: session.id, goal: value)
+        updateSessionRecord(id: sessionID) { $0.sessionGoal = value }
+        databaseBridge.setSessionGoal(sessionId: sessionID, goal: value)
     }
 }

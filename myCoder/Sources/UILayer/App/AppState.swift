@@ -46,18 +46,7 @@ package class AppState: ObservableObject {
     @Published package var selectedProject: Project?
     @Published package var selectedTask: TaskItem?
     @Published package var projects: [Project] = []
-    @Published package var sessions: [ChatSession] = []
-    @Published package var selectedSession: ChatSession? {
-        didSet {
-            // Любая смена чата убирает визард, открытый над другим чатом.
-            if oldValue?.id != selectedSession?.id {
-                presentation.projectlessBindingSelectionGeneration = UUID()
-                hideSpecWizardIfHostLeft()
-            }
-            // Режим контекста — на каждый чат: применяем сохранённый режим сессии.
-            applyContextModeForSelectedSession()
-        }
-    }
+    @Published var sessionRecords = SessionRecordsState()
     /// Enable the in-input command palette dropdown (plan Раздел 6 Блок 3 п.30); saved across launches (M11).
     @Published package var inputDropdownEnabled = true { didSet { defaults.set(inputDropdownEnabled, forKey: "com.mycoder.inputDropdownEnabled") } }
     /// Paths the user explicitly left this session. Restarting the app forgets

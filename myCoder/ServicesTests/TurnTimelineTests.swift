@@ -129,4 +129,64 @@ struct TurnTimelineTests {
             "⏱ ход прерван за 3.00 с: фон 0.00 · модель 3.00 · ремонт 0.00 · одобрение 0.00 · "
             + "инструменты 0.00 · вне этапов 0.00 · оборван на этапе «модель»"))
     }
+
+    @Test("Ход Direct включает подготовку и вывод результата и публикует один итог")
+    func callerTimelineSpansPreparationAndDelivery() async throws {
+        let clock = VirtualClock()
+        let timing = TurnTimeline(now: { clock.now })
+        timing.beginPreparation()
+        clock.spend(4)
+        let engine = TurnEngine(
+            transport: SlowTransport(clock: clock), executor: SlowExecutor(clock: clock),
+            approvals: SlowApproval(clock: clock), repairer: SlowRepairer(clock: clock))
+        let recorder = Recorder()
+        try await engine.run(
+            TurnRequest(messages: [DirectChatMessage(role: "user", content: "создай a.txt")],
+                        model: "m", toolMessageStyle: .text),
+            maxIterations: 4, userTimeline: timing) { await recorder.add($0) }
+        let events = await recorder.events
+        #expect(events.first == .console("⏱ контекст и подготовка: 4.00 с"))
+        #expect(events.last == .finished(finishReason: "stop"))
+        #expect(!events.contains {
+            if case .console(let line) = $0 { return line.hasPrefix("⏱ ход ") }
+            return false
+        })
+        timing.beginDelivery()
+        clock.spend(1)
+        #expect(timing.summary(completed: true) ==
+            "⏱ ход завершён за 10.75 с: контекст и подготовка 4.00 · фон 0.00 · модель 4.00 · ремонт 1.00 · "
+            + "одобрение 0.25 · инструменты 0.50 · запись результата 1.00 · вне этапов 0.00")
+        #expect(timing.summary(completed: true) == nil)
+    }
+
+    @Test("Stop до отправки и во время модели: каждое время остаётся в своём ходе")
+    func callerIsolatesCancellationAndCountsItsPartialInterval() async {
+        let clock = VirtualClock()
+        let preparing = TurnTimeline(now: { clock.now })
+        preparing.beginPreparation()
+        clock.spend(1)
+        let streaming = TurnTimeline(now: { clock.now })
+        streaming.beginPreparation()
+        clock.spend(2)
+        #expect(preparing.summary(completed: false) ==
+            "⏱ ход прерван за 3.00 с: контекст и подготовка 3.00 · фон 0.00 · модель 0.00 · ремонт 0.00 · "
+            + "одобрение 0.00 · инструменты 0.00 · вне этапов 0.00 · оборван на этапе «контекст и подготовка»")
+        let engine = TurnEngine(
+            transport: SlowTransport(clock: clock, failAfter: 3), executor: SlowExecutor(clock: clock),
+            approvals: SlowApproval(clock: clock))
+        let recorder = Recorder()
+        await #expect(throws: CancellationError.self) {
+            try await engine.run(
+                TurnRequest(messages: [DirectChatMessage(role: "user", content: "x")], model: "m"),
+                userTimeline: streaming) { await recorder.add($0) }
+        }
+        let events = await recorder.events
+        #expect(events == [.console("⏱ контекст и подготовка: 2.00 с")])
+        streaming.beginDelivery()
+        clock.spend(0.5)
+        #expect(streaming.summary(completed: false) ==
+            "⏱ ход прерван за 5.50 с: контекст и подготовка 2.00 · фон 0.00 · модель 3.00 · ремонт 0.00 · "
+            + "одобрение 0.00 · инструменты 0.00 · запись результата 0.50 · вне этапов 0.00 · оборван на этапе «модель»")
+        #expect(streaming.summary(completed: false) == nil)
+    }
 }

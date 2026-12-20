@@ -36,7 +36,7 @@ in one native SwiftUI application.
 
 ## Status
 
-<!-- project-facts --> 18 SwiftPM targets · 1,085 Swift source files · 179,778 source lines · 8,559 `@Test` and 1,199 `@Suite` occurrences
+<!-- project-facts --> 18 SwiftPM targets · 1,091 Swift source files · 180,017 source lines · 8,569 `@Test` and 1,202 `@Suite` occurrences
 
 The full product capability set is described by activity in
 [`TECHNICAL_SPECIFICATION.md`](TECHNICAL_SPECIFICATION.md). The canonical user-story/status

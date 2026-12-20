@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import plistlib
+import shlex
 import shutil
 import subprocess
 import sys
@@ -45,7 +46,6 @@ class DigestTests(unittest.TestCase):
             self.assertNotEqual(bundle_digest("A", [bundle]), original)
 
 
-@unittest.skipUnless(Path("/usr/libexec/PlistBuddy").is_file(), "build-app.sh requires macOS")
 class ReleaseBuildTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -54,7 +54,14 @@ class ReleaseBuildTests(unittest.TestCase):
         scripts = self.root / "scripts"
         scripts.mkdir(parents=True)
         source = Path(__file__).resolve().parent
-        shutil.copy2(source.parent / "build-app.sh", self.root)
+        tools = self.root / "bin"
+        tools.mkdir()
+        plist_buddy = tools / "PlistBuddy"
+        driver = (source.parent / "build-app.sh").read_text()
+        # Keep macOS-only preflight deterministic without using the real system tools.
+        (self.root / "build-app.sh").write_text(
+            driver.replace("/usr/libexec/PlistBuddy", shlex.quote(str(plist_buddy)))
+        )
         shutil.copy2(source / "bundle_digest.py", scripts)
         resources = self.root / "myCoder/Resources"
         resources.mkdir(parents=True)
@@ -74,11 +81,30 @@ class ReleaseBuildTests(unittest.TestCase):
         self.asset.parent.mkdir(parents=True)
         self.asset.write_text("text")
 
-        tools = self.root / "bin"
-        tools.mkdir()
         self.env = dict(PATH=f"{tools}:/usr/bin:/bin", CODESIGN_IDENTITY="Test identity",
                         MYCODER_BUILD_JOBS="3", MYCODER_SCOPED_TEST_TARGET="MyCoderCoreTests",
                         PYTHON=sys.executable)
+        self.stub(tools / "uname", 'test "$1" = -s && echo Darwin')
+        self.stub(tools / "stat", 'test "$1" = -f && wc -c < "$3"')
+        self.stub(plist_buddy, """
+            exec "$PYTHON" -c '
+import plistlib
+from pathlib import Path
+import sys
+
+assert sys.argv[1] == "-c"
+operation, key, *value = sys.argv[2].split()
+path = Path(sys.argv[3])
+data = plistlib.loads(path.read_bytes())
+if operation == "Print" and not value:
+    print(data[key[1:]])
+elif operation == "Set" and len(value) == 1:
+    data[key[1:]] = value[0]
+    path.write_bytes(plistlib.dumps(data))
+else:
+    raise SystemExit("unexpected PlistBuddy arguments")
+' "$@"
+        """)
         self.stub(tools / "swift", """
             test -z "${MYCODER_SCOPED_TEST_TARGET:-}"
             echo "record swift $*"
@@ -99,7 +125,13 @@ class ReleaseBuildTests(unittest.TestCase):
         self.stub(tools / "lipo", """
             case "$1" in
                 -create) test "${MERGE_RESULT:-0}" = 0 && cat "$2" "$3" > "$5" ;;
-                -archs) echo "fake" ;;
+                -archs)
+                    case "$(cat "$2")" in
+                        x86arm|"x86new arm") echo "x86_64 arm64" ;;
+                        x86|testing|"new executable") echo "x86_64" ;;
+                        *) exit 79 ;;
+                    esac
+                    ;;
                 *) exit 77 ;;
             esac
         """)

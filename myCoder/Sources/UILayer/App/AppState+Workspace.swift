@@ -91,19 +91,23 @@ extension AppState {
             MyCoderAPIServer.appendLog("🗑 removed stale sidebar chat: id=\(session.id)")
             return
         }
-        if let workspace = workspaces.first(where: { session.belongs(to: $0) }) {
+        // Navigation can come from a sidebar snapshot captured before a rename,
+        // context-mode update, or project binding. Use the current record if loaded.
+        let current = sessionRecords.record(for: session.id) ?? session
+        if let workspace = workspaces.first(where: { current.belongs(to: $0) }) {
             selectWorkspace(workspace)
-        } else if session.directory == ChatSession.standaloneProjectKey,
+        } else if current.directory == ChatSession.standaloneProjectKey,
                   selectedWorkspace?.id != ChatSession.standaloneProjectKey {
             // Чат без проекта не принадлежит ни одному проекту: без этого
             // оставался прежний проект (его плашка в шапке, его визард) на
             // любом пути выбора — сайдбар, вкладка, REST, уведомление.
             selectNoProject()
         }
-        selectedSession = session
+        selectedSession = current
+        let selected = selectedSession ?? current
         // Чат визарда показывает свой незаконченный визард.
-        presentSpecWizardIfWizardChat(session)
-        restoreSelection(for: session)
+        presentSpecWizardIfWizardChat(selected)
+        restoreSelection(for: selected)
         // Restore the chat's plan from the program database instead of
         // clearing it: a relaunch used to show "Нет шагов" for a chat whose
         // checklist was already built (user directive 2026-11-13).

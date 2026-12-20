@@ -53,6 +53,15 @@ struct MessageMetadataCodecTests {
         let decoded = MessageMetadataCodec.decode(legacyJSON)
         #expect(decoded.sendInfo == info)
         #expect(decoded.contextSummary == nil)
+        #expect(!decoded.wasInterrupted)
+    }
+
+    @Test("Остановка сохраняется даже без прочих метаданных")
+    func interruptedIsAnIndependentMetadataValue() throws {
+        let stored = try #require(MessageMetadataCodec.encode(sendInfo: nil, contextSummary: nil, wasInterrupted: true))
+        #expect(MessageMetadataCodec.decode(stored) == MessageMetadataCodec.Decoded(wasInterrupted: true))
+        #expect(MessageMetadataCodec.encode(sendInfo: nil, contextSummary: nil) == nil)
+        #expect(!MessageMetadataCodec.decode(#"{"contextSummary":"Earlier envelope"}"#).wasInterrupted)
     }
 
     @Test("Пустые метаданные дают nil без падения")

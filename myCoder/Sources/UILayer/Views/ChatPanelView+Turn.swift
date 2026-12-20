@@ -529,15 +529,9 @@ extension ChatPanelView {
                     // Самый полный текст из всех источников (content/части/
                     // стрим/finalText хода), а не только content: иначе проза
                     // заменялась заглушкой (P0, чат «2. доделай план»).
-                    let kept = MessageResponseMergeLogic.stoppedDisplayText(
-                        content: msg.content,
-                        parts: msg.parts,
-                        streamingText: streamedText,
-                        finalText: outcome.finalText,
-                        placeholder: L.t(AppLocalizationKey.locGenerationStopped)
-                    )
-                    msg.content = kept
-                    MessageResponseMergeLogic.upsertTextPart(&msg.parts, text: kept)
+                    MessageResponseMergeLogic.finalizeStoppedResponse(
+                        &msg, streamingText: streamedText, finalText: outcome.finalText,
+                        placeholder: L.t(AppLocalizationKey.locGenerationStopped))
                 case .failed(let message):
                     msg.content = message
                 }

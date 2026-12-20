@@ -103,15 +103,17 @@ extension AppState {
     /// - What: Store the current provider/model on the open chat so reopening it restores the same selection.
     /// - Dependencies: нет
     package func persistSelectionToSelectedSession() {
-        guard let sessionID = selectedSession?.id else { return }
-        if let index = sessions.firstIndex(where: { $0.id == sessionID }) {
-            sessions[index].modelID = selectedModel
-            sessions[index].providerID = selectedProviderID
+        guard let sessionID = sessionRecords.selectedID else { return }
+        let modelID = selectedModel
+        let providerID = selectedProviderID
+        updateSessionRecord(id: sessionID) {
+            $0.modelID = modelID
+            $0.providerID = providerID
         }
         databaseBridge.setSessionModel(
             sessionId: sessionID,
-            modelID: selectedModel,
-            providerID: selectedProviderID
+            modelID: modelID,
+            providerID: providerID
         )
     }
 

@@ -70,14 +70,9 @@ extension AppState {
     ///   Запись глобального дефолта при этом подавляется флагом.
     /// - Dependencies: `ContextModeLogic.migrated`.
     package func applyContextModeForSelectedSession() {
-        // Выбранная сессия могла быть stale-копией без raw (восстановление
-        // при запуске): тогда режим берётся из свежезагруженного списка.
-        let loadedRaw = selectedSession.flatMap { selected in
-            sessions.first(where: { $0.id == selected.id })?.contextModeRaw
-        }
         let target = ContextModeLogic.resolved(
             sessionRaw: selectedSession?.contextModeRaw,
-            loadedRaw: loadedRaw,
+            loadedRaw: nil,
             stored: defaults.string(forKey: ContextMode.storageKey),
             legacyPointContext: defaults.object(forKey: "com.mycoder.pointContextEnabled") as? Bool ?? true)
         applyingContextModeFromSession = true
@@ -86,17 +81,14 @@ extension AppState {
     }
 
     /// - Input: нет — выбранная сессия и текущий `contextMode`.
-    /// - Output: нет — режим записан в копию сессии, массив и БД.
+    /// - Output: нет — режим записан в запись сессии и БД.
     /// - What: вызывается из didSet `contextMode` при пользовательском
     ///   изменении; зеркалит `setCurrentSessionGoal`.
     /// - Dependencies: `DatabaseBridge.setSessionContextMode`.
     package func persistContextModeToSelectedSession() {
-        guard var session = selectedSession else { return }
-        session.contextModeRaw = contextMode.rawValue
-        selectedSession = session
-        if let idx = sessions.firstIndex(where: { $0.id == session.id }) {
-            sessions[idx].contextModeRaw = contextMode.rawValue
-        }
-        databaseBridge.setSessionContextMode(sessionId: session.id, modeRaw: contextMode.rawValue)
+        guard let sessionID = sessionRecords.selectedID else { return }
+        let raw = contextMode.rawValue
+        updateSessionRecord(id: sessionID) { $0.contextModeRaw = raw }
+        databaseBridge.setSessionContextMode(sessionId: sessionID, modeRaw: raw)
     }
 }

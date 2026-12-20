@@ -508,7 +508,8 @@ package enum DirectChatStreamer {
                 continuationsUsed: continuationCount,
                 wireEvidence: part.wireEvidence.retainingContribution(
                     readCompleted: readCompletedNormally && !box.reconnectRequested,
-                    combined: combinedContent, previousBytes: previousBytes)
+                    combined: combinedContent, previousBytes: previousBytes),
+                reportedProviderError: part.reportedProviderError
             )
         }
     }

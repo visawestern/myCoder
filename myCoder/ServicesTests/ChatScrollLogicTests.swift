@@ -496,8 +496,11 @@ struct ChatScrollLogicTests {
         // явный фокус на сообщение из уведомления. Больше ничего:
         // асинхронная компенсация пагинации скролл не двигает, а догрузки
         // страниц больше нет (2026-12-12).
-        let moves = source.components(separatedBy: "proxy.scrollTo(").count - 1
-        #expect(moves == 3)
+        let focus = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+MessageFocus.swift")
+        let tailMoves = source.components(separatedBy: "proxy.scrollTo(").count - 1
+        let focusMoves = focus.components(separatedBy: "proxy.scrollTo(").count - 1
+        #expect(tailMoves == 2)
+        #expect(focusMoves == 1)
     }
 
 

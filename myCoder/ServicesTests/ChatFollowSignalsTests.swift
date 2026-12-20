@@ -168,8 +168,8 @@ struct ChatFollowSignalsTests {
         let paging = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Paging.swift")
         let panel = try RepoRoot.chatPanelSourceText
         #expect(scroll.contains("func releaseTailFollow()"))
-        let focus = try #require(scroll.range(of: "func revealFocusedMessage"))
-        #expect(scroll[focus.lowerBound...].prefix(400).contains("releaseTailFollow()"))
+        let focus = try #require(panel.range(of: "func revealFocusedMessage"))
+        #expect(panel[focus.lowerBound...].prefix(400).contains("releaseTailFollow()"))
         let reveal = try #require(paging.range(of: "func revealNavigatorMessage"))
         #expect(paging[reveal.lowerBound...].prefix(600).contains("releaseTailFollow()"))
         #expect(panel.contains("ChatScrollBridge.shared.onGeometryChange = {"))

@@ -17,6 +17,8 @@ extension ChatPanelView {
         existingUserMessageID: String? = nil,
         sessionID explicitSessionID: String? = nil
     ) async {
+        let directTimeline = TurnTimeline()
+        directTimeline.beginPreparation()
         guard let prepared = await prepareDirectSendTurn(
             text: text,
             files: files,
@@ -25,7 +27,12 @@ extension ChatPanelView {
             retryPlan: retryPlan,
             existingUserMessageID: existingUserMessageID,
             explicitSessionID: explicitSessionID
-        ) else { return }
+        ) else {
+            if Task.isCancelled {
+                await recordDirectTiming(directTimeline, sessionID: explicitSessionID ?? retryPlan?.sessionID, completed: false)
+            }
+            return
+        }
         let assistantID = prepared.assistantID
         let selectedID = prepared.selectedID
         let messageID = prepared.messageID
@@ -56,7 +63,12 @@ extension ChatPanelView {
             agentMode: agentMode, priorTurnsForContext: priorTurnsForContext,
             text: text, focusFiles: prepared.focusFiles
         )
-        if await abandonCancelledTurnIfNeeded(sendSessionID: sendSessionID) { return }
+        if await abandonCancelledTurnIfNeeded(sendSessionID: sendSessionID) {
+            if prepared.capturedRoute.primary != nil {
+                await recordDirectTiming(directTimeline, sessionID: sendSessionID, completed: false)
+            }
+            return
+        }
         let pointContextRecords = directContext.pointContextRecords
         let projectMemories = directContext.projectMemories
         let taskLedger = directContext.taskLedger
@@ -233,7 +245,12 @@ extension ChatPanelView {
                 ? ContextAssemblyLogLogic.report(from: finalizedLog)
                 : nil
         }
-        if await abandonCancelledTurnIfNeeded(sendSessionID: sendSessionID) { return }
+        if await abandonCancelledTurnIfNeeded(sendSessionID: sendSessionID) {
+            if prepared.capturedRoute.primary != nil {
+                await recordDirectTiming(directTimeline, sessionID: sendSessionID, completed: false)
+            }
+            return
+        }
         let modelText: String
         switch route {
         case .openAICompatible:
@@ -287,7 +304,12 @@ extension ChatPanelView {
             appState.isLoading = true
             streamingText = ""
             return turn
-        }) else { return }
+        }) else {
+            if prepared.capturedRoute.primary != nil {
+                await recordDirectTiming(directTimeline, sessionID: sendSessionID, completed: false)
+            }
+            return
+        }
 
         // M1: per-role routing executes the whole role graph locally. It runs
         // BEFORE the route guard: a routed send never uses the composer's
@@ -337,8 +359,12 @@ extension ChatPanelView {
                     preparation: preparation,
                     instruction: instruction,
                     agentMode: agentMode,
-                    isProjectlessTurn: prepared.capturedProjectRoot.isEmpty
+                    isProjectlessTurn: prepared.capturedProjectRoot.isEmpty,
+                    userTimeline: directTimeline
                 )
+                // Stop or supersession before dispatch leaves preparation open.
+                // A normal or handled failure already consumed its receipt.
+                await recordDirectTiming(directTimeline, sessionID: sendSessionID, completed: false)
                 return
             }
 

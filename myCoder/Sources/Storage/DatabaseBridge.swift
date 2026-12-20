@@ -526,7 +526,8 @@ package final class DatabaseBridge: ObservableObject, Sendable {
                     usage: message.usage,
                     metadata: MessageMetadataCodec.encode(
                         sendInfo: message.sendInfo,
-                        contextSummary: message.contextSummary
+                        contextSummary: message.contextSummary,
+                        wasInterrupted: message.wasInterrupted
                     ),
                     isFinished: message.isFinished
                 )
