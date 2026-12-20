@@ -88,6 +88,9 @@ package final class DeadlineTimer: @unchecked Sendable {
                 return false
             }
             condition.unlock()
+            // Несколько сроков могли истечь, пока поток вызывал предыдущий callback.
+            // Стабильная сортировка сохраняет порядок постановки при равных сроках.
+            due.sort { $0.due < $1.due }
             for entry in due {
                 entry.fire()
             }
