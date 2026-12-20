@@ -14,7 +14,7 @@ enum TurnRulePrompt {
         (?:\h+(?:tool|function)\b)?+
         """#
 
-    // Только явный повелительный оборот в начале строки или после границы фразы.
+    // Только явная команда или обязанность в начале строки или после границы фразы.
     // Остальные формы (условия, естественные имена, косвенные просьбы) остаются
     // текстом под явным ограничением scope, без догадок о намерении владельца.
     // Ветки справа поглощают цитаты/примеры, прежде чем совпадёт «; use …» внутри.
@@ -25,12 +25,14 @@ enum TurnRulePrompt {
           | ,\h+(?:and|but|then|и|но|затем)\h+ )
         (?: (?:then|затем|потом|also|также)\h+ )?
         (?<action>
-            (?: (?:always|please|всегда|пожалуйста)\h+ )*
-            (?:use|call|invoke|используй(?:те)?|вызови(?:те)?|примени(?:те)?)\h+
+            (?: (?:always|всегда)\h+ | (?:please|пожалуйста),?\h+ )*
+            (?: use|call|invoke|используй(?:те)?|вызови(?:те)?|примени(?:те)?
+              | you\h+must\h+(?:use|call|invoke)
+              | нужно\h+(?:использовать|вызвать|применить) )\h+
             \#(toolReference)
             (?! [\p{L}\p{N}_/:\-`"] | \.[\p{L}\p{N}_] | \h+(?:as|как|в\h+качестве)\h )
         )
-        | "(?:\\.|[^"\\])*" | [`]+[^`]*[`]+ | <[^>]*>
+        | "(?:\\.|[^"\\])*" | [`]+[^`]*[`]+ | <[^>]*> | “[^”]*” | «[^»]*»
         """#)
 
     // Цитаты, inline-код и угловые заполнители не являются границами фразы.
@@ -97,6 +99,7 @@ enum TurnRulePrompt {
     ///   запреты, цель и последующие команды этой же строки.
     /// - Dependencies: directive, WebEmulatedTool.
     private static func annotate(_ line: String, allowed: Set<String>) -> String {
+        if line.drop(while: { $0 == " " || $0 == "\t" }).first == ">" { return line }
         let matches = directive.matches(in: line, range: NSRange(line.startIndex..., in: line))
         let result = NSMutableString(string: line)
         for match in matches.reversed() {
