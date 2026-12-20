@@ -85,6 +85,14 @@ package protocol TurnToolExecuting {
     ///   только независимые чтения.
     /// - Dependencies: нет.
     func canRunInParallel(_ call: WebToolCall) async -> Bool
+
+    /// - Input: вызов инструмента.
+    /// - Output: метка внешнего источника, если вывод вызова — недоверенные
+    ///   данные (книга, п. 8.2); nil — вывод доверенный.
+    /// - What: решает, «заражает» ли вызов ход: после такого чтения
+    ///   мутирующие вызовы идут только через `approveAfterExternalRead`.
+    /// - Dependencies: нет.
+    func externalSource(of call: WebToolCall) async -> String?
 }
 
 extension TurnToolExecuting {
@@ -94,6 +102,16 @@ extension TurnToolExecuting {
     ///   доказал, что вызов независим.
     /// - Dependencies: нет.
     package func canRunInParallel(_ call: WebToolCall) async -> Bool { false }
+
+    /// - Input: вызов.
+    /// - Output: метка сетевого источника или MCP; nil для остальных.
+    /// - What: исполнитель без корня проекта не знает его границу — внешними
+    ///   считает только веб, браузер, поиск и MCP. Исполнитель проекта
+    ///   добавляет чтение файлов вне корня.
+    /// - Dependencies: `UntrustedToolOutput.source`.
+    package func externalSource(of call: WebToolCall) async -> String? {
+        UntrustedToolOutput.source(for: call, projectRoot: "")
+    }
 }
 
 /// Ремонт текстового вызова инструмента (книга, п. 2.1, 2.4): внутренняя
@@ -405,12 +423,16 @@ package actor TurnEngine {
             var decisions: [(call: NativeToolCall, callID: String,
                              toolCall: WebToolCall, verdict: TurnApprovalVerdict)] = []
             let approvalBegin = timeline.begin(.approval)
-            for call in calls {
+            let batchSources = try await externalSources(of: calls)
+            for (index, call) in calls.enumerated() {
                 try Task.checkCancellation()
                 let arguments = call.emulatedArguments()
                 let callID = call.id.isEmpty ? UUID().uuidString : call.id
                 let toolCall = WebToolCall(name: call.name, arguments: arguments)
-                let gatedBy = WebToolAccessGate.isMutating(toolCall) ? externalSource : nil
+                // Мутацию из той же пачки тоже подтверждает пользователь.
+                // Не считаем внешний вызов собственным соседом (например, единственный MCP).
+                let neighbour = batchSources.first { $0.index != index }?.source
+                let gatedBy = WebToolAccessGate.isMutating(toolCall) ? (externalSource ?? neighbour) : nil
                 let verdict: TurnApprovalVerdict
                 if let gatedBy {
                     verdict = await approvals.approveAfterExternalRead(
@@ -529,10 +551,26 @@ package actor TurnEngine {
         current: String?,
         onEvent: @escaping @Sendable (TurnEvent) async -> Void
     ) async -> String? {
-        guard current == nil, UntrustedToolOutput.taintsTurn(call),
-              let source = UntrustedToolOutput.source(for: call, projectRoot: "") else { return current }
+        guard current == nil, let source = await executor.externalSource(of: call) else { return current }
         await onEvent(.externalSourceRead(source: source))
         return source
+    }
+
+    /// - Input: вызовы одного ответа в порядке выдачи модели.
+    /// - Output: индексы и названия источников, внешних для данного исполнителя.
+    /// - What: проверяет всю пачку до одобрений, даже когда запись стоит перед чтением.
+    /// - Dependencies: `TurnToolExecuting.externalSource`, `Task.checkCancellation`.
+    private func externalSources(of calls: [NativeToolCall]) async throws -> [(index: Int, source: String)] {
+        guard calls.count > 1 else { return [] }
+        var sources: [(index: Int, source: String)] = []
+        for (index, call) in calls.enumerated() {
+            try Task.checkCancellation()
+            let tool = WebToolCall(name: call.name, arguments: call.emulatedArguments())
+            if let source = await executor.externalSource(of: tool) {
+                sources.append((index, source))
+            }
+        }
+        return sources
     }
 }
 

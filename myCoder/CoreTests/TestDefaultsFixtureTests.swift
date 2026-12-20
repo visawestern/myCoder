@@ -6,7 +6,8 @@ import MyCoderTestSupport
 /// доменов `com.mycoder.tests.*`. Страж фикстуры `TestDefaults`: домен,
 /// который создал тест, после теста пуст и не числится живым — при выходе
 /// из области `withTestDefaults`, при освобождении объекта и при явном
-/// `removeDomain()`. Без реального ожидания: всё проверяется синхронно.
+/// `removeDomain()`, после упавшей проверки и при параллельной работе.
+/// Без реального ожидания и без чтения исходников: только поведение.
 @Suite("Фикстура TestDefaults: тест не оставляет доменов UserDefaults")
 struct TestDefaultsFixtureTests {
 
@@ -17,6 +18,13 @@ struct TestDefaultsFixtureTests {
         init(defaults: UserDefaults) {
             self.defaults = defaults
         }
+    }
+
+    /// What one concurrent simulated test saw while its suite was alive.
+    private struct ParallelResult: Sendable {
+        let name: String
+        let wasLive: Bool
+        let hadOwnValue: Bool
     }
 
     /// Simulated test body: creates suites in every supported way, writes to
@@ -84,6 +92,63 @@ struct TestDefaultsFixtureTests {
         #expect(!created.isEmpty)
         #expect(!TestDefaults.domainHasData(created))
         #expect(!TestDefaults.liveSuiteNames.contains(created))
+    }
+
+    @Test("Упавшая проверка не оставляет домен: ни в области, ни у владельца")
+    func failedTestStillRemovesDomains() {
+        struct Boom: Error {}
+        var scoped = ""
+        var owned = ""
+        autoreleasepool {
+            withKnownIssue("намеренный провал: проверяем уборку после упавшего теста") {
+                let defaults = TestDefaults("guard-failed-owned")
+                defaults.set(true, forKey: "com.mycoder.test.flag")
+                owned = defaults.suiteName
+                try withTestDefaults("guard-failed-scoped") { inner in
+                    inner.set("value", forKey: "com.mycoder.test.key")
+                    scoped = inner.suiteName
+                    Issue.record("тест упал посреди работы с доменом")
+                    throw Boom()
+                }
+            }
+        }
+        for name in [scoped, owned] {
+            #expect(!name.isEmpty)
+            #expect(!TestDefaults.domainHasData(name), "домен \(name) остался после провала")
+            #expect(!TestDefaults.liveSuiteNames.contains(name), "домен \(name) не убран")
+        }
+    }
+
+    @Test("Параллельные тесты получают разные домены и каждый убирает свой")
+    func parallelSuitesAreUniqueAndRemoved() async {
+        let count = 32
+        let results = await withTaskGroup(of: ParallelResult.self) { group in
+            for index in 0..<count {
+                group.addTask {
+                    let defaults = TestDefaults("guard-parallel")
+                    defaults.set(index, forKey: "com.mycoder.test.number")
+                    let result = ParallelResult(
+                        name: defaults.suiteName,
+                        wasLive: TestDefaults.liveSuiteNames.contains(defaults.suiteName),
+                        hadOwnValue: defaults.integer(forKey: "com.mycoder.test.number") == index)
+                    defaults.removeDomain()
+                    return result
+                }
+            }
+            var collected: [ParallelResult] = []
+            for await result in group {
+                collected.append(result)
+            }
+            return collected
+        }
+        #expect(results.count == count)
+        #expect(Set(results.map(\.name)).count == count)
+        for result in results {
+            #expect(result.wasLive, "домен \(result.name) не числился живым во время теста")
+            #expect(result.hadOwnValue, "домен \(result.name) видел чужое значение")
+            #expect(!TestDefaults.domainHasData(result.name))
+            #expect(!TestDefaults.liveSuiteNames.contains(result.name))
+        }
     }
 
     @Test("Асинхронная область убирает домен после await")

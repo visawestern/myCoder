@@ -92,7 +92,7 @@ task       args: {"description", "prompt", "subagentType"}
    520 сьютов) даёт 5 wall-clock issue в тайминговых тестах под параллельной
    нагрузкой; в батчах и изоляции они зелёные (лог
    `full-selftest-final.log`). Семейство уже задокументировано в
-   `checklist-browser-status.md`.
+   `docs/archive/checklist-browser-status.md`.
 
 ## Итог
 

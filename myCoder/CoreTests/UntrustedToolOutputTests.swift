@@ -79,19 +79,39 @@ struct UntrustedToolOutputTests {
         #expect(source("read_file", ["path": "/etc/hosts"]) == "read_file:/etc/hosts")
         #expect(source("read_file", ["path": "Sources/a.swift"]) == nil)
         #expect(source("read_file", ["path": "plan://plan.md"]) == nil)
-        #expect(source("list_dir", ["path": "/etc"]) == nil)
+        #expect(source("list_dir", ["path": "/etc"]) == "list_dir:/etc")
         // Без адреса/запроса сеть не трогается — ошибка аргументов как есть.
         #expect(source("web_search", [:]) == nil)
         #expect(source("web_fetch", ["url": "  "]) == nil)
     }
 
-    @Test("Заражают ход только сетевые источники")
-    func taintingSources() {
-        #expect(UntrustedToolOutput.taintsTurn(WebToolCall(name: "web_fetch", arguments: [:])))
-        #expect(UntrustedToolOutput.taintsTurn(WebToolCall(name: "browser_fetch", arguments: [:])))
-        #expect(UntrustedToolOutput.taintsTurn(WebToolCall(name: "web_search", arguments: [:])))
-        #expect(UntrustedToolOutput.taintsTurn(WebToolCall(name: "mcp__x__y", arguments: [:])))
-        #expect(!UntrustedToolOutput.taintsTurn(WebToolCall(name: "read_file", arguments: ["path": "/etc/hosts"])))
+    @Test("Чтение файлов вне проекта — внешний источник: абсолютный путь и `..`; внутри проекта — нет")
+    func outOfProjectFileReadsAreSources() {
+        let root = "/tmp/untrusted-project"
+        func source(_ name: String, _ args: [String: String]) -> String? {
+            UntrustedToolOutput.source(for: WebToolCall(name: name, arguments: args), projectRoot: root)
+        }
+        #expect(source("read_file", ["path": "../secret.md"]) == "read_file:../secret.md")
+        #expect(source("read_file", ["path": "docs/../../outside.md"]) == "read_file:docs/../../outside.md")
+        #expect(source("grep", ["pattern": "x", "path": "/etc"]) == "grep:/etc")
+        #expect(source("glob", ["pattern": "*.md", "path": "/etc"]) == "glob:/etc")
+        #expect(source("read_symbol", ["path": "/etc/hosts", "name": "x"]) == "read_symbol:/etc/hosts")
+        // Алиас аргумента и алиас инструмента не обходят границу.
+        #expect(source("read_file", ["file_path": "/etc/hosts"]) == "read_file:/etc/hosts")
+        #expect(source("Read", ["file_path": "/etc/hosts"]) == "read_file:/etc/hosts")
+        #expect(source("LS", ["path": "/etc"]) == "list_dir:/etc")
+        // Внутри проекта, в том числе через `..` обратно внутрь, — доверенно.
+        #expect(source("read_file", ["path": "docs/../README.md"]) == nil)
+        #expect(source("list_dir", ["path": "."]) == nil)
+        #expect(source("list_dir", [:]) == nil)
+        #expect(source("grep", ["pattern": "x"]) == nil)
+        #expect(source("glob", ["pattern": "**/*.swift", "path": "Sources"]) == nil)
+        #expect(source("read_symbol", ["id": "abc"]) == nil)
+        // Без корня граница неизвестна: файлы не помечаются, сеть — помечается.
+        let noRoot = WebToolCall(name: "read_file", arguments: ["path": "/etc/hosts"])
+        #expect(UntrustedToolOutput.source(for: noRoot, projectRoot: "") == nil)
+        let web = WebToolCall(name: "web_fetch", arguments: ["url": "https://e.x"])
+        #expect(UntrustedToolOutput.source(for: web, projectRoot: "") == "web_fetch:https://e.x")
     }
 
     @Test("Учёт источников хода: первый источник — повод для предупреждения")

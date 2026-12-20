@@ -3,6 +3,7 @@ import Foundation
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 @MainActor
 @Suite("myCoder paths")
@@ -64,9 +65,8 @@ struct MyCoderPathsTests {
     }
 
     @Test func defaultsKeysUseMycoder() {
-        let suite = "mycoder-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = TestDefaults("mycoder")
+        defer { defaults.removeDomain() }
         #expect(MyCoderDefaults.key("theme") == "com.mycoder.theme")
         MyCoderDefaults.set("dark", "theme", in: defaults)
         #expect(MyCoderDefaults.string("theme", in: defaults) == "dark")

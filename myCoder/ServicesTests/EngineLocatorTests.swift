@@ -3,6 +3,7 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 /// Покрытие `EngineLocator`: verify (рабочий бандл с исполняемым бинарём и
 /// Info.plist → версия; бинарник не исполняемый → nil; бинарник без
@@ -77,6 +78,10 @@ struct EngineLocatorTests {
     func locateConfigured() throws {
         let app = try makeFakeEngine()
         defer { try? FileManager.default.removeItem(at: app) }
+        let defaults = TestDefaults("engine-locate-configured")
+        defer { defaults.removeDomain() }
+        defaults.set(app.path, forKey: "engine.path")
+        #expect(EngineLocator.locate(defaults: defaults)?.appURL == app)
         let other = try makeFakeEngine(version: "157.0.0")
         defer { try? FileManager.default.removeItem(at: other) }
 

@@ -13,7 +13,7 @@ package final class RotatingChatTransport: ChatTransport {
     private let targets: [RotationTarget]
     private let currentTargets: (@MainActor () -> [RotationTarget])?
     private let authorizeTarget: (@MainActor @Sendable (RotationTarget) throws -> Void)?
-    private let onProviderHealth: (@MainActor @Sendable (String, ProviderHealthState) -> Void)?
+    private let onProviderHealth: (@MainActor @Sendable (ProviderHealthReport) -> Void)?
     private let session: URLSession?
     private let retryNow: RetryNowSignal?
     /// Часы тишины стрима (книга, п. 1.3): порог карточки и её действия.
@@ -47,7 +47,7 @@ package final class RotatingChatTransport: ChatTransport {
     package init(targets: [RotationTarget],
                  currentTargets: (@MainActor () -> [RotationTarget])? = nil,
                  authorizeTarget: (@MainActor @Sendable (RotationTarget) throws -> Void)? = nil,
-                 onProviderHealth: (@MainActor @Sendable (String, ProviderHealthState) -> Void)? = nil,
+                 onProviderHealth: (@MainActor @Sendable (ProviderHealthReport) -> Void)? = nil,
                  session: URLSession? = nil,
                  retryNow: RetryNowSignal? = nil,
                  consoleSessionID: String? = nil,
@@ -159,6 +159,9 @@ package final class RotatingChatTransport: ChatTransport {
                          continuation: AsyncThrowingStream<TransportEvent, Error>.Continuation) async throws -> DirectChatResult {
         // Only this scope knows which provider actually handled the request,
         // including fallback, a failed primary and the successful backup.
+        // A quota wait, a retry or a late route change can reorder actual POSTs.
+        // Only successful dispatch authorization supplies a timestamp.
+        let dispatch = Mutex<Date?>(nil)
         do {
             var attempt = DirectTransportAttempt(
                 baseURL: target.baseURL, apiKey: target.apiKey, providerID: target.providerID,
@@ -171,12 +174,20 @@ package final class RotatingChatTransport: ChatTransport {
             if let authorizeTarget {
                 attempt.authorizeDispatch = { try authorizeTarget(target) }
             }
+            attempt.reportDispatch = { date in dispatch.withLock { $0 = date } }
             let result = try await attempt.send(request, to: continuation)
-            if !Task.isCancelled { await onProviderHealth?(target.providerID, .ok) }
+            if !Task.isCancelled, let dispatchedAt = dispatch.withLock({ $0 }) {
+                await onProviderHealth?(ProviderHealthReport(
+                    providerID: target.providerID, state: .ok, dispatchedAt: dispatchedAt))
+            }
             return result
         } catch {
-            if !Task.isCancelled, !(error is CancellationError), !(error is DirectRouteInvalidated) {
-                await onProviderHealth?(target.providerID, ProviderHealthLogic.classify(error: error))
+            if !Task.isCancelled, !(error is CancellationError), !(error is DirectRouteInvalidated),
+               let dispatchedAt = dispatch.withLock({ $0 }) {
+                await onProviderHealth?(ProviderHealthReport(
+                    providerID: target.providerID,
+                    state: ProviderHealthLogic.classify(error: error),
+                    dispatchedAt: dispatchedAt))
             }
             throw error
         }

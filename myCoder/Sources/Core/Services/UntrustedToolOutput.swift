@@ -23,10 +23,14 @@ package enum UntrustedToolOutput {
     ///   корень проекта (пустой — граница неизвестна, файлы не помечаются).
     /// - Output: метка вида `web_fetch:https://…`, `read_file:/путь`,
     ///   `mcp:<имя>`; nil — вывод вызова доверенный (проект, хост).
-    /// - What: веб, браузер, поиск и MCP — всегда внешние; `read_file`/`grep`
-    ///   внешние, только когда путь выходит за проект (виртуальные plan-файлы
-    ///   — память чата, не внешний источник). Вызов без адреса/запроса до
-    ///   сети не доходит — его ошибка аргументов остаётся как есть.
+    /// - What: веб, браузер, поиск и MCP — всегда внешние; чтения файлов
+    ///   (`read_file`, `list_dir`, `grep`, `glob`, `read_symbol`, `lsp`)
+    ///   внешние, только когда путь выходит за проект — абсолютный путь вне
+    ///   корня или `..` (виртуальные plan-файлы — память чата, не внешний
+    ///   источник). Вызов без адреса/запроса до сети не доходит — его ошибка
+    ///   аргументов остаётся как есть. Любой источник «заражает» ход (п. 8.2):
+    ///   после него мутирующие вызовы до конца хода идут только через
+    ///   одобрение пользователя.
     /// - Dependencies: `WebToolProtocolEmulator`, `PlanWorkspacePath`.
     package static func source(for call: WebToolCall, projectRoot: String) -> String? {
         let canonical = WebToolProtocolEmulator.canonicalized(call)
@@ -38,7 +42,7 @@ package enum UntrustedToolOutput {
             return nonEmpty(args["url"]).map { tool.rawValue + ":" + $0 }
         case .webSearch:
             return nonEmpty(args["query"]).map { tool.rawValue + ":" + $0 }
-        case .readFile, .grep:
+        case .readFile, .listDir, .grep, .glob, .readSymbol, .lsp:
             let path = args["path"] ?? "."
             guard !projectRoot.isEmpty, !PlanWorkspacePath.isVirtual(path),
                   !WebToolProtocolEmulator.isPathInsideRoot(path, root: projectRoot) else { return nil }
@@ -46,21 +50,6 @@ package enum UntrustedToolOutput {
         default:
             return nil
         }
-    }
-
-    /// Делает ли чтение этого вызова ход «заражённым» (книга, п. 8.2).
-    ///
-    /// - Input: вызов модели.
-    /// - Output: true для сетевых источников: веб, браузер, поиск, MCP.
-    /// - What: после такого чтения мутирующие вызовы до конца хода идут
-    ///   только через одобрение пользователя; файл вне проекта лишь
-    ///   помечается обёрткой.
-    /// - Dependencies: `WebToolProtocolEmulator.canonicalized`.
-    package static func taintsTurn(_ call: WebToolCall) -> Bool {
-        let name = WebToolProtocolEmulator.canonicalized(call).name
-        if name.hasPrefix("mcp__") { return true }
-        return [WebEmulatedTool.webFetch, .browserFetch, .webSearch]
-            .contains { $0.rawValue == name }
     }
 
     /// Оборачивает внешний вывод в маркеры недоверенных данных.

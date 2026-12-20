@@ -130,9 +130,8 @@ extension ChatPanelView {
                 try DirectRequestDispatch.validate(primary, custom: custom, local: local)
                 try DirectRequestDispatch.validate(target, custom: custom, local: local)
             },
-            onProviderHealth: { providerID, state in
-                guard appState.environment.turnPhases.isActive(turn) else { return }
-                appState.environment.providerHealth.record(state, providerID: providerID)
+            onProviderHealth: { report in
+                appState.environment.providerHealth.record(report)
             },
             retryNow: retryNowSignal,
             consoleSessionID: sendSessionID,

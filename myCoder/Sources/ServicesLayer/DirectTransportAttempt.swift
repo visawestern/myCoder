@@ -26,6 +26,7 @@ struct DirectTransportAttempt {
     var onSilence: (@MainActor (String?) -> Void)?
     var onSilenceCard: (@MainActor (String) -> Void)?
     var authorizeDispatch: DirectRequestDispatch.Authorization?
+    var reportDispatch: (@Sendable (Date) -> Void)?
 
     /// - Input: операция транспорта, передающая промежуточные события.
     /// - Output: один отменяемый поток с единственным финалом.
@@ -69,7 +70,10 @@ struct DirectTransportAttempt {
     func send(_ request: TurnRequest, to continuation: Sink) async throws -> DirectChatResult {
         // Each real dispatch emits its own start after the last safety check.
         // A blocked correction, reconnect or completion fallback emits none.
-        let onDispatchStarted: @Sendable () -> Void = { _ = continuation.yield(.requestStarted) }
+        let onDispatchStarted: @Sendable () -> Void = { [reportDispatch] in
+            reportDispatch?(Date())
+            continuation.yield(.requestStarted)
+        }
         let rejectedTools = Mutex(false)
         do {
             var lastReasoning = 0

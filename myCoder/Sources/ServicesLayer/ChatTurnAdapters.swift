@@ -46,8 +46,17 @@ package final class DirectTurnEngineState {
 /// Исполнитель инструментов прямого хода поверх `ProjectWebToolExecutor`.
 package struct ChatTurnToolExecutor: TurnToolExecuting {
     package let executeCall: (WebToolCall) async -> String
+    /// Корень проекта хода: чтение за ним — внешний источник (книга, п. 8.2).
+    /// Пустой — граница неизвестна, внешними считаются только веб и MCP.
+    package let projectRoot: String
 
-    package init(executeCall: @escaping (WebToolCall) async -> String) {
+    /// - Input: корень проекта хода (пустой — без границы) и замыкание
+    ///   исполнения.
+    /// - Output: адаптер исполнителя для `TurnEngine`.
+    /// - What: хранит корень и замыкание.
+    /// - Dependencies: нет.
+    package init(projectRoot: String = "", executeCall: @escaping (WebToolCall) async -> String) {
+        self.projectRoot = projectRoot
         self.executeCall = executeCall
     }
 
@@ -57,6 +66,15 @@ package struct ChatTurnToolExecutor: TurnToolExecuting {
     /// - Dependencies: `executeCall`.
     package func execute(_ call: WebToolCall) async -> String {
         await executeCall(call)
+    }
+
+    /// - Input: вызов инструмента.
+    /// - Output: метка внешнего источника или nil.
+    /// - What: веб, браузер, поиск, MCP и чтение файла вне `projectRoot`
+    ///   заражают ход (книга, п. 8.2); чтение внутри проекта — нет.
+    /// - Dependencies: `UntrustedToolOutput.source`.
+    package func externalSource(of call: WebToolCall) async -> String? {
+        UntrustedToolOutput.source(for: call, projectRoot: projectRoot)
     }
 }
 

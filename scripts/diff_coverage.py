@@ -154,28 +154,43 @@ def report(coverage, changed, root, threshold=95.0):
     """- Input: покрытие, изменённые строки, корень, порог.
     - Output: (строки отчёта, общий процент, пройдено ли).
     - What: считает исполняемые изменённые строки и покрытые (hits > 0)."""
+    rows, _ = report_with_missing(coverage, changed, root)
+    return summarize(rows, threshold)
+
+
+def summarize(rows, threshold):
+    """Aggregate executable line counts once for both CI and direct callers."""
+    total_executable = sum(total for _, _, total, _ in rows)
+    total_hit = sum(hit for _, hit, _, _ in rows)
+    overall = 100.0 * total_hit / total_executable if total_executable else 100.0
+    return rows, overall, overall >= threshold
+
+
+def report_with_missing(coverage, changed, root):
+    """- Input: покрытие, изменённые строки, корень.
+    - Output: (строки отчёта, изменённые Swift-файлы без данных покрытия).
+    - What: файл, которого нет в lcov (исполняемый таргет, линтер), не
+      влияет на процент, но называется в отчёте, а не пропадает молча."""
     coverage = {relative(path, root): lines for path, lines in coverage.items()}
     rows = []
-    total_executable = total_hit = 0
+    missing = []
     for path, lines in sorted(changed.items()):
         if not path.endswith(".swift"):
             continue
         covered = coverage.get(path)
         if not covered:
+            missing.append(path)
             continue
         executable = [number for number in sorted(lines) if number in covered]
         if not executable:
             continue
         hit = [number for number in executable if covered[number] > 0]
-        total_executable += len(executable)
-        total_hit += len(hit)
         rows.append((path, len(hit), len(executable), [n for n in executable if n not in hit]))
-    overall = 100.0 * total_hit / total_executable if total_executable else 100.0
-    return rows, overall, overall >= threshold
+    return rows, missing
 
 
-def render(rows, overall, threshold):
-    """- Input: строки отчёта, общий процент, порог.
+def render(rows, overall, threshold, missing=()):
+    """- Input: строки отчёта, общий процент, порог, файлы без покрытия.
     - Output: текст для CI.
     - What: по файлу показывает покрытие и непокрытые строки."""
     lines = [f"diff-coverage: {overall:.1f}% изменённых строк (порог {threshold:.0f}%)"]
@@ -185,6 +200,8 @@ def render(rows, overall, threshold):
         if missed:
             lines.append("    без покрытия: " + ", ".join(str(n) for n in missed[:20])
                          + (" …" if len(missed) > 20 else ""))
+    for path in missing:
+        lines.append(f"  {path}: нет данных покрытия в LCOV")
     return "\n".join(lines)
 
 
@@ -226,17 +243,45 @@ diff --git a/b.swift b/b.swift
     assert not passed
     _, overall_ok, passed_ok = report(coverage, {"a.swift": {1, 2}}, "/repo", threshold=95)
     assert overall_ok == 100.0 and passed_ok
+    assert "без покрытия: 3" in render(rows, overall, 95), render(rows, overall, 95)
+    # Добавленная строка с текстом «++ x» и удалённый файл не путают разбор.
+    tricky = """diff --git a/c.swift b/c.swift
+--- a/c.swift
++++ b/c.swift
+@@ -1,0 +2,2 @@
++++ not a header
++-- not a header either
+diff --git a/gone.swift b/gone.swift
+deleted file mode 100644
+--- a/gone.swift
++++ /dev/null
+@@ -1 +0,0 @@
+-let gone = 1
+diff --git a/main.swift b/main.swift
+--- a/main.swift
++++ b/main.swift
+@@ -0,0 +1 @@
++let entry = 1
+"""
+    parsed = changed_lines(tricky)
+    assert parsed == {"c.swift": {2, 3}, "main.swift": {1}}, parsed
+    rows2, missing = report_with_missing(parse_lcov("SF:/repo/c.swift\nDA:2,1\nDA:3,1\nend_of_record\n"), parsed, "/repo")
+    assert missing == ["main.swift"], missing
+    assert "main.swift: нет данных покрытия" in render(rows2, 100.0, 95, missing)
     print("diff_coverage selftest: ok")
 
 
-def main():
+def main(argv=None):
+    """- Input: аргументы командной строки (None — из sys.argv).
+    - Output: код выхода: 0 — порог пройден, 1 — нет.
+    - What: читает lcov и diff, печатает отчёт с непокрытыми строками."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--lcov")
     parser.add_argument("--diff")
     parser.add_argument("--root", default=".")
     parser.add_argument("--threshold", type=float, default=95.0)
     parser.add_argument("--selftest", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.selftest:
         selftest()
         return 0
@@ -253,8 +298,9 @@ def main():
             changed = changed_lines(diff.read())
     except ValueError as error:
         parser.error(str(error))
-    rows, overall, passed = report(coverage, changed, args.root, args.threshold)
-    print(render(rows, overall, args.threshold))
+    rows, missing = report_with_missing(coverage, changed, args.root)
+    rows, overall, passed = summarize(rows, args.threshold)
+    print(render(rows, overall, args.threshold, missing))
     return 0 if passed else 1
 
 

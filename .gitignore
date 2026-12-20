@@ -46,9 +46,10 @@ Icon?
 tmp/
 temp/
 node_modules/
-package-lock.json
-package.json
-scrape_models.js
+# Только в корне: package.json сайта (mycoder-platform/) — исходник.
+/package-lock.json
+/package.json
+/scrape_models.js
 
 # myCoder per-project runtime DB (local state, not source)
 .mycoder/
@@ -77,3 +78,19 @@ logs/test-parallel/
 
 # repowise: локальный индекс/состояние сессий инструмента — не в репозитории
 .repowise/
+
+# Книга улучшений, п. 9.4: базы SQLite и их журналы — состояние инструментов
+# и тестов, не исходники (раньше в истории оказался .repowise/sessions/sessions.db).
+# Нужный проекту файл базы, если появится, добавляют явно: git add -f.
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite-journal
+
+# Python-скрипты из scripts/ (кэш байткода)
+__pycache__/
+*.py[cod]
+
+# Данные покрытия (scripts/coverage-*.sh, diff-coverage.sh)
+*.profdata

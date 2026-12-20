@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MyCoderCore
+import MyCoderTestSupport
 
 @Suite("Retired provider configurations")
 struct ArchivedProviderRowsTests {
@@ -14,10 +15,10 @@ struct ArchivedProviderRowsTests {
     @Test func damagedArchiveStillReservesItsIdentifierWithoutAnEndpoint() throws {
         let retired = try #require(CustomProvider.decodeList(Data(#"[{"id":"old","type":"OpenCode Zen","models":false}]"#.utf8))?.providers.first)
         #expect(retired.id == "old" && !retired.type.supportsDirectAPI && retired.baseURL.isEmpty)
-        let defaults = try #require(UserDefaults(suiteName: "mycoder-retirement-\(UUID().uuidString)"))
+        let defaults = TestDefaults("mycoder-retirement")
+        defer { defaults.removeDomain() }
         let original = Data(#"[17,{"id":"old","kind":"ollama","opaque":17}]"#.utf8)
         defaults.set(original, forKey: LocalProviderLogic.storageKey)
-        defer { defaults.removeObject(forKey: LocalProviderLogic.storageKey) }
         let local = try #require(LocalProviderLogic.load(defaults: defaults).first)
         #expect(local.id == "old" && !local.kind.supportsDirectAPI && !local.isEnabled)
         #expect(defaults.data(forKey: LocalProviderLogic.storageKey) == original)
@@ -25,12 +26,12 @@ struct ArchivedProviderRowsTests {
 
     @Test(arguments: ["ollama", "openCode"])
     func activeEditsDoNotChangeArchivedRows(kind: String) throws {
-        let defaults = try #require(UserDefaults(suiteName: "mycoder-retirement-\(UUID().uuidString)"))
+        let defaults = TestDefaults("mycoder-retirement")
+        defer { defaults.removeDomain() }
         let source = Data("""
         [{"id":"old","kind":"\(kind)","name":"Archive","host":"localhost","port":123,"isEnabled":true,"models":["was here"],"futureField":{"v":71}}]
         """.utf8)
         defaults.set(source, forKey: LocalProviderLogic.storageKey)
-        defer { defaults.removeObject(forKey: LocalProviderLogic.storageKey) }
         let archived = try #require(LocalProviderLogic.load(defaults: defaults).first)
         #expect(archived.models == ["was here"])
         #expect(defaults.data(forKey: LocalProviderLogic.storageKey) == source)

@@ -27,9 +27,10 @@ struct DBTests {
         }
     }
     @Test("2. UserDefaults") func t02() {
-        UserDefaults.standard.set("x", forKey:"t2")
-        #expect(UserDefaults.standard.string(forKey:"t2") == "x")
-        UserDefaults.standard.removeObject(forKey:"t2")
+        withTestDefaults("checklist-t2") { defaults in
+            defaults.set("x", forKey: "t2")
+            #expect(defaults.string(forKey: "t2") == "x")
+        }
     }
     @Test("3. No CoreData") func t03() throws {
         // Assert the dependency is genuinely absent, not just asserted by fiat.

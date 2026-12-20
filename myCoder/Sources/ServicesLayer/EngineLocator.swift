@@ -36,12 +36,13 @@ package enum EngineLocatorError: LocalizedError {
 package enum EngineLocator {
 
     /// Пытается найти и проверить движок.
-    /// - Input: нет
+    /// - Input: `defaults` — откуда читать `engine.path` (приложение —
+    ///   `.standard`, тесты — собственный `TestDefaults`, книга п. 6.3).
     /// - Output: AntiBrowserEngineInfo?
     /// - What: Пытается найти и проверить движок.
     /// - Dependencies: `AntiBrowserEngineInfo`, `UserDefaults.standard`, `Bundle.main`, `AntiBrowser.app`, `FileManager.default`, `AntiBrowser`
-    package static func locate() -> AntiBrowserEngineInfo? {
-        let configuredPath = UserDefaults.standard.string(forKey: "engine.path")
+    package static func locate(defaults: UserDefaults = .standard) -> AntiBrowserEngineInfo? {
+        let configuredPath = defaults.string(forKey: "engine.path")
         var fallbacks: [URL] = []
         if let bundled = Bundle.main.resourceURL?.appendingPathComponent("AntiBrowser.app") {
             fallbacks.append(bundled)

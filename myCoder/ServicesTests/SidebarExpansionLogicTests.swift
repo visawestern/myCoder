@@ -3,6 +3,7 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 @MainActor
 @Suite("SID-06: workspace selection expansion")
@@ -34,9 +35,8 @@ struct SidebarExpansionLogicTests {
 
     @Test("Раскрытие субагент-чатов переживает перезапуск")
     func chatExpansionStoreRoundTrip() {
-        let suite = "SidebarExpansionLogicTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = TestDefaults("SidebarExpansionLogicTests")
+        defer { defaults.removeDomain() }
 
         #expect(SidebarChatExpansionStore.load(defaults: defaults).isEmpty)
         SidebarChatExpansionStore.save(["s1", "s2"], defaults: defaults)

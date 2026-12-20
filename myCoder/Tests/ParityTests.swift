@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import myCoder
+import MyCoderTestSupport
 
 @MainActor
 @Suite("Model Selector Parity", .serialized)
@@ -14,17 +15,12 @@ struct ModelSelectorParityTests {
 
     @Test("Selected model starts empty before API load")
     func selectedModelStartsEmpty() {
-        let savedModel = UserDefaults.standard.string(forKey: "com.mycoder.selectedModel")
-        let savedProvider = UserDefaults.standard.string(forKey: "com.mycoder.selectedProviderID")
-        defer {
-            UserDefaults.standard.set(savedModel, forKey: "com.mycoder.selectedModel")
-            UserDefaults.standard.set(savedProvider, forKey: "com.mycoder.selectedProviderID")
-        }
-        // Set explicitly to empty string (atomic) instead of removeObject,
-        // because a parallel test could write between removeObject and AppState init.
-        UserDefaults.standard.set("", forKey: "com.mycoder.selectedModel")
-        UserDefaults.standard.set("", forKey: "com.mycoder.selectedProviderID")
-        let state = AppState(host: "127.0.0.1", port: 0)
+        // Own empty suite: no parallel test can write a selection into it.
+        let defaults = TestDefaults("parity-selected-model")
+        defer { defaults.removeDomain() }
+        defaults.set("", forKey: "com.mycoder.selectedModel")
+        defaults.set("", forKey: "com.mycoder.selectedProviderID")
+        let state = AppState(host: "127.0.0.1", port: 0, defaults: defaults)
         #expect(state.selectedModel.isEmpty)
     }
 
@@ -142,15 +138,9 @@ struct WorkspaceChipsParityTests {
 
     @Test("Agent chip shows model name or fallback")
     func agentChipModelLabel() {
-        let savedModel = UserDefaults.standard.string(forKey: "com.mycoder.selectedModel")
-        let savedProvider = UserDefaults.standard.string(forKey: "com.mycoder.selectedProviderID")
-        defer {
-            UserDefaults.standard.set(savedModel, forKey: "com.mycoder.selectedModel")
-            UserDefaults.standard.set(savedProvider, forKey: "com.mycoder.selectedProviderID")
-        }
-        UserDefaults.standard.removeObject(forKey: "com.mycoder.selectedModel")
-        UserDefaults.standard.removeObject(forKey: "com.mycoder.selectedProviderID")
-        let state = AppState(host: "127.0.0.1", port: 0)
+        let defaults = TestDefaults("parity-agent-chip")
+        defer { defaults.removeDomain() }
+        let state = AppState(host: "127.0.0.1", port: 0, defaults: defaults)
         let label1 = state.selectedModel.isEmpty ? "Model" : state.selectedModel
         #expect(label1 == "Model")
 
@@ -229,8 +219,9 @@ struct AgentModeParityTests {
 
     @Test("Agent mode defaults to build when UserDefaults is empty")
     func agentModeDefault() {
-        UserDefaults.standard.removeObject(forKey: "com.mycoder.agentMode")
-        let state = AppState(host: "127.0.0.1", port: 0)
+        let defaults = TestDefaults("parity-agent-mode-default")
+        defer { defaults.removeDomain() }
+        let state = AppState(host: "127.0.0.1", port: 0, defaults: defaults)
         #expect(state.agentMode == .build)
     }
 
@@ -251,12 +242,14 @@ struct AgentModeParityTests {
 
     @Test("Agent mode persists to UserDefaults")
     func agentModePersists() {
-        let state = AppState(host: "127.0.0.1", port: 0)
+        let defaults = TestDefaults("parity-agent-mode-persists")
+        defer { defaults.removeDomain() }
+        let state = AppState(host: "127.0.0.1", port: 0, defaults: defaults)
         state.agentMode = .compose
-        let raw = UserDefaults.standard.string(forKey: "com.mycoder.agentMode")
+        let raw = defaults.string(forKey: "com.mycoder.agentMode")
         #expect(raw == "Compose")
         state.agentMode = .plan
-        let raw2 = UserDefaults.standard.string(forKey: "com.mycoder.agentMode")
+        let raw2 = defaults.string(forKey: "com.mycoder.agentMode")
         #expect(raw2 == "Plan")
     }
 }
@@ -285,11 +278,11 @@ struct SettingsPersistenceParityTests {
 
     @Test("UserDefaults stores settings")
     func userDefaultsStores() {
-        let key = "test_settings_key"
-        UserDefaults.standard.set("test_value", forKey: key)
-        let value = UserDefaults.standard.string(forKey: key)
-        #expect(value == "test_value")
-        UserDefaults.standard.removeObject(forKey: key)
+        withTestDefaults("parity-settings-store") { defaults in
+            let key = "test_settings_key"
+            defaults.set("test_value", forKey: key)
+            #expect(defaults.string(forKey: key) == "test_value")
+        }
     }
 }
 

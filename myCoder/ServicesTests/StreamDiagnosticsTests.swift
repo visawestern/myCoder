@@ -3,6 +3,7 @@ import Foundation
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 /// Книга улучшений, п. 5.3: диагностика включается настройкой и пишет в папку
 /// логов с ротацией, а не в /tmp по флаг-файлу.
@@ -11,9 +12,8 @@ struct StreamDiagnosticsTests {
 
     @Test("Включение в настройках пишет файл в папку логов, выключение — нет")
     func settingsDriveDiagnostics() throws {
-        let suite = "diagnostics-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = TestDefaults("diagnostics")
+        defer { defaults.removeDomain() }
         let home = FileManager.default.temporaryDirectory
             .appendingPathComponent("diag-home-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)

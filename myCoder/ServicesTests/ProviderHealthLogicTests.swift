@@ -78,4 +78,48 @@ struct ProviderHealthLogicTests {
         #expect(ProviderHealthLogic.countdown(now.addingTimeInterval(299), now) == "4:59")
         #expect(ProviderHealthLogic.countdown(now.addingTimeInterval(-5), now) == "0:00")
     }
+
+    @Test("Запоздалый 429 для A после переключения на B не меняет B; успех A снимает предупреждение")
+    func lateAnswerStaysWithItsProvider() {
+        let limited = ProviderHealthState.limited(until: now.addingTimeInterval(300), claimedReset: nil)
+        let sentToA = ProviderHealthReport(providerID: "A", state: limited, dispatchedAt: now)
+        let okFromB = ProviderHealthReport(providerID: "B", state: .ok, dispatchedAt: now.addingTimeInterval(1))
+        var entries = ProviderHealthRecordLogic.apply(okFromB, to: [:])
+        entries = ProviderHealthRecordLogic.apply(sentToA, to: entries)
+        #expect(entries["B"] == okFromB)
+        #expect(entries["A"]?.state == limited)
+        let nextA = ProviderHealthReport(providerID: "A", state: .ok, dispatchedAt: now.addingTimeInterval(2))
+        entries = ProviderHealthRecordLogic.apply(nextA, to: entries)
+        #expect(entries["A"]?.state == .ok)
+        #expect(entries["B"] == okFromB)
+    }
+
+    @Test("Ответ на более старый запрос не затирает ответ на более новый; пустой id отбрасывается")
+    func olderDispatchLoses() {
+        let fresh = ProviderHealthReport(providerID: "A", state: .ok, dispatchedAt: now.addingTimeInterval(5))
+        let stale = ProviderHealthReport(providerID: "A", state: .keyRejected, dispatchedAt: now)
+        let entries = ProviderHealthRecordLogic.apply(stale, to: ProviderHealthRecordLogic.apply(fresh, to: [:]))
+        #expect(entries["A"] == fresh)
+        let sameMoment = ProviderHealthReport(providerID: "A", state: .keyRejected, dispatchedAt: fresh.dispatchedAt)
+        #expect(ProviderHealthRecordLogic.accepts(sameMoment, over: fresh), "при равной отправке побеждает пришедший позже")
+        let anonymous = ProviderHealthReport(providerID: "", state: .ok, dispatchedAt: now)
+        #expect(ProviderHealthRecordLogic.apply(anonymous, to: [:]).isEmpty)
+    }
+
+    @MainActor
+    @Test("Хранилище: точка A жёлтая после запоздалого 429, у B зелёная; новый успех A — зелёная")
+    func storeFollowsLastAnswerPerProvider() {
+        let store = ProviderHealthStore()
+        let limited = ProviderHealthState.limited(until: now.addingTimeInterval(300), claimedReset: nil)
+        store.record(ProviderHealthReport(providerID: "B", state: .ok, dispatchedAt: now.addingTimeInterval(1)))
+        store.record(ProviderHealthReport(providerID: "A", state: limited, dispatchedAt: now))
+        #expect(ProviderHealthLogic.level(for: store.state(for: "A")) == .warning)
+        #expect(ProviderHealthLogic.level(for: store.state(for: "B")) == .ok)
+        store.record(ProviderHealthReport(providerID: "A", state: .ok, dispatchedAt: now.addingTimeInterval(2)))
+        store.record(ProviderHealthReport(providerID: "A", state: limited, dispatchedAt: now))
+        #expect(ProviderHealthLogic.level(for: store.state(for: "A")) == .ok)
+        store.clear()
+        store.record(ProviderHealthReport(providerID: "A", state: limited, dispatchedAt: now))
+        #expect(ProviderHealthLogic.level(for: store.state(for: "A")) == .warning, "после сброса старый отчёт снова принимается")
+    }
 }

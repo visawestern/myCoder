@@ -4,16 +4,21 @@
 
 > **Актуальная редакция.** Этот документ является каноническим техническим заданием на продукт myCoder.
 > Он описывает возможности продукта по всем активностям и заменяет разрозненные исторические отчёты
-> (исторические документы в этот репозиторий не входят).
+> (исторические планы и отчёты лежат в `docs/archive/` и требованиями не являются).
 >
 > Код ориентир — `README.md`, `docs/FEATURE_REGISTRY.md`, `docs/FEATURE_SPREADSHEET.csv`,
 > `docs/activity-checklists/`. Статусы `PASS / PARTIAL / MISSING / FUTURE` ведутся в
 > `docs/FEATURE_SPREADSHEET.csv` и не дублируются здесь.
 
-- Дата: 2026-12-17
-- Платформа: macOS 26+ (SwiftUI / AppKit), Swift 6.x toolchain (манифест `swift-tools-version: 5.9`)
+- Дата: 2026-12-20
+- Платформа: macOS 26+ (SwiftUI / AppKit), Xcode с SDK macOS 26 и его toolchain Swift 6.x;
+  манифест `swift-tools-version: 5.9`, поэтому пакет компилируется в языковом режиме Swift 5 —
+  режим Swift 6 не включён. Полная строгая проверка конкурентности
+  (`-strict-concurrency=complete`) включена только в `MyCoderServicesLogging` и
+  `MyCoderServicesExecution` (книга, п. 4.1).
 - Лицензия: MIT
-- Версия сборки на момент фиксации: v2.119.0 (build 117)
+- Версия сборки: `CFBundleShortVersionString`/`CFBundleVersion` в `myCoder/Resources/Info.plist`
+  (`./build-app.sh --bump` меняет их явно, поэтому номер здесь не дублируется).
 
 ---
 
@@ -24,7 +29,8 @@
 - AI-чат с streaming-ответами, Markdown-рендером, tool-calls, изображениями, файлами и Plan-вопросами;
 - проектную историю (SQLite), Git-операции, терминал с гейтами безопасности;
 - настройку прямых API, включая совместимые серверы по явному адресу; самостоятельный протокол ACP не входит в решение об удалении;
-- skills, MCP-серверы, slash-команды, FTS5-поиск, статистику использования, 10 языков локализации.
+- skills, MCP- и LSP-серверы, плагины, slash-команды, FTS5-поиск, статистику использования, 10 языков локализации;
+- локальный HTTP API (порт 8766, переопределяется `MYCODER_API_PORT`) для скриптов и удалённого управления.
 
 **Концепция качества:** нет намеренных заглушек. Неполные функции явно помечаются
 `PARTIAL`/`MISSING`/`FUTURE` в каноническом реестре, а не маскируются статусом `PASS`.
@@ -36,11 +42,13 @@
 | Требование | Описание |
 |---|---|
 | Платформа | macOS 26+, нативный SwiftUI/AppKit |
-| Сборка | `swift build`, `swift test`, `./build-app.sh` (сборка .app) |
-| Хранилище | SQLite `.db` с WAL; глобальная БД `~/.mycoder/mycoder.db`; проектная `<project>/.mycoder/project.db`; резервный фолбэк `~/.mycoder/projects/<stable-hash>/project.db` |
-| Безопасность | Гейты AccessLevel; `run_command` ограничен; экранирование shell-аргументов; катастрофические команды блокирует `DestructiveCommandGuard`, рискованные — смысловая проверка внутренней моделью с отказом при недоступности модели. Ключи провайдеров хранятся в настройках приложения (UserDefaults), а не в Keychain. Локальный API требует отдельный токен доступа и проверяет его до обработки запроса. |
+| Сборка | `swift build` или `./build-app.sh` для упаковки приложения. Ключи `--incremental` (экспериментальный профиль x86_64), `--with-tests`, `--universal` и `--bump` описаны в [README](README.md). Подпись проверяется отдельно командой `codesign --verify --deep --strict myCoder.app`. |
+| Тесты | `./scripts/run-tests-only.sh` (автоматические цели), `./scripts/test-parallel.sh` (параллельные шарды, CI), `./scripts/run-manual-tests.sh` (системные/живые, только вручную) |
+| Стандарты | `swift run mycoder-lint` без новых нарушений, `python3 scripts/lint_ratchet.py --check`; правила — `docs/CODING_STANDARDS.md`; CI — `.github/workflows/ci.yml` |
+| Хранилище | Одна база SQLite с WAL — `~/.mycoder/mycoder.db` (решение владельца 14.11.2026 «база одна»). Таблицы каждого проекта (история, история запросов, undo, память) — в ней же под префиксом пространства имён (`ProjectTableNamespace`); файлы `<project>/.mycoder/project.db` больше не создаются и не читаются |
+| Безопасность | Гейты AccessLevel; `run_command` ограничен; экранирование shell-аргументов; катастрофические команды блокирует `DestructiveCommandGuard`, рискованные — смысловая проверка внутренней моделью с отказом при недоступности модели. Ключи провайдеров хранятся в настройках приложения (UserDefaults). Локальный API требует отдельный токен доступа и проверяет его до обработки запроса. |
 | Локализация | 10 языков (en, ru, es, fr, de, zh, ja, ko, pt, ar) |
-| Тесты | [Актуальные счётчики тестов и наборов](docs/project-facts.json) создаёт `scripts/gen_project_facts.py`. Счётчик исходников не означает успешный прогон. |
+| Факты | [Актуальные счётчики файлов, строк, тестов и наборов](docs/project-facts.json) создаёт `python3 scripts/gen_project_facts.py --write`; `--check` падает, если README/ТЗ разошлись с `Package.swift`. Счётчик исходников не означает успешный прогон. |
 | Приватность | Локальное хранилище по умолчанию; провайдерские данные — только при подключении |
 
 ---
@@ -56,23 +64,40 @@ myCoder/
     ServicesExecution/  фоновые команды, защита shell-команд, concurrency-примитивы
     ServicesLogging/    журналы генерации, консоль чата и аудит хранилища
     UILayer/            SwiftUI-экраны, состояние приложения и API-мост
-    AppEntry/           точка входа и сборочные ресурсы
-  CoreTests/ ServicesTests/ StorageTests/ …  тесты по модулям
-  TestSupport/          общие тестовые помощники
+    AppEntry/           точка входа приложения
+  Resources/            Info.plist, иконки и ресурсы бандла
+  Lint/                 линтер стандартов (`mycoder-lint`)
+  CoreTests/ StorageTests/ ServicesExecutionTests/ ServicesLoggingTests/
+  ServicesTests/ LintTests/ Tests/      автоматические тесты по модулям
+  ManualTests/          системные и живые тесты (только вручную)
+  TestSupport/          общие тестовые помощники (Common, Storage)
 ```
 
-Структура модулей задаётся `Package.swift` (18 таргетов) и проверяется тестом
-`ProjectFactsTests` против `docs/project-facts.json`, поэтому карта здесь не
-устаревает вручную.
+Структура модулей задаётся `Package.swift` (18 таргетов): библиотеки
+`MyCoderCore` → `MyCoderStorage` → `MyCoderServicesExecution` /
+`MyCoderServicesLogging` → `MyCoderServices` → `MyCoderUI`, приложение `myCoder`,
+линтер `MyCoderLint`, помощники `MyCoderTestSupport` и `MyCoderStorageTestSupport`,
+семь автоматических тестовых целей и `myCoderManualTests`. Карту проверяют тест
+`ProjectFactsTests` и `scripts/gen_project_facts.py --check` против
+`docs/project-facts.json`, поэтому она не устаревает вручную.
 
 Ключевые сервисы:
-- `WebToolProtocolEmulator` — эмуляция tool-протокола для веб-чата: парсинг
-  `` ```tool ```` JSON и XML `<tool_call>`-формата, системный промпт, валидация/безопасность.
+- `TurnEngine` ведёт ход прямого API, включая вызовы инструментов, ожидание
+  повторов и публикацию событий. `TurnDelivery` собирает запрос,
+  `TurnToolContract` определяет доступные инструменты.
+- `DirectChatClient` / `DirectChatStreamer` / `SSEClient` — прямые API и их стримы; нативный
+  function calling, где провайдер его поддерживает.
+- `WebToolProtocolEmulator` — текстовый tool-протокол для моделей без нативных инструментов:
+  парсинг ```` ```tool ```` JSON и XML `<tool_call>`, преамбула, валидация/безопасность.
+- `TurnContextCompiler` / `TurnContextPlanningService` — сборка контекста хода: план →
+  кандидаты → фрагменты кода → бюджет.
 - Исторический `WebChatDriver` удалён; веб-сайт модели больше не является транспортом чата.
-- `DatabaseBridge` / `DatabaseManager` / `ProjectDatabaseManager` — маршрутизация и персистентность.
+- `DatabaseBridge` / `DatabaseManager` / `ProjectDatabaseManager` — маршрутизация и персистентность
+  в единой базе.
 - `ProjectWebToolExecutor` — исполнение инструментов (read/grep/glob/edit/git/todo/task).
+- `DestructiveCommandGuard` — блокировка катастрофических shell-команд.
 - `MarkdownText` — лёгкий Markdown-рендер (блоки, inline, таблицы, код, списки).
-- `MimoServeClient` / `DirectWebAPIClient` / `SSEClient` — API-клиенты и веб-транспорты.
+- `MyCoderAPIServer` — локальный HTTP API приложения.
 
 Правило размера модуля: каждый исходный файл — не более 600 строк. Крупные
 модули разделены на файл-класс и файлы-расширения по доменам (`AppState` +
@@ -109,10 +134,11 @@ myCoder/
     завершения сворачивается в 4 строки, раскрытие по клику.
   - **Tool-inspector** — компактные шаги инструментов слева, детали аргументов/результата справа.
 
-### 4.3. Правая панель: Git, прогресс, Premium (`03-right-panel`)
+### 4.3. Правая панель: Git и прогресс (`03-right-panel`)
 
 - Git-статус, ветки (создание/переключение), commit, push/pull/publish, review-флоу.
-- Прогресс операций и Premium-флоу (myCoder Auto Free).
+- Прогресс операций. Бесплатный маршрут «myCoder Auto Free» снят (раунд 6), «Premium» —
+  только стиль кнопок и диалогов Git.
 
 ### 4.4. Нижняя панель: терминал и Git (`04-bottom-panel`, `09-shell-status`, `58-shell-status-audit`)
 
@@ -121,7 +147,9 @@ myCoder/
 
 ### 4.5. Настройки (`05-settings`, `04-settings-providers`, `05-web-login`, `24-model-parameters`)
 
-- 10 видимых вкладок Settings: General, Providers, Model, Skills, MCP, Indexing, Storage, Usage, Commands, Plugins.
+- 12 видимых вкладок Settings (`SettingsTab.visibleCases`): General, Code preview, Providers
+  (в неё влиты настройки модели), Skills, MCP Servers, LSP Servers, Plugins, Commands,
+  Indexing, Agent, Storage, Usage.
 - Настройки активных прямых API, в том числе локальных совместимых серверов. Встроенных адаптеров OpenCode и Ollama нет.
 - Вход в веб-модель, поиск моделей на сайте и выбор браузерного аккаунта сняты. Личные сохранённые записи не удаляются при запуске приложения.
 - Экспорт/импорт конфигурации, резервные копии.
@@ -142,7 +170,7 @@ myCoder/
 
 ### 4.9. Хранилище, резервное копирование, откат (`16-storage-backup-cleanup`, `29-project-delete`, `45-…routing`, `48-…boundaries`)
 
-- WAL, целостность, авто-бэкапы, restore, per-project undo, request history.
+- WAL, проверка целостности при открытии проекта, авто-бэкапы, restore, per-project undo, request history.
 - Delete-флоу проектов, честный размер базы с учётом `-wal`/`-shm`.
 
 ### 4.10. Веб-транспорты, браузер, captcha, отправка (`05-web-login`, `20-browser-transport`, `21-captcha-display`, `23-send-button`, `40-verified-browser-send`, `41-serve-send-feedback`)
@@ -165,18 +193,13 @@ myCoder/
 
 > Эти пункты являются приоритетом развития продукта. Статусы `✅ в коде` / `📋 запланировано`.
 >
-> **Доставка списка инструментов модели** — `✅`: `WebToolProtocolEmulator.systemPreamble` со
-> списком инструментов и окружением передаётся моделью И в web-UI (как системное user-сообщение
-> сеанса), И в API-путь (`ChatHistoryBuilder.messages` получает его как роль `system`, поверх
-> пользовательского `systemPrompt`). Без этого «бесплатные» API-модели отвечают «у меня нет
-> доступа к файлам».
+> **Доставка списка инструментов модели** — `✅`: `TurnDelivery` кладёт в запрос хода
+> преамбулу `WebToolProtocolEmulator.systemPreamble` со списком инструментов и окружением
+> (для моделей без нативного function calling) или нативные схемы инструментов. Без этого
+> API-модели отвечают «у меня нет доступа к файлам».
 >
-> **Каталог бесплатных моделей (Auto Free)** — `✅`: доверенный список синхронизирован
-> с живым каталогом (`muse-spark-1.3-contributor-free`, `muse-spark-1.2-contributor-free`,
-> `ling-3.0-flash-fin-free` добавлены; отозванные сервером `hy3-free`, `ling-3.0-tiny-free`
-> удалены), а `isEligibleFreeModel` принимает любой живой `-free`-маршрут, поэтому новые
-> бесплатные модели появляются после обновления без обновления приложения. Платные модели
-> (без суффикса `-free`) по-прежнему недоступны анонимно.
+> **Каталог бесплатных моделей (Auto Free)** — снят (раунд 6 «Remove Auto Free»):
+> `isEligibleFreeModel` и доверенный список `-free`-маршрутов удалены из кода.
 >
 > Исторические статусы следующих трёх пунктов относятся к прежней версии. С 19.12.2026 они сняты как требования, а данные остаются архивными.
 >
@@ -201,14 +224,14 @@ myCoder/
 | # | Улучшение | Статус |
 |---|---|---|
 | C | Отрисовка diff'ов (+/− подсветка) в сообщениях | ✅ в коде |
-| G | Чеклист прогресса текущей цели в шапке | 📋 |
+| G | Чеклист прогресса текущей цели в шапке (`HeaderGoalProgressLogic`) | ✅ в коде |
 | J | Рендер чекбоксов задач `- [ ]`/`- [x]` | ✅ в коде |
 | K | Подсветка синтаксиса в блоках кода (токены) | ✅ в коде |
 | L | Кнопки-действия под ссылками/цитатами | ✅ в коде |
-| A/B | Контекстный поиск/автопоиск по проекту перед ответом | 📋 |
+| A/B | Контекстный поиск/автопоиск по проекту перед ответом (`TurnContextCompiler`) | ✅ в коде |
 | E | Повторный запуск по ошибке (подхват сборки/тестов) | 📋 |
-| D | Список изменённых файлов с откатом/диффом | 📋 |
-| I | Сжатие/суммаризация длинного контекста | 📋 |
+| D | Список изменённых файлов с откатом/диффом (есть чип отката с отчётом и диффами — `RollbackChipView`) | 📋 частично |
+| I | Сжатие/суммаризация длинного контекста (`/compact` и автоматически около лимита окна) | ✅ в коде |
 
 ---
 
@@ -219,5 +242,7 @@ myCoder/
 → fix logistics and UX → repeat every behavior → devil's-advocate review
 ```
 
-Каждый новый раунд проверяется как минимум на: зелёная сборка (`swift build`), зелёные тесты
-(`swift test`), актуализация реестра (`FEATURE_SPREADSHEET.csv`) и обновление данного ТЗ.
+Каждый новый раунд проверяется как минимум на: сборка без предупреждений (`swift build`),
+линт без новых нарушений (`swift run mycoder-lint`), зелёные автоматические тесты
+(`./scripts/run-tests-only.sh`), актуальные факты (`python3 scripts/gen_project_facts.py --check`),
+актуализация реестра (`FEATURE_SPREADSHEET.csv`) и обновление данного ТЗ.

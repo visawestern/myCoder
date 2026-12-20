@@ -16,8 +16,10 @@ package struct TurnArtifactsBlock: View {
     }
 
     package var body: some View {
-        // Один разбор частей на проход (раньше считался дважды).
-        let artifacts = TurnArtifactsLogic.artifacts(from: parts)
+        // Один разбор частей на проход (раньше считался дважды). Корень нужен,
+        // чтобы пути из shell проверялись на диске, а абсолютные пути внутри
+        // проекта не дублировали относительные.
+        let artifacts = TurnArtifactsLogic.artifacts(from: parts, projectRoot: projectRoot)
         if !artifacts.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 Text(L.t("Turn results"))

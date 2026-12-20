@@ -92,10 +92,11 @@ package final class LocalTurnToolRuntime {
 
     /// - Input: нет.
     /// - Output: исполнитель и гейт одобрений для `TurnEngine`.
-    /// - What: адаптеры движка поверх этой среды.
+    /// - What: адаптеры движка поверх этой среды; граница внешних чтений —
+    ///   корень исполнителя, как и в его `run` (книга, п. 8.2).
     /// - Dependencies: `ChatTurnToolExecutor`, `ChatTurnApprovalGate`.
     package func engineAdapters() -> (executor: ChatTurnToolExecutor, approvals: ChatTurnApprovalGate) {
-        (ChatTurnToolExecutor { call in await self.execute(call) },
+        (ChatTurnToolExecutor(projectRoot: executor.projectRoot) { call in await self.execute(call) },
          ChatTurnApprovalGate { call, afterExternalRead in
              await self.approve(call, afterExternalRead: afterExternalRead)
          })
