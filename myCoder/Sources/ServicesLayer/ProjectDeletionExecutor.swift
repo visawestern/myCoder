@@ -111,9 +111,11 @@ package enum ProjectDeletionExecutor {
         // Директива владельца 2026-12-13: данные проекта живут только в
         // namespace основной базы. Удаляем namespace; если у старого проекта
         // ещё осталась папка `.mycoder`, убираем и её (новых не создаём).
-        if ProjectDatabaseManager.hasExistingDatabase(projectPath: projectPath) {
-            ProjectDatabaseManager.evictProject(projectPath: projectPath)
-            guard let manager = try? ProjectDatabaseManager.manager(forProjectPath: projectPath),
+        let homeDirectory = ProjectDatabaseManager.defaultHomeDirectory
+        if ProjectDatabaseManager.hasExistingDatabase(projectPath: projectPath, homeDirectory: homeDirectory) {
+            ProjectDatabaseManager.evictProject(projectPath: projectPath, homeDirectory: homeDirectory)
+            guard let manager = try? ProjectDatabaseManager.manager(forProjectPath: projectPath,
+                                                                   homeDirectory: homeDirectory),
                   (try? ProjectNamespaceTransfer.dropNamespace(manager)) != nil else {
                 return .failed("The project namespace could not be removed from the global database.")
             }

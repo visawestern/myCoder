@@ -118,4 +118,33 @@ struct TurnArtifactActionLogicTests {
         try TurnArtifactActionLogic.saveCopy(from: source, to: destination)
         #expect(try Data(contentsOf: destination) == payload)
     }
+
+    @Test("Shell: буквальные кавычки остаются частью имени, соседний файл не открывается")
+    func alreadyParsedShellPathRetainsLiteralQuotes() throws {
+        let root = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let quotedName = "'мой отчёт.txt'"
+        let exact = root.appendingPathComponent(quotedName)
+        let unrelated = root.appendingPathComponent("мой отчёт.txt")
+        try Data("exact file".utf8).write(to: exact)
+        try Data("unrelated file".utf8).write(to: unrelated)
+        let command = #"touch "'мой отчёт.txt'""#
+        #expect(ShellCreatedFilesLogic.candidatePaths(in: command, homeDirectory: root.path) == [quotedName])
+        let event = MessagePartContent.toolCall(
+            name: "run_command", args: NativeToolCall.jsonArguments(["command": command]),
+            result: "(exit 0)", callID: "fixture")
+        let artifact = try #require(TurnArtifactsLogic.artifacts(from: [event], projectRoot: root.path).first)
+        #expect(artifact.path == quotedName)
+        var opened: [URL] = []
+        TurnArtifactActionLogic.perform(artifact, projectRoot: root.path) { opened.append($0) }
+        #expect(opened == [exact])
+        if let chosen = opened.first {
+            #expect(try Data(contentsOf: chosen) == Data("exact file".utf8))
+        }
+        try FileManager.default.removeItem(at: exact)
+        #expect(TurnArtifactsLogic.artifacts(from: [event], projectRoot: root.path).isEmpty)
+        TurnArtifactActionLogic.perform(artifact, projectRoot: root.path) { opened.append($0) }
+        #expect(opened == [exact])
+        #expect(try Data(contentsOf: unrelated) == Data("unrelated file".utf8))
+    }
 }

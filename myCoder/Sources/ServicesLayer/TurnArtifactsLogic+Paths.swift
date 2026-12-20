@@ -6,7 +6,7 @@ import MyCoderCore
 /// строка блока, как бы модель ни записала путь.
 extension TurnArtifactsLogic {
 
-    /// - Input: путь из вызова (как написала модель) и корень проекта.
+    /// - Input: путь из вызова, корень проекта и признак старого формата с обрамляющими кавычками.
     /// - Output: путь от корня проекта, абсолютный путь вне проекта или nil
     ///   (пусто, виртуальный plan://, сам корень).
     /// - What: снимает обрамляющие кавычки, разворачивает `file://` с
@@ -15,9 +15,11 @@ extension TurnArtifactsLogic {
     ///   относительным.
     /// - Dependencies: `unquoted`, `fileURLPath`, `collapsedComponents`,
     ///   `PlanWorkspacePath.isVirtual`.
-    package static func normalizedPath(_ raw: String, projectRoot: String) -> String? {
-        // JSON paths and shell words already have exact boundaries. Spaces may be part of the filename.
-        var text = unquoted(raw)
+    package static func normalizedPath(_ raw: String, projectRoot: String,
+                                       stripLegacyQuotes: Bool = true) -> String? {
+        // Shell tokens already have their syntactic quotes removed. Any remaining quotes
+        // and spaces are part of the filename, not another wrapper.
+        var text = stripLegacyQuotes ? unquoted(raw) : raw
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !text.utf8.contains(0), !PlanWorkspacePath.isVirtual(text) else { return nil }
         if text.lowercased().hasPrefix("file://") { text = fileURLPath(text) }

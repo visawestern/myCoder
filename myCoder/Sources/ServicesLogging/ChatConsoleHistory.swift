@@ -129,8 +129,9 @@ package enum ChatConsoleHistory {
     ///   пропускаются.
     /// - What: штамп без года — год берётся у «сейчас», а дата в будущем
     ///   (больше суток вперёд) относится к прошлому году; строка без штампа
-    ///   получает время соседней строки и сохраняется целиком.
-    /// - Dependencies: `GenerationLogLogic.stamp` (формат), DateFormatter.
+    ///   получает время соседней строки. История маскируется для показа,
+    ///   исходный файл лога не меняется.
+    /// - Dependencies: GenerationLogLogic.stamp, DateFormatter, SecretRedactor.
     package static func entries(fromLines lines: [String], now: Date,
                                 calendar: Calendar = .current) -> [GenerationLogEntry] {
         let formatter = DateFormatter()
@@ -148,7 +149,9 @@ package enum ChatConsoleHistory {
         return parsed.map { item in
             let date = item.date ?? lastDate
             lastDate = date
-            return GenerationLogEntry(date: date, text: item.text, fromPreviousRun: true)
+            // Older log writers may not have masked this text before saving it.
+            let text = SecretRedactor.redact(item.text)
+            return GenerationLogEntry(date: date, text: text, fromPreviousRun: true)
         }
     }
 
