@@ -126,7 +126,7 @@ package actor ChatConsoleFileSink {
     /// - Output: до `maxLines` последних строк, записанных ДО этого запуска,
     ///   и число прочитанных байт.
     /// - What: читает с конца текущий файл и, только если строк не хватило,
-    ///   его предшественника `.1` после ротации; строки текущего запуска
+    ///   сохранённые архивы по возрасту; строки текущего запуска
     ///   (их счётчик ведёт `append`) отбрасываются. Выполняется на акторе —
     ///   не на главном потоке и не посреди дописывания строки.
     /// - Dependencies: `logURL`, `LogTail`.
@@ -134,8 +134,8 @@ package actor ChatConsoleFileSink {
                                   chunkSize: Int = LogTail.defaultChunkSize) throws -> LogTail.Result {
         guard maxLines > 0, let url = logURL(sessionID: sessionID) else { return LogTail.Result(lines: [], bytesRead: 0) }
         let skip = linesWrittenThisRun[url.lastPathComponent] ?? 0
-        let tail = try LogTail.read(files: [url, url.appendingPathExtension("1")],
-                                    maxLines: maxLines + skip, chunkSize: chunkSize)
+        let archives = (0..<max(0, archiveCount)).map { url.appendingPathExtension("\($0 + 1)") }
+        let tail = try LogTail.read(files: [url] + archives, maxLines: maxLines + skip, chunkSize: chunkSize)
         return LogTail.Result(lines: Array(tail.lines.dropLast(skip)), bytesRead: tail.bytesRead)
     }
 

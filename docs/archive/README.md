@@ -10,12 +10,14 @@
 | [`BROWSER-VERIFICATION-2026-11-03.md`](BROWSER-VERIFICATION-2026-11-03.md) | AntiBrowser × myCoder: проверка 2026-11-03 |
 | [`CHAT_PLAN_2026-10-27.md`](CHAT_PLAN_2026-10-27.md) | План текущего чата (2026-10-27) |
 | [`checklist-browser-status.md`](checklist-browser-status.md) | Статус интеграции с AntiBrowser — 2026-11-02 |
+| [`CONSOLIDATED_PROJECT_REPORT.md`](CONSOLIDATED_PROJECT_REPORT.md) | Сводка проекта от 22.08.2026. Актуальная статистика — в [project-facts.json](../project-facts.json) |
 | [`CONTEXT-HARNESS-ARCHITECTURE.md`](CONTEXT-HARNESS-ARCHITECTURE.md) | Карта отправки и контекста хода на 2026-11-03 (до выноса хода в Services) |
 | [`CONTEXT-HARNESS-VERIFICATION.md`](CONTEXT-HARNESS-VERIFICATION.md) | Проверка конвейера контекста через внутренний API — 2026-11-04 |
 | [`CONTEXT_COMPILER_CHECKLIST.md`](CONTEXT_COMPILER_CHECKLIST.md) | Чеклист: конвейер контекста для каждого сообщения (TDD + гейт качества) |
 | [`COVERAGE_PLAN_2026-11-15.md`](COVERAGE_PLAN_2026-11-15.md) | План добивающей покрытия и защита от зацикливания модели |
 | [`DEVILS_ADVOCATE_AUDIT_2026-11-25.md`](DEVILS_ADVOCATE_AUDIT_2026-11-25.md) | Аудит «адвоката дьявола» плана 2026-11-14 — 2026-11-25 |
 | [`DEVILS_ADVOCATE_AUDIT_2026-11-26.md`](DEVILS_ADVOCATE_AUDIT_2026-11-26.md) | Devil's-advocate аудит плана — 26–27.11.2026 (финальный прогон) |
+| [`FEATURE_TEST_REPORT.md`](FEATURE_TEST_REPORT.md) | Отчёт раунда от 14.08.2026; сохранены коды ошибок E01–E08 для связи с регрессиями |
 | [`LOCAL_CONTEXT_COMPILER_PLAN.md`](LOCAL_CONTEXT_COMPILER_PLAN.md) | План локального компилятора контекста; заменён 11.11.2026 чеклистом CONTEXT_COMPILER_CHECKLIST |
 | [`OPENCODE_FREE_TIER_INVESTIGATION_2026-10-24.md`](OPENCODE_FREE_TIER_INVESTIGATION_2026-10-24.md) | OpenCode free tier: Desktop и Docker, 24 октября 2026 |
 | [`PLAN-CHECKLIST.md`](PLAN-CHECKLIST.md) | План-чеклист AntiBrowser × myCoder — 2026-11-03, закрыт 11.11.2026 |

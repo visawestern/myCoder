@@ -20,8 +20,15 @@ struct MessageStorePersistenceFailureTests {
         feed.append(Message(id: "old", role: .user, content: "already saved"), to: session)
         #expect(!feed.hasUnsavedHistoryChanges)
 
+        // Hold only the writer slot. Readers, including history bookkeeping,
+        // must stay available while a second connection refuses the save.
+        let writer = try #require(fixture.db.db)
+        let journalMode = try writer.scalar("PRAGMA journal_mode = WAL") as? String
+        try #require(journalMode?.lowercased() == "wal")
         let locker = try Connection(fixture.path)
-        try locker.execute("BEGIN EXCLUSIVE")
+        locker.busyTimeout = 0
+        try locker.execute("BEGIN IMMEDIATE")
+        #expect(try writer.scalar("SELECT COUNT(*) FROM messages") as? Int64 == 1)
         let errors = Mutex<[String]>([])
         AppLog.$failureSink.withValue({ line in errors.withLock { $0.append(line) } }) {
             feed.append(draft, to: session)

@@ -75,7 +75,7 @@ package final class DeadlineTimer: @unchecked Sendable {
             let remaining = earliest - now
             if remaining > 0 {
                 // Timed wait: wakes up when a new deadline arrives sooner.
-                condition.wait(until: Date().addingTimeInterval(remaining))
+                _ = condition.wait(until: Date().addingTimeInterval(remaining))
                 condition.unlock()
                 continue
             }

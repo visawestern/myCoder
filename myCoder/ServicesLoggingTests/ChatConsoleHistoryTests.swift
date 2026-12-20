@@ -138,6 +138,57 @@ struct ChatConsoleHistoryTests {
         #expect(texts == ["old 7", "old 8", "old 9", "old 10", "old 11"])
     }
 
+    @Test("Ротация больше одного архива: видны старые строки каждого чата, а не живые")
+    func priorRowsAcrossArchiveRing() async throws {
+        let dir = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let a = "archive-chat-a"
+        let b = "archive-chat-b"
+        let bytesPerRow = "\(GenerationLogLogic.stamp(date)) a old 0\n".utf8.count
+        let fileLimit = UInt64(bytesPerRow * 2)
+        let first = ChatConsoleFileSink(directory: dir, maxBytes: fileLimit, archiveCount: 4)
+        for index in 0..<8 {
+            await first.append(sessionID: a, line: "a old \(index)", date: date)
+            await first.append(sessionID: b, line: "b old \(index)", date: date)
+        }
+
+        let second = ChatConsoleFileSink(directory: dir, maxBytes: fileLimit, archiveCount: 4)
+        for index in 0..<4 {
+            await second.append(sessionID: a, line: "a new \(index)", date: date)
+        }
+        await second.append(sessionID: b, line: "b new 0", date: date)
+        await second.append(sessionID: b, line: "b new 1", date: date)
+        let url = try #require(second.logURL(sessionID: a))
+        #expect(FileManager.default.fileExists(atPath: url.appendingPathExtension("4").path))
+
+        let visibleA = try await second.previousRunLines(sessionID: a, maxLines: 5)
+        let visibleB = try await second.previousRunLines(sessionID: b, maxLines: 5)
+        let oldA = ChatConsoleHistory.entries(fromLines: visibleA.lines, now: date)
+        let oldB = ChatConsoleHistory.entries(fromLines: visibleB.lines, now: date)
+        #expect(oldA.map(\.text) == (3..<8).map { "a old \($0)" })
+        #expect(oldB.map(\.text) == (3..<8).map { "b old \($0)" })
+        #expect(oldA.allSatisfy(\.fromPreviousRun) && oldB.allSatisfy(\.fromPreviousRun))
+        #expect(visibleA.bytesRead <= fileLimit * 5)
+
+        let third = ChatConsoleFileSink(directory: dir, maxBytes: fileLimit, archiveCount: 4)
+        let reopened = try await third.previousRunLines(sessionID: a, maxLines: 5)
+        let expected = ["a old 7", "a new 0", "a new 1", "a new 2", "a new 3"]
+        #expect(ChatConsoleHistory.entries(fromLines: reopened.lines, now: date).map(\.text) == expected)
+    }
+
+    @Test("Режим без архивов не открывает оставшийся от старой конфигурации .1")
+    func disabledArchiveRingIgnoresStaleArchive() async throws {
+        let dir = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let current = try write(["current from previous run"], to: dir, name: "no-archive.log")
+        try write(["stale archive"], to: dir, name: "no-archive.log.1")
+        let sink = ChatConsoleFileSink(directory: dir, archiveCount: 0)
+        #expect(sink.logURL(sessionID: "no-archive") == current)
+        let tail = try await sink.previousRunLines(sessionID: "no-archive", maxLines: 8)
+        #expect(tail.lines == ["current from previous run"])
+    }
+
     @Test("«Сброс» после загрузки: история не возвращается при повторном открытии")
     func clearKeepsHistoryAway() async throws {
         let dir = try makeDirectory()

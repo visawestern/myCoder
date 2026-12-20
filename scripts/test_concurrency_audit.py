@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the concurrency audit with a fake compiler in an isolated checkout."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -12,8 +13,25 @@ TARGETS = [
     "MyCoderCore", "MyCoderStorage", "MyCoderServicesLogging",
     "MyCoderServicesExecution", "MyCoderServices", "MyCoderUI", "myCoder",
 ]
+MANIFEST_TARGETS = [
+    {"name": "MyCoderCore", "type": "regular", "path": "myCoder/Sources/Core"},
+    {"name": "NewCoreTests", "type": "test", "path": "alternate/Tests"},
+    {"name": "ManualFixture", "type": "test"},
+]
 FAKE_SWIFT = r"""#!/bin/bash
 set -eu
+if [[ "$1" == package && "$*" == *dump-package* ]]; then
+    [[ -z "${MYCODER_SCOPED_TEST_TARGET+x}" && -z "${MYCODER_INCREMENTAL_RELEASE+x}" ]]
+    if [[ "$AUDIT_CASE" == gate_bad_manifest ]]; then
+        echo "error: broken manifest fixture" >&2
+        exit 1
+    fi
+    if [[ "$AUDIT_CASE" == gate_manifest_warning ]]; then
+        echo "warning: malformed export" >&2
+    fi
+    printf '%s\n' "$AUDIT_MANIFEST"
+    exit 0
+fi
 args="$*"
 while [[ "$1" != --target ]]; do shift; done
 target="$2"
@@ -33,6 +51,14 @@ fi
 if [[ "$target" == MyCoderUI ]]; then
     printf '%s/myCoder/Sources/UILayer/Fixture.swift:9:4: warning: fixture warning\n' "$PWD" >&2
 fi
+if [[ "$AUDIT_CASE" == gate_warning && "$target" == NewCoreTests ]]; then
+    echo "warning: dependency emitted a warning without failing" >&2
+fi
+if [[ "$AUDIT_CASE" == gate_test_error && "$target" == NewCoreTests ]]; then
+    printf '%s/alternate/Tests/Fixture.swift:2:3: error: Swift 6 fixture error\n' "$PWD" >&2
+    exit 1
+fi
+
 """
 
 
@@ -58,6 +84,11 @@ class ConcurrencyAuditTests(unittest.TestCase):
                 "PATH": str(tools) + os.pathsep + os.environ["PATH"],
                 "AUDIT_CASE": scenario,
                 "AUDIT_TRACE": str(trace),
+                "AUDIT_MANIFEST": json.dumps({
+                    "targets": MANIFEST_TARGETS[:1] if scenario == "gate_no_tests" else MANIFEST_TARGETS,
+                }),
+                "MYCODER_SCOPED_TEST_TARGET": "DoNotLeaveEnabled",
+                "MYCODER_INCREMENTAL_RELEASE": "1",
             }
             result = subprocess.run(
                 ["bash", str(script), *arguments],
@@ -65,8 +96,12 @@ class ConcurrencyAuditTests(unittest.TestCase):
             )
             output = root / "docs/fixes/concurrency-audit"
             reports = {file.name: file.read_text(encoding="utf-8") for file in output.iterdir()}
-            calls = trace.read_text(encoding="utf-8").splitlines()
-            self.assertEqual([call.split(":", 1)[0] for call in calls], TARGETS)
+            calls = trace.read_text(encoding="utf-8").splitlines() if trace.exists() else []
+            expected = TARGETS
+            if "--gate" in arguments:
+                rejected_graph = scenario in ("gate_bad_manifest", "gate_no_tests", "gate_manifest_warning")
+                expected = [] if rejected_graph else [target["name"] for target in MANIFEST_TARGETS]
+            self.assertEqual([call.split(":", 1)[0] for call in calls], expected)
             self.assertTrue(all("--scratch-path .build-concurrency-audit" in call for call in calls))
             return result, reports, calls
 
@@ -99,6 +134,42 @@ class ConcurrencyAuditTests(unittest.TestCase):
         self.assertEqual(reports["MyCoderUI.log"], "myCoder/Sources/UILayer/Fixture.swift:9:4: warning: fixture warning\n")
         self.assertTrue(all("-Xswiftc -strict-concurrency=complete -Xswiftc -swift-version -Xswiftc 6" in call
                             for call in calls))
+
+    def test_gate_uses_the_manifest_including_new_test_targets(self):
+        result, reports, calls = self.run_audit("gate_success", "--gate")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("swift-version 6, warnings-as-errors, all manifest targets", reports["summary.txt"])
+        self.assertIn("ManualFixture: build status 0", reports["summary.txt"])
+        self.assertTrue(all("-Xswiftc -swift-version -Xswiftc 6 -Xswiftc -warnings-as-errors" in call
+                            for call in calls))
+
+    def test_gate_does_not_treat_an_exit_zero_dependency_warning_as_clean(self):
+        result, reports, _ = self.run_audit("gate_warning", "--gate")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("strict gate rejected build warnings", reports["summary.txt"])
+        self.assertIn("dependency emitted a warning without failing", reports["NewCoreTests.log"])
+
+    def test_gate_keeps_building_other_targets_after_a_test_compile_error(self):
+        result, reports, _ = self.run_audit("gate_test_error", "--gate")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("alternate/Tests/Fixture.swift:2:3: error: Swift 6 fixture error",
+                      reports["NewCoreTests.log"])
+        self.assertIn("ManualFixture: build status 0", reports["summary.txt"])
+
+    def test_gate_rejects_a_manifest_with_no_test_targets(self):
+        result, reports, _ = self.run_audit("gate_no_tests", "--gate")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no test targets", reports["manifest.log"])
+
+    def test_gate_preserves_manifest_errors_and_warnings(self):
+        for scenario, diagnostic in [
+            ("gate_bad_manifest", "broken manifest fixture"),
+            ("gate_manifest_warning", "malformed export"),
+        ]:
+            with self.subTest(scenario=scenario):
+                result, reports, _ = self.run_audit(scenario, "--gate")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(diagnostic, reports["manifest.log"])
 
 
 if __name__ == "__main__":

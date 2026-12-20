@@ -29,10 +29,3 @@
 |---|---|---|
 | [`project-facts.json`](project-facts.json) | `python3 scripts/gen_project_facts.py --write` | `ProjectFactsTests`, `gen_project_facts.py --check` (CI, задача `docs-facts`) |
 | [`lint-ratchet-state.json`](lint-ratchet-state.json) | `python3 scripts/lint_ratchet.py --update` | `LintRatchetStateTests`, `lint_ratchet.py --check` (CI) |
-
-## Исторические, но оставлены в корне из-за ссылок
-
-| Документ | Почему здесь |
-|---|---|
-| [`FEATURE_TEST_REPORT.md`](FEATURE_TEST_REPORT.md) | Отчёт об ошибках раунда от 14.08.2026; на его коды E01–E08 ссылаются тесты и README |
-| [`CONSOLIDATED_PROJECT_REPORT.md`](CONSOLIDATED_PROJECT_REPORT.md) | Сводка от 22.08.2026; на неё ссылается README. Числа в нём устарели — текущие в `project-facts.json` |
