@@ -74,10 +74,8 @@ struct RightPanelVisibilityTests {
 
     @Test("showGoal survives a new AppState instance")
     func showGoalIsPersisted() {
-        let suiteName = "com.mycoder.tests.right-panel-state"
-        guard let defaults = UserDefaults(suiteName: suiteName) else { return }
-        defaults.removePersistentDomain(forName: suiteName)
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = TestDefaults("right-panel-state")
+        defer { defaults.removeDomain() }
 
         let first = AppState(host: "127.0.0.1", port: 0, defaults: defaults)
         first.showGoal = true

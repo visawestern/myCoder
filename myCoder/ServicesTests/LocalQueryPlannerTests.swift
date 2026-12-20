@@ -304,9 +304,8 @@ struct LocalQueryPlannerTests {
 
     @Test("T6: переключатель включён по умолчанию и сохраняет явный выбор")
     func settingsDefaultOff() throws {
-        let suiteName = "mimo-planner-settings-\\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = TestDefaults("mimo-planner-settings")
+        defer { defaults.removeDomain() }
 
         #expect(LocalPlannerSettings.defaultEnabled == true)
         #expect(LocalPlannerSettings.isEnabled(in: defaults) == true)

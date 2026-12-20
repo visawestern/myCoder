@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import MyCoderCore
+import MyCoderTestSupport
 
 /// Audit 2026-12-11, F56: one unreadable field or provider entry no longer
 /// resets everything the user saved.
@@ -19,9 +20,8 @@ struct TolerantSettingsDecodingTests {
 
     @Test("нечитаемые настройки сохраняются в резервный ключ")
     func unreadableSettingsAreBackedUp() throws {
-        let suite = "tolerant-settings-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = TestDefaults("tolerant-settings")
+        defer { defaults.removeDomain() }
         let garbage = Data("not json".utf8)
         defaults.set(garbage, forKey: "com.mycoder.settings")
 
