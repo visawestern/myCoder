@@ -215,30 +215,70 @@ extension LogFile {
         return Int(suffix)
     }
 
-    /// Оставляет у файла только свежий хвост, начиная с целой строки.
-    ///
-    /// - Input: файл и сколько байт можно оставить.
-    /// - Output: сколько байт осталось в файле.
-    /// - What: читает последние `keep` байт; если срез начался посреди строки,
-    ///   отбрасывает её обрывок (когда в хвосте есть ещё строки) и атомарно
-    ///   перезаписывает файл. Нужен, только когда один журнал больше бюджета.
-    /// - Dependencies: `FileHandle`, `closeReadHandle`.
+    /// - Input: protected log file and maximum retained bytes.
+    /// - Output: bytes retained in the file after trimming.
+    /// - What: retains a whole-record tail; a newest record that cannot fit
+    ///   is skipped rather than retaining an invalid prefix or suffix.
+    /// - Dependencies: FileHandle, wholeLineTail, precedingLineEnd.
     static func trimToLineTail(_ url: URL, keeping keep: UInt64) throws -> UInt64 {
         let handle = try FileHandle(forReadingFrom: url)
         defer { closeReadHandle(handle) }
         let size = try handle.seekToEnd()
         guard size > keep else { return size }
-        // Читаем на байт раньше среза: по нему видно, начат ли срез с новой строки.
-        let start = size - keep - 1
-        try handle.seek(toOffset: start)
-        let window = try handle.read(upToCount: Int(keep) + 1) ?? Data()
-        var tail = window.dropFirst()
-        if window.first != 0x0A, let newline = tail.firstIndex(of: 0x0A), newline < tail.endIndex - 1 {
-            tail = tail[tail.index(after: newline)...]
+        var end = size
+        var kept = Data()
+        while keep > 0, end > 0 {
+            if let tail = try wholeLineTail(handle, endingAt: end, keeping: keep) {
+                kept = tail
+                break
+            }
+
+            // The bounded read contained only part of the newest record.
+            // Search before that window for the end of the previous record.
+            end = try precedingLineEnd(handle, before: end - keep - 1)
         }
-        let kept = Data(tail)
         try kept.write(to: url, options: .atomic)
         return UInt64(kept.count)
+    }
+
+    /// - Input: source handle, logical end and byte cap.
+    /// - Output: whole-record tail, or nil when the last record cannot fit.
+    /// - What: reads one byte before the cut to distinguish a full record boundary.
+    /// - Dependencies: FileHandle, Data.
+    private static func wholeLineTail(_ handle: FileHandle, endingAt end: UInt64,
+                                      keeping keep: UInt64) throws -> Data? {
+        guard end > keep else {
+            try handle.seek(toOffset: 0)
+            return try handle.read(upToCount: Int(end)) ?? Data()
+        }
+        try handle.seek(toOffset: end - keep - 1)
+        let window = try handle.read(upToCount: Int(keep) + 1) ?? Data()
+        let tail = window.dropFirst()
+        if window.first == 0x0A { return Data(tail) }
+        guard let boundary = tail.firstIndex(of: 0x0A) else { return nil }
+        let following = tail.index(after: boundary)
+        // A newline at the very end terminated the oversized record itself.
+        guard following < tail.endIndex else { return nil }
+        return Data(tail[following...])
+    }
+
+    /// - Input: source handle and the exclusive end of the remaining prefix.
+    /// - Output: byte offset after its last newline, or zero if none exists.
+    /// - What: skips an oversized record in 64 KiB reads without decoding fragments.
+    /// - Dependencies: FileHandle, Data.
+    private static func precedingLineEnd(_ handle: FileHandle, before offset: UInt64) throws -> UInt64 {
+        var cursor = offset
+        while cursor > 0 {
+            let count = min(cursor, 64 * 1024)
+            let start = cursor - count
+            try handle.seek(toOffset: start)
+            let block = try handle.read(upToCount: Int(count)) ?? Data()
+            if let boundary = block.lastIndex(of: 0x0A) {
+                return start + UInt64(block.distance(from: block.startIndex, to: boundary)) + 1
+            }
+            cursor = start
+        }
+        return 0
     }
 
     /// - Input: открытый на чтение файл.
