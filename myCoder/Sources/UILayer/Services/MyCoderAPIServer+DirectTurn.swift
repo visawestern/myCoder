@@ -75,6 +75,7 @@ extension MyCoderAPIServer {
                     try DirectRequestDispatch.validate(primary, custom: providers, local: locals)
                     try DirectRequestDispatch.validate(candidate, custom: providers, local: locals)
                 },
+                onProviderHealth: { report in env.providerHealth.record(report) },
                 consoleSessionID: chat, console: env.console,
                 silenceMinutes: state.settings.streamSilenceMinutes,
                 quotaGate: env.quotaGate, cooldowns: env.modelCooldowns)

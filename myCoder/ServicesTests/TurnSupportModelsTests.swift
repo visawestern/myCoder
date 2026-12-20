@@ -26,11 +26,17 @@ struct TurnSupportModelsTests {
             #expect(messages.last?.content.contains("result-123") == true)
             return #"{"complete": false, "notDone": ["missing-123"], "reason": "missing-123"}"#
         }
-        let goal = UserGoal(title: "Goal", plan: [.init(title: "Step", status: .done)])
+        let goal = UserGoal(title: "Goal", plan: [])
         let outcome = await models.goalVerifier.verify(
             goal: goal, lastAssistantText: "result-123", language: .russian)
         #expect(outcome.verdict.notDone == ["missing-123"])
         #expect(outcome.continuation != nil)
+        let completed = UserGoal(title: "Goal", plan: [.init(title: "Step", status: .done)])
+        let verified = await models.goalVerifier.verify(
+            goal: completed, lastAssistantText: "result-123", language: .russian)
+        #expect(verified.verdict.complete)
+        #expect(verified.verdict.notDone.isEmpty)
+        #expect(verified.continuation == nil)
     }
 
     @Test("Техническое задание не смешивает задачу с форматом модулей")

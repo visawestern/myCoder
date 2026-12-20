@@ -47,12 +47,14 @@ extension MyCoderAPIServer {
         while Date() < deadline {
             do { try await Task.sleep(nanoseconds: 250_000_000) }
             catch { break }
-            if let error = await Self.mainRead({ target.receipt?.error }) {
-                return jsonResponse(["status": "error", "error": error, "chatId": target.chatID,
-                                     "providerId": target.providerID, "modelId": target.modelID])
-            }
             var messages = bridge.loadMessageTail(sessionId: target.chatID, take: 4)
             if let receipt = target.receipt {
+                // The writer commits its row and records failure in the same MainActor turn.
+                // Check after reading so a cancelled row cannot race ahead of its error.
+                if let error = await Self.mainRead({ receipt.error }) {
+                    return jsonResponse(["status": "error", "error": error, "chatId": target.chatID,
+                                         "providerId": target.providerID, "modelId": target.modelID])
+                }
                 let expected = receipt.assistantID
                 guard let index = messages.firstIndex(where: { $0.id == expected }) else { continue }
                 messages = Array(messages[...index])
@@ -62,7 +64,7 @@ extension MyCoderAPIServer {
                last.role == .assistant,
                last.isFinished,
                !last.content.isEmpty,
-               SendWaitAnswerLogic.isRealAnswer(last.content) {
+               (target.receipt != nil || SendWaitAnswerLogic.isRealAnswer(last.content)) {
                 let tail = messages.suffix(4).map { msg in
                     [
                         "role": msg.role == .user ? "user" : "assistant",

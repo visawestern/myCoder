@@ -332,9 +332,11 @@ struct TurnEngineTests {
                                  executor: FakeExecutor(), approvals: FixedApproval(allow: true))
         let logA = EventLog()
         let logB = EventLog()
-        async let a: Void = engineA.run(TurnRequest(messages: [], model: "a")) { await logA.append($0) }
-        async let b: Void = engineB.run(TurnRequest(messages: [], model: "b")) { await logB.append($0) }
-        _ = try await (a, b)
+        async let a = engineA.run(TurnRequest(messages: [], model: "a")) { await logA.append($0) }
+        async let b = engineB.run(TurnRequest(messages: [], model: "b")) { await logB.append($0) }
+        let (resultA, resultB) = try await (a, b)
+        #expect(resultA == .finalAnswer)
+        #expect(resultB == .finalAnswer)
         let eventsA = await logA.events
         let eventsB = await logB.events
         #expect(eventsA.contains(.text("A")))

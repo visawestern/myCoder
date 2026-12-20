@@ -181,11 +181,25 @@ extension MyCoderAPIServer {
             return .failure(.readOnly)
         }
         if requestedChatID != nil, named == nil { return .failure(.chatNotFound) }
+        if let chat = requestedChatID,
+           appState.environment.headlessTurns.isRunning(chat)
+            || (headless && appState.environment.turnPhases.phase(for: chat)?.isActive == true) {
+            return .failure(.busy)
+        }
         let stored = named?.providerID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let explicit = providerId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let planned = explicit.isEmpty ? (stored.isEmpty ? appState.selectedProviderID : stored) : explicit
         guard !appState.isRetiredProvider(stored), !appState.isRetiredProvider(planned) else {
             return .failure(.retired)
+        }
+        if headless {
+            let custom = appState.customProviders.contains {
+                $0.id == planned && $0.isEnabled && $0.type.supportsDirectAPI
+            }
+            let local = LocalProviderLogic.load(defaults: appState.defaults).contains {
+                $0.id == planned && $0.isEnabled && $0.kind.supportsDirectAPI
+            }
+            guard custom != local else { return .failure(.unsupported) }
         }
         let target = resolveSendTargets(appState: appState, providerId: explicit.isEmpty ? nil : explicit,
                                         modelId: modelId, chatId: chatId, message: message)

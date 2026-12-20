@@ -15,6 +15,8 @@ extension ChatPanelView {
     /// - What: отменяет волну цели и текущий ход его сессии, чистит индикаторы.
     /// - Dependencies: `OrchestratorGoalDispatcher`, `messageStore`, `appState`.
     package func stopGeneration(cancelQueued: Bool) {
+        if let visible = messageStore.currentSessionID ?? appState.selectedSession?.id,
+           appState.environment.headlessTurns.stop(visible) { return }
         // A running goal wave stops after its current step.
         appState.environment.goalDispatcher.cancel()
         // The running turn belongs to the chat it was started in; stopping it
