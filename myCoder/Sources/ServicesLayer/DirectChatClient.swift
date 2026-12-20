@@ -373,7 +373,7 @@ package enum DirectChatError: Error, Equatable, LocalizedError {
     package var errorDescription: String? {
         switch self {
         case .transport(let msg):
-            return "Could not reach the provider: \(msg). Check the address/port and that the server is running."
+            return Self.transportDescription(msg)
         case .http(let status, let body):
             let detail = body.isEmpty ? "" : " — \(Self.diagnosticPreview(body))"
             return "Provider returned HTTP \(status)\(detail)"
@@ -388,6 +388,28 @@ package enum DirectChatError: Error, Equatable, LocalizedError {
         }
     }
 
+    private static let maximumDiagnosticInspectionBytes = 512 * 1024
+
+    /// - Input: the original transport failure detail, without changing its error case.
+    /// - Output: a bounded user-facing reason and the existing troubleshooting hint.
+    /// - What: omits configured endpoint addresses, and masks other details before cropping.
+    /// - Dependencies: `RawDiagnosticRedaction`.
+    private static func transportDescription(_ detail: String) -> String {
+        let prefix = "Could not reach the provider: "
+        let hint = ". Check the address/port and that the server is running."
+        if detail.hasPrefix("No response from ") {
+            return prefix + "No response from the configured address" + hint
+        }
+        if detail.hasPrefix("Invalid provider URL: ") {
+            return prefix + "Invalid provider URL" + hint
+        }
+
+        // The short console projection bounds the full presentation, including this wording.
+        let budget = maximumDiagnosticInspectionBytes - prefix.utf8.count - hint.utf8.count
+        guard detail.utf8.prefix(budget + 1).count <= budget else { return "…[masked]" }
+        return prefix + String(RawDiagnosticRedaction.redact(detail).prefix(200)) + hint
+    }
+
     /// - Input: untrusted HTTP body or provider error message.
     /// - Output: masked detail, limited to 200 visible characters.
     /// - What: masks before truncating so escaped JSON or a secret crossing
@@ -395,8 +417,7 @@ package enum DirectChatError: Error, Equatable, LocalizedError {
     ///   Oversized details are omitted rather than scanned or cut unsafely.
     /// - Dependencies: `RawDiagnosticRedaction`.
     private static func diagnosticPreview(_ detail: String) -> String {
-        let maximumInspectionBytes = 512 * 1024
-        guard detail.utf8.prefix(maximumInspectionBytes + 1).count <= maximumInspectionBytes else {
+        guard detail.utf8.prefix(maximumDiagnosticInspectionBytes + 1).count <= maximumDiagnosticInspectionBytes else {
             return "…[masked]"
         }
         return String(RawDiagnosticRedaction.redact(detail).prefix(200))
