@@ -60,8 +60,25 @@ package enum MigrationBackupValidation {
         let allowance = min(timeBudgetNanoseconds, timeBudget)
         guard allowance > 0 else { return false }
         let deadline = DispatchTime.now().uptimeNanoseconds + allowance
-        guard isCanonicalFilePath(url), let before = regularStamp(url),
-              before.bytes >= 100, before.bytes <= maxBytes,
+        return verifyStandalone(url, deadline: deadline, maximumBytes: maxBytes)
+    }
+
+    /// - Input: private snapshot URL and writer's cooperative deadline.
+    /// - Output: whether the closed snapshot can be read standalone with the stable chat schema.
+    /// - What: verifies a new snapshot without imposing the automatic cleanup size cap.
+    /// - Dependencies: verifyStandalone.
+    static func canPublish(_ url: URL, deadline: UInt64) -> Bool {
+        verifyStandalone(url, deadline: deadline, maximumBytes: nil)
+    }
+
+    /// - Input: candidate URL, monotonic deadline and optional verification size limit.
+    /// - Output: true if a complete structural check succeeds on the original file.
+    /// - What: checks rollback mode, absence of sidecars and a read-only SQLite connection.
+    /// - Dependencies: regularStamp, hasNoSidecars, verifySQLite.
+    private static func verifyStandalone(_ url: URL, deadline: UInt64, maximumBytes: UInt64?) -> Bool {
+        guard DispatchTime.now().uptimeNanoseconds < deadline,
+              isCanonicalFilePath(url), let before = regularStamp(url),
+              before.bytes >= 100, maximumBytes.map({ before.bytes <= $0 }) ?? true,
               hasNoSidecars(url), readJournalHeader(url, expecting: before),
               verifySQLite(url, deadline: deadline) else { return false }
         return isCanonicalFilePath(url) && regularStamp(url) == before && hasNoSidecars(url)

@@ -46,7 +46,7 @@ extension DatabaseManager {
             // stamp the current version directly — no 1→latest chain and no
             // per-version log spam on every test/reset. Genuinely old stamped
             // databases (1..<latest) take the sequential chain below.
-            try backupDatabaseBeforeMigrationIfPossible(label: "v9")
+            try backupDatabaseBeforeMigrationIfPossible(label: "v9", on: db)
             try ensureLatestSchemaColumns(on: db)
             try db.run("INSERT OR IGNORE INTO schema_version (version, migrated_at) VALUES (?, ?)",
                       Self.schemaVersion, Int64(Date().timeIntervalSince1970))
@@ -146,25 +146,18 @@ extension DatabaseManager {
         try addColumnIfMissing(table: "expected_tasks", column: "defer_trigger", definition: "TEXT", on: db)
     }
 
-    /// Локальная копия БД перед миграцией, меняющей схему. Ошибка копирования
-    /// останавливает миграцию: лучше остаться на прежней версии, чем менять
-    /// схему без возможности отката. Копия делается один раз — первый бэкап
-    /// остаётся «до-миграционным», повторные запуски его не затирают.
-    /// - Input: `label` — String
-    /// - Output: нет
-    /// - What: Локальная копия БД перед миграцией, меняющей схему. Ошибка копирования останавливает миграцию: лучше остаться на прежней версии, чем менять схему без возможности отката. Копия делается один раз — первый бэкап остаётся «до-миграционным», повторные запуски его не затирают.
-    /// - Dependencies: `FileManager.default`, `DatabaseError.migrationBackupFailed`
-    package func backupDatabaseBeforeMigrationIfPossible(label: String) throws {
+    /// - Input: migration label and the same connection that will change the schema.
+    /// - Output: none; the numbered migration step propagates any snapshot failure.
+    /// - What: writes a standalone first snapshot, never replaces an existing one.
+    /// - Dependencies: MigrationBackupWriter, DatabaseError.migrationBackupFailed.
+    package func backupDatabaseBeforeMigrationIfPossible(label: String, on db: Connection) throws {
         guard !isInMemory, !dbPath.isEmpty, dbPath != ":memory:" else { return }
         let source = URL(fileURLWithPath: dbPath)
-        guard FileManager.default.fileExists(atPath: source.path) else { return }
         let backup = source.appendingPathExtension("pre-\(label)-backup")
-        guard !FileManager.default.fileExists(atPath: backup.path) else { return }
         do {
-            try FileManager.default.copyItem(at: source, to: backup)
+            try MigrationBackupWriter.write(from: db, at: source, to: backup)
         } catch {
-            throw DatabaseError.migrationBackupFailed(path: backup.path,
-                                                      reason: error.localizedDescription)
+            throw DatabaseError.migrationBackupFailed(path: backup.path, reason: error.localizedDescription)
         }
     }
 
@@ -179,7 +172,7 @@ extension DatabaseManager {
             // снапшота, фрагментов и терм-индекс. Только новые таблицы,
             // существующие не трогаются. Перед первой попыткой создаём
             // локальную копию БД рядом с файлом (один раз на файл).
-            try backupDatabaseBeforeMigrationIfPossible(label: "v7")
+            try backupDatabaseBeforeMigrationIfPossible(label: "v7", on: db)
             try createPromptArchiveTablesIfNeeded(on: db)
         case 1:
             // Initial schema — all tables created in createTables()
@@ -224,12 +217,12 @@ extension DatabaseManager {
             // (картинки base64 + файлы) JSON-блобом, чтобы написанное в
             // поле ввода переживало даже жёсткое завершение приложения.
             // Локальная копия БД перед миграцией — как в v7.
-            try backupDatabaseBeforeMigrationIfPossible(label: "v8")
+            try backupDatabaseBeforeMigrationIfPossible(label: "v8", on: db)
             try addColumnIfMissing(table: "sessions", column: "draft_attachments", definition: "TEXT", on: db)
         case 9:
             // Режим контекста на каждый чат (директива владельца 2026-12-05):
             // нормальный/точечный/оркестратор запоминается в строке сессии.
-            try backupDatabaseBeforeMigrationIfPossible(label: "v9")
+            try backupDatabaseBeforeMigrationIfPossible(label: "v9", on: db)
             try addColumnIfMissing(table: "sessions", column: "context_mode", definition: "TEXT", on: db)
         case 10:
             // Условие отложенной директивы (директива владельца 2026-12-11):
