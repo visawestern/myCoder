@@ -40,8 +40,6 @@ package final class RemoteMyCoderClient: Sendable {
         }
     }
 
-    package static let shared = RemoteMyCoderClient()
-
     /// Изменяемая часть клиента; живёт только внутри `Mutex`.
     private struct State: Sendable {
         var connection: Connection?

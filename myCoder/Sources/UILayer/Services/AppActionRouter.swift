@@ -471,23 +471,14 @@ package final class AppActionRouter {
         case "remote.server.start", "remote.server.stop", "remote.token",
              "remote.connect", "remote.state", "remote.invoke",
              "remote.screenshot", "remote.disconnect":
-            return try await remoteAction(action: action, params: params)
+            return try await remoteAction(
+                action: action, params: params,
+                controller: appState.uiServices.remote, display: appState.uiServices.remoteDisplay)
 
         // Автономный CEO-режим: заказчик даёт задание и принимает этапы.
-        case "ceo.submitTask":
-            return try await ceoSubmitTask(params: params)
-        case "ceo.state":
-            return ceoSpec()
-        case "ceo.acceptSpec":
-            return try await ceoAcceptSpec()
-        case "ceo.feedback":
-            return try await ceoFeedback(params: params)
-        case "ceo.pause":
-            return ceoPause()
-        case "ceo.resume":
-            return try await ceoResume()
-        case "ceo.stop":
-            return ceoStop()
+        case "ceo.submitTask", "ceo.state", "ceo.acceptSpec", "ceo.feedback",
+             "ceo.pause", "ceo.resume", "ceo.stop":
+            return try await ceoAction(action: action, params: params, controller: appState.uiServices.ceo)
         case "ceo.approval.resolve":
             return ceoResolveApproval(params: params, appState: appState)
 

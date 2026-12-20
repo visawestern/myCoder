@@ -177,6 +177,9 @@ package class AppState: ObservableObject {
     /// передаются вниз — вью получают их из окружения SwiftUI, ход и
     /// инструменты — параметрами.
     nonisolated package let environment: AppEnvironment
+    /// Сервисы окна из слоя интерфейса (пул текстовых view, мастер ТЗ,
+    /// вставка, CEO, удалённый доступ) — свои у каждого `AppState`.
+    package let uiServices: AppUIServices
 
     /// Audit 2026-09-13 (user DB pollution): the XCTest check missed
     /// swift-testing runs entirely — `swift test` does NOT link XCTest into
@@ -195,9 +198,11 @@ package class AppState: ObservableObject {
          port: Int = 4096,
          defaults: UserDefaults = .standard,
          databaseBridge: DatabaseBridge = .shared,
-         environment: AppEnvironment? = nil) {
+         environment: AppEnvironment? = nil,
+         uiServices: AppUIServices? = nil) {
         self.databaseBridge = databaseBridge
         self.environment = environment ?? AppEnvironment()
+        self.uiServices = uiServices ?? AppUIServices()
         self.registryHomeDirectory = Self.isRunningTests
             ? FileManager.default.temporaryDirectory
                 .appendingPathComponent("mycoder-test-home-\(UUID().uuidString)", isDirectory: true)

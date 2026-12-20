@@ -136,14 +136,14 @@ struct SettingsComponentsSmokeTests {
                                                    command: "npx",
                                                    isEnabled: true,
                                                    args: ["-y", "server"]),
-                            onChanged: {}),
+                            onChanged: {}, healthSession: state.uiServices.mcpHealth),
             state: state, sizes: [CGSize(width: 640, height: 120)])
         ViewSmokeHarness.render(
             InstalledMCPRow(server: MCPServerEntry(id: "m2", name: "remote",
                                                    command: nil,
                                                    isEnabled: false,
                                                    url: "https://mcp.example.com"),
-                            onChanged: {}),
+                            onChanged: {}, healthSession: state.uiServices.mcpHealth),
             state: state, sizes: [CGSize(width: 640, height: 120)])
     }
 

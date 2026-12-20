@@ -47,7 +47,6 @@ package final class CEOModeController: ObservableObject {
         }
     }
 
-    package static let shared = CEOModeController()
     package static let critiqueHeader = "Critique (no solution hints):"
 
     @Published package private(set) var snapshot = CEOModeSnapshot()

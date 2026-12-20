@@ -62,10 +62,10 @@ extension AppActionRouter {
             )
         ]
         if let path = appState.activeSpecWizardProjectPath,
-           let session = SpecWizardSessionStore.shared.session(projectPath: path) {
+           let session = appState.uiServices.specWizard.session(projectPath: path) {
             state["wizard"] = wizardState(session: session, appState: appState)
         } else if let selected = appState.selectedWorkspace {
-            let session = try? SpecWizardSessionStore.shared.session(
+            let session = try? appState.uiServices.specWizard.session(
                 projectPath: selected.path,
                 projectName: selected.name,
                 appState: appState

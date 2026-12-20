@@ -29,7 +29,6 @@ struct AppActionRouterProjectTests {
     }
 
     private func cleanup(projectPath: String, directories: [URL]) {
-        SpecWizardSessionStore.shared.evict(projectPath: projectPath)
         ProjectDatabaseManager.evictProject(projectPath: projectPath)
         for dir in directories {
             try? FileManager.default.removeItem(at: dir)
@@ -274,7 +273,7 @@ struct AppActionRouterProjectTests {
         state.workspaces = [Workspace(id: "ws1", name: "Notes", path: project.path)]
         state.activeSpecWizardProjectPath = project.path
 
-        let session = try SpecWizardSessionStore.shared.session(
+        let session = try state.uiServices.specWizard.session(
             projectPath: project.path, projectName: "Notes", appState: state)
         session.draft.goal = "Offline notes app"
         session.draft.stack = "SwiftUI"
@@ -390,7 +389,7 @@ struct AppActionRouterProjectTests {
         state.workspaces = [Workspace(id: "ws1", name: "Notes", path: project.path)]
         state.activeSpecWizardProjectPath = project.path
 
-        let session = try SpecWizardSessionStore.shared.session(
+        let session = try state.uiServices.specWizard.session(
             projectPath: project.path, projectName: "Notes", appState: state)
         session.saveSpecificationEdits("   ")
         await expectAppError("The specification cannot be empty") {

@@ -23,6 +23,7 @@ struct MyCoderApp: App {
             ContentView()
                 .environmentObject(appState)
                 .environment(appState.environment)
+                .environment(appState.uiServices)
                 .onAppear {
                     __myCoderAppState = appState
                     StuckCursorFix.install()
@@ -60,7 +61,7 @@ struct MyCoderApp: App {
                 .keyboardShortcut("c", modifiers: .command)
 
                 Button(L.t(AppLocalizationKey.locPaste)) {
-                    _ = ChatPasteCoordinator.shared.performPaste()
+                    _ = appState.uiServices.paste.performPaste()
                 }
                 .keyboardShortcut("v", modifiers: .command)
 

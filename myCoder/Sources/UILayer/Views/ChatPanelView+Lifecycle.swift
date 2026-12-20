@@ -90,7 +90,7 @@ extension ChatPanelView {
     ///   `ExpectedTaskStore`, `sendDirectly`, `loadSessionMessages`,
     ///   `reloadModelRouting`, `syncBackgroundActivity`.
     package func handleViewAppear() {
-        ChatPasteCoordinator.shared.register(store: attachmentStore) { text in
+        appState.uiServices.paste.register(store: attachmentStore) { text in
             if messageText.isEmpty {
                 messageText = text
             } else {

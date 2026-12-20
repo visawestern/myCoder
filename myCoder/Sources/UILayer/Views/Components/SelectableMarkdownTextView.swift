@@ -39,6 +39,8 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
     @Environment(\.interfaceFontScale) private var interfaceFontScale
     @Environment(\.codeDisplaySettings) private var codeSettings
     @Environment(\.colorScheme) private var colorScheme
+    /// Пул текстовых view окна; без контейнера view создаются заново.
+    @Environment(AppUIServices.self) private var uiServices: AppUIServices?
 
     private var scaledFontSize: CGFloat {
         InterfaceTypography.scaled(fontSize, scale: interfaceFontScale)
@@ -74,9 +76,10 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
     package func makeNSView(context: Context) -> NSTextView {
         // Переиспользуем готовый view с сохранённой TextKit-раскладкой
         // (пул). Если свободного нет — создаём новый.
-        let textView = RenderedTextViewPool.shared.dequeue(key: renderKey)
-            ?? PathClickTextView()
+        let pool = uiServices?.textViewPool
+        let textView = pool?.dequeue(key: renderKey) ?? PathClickTextView()
         textView.renderPoolKey = renderKey
+        textView.renderPool = pool
         textView.isEditable = false
         textView.isSelectable = true
         textView.isRichText = true
@@ -225,12 +228,12 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
     /// - Input: `nsView` — NSTextView, `coordinator` — FileOpenMenuCoordinator
     /// - Output: нет
     /// - What: Строка покидает дерево (LazyVStack уничтожил её): возвращаем view в пул для повторного использования. Сначала отцепляем, чтобы пул гарантированно принял его (защита от повторного родительства).
-    /// - Dependencies: `NSTextView`, `FileOpenMenuCoordinator`, `PathClickTextView`, `RenderedTextViewPool.shared`
+    /// - Dependencies: `NSTextView`, `FileOpenMenuCoordinator`, `PathClickTextView`, `PathClickTextView.renderPool`
     package static func dismantleNSView(_ nsView: NSTextView, coordinator: FileOpenMenuCoordinator) {
         guard let textView = nsView as? PathClickTextView,
               let key = textView.renderPoolKey else { return }
         textView.removeFromSuperview()
-        RenderedTextViewPool.shared.enqueue(textView, key: key)
+        textView.renderPool?.enqueue(textView, key: key)
     }
 }
 
@@ -239,6 +242,8 @@ package final class PathClickTextView: NSTextView, NSTextViewDelegate {
     /// Ключ пула рендера (профиль attributed-строки): нужен, чтобы вернуть
     /// view в `RenderedTextViewPool` из статического `dismantleNSView`.
     package var renderPoolKey: MarkdownAttributedStringBuilder.RenderKey?
+    /// Пул окна, из которого view выдан (или в который вернётся).
+    package weak var renderPool: RenderedTextViewPool?
     /// Последняя установленная строка (экземпляр из кэша рендера): по ней
     /// `updateNSView` без копирования понимает, что менять нечего.
     package var renderedAttributed: NSAttributedString?

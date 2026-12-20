@@ -42,7 +42,7 @@ extension AppState {
     /// - Input: `name` — String, `path` — String
     /// - Output: нет
     /// - What: Создать новый проект: добавляет workspace и сохраняет в БД
-    /// - Dependencies: `ChatSession.normalizedPath`, `ProjectIdentityLogic.projectID`, `SpecWizardSessionStore.shared`
+    /// - Dependencies: `ChatSession.normalizedPath`, `ProjectIdentityLogic.projectID`, `AppUIServices.specWizard`
     package func createNewProject(name: String, path: String) {
         let normalizedPath = ChatSession.normalizedPath(path)
         // Round 14 (п.18): the id must be the canonical path (same as
@@ -59,7 +59,7 @@ extension AppState {
         // Evict any stale wizard session for this path so a new project
         // gets a fresh session (not a cached session from a previous project
         // at the same location).
-        SpecWizardSessionStore.shared.evict(projectPath: normalizedPath)
+        uiServices.specWizard.evict(projectPath: normalizedPath)
         
         // Добавляем workspace если его ещё нет (addWorkspace also registers
         // the project in the registry — Round 14 п.11).

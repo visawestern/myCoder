@@ -4,7 +4,6 @@ import SwiftUI
 /// Prevents N parallel probes on every tab appear and caches results per session.
 @MainActor
 package final class MCPHealthSession {
-    package static let shared = MCPHealthSession()
     private var cache: [String: MCPHealthStatus] = [:]
     private var inFlight: Set<String> = []
     private let maxConcurrent = 3
@@ -82,7 +81,8 @@ package struct MCPServersSettingsView: View {
                 settingsEmptyState(L.t(AppLocalizationKey.locNoMCPServersConfigured), subtitle: L.t(AppLocalizationKey.locPickServerFromTheLibraryAboveAndTapInstall))
             } else {
                 ForEach(filtered) { server in
-                    InstalledMCPRow(server: server, onChanged: reloadServers)
+                    InstalledMCPRow(server: server, onChanged: reloadServers,
+                                    healthSession: appState.uiServices.mcpHealth)
                 }
             }
 
@@ -111,6 +111,8 @@ package struct MCPServersSettingsView: View {
 package struct InstalledMCPRow: View {
     package let server: MCPServerEntry
     package let onChanged: () -> Void
+    /// Кэш проверок окна (`AppUIServices.mcpHealth`).
+    package let healthSession: MCPHealthSession
 
     @State private var showRemoveConfirmation = false
     @State private var healthStatus: MCPHealthStatus = .unknown
@@ -186,9 +188,9 @@ package struct InstalledMCPRow: View {
     /// - Input: нет
     /// - Output: нет
     /// - What: Runs a real health probe (HTTP GET or stdio PATH resolution) with session caching and concurrency limiting. Skips if already cached this session or if max concurrent checks are running.
-    /// - Dependencies: `MCPHealthSession.shared`, `MCPRegistryManager.load`, `MCPHealthCheckLogic.status`, `MCPHealthChecker`, `MCPHealthStatus`
+    /// - Dependencies: `healthSession`, `MCPRegistryManager.load`, `MCPHealthCheckLogic.status`, `MCPHealthChecker`, `MCPHealthStatus`
     private func refreshHealth() async {
-        let session = MCPHealthSession.shared
+        let session = healthSession
 
         // 1) Use session cache to avoid re-probe on tab switch.
         if let cached = session.cachedStatus(for: server.id) {

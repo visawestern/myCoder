@@ -36,9 +36,8 @@ struct AppActionRouterStateTests {
         return url
     }
 
-    /// Полная очистка wizard-сессии и её БД: кэш, пул подключений, каталог.
+    /// Очистка БД wizard-сессии: пул подключений и каталог (кэш сессий живёт в своём `AppState`).
     func cleanup(projectPath: String, directory: URL?) {
-        SpecWizardSessionStore.shared.evict(projectPath: projectPath)
         ProjectDatabaseManager.evictProject(projectPath: projectPath)
         if let directory {
             try? FileManager.default.removeItem(at: directory)
@@ -219,7 +218,7 @@ struct AppActionRouterStateTests {
     func wizardStateFreshSession() throws {
         let state = makeState()
         let project = try makeTempProject("wizard-state")
-        let session = try SpecWizardSessionStore.shared.session(
+        let session = try state.uiServices.specWizard.session(
             projectPath: project.path,
             projectName: "Notes",
             appState: state
@@ -265,7 +264,7 @@ struct AppActionRouterStateTests {
     func wizardStateFilledDraft() throws {
         let state = makeState()
         let project = try makeTempProject("wizard-filled")
-        let session = try SpecWizardSessionStore.shared.session(
+        let session = try state.uiServices.specWizard.session(
             projectPath: project.path,
             projectName: "Notes",
             appState: state

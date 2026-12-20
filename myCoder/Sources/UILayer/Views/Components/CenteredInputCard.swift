@@ -189,6 +189,7 @@ package struct CenteredInputCard: View {
                 WorkspaceDropdown(isPresented: $showWorkspaceDropdown)
                     .environmentObject(appState)
                     .environment(appState.environment)
+                    .environment(appState.uiServices)
             }
             Spacer(minLength: 0)
         }

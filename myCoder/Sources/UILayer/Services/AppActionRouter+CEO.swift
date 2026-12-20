@@ -2,44 +2,37 @@ import Foundation
 
 import MyCoderCore
 import MyCoderStorage
-/// DI-шов для REST-действий CEO: прод — общий контроллер, тесты — свой.
-@MainActor
-package enum CEORouterRuntime {
-    package static var controller: CEOModeController = .shared
-}
-
 extension AppActionRouter {
     /// Заказчик отдаёт задание; CEO готовит ТЗ и ждёт утверждения.
-    /// - Input: `params` — [String: Any]
+    /// - Input: `params` — [String: Any], `controller` — режим CEO окна.
     /// - Output: [String: Any]
     /// - What: Заказчик отдаёт задание; CEO готовит ТЗ и ждёт утверждения.
-    /// - Dependencies: `CEORouterRuntime.controller`
-    package func ceoSubmitTask(params: [String: Any]) async throws -> [String: Any] {
+    /// - Dependencies: `controller` — режим CEO из `AppUIServices`
+    package func ceoSubmitTask(params: [String: Any], controller: CEOModeController) async throws -> [String: Any] {
         let task = try requireString("task", params)
         let projectPath = params["projectPath"] as? String ?? appStateToolDirectory()
-        try await CEORouterRuntime.controller.submitTask(task, projectPath: projectPath)
-        return CEORouterRuntime.controller.dictionary()
+        try await controller.submitTask(task, projectPath: projectPath)
+        return controller.dictionary()
     }
 
     /// REST-действие ceo.spec: возвращает текущее состояние (ТЗ, план) режима CEO.
     ///
-    /// - Input: нет
+    /// - Input: `controller` — режим CEO окна.
     /// - Output: [String: Any] — словарь снапшота CEO.
-    /// - What: Отдаёт dictionary() общего контроллера без изменения состояния.
-    /// - Dependencies: CEORouterRuntime.controller
-    package func ceoSpec() -> [String: Any] {
-        CEORouterRuntime.controller.dictionary()
+    /// - What: Отдаёт dictionary() контроллера без изменения состояния.
+    /// - Dependencies: `controller` — режим CEO из `AppUIServices`
+    package func ceoSpec(controller: CEOModeController) -> [String: Any] {
+        controller.dictionary()
     }
 
     /// Утверждение ТЗ: цикл идёт в фоне, ответ — сразу (`phase: running`).
     /// Клиент опрашивает `ceo.state`; ошибка цикла видна в `lastError`.
     /// Повторный вызов во время прогона второй цикл не запускает.
-    /// - Input: нет
+    /// - Input: `controller` — режим CEO окна.
     /// - Output: [String: Any]
     /// - What: Утверждение ТЗ: цикл идёт в фоне, ответ — сразу (`phase: running`). Клиент опрашивает `ceo.state`; ошибка цикла видна в `lastError`. Повторный вызов во время прогона второй цикл не запускает.
-    /// - Dependencies: `CEORouterRuntime.controller`
-    package func ceoAcceptSpec() async throws -> [String: Any] {
-        let controller = CEORouterRuntime.controller
+    /// - Dependencies: `controller` — режим CEO из `AppUIServices`
+    package func ceoAcceptSpec(controller: CEOModeController) async throws -> [String: Any] {
         if let run = controller.startAcceptSpec() {
             launchCEORun(run, on: controller)
         }
@@ -48,34 +41,33 @@ extension AppActionRouter {
 
     /// REST-действие ceo.feedback: передаёт обратную связь заказчика в чат текущего модуля.
     ///
-    /// - Input: params — обязательное поле text.
+    /// - Input: params — обязательное поле text; `controller` — режим CEO окна.
     /// - Output: [String: Any] — состояние режима CEO после отправки.
     /// - What: Проверяет text через requireString, вызывает provideFeedback и возвращает словарь состояния; бросает ошибку при отсутствии text или сбое отправки.
-    /// - Dependencies: CEORouterRuntime.controller, requireString
-    package func ceoFeedback(params: [String: Any]) async throws -> [String: Any] {
+    /// - Dependencies: `controller` — режим CEO из `AppUIServices`, requireString
+    package func ceoFeedback(params: [String: Any], controller: CEOModeController) async throws -> [String: Any] {
         let text = try requireString("text", params)
-        try await CEORouterRuntime.controller.provideFeedback(text)
-        return CEORouterRuntime.controller.dictionary()
+        try await controller.provideFeedback(text)
+        return controller.dictionary()
     }
 
     /// REST-действие ceo.pause: ставит режим CEO на паузу.
     ///
-    /// - Input: нет
+    /// - Input: `controller` — режим CEO окна.
     /// - Output: [String: Any] — состояние режима CEO.
     /// - What: Вызывает pause() контроллера (только из фазы running) и возвращает словарь состояния.
-    /// - Dependencies: CEORouterRuntime.controller
-    package func ceoPause() -> [String: Any] {
-        CEORouterRuntime.controller.pause()
-        return CEORouterRuntime.controller.dictionary()
+    /// - Dependencies: `controller` — режим CEO из `AppUIServices`
+    package func ceoPause(controller: CEOModeController) -> [String: Any] {
+        controller.pause()
+        return controller.dictionary()
     }
 
     /// Продолжение после паузы — так же в фоне, без ожидания всего цикла.
-    /// - Input: нет
+    /// - Input: `controller` — режим CEO окна.
     /// - Output: [String: Any]
     /// - What: Продолжение после паузы — так же в фоне, без ожидания всего цикла.
-    /// - Dependencies: `CEORouterRuntime.controller`
-    package func ceoResume() async throws -> [String: Any] {
-        let controller = CEORouterRuntime.controller
+    /// - Dependencies: `controller` — режим CEO из `AppUIServices`
+    package func ceoResume(controller: CEOModeController) async throws -> [String: Any] {
         if let run = controller.startResume() {
             launchCEORun(run, on: controller)
         }
@@ -84,13 +76,33 @@ extension AppActionRouter {
 
     /// REST-действие ceo.stop: останавливает режим CEO и сбрасывает состояние.
     ///
-    /// - Input: нет
+    /// - Input: `controller` — режим CEO окна.
     /// - Output: [String: Any] — состояние режима (idle).
     /// - What: Вызывает stop() контроллера и возвращает словарь состояния.
-    /// - Dependencies: CEORouterRuntime.controller
-    package func ceoStop() -> [String: Any] {
-        CEORouterRuntime.controller.stop()
-        return CEORouterRuntime.controller.dictionary()
+    /// - Dependencies: `controller` — режим CEO из `AppUIServices`
+    package func ceoStop(controller: CEOModeController) -> [String: Any] {
+        controller.stop()
+        return controller.dictionary()
+    }
+
+    /// - Input: `action` — имя ceo-действия; `params` — его параметры;
+    ///   `controller` — режим CEO из `AppUIServices` состояния приложения.
+    /// - Output: ответ соответствующего обработчика.
+    /// - What: маршрутизирует `ceo.*` действия (кроме одобрений) на
+    ///   обработчики этого файла; незнакомое действие — failed.
+    /// - Dependencies: обработчики `ceo*` этого расширения.
+    package func ceoAction(action: String, params: [String: Any],
+                           controller: CEOModeController) async throws -> [String: Any] {
+        switch action {
+        case "ceo.submitTask": return try await ceoSubmitTask(params: params, controller: controller)
+        case "ceo.state": return ceoSpec(controller: controller)
+        case "ceo.acceptSpec": return try await ceoAcceptSpec(controller: controller)
+        case "ceo.feedback": return try await ceoFeedback(params: params, controller: controller)
+        case "ceo.pause": return ceoPause(controller: controller)
+        case "ceo.resume": return try await ceoResume(controller: controller)
+        case "ceo.stop": return ceoStop(controller: controller)
+        default: throw AppActionError.failed("unhandled ceo action \(action)")
+        }
     }
 
     /// Разрешает ожидающее одобрение инструмента без GUI (CEO/REST-путь).
