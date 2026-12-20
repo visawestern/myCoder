@@ -44,6 +44,11 @@ enum LintRules {
         "nginx-cve-2026-123007-root.md", "nginx-security-watch.sh"
     ]
 
+    /// Потолок общих экземпляров процесса (`static let shared`), книга, п. 3.4.
+    static let maxProcessSingletons = 10
+    /// Пометка, с которой начинается обоснование общего экземпляра.
+    static let singletonJustification = "общий экземпляр процесса"
+
     private static let funcRegex = try? NSRegularExpression(
         pattern: #"^\s*[\w@()\[\]<>,:?\s]*\bfunc\s+([A-Za-z_][A-Za-z0-9_]*)"#)
     private static let stringRegex = try? NSRegularExpression(
@@ -279,6 +284,45 @@ enum LintRules {
                                 message: "@unchecked Sendable without NSLock/DispatchQueue evidence")
                 : nil
         }
+    }
+
+    /// - Input: строки исходника.
+    /// - Output: индексы строк с объявлением `static let shared` в коде.
+    /// - What: строки и комментарии отброшены, поэтому упоминание в тексте
+    ///   объявлением не считается.
+    /// - Dependencies: `sanitizedCode`.
+    static func singletonDeclarations(lines: [String]) -> [Int] {
+        sanitizedCode(lines: lines).enumerated().compactMap { index, line in
+            line.range(of: #"\bstatic\s+let\s+shared\b"#, options: .regularExpression) != nil
+                ? index : nil
+        }
+    }
+
+    /// - Input: путь и строки исходника.
+    /// - Output: нарушение на каждый `static let shared` без обоснования.
+    /// - What: общий экземпляр допустим только с doc-комментарием, который
+    ///   начинается «Общий экземпляр процесса» и объясняет, почему он один на
+    ///   процесс; остальное живёт в `AppEnvironment`/`AppUIServices`.
+    /// - Dependencies: `singletonDeclarations`, `contractAbove`,
+    ///   `singletonJustification`.
+    static func processSingletons(path: String, lines: [String]) -> [LintViolation] {
+        singletonDeclarations(lines: lines).compactMap { index in
+            contractAbove(lines: lines, index: index).contains(singletonJustification)
+                ? nil
+                : LintViolation(rule: "process-singleton", path: path, line: index + 1,
+                                message: "static let shared without a process-wide justification")
+        }
+    }
+
+    /// - Input: число объявлений `static let shared` во всех исходниках.
+    /// - Output: нарушение, если их больше `maxProcessSingletons`.
+    /// - What: новые общие экземпляры не появляются в обход контейнеров.
+    /// - Dependencies: `maxProcessSingletons`.
+    static func singletonBudget(total: Int) -> [LintViolation] {
+        guard total > maxProcessSingletons else { return [] }
+        return [LintViolation(
+            rule: "process-singleton-budget", path: "myCoder/Sources", line: 0,
+            message: "\(total) static let shared, limit \(maxProcessSingletons)")]
     }
 
     /// - Input: путь и строки исходника.

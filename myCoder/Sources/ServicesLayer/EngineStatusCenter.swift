@@ -31,6 +31,8 @@ package enum EnginePhase: Equatable {
 @MainActor
 package final class EngineStatusCenter: ObservableObject {
 
+    /// Общий экземпляр процесса (книга, п. 3.4): браузерный движок — один
+    /// процесс на приложение с одним портом; второй центр запускал бы вторую копию.
     package static let shared = EngineStatusCenter()
 
     @Published package private(set) var phase: EnginePhase = .idle

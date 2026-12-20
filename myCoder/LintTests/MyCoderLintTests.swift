@@ -118,6 +118,38 @@ struct MyCoderLintTests {
         #expect(LintRules.uncheckedSendable(path: "A.swift", lines: lines(text)).count == 1)
     }
 
+    // MARK: - process singletons (книга, п. 3.4)
+
+    @Test func unjustifiedSharedIsReported() {
+        let text = "final class Store {\n    static let shared = Store()\n}"
+        let result = LintRules.processSingletons(path: "A.swift", lines: lines(text))
+        #expect(result.count == 1)
+        #expect(result.first?.rule == "process-singleton")
+        #expect(result.first?.line == 2)
+    }
+
+    @Test func justifiedSharedIsAccepted() {
+        let text = """
+        final class Store {
+            /// Общий экземпляр процесса: один файл базы на приложение.
+            package static let shared = Store()
+        }
+        """
+        #expect(LintRules.processSingletons(path: "A.swift", lines: lines(text)).isEmpty)
+    }
+
+    @Test func sharedInCommentOrStringIsNotADeclaration() {
+        let text = "// static let shared = X()\nlet note = \"static let shared\""
+        #expect(LintRules.singletonDeclarations(lines: lines(text)).isEmpty)
+    }
+
+    @Test func singletonBudgetAllowsTenAndRejectsEleven() {
+        #expect(LintRules.singletonBudget(total: LintRules.maxProcessSingletons).isEmpty)
+        let over = LintRules.singletonBudget(total: LintRules.maxProcessSingletons + 1)
+        #expect(over.count == 1)
+        #expect(over.first?.rule == "process-singleton-budget")
+    }
+
     // MARK: - architecture imports
 
     @Test func modelsMayNotImportSwiftUI() {

@@ -14,6 +14,9 @@ import SQLite
 /// состояние, — в `DatabaseManager` (книга, п. 4.2).
 /// Тест: `StorageTests/DatabaseBridgeConcurrencyTests`.
 package final class DatabaseBridge: ObservableObject, Sendable {
+    /// Общий экземпляр процесса (книга, п. 3.4): мост к единственному файлу
+    /// `mycoder.db`, своего изменяемого состояния нет. Тест передаёт свой мост в
+    /// `AppState(databaseBridge:)`.
     package static let shared = DatabaseBridge()
     
     package let db: DatabaseManager

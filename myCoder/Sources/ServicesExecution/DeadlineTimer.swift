@@ -23,7 +23,8 @@ import MyCoderStorage
 /// Тест: `ServicesExecutionTests/DeadlineTimerConcurrencyTests`.
 package final class DeadlineTimer: @unchecked Sendable {
 
-    /// Shared instance: one timer thread for the whole process.
+    /// Общий экземпляр процесса (книга, п. 3.4): один поток таймера на
+    /// приложение; экземпляр на окружение плодил бы потоки без пользы.
     package static let shared = DeadlineTimer()
 
     private struct Entry {

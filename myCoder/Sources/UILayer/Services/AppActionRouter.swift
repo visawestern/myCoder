@@ -21,6 +21,9 @@ package struct RollbackRequest: Equatable, Sendable {
 /// automation clients (and mirrors the app's primary buttons/commands).
 @MainActor
 package final class AppActionRouter {
+    /// Общий экземпляр процесса (книга, п. 3.4): диспетчер без своего
+    /// изменяемого состояния — окно, его `AppEnvironment` и `AppUIServices`
+    /// приходят параметром `appState`; меню, API и панели зовут одну точку входа.
     package static let shared = AppActionRouter()
 
     /// Lazily resolve the saved internal models; fixture stores stay isolated from user settings.

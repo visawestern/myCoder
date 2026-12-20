@@ -26,10 +26,11 @@ func swiftSourceFiles(root: URL) -> [URL] {
 /// - Input: `root` — корень репозитория.
 /// - Output: все нарушения всех правил.
 /// - What: размер файла, контракты функций, кириллица в UI (`LintRules.isUISource`),
-///   concurrency, архитектурные импорты, гигиена корня.
+///   concurrency, архитектурные импорты, общие экземпляры процесса, гигиена корня.
 /// - Dependencies: `LintRules`, `swiftSourceFiles`.
 func collectViolations(root: URL) -> [LintViolation] {
     var violations: [LintViolation] = []
+    var singletons = 0
     for url in swiftSourceFiles(root: root) {
         guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
         let lines = text.components(separatedBy: .newlines)
@@ -38,10 +39,13 @@ func collectViolations(root: URL) -> [LintViolation] {
         violations += LintRules.functionContracts(path: path, lines: lines)
         violations += LintRules.uncheckedSendable(path: path, lines: lines)
         violations += LintRules.imports(path: path, lines: lines)
+        violations += LintRules.processSingletons(path: path, lines: lines)
+        singletons += LintRules.singletonDeclarations(lines: lines).count
         if LintRules.isUISource(path) {
             violations += LintRules.uiCyrillic(path: path, lines: lines)
         }
     }
+    violations += LintRules.singletonBudget(total: singletons)
     violations += LintRules.rootHygiene(root: root)
     return violations
 }

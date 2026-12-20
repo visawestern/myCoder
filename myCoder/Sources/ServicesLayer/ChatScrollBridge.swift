@@ -19,6 +19,9 @@ import MyCoderStorage
 /// frame and made long chats stutter).
 @MainActor
 package final class ChatScrollBridge {
+    /// Общий экземпляр процесса (книга, п. 3.4): у приложения одна лента чата,
+    /// её `NSScrollView` регистрируется из AppKit-представления, где нет
+    /// `AppState`; в мосте нет наблюдаемого состояния SwiftUI.
     package static let shared = ChatScrollBridge()
 
     private init() {}
