@@ -13,15 +13,19 @@ extension DatabaseManager {
         case routeNotSaved
     }
 
-    /// - Input: session identifier, project and directory; optional name to register a missing project.
-    /// - Output: a committed binding, or nil when the chat is absent.
-    /// - What: registers, rebinds and routes in one transaction on the same SQLite connection.
+    /// - Input: session identifier, project and directory; optional new-project name and expected stored owner.
+    /// - Output: a committed binding, or nil when the chat or expected owner no longer matches.
+    /// - What: checks ownership, registers, rebinds and routes in one transaction on the same SQLite connection.
     /// - Dependencies: SQLite.Connection, prepareBindingProject, sessions, sessionRoutes.
     package func bindSessionToProject(sessionId id: String, projectId: String, directory: String,
-                                      projectNameIfMissing: String? = nil) throws -> SessionProjectBinding? {
+                                      projectNameIfMissing: String? = nil,
+                                      expectedStoredProjectID: String? = nil) throws -> SessionProjectBinding? {
         guard let connection = db else { throw DatabaseError.notInitialized }
         let now = Int64(Date().timeIntervalSince1970)
-        let session = sessions.filter(sessionId == id)
+        var session = sessions.filter(sessionId == id)
+        if let expectedStoredProjectID {
+            session = session.filter(sessionProjectId == expectedStoredProjectID)
+        }
         var binding: SessionProjectBinding?
         try connection.transaction(.immediate) {
             guard try connection.pluck(session.select(sessionId)) != nil else { return }

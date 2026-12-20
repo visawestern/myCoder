@@ -25,6 +25,8 @@ package final class PresentationState {
     package var settingsTab: SettingsTab = .general
     /// Keeps an observed reset failure visible when the Storage tab is reopened.
     package var storageResetObservation = StorageResetObservation()
+    /// Invalidates a project-less picker whenever its captured app selection changes.
+    @ObservationIgnored package var projectlessBindingSelectionGeneration = UUID()
     /// Quick archive popover from the sidebar (plan Раздел 11 Блок 2 п.16).
     package var showArchivePopover: Bool = false
     package var showNotifications: Bool = false

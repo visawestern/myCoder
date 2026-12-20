@@ -379,27 +379,30 @@ package final class DatabaseBridge: ObservableObject, Sendable {
         persistProjectBinding(sessionId: id, projectId: projectId, directory: directory, name: nil) != nil
     }
 
-    /// - Input: id чата, путь и название проекта для регистрации при необходимости.
+    /// - Input: id чата, путь и название проекта, при необходимости — ожидаемый владелец из базы.
     /// - Output: результат общей транзакции, nil если она не сохранилась.
-    /// - What: регистрирует отсутствующий проект вместе с привязкой чата.
+    /// - What: проверяет заданного владельца и регистрирует отсутствующий проект вместе с привязкой чата.
     /// - Dependencies: persistProjectBinding.
     package func bindSessionToRegisteredProject(sessionId id: String, projectPath: String,
-                                                projectName: String) -> DatabaseManager.SessionProjectBinding? {
-        persistProjectBinding(sessionId: id, projectId: projectPath, directory: projectPath, name: projectName)
+                                                projectName: String,
+                                                expectedStoredProjectID: String? = nil) -> DatabaseManager.SessionProjectBinding? {
+        persistProjectBinding(sessionId: id, projectId: projectPath, directory: projectPath,
+                              name: projectName, expectedStoredProjectID: expectedStoredProjectID)
     }
 
-    /// - Input: id чата, проект, рабочий каталог и необязательное имя для регистрации.
+    /// - Input: id чата, проект, рабочий каталог, необязательные имя и сохранённый владелец.
     /// - Output: результат привязки или nil при отказе.
     /// - What: нормализует пути и логирует ошибки базы, не объявляя успех.
     /// - Dependencies: ChatSession.normalizedPath, DatabaseManager.bindSessionToProject, AppLog.
     private func persistProjectBinding(sessionId id: String, projectId: String, directory: String,
-                                       name: String?) -> DatabaseManager.SessionProjectBinding? {
+                                       name: String?, expectedStoredProjectID: String? = nil) -> DatabaseManager.SessionProjectBinding? {
         do {
             return try db.bindSessionToProject(
                 sessionId: id,
                 projectId: ChatSession.normalizedPath(projectId),
                 directory: ChatSession.normalizedPath(directory),
-                projectNameIfMissing: name
+                projectNameIfMissing: name,
+                expectedStoredProjectID: expectedStoredProjectID
             )
         } catch {
             AppLog.reportFailure("Bind chat to project", error: error)

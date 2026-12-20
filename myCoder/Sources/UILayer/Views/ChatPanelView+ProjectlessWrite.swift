@@ -30,9 +30,8 @@ extension ChatPanelView {
     ///
     /// - Parameters:
     ///   - suggestedName: folder name derived from the requested file.
-    ///   - sessionID: chat whose turn triggered the write; the notice is
-    ///     written there even if the user already switched chats.
-    /// - Returns: the project root, or nil when the user cancelled/timed out.
+    ///   - sessionID: chat whose turn triggered the write and must still be selected.
+    /// - Returns: the persisted project root, or nil on cancellation, timeout, stale selection, or refusal.
     @MainActor
     /// - Input: `suggestedName` — String, `sessionID` — String?
     /// - Output: String?
@@ -40,6 +39,8 @@ extension ChatPanelView {
     /// - Dependencies: `NSAlert`, `AppLocalizationKey.locProjectlessWriteTitle`, `AppLocalizationKey.locProjectlessWriteBody`, `AppLocalizationKey.locProjectlessWriteCreate`, `AppLocalizationKey.locCancel`, `SheetModalSupport.alert`
     package func promptCreateProjectForFileWrite(suggestedName: String,
                                          sessionID: String?) async -> String? {
+        guard let sessionID, appState.selectedSession?.id == sessionID, !Task.isCancelled else { return nil }
+        let generation = appState.presentation.projectlessBindingSelectionGeneration
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = L.t(AppLocalizationKey.locProjectlessWriteTitle)
@@ -47,7 +48,8 @@ extension ChatPanelView {
         alert.addButton(withTitle: L.t(AppLocalizationKey.locProjectlessWriteCreate))
         alert.addButton(withTitle: L.t(AppLocalizationKey.locCancel))
         guard await SheetModalSupport.alert(
-            alert, timeoutSeconds: Self.projectlessPromptTimeoutSeconds) == .alertFirstButtonReturn else { return nil }
+            alert, timeoutSeconds: Self.projectlessPromptTimeoutSeconds) == .alertFirstButtonReturn,
+              appState.isCurrentProjectlessBindingSelection(sessionID: sessionID, generation: generation) else { return nil }
 
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -58,9 +60,13 @@ extension ChatPanelView {
         panel.message = L.t(AppLocalizationKey.locProjectlessWriteFolder)
         panel.nameFieldStringValue = suggestedName
         guard await SheetModalSupport.panel(
-            panel, timeoutSeconds: Self.projectlessPromptTimeoutSeconds) == .OK, let url = panel.url else { return nil }
+            panel, timeoutSeconds: Self.projectlessPromptTimeoutSeconds) == .OK, let url = panel.url,
+              appState.isCurrentProjectlessBindingSelection(sessionID: sessionID, generation: generation) else { return nil }
 
-        guard let path = appState.bindSessionToProject(sessionID: sessionID, path: url.path) else {
+        guard let path = appState.bindProjectlessSessionToProject(
+            sessionID: sessionID, path: url.path, generation: generation
+        ) else {
+            guard appState.isCurrentProjectlessBindingSelection(sessionID: sessionID, generation: generation) else { return nil }
             let error = L.t("Could not save this chat’s project binding. Try again.")
             messageStore.append(TurnNoticeBuilder.warningNotice(error), to: sessionID)
             return nil

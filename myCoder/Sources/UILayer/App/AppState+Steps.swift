@@ -49,13 +49,14 @@ extension AppState {
         return restored
     }
 
-    /// - Input: chat id and an approved folder.
+    /// - Input: chat id, an approved folder, and an optional expected owner from SQLite.
     /// - Output: canonical persisted project path, or nil without a binding.
     /// - What: keeps the chat's identity and shows the new workspace only after SQLite commits.
     /// - Dependencies: DatabaseBridge.bindSessionToRegisteredProject, Workspace, SessionProjectBindLogic.
     @MainActor
     @discardableResult
-    package func bindSessionToProject(sessionID: String?, path: String) -> String? {
+    package func bindSessionToProject(sessionID: String?, path: String,
+                                      expectedStoredProjectID: String? = nil) -> String? {
         guard let sessionID,
               !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let original = sessions.first(where: { $0.id == sessionID }) else {
@@ -69,7 +70,8 @@ extension AppState {
             path: normalized
         )
         guard let binding = databaseBridge.bindSessionToRegisteredProject(
-            sessionId: sessionID, projectPath: normalized, projectName: workspace.name
+            sessionId: sessionID, projectPath: normalized, projectName: workspace.name,
+            expectedStoredProjectID: expectedStoredProjectID
         ) else { return nil }
 
         if existing == nil {
@@ -92,5 +94,25 @@ extension AppState {
         }
         selectedSession = bound
         return normalized
+    }
+
+    /// - Input: originating chat and the selection generation captured before presenting the sheet.
+    /// - Output: true when the same selection is still current and the picker was not cancelled.
+    /// - What: rejects an old approval even when the user switched away and back.
+    /// - Dependencies: PresentationState, Task.isCancelled.
+    package func isCurrentProjectlessBindingSelection(sessionID: String, generation: UUID) -> Bool {
+        !Task.isCancelled && selectedSession?.id == sessionID &&
+            presentation.projectlessBindingSelectionGeneration == generation
+    }
+
+    /// - Input: originating chat, agreed folder, and captured selection generation.
+    /// - Output: persisted path or nil; no visible binding on stale selection or stored ownership.
+    /// - What: promotes only a chat still owned by the standalone group in SQLite.
+    /// - Dependencies: isCurrentProjectlessBindingSelection, bindSessionToProject.
+    package func bindProjectlessSessionToProject(sessionID: String, path: String, generation: UUID) -> String? {
+        guard isCurrentProjectlessBindingSelection(sessionID: sessionID, generation: generation) else { return nil }
+        return bindSessionToProject(
+            sessionID: sessionID, path: path, expectedStoredProjectID: ChatSession.standaloneProjectKey
+        )
     }
 }

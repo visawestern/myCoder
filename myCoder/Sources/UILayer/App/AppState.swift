@@ -50,7 +50,10 @@ package class AppState: ObservableObject {
     @Published package var selectedSession: ChatSession? {
         didSet {
             // Любая смена чата убирает визард, открытый над другим чатом.
-            if oldValue?.id != selectedSession?.id { hideSpecWizardIfHostLeft() }
+            if oldValue?.id != selectedSession?.id {
+                presentation.projectlessBindingSelectionGeneration = UUID()
+                hideSpecWizardIfHostLeft()
+            }
             // Режим контекста — на каждый чат: применяем сохранённый режим сессии.
             applyContextModeForSelectedSession()
         }
@@ -103,7 +106,12 @@ package class AppState: ObservableObject {
     package let navigationLock = NSLock()
     
     @Published package var selectedWorkspace: Workspace? {
-        didSet { selectedWorkspaceDidChange(from: oldValue) }
+        didSet {
+            if oldValue?.id != selectedWorkspace?.id || oldValue?.path != selectedWorkspace?.path {
+                presentation.projectlessBindingSelectionGeneration = UUID()
+            }
+            selectedWorkspaceDidChange(from: oldValue)
+        }
     }
     @Published package var settings: AppSettings {
         didSet {
