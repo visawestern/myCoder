@@ -56,7 +56,11 @@ class DiffCoverageGitTests(unittest.TestCase):
 
     def report(self, diff, records):
         diff_path = self.write("diff.txt", diff)
-        lcov_path = self.write("coverage.lcov", records)
+        lcov_path = self.root / "coverage.lcov"
+        if records is None:
+            lcov_path.unlink(missing_ok=True)
+        else:
+            lcov_path.write_text(records, encoding="utf-8")
         return subprocess.run(
             [sys.executable, str(PARSER), "--diff", str(diff_path),
              "--lcov", str(lcov_path), "--root", str(self.root), "--threshold", "95"],
@@ -116,6 +120,49 @@ class DiffCoverageGitTests(unittest.TestCase):
         self.write("New.swift", "let new = 4\n")
         self.git("add", ".")
         self.assertEqual(changed_lines(self.diff()), {"NoNL.swift": {1}, "New.swift": {1}})
+
+
+    def test_missing_empty_truncated_and_inconsistent_lcov_are_not_coverage_percentages(self):
+        source = self.write("Measure.swift", "func measure() -> Int { 0 }\n")
+        self.commit()
+        self.write("Measure.swift", "func measure() -> Int { 1 }\n")
+        self.git("add", ".")
+        diff = self.diff()
+        first = f"SF:{source}\n"
+        for lcov in (None, "", first, first + "DA:1,1\n", first + "DA:1,1\nLF:2\nend_of_record\n",
+                     first + "DA:1,1\nLH:0\nend_of_record\n",
+                     first + "DA:1,1\nDA:1,0\nend_of_record\n",
+                     first + "DA:1,-1\nend_of_record\n",
+                     first + "DA:1,1\nend_of_record\nend_of_record\n",
+                     first + f"SF:{self.root / 'Other.swift'}\nDA:1,1\nend_of_record\n"):
+            with self.subTest(lcov=lcov):
+                report = self.report(diff, lcov)
+                self.assertEqual(report.returncode, 2, report.stdout + report.stderr)
+                self.assertIn("отчёт LCOV", report.stderr)
+                self.assertEqual(report.stdout, "")
+        good = self.report(diff, first + "DA:1,1\nLF:1\nLH:1\nend_of_record\n")
+        self.assertEqual(good.returncode, 0, good.stdout + good.stderr)
+        self.assertIn("100.0%", good.stdout)
+        low = self.report(diff, first + "DA:1,0\nLF:1\nLH:0\nend_of_record\n")
+        self.assertEqual(low.returncode, 1, low.stdout + low.stderr)
+        self.assertIn("0.0%", low.stdout)
+        self.assertNotIn("отчёт LCOV", low.stderr)
+
+    def test_complete_lcov_without_a_changed_executable_line_still_passes(self):
+        changed = self.write("Declarations.swift", "typealias Fixture = Int\n")
+        other = self.write("Unchanged.swift", "func number() -> Int { 4 }\n")
+        self.commit()
+        self.write("Declarations.swift", "typealias Fixture = Int32\n")
+        self.git("add", ".")
+        diff = self.diff()
+        for lcov in (f"SF:{other}\nDA:1,1\nLF:1\nLH:1\nend_of_record\n",
+                     f"SF:{other}\nDA:1,1,example_checksum\nend_of_record\n",
+                     f"SF:{changed}\nLF:0\nLH:0\nend_of_record\n"):
+            with self.subTest(lcov=lcov):
+                report = self.report(diff, lcov)
+                self.assertEqual(report.returncode, 0, report.stdout + report.stderr)
+                self.assertEqual(len(report.stdout.splitlines()), 1)
+                self.assertIn("100.0%", report.stdout)
 
 
 if __name__ == "__main__":

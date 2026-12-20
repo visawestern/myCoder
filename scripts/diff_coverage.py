@@ -10,7 +10,7 @@
       --root . --threshold 95
   python3 scripts/diff_coverage.py --selftest
 
-Код выхода 1, если покрытие изменённых строк ниже порога.
+Код выхода 1, если покрытие изменённых строк ниже порога; 2 — если нет достоверного отчёта.
 """
 import argparse
 import re
@@ -21,16 +21,53 @@ from pathlib import Path
 def parse_lcov(text):
     """- Input: lcov из `llvm-cov export -format=lcov`.
     - Output: {файл: {строка: попаданий}}.
-    - What: читает только DA-записи (исполняемые строки)."""
+    - What: читает DA-записи только из завершённых записей файлов."""
     files = {}
     current = None
-    for line in text.splitlines():
+    executable = {}
+    totals = {}
+    for position, line in enumerate(text.splitlines(), 1):
         if line.startswith("SF:"):
+            if current is not None:
+                raise ValueError(f"строка {position}: предыдущая запись SF не завершена")
             current = line[3:].strip()
-            files.setdefault(current, {})
-        elif line.startswith("DA:") and current:
-            number, hits = line[3:].split(",")[:2]
-            files[current][int(number)] = int(float(hits))
+            if not current:
+                raise ValueError(f"строка {position}: пустое имя файла SF")
+            executable, totals = {}, {}
+        elif line == "end_of_record":
+            if current is None:
+                raise ValueError(f"строка {position}: конец записи без SF")
+            # LLVM includes LF/LH. Older reduced reports may omit them; when
+            # present, they catch missing lines even after end_of_record.
+            actual_totals = {
+                "LF": len(executable),
+                "LH": sum(hits > 0 for hits in executable.values()),
+            }
+            for field, count in totals.items():
+                if actual_totals[field] != count:
+                    raise ValueError(f"строка {position}: итог {field} не совпадает с DA")
+            files.setdefault(current, {}).update(executable)
+            current = None
+        elif line.startswith(("DA:", "LF:", "LH:")):
+            if current is None:
+                raise ValueError(f"строка {position}: данные покрытия без SF")
+            field, value = line.split(":", 1)
+            if field == "DA":
+                numbers = value.split(",")[:2]
+                if len(numbers) != 2 or not all(re.fullmatch(r"[0-9]+", item.strip()) for item in numbers):
+                    raise ValueError(f"строка {position}: некорректная запись DA")
+                number, hits = map(int, numbers)
+                if number <= 0 or number in executable:
+                    raise ValueError(f"строка {position}: недопустимый или повторный номер DA")
+                executable[number] = hits
+            else:
+                if field in totals or not re.fullmatch(r"[0-9]+", value.strip()):
+                    raise ValueError(f"строка {position}: некорректный итог {field}")
+                totals[field] = int(value)
+    if current is not None:
+        raise ValueError("последняя запись SF не завершена")
+    if not files:
+        raise ValueError("нет ни одной завершённой записи SF")
     return files
 
 
@@ -205,7 +242,12 @@ def main():
         return 0
     if not args.lcov or not args.diff:
         parser.error("нужны --lcov и --diff (или --selftest)")
-    coverage = parse_lcov(Path(args.lcov).read_text(errors="ignore"))
+    try:
+        coverage = parse_lcov(Path(args.lcov).read_text(encoding="utf-8"))
+    except (OSError, UnicodeError) as error:
+        parser.error(f"не удалось прочитать отчёт LCOV ({type(error).__name__})")
+    except ValueError as error:
+        parser.error(f"некорректный отчёт LCOV: {error}")
     try:
         with Path(args.diff).open(errors="ignore", newline="") as diff:
             changed = changed_lines(diff.read())
