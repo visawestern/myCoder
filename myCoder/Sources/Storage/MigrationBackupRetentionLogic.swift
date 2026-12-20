@@ -23,6 +23,12 @@ package enum MigrationBackupRetentionLogic {
     /// Сколько дней живёт бэкап старше самого нового.
     package static let keepAgeDays = 30
 
+    // Only these versions shipped a file backup of the canonical global database.
+    // Extend deliberately with the migration writer, never by accepting arbitrary suffixes.
+    private static let automaticBackupNames: Set<String> = Set([7, 8, 9].map {
+        "\(MyCoderPaths.globalDatabaseFilename).pre-v\($0)-backup"
+    })
+
     /// - Input: имя файла.
     /// - Output: true для бэкапа миграции.
     /// - What: `*.pre-vN-backup`.
@@ -33,13 +39,23 @@ package enum MigrationBackupRetentionLogic {
 
     /// - Input: папка БД и файловый менеджер.
     /// - Output: бэкапы миграций (новые первыми).
-    /// - What: читает размер и дату изменения; читаемые файлы не теряются.
+    /// - What: читает размер и дату изменения для ручного просмотра, включая старые имена.
     /// - Dependencies: `isMigrationBackup`.
     package static func backups(in directory: URL, fileManager: FileManager = .default) -> [MigrationBackup] {
+        backups(in: directory, fileManager: fileManager, matching: isMigrationBackup)
+    }
+
+    /// - Input: containing directory, file manager and caller-specific name filter.
+    /// - Output: matching file records ordered newest first.
+    /// - What: filters names before reading file attributes.
+    /// - Dependencies: FileManager, AppLog.
+    private static func backups(in directory: URL,
+                                fileManager: FileManager,
+                                matching matches: (String) -> Bool) -> [MigrationBackup] {
         guard let names = AppLog.attempt("List migration backups in \(directory.path)", {
             try fileManager.contentsOfDirectory(atPath: directory.path)
         }) else { return [] }
-        let result: [MigrationBackup] = names.filter(isMigrationBackup).compactMap { name in
+        let result: [MigrationBackup] = names.filter(matches).compactMap { name in
             let url = directory.appendingPathComponent(name)
             guard let attrs = AppLog.attempt("Read migration backup \(name)", {
                 try fileManager.attributesOfItem(atPath: url.path)
@@ -79,14 +95,16 @@ package enum MigrationBackupRetentionLogic {
     /// - Input: папка БД, «сейчас», файловый менеджер и удалятель (по умолчанию
     ///   Корзина).
     /// - Output: expired backups considered for Trash, or none if verification fails.
-    /// - What: preserves every copy if the newest cannot be checked safely.
+    /// - What: considers only known files from the canonical migration writer and preserves
+    ///   every copy if the newest of those cannot be checked safely.
     /// - Dependencies: backups, plan, MigrationBackupValidation.
     @discardableResult
     package static func prune(in directory: URL,
                               now: Date = Date(),
                               fileManager: FileManager = .default,
                               trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) -> [MigrationBackup] {
-        let (keep, expired) = plan(backups: backups(in: directory, fileManager: fileManager), now: now)
+        let owned = backups(in: directory, fileManager: fileManager) { automaticBackupNames.contains($0) }
+        let (keep, expired) = plan(backups: owned, now: now)
         guard !expired.isEmpty else { return [] }
         guard let newest = keep.first,
               expired.allSatisfy({ MigrationBackupValidation.isRegularFile($0.url) }),

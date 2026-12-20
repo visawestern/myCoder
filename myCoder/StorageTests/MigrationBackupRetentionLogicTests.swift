@@ -53,6 +53,91 @@ struct MigrationBackupRetentionLogicTests {
         #expect(expired.isEmpty)
     }
 
+    @Test("Automatic cleanup expires only the three shipped myCoder backup names")
+    func keepsForeignFilesOutOfAutomaticCleanup() throws {
+        try withOwnershipDirectory { directory in
+            let newest = directory.appendingPathComponent("mycoder.db.pre-v9-backup")
+            try LegacyMigrationBackupFixture.create(at: newest)
+            try setAge(newest, days: 40)
+            let older = ["mycoder.db.pre-v7-backup", "mycoder.db.pre-v8-backup"]
+            let foreign = ["notes.db.pre-v8-backup", "mycoder.db.pre-vword-backup",
+                           "mycoder.db.pre-v8-extra-backup", "mycoder.db.pre-v07-backup",
+                           "mycoder.db.pre-v10-backup"]
+            for name in older + foreign {
+                let url = directory.appendingPathComponent(name)
+                try Data(name.utf8).write(to: url)
+                try setAge(url, days: 60)
+            }
+            let before = try fixtureContents(directory)
+            let listed = MigrationBackupRetentionLogic.backups(in: directory).map(\.name)
+            #expect(Set(listed) == Set(older + foreign + [newest.lastPathComponent]),
+                    "legacy manual listing is outside the automatic-cleanup change")
+            var queued: [String] = []
+            let selected = MigrationBackupRetentionLogic.prune(in: directory, now: now) {
+                queued.append($0.lastPathComponent)
+            }
+            #expect(Set(selected.map(\.name)) == Set(older))
+            #expect(Set(queued) == Set(older))
+            let after = try fixtureContents(directory)
+            #expect(before == after, "the callback is a dry-run and never moves a file")
+        }
+    }
+
+    @Test("A newer foreign SQLite database cannot substitute for the only canonical backup")
+    func foreignDatabaseDoesNotDisplaceCanonicalBackup() throws {
+        try withOwnershipDirectory { directory in
+            let canonical = directory.appendingPathComponent("mycoder.db.pre-v9-backup")
+            let foreign = directory.appendingPathComponent("other-app.db.pre-v9-backup")
+            try LegacyMigrationBackupFixture.create(at: canonical)
+            try LegacyMigrationBackupFixture.create(at: foreign)
+            try setAge(canonical, days: 90)
+            try setAge(foreign, days: 4)
+            #expect(MigrationBackupValidation.canRetain(foreign),
+                    "ownership must be enforced separately from structural validation")
+            let before = try fixtureContents(directory)
+            var queued: [URL] = []
+            let selected = MigrationBackupRetentionLogic.prune(in: directory, now: now) {
+                queued.append($0)
+            }
+            #expect(selected.isEmpty)
+            #expect(queued.isEmpty)
+            let after = try fixtureContents(directory)
+            #expect(before == after)
+        }
+    }
+
+    /// - Input: a dry-run test that uses its own empty synthetic directory.
+    /// - Output: none; propagates fixture errors.
+    /// - What: isolates file names from the owner's application directory.
+    /// - Dependencies: FileManager.temporaryDirectory.
+    private func withOwnershipDirectory(_ body: (URL) throws -> Void) throws {
+        let allocated = FileManager.default.temporaryDirectory
+            .appendingPathComponent("backup-ownership-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: allocated, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: allocated) }
+        try body(allocated.resolvingSymlinksInPath())
+    }
+
+    /// - Input: synthetic file URL and its age in days.
+    /// - Output: none; propagates fixture errors.
+    /// - What: sets a fixed modification date before evaluating retention.
+    /// - Dependencies: FileManager.setAttributes.
+    private func setAge(_ url: URL, days: Int) throws {
+        try FileManager.default.setAttributes(
+            [.modificationDate: now.addingTimeInterval(-Double(days) * 86_400)], ofItemAtPath: url.path)
+    }
+
+    /// - Input: synthetic fixture directory.
+    /// - Output: bytes for each fixture name.
+    /// - What: lets the test prove that no file was moved or changed.
+    /// - Dependencies: contentsOfDirectory, Data.
+    private func fixtureContents(_ directory: URL) throws -> [String: Data] {
+        let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        return try Dictionary(uniqueKeysWithValues: names.map { name in
+            (name, try Data(contentsOf: directory.appendingPathComponent(name)))
+        })
+    }
+
     @Test("Пустая папка и ошибка удаления не роняют запуск")
     func pruneIsBestEffort() throws {
         let allocated = FileManager.default.temporaryDirectory
