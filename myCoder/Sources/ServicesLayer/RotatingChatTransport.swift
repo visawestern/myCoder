@@ -20,6 +20,7 @@ package final class RotatingChatTransport: ChatTransport {
     private let consoleSessionID: String?
     private let console: ChatConsole?
     private let silenceMinutes: Int
+    private let silenceClock: StreamSilenceClock
     private let reconnectSignal: StreamReconnectSignal?
     private let onSilence: (@MainActor (String?) -> Void)?
     private let onSilenceCard: (@MainActor (String) -> Void)?
@@ -50,6 +51,7 @@ package final class RotatingChatTransport: ChatTransport {
                  consoleSessionID: String? = nil,
                  console: ChatConsole? = nil,
                  silenceMinutes: Int = 10,
+                 silenceClock: StreamSilenceClock = .live,
                  reconnectSignal: StreamReconnectSignal? = nil,
                  onSilence: (@MainActor (String?) -> Void)? = nil,
                  onSilenceCard: (@MainActor (String) -> Void)? = nil,
@@ -67,6 +69,7 @@ package final class RotatingChatTransport: ChatTransport {
         self.consoleSessionID = consoleSessionID
         self.console = console
         self.silenceMinutes = silenceMinutes
+        self.silenceClock = silenceClock
         self.reconnectSignal = reconnectSignal
         self.onSilence = onSilence
         self.onSilenceCard = onSilenceCard
@@ -84,17 +87,8 @@ package final class RotatingChatTransport: ChatTransport {
     ///   сообщает о переключениях/ожидании служебными строками.
     /// - Dependencies: `RequestRetryPolicy`, `ModelRotationRunner`.
     package func stream(_ request: TurnRequest) async throws -> AsyncThrowingStream<TransportEvent, Error> {
-        AsyncThrowingStream { continuation in
-            let task = Task {
-                do {
-                    let result = try await self.run(request: request, continuation: continuation)
-                    continuation.yield(.finish(reason: result.finishReason))
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
+        DirectTransportAttempt.events { continuation in
+            try await self.run(request: request, continuation: continuation)
         }
     }
 
@@ -145,15 +139,25 @@ package final class RotatingChatTransport: ChatTransport {
     /// - Output: результат одного раунда.
     /// - What: стримит текст/reasoning/usage/вызовы; при отказе SSE-эндпоинта
     ///   повторяет запрос одноразовым completion.
-    /// - Dependencies: `DirectChatStreamer`, `DirectChatClient`,
-    ///   `StreamContinuationLogic`, `WebToolProtocolEmulator`.
+    /// - Dependencies: DirectTransportAttempt, ProviderHealthLogic.
     private func attempt(target: RotationTarget,
                          request: TurnRequest,
                          continuation: AsyncThrowingStream<TransportEvent, Error>.Continuation) async throws -> DirectChatResult {
         // Only this scope knows which provider actually handled the request,
         // including fallback, a failed primary and the successful backup.
         do {
-            let result = try await send(target: target, request: request, continuation: continuation)
+            var attempt = DirectTransportAttempt(
+                baseURL: target.baseURL, apiKey: target.apiKey, providerID: target.providerID,
+                model: target.model, parameters: fixes.parameters(for: target.model),
+                session: session, quotaGate: quotaGate, fallbackTransport: fallbackTransport,
+                silenceClock: silenceClock, silenceMinutes: silenceMinutes,
+                reconnectSignal: reconnectSignal, retryNow: retryNow,
+                consoleSessionID: consoleSessionID, console: console,
+                onSilence: onSilence, onSilenceCard: onSilenceCard)
+            if let authorizeTarget {
+                attempt.authorizeDispatch = { try authorizeTarget(target) }
+            }
+            let result = try await attempt.send(request, to: continuation)
             if !Task.isCancelled { await onProviderHealth?(target.providerID, .ok) }
             return result
         } catch {
@@ -161,128 +165,6 @@ package final class RotatingChatTransport: ChatTransport {
                 await onProviderHealth?(target.providerID, ProviderHealthLogic.classify(error: error))
             }
             throw error
-        }
-    }
-
-    /// - Input: authorized target candidate, request and stream continuation.
-    /// - Output: answer after any protocol fallback, or the transport error.
-    /// - What: revalidates the route at each physical dispatch.
-    /// - Dependencies: DirectRequestDispatch, DirectChatStreamer, DirectChatClient.
-    private func send(target: RotationTarget,
-                      request: TurnRequest,
-                      continuation: AsyncThrowingStream<TransportEvent, Error>.Continuation) async throws -> DirectChatResult {
-        let authorizeDispatch: DirectRequestDispatch.Authorization?
-        if let authorizeTarget {
-            authorizeDispatch = { try authorizeTarget(target) }
-        } else {
-            authorizeDispatch = nil
-        }
-        // Each real dispatch emits its own start after the last safety check.
-        // A blocked correction, reconnect or completion fallback emits none.
-        let onDispatchStarted: @Sendable () -> Void = { _ = continuation.yield(.requestStarted) }
-        let parameters = fixes.parameters(for: target.model)
-        let rejectedTools = Mutex(false)
-        do {
-            var lastReasoning = 0
-            var progress = StreamingToolProgress()
-            let result = try await DirectChatStreamer.stream(
-                baseURL: target.baseURL,
-                apiKey: target.apiKey,
-                providerID: target.providerID,
-                model: target.model,
-                messages: request.messages,
-                parameters: parameters,
-                silenceMinutes: silenceMinutes,
-                tools: request.tools,
-                reconnectSignal: reconnectSignal,
-                retryNow: retryNow,
-                quotaGate: quotaGate,
-                onQuotaWait: { message in continuation.yield(.notice(message)) },
-                session: session,
-                onNotice: { notice in continuation.yield(.notice(notice)) },
-                onToolsRejected: { rejectedTools.withLock { $0 = true } },
-                onSilence: onSilence,
-                onSilenceCard: onSilenceCard,
-                onConsole: { [consoleSessionID, console] line in
-                    // При «Стоп» поток событий уже может быть закрыт.
-                    if let consoleSessionID {
-                        Task {
-                            if let console {
-                                await console.record(consoleSessionID, line)
-                            } else {
-                                await ChatConsoleLog.record(consoleSessionID, line)
-                            }
-                        }
-                    } else {
-                        continuation.yield(.console(line))
-                    }
-                },
-                onOutputLimitWarning: { continuation.yield(.outputLimitWarning) },
-                authorizeDispatch: authorizeDispatch,
-                onDispatchStarted: onDispatchStarted,
-                onUpdate: { update in
-                    continuation.yield(.text(update.content))
-                    progress.publish(update, to: continuation)
-                    if update.reasoning.count > lastReasoning {
-                        continuation.yield(.reasoning(
-                            String(update.reasoning.dropFirst(lastReasoning))))
-                        lastReasoning = update.reasoning.count
-                    }
-                    if let usage = update.usage { continuation.yield(.usage(usage)) }
-                })
-            // Меняем протокол только для ответа выигравшей попытки ротации.
-            if rejectedTools.withLock({ $0 }) { continuation.yield(.textToolFallback) }
-            // Нативные вызовы или текстовые блоки, но не оба сразу (п. 2.1).
-            for call in TransportToolCalls.resolve(
-                native: result.toolCalls, content: result.content, finishReason: result.finishReason) {
-                continuation.yield(.toolCall(call))
-            }
-            if let usage = result.usage { continuation.yield(.usage(usage)) }
-            continuation.yield(.rawEvents(result.rawEvents))
-            return result
-        } catch let error as DirectChatError {
-            guard case .http(let status, _) = error,
-                  [400, 405, 422, 501].contains(status),
-                  status == 501 || ModelRotationLogic.classify(error) == .broken else { throw error }
-            // Провайдер не умеет SSE: один обычный completion тем же телом.
-            continuation.yield(.console("SSE failed HTTP \(status) → completion fallback"))
-            let completion: (Bool) async throws -> DirectChatResult = { [self] textOnly in
-                try await DirectChatClient.send(
-                    baseURL: target.baseURL,
-                    apiKey: target.apiKey,
-                    providerID: target.providerID,
-                    model: target.model,
-                    messages: textOnly ? TransportToolCalls.textHistory(request.messages) : request.messages,
-                    parameters: parameters,
-                    tools: textOnly ? nil : request.tools,
-                    transport: fallbackTransport,
-                    quotaGate: quotaGate,
-                    onQuotaWait: { message in continuation.yield(.notice(message)) },
-                    authorizeDispatch: authorizeDispatch,
-                    onDispatchStarted: onDispatchStarted)
-            }
-            var textOnly = rejectedTools.withLock { $0 }
-            let fallback: DirectChatResult
-            do {
-                fallback = try await completion(textOnly)
-            } catch let refusal as DirectChatError {
-                guard !textOnly, request.tools != nil, case .http(400, _) = refusal,
-                      ModelRotationLogic.classify(refusal) == .broken else { throw refusal }
-                textOnly = true
-                continuation.yield(.notice(L.t("Provider rejected native tools (HTTP 400): falling back to text tool emulation")))
-                fallback = try await completion(true)
-            }
-            if textOnly { continuation.yield(.textToolFallback) }
-            continuation.yield(.text(fallback.content))
-            // Откат обязан отдать и вызовы, иначе блок ```tool остаётся прозой
-            // и не исполняется (ревью 860c9f4).
-            for call in TransportToolCalls.resolve(
-                native: fallback.toolCalls, content: fallback.content, finishReason: fallback.finishReason) {
-                continuation.yield(.toolCall(call))
-            }
-            if let usage = fallback.usage { continuation.yield(.usage(usage)) }
-            continuation.yield(.rawEvents(fallback.rawEvents))
-            return fallback
         }
     }
 

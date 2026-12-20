@@ -18,12 +18,16 @@ package struct ModelRoleResult: Equatable, Sendable {
     package var reasoning: String?
     package var usage: ModelRoleUsage?
     package var rawResponses: [String]?
+    /// Причина завершения последнего ответа API, в том числе обрыв по лимиту.
+    package var finishReason: String?
 
-    package init(text: String, reasoning: String? = nil, usage: ModelRoleUsage? = nil, rawResponses: [String]? = nil) {
+    package init(text: String, reasoning: String? = nil, usage: ModelRoleUsage? = nil,
+                 rawResponses: [String]? = nil, finishReason: String? = nil) {
         self.text = text
         self.reasoning = reasoning
         self.usage = usage
         self.rawResponses = rawResponses
+        self.finishReason = finishReason
     }
 
 }

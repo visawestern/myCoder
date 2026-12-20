@@ -350,18 +350,21 @@ package enum DirectChatStreamer {
                 continue
             }
 
+            // An in-band error invalidates the entire attempt, even if an
+            // earlier delta already looked like a complete tool call. Never
+            // commit or replay those arguments after a failed continuation.
+            if let streamError = box.streamError {
+                let failure = DirectChatError.http(status: 503, body: streamError)
+                guard box.isEmpty else { throw failure }
+                try await retryContinuation(failure)
+                continue
+            }
             // A provider that ignored `stream: true` sent one JSON body.
             let fallback = box.sawDataLine ? nil : box.fallbackResult(contextBytes: attemptContextBytes)
             // «Переподключить сейчас» при пустом ответе — не ошибка, а
             // немедленное переподключение (ниже, как нетерминальный конец).
             guard fallback != nil || !box.isEmpty || box.reconnectRequested else {
-                // The provider reported an error inside the stream: surface its
-                // text (retryable like a gateway failure) instead of "empty".
-                if let streamError = box.streamError {
-                    try await retryContinuation(DirectChatError.http(status: 503, body: streamError))
-                } else {
-                    try await retryContinuation(box.sawDataLine ? DirectChatError.emptyResponse : .decode)
-                }
+                try await retryContinuation(box.sawDataLine ? DirectChatError.emptyResponse : .decode)
                 continue
             }
 

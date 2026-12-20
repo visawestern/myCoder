@@ -167,6 +167,35 @@ struct AppActionRouterStateTests {
         #expect(webOffline == nil)
     }
 
+    @Test("Direct stays active in preparation until the first authorized POST, even after a cooldown")
+    func directGenerationAwaitsDispatch() {
+        let state = makeState()
+        let center = state.environment.turnPhases
+        let turn = state.beginGeneration(sessionID: "a", assistantID: "response", awaitingDispatch: true)
+        #expect(center.isActive(turn))
+        #expect(center.phase(for: "a") == .preparing)
+        let until = Date().addingTimeInterval(120)
+        center.receive(.retryWaiting(attempt: nil, until: until), for: turn)
+        #expect(center.phase(for: "a") == .retrying(attempt: nil, at: until))
+        center.receive(.requestStarted, for: turn)
+        #expect(center.phase(for: "a") == .requesting)
+        #expect(state.endGeneration(turn))
+    }
+
+    @Test("Rejected Direct dispatch never enters requesting and ignores a stale start")
+    func directGenerationDeniedBeforeDispatch() {
+        let state = makeState()
+        let center = state.environment.turnPhases
+        let turn = state.beginGeneration(sessionID: "a", awaitingDispatch: true)
+        #expect(center.phase(for: "a") == .preparing)
+        #expect(state.endGeneration(turn, phase: .failed(reason: "disabled")))
+        #expect(!center.receive(.requestStarted, for: turn))
+        #expect(center.phase(for: "a") == .failed(reason: "disabled"))
+        let other = state.beginGeneration(sessionID: "b")
+        #expect(center.phase(for: "b") == .requesting)
+        #expect(state.endGeneration(other))
+    }
+
     @Test("snapshot: streaming/loading-состояние и регистр-зависимые ключи")
     func snapshotStreamingFlags() {
         let state = makeState()

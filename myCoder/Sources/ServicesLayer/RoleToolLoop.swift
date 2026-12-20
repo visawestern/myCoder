@@ -113,7 +113,7 @@ package struct RoleToolLoop {
         } catch let error as CancellationError {
             throw error
         }
-        guard let final = await transport.finalResult() else { throw CancellationError() }
+        guard let final = try await transport.finalResult() else { throw CancellationError() }
         return final
     }
 
@@ -158,6 +158,48 @@ private struct RoleToolExecutor: TurnToolExecuting {
     }
 }
 
+/// Ответ вложенного хода роли или подагента. Движок продолжает обычный
+/// текст, а при обрыве вызова просит модель сформировать его заново.
+struct NestedTurnResponse: Sendable {
+    private var text = ""
+    private var finishReason: String?
+
+    /// - Input: очередной ответ API, причина окончания и доступность инструментов.
+    /// - Output: события одного раунда для движка.
+    /// - What: склеивает продолжение текста, не исполняет блоки из обрезанного ответа.
+    /// - Dependencies: `StreamContinuationLogic`, `TransportToolCalls`, `WebToolProtocolEmulator`.
+    mutating func events(content: String, reasoning: String? = nil, finishReason: String?,
+                         toolsAllowed: Bool = true) -> [TransportEvent] {
+        if StreamContinuationLogic.isCutByOutputLimit(finishReason: self.finishReason),
+           !StreamContinuationLogic.looksLikeToolCallAttempt(text) {
+            text = StreamContinuationLogic.stitch(existing: text, continuation: content)
+        } else {
+            text = content
+        }
+        self.finishReason = finishReason
+        var events: [TransportEvent] = [.text(text)]
+        if let reasoning, !reasoning.isEmpty { events.append(.reasoning(reasoning)) }
+        if toolsAllowed, !WebToolProtocolEmulator.isFinalResponse(text) {
+            for call in TransportToolCalls.resolve(native: [], content: text, finishReason: finishReason) {
+                events.append(.toolCall(call))
+            }
+        }
+        events.append(.finish(reason: finishReason))
+        return events
+    }
+
+    /// - Input: состояние после остановки движка.
+    /// - Output: полный ответ или ошибка провайдера.
+    /// - What: после исчерпания повторов родителю нельзя отдавать обрезанный вызов как результат.
+    /// - Dependencies: `StreamContinuationLogic`, `OutputLimitWarningLogic`.
+    func completedText() throws -> String {
+        guard !StreamContinuationLogic.isCutByOutputLimit(finishReason: finishReason) else {
+            throw DirectChatError.provider(OutputLimitWarningLogic.cardMessage())
+        }
+        return text
+    }
+}
+
 /// Транспорт роли для `TurnEngine`: один текстовый запрос `send` превращается
 /// в события, текстовые tool-блоки нормализуются в нативные вызовы, usage и
 /// сырые ответы копятся здесь же (книга, п. 3.1).
@@ -169,6 +211,7 @@ private actor RolePromptTransport: ChatTransport {
     private var totals = ModelRoleUsage(inputTokens: 0, outputTokens: 0)
     private var raw: [String] = []
     private var last: ModelRoleResult?
+    private var response = NestedTurnResponse()
 
     init(basePrompt: String, maxRounds: Int, send: @escaping RoleToolLoop.Send) {
         self.basePrompt = basePrompt
@@ -180,7 +223,7 @@ private actor RolePromptTransport: ChatTransport {
     /// - Output: поток событий транспорта.
     /// - What: делает один текстовый запрос send, копит usage/сырые ответы,
     ///   нормализует tool-блоки в нативные вызовы (кроме последнего раунда).
-    /// - Dependencies: `send`, `render`, `WebToolProtocolEmulator`, `TransportToolCalls`.
+    /// - Dependencies: `send`, `render`, `NestedTurnResponse`.
     func stream(_ request: TurnRequest) async throws -> AsyncThrowingStream<TransportEvent, Error> {
         rounds += 1
         let round = rounds
@@ -192,17 +235,8 @@ private actor RolePromptTransport: ChatTransport {
         totals = RoleToolLoop.adding(result.usage, to: totals)
         raw.append(contentsOf: result.rawResponses ?? [])
         last = result
-        var events: [TransportEvent] = [.text(result.text)]
-        if let reasoning = result.reasoning, !reasoning.isEmpty {
-            events.append(.reasoning(reasoning))
-        }
-        // Одно правило разбора для всех транспортов (книга, п. 2.1, 2.2).
-        if round <= maxRounds, !WebToolProtocolEmulator.isFinalResponse(result.text) {
-            for call in TransportToolCalls.resolve(native: [], content: result.text, finishReason: "stop") {
-                events.append(.toolCall(call))
-            }
-        }
-        events.append(.finish(reason: round <= maxRounds ? "tool_calls" : "stop"))
+        let events = response.events(content: result.text, reasoning: result.reasoning,
+                                     finishReason: result.finishReason, toolsAllowed: round <= maxRounds)
         return AsyncThrowingStream { continuation in
             for event in events { continuation.yield(event) }
             continuation.finish()
@@ -214,14 +248,16 @@ private actor RolePromptTransport: ChatTransport {
     ///   ни одного раунда не было).
     /// - What: видимый текст, а если его нет — сырой ответ.
     /// - Dependencies: `ToolProtocolStripping`.
-    func finalResult() -> ModelRoleResult? {
+    func finalResult() throws -> ModelRoleResult? {
         guard let last else { return nil }
-        let visible = ToolProtocolStripping.visibleText(from: last.text)
+        let text = try response.completedText()
+        let visible = ToolProtocolStripping.visibleText(from: text)
         return ModelRoleResult(
-            text: visible.isEmpty ? last.text : visible,
+            text: visible.isEmpty ? text : visible,
             reasoning: last.reasoning,
             usage: totals,
-            rawResponses: raw.isEmpty ? nil : raw
+            rawResponses: raw.isEmpty ? nil : raw,
+            finishReason: last.finishReason
         )
     }
 

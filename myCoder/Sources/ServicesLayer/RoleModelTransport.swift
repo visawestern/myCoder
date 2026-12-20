@@ -300,7 +300,8 @@ package struct RoleRequestExecutor {
             usage: result.usage.map {
                 ModelRoleUsage(inputTokens: $0.promptTokens, outputTokens: $0.completionTokens)
             },
-            rawResponses: result.rawEvents
+            rawResponses: result.rawEvents,
+            finishReason: result.finishReason
         )
     }
 

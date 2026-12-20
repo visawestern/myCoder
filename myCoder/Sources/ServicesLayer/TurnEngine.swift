@@ -212,6 +212,7 @@ package actor TurnEngine {
             let hadMalformedFeedbackLastRound = previousWasMalformedFeedback
             previousWasMalformedFeedback = false
             let modelBegin = timeline.begin(.model)
+            try Task.checkCancellation()
             let stream = try await transport.stream(TurnRequest(
                 messages: conversation,
                 model: request.model,
@@ -225,6 +226,7 @@ package actor TurnEngine {
                 hasLiveCards = false
             }
             for try await event in stream {
+                try Task.checkCancellation()
                 switch event {
                 case .requestStarted:
                     await onEvent(.requestStarted)
@@ -259,6 +261,8 @@ package actor TurnEngine {
                     await onEvent(.rawEvents(events))
                 }
             }
+            // AsyncThrowingStream can end normally when its consumer is cancelled.
+            try Task.checkCancellation()
             await onEvent(.console(timeline.finish(.model, since: modelBegin, step: iterations)))
             if hasLiveCards && !StreamContinuationLogic.isCutByOutputLimit(finishReason: finishReason) {
                 await onEvent(.toolProgress([]))
@@ -297,6 +301,7 @@ package actor TurnEngine {
                 }
                 await onEvent(.console(timeline.finish(.repair, since: begin, step: iterations)))
             }
+            try Task.checkCancellation()
             if calls.isEmpty {
                 // Обрыв лимитом без вызова: просим продолжить, ход не кончается
                 // (п. 1.1/1.3). Потолок итераций прекращает возможный цикл.
@@ -383,6 +388,7 @@ package actor TurnEngine {
                              toolCall: WebToolCall, verdict: TurnApprovalVerdict)] = []
             let approvalBegin = timeline.begin(.approval)
             for call in calls {
+                try Task.checkCancellation()
                 let arguments = call.emulatedArguments()
                 let callID = call.id.isEmpty ? UUID().uuidString : call.id
                 let toolCall = WebToolCall(name: call.name, arguments: arguments)
@@ -394,19 +400,23 @@ package actor TurnEngine {
                 } else {
                     verdict = await approvals.approve(tool: call.name, arguments: arguments)
                 }
+                try Task.checkCancellation()
                 decisions.append((call, callID, toolCall, verdict))
             }
             await onEvent(.console(timeline.finish(.approval, since: approvalBegin, step: iterations)))
             let toolsBegin = timeline.begin(.tools)
-            for item in decisions where item.verdict == .allow {
-                await onEvent(.toolStarted(
-                    tool: item.call.name, arguments: item.toolCall.arguments, callID: item.callID))
-            }
             var parallelResults: [String: String] = [:]
             await withTaskGroup(of: (String, String).self) { group in
                 for item in decisions where item.verdict == .allow {
+                    if Task.isCancelled { break }
                     guard await executor.canRunInParallel(item.toolCall) else { continue }
-                    group.addTask { (item.callID, await self.executor.execute(item.toolCall)) }
+                    guard !Task.isCancelled else { break }
+                    await onEvent(.toolStarted(tool: item.call.name, arguments: item.toolCall.arguments,
+                                               callID: item.callID))
+                    group.addTask {
+                        guard !Task.isCancelled else { return (item.callID, "cancelled") }
+                        return (item.callID, await self.executor.execute(item.toolCall))
+                    }
                 }
                 for await (callID, result) in group {
                     parallelResults[callID] = result
@@ -420,11 +430,19 @@ package actor TurnEngine {
                     externalSource = await recordExternalSource(
                         item.toolCall, current: externalSource, onEvent: onEvent)
                 } else {
+                    // Drain results of started reads, but never start a queued mutation after Stop.
+                    if Task.isCancelled { continue }
                     switch item.verdict {
                     case .allow:
+                        await onEvent(.toolStarted(tool: item.call.name, arguments: item.toolCall.arguments,
+                                                   callID: item.callID))
+                        if Task.isCancelled {
+                            await onEvent(.toolFinished(tool: item.call.name, callID: item.callID, result: "cancelled"))
+                            continue
+                        }
                         result = await executor.execute(item.toolCall)
                         externalSource = await recordExternalSource(
-                        item.toolCall, current: externalSource, onEvent: onEvent)
+                            item.toolCall, current: externalSource, onEvent: onEvent)
                     case .deny(let reason):
                         result = reason
                     }
@@ -439,6 +457,7 @@ package actor TurnEngine {
             // Параллельные чтения и последовательные вызовы — один интервал:
             // этапы не пересекаются, двойного учёта нет.
             await onEvent(.console(timeline.finish(.tools, since: toolsBegin, step: iterations)))
+            try Task.checkCancellation()
             // История для модели: нативный протокол или текстовый блок
             // результатов (провайдеры без поддержки tools).
             switch messageStyle {
@@ -456,6 +475,7 @@ package actor TurnEngine {
                 conversation.append(DirectChatMessage(role: "user", content: block))
             }
         }
+        try Task.checkCancellation()
         await onEvent(.finished(finishReason: "iteration limit"))
     }
 

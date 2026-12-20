@@ -29,55 +29,16 @@ package struct DirectChatStreamTransport: ChatTransport {
     /// - What: стримит ответ через `DirectChatStreamer`, отдавая текст
     ///   накопленным, reasoning и usage порциями, затем вызовы и финал;
     ///   завершение потока отменяет сетевой запрос.
-    /// - Dependencies: `DirectChatStreamer`.
+    /// - Dependencies: DirectTransportAttempt.
     package func stream(_ request: TurnRequest) async throws -> AsyncThrowingStream<TransportEvent, Error> {
-        AsyncThrowingStream { continuation in
-            let task = Task {
-                do {
-                    var lastReasoningLength = 0
-                    var progress = StreamingToolProgress()
-                    let result = try await DirectChatStreamer.stream(
-                        baseURL: baseURL,
-                        apiKey: apiKey,
-                        model: request.model,
-                        messages: request.messages,
-                        parameters: request.parameters,
-                        silenceClock: silenceClock,
-                        tools: request.tools,
-                        quotaGate: quotaGate,
-                        session: session,
-                        onNotice: { continuation.yield(.notice($0)) },
-                        onToolsRejected: { continuation.yield(.textToolFallback) },
-                        onSilence: { if let status = $0 { continuation.yield(.console(status)) } },
-                        onSilenceCard: { continuation.yield(.notice($0)) },
-                        onConsole: { continuation.yield(.console($0)) },
-                        onOutputLimitWarning: { continuation.yield(.outputLimitWarning) },
-                        onUpdate: { update in
-                            continuation.yield(.text(update.content))
-                            progress.publish(update, to: continuation)
-                            if update.reasoning.count > lastReasoningLength {
-                                let delta = String(update.reasoning.dropFirst(lastReasoningLength))
-                                lastReasoningLength = update.reasoning.count
-                                continuation.yield(.reasoning(delta))
-                            }
-                            if let usage = update.usage { continuation.yield(.usage(usage)) }
-                        })
-                    // Текстовая эмуляция тоже часть протокола: завершённые
-                    // блоки вызова нормализуются в то же событие, но только
-                    // без нативных вызовов в ответе и когда ответ не обрезан
-                    // лимитом (п. 1.1, 2.1).
-                    for call in TransportToolCalls.resolve(
-                        native: result.toolCalls, content: result.content, finishReason: result.finishReason) {
-                        continuation.yield(.toolCall(call))
-                    }
-                    if let usage = result.usage { continuation.yield(.usage(usage)) }
-                    continuation.yield(.finish(reason: result.finishReason))
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
+        DirectTransportAttempt.events { continuation in
+            let attempt = DirectTransportAttempt(
+                baseURL: baseURL, apiKey: apiKey, providerID: nil,
+                model: request.model, parameters: request.parameters,
+                session: session, quotaGate: quotaGate,
+                fallbackTransport: URLSessionDirectChatTransport(session: session ?? .shared),
+                silenceClock: silenceClock)
+            return try await attempt.send(request, to: continuation)
         }
     }
 }

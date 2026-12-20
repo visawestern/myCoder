@@ -57,6 +57,7 @@ package enum SubagentRunner {
         package let directory: String
         package let projectRoot: String
         package let transport: Transport
+        var directTransport: DirectChatTransport = URLSessionDirectChatTransport()
         /// Extra instructions appended to the sub-agent system prompt. Empty
         /// for legacy callers; the orchestrator fills them per task.
         package var directives: [String] = []
@@ -189,7 +190,7 @@ package enum SubagentRunner {
                 approvalRequest: context.approvalRequest),
             approvals: SubagentAutoApproval()
         )
-        var failureText: String?
+        let outcome: (text: String, failed: Bool)
         do {
             try await engine.run(
                 TurnRequest(messages: [
@@ -198,17 +199,17 @@ package enum SubagentRunner {
                 ], model: "subagent"),
                 maxIterations: maxToolIterations
             ) { _ in }
+            outcome = (try await transport.response.completedText(), false)
         } catch {
-            failureText = "error: \(error.localizedDescription)"
+            outcome = ("error: \(error.localizedDescription)", true)
         }
 
         DatabaseBridge.shared.setSubagentStatus(
             sessionID: child.id,
-            status: failureText == nil ? SubagentRunner.statusDone : SubagentRunner.statusFailed
+            status: outcome.failed ? SubagentRunner.statusFailed : SubagentRunner.statusDone
         )
         NotificationCenter.default.post(name: .subagentSessionChanged, object: nil)
-        let lastResponse = await transport.lastResponse
-        return (failureText ?? lastResponse, failureText != nil)
+        return outcome
     }
 
     /// - Input: `description`, `prompt`, `context` — как у `makeChild/runChild`.
@@ -234,13 +235,13 @@ package enum SubagentRunner {
     }
 
     /// - Input: история и контекст транспорта.
-    /// - Output: текст ответа модели.
+    /// - Output: ответ модели с причиной завершения, включая обрыв по лимиту.
     /// - What: по типу транспорта шлёт запрос (OpenAI-совместимый и др.).
     /// - Dependencies: `DirectChatClient.send`, `Context`, `Message`.
-    fileprivate static func callModel(conversation: [Message], context: Context) async throws -> String {
+    fileprivate static func callModel(conversation: [Message], context: Context) async throws -> DirectChatResult {
         switch context.transport {
         case .openAICompatible(let baseURL, let apiKey, let model):
-            let result = try await DirectChatClient.send(
+            return try await DirectChatClient.send(
                 baseURL: baseURL.absoluteString,
                 apiKey: apiKey,
                 model: model,
@@ -248,11 +249,11 @@ package enum SubagentRunner {
                     DirectChatMessage(role: SubagentRunner.roleName(message.role), content: message.content)
                 },
                 parameters: ModelCallParameters(),
+                transport: context.directTransport,
                 quotaGate: context.quotaGate
             )
-            return result.content
         case .unsupported(let reason):
-            return "error: \(reason)"
+            return DirectChatResult(content: "error: \(reason)")
         }
     }
 }
@@ -305,7 +306,7 @@ private struct SubagentToolExecutor: TurnToolExecuting {
 private actor SubagentPromptTransport: ChatTransport {
     let context: SubagentRunner.Context
     let childID: String
-    private(set) var lastResponse = ""
+    private(set) var response = NestedTurnResponse()
 
     init(context: SubagentRunner.Context, childID: String) {
         self.context = context
@@ -317,7 +318,7 @@ private actor SubagentPromptTransport: ChatTransport {
     /// - What: делает раунд `callModel`, сохраняет ответ модели в дочернюю
     ///   сессию, уведомляет UI и отдаёт текст + разобранные вызовы.
     /// - Dependencies: `SubagentRunner.callModel`, `DatabaseBridge`,
-    ///   `WebToolProtocolEmulator`, `TransportToolCalls`.
+    ///   `WebToolProtocolEmulator`, `NestedTurnResponse`.
     func stream(_ request: TurnRequest) async throws -> AsyncThrowingStream<TransportEvent, Error> {
         var names: [String: String] = [:]
         for message in request.messages {
@@ -332,21 +333,13 @@ private actor SubagentPromptTransport: ChatTransport {
                 : message.content
             return Message(role: role, content: content)
         }
-        let response = try await SubagentRunner.callModel(conversation: conversation, context: context)
-        lastResponse = response
+        let result = try await SubagentRunner.callModel(conversation: conversation, context: context)
         DatabaseBridge.shared.saveMessage(
-            Message(role: .assistant, content: response),
+            Message(role: .assistant, content: result.content),
             sessionId: childID
         )
         NotificationCenter.default.post(name: .subagentSessionChanged, object: nil)
-        var events: [TransportEvent] = [.text(response)]
-        // Одно правило разбора для всех транспортов (книга, п. 2.1, 2.2).
-        if !WebToolProtocolEmulator.isFinalResponse(response) {
-            for call in TransportToolCalls.resolve(native: [], content: response, finishReason: "stop") {
-                events.append(.toolCall(call))
-            }
-        }
-        events.append(.finish(reason: "stop"))
+        let events = response.events(content: result.content, finishReason: result.finishReason)
         return AsyncThrowingStream { continuation in
             for event in events { continuation.yield(event) }
             continuation.finish()
