@@ -476,7 +476,18 @@ package enum DirectChatStreamer {
                     tokens: usage.promptTokens + usage.completionTokens
                 )
             }
-            await MainActor.run { onUpdate(final) }
+            // A final [DONE] can follow an in-band error. Keep the partial
+            // answer and existing outcome, but do not present that text without a warning.
+            let incompleteAfterStreamError = onNotice != nil && readCompletedNormally
+                && !box.reconnectRequested && box.streamError != nil
+                && part.rawEvents.last == "[DONE]" && part.finishReason == nil && part.toolCalls.isEmpty
+                && ProviderResponseValidationLogic.hasVisibleContent(ToolProtocolStripping.visibleText(from: part.content))
+            await MainActor.run {
+                onUpdate(final)
+                if incompleteAfterStreamError && !Task.isCancelled {
+                    onNotice?(L.t("The provider reported a stream error. The answer may be incomplete."))
+                }
+            }
             return DirectChatResult(
                 content: combinedContent,
                 reasoning: combinedReasoning.isEmpty ? nil : combinedReasoning,

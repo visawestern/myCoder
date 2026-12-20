@@ -34,6 +34,8 @@ extension LocalizationRuntime {
         "Reconnect requested by user": "Переподключение по запросу пользователя",
         "Stream read error": "Ошибка чтения потока",
         "SSE error": "Ошибка SSE",
+        "The provider reported a stream error. The answer may be incomplete.":
+            "Провайдер сообщил об ошибке потока. Ответ может быть неполным.",
         "Stream ended: %@ (last byte %@ s ago, %@ chars received)":
             "Поток завершён: %@ (последний байт %@ назад, получено символов: %@)",
     ]

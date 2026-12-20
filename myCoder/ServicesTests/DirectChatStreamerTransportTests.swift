@@ -419,6 +419,86 @@ struct DirectChatStreamerTransportTests {
         #expect(!second.contains("tools"))
     }
 
+    @Test("A terminal SSE error warns once without losing partial text; a later error does not",
+          arguments: [false, true])
+    func partialSSEErrorNotice(errorAfterDone: Bool) async throws {
+        let host = uniqueHost()
+        let text = #"data: {"choices":[{"delta":{"content":"Частичный ответ "}}]}"#
+        let error = #"data: {"error":{"message":"synthetic details must not enter the warning"}}"#
+        let terminal = "data: [DONE]"
+        let frames = errorAfterDone ? [text, terminal, error] : [text, error, error, terminal]
+        FakeSSEProtocol.register(host: host, status: 200, body: Data((frames.joined(separator: "\n\n") + "\n\n").utf8))
+        let session = fakeSession()
+        defer { session.finishTasksAndInvalidate() }
+        let defaults = try #require(UserDefaults(suiteName: host))
+        let warning = L.t("The provider reported a stream error. The answer may be incomplete.")
+        var notices: [String] = []
+        var lastUpdate = ""
+        let result = try await DirectChatStreamer.stream(
+            baseURL: "https://\(host)/v1", apiKey: nil, model: "fixture",
+            messages: [message("hi")], quotaGate: nil, quotaProviders: [], quotaDefaults: defaults,
+            session: session, onNotice: {
+                #expect(lastUpdate == "Частичный ответ ")
+                notices.append($0)
+            }, onUpdate: { lastUpdate = $0.content })
+
+        #expect(result.content == "Частичный ответ ")
+        #expect(result.finishReason == nil)
+        #expect(result.wireEvidence == .unverified)
+        #expect(notices == (errorAfterDone ? [] : [warning]))
+        #expect(FakeSSEProtocol.requestCount(host: host) == 1)
+    }
+
+    @Test("An error in a first non-terminal stream does not warn after a clean continuation")
+    func recoveredSSEDoesNotWarnAboutPartialText() async throws {
+        let host = uniqueHost()
+        let part = #"data: {"choices":[{"delta":{"content":"Начало "}}]}"#
+        let error = #"data: {"error":{"message":"synthetic interrupted attempt"}}"#
+        let recovery = #"data: {"choices":[{"delta":{"content":"готово."},"finish_reason":"stop"}]}"#
+        FakeSSEProtocol.registerSequence(host: host, responses: [
+            Scenario(status: 200, body: Data((part + "\n\n" + error + "\n\n").utf8)),
+            Scenario(status: 200, body: Data((recovery + "\n\ndata: [DONE]\n\n").utf8))
+        ])
+        let session = fakeSession()
+        defer { session.finishTasksAndInvalidate() }
+        let defaults = try #require(UserDefaults(suiteName: host))
+        var notices: [String] = []
+        let result = try await DirectChatStreamer.stream(
+            baseURL: "https://\(host)/v1", apiKey: nil, model: "fixture",
+            messages: [message("hi")], retrySleep: { _ in }, quotaGate: nil, quotaProviders: [],
+            quotaDefaults: defaults, session: session, onNotice: { notices.append($0) }, onUpdate: { _ in })
+        #expect(result.content == "Начало готово.")
+        #expect(result.finishReason == "stop")
+        #expect(result.wireEvidence == .cleanTerminal)
+        #expect(!notices.contains(L.t("The provider reported a stream error. The answer may be incomplete.")))
+        #expect(FakeSSEProtocol.requestCount(host: host) == 2)
+    }
+
+    @Test("SSE errors do not create a partial-text notice for textless results",
+          arguments: [false, true])
+    func textlessTerminalSSEErrorHasNoPartialNotice(nativeOnly: Bool) async throws {
+        let host = uniqueHost()
+        let frame = nativeOnly
+            ? #"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"fixture","function":{"name":"list_dir","arguments":"{}"}}]}}]}"#
+            : #"data: {"choices":[{"delta":{"reasoning_content":"fixture"}}]}"#
+        let error = #"data: {"error":{"message":"synthetic failed upstream"}}"#
+        FakeSSEProtocol.register(host: host, status: 200,
+                                 body: Data((frame + "\n\n" + error + "\n\ndata: [DONE]\n\n").utf8))
+        let session = fakeSession()
+        defer { session.finishTasksAndInvalidate() }
+        let defaults = try #require(UserDefaults(suiteName: host))
+        var notices: [String] = []
+        let result = try await DirectChatStreamer.stream(
+            baseURL: "https://\(host)/v1", apiKey: nil, model: "fixture",
+            messages: [message("hi")], quotaGate: nil, quotaProviders: [], quotaDefaults: defaults,
+            session: session, onNotice: { notices.append($0) }, onUpdate: { _ in })
+        #expect(result.content.isEmpty)
+        #expect(result.toolCalls.count == (nativeOnly ? 1 : 0))
+        #expect(result.reasoning == (nativeOnly ? nil : "fixture"))
+        #expect(notices.isEmpty)
+        #expect(FakeSSEProtocol.requestCount(host: host) == 1)
+    }
+
     @Test("stream: битый baseURL — transport error до сети")
     func streamInvalidURL() async throws {
         do {
