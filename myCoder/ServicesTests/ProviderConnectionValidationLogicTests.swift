@@ -41,4 +41,14 @@ struct ProviderConnectionValidationLogicTests {
         let body = Data(#"{"data":[{"id":"gpt-test"}]}"#.utf8)
         #expect(!ProviderConnectionValidationLogic.isValidModelsResponse(statusCode: 401, body: body))
     }
+
+    @Test("Model refresh diagnostics report the actual status or its absence")
+    func modelRefreshFailureMetadata() {
+        for status in [401, 429, 503] {
+            #expect(ProviderConnectionValidationLogic.modelRefreshFailureMessage(statusCode: status)
+                    == "Model request failed (HTTP \(status)).")
+        }
+        #expect(ProviderConnectionValidationLogic.modelRefreshFailureMessage(statusCode: nil)
+                == "Model request failed (no HTTP status).")
+    }
 }
