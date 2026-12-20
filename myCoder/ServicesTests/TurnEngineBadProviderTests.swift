@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import MyCoderTestSupport
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
@@ -78,7 +79,7 @@ struct TurnEngineBadProviderTests {
     }
 
     /// SSE одного ответа: куски контента и finish_reason.
-    private func sse(_ chunks: [String], finish: String? = nil) -> Data {
+    private func sse(_ chunks: [String], finish: String? = nil, done: Bool = true) -> Data {
         var out = ""
         for chunk in chunks {
             let payload = try! JSONSerialization.data(withJSONObject: ["choices": [["delta": ["content": chunk]]]])
@@ -89,7 +90,7 @@ struct TurnEngineBadProviderTests {
                 withJSONObject: ["choices": [["delta": [:], "finish_reason": finish]]])
             out += "data: " + String(data: payload, encoding: .utf8)! + "\n\n"
         }
-        out += "data: [DONE]\n\n"
+        if done { out += "data: [DONE]\n\n" }
         return Data(out.utf8)
     }
 
@@ -141,6 +142,75 @@ struct TurnEngineBadProviderTests {
         #expect(cuts.first?.contains("ОБРЫВ") == false)
         // Четыре запроса: обрыв, запись, дописывание, финал.
         #expect(FakeProvider.count(host: host) == 4)
+    }
+
+    @MainActor
+    @Test("15.12: обрыв при 1024 токенах, тишина при повторе и восстановление аквариума без повторного исполнения")
+    func aquariumRecoversAfterCutAndStall() async throws {
+        typealias Provider = DirectChatStreamerSilenceTests.ScriptedSSEProtocol
+        let fixture = DirectChatStreamerSilenceTests()
+        let host = fixture.uniqueHost()
+        defer { Provider.finish(host: host) }
+        let root = try root()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("aquarium.html")
+        let time = SendableBox(Date(timeIntervalSince1970: 1_000_000))
+        let events = SendableBox<[TurnEvent]>([])
+        let earlyWrite = SendableBox(false)
+        let first = "<html><body>" + String(repeating: "океан ", count: 480)
+        let last = String(repeating: "риф ", count: 240) + "</body></html>"
+        let prefix = "```tool\n" + #"{"name":"write_file","args":{"path":"aquarium.html","content":""#
+        let partial = prefix + first
+        Provider.register(host: host, responses: [
+            // An open text block is continued byte-for-byte. The provider
+            // resumes inside the content string, without a second opening fence.
+            [.sendBytes(sse([prefix + String(first.prefix(32))], finish: "length"))],
+            [.sendBytes(sse([String(first.dropFirst(32))], done: false)),
+             .waitUntil { events.value.contains(.text(partial)) },
+             .run { time.mutate { $0.addTimeInterval(11 * 60) } },
+             .waitUntil { events.value.contains {
+                 guard case .notice(let text) = $0 else { return false }
+                 return text.contains("11:00")
+             } },
+             .run { earlyWrite.set(FileManager.default.fileExists(atPath: file.path)) },
+             .sendBytes(sse(["\"}}\n```"], finish: "tool_calls"))],
+            [.sendBytes(sse([toolBlock("append_file", path: "aquarium.html", content: last)], finish: "tool_calls"))],
+            [.sendBytes(sse(["готово"], finish: "stop"))]
+        ])
+        let engine = TurnEngine(
+            transport: DirectChatStreamTransport(
+                baseURL: "http://\(host)/v1", apiKey: nil, session: fixture.session(),
+                silenceClock: fixture.virtualClock(time, ticks: SendableBox(0))),
+            executor: ProjectWebToolExecutor(projectRoot: root.path, accessLevel: .fullAccess),
+            approvals: AllowAll())
+        try await engine.run(TurnRequest(
+            messages: [DirectChatMessage(role: "user", content: "сделай аквариум")],
+            model: "m", parameters: ModelCallParameters(maxTokens: 1024)), maxIterations: 6) { event in
+            events.mutate { $0.append(event) }
+        }
+        let recorded = events.value
+        let started = recorded.compactMap { event -> String? in
+            guard case .toolStarted(let tool, _, _) = event else { return nil }
+            return tool
+        }
+        let notices = recorded.compactMap { event -> String? in
+            guard case .notice(let text) = event else { return nil }
+            return text
+        }
+        #expect(notices.filter { $0.contains("aquarium.html") }.count == 1)
+        #expect(notices.filter { $0.contains("11:00") }.count == 1)
+        #expect(recorded.contains { event in
+            guard case .console(let line) = event else { return false }
+            return line.contains("11:00") && !line.contains("keep-alive")
+        })
+        #expect(!earlyWrite.value)
+        #expect(started == ["write_file", "append_file"])
+        #expect(try Data(contentsOf: file) == Data((first + last).utf8))
+        #expect(recorded.last == .finished(finishReason: "stop"))
+        #expect(Provider.requestCount(host: host) == 4)
+        let body = try #require(Provider.body(host: host, at: 0))
+        let request = try #require(JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any])
+        #expect(request["max_tokens"] as? Int == 1024)
     }
 
     @Test("Ошибка внутри SSE при HTTP 200 — ошибка хода, а не пустой успех")
