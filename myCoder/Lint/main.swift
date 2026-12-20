@@ -28,7 +28,7 @@ func swiftSourceFiles(root: URL) -> [URL] {
 /// - Output: все нарушения всех правил.
 /// - What: размер файла, контракты функций, кириллица в UI (`LintRules.isUISource`),
 ///   concurrency, архитектурные импорты, общие экземпляры процесса,
-///   одна инструкция в строке, мягкие пороги размера (предупреждения), гигиена корня.
+///   одна инструкция в строке, запрет прямого stdout, мягкие пороги размера и гигиена корня.
 /// - Dependencies: `LintRules`, `swiftSourceFiles`.
 func collectViolations(root: URL) -> [LintViolation] {
     var violations: [LintViolation] = []
@@ -38,6 +38,7 @@ func collectViolations(root: URL) -> [LintViolation] {
         let lines = text.components(separatedBy: .newlines)
         let path = LintRules.relativePath(url.path, root: root.path)
         violations += LintRules.fileLength(path: path, lines: lines)
+        violations += LintRules.appStdoutCalls(path: path, source: text)
         violations += LintRules.functionContracts(path: path, lines: lines)
         violations += LintRules.uncheckedSendable(path: path, lines: lines)
         violations += LintRules.imports(path: path, lines: lines)
@@ -112,7 +113,7 @@ if fresh.isEmpty {
     print("✅ Lint passed: 0 new violations "
         + "(\(violations.count) legacy violations baselined; rules: file size, "
         + "function contracts, localization, concurrency, architecture, process singletons, "
-        + "one statement per line, explained try?, root hygiene).")
+        + "one statement per line, app log routing, explained try?, root hygiene).")
     exit(0)
 } else {
     print("\n❌ \(fresh.count) NEW coding-standard violations "
