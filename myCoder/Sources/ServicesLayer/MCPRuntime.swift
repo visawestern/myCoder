@@ -136,6 +136,18 @@ package enum MCPJSONRPC {
         return .serverMessage("JSON-RPC error \(error["code"]?.argumentText ?? "?")")
     }
 
+    /// - Input: JSON-RPC reply to initialize.
+    /// - Output: Throws for a rejected or malformed handshake.
+    /// - What: Prevents publishing a catalog before session acceptance.
+    /// - Dependencies: JSONValue.
+    static func validateInitialization(_ text: String) throws {
+        let reply = try jsonObject(from: text)
+        if let error = rpcError(in: reply) { throw error }
+        guard reply["result"]?.objectValue != nil else {
+            throw MCPCallError.invalidResponse("Missing MCP initialize result")
+        }
+    }
+
     /// Дескрипторы из ответа `tools/list`.
     /// - Input: `tools` — serverID и JSON ответа tools/list.
     /// - Output: дескрипторы тулов.

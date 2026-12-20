@@ -47,7 +47,7 @@ package final class AppEnvironment: Observable {
     /// Фаза хода по чату для индикатора «Генерация…».
     nonisolated package let turnPhases: TurnPhaseCenter
     /// Captured API primary for the routing panel, independent of the live chooser.
-    nonisolated package let directRotationPresentation = DirectRotationPresentation()
+    nonisolated package let directRotationPresentation: DirectRotationPresentation
 
     /// Квоты запросов к провайдерам: общие для всех чатов приложения.
     nonisolated package let quotaGate: QuotaGate
@@ -73,6 +73,7 @@ package final class AppEnvironment: Observable {
         self.events = events
         approvals = ToolApprovalCenter(events: events)
         turnPhases = TurnPhaseCenter()
+        directRotationPresentation = DirectRotationPresentation()
         renderedRows = RenderedMessageStore()
         imagePaths = ChatImagePathExtractionCache()
         base64Images = ChatBase64ImageCache()

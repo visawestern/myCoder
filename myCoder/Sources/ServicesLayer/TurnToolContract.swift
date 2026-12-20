@@ -126,7 +126,14 @@ package struct TurnToolContract: Sendable {
             }
             if line != label { lines.append(line) }
         }
-        append("включены:", names)
+        append("включены:", tools.map(\.rawValue))
+        if !mcp.isEmpty {
+            let counts = Dictionary(grouping: mcp, by: \.serverID).mapValues(\.count)
+            let summary = counts.keys.sorted().map { "\($0) × \(counts[$0] ?? 0)" }.joined(separator: ", ")
+            let label = "каталог MCP · инструментов \(mcp.count) · серверов \(counts.count)"
+            let detail = label + " · " + summary
+            lines.append(detail.count <= 400 ? detail : label)
+        }
         for reason in Set(exclusions.values).sorted() {
             append("исключены (\(reason)):", WebEmulatedTool.allCases.filter { exclusions[$0] == reason }.map(\.rawValue))
         }

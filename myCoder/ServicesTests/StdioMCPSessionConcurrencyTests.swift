@@ -14,11 +14,12 @@ struct StdioMCPSessionConcurrencyTests {
     /// `tools/call` возвращает текст `call-<id>`, уведомления без ответа.
     static let fakeServer = #"""
     while IFS= read -r line; do
+      if [ -n "$MCP_TEST_LOG" ]; then printf '%s\n' "$line" >> "$MCP_TEST_LOG"; fi
       id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
       [ -z "$id" ] && continue
       case "$line" in
-        *'"tools/list"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"echo","description":"e","inputSchema":{"type":"object"}}]}}\n' "$id" ;;
-        *'"tools/call"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"call-%s"}]}}\n' "$id" "$id" ;;
+        *'"tools/list"'*|*'"tools\/list"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"echo","description":"e","inputSchema":{"type":"object"}}]}}\n' "$id" ;;
+        *'"tools/call"'*|*'"tools\/call"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"call-%s"}]}}\n' "$id" "$id" ;;
         *) printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id" ;;
       esac
     done

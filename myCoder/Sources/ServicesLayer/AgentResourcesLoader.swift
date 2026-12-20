@@ -2,7 +2,7 @@ import Foundation
 
 import MyCoderCore
 import MyCoderStorage
-package struct MCPServerEntry: Identifiable, Equatable {
+package struct MCPServerEntry: Identifiable, Equatable, Sendable {
     package let id: String
     package let name: String
     package let command: String?

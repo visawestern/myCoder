@@ -22,15 +22,14 @@ extension ChatPanelView {
         switch route {
         case .openAICompatible:
             let servers = AgentResourcesLoader.loadMCPServers().filter(\.isEnabled)
-            guard !servers.isEmpty else { return ([], []) }
             let discovered = await LiveMCPRuntime.shared.discover(servers: servers)
             let unavailable = discovered.failures.keys.sorted().map { serverID in
                 "\(serverID) (\(discovered.failures[serverID] ?? ""))"
             }
-            if !discovered.tools.isEmpty || !unavailable.isEmpty {
+            if !unavailable.isEmpty {
                 await appState.environment.console.record(
                     sessionID,
-                    "MCP: \(discovered.tools.count) tools; unavailable: \(unavailable.joined(separator: "; "))"
+                    "MCP unavailable: \(unavailable.joined(separator: "; "))"
                 )
             }
             return (discovered.tools, unavailable)
