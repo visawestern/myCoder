@@ -105,10 +105,13 @@ package class AppState: ObservableObject {
     @Published package var selectedWorkspace: Workspace? {
         didSet { selectedWorkspaceDidChange(from: oldValue) }
     }
-    @Published package var settings = AppSettings.load() {
+    @Published package var settings: AppSettings {
         didSet {
-            settings.save()
-            ModelProxyRotation.shared.update(text: settings.httpProxy)
+            settings.save(to: defaults)
+            // The process proxy belongs to the production settings domain.
+            if !Self.isRunningTests && defaults === UserDefaults.standard {
+                ModelProxyRotation.shared.update(text: settings.httpProxy)
+            }
             // «Index repositories for instant grep» переключает реальный
             // FSEvents-watcher: выключение останавливает индексацию, включение
             // запускает её для текущего проекта.
@@ -218,6 +221,7 @@ package class AppState: ObservableObject {
             : (defaults.object(forKey: ServerProviderCatalogStore.portKey) as? Int ?? port)
         self.mimoClient = MimoServeClient(host: initialHost, port: initialPort)
         self.defaults = defaults
+        self._settings = Published(wrappedValue: AppSettings.load(from: defaults))
         server.serverHost = initialHost
         server.serverPort = initialPort
         server.serverConnectionManager = MimoServeConnectionManager(client: mimoClient)
@@ -281,7 +285,6 @@ package class AppState: ObservableObject {
         openChatTabs = ChatTabStripLogic.decode(defaults.data(forKey: ChatTabStripLogic.defaultsKey))
         recentlyClosedChatTabs = ChatTabStripLogic.decode(
             defaults.data(forKey: ChatTabStripLogic.recentlyClosedDefaultsKey))
-        // settings is already loaded by its own didSet-based persistence
         // Sync LocalizationRuntime with the loaded language
         LocalizationRuntime.currentLanguage = appLanguage
 

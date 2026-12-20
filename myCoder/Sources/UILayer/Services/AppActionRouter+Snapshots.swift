@@ -37,7 +37,7 @@ extension AppActionRouter {
                 "showProjectCreation": appState.showProjectCreation,
                 "projectCreationMode": appState.projectCreationMode.rawValue,
                 "showNotifications": appState.showNotifications,
-                "isLoadingMessages": appState.loadingChatSessionID != nil
+                "isLoadingMessages": appState.loadingChatSessionID.map { $0 == appState.selectedSession?.id } ?? false
             ],
             "activeSpecWizardProjectPath": appState.activeSpecWizardProjectPath ?? NSNull(),
             "workspaces": appState.workspaces.map(workspaceRow),

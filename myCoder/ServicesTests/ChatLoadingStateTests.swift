@@ -43,9 +43,11 @@ struct ChatLoadingStateTests {
         let router = try sourceText("myCoder/Sources/UILayer/Services/AppActionRouter.swift")
         let snapshots = try sourceText("myCoder/Sources/UILayer/Services/AppActionRouter+Snapshots.swift")
         #expect(router.contains("\"isLoadingMessages\"") || snapshots.contains("\"isLoadingMessages\""))
-        let app = try RepoRoot.appStateSourceText
-        #expect(app.contains("loadingChatSessionID"))
-        let panel = try RepoRoot.chatPanelSourceText
+        let generation = try sourceText("myCoder/Sources/UILayer/App/GenerationState.swift")
+        #expect(generation.contains("get { generation.loadingChatSessionID }"))
+        #expect(generation.contains("set { generation.loadingChatSessionID = newValue }"))
+        let panel = try sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Observers.swift")
+        #expect(panel.contains(".onChange(of: messageStore.loadingSessionID)"))
         #expect(panel.contains("appState.loadingChatSessionID = newID"))
     }
 

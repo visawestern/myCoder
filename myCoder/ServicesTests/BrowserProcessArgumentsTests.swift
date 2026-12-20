@@ -55,9 +55,9 @@ struct BrowserProcessArgumentsTests {
 
     @Test("Сигнал старта браузерной сессии существует и постукивается из browser_fetch")
     func sessionStartSignalIsWired() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ProjectWebToolExecutor+Tools.swift")
-        #expect(source.contains("Notification.Name.antiBrowserSessionDidStart") || source.contains(".antiBrowserSessionDidStart"))
-        #expect(source.contains("antiBrowserSessionDidStart, object: nil"))
+        let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ProjectWebToolExecutor+WebFetch.swift")
+        let post = "NotificationCenter.default.post(name: .antiBrowserSessionDidStart, object: nil)"
+        #expect(source.contains(post))
     }
 
     @Test("Миниокно браузера поднимается по сигналу, не дожидаясь конца вызова")

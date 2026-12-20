@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Событийная шина приложения: порядок seq, пробуждение long-poll,
 /// кольцевой буфер, хуки центра разрешений.
@@ -48,18 +49,123 @@ struct AppEventBusTests {
     }
 }
 
+@MainActor
 @Suite("GET /api/events — событийный канал")
 struct AppEventBusRouteTests {
-
-    @Test("routeRequest отдаёт события и pending-снапшот")
-    func eventsRouteResponds() async throws {
-        let response = await MyCoderAPIServer.shared.routeRequest(
+    @Test("Без состояния окна маршрут возвращает только ошибку готовности")
+    func eventsRouteNotReady() async throws {
+        let server = makeServer()
+        server.appStateProvider = { nil }
+        let response = await server.routeRequest(
             method: "GET", path: "/api/events", body: "", query: "since=0&wait=0")
-        #expect(response.contains("200"))
-        #expect(response.contains("\"events\""))
-        #expect(response.contains("\"nextSeq\""))
-        #expect(response.contains("\"pendingApprovals\""))
-        #expect(response.contains("\"pendingQuestion\""))
+        expectNotReady(try json(response))
+    }
+
+    @Test("События, вопрос, разрешения и цель относятся к текущему окну")
+    func eventsRouteResponds() async throws {
+        let state = try makeState("own")
+        defer { removeFixtureHome(state) }
+        let server = makeServer()
+        server.appStateProvider = { state }
+        let since = state.environment.events.lastSeq
+        state.environment.events.publish("fixture.notice", payload: ["owner": "own"])
+
+        let response = await server.routeRequest(
+            method: "GET", path: "/api/events", body: "", query: "since=\(since)&wait=0")
+        let payload = try json(response)
+        #expect(payload["error"] == nil)
+        let events = try #require(payload["events"] as? [[String: Any]])
+        #expect(events.map { $0["type"] as? String } == ["fixture.notice"])
+        #expect(payload["nextSeq"] as? Int64 == since + 1)
+        let approvals = try #require(payload["pendingApprovals"] as? [[String: Any]])
+        #expect(approvals.map { $0["callId"] as? String } == ["call-own"])
+        let question = try #require(payload["pendingQuestion"] as? [String: Any])
+        #expect(question["requestId"] as? String == "question-own")
+        let goal = try #require(payload["activeGoal"] as? [String: Any])
+        #expect(goal["title"] as? String == "goal-own")
+    }
+
+    @Test("Смена или закрытие окна во время чтения отменяет весь снимок", arguments: [false, true])
+    func changingOwnerDiscardsSnapshot(rebound: Bool) async throws {
+        let original = try makeState("original")
+        defer { removeFixtureHome(original) }
+        let replacement = try makeState("replacement")
+        defer { removeFixtureHome(replacement) }
+        let server = makeServer()
+        let capture = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        var current: AppState? = original
+        server.appStateProvider = {
+            let owner = current
+            capture.continuation.yield(())
+            return owner
+        }
+        let since = original.environment.events.lastSeq
+        let pending = Task {
+            defer { capture.continuation.finish() }
+            return await server.routeRequest(
+                method: "GET", path: "/api/events", body: "", query: "since=\(since)&wait=2")
+        }
+        var initialRead = capture.stream.makeAsyncIterator()
+        guard case .some = await initialRead.next() else {
+            Issue.record("The route did not capture the first window")
+            return
+        }
+        current = rebound ? replacement : nil
+        original.environment.events.publish("fixture.notice", payload: ["owner": "original"])
+
+        let response = await pending.value
+        expectNotReady(try json(response))
+    }
+
+    private func makeServer() -> MyCoderAPIServer {
+        let server = MyCoderAPIServer()
+        server.remoteTokenStore = InMemoryRemoteTokenStore()
+        return server
+    }
+
+    private func makeState(_ label: String) throws -> AppState {
+        try #require(TestRunDetector.isRunningTests)
+        let state = AppState(defaults: TestDefaults("event-route-\(label)"),
+                             databaseBridge: DatabaseBridge(db: .createInMemory()))
+        let home = state.registryHomeDirectory
+        try #require(home.deletingLastPathComponent().standardizedFileURL.path
+            == FileManager.default.temporaryDirectory.standardizedFileURL.path)
+        try #require(home.lastPathComponent.hasPrefix("mycoder-test-home-"))
+        let session = ChatSession(id: "session-\(label)", directory: ChatSession.standaloneProjectKey)
+        state.selectedSession = session
+        state.pendingQuestionRequest = PendingQuestionRequest(
+            requestID: "question-\(label)", sessionID: session.id, questions: [])
+        let approval = PendingToolApproval(callID: "call-\(label)", tool: "fixture", message: "Fixture")
+        state.environment.approvals.register(approval, sessionID: session.id, assistantID: "fixture")
+        do {
+            let goal = UserGoal(title: "goal-\(label)", state: .active, chatID: session.id)
+            let unrelated = UserGoal(title: "other-chat-\(label)", state: .active,
+                                     updatedAt: goal.updatedAt.addingTimeInterval(1), chatID: "other-chat")
+            try GoalStore.save([unrelated, goal], homeDirectory: home)
+        } catch {
+            removeFixtureHome(state)
+            throw error
+        }
+        return state
+    }
+
+    private func removeFixtureHome(_ state: AppState) {
+        let home = state.registryHomeDirectory
+        guard FileManager.default.fileExists(atPath: home.path) else { return }
+        do { try FileManager.default.removeItem(at: home) }
+        catch { Issue.record("Could not remove synthetic event fixture home: \(error)") }
+    }
+
+    private func json(_ response: String) throws -> [String: Any] {
+        #expect(response.hasPrefix("HTTP/1.1 200 OK\r\n"))
+        let separator = try #require(response.range(of: "\r\n\r\n"))
+        let body = Data(response[separator.upperBound...].utf8)
+        return try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+    }
+
+    private func expectNotReady(_ payload: [String: Any]) {
+        #expect(payload["error"] as? String == "app not ready")
+        #expect(Set(payload.keys) == ["error"])
     }
 }
 

@@ -44,9 +44,17 @@ extension AppState {
     /// - Input: хост и порт.
     /// - Output: нет.
     /// - What: создаёт клиент и сохраняет host/port в состоянии на main actor.
-    /// - Dependencies: `MimoServeClient`, `MainActor.run`.
+    /// - Dependencies: connectToServeUsingSession.
     package func connectToServe(hostname: String, port: Int) async {
-        let newClient = MimoServeClient(host: hostname, port: port)
+        await connectToServeUsingSession(hostname: hostname, port: port, session: nil)
+    }
+
+    /// - Input: хост, порт и необязательный транспорт для изолированных проверок.
+    /// - Output: нет.
+    /// - What: использует прежний транспорт для обычного подключения, подставляя сессию только при явном вызове.
+    /// - Dependencies: MimoServeClient, MainActor.
+    package func connectToServeUsingSession(hostname: String, port: Int, session: URLSession?) async {
+        let newClient = MimoServeClient(host: hostname, port: port, session: session)
         
         await MainActor.run {
             self.serverHost = hostname
