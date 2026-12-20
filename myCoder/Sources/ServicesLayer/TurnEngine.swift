@@ -101,10 +101,11 @@ extension TurnToolExecuting {
 /// действие в настоящий вызов. Только для текстового протокола.
 package protocol TurnToolCallRepairing {
     /// - Input: текст ответа модели, причина конца и переписка хода.
-    /// - Output: вызовы, которые дал ремонт (пусто — не дал).
+    /// - Output: вызовы ремонта и признак таймаута, если результата нет.
     /// - What: единственная точка ремонта для движка.
     /// - Dependencies: нет.
-    func repair(response: String, finishReason: String?, conversation: [DirectChatMessage]) async -> [WebToolCall]
+    func repair(response: String, finishReason: String?,
+                conversation: [DirectChatMessage]) async -> (calls: [WebToolCall], timedOut: Bool)
 }
 
 /// Единственный движок хода (книга, п. 3.1): контекст → стрим → разбор →
@@ -192,6 +193,7 @@ package actor TurnEngine {
         // Один нудж на «объявленное, но не сделанное» и до двух попыток на
         // битый блок вызова.
         var nudgedDanglingIntent = false
+        var nudgedRepairTimeout = false
         var malformedFeedbackCount = 0
         var previousWasMalformedFeedback = false
         // Сколько раз подряд ответ обрывался лимитом: карточка после двух
@@ -287,11 +289,15 @@ package actor TurnEngine {
             // Ремонт только для текстового протокола (п. 2.1): в нативном ходе
             // вызовы приходят структурой, и проза ответа протоколом не
             // считается. Ответ, оборванный лимитом, не ремонтируется (п. 2.4).
+            var repairTimedOut = false
             if calls.isEmpty, tools == nil, let repairer,
                !StreamContinuationLogic.isCutByOutputLimit(finishReason: finishReason) {
                 let begin = timeline.begin(.repair)
-                calls = await repairer.repair(response: text, finishReason: finishReason,
-                                              conversation: conversation).map { call in
+                let repair = await repairer.repair(response: text, finishReason: finishReason,
+                                                   conversation: conversation)
+                repairTimedOut = repair.timedOut && repair.calls.isEmpty
+                if repairTimedOut { try Task.checkCancellation() }
+                calls = repair.calls.map { call in
                     NativeToolCall(id: UUID().uuidString, name: call.name,
                                    arguments: NativeToolCall.jsonArguments(call.arguments))
                 }
@@ -320,16 +326,20 @@ package actor TurnEngine {
                     conversation.append(DirectChatMessage(role: "user", content: hint))
                     continue
                 }
-                // Битый блок вызова: один раз просим переписать корректно
-                // (то же поведение, что было в UI-цикле DirectOpenAI).
-                if iterations < maxIterations,
-                   malformedFeedbackCount < 2,
-                   let feedback = WebToolProtocolEmulator.malformedToolBlockFeedback(from: text) {
-                    malformedFeedbackCount += 1
-                    previousWasMalformedFeedback = true
-                    conversation.append(DirectChatMessage(role: "assistant", content: text))
-                    conversation.append(DirectChatMessage(role: "user", content: feedback))
-                    continue
+                // Точная диагностика блока важнее общей подсказки при таймауте.
+                // Таймаут даёт не больше одного повтора в общем бюджете подсказок.
+                if iterations < maxIterations, malformedFeedbackCount < 2 {
+                    let malformed = WebToolProtocolEmulator.malformedToolBlockFeedback(from: text)
+                    if let feedback = ToolCallRepairTrace.continuationHint(
+                        repairTimedOut: repairTimedOut && !nudgedRepairTimeout, malformedFeedback: malformed
+                    ) {
+                        nudgedRepairTimeout = nudgedRepairTimeout || repairTimedOut
+                        malformedFeedbackCount += 1
+                        previousWasMalformedFeedback = true
+                        conversation.append(DirectChatMessage(role: "assistant", content: text))
+                        conversation.append(DirectChatMessage(role: "user", content: feedback))
+                        continue
+                    }
                 }
                 // «Сейчас создам файл» без блока вызова: один раз просим
                 // модель выполнить объявленное.

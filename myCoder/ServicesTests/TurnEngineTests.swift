@@ -139,6 +139,60 @@ struct TurnEngineTests {
         #expect(transport.requests[1].messages.last?.content.contains("Re-emit") == true)
     }
 
+    @Test("Таймаут ремонта: одна подсказка, без вызова инструмента")
+    func repairTimeoutRetriesOnlyOnce() async throws {
+        let text = "<tool_call>incomplete</tool_call>"
+        let transport = FakeTransport([[.text(text), .finish(reason: "stop")]])
+        let executor = FakeExecutor()
+        let repairer = ChatTurnToolCallRepairer { _, _, _ in ([], true) }
+        let engine = TurnEngine(transport: transport, executor: executor,
+                                approvals: FixedApproval(allow: true), repairer: repairer)
+        let log = EventLog()
+        try await engine.run(TurnRequest(messages: [], model: "m", toolMessageStyle: .text)) {
+            await log.append($0)
+        }
+        let requests = transport.requests
+        #expect(requests.count == 2)
+        #expect(requests.last?.messages.suffix(2).map(\.role) == ["assistant", "user"])
+        #expect(requests.last?.messages.last?.content == ToolCallRepairTrace.timeoutHint)
+        #expect(executor.calls.isEmpty)
+        #expect(await log.events.last == .finished(finishReason: "stop"))
+    }
+
+    @Test("Точная подсказка о битом блоке остаётся важнее общего таймаута")
+    func repairTimeoutKeepsPreciseFeedback() async throws {
+        let broken = "```tool\nnot a call\n```"
+        let transport = FakeTransport([
+            [.text(broken), .finish(reason: "stop")],
+            [.text("готово"), .finish(reason: "stop")],
+        ])
+        let repairer = ChatTurnToolCallRepairer { text, _, _ in ([], text == broken) }
+        let engine = TurnEngine(transport: transport, executor: FakeExecutor(),
+                                approvals: FixedApproval(allow: true), repairer: repairer)
+        try await engine.run(TurnRequest(messages: [], model: "m", toolMessageStyle: .text)) { _ in }
+        let feedback = try #require(WebToolProtocolEmulator.malformedToolBlockFeedback(from: broken))
+        #expect(transport.requests.count == 2)
+        #expect(transport.requests.last?.messages.last?.content == feedback)
+    }
+
+    @Test("Отмена во время ремонта не отправляет подсказку о таймауте")
+    func cancelledRepairDoesNotRetry() async throws {
+        let transport = FakeTransport([[.text("<tool_call>incomplete</tool_call>"), .finish(reason: "stop")]])
+        let executor = FakeExecutor()
+        let repairer = ChatTurnToolCallRepairer { _, _, _ in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return ([], true)
+        }
+        let engine = TurnEngine(transport: transport, executor: executor,
+                                approvals: FixedApproval(allow: true), repairer: repairer)
+        let task = Task {
+            try await engine.run(TurnRequest(messages: [], model: "m", toolMessageStyle: .text)) { _ in }
+        }
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(transport.requests.count == 1)
+        #expect(executor.calls.isEmpty)
+    }
+
     @Test("Объявленное действие без вызова: один нудж, затем финал")
     func danglingIntentIsNudgedOnce() async throws {
         let announced = "Let me check the resource counters in the JS."

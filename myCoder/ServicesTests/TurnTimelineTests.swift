@@ -43,14 +43,15 @@ struct TurnTimelineTests {
         let clock: VirtualClock
         let calls = Mutex(0)
         init(clock: VirtualClock) { self.clock = clock }
-        func repair(response: String, finishReason: String?, conversation: [DirectChatMessage]) async -> [WebToolCall] {
+        func repair(response: String, finishReason: String?,
+                    conversation: [DirectChatMessage]) async -> (calls: [WebToolCall], timedOut: Bool) {
             let first = calls.withLock { count -> Bool in
                 count += 1
                 return count == 1
             }
-            guard first else { return [] }
+            guard first else { return ([], false) }
             clock.spend(1)
-            return [WebToolCall(name: "write_file", arguments: ["path": "a.txt", "content": "x"])]
+            return ([WebToolCall(name: "write_file", arguments: ["path": "a.txt", "content": "x"])], false)
         }
     }
 

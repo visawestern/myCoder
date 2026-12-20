@@ -51,9 +51,14 @@ extension ChatPanelView {
             phases: appState.environment.turnPhases, turn: turn)
         let (toolExecutor, approvalGate) = tools.engineAdapters()
         let repairer = toolCallRepairService(sessionID: sessionID, model: model, turnID: assistantID).engineRepairer()
-        let engine = TurnEngine(
-            transport: SessionLoopTransport(firstResponse: firstText, send: send),
-            executor: toolExecutor, approvals: approvalGate, repairer: repairer)
+        let phases = appState.environment.turnPhases
+        let transport = SessionLoopTransport(firstResponse: firstText) { message in
+            guard await MainActor.run(body: { phases.isActive(turn) }) else { throw CancellationError() }
+            try Task.checkCancellation()
+            return try await send(message)
+        }
+        let engine = TurnEngine(transport: transport, executor: toolExecutor,
+                                approvals: approvalGate, repairer: repairer)
         let limit = SessionLoopOutcome()
         try await engine.run(
             TurnRequest(messages: [], model: model, toolMessageStyle: .text),
