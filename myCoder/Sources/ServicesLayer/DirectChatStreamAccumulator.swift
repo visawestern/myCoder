@@ -62,10 +62,14 @@ package struct DirectChatStreamAccumulator: Sendable {
             sawDone = true
             return snapshot(changed: true)
         }
-        guard !payload.isEmpty, // пустой data-кадр — не ошибка разбора
-              let chunk = AppLog.attempt("Parse stream event: \(payload.prefix(300))", {
-                  try ChatCompletionChunk.decode(Data(payload.utf8))
-              }) else {
+        guard !payload.isEmpty else { return nil } // пустой data-кадр — не ошибка разбора
+        let data = Data(payload.utf8)
+        let chunk: ChatCompletionChunk
+        do {
+            chunk = try ChatCompletionChunk.decode(data)
+        } catch {
+            // Neither frame previews nor decoder details belong in the ordinary log.
+            AppLog.reportFailure("Parse stream event (\(data.count) bytes)", error: DirectChatError.decode)
             return nil
         }
 
