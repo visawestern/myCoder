@@ -98,9 +98,17 @@ package enum ChatExportLogic {
     /// - Output: display messages with text + tool calls, empty entries dropped.
     /// - What: a turn still being generated keeps its unfinished ```tool block
     ///   out of the text (`partialToolCall`, book 7.5).
-    /// - Dependencies: MessageDisplayLogic, MessageContentSanitizerLogic,
-    ///   ChatExportStreamingLogic.
+    /// - Dependencies: entries(from:redactToolField:), SecretRedactor.
     package static func entries(from messages: [Message]) -> [MessageExport] {
+        entries(from: messages) { SecretRedactor.redact($0) }
+    }
+
+    /// - Input: messages and a redactor for the typed argument and result strings only.
+    /// - Output: the existing display entries with redacted tool fields.
+    /// - What: enables structured redaction for JSON while leaving text formats unchanged.
+    /// - Dependencies: MessageDisplayLogic, MessageContentSanitizerLogic, ChatExportStreamingLogic.
+    private static func entries(from messages: [Message],
+                                redactToolField: (String) -> String) -> [MessageExport] {
         MessageDisplayLogic.messagesForDisplay(messages).compactMap { message in
             let split = ChatExportStreamingLogic.split(message)
             var textChunks: [String] = []
@@ -114,8 +122,8 @@ package enum ChatExportLogic {
                     }
                 case .toolCall(let name, let args, let result, _):
                     tools.append(ToolActivity(name: SecretRedactor.redact(name),
-                                              arguments: SecretRedactor.redact(args),
-                                              result: result.map { SecretRedactor.redact($0) }))
+                                              arguments: redactToolField(args),
+                                              result: result.map(redactToolField)))
                 default:
                     break
                 }
@@ -225,10 +233,11 @@ package enum ChatExportLogic {
                 "messages": messages.map(fullMessage)
             ]
         } else {
+            let jsonEntries = entries(from: messages, redactToolField: RawDiagnosticRedaction.redact)
             root = [
                 "title": title,
                 "exportedAt": iso(exportedAt),
-                "messages": entries(from: messages).map { entry -> [String: Any] in
+                "messages": jsonEntries.map { entry -> [String: Any] in
                     var dict: [String: Any] = [
                         "role": entry.role,
                         "text": entry.text,
@@ -362,8 +371,10 @@ package enum ChatExportLogic {
         case .reasoning(let text):
             return ["type": "reasoning", "text": text]
         case .toolCall(let name, let args, let result, let callID):
-            var dict: [String: Any] = ["type": "tool_call", "name": name, "args": args]
-            if let result { dict["result"] = result }
+            var dict: [String: Any] = [
+                "type": "tool_call", "name": name, "args": RawDiagnosticRedaction.redact(args)
+            ]
+            if let result { dict["result"] = RawDiagnosticRedaction.redact(result) }
             if let callID { dict["callID"] = callID }
             return dict
         case .stepStart:
