@@ -13,7 +13,7 @@ extension ChatPanelView {
         parkQueuedEditIfLeaving(for: sessionID)
         assignDraftComposer(to: sessionID)
         guard let sessionID, !sessionID.isEmpty else { return }
-        let writer = ChatDraftWriter.shared
+        let writer = appState.environment.drafts
         refreshDraftWriteStatus(sessionID: sessionID)
         let startingText = messageText
         Task {
@@ -61,7 +61,7 @@ extension ChatPanelView {
                     .foregroundStyle(Color.mimo.warning)
                 Spacer(minLength: 8)
                 Button(L.t("Retry draft save")) {
-                    ChatDraftWriter.shared.retryFailedWrite(
+                    appState.environment.drafts.retryFailedWrite(
                         sessionID: sessionID, onStatusChange: { @MainActor @Sendable in
                             refreshDraftWriteStatus(sessionID: sessionID)
                         })
@@ -80,7 +80,7 @@ extension ChatPanelView {
     /// - Dependencies: `ChatDraftWriter.hasFailedWrite`, the current session.
     private func refreshDraftWriteStatus(sessionID: String) {
         guard messageStore.currentSessionID == sessionID else { return }
-        draftWriteFailedSessionID = ChatDraftWriter.shared.hasFailedWrite(sessionID: sessionID) ? sessionID : nil
+        draftWriteFailedSessionID = appState.environment.drafts.hasFailedWrite(sessionID: sessionID) ? sessionID : nil
     }
 
     /// - Input: чат, который сейчас открывается (nil — ни один).
@@ -108,7 +108,7 @@ extension ChatPanelView {
             }
         }
         let draft = stashedComposerDraft
-        ChatDraftWriter.shared.save(
+        appState.environment.drafts.save(
             sessionID: editSession,
             text: draft?.text ?? "",
             images: draft?.images ?? [],
@@ -133,7 +133,7 @@ extension ChatPanelView {
             text: messageText, images: attachmentStore.attachedImages, files: attachmentStore.attachedFiles)
         if hydratedDraft == snapshot { return }
         hydratedDraft = nil
-        ChatDraftWriter.shared.save(
+        appState.environment.drafts.save(
             sessionID: sessionID, snapshot: snapshot,
             onStatusChange: { @MainActor @Sendable in refreshDraftWriteStatus(sessionID: sessionID) })
     }
@@ -220,7 +220,7 @@ extension ChatPanelView {
     package func clearDraft() {
         guard let sessionID = messageStore.currentSessionID, !sessionID.isEmpty else { return }
         hydratedDraft = nil
-        ChatDraftWriter.shared.clear(
+        appState.environment.drafts.clear(
             sessionID: sessionID,
             onStatusChange: { @MainActor @Sendable in refreshDraftWriteStatus(sessionID: sessionID) })
     }

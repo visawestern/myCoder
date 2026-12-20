@@ -1,6 +1,9 @@
 import SwiftUI
 
 package struct ThinkingSpoilerView: View {
+    /// Выборы пользователя по спойлерам окна (книга, п. 3.4); nil — без памяти
+    /// (вью вне окна приложения).
+    private let spoilers: ChatSpoilerStore?
     package let reasoning: String
     package let duration: TimeInterval?
     package let isThinking: Bool
@@ -22,8 +25,10 @@ package struct ThinkingSpoilerView: View {
         duration: TimeInterval?,
         isThinking: Bool,
         spoilerID: String = "thinking-standalone",
-        onExpand: (() -> Void)? = nil
+        onExpand: (() -> Void)? = nil,
+        spoilers: ChatSpoilerStore? = nil
     ) {
+        self.spoilers = spoilers
         self.reasoning = ToolProtocolStripping.stripMiniMaxTokens(reasoning)
         self.duration = duration
         self.isThinking = isThinking
@@ -31,8 +36,8 @@ package struct ThinkingSpoilerView: View {
         self.onExpand = onExpand
         // Нетронутый спойлер при стриме раскрыт (рассуждение пишется
         // на глазах), в истории закрыт; выбор пользователя — из store.
-        _isExpanded = State(initialValue: ChatSpoilerStore.shared.isExpanded(
-            spoilerID: spoilerID,
+        _isExpanded = State(initialValue: ChatSpoilerStateLogic.isExpanded(
+            userValue: spoilers?.userValue(for: spoilerID),
             isActiveDefault: isThinking
         ))
     }
@@ -67,7 +72,7 @@ package struct ThinkingSpoilerView: View {
                 guard canExpand else { return }
                 if !isExpanded { onExpand?() }
                 let newValue = !isExpanded
-                ChatSpoilerStore.shared.setExpanded(newValue, spoilerID: spoilerID)
+                spoilers?.setExpanded(newValue, spoilerID: spoilerID)
                 withAnimation(SpoilerExpandLogic.animation) { isExpanded = newValue }
             }) {
                 HStack(spacing: 6) {
@@ -138,7 +143,7 @@ package struct ThinkingSpoilerView: View {
             // Нетронутый следует за стримом; тронутый пользователем —
             // остаётся как он решил: сам не закрывается и не открывается.
             // Только при реальной смене — иначе лишние инвалидации циклами.
-            if ChatSpoilerStore.shared.userValue(for: spoilerID) == nil,
+            if spoilers?.userValue(for: spoilerID) == nil,
                isExpanded != thinking {
                 isExpanded = thinking
             }

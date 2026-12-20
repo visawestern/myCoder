@@ -5,6 +5,9 @@ import MyCoderServices
 /// payload'ы / JSON-тела) в порядке их прихода. Никогда не виден, пока
 /// пользователь его не раскроет (user request 2026-10-30).
 package struct RawResponseSpoilerView: View {
+    /// Выборы пользователя по спойлерам окна (книга, п. 3.4); nil — без памяти
+    /// (вью вне окна приложения).
+    private let spoilers: ChatSpoilerStore?
     package let rawEvents: [String]
 
     @State private var isExpanded: Bool
@@ -15,12 +18,13 @@ package struct RawResponseSpoilerView: View {
         "raw-\(rawEvents.first?.prefix(64).hashValue ?? 0)"
     }
 
-    package init(rawEvents: [String]) {
+    package init(rawEvents: [String], spoilers: ChatSpoilerStore? = nil) {
+        self.spoilers = spoilers
         let rawEvents = rawEvents.map(RawDiagnosticRedaction.redact)
         self.rawEvents = rawEvents
         let key = "raw-\(rawEvents.first?.prefix(64).hashValue ?? 0)"
-        _isExpanded = State(initialValue: ChatSpoilerStore.shared.isExpanded(
-            spoilerID: key,
+        _isExpanded = State(initialValue: ChatSpoilerStateLogic.isExpanded(
+            userValue: spoilers?.userValue(for: key),
             isActiveDefault: false
         ))
     }
@@ -29,7 +33,7 @@ package struct RawResponseSpoilerView: View {
         VStack(alignment: .leading, spacing: 6) {
             Button(action: {
                 let newValue = !isExpanded
-                ChatSpoilerStore.shared.setExpanded(newValue, spoilerID: spoilerKey)
+                spoilers?.setExpanded(newValue, spoilerID: spoilerKey)
                 withAnimation(.easeInOut(duration: 0.2)) { isExpanded = newValue }
             }) {
                 HStack(spacing: 5) {

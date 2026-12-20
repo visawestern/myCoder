@@ -4,6 +4,9 @@ import SwiftUI
 /// композера, но внутри сообщения ассистента и с сохранением выбора
 /// раскрытия в `ChatSpoilerStore` (как у reasoning/tool спойлеров).
 package struct ContextAssemblySpoilerView: View {
+    /// Выборы пользователя по спойлерам окна (книга, п. 3.4); nil — без памяти
+    /// (вью вне окна приложения).
+    private let spoilers: ChatSpoilerStore?
     package let report: ContextAssemblyReport
     /// Стабильный ключ выбора пользователя (сообщение + сегмент).
     package let spoilerID: String
@@ -18,11 +21,12 @@ package struct ContextAssemblySpoilerView: View {
     ///   обработка → результат), ничего не синтезирует.
     /// - Dependencies: `ContextAssemblyLogLogic`, `ContextAssemblyEntryRow`,
     ///   `ChatSpoilerStore`.
-    package init(report: ContextAssemblyReport, spoilerID: String) {
+    package init(report: ContextAssemblyReport, spoilerID: String, spoilers: ChatSpoilerStore? = nil) {
+        self.spoilers = spoilers
         self.report = report
         self.spoilerID = spoilerID
-        _isExpanded = State(initialValue: ChatSpoilerStore.shared.isExpanded(
-            spoilerID: spoilerID,
+        _isExpanded = State(initialValue: ChatSpoilerStateLogic.isExpanded(
+            userValue: spoilers?.userValue(for: spoilerID),
             isActiveDefault: false
         ))
     }
@@ -43,7 +47,7 @@ package struct ContextAssemblySpoilerView: View {
     /// - Dependencies: ChatSpoilerStore.
     private func toggle() {
         let newValue = !isExpanded
-        ChatSpoilerStore.shared.setExpanded(newValue, spoilerID: spoilerID)
+        spoilers?.setExpanded(newValue, spoilerID: spoilerID)
         withAnimation(SpoilerExpandLogic.animation) { isExpanded = newValue }
     }
 

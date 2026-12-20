@@ -101,6 +101,7 @@ extension ChatPanelView {
             message: text,
             localPlan: localPlan,
             priorTurns: priorTurnsForContext,
+            archive: appState.environment.promptArchive,
             isGoalTurn: appState.sessionGoal(forSession: sendSessionID) != nil,
             contextLimitTokens: fullWindowTokens,
             forceAllTools: takeAllToolsRequest(),

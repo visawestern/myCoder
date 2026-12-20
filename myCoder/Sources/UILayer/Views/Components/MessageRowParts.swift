@@ -67,6 +67,11 @@ package struct ColumnResizeHandle: View {
 }
 
 package struct SplitToolInspectorView: View {
+    /// Выборы пользователя по спойлерам окна (книга, п. 3.4); nil — без памяти
+    /// (вью вне окна приложения).
+    private let spoilers: ChatSpoilerStore?
+    /// Сервисы окна: RAM-хранилище результатов инструментов.
+    @Environment(AppEnvironment.self) private var environment: AppEnvironment?
     package let steps: [ToolCallInspectorStep]
     package let messageID: String
     /// Жив ли ход сообщения (`!message.isFinished`), а не только текстовый
@@ -91,8 +96,10 @@ package struct SplitToolInspectorView: View {
         messageID: String,
         isMessageLive: Bool,
         initiallyExpanded: Bool = false,
-        spoilerID: String? = nil
+        spoilerID: String? = nil,
+        spoilers: ChatSpoilerStore? = nil
     ) {
+        self.spoilers = spoilers
         self.steps = steps
         self.messageID = messageID
         self.isMessageLive = isMessageLive
@@ -100,8 +107,8 @@ package struct SplitToolInspectorView: View {
         // Нетронутый спойлер: активный тул живого хода раскрыт, пока в него
         // пишется, и сам закрывается по завершении шага (директива
         // 2026-12-07); в истории закрыт; тронутый — как решил пользователь.
-        _isExpanded = State(initialValue: ChatSpoilerStore.shared.isExpanded(
-            spoilerID: self.spoilerID,
+        _isExpanded = State(initialValue: ChatSpoilerStateLogic.isExpanded(
+            userValue: spoilers?.userValue(for: self.spoilerID),
             isActiveDefault: initiallyExpanded || ToolCallInspectorLogic.isActive(
                 isLive: isMessageLive,
                 steps: steps
@@ -116,7 +123,7 @@ package struct SplitToolInspectorView: View {
     /// - What: пишет в `ChatSpoilerStore` и анимирует зеркало.
     /// - Dependencies: `ChatSpoilerStore`.
     private func setUserExpanded(_ value: Bool) {
-        ChatSpoilerStore.shared.setExpanded(value, spoilerID: spoilerID)
+        spoilers?.setExpanded(value, spoilerID: spoilerID)
         withAnimation(SpoilerExpandLogic.animation) { isExpanded = value }
     }
 
@@ -189,8 +196,9 @@ package struct SplitToolInspectorView: View {
             .filter { !attemptedKeys.contains($0) && !loadingKeys.contains($0) }
         guard !keys.isEmpty else { return }
         loadingKeys.formUnion(keys)
+        let store = environment?.toolResults ?? ToolResultStore()
         Task { @MainActor in
-            let loaded = ToolResultLoader.load(for: stepsToLoad)
+            let loaded = ToolResultLoader.load(for: stepsToLoad, store: store)
             loadedResults.merge(loaded) { _, new in new }
             attemptedKeys.formUnion(keys)
             loadingKeys.subtract(keys)
@@ -385,7 +393,7 @@ package struct SplitToolInspectorView: View {
             // не трогаем: он сам не закрывается и не открывается. Присваиваем
             // только при смене: лишняя инвалидация на каждой перерисовке
             // соседних строк давала самоподдерживающийся цикл обновлений.
-            if ChatSpoilerStore.shared.userValue(for: spoilerID) == nil,
+            if spoilers?.userValue(for: spoilerID) == nil,
                isExpanded != active {
                 isExpanded = active
             }

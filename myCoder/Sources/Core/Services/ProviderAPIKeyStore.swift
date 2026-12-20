@@ -8,12 +8,17 @@ import Foundation
 /// (~/Library/Preferences, права только у пользователя). Их видят процессы,
 /// запущенные под тем же пользователем, и резервные копии этого каталога.
 /// Переход на Keychain — отдельное решение владельца, не молчаливая правка.
+///
+/// Своего состояния нет (книга, п. 3.4): ключи живут в `UserDefaults`,
+/// поэтому экземпляр создаётся по месту, без общего синглтона.
 package final class ProviderAPIKeyStore: Sendable {
-    package static let shared = ProviderAPIKeyStore()
-    
     private var defaults: UserDefaults { .standard }
-    
-    private init() {}
+
+    /// - Input: нет.
+    /// - Output: доступ к ключам в настройках пользователя.
+    /// - What: состояния не держит.
+    /// - Dependencies: нет.
+    package init() {}
     
     /// - Input: ключ и id провайдера.
     /// - Output: нет.

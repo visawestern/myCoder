@@ -18,7 +18,7 @@ package final class DatabaseBridge: ObservableObject, Sendable {
     
     package let db: DatabaseManager
     /// Ключи провайдеров (UserDefaults); видно в модуле для `DatabaseBridge+Keys`.
-    let apiKeyStore = ProviderAPIKeyStore.shared
+    let apiKeyStore = ProviderAPIKeyStore()
 
     /// DI-шов: изолированный home для тестов per-project БД. Дефолт — реальный
     /// home (прод-поведение не меняется). `let`, а не `var`: у общего

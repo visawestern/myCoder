@@ -27,6 +27,6 @@ struct WebTimingAndToolResultTests {
     @Test("ToolResultLoader.load: пустые шаги → пустой словарь (БД не трогаем)")
     @MainActor
     func toolResultEmpty() {
-        #expect(ToolResultLoader.load(for: []).isEmpty)
+        #expect(ToolResultLoader.load(for: [], store: ToolResultStore()).isEmpty)
     }
 }

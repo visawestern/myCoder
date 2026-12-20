@@ -96,6 +96,7 @@ extension MyCoderAPIServer {
         let enabled = appState.isPointContextEnabled
         let planner = appState.isLocalQueryPlannerEnabled
         let bridge = appState.databaseBridge
+        let archive = appState.environment.promptArchive
         let sessionID = projectPath == (appState.selectedWorkspace?.path ?? "") ? appState.selectedSession?.id : nil
         let discovery = await catalog(route)
         let history = await Task.detached(priority: .utility) { () -> [ChatHistoryBuilder.Turn] in
@@ -114,7 +115,7 @@ extension MyCoderAPIServer {
             ChatPanelView.turnInstruction(
                 route: route, userRules: rules, toolRoot: toolRoot,
                 isProject: isProject, agentMode: agentMode,
-                message: message, localPlan: plan, priorTurns: history,
+                message: message, localPlan: plan, priorTurns: history, archive: archive,
                 isGoalTurn: isGoalTurn, contextLimitTokens: contextLimit,
                 forceAllTools: forceAll, interactionMode: interactionMode,
                 mcpTools: discovery.tools, mcpUnavailable: discovery.unavailable

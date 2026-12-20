@@ -28,6 +28,12 @@ struct MyCoderApp: App {
                     StuckCursorFix.install()
                     appState.environment.events.install(appState: appState)
                     MyCoderAPIServer.shared.start()
+                    // Архив промптов: импорт в фоне один раз (идемпотентен);
+                    // ход без импорта просто идёт без блока архива.
+                    let promptArchive = appState.environment.promptArchive
+                    DispatchQueue.global(qos: .utility).async {
+                        promptArchive.preloadIfNeeded()
+                    }
                     // Движок AntiBrowser НЕ стартует при запуске приложения:
                     // он поднимается только по реальной надобности — вход в
                     // веб-провайдер, веб-чат или спецпоиск (browser_fetch).

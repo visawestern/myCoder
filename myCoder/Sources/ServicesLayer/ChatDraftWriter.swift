@@ -9,8 +9,6 @@ import MyCoderStorage
 /// snapshot stays available to the composer during this process's lifetime.
 package final class ChatDraftWriter: Sendable {
 
-    package static let shared = ChatDraftWriter()
-
     package struct Snapshot: Equatable, Sendable {
         package let text: String?
         package let attachmentsJSON: String?

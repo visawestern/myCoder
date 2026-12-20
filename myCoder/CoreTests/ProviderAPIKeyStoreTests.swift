@@ -13,7 +13,7 @@ import Testing
 @Suite("ProviderAPIKeyStore — стор API-ключей", .serialized)
 struct ProviderAPIKeyStoreTests {
 
-    private let manager = ProviderAPIKeyStore.shared
+    private let manager = ProviderAPIKeyStore()
     private let tag = UUID().uuidString.prefix(8)
     private let tracker = KeyTracker()
 

@@ -198,17 +198,17 @@ extension DatabaseBridge {
     /// Зависимости: `ToolResultHydrationLogic`, `ToolResultStore`,
     /// `DatabaseManager.getToolResults`.
     @MainActor
-    package func hydrateToolResults(_ messages: [Message]) -> [Message] {
+    package func hydrateToolResults(_ messages: [Message], store: ToolResultStore) -> [Message] {
         let keys = ToolResultHydrationLogic.keysNeeded(messages: messages)
         guard !keys.isEmpty else { return messages }
-        let split = ToolResultHydrationLogic.splitKeys(keys, memory: ToolResultStore.shared.results)
+        let split = ToolResultHydrationLogic.splitKeys(keys, memory: store.results)
         var available = split.fromMemory
         if !split.missing.isEmpty {
             let fromDB = AppLog.attempt("Load tool results for hydration") {
                 try db.getToolResults(callIDs: split.missing)
             } ?? [:]
             available.merge(fromDB) { _, new in new }
-            ToolResultStore.shared.insert(fromDB)
+            store.insert(fromDB)
         }
         return ToolResultHydrationLogic.apply(results: available, to: messages)
     }

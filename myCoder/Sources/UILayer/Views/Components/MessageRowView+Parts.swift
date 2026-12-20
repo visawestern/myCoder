@@ -28,7 +28,8 @@ extension MessageRow {
                     reasoning: text,
                     duration: nil,
                     isThinking: message.isStreaming && !MessageDisplayLogic.hasVisibleAnswer(message),
-                    spoilerID: spoilerID
+                    spoilerID: spoilerID,
+                    spoilers: environment?.spoilers
                 )
             }
         case .stepStart, .stepFinish:
@@ -41,11 +42,11 @@ extension MessageRow {
             compiledContextButton(text)
         case .orchestratorNote(let text):
             if !text.isEmpty {
-                OrchestratorNoteView(text: text, spoilerID: spoilerID)
+                OrchestratorNoteView(text: text, spoilerID: spoilerID, spoilers: environment?.spoilers)
             }
         case .contextAssembly(let report):
             if report.hasEntries {
-                ContextAssemblySpoilerView(report: report, spoilerID: spoilerID)
+                ContextAssemblySpoilerView(report: report, spoilerID: spoilerID, spoilers: environment?.spoilers)
             }
         case .image(let base64, let mimeType):
             if !base64.isEmpty {
@@ -175,7 +176,8 @@ extension MessageRow {
             // Живость хода, а не текстовый стриминг: между итерациями тулов
             // isStreaming падает, и спойлер рождался закрытым (2026-12-07).
             isMessageLive: !message.isFinished,
-            spoilerID: "\(message.id)#call-\(call.id)"
+            spoilerID: "\(message.id)#call-\(call.id)",
+            spoilers: environment?.spoilers
         )
     }
 

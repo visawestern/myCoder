@@ -13,8 +13,6 @@ import MyCoderCore
 /// фрагментов (`PromptArchiveReview`), бюджет на ход — 4 фрагмента / 3,2 КБ,
 /// внутри — приоритет: выбор внутренней модели → модули решения → продолжение.
 package final class PromptArchiveService: Sendable {
-    package static let shared = PromptArchiveService()
-
     /// Состояние импорта под Mutex (книга, п. 4.2) вместо NSLock/@unchecked.
     private struct ImportState {
         var finished = false
@@ -25,7 +23,12 @@ package final class PromptArchiveService: Sendable {
     /// Id схемы менеджера БД, в котором живут таблицы архива (v7).
     package static let schemaVersion = 7
 
-    private init() {}
+    /// - Input: нет.
+    /// - Output: сервис архива с неначатым импортом.
+    /// - What: экземпляр принадлежит окружению приложения (`AppEnvironment`);
+    ///   импорт идемпотентен, повторный вызов на том же экземпляре — no-op.
+    /// - Dependencies: нет.
+    package init() {}
 
     /// - Input: нет.
     /// - Output: нет — заполняет `importFinished`/`importError` и пишет лог.

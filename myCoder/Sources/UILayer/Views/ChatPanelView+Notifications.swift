@@ -396,7 +396,8 @@ extension ChatPanelView {
         // Экспорт должен содержать полные результаты тулов и тяжёлые части
         // (reasoning, контекст): история могла грузиться слоями.
         let hydratedMessages = DatabaseBridge.shared.hydrateToolResults(
-            DatabaseBridge.shared.hydrateMessageParts(messageStore.messages))
+            DatabaseBridge.shared.hydrateMessageParts(messageStore.messages),
+            store: appState.environment.toolResults)
         guard let content = ChatExportLogic.content(
             for: variant,
             messages: hydratedMessages,

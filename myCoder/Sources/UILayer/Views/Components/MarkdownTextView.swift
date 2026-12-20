@@ -2,6 +2,8 @@ import SwiftUI
 
 package struct MarkdownText: View {
     @Environment(\.interfaceFontScale) private var interfaceFontScale
+    /// Сервисы окна: выборы пользователя по спойлерам кода.
+    @Environment(AppEnvironment.self) private var environment: AppEnvironment?
     package let text: String
     package var fontSize: CGFloat = 14
     package var textColor: Color = Color.mimo.textPrimary
@@ -21,7 +23,7 @@ package struct MarkdownText: View {
                         .padding(.top, level == 1 ? 4 : 2)
 
                 case .codeBlock(let language, let code):
-                    CodeBlockSpoilerView(language: language, code: code)
+                    CodeBlockSpoilerView(language: language, code: code, spoilers: environment?.spoilers)
 
                 case .inlineCode(let code):
                     Text(code)

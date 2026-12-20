@@ -34,8 +34,17 @@ package final class AppEnvironment: Observable {
     package let base64Images: ChatBase64ImageCache
     /// Кэш миниатюр картинок по путям.
     package let thumbnails: ChatThumbnailCache
+    /// Результаты инструментов в памяти (спойлеры, экспорт).
+    package let toolResults: ToolResultStore
+    /// Выборы пользователя по спойлерам на время визита в чат.
+    nonisolated package let spoilers: ChatSpoilerStore
 
     // MARK: Ход и инструменты
+
+    /// Черновики композера: очередь записи и кэш неудачных записей по чатам.
+    nonisolated package let drafts = ChatDraftWriter()
+    /// Архив промптов: импорт и отбор фрагментов для ходов.
+    nonisolated package let promptArchive = PromptArchiveService()
 
     /// Живой журнал и история принадлежат этому окружению, а не процессу.
     nonisolated package let console: ChatConsole
@@ -97,6 +106,8 @@ package final class AppEnvironment: Observable {
         imagePaths = ChatImagePathExtractionCache()
         base64Images = ChatBase64ImageCache()
         thumbnails = ChatThumbnailCache()
+        spoilers = ChatSpoilerStore()
+        toolResults = ToolResultStore()
         providerHealth = ProviderHealthStore()
         internalModels = InternalModelStore()
         quotaGate = QuotaGate()

@@ -6,6 +6,9 @@ import SwiftUI
 /// спойлер, где рассуждение пишется на глазах (как у основной модели);
 /// после ответа спойлер закрывается, если пользователь его не трогал.
 package struct OrchestratorNoteView: View {
+    /// Выборы пользователя по спойлерам окна (книга, п. 3.4); nil — без памяти
+    /// (вью вне окна приложения).
+    private let spoilers: ChatSpoilerStore?
     package let text: String
     /// Ключ спойлера в `ChatSpoilerStore` (сообщение + сегмент).
     package let spoilerID: String
@@ -18,10 +21,11 @@ package struct OrchestratorNoteView: View {
     /// - Output: вью заметки; начальное раскрытие — выбор из `ChatSpoilerStore`.
     /// - What: восстанавливает выбор пользователя при пересоздании строки.
     /// - Dependencies: `ChatSpoilerStore`.
-    package init(text: String, spoilerID: String) {
+    package init(text: String, spoilerID: String, spoilers: ChatSpoilerStore? = nil) {
+        self.spoilers = spoilers
         self.text = text
         self.spoilerID = spoilerID
-        _userExpanded = State(initialValue: ChatSpoilerStore.shared.userValue(for: spoilerID))
+        _userExpanded = State(initialValue: spoilers?.userValue(for: spoilerID))
     }
 
     package var body: some View {
@@ -31,7 +35,7 @@ package struct OrchestratorNoteView: View {
             get: { userExpanded ?? thinking },
             set: { newValue in
                 userExpanded = newValue
-                ChatSpoilerStore.shared.setExpanded(newValue, spoilerID: spoilerID)
+                spoilers?.setExpanded(newValue, spoilerID: spoilerID)
             }
         )
         VStack(alignment: .leading, spacing: 4) {

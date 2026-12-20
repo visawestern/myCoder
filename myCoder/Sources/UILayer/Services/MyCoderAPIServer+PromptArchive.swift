@@ -24,7 +24,10 @@ extension MyCoderAPIServer {
             if let id = items["id"], !id.trimmingCharacters(in: .whitespaces).isEmpty {
                 return self.promptArchiveFetch(id.trimmingCharacters(in: .whitespaces))
             }
-            var result = PromptArchiveService.shared.status()
+            guard let archive = self.currentAppState()?.environment.promptArchive else {
+                return self.jsonResponse(["error": "app not ready"])
+            }
+            var result = archive.status()
             result["allowedIDs"] = PromptArchiveReview.allowedIDsOrdered
             return self.jsonResponse(result)
         }

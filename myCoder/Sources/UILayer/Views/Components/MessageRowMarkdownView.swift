@@ -62,6 +62,8 @@ package struct MessageRowMarkdownView: View {
     package var isLightInterface: Bool? = nil
 
     @Environment(\.colorScheme) private var colorScheme
+    /// Сервисы окна: выборы пользователя по спойлерам кода.
+    @Environment(AppEnvironment.self) private var environment: AppEnvironment?
 
     private var resolvedIsLight: Bool {
         MessageRowMarkdownLogic.resolvedIsLight(
@@ -97,7 +99,7 @@ package struct MessageRowMarkdownView: View {
                         prefersFullWidth: !isUser
                     )
                 case .code(let language, let code):
-                    CodeBlockSpoilerView(language: language, code: code)
+                    CodeBlockSpoilerView(language: language, code: code, spoilers: environment?.spoilers)
                 case .image(let alt, let source):
                     MarkdownImageMessageView(
                         source: source,

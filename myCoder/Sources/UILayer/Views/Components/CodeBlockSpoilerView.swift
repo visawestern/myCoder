@@ -11,6 +11,9 @@ import SwiftUI
 /// prose. Prose stays in `SelectableMarkdownTextView`; fences become this
 /// view (see `MarkdownCodeSegmentLogic`).
 package struct CodeBlockSpoilerView: View {
+    /// Выборы пользователя по спойлерам окна (книга, п. 3.4); nil — без памяти
+    /// (вью вне окна приложения).
+    private let spoilers: ChatSpoilerStore?
     package let language: String
     package let code: String
 
@@ -35,12 +38,13 @@ package struct CodeBlockSpoilerView: View {
         Self.spoilerID(language: language, code: code)
     }
 
-    package init(language: String, code: String, startsExpanded: Bool = false) {
+    package init(language: String, code: String, startsExpanded: Bool = false, spoilers: ChatSpoilerStore? = nil) {
+        self.spoilers = spoilers
         self.language = language
         self.code = code
         let key = Self.spoilerID(language: language, code: code)
-        _isExpanded = State(initialValue: ChatSpoilerStore.shared.isExpanded(
-            spoilerID: key,
+        _isExpanded = State(initialValue: ChatSpoilerStateLogic.isExpanded(
+            userValue: spoilers?.userValue(for: key),
             isActiveDefault: startsExpanded
         ))
     }
@@ -92,7 +96,7 @@ package struct CodeBlockSpoilerView: View {
         HStack(spacing: 6) {
             Button {
                 let newValue = !isExpanded
-                ChatSpoilerStore.shared.setExpanded(newValue, spoilerID: spoilerKey)
+                spoilers?.setExpanded(newValue, spoilerID: spoilerKey)
                 withAnimation(SpoilerExpandLogic.animation) {
                     isExpanded = newValue
                 }

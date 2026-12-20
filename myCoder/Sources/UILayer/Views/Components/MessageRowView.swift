@@ -23,7 +23,7 @@ package struct MessageRow: View {
     @Environment(\.colorScheme) private var colorScheme
     /// Кэши отрисовки окна (книга, п. 3.4); без них (строка вне окна
     /// приложения) строка разбирается без кэша.
-    @Environment(AppEnvironment.self) private var environment: AppEnvironment?
+    @Environment(AppEnvironment.self) var environment: AppEnvironment?
     @State private var copied = false
     @State private var showRawText = false
     /// Internal: используется расширением частей в отдельном файле
@@ -187,7 +187,8 @@ package struct MessageRow: View {
                                 NotificationCenter.default.post(
                                     name: .hydrateMessageParts, object: nil,
                                     userInfo: ["messageId": message.id])
-                            }
+                            },
+                            spoilers: environment?.spoilers
                         )
                     }
                     messageContent
@@ -367,7 +368,8 @@ package struct MessageRow: View {
                 reasoning: blocks.joined(separator: "\n\n"),
                 duration: message.reasoningDuration,
                 isThinking: isThinkingInProgress,
-                spoilerID: "\(message.id)#\(segmentID)"
+                spoilerID: "\(message.id)#\(segmentID)",
+                spoilers: environment?.spoilers
             )
         case .toolCalls(let calls):
             if calls.contains(where: isPendingQuestion) {
@@ -387,7 +389,8 @@ package struct MessageRow: View {
                     // Ключ по первому шагу, не по индексу сегмента: вставка
                     // одобрения посредине группы делит сегменты и сдвигает
                     // индексы — выбор остался бы у чужого спойлера.
-                    spoilerID: "\(message.id)#tools-\(calls.first?.id ?? "empty")"
+                    spoilerID: "\(message.id)#tools-\(calls.first?.id ?? "empty")",
+                    spoilers: environment?.spoilers
                 )
             }
         case .approval(let approval):
