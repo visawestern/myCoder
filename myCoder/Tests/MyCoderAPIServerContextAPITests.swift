@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
 
 /// Покрытие `MyCoderAPIServer+Context` (POST /api/context-preview): guard'ы
 /// (app state, message), путь с projectPath из тела и из выбранного workspace,
@@ -165,5 +166,41 @@ try? FileManager.default.removeItem(at: root)
         #expect(after["systemPromptBytes"] as? Int == originalBytes)
         #expect(after["selectedModel"] as? String == "gpt-4o-mini")
         #expect(after["contextWindow"] as? Int == ContextWindowCatalog.limit(for: "gpt-4o-mini"))
+    }
+
+    @Test("Превью Direct использует каталог MCP и не расходует кнопку всех инструментов")
+    func contextPreviewDirectTools() async throws {
+        let state = BrowserAPIHarness.makeAppState()
+        state.isLocalQueryPlannerEnabled = false
+        state.isPointContextEnabled = false
+        state.agentMode = .build
+        state.customProviders = [
+            CustomProvider(id: "preview", name: "Preview", type: .openAI,
+                           baseURL: "http://localhost/v1", isEnabled: true, models: ["preview-model"])
+        ]
+        state.selectedProviderID = "preview"
+        state.selectedModel = "preview-model"
+        let server = MyCoderAPIServer()
+        server.appStateProvider = { state }
+        let item = MCPToolDescriptor(serverID: "demo", name: "lookup", description: "Lookup",
+                                     inputSchemaJSON: #"{"type":"object","properties":{}}"#)
+        let request = contextBody(["message": "Объясни текущую структуру проекта"])
+        for all in [false, true, true, false] {
+            state.forceAllToolsForTurn = all
+            let payload = json(await server.handleContextPreview(body: request) { route in
+                guard case .openAICompatible = route else {
+                    Issue.record("Expected Direct route")
+                    return ([], [])
+                }
+                return ([item], [])
+            })
+            let prompt = try #require(payload["auditText"] as? String)
+            #expect(prompt.contains(item.qualifiedName))
+            let tools = try #require(prompt.split(separator: "\n").first {
+                $0.contains("Tools in this turn's contract (")
+            })
+            #expect(tools.contains("git_commit") == all)
+            #expect(state.forceAllToolsForTurn == all)
+        }
     }
 }

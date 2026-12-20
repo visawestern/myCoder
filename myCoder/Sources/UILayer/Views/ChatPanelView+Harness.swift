@@ -15,7 +15,7 @@ extension ChatPanelView {
     ///   Предыдущий запрос нужен «продолжай»: продолжение наследует форму
     ///   прежней задачи (правки или только чтение).
     /// - Dependencies: `TurnDelivery.build`, `HarnessDecisionLogic.previousRequest`.
-    package static func turnInstruction(
+    nonisolated package static func turnInstruction(
         route: SendRoute,
         userRules: String,
         toolRoot: String,

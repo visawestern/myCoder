@@ -19,18 +19,29 @@ extension ChatPanelView {
     package func discoverMCPForRoute(
         _ route: SendRoute, sessionID: String?
     ) async -> (tools: [MCPToolDescriptor], unavailable: [String]) {
+        let result = await Self.mcpCatalog(for: route)
+        if !result.unavailable.isEmpty {
+            await appState.environment.console.record(
+                sessionID,
+                "MCP unavailable: \(result.unavailable.joined(separator: "; "))"
+            )
+        }
+        return result
+    }
+
+    /// - Input: маршрут хода или его превью.
+    /// - Output: разрешённые дескрипторы и причины недоступности серверов.
+    /// - What: использует общий кэш обнаружения. Превью не пишет в журнал хода.
+    /// - Dependencies: LiveMCPRuntime, AgentResourcesLoader.
+    nonisolated package static func mcpCatalog(
+        for route: SendRoute
+    ) async -> (tools: [MCPToolDescriptor], unavailable: [String]) {
         switch route {
         case .openAICompatible:
             let servers = AgentResourcesLoader.loadMCPServers().filter(\.isEnabled)
             let discovered = await LiveMCPRuntime.shared.discover(servers: servers)
             let unavailable = discovered.failures.keys.sorted().map { serverID in
                 "\(serverID) (\(discovered.failures[serverID] ?? ""))"
-            }
-            if !unavailable.isEmpty {
-                await appState.environment.console.record(
-                    sessionID,
-                    "MCP unavailable: \(unavailable.joined(separator: "; "))"
-                )
             }
             return (discovered.tools, unavailable)
         default:
