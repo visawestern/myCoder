@@ -202,12 +202,12 @@ package final class MyCoderAPIServer {
         receiveHTTPRequest(connection)
     }
     
-    /// Накапливает байты запроса, проверяет токен и отдаёт запрос в маршрутизатор.
+    /// Накапливает байты запроса и по решению `intakeRequest` отвечает отказом, читает дальше или отдаёт запрос в маршрутизатор.
     ///
     /// - Input: `connection` — соединение; `accumulated` — уже полученные байты (рекурсивный дочитывающий вызов).
     /// - Output: нет (отправляет HTTP-ответ и закрывает соединение).
-    /// - What: читает до 64 КБ за раз; буфер больше 4 МБ даёт 413. Ждёт конец заголовков `\r\n\r\n`, затем проверяет адресата (`checkRequestOrigin`: loopback-`Host` с портом сервера, без чужого `Origin`; иначе 400/403 — защита от DNS-rebinding), затем токен по заголовкам до чтения тела (иначе 401), валидирует `Content-Length` (отрицательный — 400), дочитывает тело, разбирает метод/путь/query и выполняет `routeRequest` в отдельной `Task` с приоритетом по `isHeavyRoute`. Обрыв соединения без данных — `cancel()`.
-    /// - Dependencies: `checkRequestOrigin`, `originRejectedResponse`, `port`, `isAuthorized`, `apiToken`, `contentLength(in:)`, `isHeavyRoute`, `routeRequest`, `routeObserver`, `lightRoutePriority`, `sendResponse`.
+    /// - What: читает до 64 КБ за раз и передаёт весь буфер в чистую `intakeRequest` (413, адресат Host/Origin — защита от DNS-rebinding, токен, `Content-Length`, разбор строки запроса). `.needMoreData` — дочитать или закрыть, если клиент закрыл запись; `.reject` — отправить ответ без роутера; `.route` — выполнить `performRoutedRequest` в отдельной `Task` с приоритетом по `isHeavyRoute`. Обрыв соединения без данных — `cancel()`. `port` пишется и читается на `queue` — гонки нет; до `.ready` порт берётся у листнера.
+    /// - Dependencies: `intakeRequest`, `port`, `listener`, `isHeavyRoute`, `performRoutedRequest`, `lightRoutePriority`, `sendResponse`.
     private func receiveHTTPRequest(_ connection: NWConnection, accumulated: Data = Data()) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
             guard let self else {
@@ -222,86 +222,34 @@ package final class MyCoderAPIServer {
                 connection.cancel()
                 return
             }
-            guard buffer.count <= 4 * 1024 * 1024 else {
-                self.sendResponse(self.payloadTooLarge(), on: connection)
-                return
-            }
-
-            let separator = Data("\r\n\r\n".utf8)
-            guard let headerRange = buffer.range(of: separator) else {
-                if isComplete {
-                    connection.cancel()
-                } else {
-                    self.receiveHTTPRequest(connection, accumulated: buffer)
-                }
-                return
-            }
-
-            let header = String(decoding: buffer.prefix(upTo: headerRange.lowerBound), as: UTF8.self)
-            // Аудит 8.3 (DNS-rebinding): чужой Host или Origin браузера
-            // отклоняются до токена и до роутера. `port` пишется и читается
-            // на `queue` — гонки нет; до `.ready` порт берётся у листнера.
             let serverPort = self.port > 0 ? self.port : Int(self.listener?.port?.rawValue ?? 0)
-            let originCheck = Self.checkRequestOrigin(header: header, serverPort: serverPort)
-            guard originCheck == .allowed else {
-                self.sendResponse(self.originRejectedResponse(originCheck), on: connection)
-                return
-            }
-            // Аудит C4: токен проверяется по заголовкам, до чтения тела —
-            // неавторизованный запрос не исполняется и не буферизуется.
-            guard Self.isAuthorized(header: header, expected: self.apiToken) else {
-                self.sendResponse(self.unauthorizedResponse(), on: connection)
-                return
-            }
-            let contentLength = Self.contentLength(in: header)
-            // Аудит C1: отрицательная длина раньше роняла процесс на диапазоне.
-            guard contentLength >= 0 else {
-                self.sendResponse(self.badContentLengthResponse(), on: connection)
-                return
-            }
-            let bodyStart = headerRange.upperBound
-            let available = buffer.count - bodyStart
-            guard available >= contentLength else {
+            switch self.intakeRequest(buffer, serverPort: serverPort) {
+            case .needMoreData:
                 if isComplete {
                     connection.cancel()
                 } else {
                     self.receiveHTTPRequest(connection, accumulated: buffer)
                 }
-                return
-            }
-
-            let body = String(decoding: buffer[bodyStart..<(bodyStart + contentLength)], as: UTF8.self)
-            let lines = header.components(separatedBy: "\r\n")
-            let requestLine = lines.first ?? ""
-            let parts = requestLine.components(separatedBy: " ")
-            let method = parts.count > 0 ? parts[0] : "GET"
-            let rawPath = parts.count > 1 ? parts[1] : "/"
-            var path = rawPath
-            var query: String = ""
-            if let queryStart = rawPath.firstIndex(of: "?") {
-                path = String(rawPath[..<queryStart])
-                query = String(rawPath[rawPath.index(after: queryStart)...])
-            }
-            // Аудит B1: каждый запрос обслуживается собственной задачей.
-            // Долгий POST больше не держит очередь слушателя, а два чата
-            // могут идти одновременно: у каждого свой `Task` и свой
-            // `NWConnection`, общего семафора между ними нет.
-            let priority: TaskPriority = Self.isHeavyRoute(method: method, path: path)
-                ? .userInitiated
-                : lightRoutePriority
-            Task(priority: priority) { [weak self] in
-                guard let self else {
-                    connection.cancel()
-                    return
-                }
-                self.routeObserver?(method, path)
-                let response = await self.routeRequest(
-                    method: method,
-                    path: path,
-                    body: body,
-                    query: query
-                )
+            case .reject(let response):
+                // Аудит 8.3 и C4: чужой Host/Origin или неверный токен
+                // отвечаются здесь — роутер и обработчики не вызываются.
                 self.sendResponse(response, on: connection)
+            case .route(let request):
+                // Аудит B1: каждый запрос обслуживается собственной задачей.
+                // Долгий POST больше не держит очередь слушателя, а два чата
+                // могут идти одновременно: у каждого свой `Task` и свой
+                // `NWConnection`, общего семафора между ними нет.
+                let priority: TaskPriority = Self.isHeavyRoute(method: request.method, path: request.path)
+                    ? .userInitiated
+                    : self.lightRoutePriority
+                Task(priority: priority) { [weak self] in
+                    guard let self else {
+                        connection.cancel()
+                        return
+                    }
+                    let response = await self.performRoutedRequest(request)
+                    self.sendResponse(response, on: connection)
+                }
             }
         }
     }
@@ -351,21 +299,11 @@ package final class MyCoderAPIServer {
         })
     }
 
-    /// Формирует ответ 413 для слишком большого тела.
-    ///
-    /// - Input: нет.
-    /// - Output: строка HTTP-ответа `413 Payload Too Large` с JSON-ошибкой.
-    /// - What: статический текст про лимит 4 МБ.
-    /// - Dependencies: нет.
-    private func payloadTooLarge() -> String {
-        return "HTTP/1.1 413 Payload Too Large\r\nContent-Type: application/json\r\n\r\n{\"error\":\"request body exceeds 4 MB\"}"
-    }
-
     /// Диспетчеризует запрос по паре (метод, путь) на обработчики REST API.
     ///
     /// - Input: `method` — HTTP-метод; `path` — путь без query; `body` — тело запроса; `query` — строка запроса.
     /// - Output: полный текст HTTP-ответа (статус, заголовки, JSON).
-    /// - What: `switch` по (method, path) вызывает соответствующий обработчик (`/api/actions`, `/api/action`, `/api/state`, `/api/providers`, `/api/chats` и др.); неизвестная пара (метод, путь) → `notFound()` (404). Токен проверяется раньше, в `receive`.
+    /// - What: `switch` по (method, path) вызывает соответствующий обработчик (`/api/actions`, `/api/action`, `/api/state`, `/api/providers`, `/api/chats` и др.); неизвестная пара (метод, путь) → `notFound()` (404). Адресат (Host/Origin) и токен проверяются раньше, в `intakeRequest`.
     /// - Dependencies: обработчики `handle*`, `jsonResponse`, `providersInfo`, состояние приложения через `mainRead`.
     package func routeRequest(method: String, path: String, body: String, query: String = "") async -> String {
         switch (method, path) {

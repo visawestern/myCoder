@@ -146,6 +146,6 @@
   `activity-checklists/12-quality-recheck.md`,
   `activity-checklists/31-turn-context-harness.md`,
   `verification/2026-11-04/API_FULL_CHECKLIST.md`,
-  `LOCAL_CONTEXT_COMPILER_PLAN.md`) помечены архивом: их пункты относятся к
+  `docs/archive/LOCAL_CONTEXT_COMPILER_PLAN.md`) помечены архивом: их пункты относятся к
   снятому коду или к прошлым прогонам.
 - Внешние ограничения перечислены явно и не скрыты за «готово».

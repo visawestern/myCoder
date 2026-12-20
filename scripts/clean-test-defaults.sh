@@ -130,6 +130,7 @@ LEGACY_LABELS='
     mycoder
     mycoder-cleanslate
     mycoder-provider-enable
+    mycoder-retirement
     nav
     navigator
     new-project
@@ -268,7 +269,9 @@ legacy_regex() {
     alternatives=$(echo "$LEGACY_LABELS" | sed -e 's/^[[:space:]]*//' -e '/^$/d' | paste -sd'|' -)
     local fixed
     fixed=$(echo "$LEGACY_FIXED" | sed -e 's/^[[:space:]]*//' -e '/^$/d' -e 's/\./\\./g' | paste -sd'|' -)
-    echo "^((${alternatives})[-.]${UUID_RE}|action-state-.+-${UUID_RE}|${fixed})$"
+    # «mimo-planner-settings-…»: тест писал имя с экранированной
+    # интерполяцией, поэтому домен получал буквальный хвост вместо UUID.
+    echo "^((${alternatives})[-.]${UUID_RE}|action-state-.+-${UUID_RE}|mimo-planner-settings-.+|${fixed})$"
 }
 
 matching_domains() {

@@ -35,6 +35,20 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: python3 scripts/ci_commits.py >> "$GITHUB_OUTPUT"
 
+  # Книга улучшений, п. 9.1: README и ТЗ не расходятся с Package.swift и
+  # docs/project-facts.json. Отдельная задача, чтобы расхождение документов
+  # не останавливало сборку и тесты.
+  docs-facts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: README and specification match the code
+        run: |
+          python3 -B scripts/test_project_facts.py
+          python3 -B scripts/gen_project_facts.py --check
+
   build-lint-test:
     needs: plan
     name: ${{ github.event_name == 'pull_request' && 'build-lint-test' || format('build-lint-test ({0})', matrix.sha) }}
