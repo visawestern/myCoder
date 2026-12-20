@@ -83,14 +83,18 @@ package enum ChatExportLogic {
         package let isStreaming: Bool
         /// Недописанный ```tool блок идущего хода, вынесенный из `text`.
         package let partialToolCall: String?
+        /// Status-only JSON marker. Native tool previews are never exported.
+        package let hasIncompleteNativeToolCall: Bool
 
         package init(role: String, text: String, tools: [ToolActivity],
-                     isStreaming: Bool = false, partialToolCall: String? = nil) {
+                     isStreaming: Bool = false, partialToolCall: String? = nil,
+                     hasIncompleteNativeToolCall: Bool = false) {
             self.role = role
             self.text = text
             self.tools = tools
             self.isStreaming = isStreaming
             self.partialToolCall = partialToolCall
+            self.hasIncompleteNativeToolCall = hasIncompleteNativeToolCall
         }
     }
 
@@ -103,13 +107,19 @@ package enum ChatExportLogic {
         entries(from: messages) { SecretRedactor.redact($0) }
     }
 
-    /// - Input: messages and a redactor for the typed argument and result strings only.
+    /// - Input: messages, an opt-in JSON status marker and a redactor for typed tool fields.
     /// - Output: the existing display entries with redacted tool fields.
     /// - What: enables structured redaction for JSON while leaving text formats unchanged.
     /// - Dependencies: MessageDisplayLogic, MessageContentSanitizerLogic, ChatExportStreamingLogic.
-    private static func entries(from messages: [Message],
+    private static func entries(from messages: [Message], includeNativeStatus: Bool = false,
                                 redactToolField: (String) -> String) -> [MessageExport] {
-        MessageDisplayLogic.messagesForDisplay(messages).compactMap { message in
+        // Display normalization may fold live, empty rows into their neighbors.
+        // Track the status from the original snapshot, not from merged previews.
+        var pendingNativeIDs = includeNativeStatus
+            ? Set(messages.filter(ChatExportStreamingLogic.hasIncompleteNativeToolCall).map(\.id))
+            : []
+        let visibleEntries = MessageDisplayLogic.messagesForDisplay(messages).compactMap { message -> MessageExport? in
+            let nativeStatus = pendingNativeIDs.remove(message.id) != nil
             let split = ChatExportStreamingLogic.split(message)
             var textChunks: [String] = []
             var tools: [ToolActivity] = []
@@ -133,7 +143,7 @@ package enum ChatExportLogic {
                let sanitized = MessageContentSanitizerLogic.sanitizedTextPart(split.content) {
                 text = sanitized
             }
-            guard !text.isEmpty || !tools.isEmpty || split.partialToolCall != nil else { return nil }
+            guard !text.isEmpty || !tools.isEmpty || split.partialToolCall != nil || nativeStatus else { return nil }
             let role: String
             switch message.role {
             case .user: role = "User"
@@ -141,8 +151,16 @@ package enum ChatExportLogic {
             case .system: role = "System"
             }
             return MessageExport(role: role, text: SecretRedactor.redact(text), tools: tools,
-                                 isStreaming: ChatExportStreamingLogic.isInProgress(message),
-                                 partialToolCall: split.partialToolCall.map { SecretRedactor.redact($0) })
+                                 isStreaming: nativeStatus || ChatExportStreamingLogic.isInProgress(message),
+                                 partialToolCall: split.partialToolCall.map { SecretRedactor.redact($0) },
+                                 hasIncompleteNativeToolCall: nativeStatus)
+        }
+        guard !pendingNativeIDs.isEmpty else { return visibleEntries }
+        // If a live row vanished entirely, preserve only its status, not hidden text or metadata.
+        return visibleEntries + messages.compactMap { message in
+            guard pendingNativeIDs.remove(message.id) != nil else { return nil }
+            return MessageExport(role: "Assistant", text: "", tools: [], isStreaming: true,
+                                 hasIncompleteNativeToolCall: true)
         }
     }
 
@@ -233,7 +251,8 @@ package enum ChatExportLogic {
                 "messages": messages.map(fullMessage)
             ]
         } else {
-            let jsonEntries = entries(from: messages, redactToolField: RawDiagnosticRedaction.redact)
+            let jsonEntries = entries(from: messages, includeNativeStatus: true,
+                                      redactToolField: RawDiagnosticRedaction.redact)
             root = [
                 "title": title,
                 "exportedAt": iso(exportedAt),
@@ -246,6 +265,7 @@ package enum ChatExportLogic {
                             : ChatExportStreamingLogic.finishedState
                     ]
                     if let partial = entry.partialToolCall { dict["partialToolCall"] = partial }
+                    if entry.hasIncompleteNativeToolCall { dict["hasIncompleteNativeToolCall"] = true }
                     if !entry.tools.isEmpty {
                         dict["toolCalls"] = entry.tools.map { tool -> [String: Any] in
                             var call: [String: Any] = [
@@ -312,7 +332,9 @@ package enum ChatExportLogic {
     ///   `SecretRedactor`.
     package static func content(for variant: ChatExportVariant, messages: [Message],
                         title: String, exportedAt: Date = Date()) -> String? {
-        guard hasContent(messages) else { return nil }
+        let jsonVariant = variant == .copyFullJSON || variant == .saveJSON
+        guard (jsonVariant && messages.contains(where: ChatExportStreamingLogic.hasIncompleteNativeToolCall))
+                || hasContent(messages) else { return nil }
         let text: String
         switch variant {
         case .copyPlain, .saveText:
@@ -354,6 +376,7 @@ package enum ChatExportLogic {
             "parts": split.parts.map(fullPart)
         ]
         if let partial = split.partialToolCall { dict["partialToolCall"] = partial }
+        if ChatExportStreamingLogic.hasIncompleteNativeToolCall(message) { dict["hasIncompleteNativeToolCall"] = true }
         if let agentName = message.agentName { dict["agentName"] = agentName }
         if let command = message.command { dict["command"] = command }
         if let summary = message.contextSummary { dict["contextSummary"] = summary }

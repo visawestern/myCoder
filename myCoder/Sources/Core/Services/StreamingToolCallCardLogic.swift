@@ -2,6 +2,11 @@ import Foundation
 
 /// Живая карточка вызова инструмента, пока блок ещё печатается (книга, п. 7.1).
 package struct StreamingToolCard: Equatable, Sendable {
+    package enum Origin: Equatable, Sendable {
+        case unspecified, textFence, nativeToolCall
+    }
+
+    package let origin: Origin
     package let toolName: String
     package let target: String?
     package let bytes: Int
@@ -10,7 +15,9 @@ package struct StreamingToolCard: Equatable, Sendable {
     package let truncatedByLimit: Bool
 
     package init(toolName: String, target: String?, bytes: Int,
-                 elapsed: TimeInterval, preview: String, truncatedByLimit: Bool) {
+                 elapsed: TimeInterval, preview: String, truncatedByLimit: Bool,
+                 origin: Origin = .unspecified) {
+        self.origin = origin
         self.toolName = toolName
         self.target = target
         self.bytes = max(0, bytes)
@@ -98,17 +105,17 @@ package enum StreamingToolCallCardLogic {
             call = decoded
         }
         return card(name: call.name, arguments: block, fields: call.arguments, startedAt: startedAt,
-                    now: now, truncatedByLimit: truncatedByLimit)
+                    now: now, truncatedByLimit: truncatedByLimit, origin: .textFence)
     }
 
-    /// - Input: имя инструмента и ещё не обязательно закрытый JSON.
+    /// - Input: имя нативного инструмента и ещё не обязательно закрытый JSON.
     /// - Output: карточка с размером данных в байтах UTF-8.
     /// - What: сопоставляет имена полей с теми же ключами, что и исполнитель.
     /// - Dependencies: WebToolProtocolEmulator, StreamingJSONFields, SecretRedactor.
     package static func card(name: String, arguments: String, startedAt: Date?, now: Date,
                              truncatedByLimit: Bool) -> StreamingToolCard? {
         return card(name: name, arguments: arguments, fields: StreamingJSONFields.strings(in: arguments),
-                    startedAt: startedAt, now: now, truncatedByLimit: truncatedByLimit)
+                    startedAt: startedAt, now: now, truncatedByLimit: truncatedByLimit, origin: .nativeToolCall)
     }
 
     /// - Input: имя, исходный срез, строки выбранного объекта аргументов и часы.
@@ -116,7 +123,8 @@ package enum StreamingToolCallCardLogic {
     /// - What: канонизирует аргументы, показывает размер UTF-8 и маскирует хвост.
     /// - Dependencies: WebToolProtocolEmulator, SecretRedactor, previewText.
     private static func card(name: String, arguments: String, fields parsed: [String: String],
-                             startedAt: Date?, now: Date, truncatedByLimit: Bool) -> StreamingToolCard? {
+                             startedAt: Date?, now: Date, truncatedByLimit: Bool,
+                             origin: StreamingToolCard.Origin) -> StreamingToolCard? {
         guard let canonical = WebToolProtocolEmulator.canonicalToolName(name),
               let tool = WebEmulatedTool(rawValue: canonical) else { return nil }
         let fields = WebToolProtocolEmulator.normalizedArguments(for: tool, from: parsed)
@@ -134,7 +142,8 @@ package enum StreamingToolCallCardLogic {
             bytes: content.utf8.count,
             elapsed: startedAt.map { now.timeIntervalSince($0) } ?? 0,
             preview: previewText(SecretRedactor.redact(content)),
-            truncatedByLimit: truncatedByLimit
+            truncatedByLimit: truncatedByLimit,
+            origin: origin
         )
     }
 
