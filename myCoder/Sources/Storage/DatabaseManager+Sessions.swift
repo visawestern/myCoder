@@ -68,36 +68,6 @@ extension DatabaseManager {
         ))
     }
 
-    private enum SessionProjectBindingError: Error {
-        case routeNotSaved
-    }
-
-    /// - Input: session identifier, project and working directory.
-    /// - Output: true only when the session and the route both commit.
-    /// - What: rebinds an existing session without leaving a partial or orphan route.
-    /// - Dependencies: SQLite.Connection, sessions, sessionRoutes.
-    package func bindSessionToProject(sessionId id: String, projectId: String, directory: String) throws -> Bool {
-        guard let connection = db else { throw DatabaseError.notInitialized }
-        let now = Int64(Date().timeIntervalSince1970)
-        var bound = false
-        try connection.transaction(.immediate) {
-            let updated = try connection.run(sessions.filter(sessionId == id).update(
-                sessionProjectId <- projectId,
-                sessionDirectory <- directory,
-                sessionUpdatedAt <- now
-            ))
-            guard updated == 1 else { return }
-            try connection.run(sessionRoutes.insert(or: .replace,
-                sessionRouteSessionId <- id,
-                sessionRouteProjectPath <- projectId,
-                sessionRouteUpdatedAt <- now
-            ))
-            guard connection.changes == 1 else { throw SessionProjectBindingError.routeNotSaved }
-            bound = true
-        }
-        return bound
-    }
-
     /// Rename a session in the global (standalone) store.
     /// Rename a session. Returns the number of rows updated so the caller can
     /// detect a stale id instead of reporting success for a silent no-op.

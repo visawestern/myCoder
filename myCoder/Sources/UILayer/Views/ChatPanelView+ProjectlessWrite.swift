@@ -4,13 +4,12 @@ import AppKit
 /// UI side of the project-less write gate.
 ///
 /// Input: a suggested project folder name and the chat that attempted the
-/// write. Output: the created project root, or nil when the user declined.
+/// write. Output: the persisted project root, or nil when no binding was made.
 ///
 /// Purpose: a chat without a project must not write into the home folder. The
-/// user is asked to create a project in a separate folder; on confirmation the
-/// project is registered, a new chat is opened there, and the current turn
-/// stops with a visible notice. The tool itself is never executed by the old
-/// chat — `ProjectlessWriteLogic` owns the refusal text.
+/// user is asked to select a project folder; the current chat is bound in
+/// place only when storage commits. `ProjectlessWriteLogic` owns the refusal
+/// text if the binding cannot be made.
 ///
 /// Dependencies: `AppState` (project creation + chat selection), `MessageStore`
 /// (notice), `TurnNoticeBuilder` and `SheetModalSupport`.
@@ -61,10 +60,11 @@ extension ChatPanelView {
         guard await SheetModalSupport.panel(
             panel, timeoutSeconds: Self.projectlessPromptTimeoutSeconds) == .OK, let url = panel.url else { return nil }
 
-        let path = url.path
-        // Апгрейд текущего чата до проекта: тот же чат продолжает работать в
-        // папке проекта (директива 2026-11-13).
-        appState.bindSessionToProject(sessionID: sessionID, path: path)
+        guard let path = appState.bindSessionToProject(sessionID: sessionID, path: url.path) else {
+            let error = L.t("Could not save this chat’s project binding. Try again.")
+            messageStore.append(TurnNoticeBuilder.warningNotice(error), to: sessionID)
+            return nil
+        }
         let notice = L.t(AppLocalizationKey.locProjectReboundNotice, path)
         messageStore.append(TurnNoticeBuilder.warningNotice(notice), to: sessionID)
         return path
