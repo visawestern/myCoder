@@ -71,11 +71,17 @@ package enum UserMessageNavigatorLogic {
             }
             if pendingSpace {
                 pendingSpace = false
-                if count >= limit { hasMore = true; break }
+                if count >= limit {
+                    hasMore = true
+                    break
+                }
                 result.append(" ")
                 count += 1
             }
-            if count >= limit { hasMore = true; break }
+            if count >= limit {
+                hasMore = true
+                break
+            }
             result.append(character)
             count += 1
         }

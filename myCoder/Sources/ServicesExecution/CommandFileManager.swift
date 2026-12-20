@@ -108,7 +108,10 @@ package enum CommandFileManager {
         var found = false
         for line in lines.dropFirst() {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed == "---" { found = true; break }
+            if trimmed == "---" {
+                found = true
+                break
+            }
             if let colon = trimmed.firstIndex(of: ":") {
                 let key = String(trimmed[..<colon]).trimmingCharacters(in: .whitespaces)
                 let value = String(trimmed[trimmed.index(after: colon)...])

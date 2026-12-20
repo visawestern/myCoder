@@ -317,7 +317,10 @@ package struct ChatConsolePanel: View {
     /// - What: мигание курсора раз в 0.6 с; при «уменьшении движения» курсор горит.
     /// - Dependencies: `reduceMotion`.
     private func blink() async {
-        guard !reduceMotion else { cursorOn = true; return }
+        guard !reduceMotion else {
+            cursorOn = true
+            return
+        }
         while !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 600_000_000)
             cursorOn.toggle()

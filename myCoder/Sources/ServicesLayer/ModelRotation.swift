@@ -213,7 +213,10 @@ package enum ModelRotationLogic {
         var total: TimeInterval = 0
         var number = ""
         for character in text {
-            if character.isNumber || character == "." { number.append(character); continue }
+            if character.isNumber || character == "." {
+                number.append(character)
+                continue
+            }
             guard let value = Double(number) else { return nil }
             switch character {
             case "h": total += value * 3600

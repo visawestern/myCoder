@@ -116,11 +116,14 @@ package enum AgentResourceCatalog {
 
     package static var catalogBundle: Bundle {
         get {
-            catalogBundleLock.lock(); defer { catalogBundleLock.unlock() }
+            catalogBundleLock.lock()
+            defer { catalogBundleLock.unlock() }
             return storedCatalogBundle
         }
         set {
-            catalogBundleLock.lock(); storedCatalogBundle = newValue; catalogBundleLock.unlock()
+            catalogBundleLock.lock()
+            storedCatalogBundle = newValue
+            catalogBundleLock.unlock()
         }
     }
 

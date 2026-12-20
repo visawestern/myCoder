@@ -49,7 +49,7 @@ enum LintRules {
     /// Пометка, с которой начинается обоснование общего экземпляра.
     static let singletonJustification = "общий экземпляр процесса"
 
-    private static let funcRegex = try? NSRegularExpression(
+    static let funcRegex = try? NSRegularExpression(
         pattern: #"^\s*[\w@()\[\]<>,:?\s]*\bfunc\s+([A-Za-z_][A-Za-z0-9_]*)"#)
     private static let stringRegex = try? NSRegularExpression(
         pattern: #""(?:[^"\\]|\\.)*""#)

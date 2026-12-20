@@ -226,7 +226,8 @@ package struct InstalledMCPRow: View {
             return
         }
         healthStatus = .unknown
-        _ = session.beginCheck(server.id); session.update(server.id, .unknown)
+        _ = session.beginCheck(server.id)
+        session.update(server.id, .unknown)
     }
 
     /// - Input: `disabled`.

@@ -231,7 +231,10 @@ package struct TitlebarChatTabChip: View {
         // Логотип проекта (favicon/logo, Xcode AppIcon, dist/build, .app) —
         // та же находка, что в сайдбаре; без него — цветная буква.
         .task(id: project?.path ?? "") {
-            guard let path = project?.path else { logo = nil; return }
+            guard let path = project?.path else {
+                logo = nil
+                return
+            }
             logo = await ProjectIconLoader.loadIcon(for: path)
         }
     }

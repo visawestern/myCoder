@@ -231,13 +231,15 @@ package struct StorageSettingsView: View {
                         .interfaceFont(size: 12, weight: .semibold)
                         .foregroundColor(Color.mimo.textPrimary)
                     Button(AppLocalization.string(.resetAppCache, language: appState.appLanguage)) {
-                        pendingResetScope = .appCacheOnly; showResetConfirmation = true
+                        pendingResetScope = .appCacheOnly
+                        showResetConfirmation = true
                     }
                     .buttonStyle(HandCursorButtonStyle()).foregroundColor(Color.mimo.error).interfaceFont(size: 12)
                     .help(AppLocalization.string(.resetAppCacheWarning, language: appState.appLanguage))
 
                     Button {
-                        pendingResetScope = .fullDatabase; showResetConfirmation = true
+                        pendingResetScope = .fullDatabase
+                        showResetConfirmation = true
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "exclamationmark.triangle.fill")

@@ -105,7 +105,11 @@ package enum ProjectRegistryLogic {
     /// - What: маппит список.
     /// - Dependencies: `ProjectRegistryEntry`.
     package static func archive(id: String, at date: Date, in projects: [ProjectRegistryEntry]) -> [ProjectRegistryEntry] {
-        projects.map { var p = $0; if p.id == id { p.archivedAt = date }; return p }
+        projects.map { project in
+            var updated = project
+            if updated.id == id { updated.archivedAt = date }
+            return updated
+        }
     }
 
     /// - Input: id и проекты.
@@ -113,7 +117,11 @@ package enum ProjectRegistryLogic {
     /// - What: маппит список.
     /// - Dependencies: `ProjectRegistryEntry`.
     package static func restore(id: String, in projects: [ProjectRegistryEntry]) -> [ProjectRegistryEntry] {
-        projects.map { var p = $0; if p.id == id { p.archivedAt = nil }; return p }
+        projects.map { project in
+            var updated = project
+            if updated.id == id { updated.archivedAt = nil }
+            return updated
+        }
     }
 
     /// - Input: id и проекты.

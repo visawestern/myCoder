@@ -62,13 +62,15 @@ package enum BoundedProcessRunner {
             }
         }
         attach(outPipe, eof: outEOF) { chunk in
-            lock.lock(); defer { lock.unlock() }
+            lock.lock()
+            defer { lock.unlock() }
             let room = cap - outData.count
             if room > 0 { outData.append(chunk.prefix(room)) }
             if chunk.count > room { truncated = true }
         }
         attach(errPipe, eof: errEOF) { chunk in
-            lock.lock(); defer { lock.unlock() }
+            lock.lock()
+            defer { lock.unlock() }
             let room = cap - errData.count
             if room > 0 { errData.append(chunk.prefix(room)) }
             if chunk.count > room { truncated = true }
@@ -105,7 +107,8 @@ package enum BoundedProcessRunner {
         outPipe.fileHandleForReading.readabilityHandler = nil
         errPipe.fileHandleForReading.readabilityHandler = nil
 
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
+        defer { lock.unlock() }
         return BoundedProcessResult(
             stdout: String(decoding: outData, as: UTF8.self),
             stderr: String(decoding: errData, as: UTF8.self),

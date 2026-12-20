@@ -266,7 +266,10 @@ extension WebToolProtocolEmulator {
                     var probe = candidate.lowerBound
                     while probe > rest.startIndex {
                         let prev = rest.index(before: probe)
-                        if rest[prev].isWhitespace { probe = prev; continue }
+                        if rest[prev].isWhitespace {
+                            probe = prev
+                            continue
+                        }
                         break
                     }
                     let prevChar: Character? = probe > rest.startIndex ? rest[rest.index(before: probe)] : nil

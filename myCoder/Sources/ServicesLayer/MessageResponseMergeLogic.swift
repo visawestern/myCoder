@@ -52,7 +52,10 @@ package enum MessageResponseMergeLogic {
     /// - Dependencies: `MessagePartContent`.
     package static func upsertTextPart(_ parts: inout [MessagePartContent], text: String) {
         guard !text.isEmpty else { return }
-        if let index = parts.lastIndex(where: { if case .text = $0 { return true }; return false }) {
+        if let index = parts.lastIndex(where: {
+            if case .text = $0 { return true }
+            return false
+        }) {
             parts[index] = .text(text)
         } else {
             parts.append(.text(text))
@@ -65,7 +68,10 @@ package enum MessageResponseMergeLogic {
     /// - Dependencies: `MessagePartContent`.
     package static func upsertReasoningPart(_ parts: inout [MessagePartContent], text: String) {
         guard !text.isEmpty else { return }
-        if let index = parts.lastIndex(where: { if case .reasoning = $0 { return true }; return false }) {
+        if let index = parts.lastIndex(where: {
+            if case .reasoning = $0 { return true }
+            return false
+        }) {
             parts[index] = .reasoning(text)
         } else {
             parts.insert(.reasoning(text), at: 0)
@@ -131,7 +137,10 @@ package enum MessageResponseMergeLogic {
             switch part {
             case .text(let text):
                 if case .text(let previous)? = result.last, previous == text { continue }
-                if result.contains(where: { if case .text(let existing) = $0 { return existing == text }; return false }) {
+                if result.contains(where: {
+                    if case .text(let existing) = $0 { return existing == text }
+                    return false
+                }) {
                     continue
                 }
                 result.append(.text(text))

@@ -484,7 +484,10 @@ package enum SymbolNameExtractor {
                 var b = token[offset]
                 if a >= 65 && a <= 90 { a += 32 }
                 if b >= 65 && b <= 90 { b += 32 }
-                if a != b { matched = false; break }
+                if a != b {
+                    matched = false
+                    break
+                }
             }
             if matched { return index }
             index += 1

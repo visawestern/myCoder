@@ -148,7 +148,9 @@ extension WebToolProtocolEmulator {
                 case "r": out.append("\r")
                 case "\"": out.append("\"")
                 case "\\": out.append("\\")
-                default: out.append("\\"); out.append(next)
+                default:
+                    out.append("\\")
+                    out.append(next)
                 }
             } else {
                 out.append(ch)

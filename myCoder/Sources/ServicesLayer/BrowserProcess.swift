@@ -186,7 +186,10 @@ package final class BrowserProcess {
         while task.isRunning && Date() < deadline {
             Thread.sleep(forTimeInterval: 0.02)
         }
-        if task.isRunning { task.terminate(); return nil }
+        if task.isRunning {
+            task.terminate()
+            return nil
+        }
         let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
         return out.split(separator: "\n").compactMap {
             Int32($0.trimmingCharacters(in: .whitespaces))
@@ -420,7 +423,10 @@ package final class BrowserProcess {
         while task.isRunning && Date() < deadline {
             Thread.sleep(forTimeInterval: 0.02)
         }
-        if task.isRunning { task.terminate(); return "" }
+        if task.isRunning {
+            task.terminate()
+            return ""
+        }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         return String(decoding: data, as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)

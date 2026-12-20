@@ -4,7 +4,8 @@ import Foundation
 ///
 /// Запуск: `swift run mycoder-lint` из корня репозитория.
 ///   --all              отчёт по всем нарушениям, baseline игнорируется;
-///   --update-baseline  зафиксировать текущее состояние (явное действие).
+///   --update-baseline  зафиксировать текущее состояние (явное действие);
+///   --warnings         перечислить предупреждения (мягкие пороги размера).
 /// Выход: 0 — новых нарушений нет; 1 — есть что исправить.
 
 /// - Input: `root` — корень репозитория.
@@ -26,7 +27,8 @@ func swiftSourceFiles(root: URL) -> [URL] {
 /// - Input: `root` — корень репозитория.
 /// - Output: все нарушения всех правил.
 /// - What: размер файла, контракты функций, кириллица в UI (`LintRules.isUISource`),
-///   concurrency, архитектурные импорты, общие экземпляры процесса, гигиена корня.
+///   concurrency, архитектурные импорты, общие экземпляры процесса,
+///   одна инструкция в строке, мягкие пороги размера (предупреждения), гигиена корня.
 /// - Dependencies: `LintRules`, `swiftSourceFiles`.
 func collectViolations(root: URL) -> [LintViolation] {
     var violations: [LintViolation] = []
@@ -40,6 +42,9 @@ func collectViolations(root: URL) -> [LintViolation] {
         violations += LintRules.uncheckedSendable(path: path, lines: lines)
         violations += LintRules.imports(path: path, lines: lines)
         violations += LintRules.processSingletons(path: path, lines: lines)
+        violations += LintRules.statementsPerLine(path: path, lines: lines)
+        violations += LintRules.softFileLength(path: path, lines: lines)
+        violations += LintRules.functionLength(path: path, lines: lines)
         singletons += LintRules.singletonDeclarations(lines: lines).count
         if LintRules.isUISource(path) {
             violations += LintRules.uiCyrillic(path: path, lines: lines)
@@ -53,7 +58,19 @@ func collectViolations(root: URL) -> [LintViolation] {
 let arguments = CommandLine.arguments
 let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
 let baselineURL = root.appendingPathComponent("scripts/lint-baseline.json")
-let violations = collectViolations(root: root)
+let collected = collectViolations(root: root)
+/// Предупреждения (книга, п. 3.5) печатаются, но не валят прогон и не идут в baseline.
+let warnings = collected.filter { LintRules.warningRules.contains($0.rule) }
+let violations = collected.filter { !LintRules.warningRules.contains($0.rule) }
+if arguments.contains("--warnings") {
+    for warning in warnings {
+        print("warning: \(warning.path):\(warning.line): \(warning.rule): \(warning.message)")
+    }
+}
+let warningSummary = LintRules.warningRules.sorted().map { rule in
+    "\(rule) \(warnings.filter { $0.rule == rule }.count)"
+}.joined(separator: ", ")
+print("⚠️ Warnings (--warnings to list): \(warningSummary).")
 
 if arguments.contains("--update-baseline") {
     do {
@@ -93,7 +110,8 @@ if fresh.isEmpty {
     }
     print("✅ Lint passed: 0 new violations "
         + "(\(violations.count) legacy violations baselined; rules: file size, "
-        + "function contracts, localization, concurrency, architecture, root hygiene).")
+        + "function contracts, localization, concurrency, architecture, process singletons, "
+        + "one statement per line, root hygiene).")
     exit(0)
 } else {
     print("\n❌ \(fresh.count) NEW coding-standard violations "

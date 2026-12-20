@@ -491,7 +491,8 @@ package struct URLSessionDirectChatTransport: DirectChatTransport {
                         if let proxy, (error as? URLError)?.code != .cancelled {
                             ModelProxyRotation.shared.markFailed(proxy)
                         }
-                        cont.resume(returning: nil); return
+                        cont.resume(returning: nil)
+                        return
                     }
                     cont.resume(returning: (http.statusCode, data))
                 }
@@ -524,7 +525,8 @@ package struct URLSessionDirectChatTransport: DirectChatTransport {
                         if let proxy, (error as? URLError)?.code != .cancelled {
                             ModelProxyRotation.shared.markFailed(proxy)
                         }
-                        cont.resume(returning: nil); return
+                        cont.resume(returning: nil)
+                        return
                     }
                     cont.resume(returning: (http.statusCode, data))
                 }

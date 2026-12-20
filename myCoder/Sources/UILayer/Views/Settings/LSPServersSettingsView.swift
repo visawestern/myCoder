@@ -130,7 +130,9 @@ package struct LSPServersSettingsView: View {
                 id: id, version: "1.0.0", installedAt: Date(),
                 source: .cursor, isEnabled: true, command: command, args: [], languages: languages
             ), homeDirectory: home)
-            customID = ""; customCommand = ""; customLanguages = ""
+            customID = ""
+            customCommand = ""
+            customLanguages = ""
             reload()
         } catch {
             // keep fields, nothing persisted

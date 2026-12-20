@@ -250,7 +250,10 @@ package enum GitShimPolicy {
                 || arg.hasPrefix("--recurse-submodules=") {
                 return false
             }
-            if arg == "--soft" { hasSoft = true; continue }
+            if arg == "--soft" {
+                hasSoft = true
+                continue
+            }
             if arg.hasPrefix("-") && arg.count > 1 {
                 if !arg.hasPrefix("--") && (arg.contains("p") || arg.contains("N")) { return false }
                 continue
@@ -275,7 +278,10 @@ package enum GitShimPolicy {
         var listMode = false
         for arg in rest {
             if writes.contains(arg) || arg.hasPrefix("--set-upstream-to=") { return false }
-            if arg == "--list" || arg.hasPrefix("--format") { listMode = true; continue }
+            if arg == "--list" || arg.hasPrefix("--format") {
+                listMode = true
+                continue
+            }
             if arg.hasPrefix("-") && arg.count > 1 {
                 if !arg.hasPrefix("--") {
                     if arg.dropFirst().contains(where: { "dDmMcCfu".contains($0) }) { return false }
@@ -299,7 +305,10 @@ package enum GitShimPolicy {
         var readMode = false
         for arg in rest {
             if writes.contains(arg) || arg.hasPrefix("--cleanup") || arg.hasPrefix("--file=") { return false }
-            if reads.contains(arg) || arg.hasPrefix("--format") { readMode = true; continue }
+            if reads.contains(arg) || arg.hasPrefix("--format") {
+                readMode = true
+                continue
+            }
             if arg.hasPrefix("-") && arg.count > 1 {
                 if !arg.hasPrefix("--") {
                     if arg.dropFirst().contains(where: { "amsuefdF".contains($0) }) { return false }
@@ -318,8 +327,14 @@ package enum GitShimPolicy {
         var positionals = 0
         var skipNext = false
         for arg in rest {
-            if skipNext { skipNext = false; continue }
-            if ["--file", "--blob", "--type", "--default"].contains(arg) { skipNext = true; continue }
+            if skipNext {
+                skipNext = false
+                continue
+            }
+            if ["--file", "--blob", "--type", "--default"].contains(arg) {
+                skipNext = true
+                continue
+            }
             if ["--add", "--replace-all", "--remove-section", "--rename-section", "--edit"].contains(arg)
                 || arg.hasPrefix("--unset") {
                 return false

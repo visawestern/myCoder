@@ -85,7 +85,10 @@ package enum ContextQueryPlanner {
         /// - What: добавляет накопленное слово, если оно похоже на код.
         /// - Dependencies: `current`, `result`.
         func flush() {
-            guard current.count >= 3 else { current = ""; return }
+            guard current.count >= 3 else {
+                current = ""
+                return
+            }
             let looksLikeCode = current.contains(where: { $0.isUppercase })
                 || current.contains("_")
                 || current.first?.isLowercase == true && current.dropFirst().contains(where: { $0.isUppercase })

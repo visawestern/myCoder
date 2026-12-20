@@ -21,7 +21,10 @@ package struct ModelParametersButton: View {
     @State private var validationMessage: String?
 
     package var body: some View {
-        Button(action: { load(); isOpen.toggle() }) {
+        Button(action: {
+            load()
+            isOpen.toggle()
+        }) {
             Image(systemName: params.isCustomized ? "slider.horizontal.3" : "slider.horizontal.below.rectangle")
                 .interfaceFont(size: 11)
                 .foregroundColor(params.isCustomized ? Color.mimo.brand : Color.mimo.textMuted)
@@ -125,8 +128,12 @@ package struct ModelParametersButton: View {
     /// - What: очищает поля и сбрасывает сохранённые параметры модели.
     /// - Dependencies: `ModelSelectionPresentationLogic`, `ModelCallParametersStore`.
     private func resetAll() {
-        temperatureText = ""; maxTokensText = ""; topPText = ""; systemText = ""
-        requestLimitText = ""; tokenQuotaText = ""
+        temperatureText = ""
+        maxTokensText = ""
+        topPText = ""
+        systemText = ""
+        requestLimitText = ""
+        tokenQuotaText = ""
         validationMessage = nil
         guard let modelID = ModelSelectionPresentationLogic.parameterModelID(selectedModel: appState.selectedModel, effectiveModel: appState.effectiveSelectedModel()) else { return }
         ModelCallParametersStore.set(ModelCallParameters(), for: modelID)
