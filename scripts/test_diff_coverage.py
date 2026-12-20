@@ -148,6 +148,60 @@ class DiffCoverageGitTests(unittest.TestCase):
         self.assertIn("0.0%", low.stdout)
         self.assertNotIn("отчёт LCOV", low.stderr)
 
+    def test_coverage_path_lookup_failure_does_not_use_existing_products(self):
+        source = self.write("Measure.swift", "func measure() -> Int { 0 }\n")
+        self.commit()
+        base = self.git("rev-parse", "HEAD").strip()
+        self.write("Measure.swift", "func measure() -> Int { 1 }\n")
+        self.commit()
+        wrapper = self.write(
+            "scripts/diff-coverage.sh", Path(__file__).with_name("diff-coverage.sh").read_text()
+        )
+        self.write("scripts/diff_coverage.py", PARSER.read_text())
+        profile_dir = ".build/debug/codecov"
+        self.write(f"{profile_dir}/default.profdata", "existing profile")
+        self.write(
+            ".build/debug/myCoderPackageTests.xctest/Contents/MacOS/myCoderPackageTests", ""
+        ).chmod(0o755)
+        probe = self.write(
+            "fixtures/swift",
+            '#!/bin/bash\n[ "$*" = "test --show-codecov-path" ] || exit 98\n'
+            'printf "%s\\n" "$FIXTURE_JSON"\nexit "$FIXTURE_PROBE_STATUS"\n',
+        )
+        exporter = self.write(
+            "fixtures/xcrun",
+            '#!/bin/bash\nprintf "SF:%s\\nDA:1,1\\nLF:1\\nLH:1\\nend_of_record\\n" "$FIXTURE_SOURCE"\n',
+        )
+        for file in (probe, exporter):
+            file.chmod(0o755)
+        env = {
+            **os.environ,
+            "PATH": f"{probe.parent}:{os.environ['PATH']}",
+            "SKIP_TESTS": "1",
+            "THRESHOLD": "95",
+            "FIXTURE_JSON": str(self.root / profile_dir / "myCoder.json"),
+            "FIXTURE_SOURCE": str(source),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+        }
+        for status, emits_path in (("0", True), ("71", True), ("71", False), ("0", False)):
+            with self.subTest(probe_status=status, emits_path=emits_path):
+                report = subprocess.run(
+                    ["bash", str(wrapper), base], check=False, capture_output=True, text=True,
+                    env={
+                        **env, "FIXTURE_PROBE_STATUS": status,
+                        "FIXTURE_JSON": env["FIXTURE_JSON"] if emits_path else "",
+                    },
+                )
+                if status == "0" and emits_path:
+                    self.assertEqual(report.returncode, 0, report.stdout + report.stderr)
+                    self.assertIn("100.0%", report.stdout)
+                else:
+                    self.assertEqual(report.returncode, 1, report.stdout + report.stderr)
+                    self.assertIn("Не удалось определить путь", report.stderr)
+                    self.assertNotIn("%", report.stdout)
+                    self.assertNotIn("llvm-cov export", report.stdout)
+
     def test_complete_lcov_without_a_changed_executable_line_still_passes(self):
         changed = self.write("Declarations.swift", "typealias Fixture = Int\n")
         other = self.write("Unchanged.swift", "func number() -> Int { 4 }\n")

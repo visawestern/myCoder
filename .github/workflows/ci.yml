@@ -28,8 +28,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify CI planner
-        run: python3 -B scripts/test_ci_commits.py
+      - name: Verify CI planner and diff coverage
+        run: |
+          python3 -B scripts/test_ci_commits.py
+          python3 -B scripts/test_diff_coverage.py
       - id: commits
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}

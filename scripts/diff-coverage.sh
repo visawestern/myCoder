@@ -18,8 +18,7 @@ if [ "${SKIP_TESTS:-0}" != "1" ]; then
     swift test --enable-code-coverage || exit 1
 fi
 
-CODECOV_JSON="$(swift test --show-codecov-path 2>/dev/null)"
-if [ -z "$CODECOV_JSON" ]; then
+if ! CODECOV_JSON="$(swift test --show-codecov-path 2>/dev/null)" || [ -z "$CODECOV_JSON" ]; then
     echo "Не удалось определить путь к данным покрытия" >&2
     exit 1
 fi
