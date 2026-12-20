@@ -393,6 +393,7 @@ package actor TurnEngine {
                              toolCall: WebToolCall, verdict: TurnApprovalVerdict)] = []
             let approvalBegin = timeline.begin(.approval)
             for call in calls {
+                try Task.checkCancellation()
                 let arguments = call.emulatedArguments()
                 let callID = call.id.isEmpty ? UUID().uuidString : call.id
                 let toolCall = WebToolCall(name: call.name, arguments: arguments)
@@ -404,26 +405,37 @@ package actor TurnEngine {
                 } else {
                     verdict = await approvals.approve(tool: call.name, arguments: arguments)
                 }
+                try Task.checkCancellation()
                 decisions.append((call, callID, toolCall, verdict))
             }
             await onEvent(.console(timeline.finish(.approval, since: approvalBegin, step: iterations)))
             let toolsBegin = timeline.begin(.tools)
             for item in decisions where item.verdict == .allow {
+                try Task.checkCancellation()
                 await onEvent(.toolStarted(
                     tool: item.call.name, arguments: item.toolCall.arguments, callID: item.callID))
             }
+            // Approval, observers, and an executor may resume after Stop.
+            // A cancelled turn must not start more work or publish late results.
+            try Task.checkCancellation()
             var parallelResults: [String: String] = [:]
-            await withTaskGroup(of: (String, String).self) { group in
+            try await withThrowingTaskGroup(of: (String, String).self) { group in
                 for item in decisions where item.verdict == .allow {
+                    try Task.checkCancellation()
                     guard await executor.canRunInParallel(item.toolCall) else { continue }
-                    group.addTask { (item.callID, await self.executor.execute(item.toolCall)) }
+                    try Task.checkCancellation()
+                    group.addTask {
+                        try Task.checkCancellation()
+                        return (item.callID, await self.executor.execute(item.toolCall))
+                    }
                 }
-                for await (callID, result) in group {
+                for try await (callID, result) in group {
                     parallelResults[callID] = result
                 }
             }
             var finishedCalls: [(call: NativeToolCall, callID: String, result: String)] = []
             for item in decisions {
+                try Task.checkCancellation()
                 let result: String
                 if let parallel = parallelResults[item.callID] {
                     result = parallel
@@ -433,6 +445,7 @@ package actor TurnEngine {
                     switch item.verdict {
                     case .allow:
                         result = await executor.execute(item.toolCall)
+                        try Task.checkCancellation()
                         externalSource = await recordExternalSource(
                         item.toolCall, current: externalSource, onEvent: onEvent)
                     case .deny(let reason):
@@ -444,8 +457,10 @@ package actor TurnEngine {
                    result.hasPrefix("ok: wrote "), let content = item.toolCall.arguments["content"] {
                     await onEvent(.console("write_file bytes=\(content.utf8.count)"))
                 }
+                try Task.checkCancellation()
                 await onEvent(.toolFinished(tool: item.call.name, callID: item.callID, result: result))
             }
+            try Task.checkCancellation()
             // Параллельные чтения и последовательные вызовы — один интервал:
             // этапы не пересекаются, двойного учёта нет.
             await onEvent(.console(timeline.finish(.tools, since: toolsBegin, step: iterations)))
