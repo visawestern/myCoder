@@ -377,18 +377,16 @@ package final class DatabaseBridge: ObservableObject, Sendable {
     /// - Input: id чата, путь проекта и каталог.
     /// - Output: true, если строка изменилась.
     /// - What: переносит чат без проекта в проект: строку чата и маршрут.
-    /// - Dependencies: `DatabaseManager.updateSessionProject`, `DatabaseManager.setSessionRoute`.
+    /// - Dependencies: `DatabaseManager.bindSessionToProject`.
     @discardableResult
     package func bindSessionToProject(sessionId id: String, projectId: String, directory: String) -> Bool {
         let normalized = ChatSession.normalizedPath(projectId)
         do {
-            let updated = try db.updateSessionProject(
+            return try db.bindSessionToProject(
                 sessionId: id,
                 projectId: normalized,
                 directory: ChatSession.normalizedPath(directory)
             )
-            try db.setSessionRoute(sessionId: id, projectPath: normalized)
-            return updated > 0
         } catch {
            AppLog.append("❌ Failed to bind session \(id) to project \(normalized): \(error)")
             return false
