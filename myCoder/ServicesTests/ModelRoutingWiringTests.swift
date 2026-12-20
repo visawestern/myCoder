@@ -85,16 +85,19 @@ struct ModelRoutingWiringTests {
         }
     }
 
-    @Test("Deleting a chat clears its route journal and chat override")
+    @Test("Successful sidebar chat deletion clears only that chat's routing metadata")
     func deleteSessionCleansRoutingState() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState+StorageMaintenance.swift")
-        guard let range = source.range(of: "func deleteSessionInDatabaseUI") else {
-            Issue.record("deleteSessionInDatabaseUI missing")
-            return
-        }
-        let tail = source[range.lowerBound...]
-        #expect(tail.contains("ModelRouteJournalStore"))
-        #expect(tail.contains("clearChat(sessionID:"))
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState+SessionRowActions.swift")
+        let declaration = try #require(source.range(of: "func deleteSessionInDatabaseUI(id: String) {"))
+        let remainder = source[declaration.upperBound...]
+        let end = try #require(remainder.range(of: "\n    }"))
+        let body = remainder[..<end.lowerBound]
+
+        let deleteGuard = "guard db.deleteSession(id: id) else { return }"
+        #expect(body.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(deleteGuard))
+        #expect(body.contains("ModelRouteJournalStore().clear(sessionID: id)"))
+        #expect(body.contains("ModelRoutingStore().clearChat(sessionID: id)"))
+        #expect(body.contains("modelRouteJournal.contains(where: { $0.sessionID == id })"))
     }
 
     @Test("Routing menu is wired into the composer input controls")

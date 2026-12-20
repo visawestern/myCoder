@@ -12,11 +12,23 @@ import MyCoderTestSupport
 @Suite("Сжатие при смене модели подключено к приложению")
 struct ModelSwitchCompactionWiringTests {
 
-    @Test("Состояние уведомления живёт в AppState")
-    func noticeStateIsPublished() throws {
-        let source = try RepoRoot.appStateSourceText
-        // После модулизации (раунд 4) декларация — `@Published package var`.
-        #expect(source.contains("@Published package var modelSwitchCompactionNotice"))
+    @Test("Уведомление наблюдается в GenerationState и доступно через AppState")
+    func noticeUsesObservableGenerationState() throws {
+        let app = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState.swift")
+        let generation = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/GenerationState.swift")
+        let usesGeneration = matches(#"let\s+generation\s*=\s*GenerationState\(\s*\)"#, in: app)
+        #expect(usesGeneration)
+        let isObservable = matches(#"@Observable\s+(?:@MainActor\s+)?package\s+final\s+class\s+GenerationState\b"#, in: generation)
+        #expect(isObservable)
+        let notice = #"var\s+modelSwitchCompactionNotice:\s*ModelSwitchCompactionNotice\?\s*"#
+        let storesNotice = matches(notice + #"=\s*nil\b"#, in: generation)
+        let ignoresNotice = matches(#"@ObservationIgnored\s+(?:package\s+)?"# + notice, in: generation)
+        #expect(storesNotice)
+        #expect(!ignoresNotice)
+        let getter = #"get\s*\{\s*generation\.modelSwitchCompactionNotice\s*\}\s*"#
+        let setter = #"set\s*\{\s*generation\.modelSwitchCompactionNotice\s*=\s*newValue\s*\}\s*"#
+        let forwardsNotice = matches(notice + #"\{\s*"# + getter + setter + #"\}"#, in: generation)
+        #expect(forwardsNotice)
     }
 
     @Test("Чат реагирует на смену модели и решает по чистой логике")
@@ -119,14 +131,19 @@ struct ModelSwitchCompactionWiringTests {
         #expect(panel.contains("case \"chooseModel\""))
     }
 
-    @Test("Запрос сводки получает собственное время ожидания")
+    @Test("Прямой запрос сводки использует выделенное время ожидания")
     func summaryRequestHasItsOwnTimeout() throws {
-        // The transcript is large: the default 120 s of the chat transport
-        // killed the compaction before the model answered (verified live).
-        let panel = try RepoRoot.chatPanelSourceText
-        #expect(panel.contains("transport: URLSessionDirectChatTransport("))
-        #expect(panel.contains("timeout: ConversationCompactionLogic.summaryRequestTimeout"))
-        let logic = try RepoRoot.sourceText("myCoder/Sources/Core/Services/ConversationCompactionLogic.swift")
-        #expect(logic.contains("static let summaryRequestTimeout"))
+        let panel = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Compaction.swift")
+        let usesSummaryFactory = matches(#"return\s+ConversationSummarizer\s*\.\s*openAICompatibleTransport\s*\("#, in: panel)
+        #expect(usesSummaryFactory)
+        let service = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ConversationSummarizer+Direct.swift")
+        let constructor = #"transport:\s*URLSessionDirectChatTransport\(\s*timeout:\s*"#
+        let timeout = #"ConversationCompactionLogic\.summaryRequestTimeout\s*\)"#
+        let usesSummaryTimeout = matches(constructor + timeout, in: service)
+        #expect(usesSummaryTimeout)
+    }
+
+    private func matches(_ pattern: String, in source: String) -> Bool {
+        source.range(of: pattern, options: .regularExpression) != nil
     }
 }

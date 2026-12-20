@@ -126,7 +126,7 @@ package final class DatabaseBridge: ObservableObject, Sendable {
         do {
             try db.insertExpectedTask(task)
         } catch {
-            AppLog.append("❌ Failed to persist expected task: \(error)")
+            AppLog.reportFailure("Insert expected task \(task.id)", error: error)
         }
     }
 

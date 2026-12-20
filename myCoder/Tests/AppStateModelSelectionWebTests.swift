@@ -127,16 +127,15 @@ struct AppStateModelSelectionWebTests {
 
     // MARK: - applySendSelections
 
-    @Test("applySendSelections: применять все поля")
+    @Test("applySendSelections: активный API и отсутствующий в каталоге API")
     func applySendSelections() {
-        let state = makeState()
+        let state = AppState(defaults: TestDefaults("selection-active-send"),
+                             databaseBridge: DatabaseBridge(db: .createInMemory()))
         state.serverProviders = [
             MimoProviderResponse(id: "p1", name: "Serve", models: [
                 "m1": MimoProviderModel(id: "m1")
             ])
         ]
-        let optionID = "web:nope"
-
         state.applySendSelections(SessionSendSelections(
             agentMode: .plan, providerID: "p1", modelID: "m1", variant: "high"))
         #expect(state.agentMode == .plan)
@@ -144,10 +143,41 @@ struct AppStateModelSelectionWebTests {
         #expect(state.selectedModel == "m1")
         #expect(state.selectedVariant == "high")
 
-        // Пустые/неизвестные значения — состояние не ломается.
+        // Отсутствующий API не подменяет текущий выбор, но режим задан явно.
         state.applySendSelections(SessionSendSelections(
-            agentMode: .build, providerID: optionID, modelID: "", variant: ""))
+            agentMode: .build, providerID: "unconfigured-api-fixture", modelID: "", variant: ""))
         #expect(state.agentMode == .build)
+        #expect(state.selectedProviderID == "p1")
+        #expect(state.selectedModel == "m1")
+        #expect(state.selectedVariant == "high")
+    }
+
+    @Test("applySendSelections: архивный веб-провайдер не меняет режим и не подменяется действующим")
+    func applyArchivedSendSelections() {
+        let state = AppState(defaults: TestDefaults("selection-archived-send"),
+                             databaseBridge: DatabaseBridge(db: .createInMemory()))
+        state.serverProviders = [
+            MimoProviderResponse(id: "p1", name: "Fixture API", models: [
+                "m1": MimoProviderModel(id: "m1")
+            ])
+        ]
+        state.agentMode = .plan
+        state.selectedProviderID = "p1"
+        state.selectedModel = "m1"
+        state.selectedVariant = "high"
+        let archivedID = "web:nope"
+
+        state.applySendSelections(SessionSendSelections(
+            agentMode: .build, providerID: archivedID, modelID: "archived-model", variant: "archived-variant"))
+
+        #expect(state.agentMode == .plan)
+        #expect(state.selectedProviderID == archivedID)
+        #expect(state.selectedModel == "archived-model")
+        #expect(state.selectedVariant.isEmpty)
+        #expect(state.providerOptions.contains { $0.id == "p1" })
+        #expect(!state.providerOptions.contains { $0.id == archivedID })
+        #expect(state.modelsForSelectedProvider.isEmpty)
+        #expect(!state.selectedProviderConnected)
     }
 
     @Test("applySendSelections: модель вне списка веб-провайдера и plan-gate fallback")
