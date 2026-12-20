@@ -112,6 +112,9 @@ struct AnswerQualityGateTests {
             Issue.record("ожидалось авто-продолжение")
             return
         }
+        let header = try #require(feedback.split(separator: "\n", maxSplits: 1).first)
+        #expect(header.hasPrefix("[Авто-продолжение: контроль качества] "))
+        #expect(header.contains("Приёмка не пройдена"))
         #expect(feedback.contains("87"))
         #expect(feedback.contains("1. тесты не прогнаны"))
         // Строгий приёмщик без понуканий: ни пересказа сделанного, ни

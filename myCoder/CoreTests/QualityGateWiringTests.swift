@@ -37,13 +37,6 @@ struct QualityGateWiringTests {
         #expect(source.contains("qualityGateDepth: depth + 1"))
         #expect(source.contains("depth < AnswerQualityGate.maxAutoContinues"))
     }
-
-    @Test("Текст авто-продолжения помечен и несёт разбор контроля качества")
-    func feedbackIsMarked() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/AnswerQualityGate.swift")
-        #expect(source.contains("Приёмка не пройдена"))
-        #expect(source.contains("[Авто-продолжение: контроль качества]"))
-    }
 }
 
 @MainActor
