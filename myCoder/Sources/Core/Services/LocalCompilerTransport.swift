@@ -1,7 +1,7 @@
 import Foundation
 
 /// Sends one prompt to a local model and returns its raw answer.
-package protocol LocalCompilerTransporting {
+package protocol LocalCompilerTransporting: Sendable {
     /// - Input: `candidate`; `prompt`; `system`.
     /// - Output: текст ответа модели.
     /// - What: контракт транспорта локального компилятора.
