@@ -110,7 +110,7 @@ package enum ChatConsoleHistory {
             let text = "✗ " + L.t("Console history could not be read: %@", error.localizedDescription)
             history = [GenerationLogEntry(date: now, text: text, fromPreviousRun: true)]
         }
-        store.insertHistory(sessionID: sessionID, history)
+        store.finishHistoryLoad(sessionID: sessionID, history)
     }
 
     /// - Input: id чата, файловый хвост, лимит строк, «сейчас».
