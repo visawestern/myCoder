@@ -91,6 +91,14 @@ if [ "$INCREMENTAL" -eq 1 ] && { [ "$PARALLEL" -eq 1 ] || [ "$UNIVERSAL" -eq 1 ]
     exit 2
 fi
 
+# An explicit job count must be a positive decimal integer. An empty
+# override keeps the profile default; invalid values never start Swift.
+if [[ -n "${MYCODER_BUILD_JOBS:-}" ]] &&
+    { [[ ! "$MYCODER_BUILD_JOBS" =~ ^[0-9]+$ ]] || [[ "$MYCODER_BUILD_JOBS" != *[1-9]* ]]; }; then
+    echo "━━━ ❌ MYCODER_BUILD_JOBS must be a positive integer." >&2
+    exit 2
+fi
+
 # ── Platform/toolchain preflight ─────────────────────────────
 if [ "$(uname -s)" != "Darwin" ]; then
     echo "━━━ ❌ myCoder build requires macOS (SwiftUI/AppKit/WebKit)."
@@ -182,12 +190,10 @@ if [ "$PARALLEL" -eq 1 ]; then
     # Явный запрос количества потоков (например, MYCODER_BUILD_JOBS=14)
     # важнее числа ядер: на машине с большим CPU сборка иначе забирает всё.
     CORES="${MYCODER_BUILD_JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 8)}"
-    BUILD_ARGS="--jobs $CORES"
     OPT_FLAG="-O"
     echo "    (parallel: $CORES jobs, -O optimization)"
 else
     CORES="${MYCODER_BUILD_JOBS:-16}"
-    BUILD_ARGS="--jobs $CORES"
     OPT_FLAG="-Onone"
     echo "    (incremental: $CORES jobs, -Onone)"
 fi
@@ -207,7 +213,7 @@ build_release_for() {
     # A stable SwiftPM build directory per architecture keeps the dependency
     # graph intact. Always let SwiftPM validate changed inputs and importers.
     if ! swift build -c release --product "$APP_NAME" --triple "$triple" \
-        $BUILD_ARGS $DISABLE_SPM_SANDBOX \
+        --jobs "$CORES" $DISABLE_SPM_SANDBOX \
         -Xswiftc -no-whole-module-optimization -Xswiftc "$OPT_FLAG" \
         -Xswiftc -incremental -Xswiftc -enable-batch-mode "$@"; then
         echo ""
