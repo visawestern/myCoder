@@ -58,15 +58,15 @@ package final class TestDefaults: UserDefaults {
         TestDefaultsRegistry.release(suiteName)
     }
 
-    /// Remove this suite's persistent domain now (idempotent).
+    /// Clear this suite now, but preserve its owner for final cleanup.
     ///
     /// - Input: none.
-    /// - Output: none; the domain is gone and no longer swept at exit.
-    /// - What: used by `withTestDefaults` at the end of its scope; `deinit`
-    ///   does the same for instances released without a scope.
-    /// - Dependencies: `TestDefaultsRegistry.release`.
+    /// - Output: none; this domain is no longer live for the current scope.
+    /// - What: clears now; deinit or exit still cleans any later write through
+    ///   a retained fixture.
+    /// - Dependencies: `TestDefaultsRegistry.clear`.
     package func removeDomain() {
-        TestDefaultsRegistry.release(suiteName)
+        TestDefaultsRegistry.clear(suiteName)
     }
 
     /// Whether a domain still holds any value in this process.
@@ -81,7 +81,7 @@ package final class TestDefaults: UserDefaults {
 
     /// Domains created by the fixture and not removed yet.
     package static var liveSuiteNames: Set<String> {
-        TestDefaultsRegistry.live.value
+        TestDefaultsRegistry.liveSuiteNames
     }
 }
 
@@ -119,8 +119,21 @@ package func withTestDefaults<Value>(
 
 /// Process-wide list of live test suites and the exit sweep over it.
 enum TestDefaultsRegistry {
-    /// Names of domains created and not yet removed.
-    static let live = SendableBox<Set<String>>([])
+    private enum Phase {
+        case live
+        case cleared
+    }
+
+    /// Keep both live and cleared suites while their fixture is still owned.
+    private static let phases = SendableBox<[String: Phase]>([:])
+
+    /// - Input: none.
+    /// - Output: names whose test scope has not cleared them.
+    /// - What: reports live domains without exposing retained cleared domains.
+    /// - Dependencies: `phases`.
+    static var liveSuiteNames: Set<String> {
+        Set(phases.value.compactMap { name, phase in phase == .live ? name : nil })
+    }
 
     /// Installs the exit sweep once, on first use.
     private static let exitSweepInstalled: Bool = {
@@ -137,19 +150,34 @@ enum TestDefaultsRegistry {
     /// - Dependencies: `atexit`.
     static func register(_ name: String) {
         precondition(exitSweepInstalled, "atexit refused the test-defaults sweep")
-        live.mutate { $0.insert(name) }
+        phases.mutate { $0[name] = .live }
+    }
+
+    /// - Input: full domain name.
+    /// - Output: none.
+    /// - What: delete the domain without losing final cleanup responsibility.
+    /// - Dependencies: `UserDefaults.standard`, `phases`.
+    static func clear(_ name: String) {
+        let isOwned = phases.update { state in
+            guard state[name] != nil else { return false }
+            state[name] = .cleared
+            return true
+        }
+        if isOwned {
+            UserDefaults.standard.removePersistentDomain(forName: name)
+        }
     }
 
     /// Remove a domain and forget it (idempotent).
     ///
     /// - Input: `name` — full domain name.
     /// - Output: none.
-    /// - What: deletes the persistent domain the first time it is called
-    ///   for the name; later calls do nothing.
+    /// - What: forgets ownership and deletes the persistent domain, even if
+    ///   it had already been cleared and later written through a retained fixture.
     /// - Dependencies: `UserDefaults.standard`.
     static func release(_ name: String) {
-        let wasLive = live.update { $0.remove(name) != nil }
-        if wasLive {
+        let wasOwned = phases.update { $0.removeValue(forKey: name) != nil }
+        if wasOwned {
             UserDefaults.standard.removePersistentDomain(forName: name)
         }
     }
@@ -162,7 +190,7 @@ enum TestDefaultsRegistry {
     ///   by a background task), so none of them outlives the test process.
     /// - Dependencies: `release(_:)`.
     static func sweep() {
-        for name in live.value {
+        for name in phases.value.keys {
             release(name)
         }
     }
