@@ -26,6 +26,9 @@ package enum MessageMetadataCodec {
         package var sendInfo: MessageSendInfo?
         package var contextSummary: String?
         package var wasInterrupted: Bool?
+        /// Raw pre-recovery metadata is kept verbatim, including unknown fields
+        /// and damaged legacy values. Only the recovery writer uses this key.
+        package var metadataBeforeInterruption: String?
     }
 
     /// - Input: sendInfo, summary и флаг остановленного хода.
@@ -46,6 +49,24 @@ package enum MessageMetadataCodec {
         return String(data: data, encoding: .utf8)
     }
 
+    /// - Input: the exact metadata read in the recovery transaction.
+    /// - Output: an interruption envelope retaining the original bytes.
+    /// - What: leaves an existing true marker alone, so repeated use never nests wrappers.
+    /// - Dependencies: Envelope, JSONDecoder, JSONEncoder.
+    package static func encodeInterruptedRecovery(_ raw: String?) throws -> String {
+        if let raw, let data = raw.data(using: .utf8) {
+            do {
+                if try JSONDecoder().decode(Envelope.self, from: data).wasInterrupted == true {
+                    return raw
+                }
+            } catch {
+                // Recovery must still retain bytes from an unknown or damaged row.
+            }
+        }
+        let envelope = Envelope(wasInterrupted: true, metadataBeforeInterruption: raw)
+        return String(decoding: try JSONEncoder().encode(envelope), as: UTF8.self)
+    }
+
     /// - Input: `info`.
     /// - Output: JSON-строка старого формата или nil.
     /// - What: кодирует только sendInfo для совместимости.
@@ -62,6 +83,14 @@ package enum MessageMetadataCodec {
     /// - What: сначала пробует новый конверт, затем legacy-формат.
     /// - Dependencies: `Envelope`, `JSONDecoder`, `Decoded`.
     package static func decode(_ json: String?) -> Decoded {
+        decode(json, unwrapRecovery: true)
+    }
+
+    /// - Input: stored JSON and permission to unwrap one recovery payload.
+    /// - Output: the usable metadata and marker; malformed nested payloads do not hide the marker.
+    /// - What: reads at most one layer, preserving the legacy send-info fallback.
+    /// - Dependencies: Envelope, JSONDecoder, AppLog.
+    private static func decode(_ json: String?, unwrapRecovery: Bool) -> Decoded {
         guard let json, !json.isEmpty, let data = json.data(using: .utf8) else {
             return Decoded(sendInfo: nil, contextSummary: nil)
         }
@@ -72,6 +101,11 @@ package enum MessageMetadataCodec {
         } catch {
             // Not an envelope: the legacy decode below reports a damaged row.
             envelope = nil
+        }
+        if unwrapRecovery, let envelope, envelope.wasInterrupted == true,
+           let previous = envelope.metadataBeforeInterruption {
+            let prior = decode(previous, unwrapRecovery: false)
+            return Decoded(sendInfo: prior.sendInfo, contextSummary: prior.contextSummary, wasInterrupted: true)
         }
         if let envelope, envelope.sendInfo != nil || envelope.contextSummary != nil || envelope.wasInterrupted != nil {
             return Decoded(sendInfo: envelope.sendInfo, contextSummary: envelope.contextSummary,

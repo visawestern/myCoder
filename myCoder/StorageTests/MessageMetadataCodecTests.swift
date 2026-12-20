@@ -64,6 +64,34 @@ struct MessageMetadataCodecTests {
         #expect(!MessageMetadataCodec.decode(#"{"contextSummary":"Earlier envelope"}"#).wasInterrupted)
     }
 
+    @Test("Recovered metadata retains legacy send info, context and the original representation")
+    func recoveryMarkerKeepsTypedAndRawMetadata() throws {
+        let legacy = try #require(MessageMetadataCodec.encodeLegacySendInfoOnly(sendInfo()))
+        let modern = try #require(MessageMetadataCodec.encode(sendInfo: sendInfo(), contextSummary: "Контекст"))
+        for input in [legacy, modern, #" { "unknown": [true, "café"] } "#, "broken JSON 💬"] {
+            let repacked = try MessageMetadataCodec.encodeInterruptedRecovery(input)
+            let decoded = AppLog.$failureSink.withValue({ _ in }) {
+                MessageMetadataCodec.decode(repacked)
+            }
+            let prior = AppLog.$failureSink.withValue({ _ in }) {
+                MessageMetadataCodec.decode(input)
+            }
+            #expect(decoded.wasInterrupted)
+            #expect(decoded.sendInfo == prior.sendInfo)
+            #expect(decoded.contextSummary == prior.contextSummary)
+            let stored = try JSONDecoder().decode(RecoveryMetadataProbe.self, from: Data(repacked.utf8))
+            #expect(stored.metadataBeforeInterruption.utf8.elementsEqual(input.utf8))
+            #expect(try MessageMetadataCodec.encodeInterruptedRecovery(repacked) == repacked)
+        }
+        let ordinaryStop = try #require(MessageMetadataCodec.encode(
+            sendInfo: sendInfo(), contextSummary: nil, wasInterrupted: true))
+        #expect(try MessageMetadataCodec.encodeInterruptedRecovery(ordinaryStop) == ordinaryStop)
+    }
+
+    private struct RecoveryMetadataProbe: Decodable {
+        let metadataBeforeInterruption: String
+    }
+
     @Test("Пустые метаданные дают nil без падения")
     func nilMetadataDecodesCleanly() {
         let decoded = MessageMetadataCodec.decode(nil)

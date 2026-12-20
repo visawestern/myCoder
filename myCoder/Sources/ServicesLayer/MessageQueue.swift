@@ -11,19 +11,23 @@ package struct QueuedMessage: Identifiable {
     /// Chat the message was queued in. A queued send must land in that chat
     /// even if the user opened another one before it started.
     package let sessionID: String?
+    /// При переносе того же сообщения в очередь отметка не сбрасывается.
+    package let queuedSince: TurnTimeline.QueueStart
     /// Ожидаемая задача, породившая эту отправку (inline-директива
     /// оркестратора, F-ET-5): по ней queuedInline переводится в done при
     /// фактической обработке, а после рестарта переоценивается в очередь.
     package let expectedTaskID: UUID?
 
     package init(text: String, files: [FileInfo], images: [ClipboardImage], type: MessageType,
-         sessionID: String?, expectedTaskID: UUID? = nil) {
+         sessionID: String?, expectedTaskID: UUID? = nil,
+         queuedSince: TurnTimeline.QueueStart = .init()) {
         self.text = text
         self.files = files
         self.images = images
         self.type = type
         self.sessionID = sessionID
         self.expectedTaskID = expectedTaskID
+        self.queuedSince = queuedSince
     }
 }
 
@@ -66,7 +70,7 @@ package class MessageQueue: ObservableObject {
         onDiscard = handler
     }
     
-    /// - Input: текст, файлы, изображения, тип, id сессии и ожидаемой задачи.
+    /// - Input: текст, файлы, изображения, тип, id сессии и ожидаемой задачи, время постановки.
     /// - Output: нет.
     /// - What: создаёт QueuedMessage и кладёт его в очередь.
     /// - Dependencies: `QueuedMessage`, `pendingMessages`.
@@ -76,7 +80,8 @@ package class MessageQueue: ObservableObject {
         images: [ClipboardImage] = [],
         type: MessageType,
         sessionID: String? = nil,
-        expectedTaskID: UUID? = nil
+        expectedTaskID: UUID? = nil,
+        queuedSince: TurnTimeline.QueueStart = .init()
     ) {
         let msg = QueuedMessage(
             text: text,
@@ -84,7 +89,8 @@ package class MessageQueue: ObservableObject {
             images: images,
             type: type,
             sessionID: sessionID,
-            expectedTaskID: expectedTaskID
+            expectedTaskID: expectedTaskID,
+            queuedSince: queuedSince
         )
         pendingMessages.append(msg)
     }

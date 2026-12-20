@@ -51,6 +51,18 @@ package protocol TurnApprovalGate {
     /// - Dependencies: нет.
     func approve(tool: String, arguments: [String: String]) async -> TurnApprovalVerdict
 
+    /// - Input: the actual tool call, optionally carrying native MCP data.
+    /// - Output: the approval verdict for this call.
+    /// - What: retains the original arguments for gates that bind the verdict to execution.
+    /// - Dependencies: WebToolCall.
+    func approve(_ call: WebToolCall) async -> TurnApprovalVerdict
+
+    /// - Input: the actual call and the first external source in the turn.
+    /// - Output: the approval verdict for this call.
+    /// - What: retains the original arguments without relaxing the post-read gate.
+    /// - Dependencies: WebToolCall.
+    func approveAfterExternalRead(_ call: WebToolCall, source: String) async -> TurnApprovalVerdict
+
     /// - Input: имя мутирующего инструмента, аргументы и первый внешний
     ///   источник, прочитанный ходом (книга, п. 8.2).
     /// - Output: разрешение или отказ с причиной.
@@ -61,6 +73,22 @@ package protocol TurnApprovalGate {
 }
 
 extension TurnApprovalGate {
+    /// - Input: the actual call.
+    /// - Output: the existing gate verdict for the displayed arguments.
+    /// - What: adapts callers that only need the approval's string projection.
+    /// - Dependencies: approve(tool:arguments:).
+    package func approve(_ call: WebToolCall) async -> TurnApprovalVerdict {
+        await approve(tool: call.name, arguments: call.arguments)
+    }
+
+    /// - Input: the actual call and first external source.
+    /// - Output: the existing post-read gate verdict.
+    /// - What: adapts callers that only need the approval's string projection.
+    /// - Dependencies: approveAfterExternalRead(tool:arguments:source:).
+    package func approveAfterExternalRead(_ call: WebToolCall, source: String) async -> TurnApprovalVerdict {
+        await approveAfterExternalRead(tool: call.name, arguments: call.arguments, source: source)
+    }
+
     /// - Input: инструмент, аргументы, внешний источник.
     /// - Output: отказ.
     /// - What: шлюз без пользователя (авто-одобрение) мутацию после
@@ -119,10 +147,24 @@ extension TurnToolExecuting {
 /// модель или роль «Tool calls» превращает битый блок или объявленное
 /// действие в настоящий вызов. Только для текстового протокола.
 package protocol TurnToolCallRepairing {
+    /// - Input: none; the first transport stream for the turn was obtained.
+    /// - Output: none.
+    /// - What: lets a repair adapter register one eligible turn independently of repairs.
+    /// - Dependencies: none.
+    func turnStarted() async
+
     /// - Input: текст ответа модели, причина конца и переписка хода.
     /// - Output: вызовы ремонта и признак таймаута, если результата нет.
     /// - What: единственная точка ремонта для движка.
     /// - Dependencies: нет.
     func repair(response: String, finishReason: String?,
                 conversation: [DirectChatMessage]) async -> (calls: [WebToolCall], timedOut: Bool)
+}
+
+extension TurnToolCallRepairing {
+    /// - Input: none.
+    /// - Output: none.
+    /// - What: ordinary repair adapters need not collect incidence statistics.
+    /// - Dependencies: none.
+    package func turnStarted() async {}
 }

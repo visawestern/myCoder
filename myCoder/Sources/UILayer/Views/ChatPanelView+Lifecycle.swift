@@ -112,7 +112,8 @@ extension ChatPanelView {
                     images: queued.images,
                     type: queued.type,
                     sessionID: queued.sessionID,
-                    expectedTaskID: queued.expectedTaskID
+                    expectedTaskID: queued.expectedTaskID,
+                    queuedSince: queued.queuedSince
                 )
                 return
             }
@@ -131,7 +132,8 @@ extension ChatPanelView {
                     files: queued.files,
                     images: queued.images,
                     agentModeOverride: queued.type.toAgentMode,
-                    sessionID: queued.sessionID
+                    sessionID: queued.sessionID,
+                    queuedSince: queued.queuedSince
                 )
             }
         }

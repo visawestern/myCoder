@@ -36,6 +36,12 @@ struct ExternalAgentTransportTests {
 
     private struct AgentFailed: Error {}
 
+    private final class Clock: Sendable {
+        private let instant = Mutex(Date(timeIntervalSinceReferenceDate: 1_000))
+        var now: Date { instant.withLock { $0 } }
+        func spend(_ seconds: TimeInterval) { instant.withLock { $0 += seconds } }
+    }
+
     private actor EventLog {
         private(set) var events: [TurnEvent] = []
         func append(_ event: TurnEvent) { events.append(event) }
@@ -91,6 +97,68 @@ struct ExternalAgentTransportTests {
             try await engine.run(TurnRequest(messages: [], model: "agent"),
                                  maxIterations: ExternalAgentTransport.maxIterations) { _ in }
         }
+    }
+
+    @Test("ACP: очередь и подготовка входят в один итог после сохранения результата")
+    func callerTimelineIncludesPreparationAndDelivery() async throws {
+        let clock = Clock()
+        let queueStart = TurnTimeline.QueueStart(now: clock.now)
+        clock.spend(5)
+        let timing = TurnTimeline(queuedSince: queueStart, now: { clock.now })
+        timing.beginPreparation()
+        clock.spend(2)
+        let executor = CountingExecutor()
+        let engine = TurnEngine(
+            transport: ExternalAgentTransport {
+                clock.spend(3)
+                return ExternalAgentReply(text: "Готово.")
+            }, executor: executor, approvals: AllowAll())
+        let log = EventLog()
+        try await engine.run(TurnRequest(messages: [], model: "agent"),
+                             maxIterations: ExternalAgentTransport.maxIterations,
+                             userTimeline: timing) { await log.append($0) }
+        let events = await log.events
+        #expect(events.first == .console("⏱ контекст и подготовка: 2.00 с"))
+        #expect(events.contains(.console("⏱ модель (шаг 1): 3.00 с")))
+        #expect(events.last == .finished(finishReason: "stop"))
+        #expect(!events.contains { event in
+            if case .console(let line) = event { return line.hasPrefix("⏱ ход ") }
+            return false
+        })
+        #expect(executor.calls.withLock { $0.isEmpty })
+
+        timing.beginDelivery()
+        clock.spend(1)
+        #expect(timing.summary(completed: true) ==
+            "⏱ ход завершён за 11.00 с: ожидание в очереди 5.00 · контекст и подготовка 2.00 · "
+            + "фон 0.00 · модель 3.00 · ремонт 0.00 · одобрение 0.00 · инструменты 0.00 · "
+            + "запись результата 1.00 · вне этапов 0.00")
+        #expect(timing.summary(completed: true) == nil)
+    }
+
+    @Test("ACP: отмена запроса отмечает модель, не выдавая успешно записанный ответ")
+    func callerTimelineRecordsCancellationAtModel() async {
+        let clock = Clock()
+        let timing = TurnTimeline(now: { clock.now })
+        timing.beginPreparation()
+        clock.spend(2)
+        let engine = TurnEngine(
+            transport: ExternalAgentTransport {
+                clock.spend(4)
+                throw CancellationError()
+            }, executor: CountingExecutor(), approvals: AllowAll())
+        let log = EventLog()
+        await #expect(throws: CancellationError.self) {
+            try await engine.run(TurnRequest(messages: [], model: "agent"),
+                                 maxIterations: ExternalAgentTransport.maxIterations,
+                                 userTimeline: timing) { await log.append($0) }
+        }
+        let events = await log.events
+        #expect(events == [.console("⏱ контекст и подготовка: 2.00 с")])
+        #expect(timing.summary(completed: false) ==
+            "⏱ ход прерван за 6.00 с: контекст и подготовка 2.00 · фон 0.00 · модель 4.00 · "
+            + "ремонт 0.00 · одобрение 0.00 · инструменты 0.00 · вне этапов 0.00 · оборван на этапе «модель»")
+        #expect(timing.summary(completed: false) == nil)
     }
 
     @Test("Отменённый ход не запрашивает агента")

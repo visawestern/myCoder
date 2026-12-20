@@ -3,11 +3,10 @@ import SwiftUI
 /// Right-sidebar CHROMECAST section: a collapsible spoiler with a live
 /// picture-in-picture thumbnail of the built-in browser.
 ///
-/// The screenshot loop is owned by `WebBrowserCastStore` and is NOT stopped
-/// when this spoiler is closed or when the chat browser panel is hidden, so
-/// the picture stays live and re-opening the spoiler is instant.
+/// The selected tab is scoped to this chat. A capture explicitly started
+/// by the user can keep running while its panel is hidden.
 ///
-/// Input: the visible browser panel (if any) and the always-on cast tab.
+/// Input: the visible browser panel or remembered tab for this chat.
 /// Output: a collapsed header, or a 16:9 live thumbnail that opens the browser.
 /// Dependencies: `WebBrowserCastLogic` for tab/PiP rules.
 package struct ChromecastSection: View {
@@ -17,10 +16,10 @@ package struct ChromecastSection: View {
     package let spoiler: RightPanelSpoilerBinding
 
     private var config: WebBrowserPanelConfig? {
-        WebBrowserCastLogic.displayConfig(
-            panelConfig: appState.webBrowserPanelConfig,
-            castConfig: appState.webBrowserCast.config
-        )
+        let selected = WebBrowserCastLogic.displayConfig(
+            panelConfig: appState.webBrowserPanelConfig, castConfig: appState.webBrowserCast.config)
+        return AppState.reusableBrowserCast(
+            selected, workspace: appState.selectedWorkspace, session: appState.selectedSession)
     }
 
     package var body: some View {
@@ -35,11 +34,6 @@ package struct ChromecastSection: View {
                 }
             }
             .padding(RightPanelLayout.sectionInset)
-            .task(id: config) {
-                // Safety net: the store normally starts the cast when the web
-                // turn begins, but the section must never show a dead image.
-                appState.webBrowserCast.activate(config)
-            }
         }
     }
 
@@ -120,8 +114,10 @@ private struct ChromecastThumbnail: View {
             Image(systemName: "globe")
                 .interfaceFont(size: 18)
                 .foregroundColor(Color.mimo.cyan.opacity(0.7))
-            ProgressView()
-                .scaleEffect(0.6)
+            if store.isCasting {
+                ProgressView()
+                    .scaleEffect(0.6)
+            }
         }
     }
 }

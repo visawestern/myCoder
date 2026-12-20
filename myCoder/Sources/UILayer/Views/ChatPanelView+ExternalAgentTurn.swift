@@ -32,7 +32,7 @@ extension ChatPanelView {
     /// идут тем же движком и редьюсером, что и у прямого хода; в адаптере
     /// остаётся только протокол агента.
     ///
-    /// - Input: id сообщения, сессия для фазы и консоли, запрос к агенту.
+    /// - Input: id сообщения, сессия для фазы и консоли, таймлайн композитора, запрос к агенту.
     /// - Output: ответ агента и состояние хода (таймлайн для итоговых частей).
     /// - What: строит движок над `ExternalAgentTransport`, прогоняет один шаг
     ///   и применяет события; ошибку и отмену отмечает в фазе и пробрасывает.
@@ -41,6 +41,7 @@ extension ChatPanelView {
     package func runExternalAgentTurn(assistantID: String,
                                       sessionID: String?,
                                       turn: TurnPhaseCenter.Turn,
+                                      userTimeline: TurnTimeline,
                                       fetch: @escaping () async throws -> ExternalAgentReply)
         async throws -> (reply: ExternalAgentReply, state: DirectTurnEngineState) {
         let state = DirectTurnEngineState()
@@ -56,7 +57,8 @@ extension ChatPanelView {
         // после локального инструмента, а их в этом ходе нет.
         try await engine.run(
             TurnRequest(messages: [], model: appState.effectiveSelectedModel(), toolMessageStyle: .text),
-            maxIterations: ExternalAgentTransport.maxIterations
+            maxIterations: ExternalAgentTransport.maxIterations,
+            userTimeline: userTimeline
         ) { event in
             await self.reduceEngineEvent(
                 event, assistantID: assistantID, sessionID: sessionID,

@@ -249,6 +249,9 @@ extension WebToolProtocolEmulator {
               canonical != call.name else {
             return call
         }
+        if let arguments = call.nativeMCPArguments {
+            return WebToolCall(name: canonical, nativeMCPArguments: arguments)
+        }
         return WebToolCall(name: canonical, arguments: call.arguments)
     }
 

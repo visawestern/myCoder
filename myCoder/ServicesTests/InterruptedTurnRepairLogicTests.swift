@@ -49,7 +49,7 @@ struct InterruptedTurnRepairLogicTests {
             isFinished: false
         )
         let repaired = InterruptedTurnRepairLogic.repaired([original])[0]
-        #expect(repaired.isFinished)
+        #expect(repaired.isFinished && repaired.wasInterrupted)
         #expect(repaired.content == original.content)
         #expect(repaired.parts.count == original.parts.count)
     }
@@ -131,7 +131,7 @@ struct InterruptedTurnRepairLogicTests {
             isFinished: false
         )
         let repaired = InterruptedTurnRepairLogic.repaired([live])[0]
-        #expect(!repaired.isFinished)
+        #expect(!repaired.isFinished && !repaired.wasInterrupted)
         #expect(repaired.content == waiting)
     }
 
@@ -142,7 +142,7 @@ struct InterruptedTurnRepairLogicTests {
             isStreaming: false, isFinished: true
         )
         let repaired = InterruptedTurnRepairLogic.repaired([done])[0]
-        #expect(repaired.content == waiting)
+        #expect(!repaired.wasInterrupted && repaired.content == waiting)
         #expect(repaired.parts.isEmpty)
     }
 
@@ -153,7 +153,7 @@ struct InterruptedTurnRepairLogicTests {
             isStreaming: false, isFinished: false
         )
         let repaired = InterruptedTurnRepairLogic.repaired([user])[0]
-        #expect(!repaired.isFinished)
+        #expect(!repaired.isFinished && !repaired.wasInterrupted)
         #expect(repaired.content == waiting)
     }
 
@@ -274,7 +274,7 @@ struct InterruptedTurnStoreTests {
 
         let live = store.messages.first { $0.id == "live1" }
         #expect(live?.isStreaming == true)
-        #expect(live?.isFinished == false)
+        #expect(live?.isFinished == false && live?.wasInterrupted == false)
         #expect(live?.content == waiting)
         // Ни одной записи «завершено» для живого id (флаш стрима — незавершённый).
         #expect(bridge.savedMessages.filter { $0.message.id == "live1" }.allSatisfy { !$0.message.isFinished })
@@ -316,13 +316,16 @@ struct InterruptedTurnSQLiteTests {
             Message(id: "think", role: .assistant, content: thinking,
                     isStreaming: true, parts: [.text(thinking)], isFinished: false),
             stoppedMessage(text: explicitStop, waiting: waiting),
+            Message(id: "done", role: .assistant, content: "Done", parts: [.text("Done")], isFinished: true),
         ]
         let note = InterruptedTurnRepairLogic.interruptedNote
         let expected = ["body": partial, "multiline": multiline, "structured": fromParts,
-                        "wait": note, "think": note, "stop": explicitStop]
+                        "wait": note, "think": note, "stop": explicitStop, "done": "Done"]
 
         var originalRich: [StoredPartProbe] = []
         var originalMetadata: [String] = []
+        let rawMetadata = #" { "unrelated": ["café", true] } "#
+        var repairedMetadata: String?
         do {
             let (database, connection) = try openFixture(at: file)
             defer { database.db = nil }
@@ -338,7 +341,7 @@ struct InterruptedTurnSQLiteTests {
                 UPDATE messages SET reasoning = ?, metadata = ?, model_id = ?, provider_id = ?,
                   prompt_tokens = ?, completion_tokens = ?, cost_usd = ?, created_at = ?
                 WHERE id = ?
-                """, "stored reasoning metadata", "{\"unrelated\":true}", "fixture-model", "fixture-provider",
+                """, "stored reasoning metadata", rawMetadata, "fixture-model", "fixture-provider",
                 Int64(11), Int64(13), 0.125, Int64(1_700_000_001), "structured")
             originalRich = try storedParts(on: connection, messageID: "structured")
             originalMetadata = try metadata(on: connection, messageID: "structured")
@@ -365,6 +368,11 @@ struct InterruptedTurnSQLiteTests {
             try expectFinished(bridge.loadMessageTailFull(sessionId: sessionID, take: nil), expected: expected)
             #expect(try storedParts(on: connection, messageID: "structured") == originalRich)
             #expect(try metadata(on: connection, messageID: "structured") == originalMetadata)
+            let stored = try connection.scalar("SELECT metadata FROM messages WHERE id = 'structured'") as? String
+            let json = try #require(stored)
+            let fields = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+            #expect((fields?["metadataBeforeInterruption"] as? String)?.utf8.elementsEqual(rawMetadata.utf8) == true)
+            repairedMetadata = json
             #expect(connection.totalChanges > writesBefore)
         }
 
@@ -383,6 +391,7 @@ struct InterruptedTurnSQLiteTests {
             try expectFinished(secondOpen.messages, expected: expected)
             #expect(try storedParts(on: connection, messageID: "structured") == originalRich)
             #expect(try metadata(on: connection, messageID: "structured") == originalMetadata)
+            #expect(try connection.scalar("SELECT metadata FROM messages WHERE id = 'structured'") as? String == repairedMetadata)
             #expect(connection.totalChanges == writesBefore, "reopening repaired rows must not write again")
         }
     }
@@ -483,7 +492,7 @@ struct InterruptedTurnSQLiteTests {
             """)
         #expect(!bridge.persistInterruptedTurnRepair(plan, sessionId: "owned"))
         let persisted = try #require(bridge.loadMessageTailFull(sessionId: "owned", take: nil).first)
-        #expect(!persisted.isFinished)
+        #expect(!persisted.isFinished && !persisted.wasInterrupted)
         #expect(persisted.content == waiting)
         #expect(try storedParts(on: connection, messageID: original.id) == expected)
     }
@@ -521,7 +530,7 @@ struct InterruptedTurnSQLiteTests {
 
     private func metadata(on connection: Connection, messageID: String) throws -> [String] {
         try SQLiteSafeQuery.rows(connection.prepare("""
-            SELECT created_at, reasoning, metadata, model_id, provider_id, prompt_tokens, completion_tokens, cost_usd
+            SELECT created_at, reasoning, model_id, provider_id, prompt_tokens, completion_tokens, cost_usd
             FROM messages WHERE id = ?
             """, messageID)).flatMap { $0.map { String(describing: $0) } }
     }
@@ -549,8 +558,7 @@ struct InterruptedTurnSQLiteTests {
     private func stoppedMessage(text: String, waiting: String) -> Message {
         var message = Message(id: "stop", role: .assistant, content: waiting,
                               isStreaming: true, parts: [.text(text)], isFinished: false)
-        message.isFinished = true
-        message.setStreaming(false)
+        message.finishInterrupted()
         let kept = MessageResponseMergeLogic.stoppedDisplayText(
             content: message.content, parts: message.parts, streamingText: text,
             finalText: nil, placeholder: "Fixture stop"
@@ -565,6 +573,7 @@ struct InterruptedTurnSQLiteTests {
         for (id, content) in expected {
             let message = try #require(messages.first { $0.id == id })
             #expect(message.isFinished && !message.isStreaming)
+            #expect(message.wasInterrupted == (id != "done"))
             #expect(message.content.utf8.elementsEqual(content.utf8))
             let textParts = message.parts.compactMap { part -> String? in
                 guard case .text(let text) = part else { return nil }

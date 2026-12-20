@@ -2,67 +2,21 @@ import Foundation
 import CoreGraphics
 import SwiftUI
 
-/// Pure rules for the always-on browser cast (CHROMECAST).
-///
-/// The cast is not tied to panel visibility: once a tab is known it keeps
-/// streaming, so the right-panel PiP thumbnail stays live even while the chat
-/// panel is hidden. These helpers decide which tab is displayed, when the
-/// screenshot loop must move to another tab, and the PiP geometry.
-///
-/// Dependencies: CoreGraphics for CGFloat and the tab-key builder. No UI
-/// state, no networking — fully testable.
+/// Presentation and bridge-key rules. Selecting a tab is intentionally
+/// independent from starting its capture loop.
 package enum WebBrowserCastLogic {
     /// 16:9, the natural shape of a browser viewport.
     package static let thumbnailAspectRatio: CGFloat = 16.0 / 9.0
 
-    /// The tab the CHROMECAST thumbnail should show.
-    ///
-    /// The visible panel wins (the user is looking at that tab). With the
-    /// panel hidden, the last cast tab remains — this is what keeps the PiP
-    /// alive after "hide browser".
-    ///
-    /// - Parameters:
-    ///   - panelConfig: visible browser panel, nil when hidden.
-    ///   - castConfig: tab the running screencast belongs to.
-    /// - Returns: the tab to display, or nil when nothing was ever cast.
-    /// - Input: `panelConfig` — WebBrowserPanelConfig?, `castConfig` — WebBrowserPanelConfig?
-    /// - Output: WebBrowserPanelConfig?
-    /// - What: The tab the CHROMECAST thumbnail should show.
-    /// - Dependencies: `WebBrowserPanelConfig`
+    /// - Input: panel and remembered tab in the same chat scope.
+    /// - Output: tab to display, or nil if neither is known.
+    /// - What: a visible selection takes precedence without starting capture.
+    /// - Dependencies: WebBrowserPanelConfig.
     package static func displayConfig(
         panelConfig: WebBrowserPanelConfig?,
         castConfig: WebBrowserPanelConfig?
     ) -> WebBrowserPanelConfig? {
         panelConfig ?? castConfig
-    }
-
-    /// Whether the screenshot loop should be running.
-    ///
-    /// - Parameter castConfig: tab the screencast belongs to.
-    /// - Returns: true whenever a tab is known, even if the panel is hidden.
-    /// - Input: `castConfig` — WebBrowserPanelConfig?
-    /// - Output: Bool
-    /// - What: Whether the screenshot loop should be running.
-    /// - Dependencies: `WebBrowserPanelConfig`
-    package static func shouldCast(castConfig: WebBrowserPanelConfig?) -> Bool {
-        castConfig != nil
-    }
-
-    /// Whether the store must replace its screencast controller.
-    ///
-    /// - Parameters:
-    ///   - current: tab of the running controller.
-    ///   - requested: tab the caller wants now (nil = stop).
-    /// - Returns: true when the controller must be stopped/recreated.
-    /// - Input: `current` — WebBrowserPanelConfig?, `requested` — WebBrowserPanelConfig?
-    /// - Output: Bool
-    /// - What: Whether the store must replace its screencast controller.
-    /// - Dependencies: `WebBrowserPanelConfig`
-    package static func needsNewController(
-        current: WebBrowserPanelConfig?,
-        requested: WebBrowserPanelConfig?
-    ) -> Bool {
-        current != requested
     }
 
     /// PiP thumbnail size for a given sidebar width.
@@ -107,16 +61,21 @@ package enum WebBrowserCastLogic {
         lastLogged != current || consecutiveFailures % 100 == 0
     }
 
-    /// AntiBrowser tab key of a panel config.
-    ///
-    /// - Parameter config: provider/project/chat identity.
-    /// - Returns: the same key the chat bridge uses.
-    /// - Input: `config` — WebBrowserPanelConfig
-    /// - Output: String
-    /// - What: AntiBrowser tab key of a panel config.
-    /// - Dependencies: `WebBrowserPanelConfig`, `AntiBrowserTabManager.makeKey`
+    /// - Input: panel configuration, including its owner and optional tab ID.
+    /// - Output: immutable cast identity, independent of label and URL.
+    /// - What: namespaces selection and commands to the exact tab.
+    /// - Dependencies: BrowserCastTabIdentity.
+    package static func identity(for config: WebBrowserPanelConfig) -> BrowserCastTabIdentity {
+        BrowserCastTabIdentity(provider: config.providerID, project: config.projectID,
+                               chat: config.chatID, tab: config.tabID)
+    }
+
+    /// - Input: panel configuration of one tab.
+    /// - Output: exact key of its browser bridge.
+    /// - What: keeps existing default links compatible without merging explicit sibling tabs.
+    /// - Dependencies: BrowserCastTabIdentity, AntiBrowserTabManager.
     package static func tabKey(for config: WebBrowserPanelConfig) -> String {
-        AntiBrowserTabManager.makeKey(
+        identity(for: config).explicitBridgeKey ?? AntiBrowserTabManager.makeKey(
             providerID: config.providerID,
             projectID: config.projectID,
             chatID: config.chatID
@@ -124,73 +83,149 @@ package enum WebBrowserCastLogic {
     }
 }
 
-/// Owns the ONE always-on screencast of the active browser tab.
-///
-/// Both the chat's browser panel and the right-sidebar CHROMECAST thumbnail
-/// render this controller, so a tab is never polled twice. Hiding the panel
-/// does not stop the loop: only switching to another tab (or app teardown)
-/// replaces it.
+/// Independent capture resources. Selection has no effect on running capture
+/// loops; only explicit commands act on the exact registered tab.
 @MainActor
 package final class WebBrowserCastStore: ObservableObject {
-    /// Tab the running screencast belongs to.
-    @Published package private(set) var config: WebBrowserPanelConfig?
-    /// Live frame source shared by every cast view.
-    @Published package private(set) var controller: ScreencastController?
-    /// Input bridge of the same tab (used by the interactive chat panel).
-    @Published package private(set) var bridge: AntiBrowserAutomationBridge?
-    /// Why the last navigation of this tab failed (for example, opening a
-    /// local file); nil after a successful navigation or a tab switch. Before
-    /// this the failure was swallowed and the cast just stayed empty.
-    @Published package private(set) var navigationError: String?
-
-    /// Point the always-on cast at `requested`, reusing the controller when
-    /// the tab did not change.
-    ///
-    /// - Input: `requested` — tab to cast; nil stops the loop.
-    /// - Output: none; publishes the new tab, controller and bridge.
-    /// - What: replaces the screenshot loop only when the tab changes.
-    /// - Dependencies: `WebBrowserCastLogic`, `AntiBrowserTabManager`.
-    package func activate(_ requested: WebBrowserPanelConfig?) {
-        guard WebBrowserCastLogic.needsNewController(current: config, requested: requested) else {
-            return
-        }
-        controller?.stop()
-        config = requested
-        navigationError = nil
-        guard let requested else {
-            controller = nil
-            bridge = nil
-            return
-        }
-        let tabBridge = AntiBrowserTabManager.shared.bridge(
-            tabKey: WebBrowserCastLogic.tabKey(for: requested)
-        )
-        let next = ScreencastController(bridge: tabBridge)
-        next.start()
-        bridge = tabBridge
-        controller = next
+    private final class Resource {
+        var bridge: AntiBrowserAutomationBridge?
+        var controller: ScreencastController?
+        var navigationError: String?
+        var navigationID: UUID?
     }
 
-    /// Navigates the cast tab and keeps the outcome visible.
-    ///
-    /// - Input: `url` — page to open in the tab of `config`.
-    /// - Output: none; on failure `navigationError` holds a readable reason
-    ///   and the app log gets a line, on success it is cleared.
-    /// - What: the one navigation path of the cast (the "Open in Internal
-    ///   Browser" menu): navigating the SAME tab the cast shows, so the key
-    ///   always equals `WebBrowserCastLogic.tabKey(for:)`.
-    /// - Dependencies: `AntiBrowserAutomationBridge.navigate`, `AppLog`, `L`.
-    package func navigate(to url: URL, displayName: String) async {
-        guard let bridge else { return }
-        let tab = config
-        do {
-            try await bridge.navigate(to: url.absoluteString)
-            if config == tab { navigationError = nil }
-        } catch {
-            AppLog.append("cast[\(bridge.tabKey)]: navigation to \(url.absoluteString) failed: \(error.localizedDescription)")
-            guard config == tab else { return }
-            navigationError = L.t(AppLocalizationKey.locBrowserOpenFileFailed,
-                                  displayName, error.localizedDescription)
+    private var tabs = BrowserCastTabRegistry<Resource>()
+    @Published package private(set) var config: WebBrowserPanelConfig?
+    @Published package private(set) var controller: ScreencastController?
+    @Published package private(set) var bridge: AntiBrowserAutomationBridge?
+    @Published package private(set) var navigationError: String?
+    @Published package private(set) var isCasting = false
+
+    package var canAddTab: Bool { tabs.canAddTab }
+
+    /// - Input: one tab of a provider/project/chat.
+    /// - Output: the implicit default and registered sibling tabs for that owner.
+    /// - What: no shared window can list a different chat's registered tabs.
+    /// - Dependencies: BrowserCastTabRegistry.
+    package func availableTabs(for origin: WebBrowserPanelConfig) -> [WebBrowserPanelConfig] {
+        let key = WebBrowserCastLogic.identity(for: origin)
+        return [configuration(like: origin, tabID: nil)] + tabs.extraTabs(ownedBy: key).map {
+            configuration(like: origin, tabID: $0.tab)
         }
+    }
+
+    /// - Input: selected tab initiating an explicit add.
+    /// - Output: a new configuration under the same owner, if a slot is available.
+    /// - What: reserves no resource until the caller actually selects this tab.
+    /// - Dependencies: BrowserCastTabRegistry, UUID.
+    package func newTab(for origin: WebBrowserPanelConfig) -> WebBrowserPanelConfig? {
+        guard tabs.selected == WebBrowserCastLogic.identity(for: origin), canAddTab else { return nil }
+        return configuration(like: origin, tabID: UUID())
+    }
+
+    /// - Input: tab to display, or nil to clear the selection.
+    /// - Output: false if an extra tab cannot be registered within the cap.
+    /// - What: selection does not allocate a browser bridge or start capture.
+    /// - Dependencies: WebBrowserCastLogic, BrowserCastTabRegistry.
+    @discardableResult
+    package func activate(_ requested: WebBrowserPanelConfig?) -> Bool {
+        let key = requested.map { WebBrowserCastLogic.identity(for: $0) }
+        let resource = tabs.select(key) { Resource() }
+        if requested != nil && resource == nil { return false }
+        config = requested
+        controller = resource?.controller
+        bridge = resource?.bridge
+        navigationError = resource?.navigationError
+        isCasting = key.map(tabs.isCasting) ?? false
+        discardIdleDefaults()
+        return true
+    }
+
+    /// - Input: explicit start/stop command and the exact tab configuration.
+    /// - Output: none.
+    /// - What: stops the one controller, not the tab; no command creates a new tab.
+    /// - Dependencies: BrowserCastTabRegistry, ScreencastController.
+    package func setCasting(_ active: Bool, for requested: WebBrowserPanelConfig) {
+        let key = WebBrowserCastLogic.identity(for: requested)
+        guard let resource = tabs.setCasting(active, tab: key) else { return }
+        if active {
+            _ = prepareBridge(for: requested, resource: resource)
+            resource.controller?.start()
+        } else {
+            resource.controller?.stop()
+        }
+        if tabs.selected == key { isCasting = active }
+        discardIdleDefaults()
+    }
+
+    /// - Input: tab configuration and existing local resource record.
+    /// - Output: exact bridge used for that resource.
+    /// - What: prepares the bridge only for an explicit operation.
+    /// - Dependencies: AntiBrowserTabManager, ScreencastController.
+    private func prepareBridge(for requested: WebBrowserPanelConfig, resource: Resource) -> AntiBrowserAutomationBridge {
+        if let existing = resource.bridge { return existing }
+        let prepared = AntiBrowserTabManager.shared.bridge(tabKey: WebBrowserCastLogic.tabKey(for: requested))
+        resource.bridge = prepared
+        resource.controller = ScreencastController(bridge: prepared)
+        if tabs.selected == WebBrowserCastLogic.identity(for: requested) {
+            bridge = prepared
+            controller = resource.controller
+        }
+        return prepared
+    }
+
+    /// - Input: reference tab and a requested original or explicit tab ID.
+    /// - Output: a sibling configuration in the same ownership scope.
+    /// - What: destination labels are not part of tab identity.
+    /// - Dependencies: WebBrowserPanelConfig.
+    private func configuration(like origin: WebBrowserPanelConfig, tabID: UUID?) -> WebBrowserPanelConfig {
+        WebBrowserPanelConfig(providerID: origin.providerID, providerName: origin.providerName,
+                              projectID: origin.projectID, chatID: origin.chatID, tabID: tabID)
+    }
+
+    /// - Input: none.
+    /// - Output: removes obsolete inactive default cast handles only.
+    /// - What: keeps active capture, pending navigation and all capped extra
+    ///   slots. Never releases an underlying browser page or shared bridge.
+    /// - Dependencies: BrowserCastTabRegistry.
+    private func discardIdleDefaults() {
+        tabs.discardIdleDefaults { $0.navigationID == nil }
+    }
+
+    /// - Input: URL, display label and capture of the originating tab.
+    /// - Output: updates only that tab's most recent navigation result.
+    /// - What: switching chat before the task starts cannot retarget navigation.
+    /// - Dependencies: AntiBrowserAutomationBridge.navigate, AppLog, L.
+    package func navigate(to url: URL, displayName: String, for requested: WebBrowserPanelConfig) async {
+        let key = WebBrowserCastLogic.identity(for: requested)
+        guard let resource = tabs[key], !Task.isCancelled else { return }
+        let navigationID = UUID()
+        resource.navigationID = navigationID
+        let scopedBridge = prepareBridge(for: requested, resource: resource)
+        defer {
+            if resource.navigationID == navigationID { resource.navigationID = nil }
+            discardIdleDefaults()
+        }
+        do {
+            try await scopedBridge.navigate(to: url.absoluteString)
+            finishNavigation(nil, resource: resource, for: key, navigationID: navigationID)
+        } catch {
+            guard !Task.isCancelled else { return }
+            AppLog.append("cast[\(scopedBridge.tabKey)]: navigation failed: \(error.localizedDescription)")
+            finishNavigation(L.t(AppLocalizationKey.locBrowserOpenFileFailed,
+                                 displayName, error.localizedDescription),
+                             resource: resource, for: key, navigationID: navigationID)
+        }
+    }
+
+    /// - Input: result from a particular resource and its navigation attempt.
+    /// - Output: updated error for that resource and, if visible, its panel.
+    /// - What: ignores superseded or cancelled callbacks.
+    /// - Dependencies: BrowserCastTabRegistry.
+    private func finishNavigation(_ error: String?, resource: Resource,
+                                  for key: BrowserCastTabIdentity, navigationID: UUID) {
+        guard !Task.isCancelled, tabs[key] === resource, resource.navigationID == navigationID else { return }
+        resource.navigationError = error
+        if tabs.selected == key { navigationError = error }
     }
 }

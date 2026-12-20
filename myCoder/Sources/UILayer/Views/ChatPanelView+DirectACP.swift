@@ -6,7 +6,7 @@ import MyCoderServices
 extension ChatPanelView {
     /// One non-streaming ACP turn. Returns `true` when an ACP client handled
     /// the request, `false` when the turn must continue down the serve path.
-    /// - Input: `route` — SendRoute, `localProviders` — [LocalProviderConfig], `assistantID` — String, `modelText` — String, `files` — [FileInfo], `images` — [ClipboardImage], `agentModeOverride` — AgentMode?, `text` — String
+    /// - Input: маршрут, провайдеры, id сообщения, текст, вложения, режим и таймлайн композитора.
     /// - Output: Bool
     /// - What: One non-streaming ACP turn. Returns `true` when an ACP client handled the request, `false` when the turn must continue down the serve path.
     /// - Dependencies: `SendRoute`, `LocalProviderConfig`, `FileInfo`, `ClipboardImage`, `AgentMode`, `ExternalAgentReply.acp`, `runExternalAgentTurn`
@@ -19,7 +19,8 @@ extension ChatPanelView {
         files: [FileInfo],
         images: [ClipboardImage],
         agentModeOverride: AgentMode?,
-        text: String
+        text: String,
+        userTimeline: TurnTimeline
     ) async throws -> Bool {
         // ── ACP provider branch ──────────────────────────────
         // Custom ACP providers (custom.type == .acp) and auto-detected
@@ -46,23 +47,35 @@ extension ChatPanelView {
             // протокол ACP — запрос и перевод ответа в `ExternalAgentReply`.
             let retrySessionID = turn.sessionID
             let providerID = appState.selectedProviderID.isEmpty ? "acp" : appState.selectedProviderID
-            let (reply, engineState) = try await runExternalAgentTurn(
-                assistantID: assistantID, sessionID: retrySessionID, turn: turn
-            ) {
-                try await ExternalAgentReply.acp(
-                    client: acpClient, messages: acpMessages, model: appState.selectedModel,
-                    agent: acpAgent, variant: acpVariant,
-                    parameters: ModelParameterResolver.parameters(for: appState.effectiveSelectedModel()),
-                    providerID: providerID, retryNow: retryNowSignal,
-                    onRetry: { notice in self.publishProviderRetry(notice, sessionID: retrySessionID) })
+            let result: (reply: ExternalAgentReply, state: DirectTurnEngineState)
+            do {
+                result = try await runExternalAgentTurn(
+                    assistantID: assistantID, sessionID: retrySessionID, turn: turn, userTimeline: userTimeline
+                ) { [self] in
+                    try await ExternalAgentReply.acp(
+                        client: acpClient, messages: acpMessages, model: appState.selectedModel,
+                        agent: acpAgent, variant: acpVariant,
+                        parameters: ModelParameterResolver.parameters(for: appState.effectiveSelectedModel()),
+                        providerID: providerID, retryNow: retryNowSignal,
+                        onRetry: { notice in self.publishProviderRetry(notice, sessionID: retrySessionID) })
+                }
+            } catch {
+                // The engine recorded the interrupted stage. The existing caller
+                // still handles the error UI, with the same scoped turn identity.
+                await recordDirectTiming(userTimeline, sessionID: retrySessionID, completed: false)
+                throw error
             }
+            let (reply, engineState) = result
 
-            await MainActor.run {
-                guard self.appState.endGeneration(turn) else { return }
+            userTimeline.beginDelivery()
+            let committed = await MainActor.run { () -> Bool in
+                guard self.appState.endGeneration(turn) else { return false }
                 self.appState.isLoading = false
                 self.clearProviderRetry(sessionID: retrySessionID)
                 self.streamingText = ""
+                var appliedReply = false
                 self.messageStore.update(id: assistantID) { msg in
+                    appliedReply = msg.role == .assistant
                     msg.content = reply.text
                     // Итоговые части без reasoning: он хранится отдельным полем.
                     msg.parts = self.mergedDisplayParts(existing: msg.parts, into: AssistantTurnPartsLogic.directTimelineParts(
@@ -81,7 +94,9 @@ extension ChatPanelView {
                 // Успешный ответ ACP — звук завершения, если нет работающей
                 // цели (запрос 2026-11-13).
                 self.playCompletionSoundIfIdle()
+                return appliedReply
             }
+            await recordDirectTiming(userTimeline, sessionID: retrySessionID, completed: committed)
             return true
         }
         return false

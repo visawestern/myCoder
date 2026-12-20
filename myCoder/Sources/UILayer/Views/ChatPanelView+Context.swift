@@ -467,10 +467,9 @@ extension ChatPanelView {
         if let config = appState.webBrowserPanelConfig {
             let cast = appState.webBrowserCast
             cast.activate(config)
-            // Навигация — в ТОТ ЖЕ таб, что показывает каст (мост стора), а
-            // ошибка видна на касте и в логе: раньше `try?` её глотал, и
-            // панель «Local file» оставалась пустой без объяснения.
-            Task { await cast.navigate(to: url, displayName: url.lastPathComponent) }
+            // Capture the destination before creating the task: another chat
+            // can select its own tab before the task starts.
+            Task { await cast.navigate(to: url, displayName: url.lastPathComponent, for: config) }
         }
         webBrowserPanelExpanded = true
     }

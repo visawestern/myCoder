@@ -5,7 +5,7 @@ import MyCoderCore
 import MyCoderServices
 
 extension ChatPanelView {
-    /// - Input: текст, файлы, изображения, режим, retry-параметры, id и глубина quality gate.
+    /// - Input: текст, файлы, изображения, режим, retry-параметры, id, время очереди и глубина quality gate.
     /// - Output: нет.
     /// - What: готовит и запускает прямой ход отправки сообщения.
     /// - Dependencies: `AgentMode`, `SessionBusyRetryLogic.RetryPlan`, `ClipboardImage`, `FileInfo`.
@@ -20,7 +20,8 @@ extension ChatPanelView {
         existingUserMessageID: String? = nil,
         sessionID explicitSessionID: String? = nil,
         qualityGateDepth: Int = 0,
-        goalVerifyDepth: Int = 0
+        goalVerifyDepth: Int = 0,
+        queuedSince: TurnTimeline.QueueStart? = nil
     ) async {
         let gateSessionID = explicitSessionID
             ?? retryPlan?.sessionID
@@ -37,7 +38,8 @@ extension ChatPanelView {
             retryPlan: retryPlan,
             retryTurn: retryTurn,
             existingUserMessageID: existingUserMessageID,
-            sessionID: explicitSessionID
+            sessionID: explicitSessionID,
+            queuedSince: queuedSince
         )
         // Цель в оркестраторе создаётся только по явному запросу в задаче
         // (owner report 2026-12-07): обычное задание цель не плодит. План

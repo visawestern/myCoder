@@ -5,13 +5,21 @@ import Synchronization
 /// строкой консоли. Этапы последовательны, поэтому параллельные инструменты
 /// одного ответа считаются одним интервалом, а не суммой.
 package final class TurnTimeline: Sendable {
+    /// Монотонная отметка предъявления сообщения композитору.
+    package struct QueueStart: Sendable {
+        fileprivate let instant: Date
+
+        package init(now: Date = TurnTimeline.monotonicNow()) { instant = now }
+    }
+
     /// Этап хода. Порядок — порядок в итоговой строке.
     enum Stage: CaseIterable, Sendable {
-        case preparation, background, model, repair, approval, tools, delivery
+        case queue, preparation, background, model, repair, approval, tools, delivery
 
         /// Подпись этапа в консоли.
         var label: String {
             switch self {
+            case .queue: return "ожидание в очереди"
             case .preparation: return "контекст и подготовка"
             case .background: return "фон"
             case .model: return "модель"
@@ -31,15 +39,20 @@ package final class TurnTimeline: Sendable {
         var interrupted: Stage?
         var ended = false
     }
-    private let state = Mutex(State())
+    private let state: Mutex<State>
 
-    /// - Input: источник времени (в тестах — виртуальные часы).
-    /// - Output: таймлайн, отсчёт хода начат.
-    /// - What: запоминает момент старта.
-    /// - Dependencies: нет.
-    package init(now: @escaping @Sendable () -> Date = { TurnTimeline.monotonicNow() }) {
+    /// - Input: отметка постановки в очередь и источник времени.
+    /// - Output: таймлайн с учтённым ожиданием, если ход был отложен.
+    /// - What: начинает отсчёт в момент постановки или фактической подготовки.
+    /// - Dependencies: TurnTimeline.monotonicNow.
+    package init(queuedSince: QueueStart? = nil,
+                 now: @escaping @Sendable () -> Date = { TurnTimeline.monotonicNow() }) {
         self.now = now
-        self.start = now()
+        let dispatch = now()
+        start = min(queuedSince?.instant ?? dispatch, dispatch)
+        var initial = State()
+        if queuedSince != nil { initial.totals[.queue] = dispatch.timeIntervalSince(start) }
+        state = Mutex(initial)
     }
 
     /// - Input: none. Output: uptime in the date representation used by tests.
@@ -132,7 +145,8 @@ package final class TurnTimeline: Sendable {
             state.ended = true
             let total = max(0, moment.timeIntervalSince(start))
             let parts = Stage.allCases.compactMap { stage -> String? in
-                if stage == .preparation || stage == .delivery, state.totals[stage] == nil { return nil }
+                if stage == .queue || stage == .preparation || stage == .delivery,
+                   state.totals[stage] == nil { return nil }
                 return "\(stage.label) \(Self.format(state.totals[stage, default: 0]))"
             }
             let explained = state.totals.values.reduce(0, +)

@@ -95,7 +95,7 @@ package struct ToolCallRepairContext {
                  turnID: String,
                  language: AppLanguage? = nil,
                  stats: ToolCallRepairStats,
-                 now: @escaping () -> Date = { Date() },
+                 now: @escaping () -> Date = { TurnTimeline.monotonicNow() },
                  log: @escaping (String) async -> Void) {
         self.sessionID = sessionID
         self.model = model
@@ -107,28 +107,51 @@ package struct ToolCallRepairContext {
     }
 }
 
-/// Сколько ходов каждой модели понадобился ремонт вызовов (за запуск
-/// приложения). Актор: ремонты идут из параллельных ходов.
+/// Repair incidence per requested model in this environment. A turn enters
+/// the denominator after obtaining its first stream, even if it later fails
+/// or is stopped. Retries and repeat repairs keep the same turn identifier.
 package actor ToolCallRepairStats {
-    private var turnsByModel: [String: Set<String>] = [:]
+    package struct Incidence: Equatable, Sendable {
+        package let started: Int
+        package let repaired: Int
+    }
+
+    private var startedTurns: [String: Set<String>] = [:]
+    private var repairedTurns: [String: Set<String>] = [:]
 
     package init() {}
 
+    /// - Input: requested model and stable turn identifier.
+    /// - Output: none.
+    /// - What: registers one turn regardless of transport attempts.
+    /// - Dependencies: startedTurns.
+    package func recordStartedTurn(model: String, turnID: String) {
+        startedTurns[model, default: []].insert(turnID)
+    }
+
     /// - Input: модель и идентификатор хода.
     /// - Output: сколько разных ходов этой модели уже понадобился ремонт.
-    /// - What: повторный ремонт в том же ходе число не увеличивает.
-    /// - Dependencies: нет.
+    /// - What: repeated repairs count once; direct trace callers also register their turn.
+    /// - Dependencies: recordStartedTurn.
+    @discardableResult
     package func recordRepair(model: String, turnID: String) -> Int {
-        turnsByModel[model, default: []].insert(turnID)
-        return turnsByModel[model]?.count ?? 0
+        recordStartedTurn(model: model, turnID: turnID)
+        repairedTurns[model, default: []].insert(turnID)
+        return repairedTurns[model]?.count ?? 0
     }
 
     /// - Input: модель.
     /// - Output: число ходов с ремонтом (0 — не было).
     /// - What: чтение счётчика без изменения.
-    /// - Dependencies: нет.
-    package func turnsWithRepair(model: String) -> Int {
-        turnsByModel[model]?.count ?? 0
+    /// - Dependencies: repairedTurns.
+    package func turnsWithRepair(model: String) -> Int { repairedTurns[model]?.count ?? 0 }
+
+    /// - Input: requested model.
+    /// - Output: consistent numerator and denominator under actor isolation.
+    /// - What: reads one snapshot without mixing models or environments.
+    /// - Dependencies: startedTurns, repairedTurns.
+    package func incidence(model: String) -> Incidence {
+        Incidence(started: startedTurns[model]?.count ?? 0, repaired: turnsWithRepair(model: model))
     }
 }
 
@@ -212,6 +235,7 @@ package enum ToolCallRepairTrace {
                                    timeout: TimeInterval,
                                    model: String,
                                    turnsWithRepair: Int,
+                                   startedTurns: Int? = nil,
                                    language: AppLanguage) -> String {
         let name = label(stage, language)
         let spent = seconds(duration)
@@ -227,7 +251,8 @@ package enum ToolCallRepairTrace {
         case .notNeeded, .skippedCutByOutputLimit, .noCalls, .repaired:
             head = format("🛠 repair done: %@ → no calls in %@ s", language, [name, spent])
         }
-        return head + format(" · turns with repair for %@: %@", language, [model, String(turnsWithRepair)])
+        let counts = startedTurns.map { "\(turnsWithRepair)/\($0)" } ?? String(turnsWithRepair)
+        return head + format(" · turns with repair for %@: %@", language, [model, counts])
     }
 
     /// Ремонт со строками консоли на старт, итог и длительность.
@@ -253,14 +278,16 @@ package enum ToolCallRepairTrace {
             await context.log(skipLine(stage: stage, language: language))
             return .skippedCutByOutputLimit
         case .attempt:
+            await context.stats.recordRepair(model: context.model, turnID: context.turnID)
             await context.log(startLine(stage: stage, language: language))
             let startedAt = context.now()
             let outcome = await operation()
             let duration = max(0, context.now().timeIntervalSince(startedAt))
-            let turns = await context.stats.recordRepair(model: context.model, turnID: context.turnID)
+            let counts = await context.stats.incidence(model: context.model)
             await context.log(resultLine(
                 stage: stage, outcome: outcome, duration: duration, timeout: timeout,
-                model: context.model, turnsWithRepair: turns, language: language))
+                model: context.model, turnsWithRepair: counts.repaired, startedTurns: counts.started,
+                language: language))
             return outcome
         }
     }

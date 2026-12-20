@@ -6,30 +6,39 @@ import Foundation
 /// по частям. После склейки вызов уходит в тот же путь исполнения, что и
 /// текстовый: цикл не знает, откуда пришёл вызов.
 package struct NativeToolCall: Equatable, Sendable {
+    package enum ArgumentSource: Equatable, Sendable {
+        case native
+        case emulated
+    }
+
     package var id: String
     package var name: String
     package var arguments: String
+    package let argumentSource: ArgumentSource
 
-    package init(id: String = "", name: String = "", arguments: String = "") {
+    package init(id: String = "", name: String = "", arguments: String = "",
+                 argumentSource: ArgumentSource = .native) {
         self.id = id
         self.name = name
         self.arguments = arguments
+        self.argumentSource = argumentSource
     }
 
     /// - Input: нет.
     /// - Output: аргументы как словарь строк (общий путь исполнения).
     /// - What: разбирает накопленный JSON; значения-не строки приводятся к
     ///   тексту, битый JSON даёт пустой словарь.
-    /// - Dependencies: `JSONValue.decode`, `JSONValue.argumentText`.
+    /// - Dependencies: `structuredArguments`, `JSONValue.argumentText`.
     package func emulatedArguments() -> [String: String] {
-        let object: [String: JSONValue]
-        do {
-            guard let parsed = try JSONValue.decode(Data(arguments.utf8)).objectValue else { return [:] }
-            object = parsed
-        } catch {
-            return [:]
-        }
-        return object.compactMapValues(\.argumentText)
+        structuredArguments()?.compactMapValues(\.argumentText) ?? [:]
+    }
+
+    /// - Input: the complete JSON argument string carried by this call.
+    /// - Output: a JSON object, or nil for a malformed/non-object value.
+    /// - What: keeps native strings, nulls and compound values intact.
+    /// - Dependencies: JSONValue.
+    package func structuredArguments() -> [String: JSONValue]? {
+        JSONValue.parsedIfJSON(Data(arguments.utf8))?.objectValue
     }
 
     /// - Input: аргументы инструмента.

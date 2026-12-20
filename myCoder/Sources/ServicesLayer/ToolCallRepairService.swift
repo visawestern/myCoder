@@ -48,7 +48,9 @@ package struct ToolCallRepairService {
     /// - What: передаёт исход ремонта со сведениями о таймауте в текстовый ход движка.
     /// - Dependencies: `ChatTurnToolCallRepairer`, `repair`.
     package func engineRepairer() -> ChatTurnToolCallRepairer {
-        ChatTurnToolCallRepairer { response, finishReason, conversation in
+        ChatTurnToolCallRepairer(onTurnStarted: {
+            await context.stats.recordStartedTurn(model: context.model, turnID: context.turnID)
+        }) { response, finishReason, conversation in
             await self.repair(response: response, finishReason: finishReason, conversation: conversation)
         }
     }

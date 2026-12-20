@@ -4,7 +4,7 @@ import AppKit
 import MyCoderServices
 
 extension ChatPanelView {
-    /// - Input: текст, файлы, изображения, режим, параметры retry и id сессии/сообщения. Output: нет.
+    /// - Input: текст, файлы, изображения, режим, параметры retry, id и время очереди. Output: нет.
     /// - What: отправляет сообщение напрямую в выбранную модель, учитывая retry-план. Dependencies: `AgentMode`, `SessionBusyRetryLogic.RetryPlan`, `ClipboardImage`, `FileInfo`.
     package func performDirectSend(
         text: String,
@@ -15,9 +15,10 @@ extension ChatPanelView {
         retryPlan: SessionBusyRetryLogic.RetryPlan? = nil,
         retryTurn: TurnPhaseCenter.Turn? = nil,
         existingUserMessageID: String? = nil,
-        sessionID explicitSessionID: String? = nil
+        sessionID explicitSessionID: String? = nil,
+        queuedSince: TurnTimeline.QueueStart? = nil
     ) async {
-        let directTimeline = TurnTimeline()
+        let directTimeline = TurnTimeline(queuedSince: queuedSince)
         directTimeline.beginPreparation()
         guard let prepared = await prepareDirectSendTurn(
             text: text,
@@ -378,7 +379,8 @@ extension ChatPanelView {
                 files: files,
                 images: images,
                 agentModeOverride: agentModeOverride,
-                text: text
+                text: text,
+                userTimeline: directTimeline
             ) {
                 return
             }

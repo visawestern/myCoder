@@ -1,14 +1,24 @@
 import Foundation
 
-/// One tool call requested by a web model through the emulated text protocol
-/// (plan Раздел 12 Блок 2 п.8/п.13).
-package struct WebToolCall: Equatable {
+/// One normalized tool call. Host and emulated tools use strings; a native
+/// external MCP call also carries its JSON arguments for the runtime.
+package struct WebToolCall: Equatable, Sendable {
     package let name: String
     package let arguments: [String: String]
+    package let nativeMCPArguments: [String: JSONValue]?
 
     package init(name: String, arguments: [String: String]) {
         self.name = name
         self.arguments = arguments
+        self.nativeMCPArguments = nil
+    }
+
+    /// Keep the shown JSON values tied to what will be sent to MCP.
+    /// Quotes distinguish text such as "true" from the boolean true.
+    package init(name: String, nativeMCPArguments: [String: JSONValue]) {
+        self.name = name
+        self.arguments = nativeMCPArguments.mapValues(\.jsonText)
+        self.nativeMCPArguments = nativeMCPArguments
     }
 }
 
