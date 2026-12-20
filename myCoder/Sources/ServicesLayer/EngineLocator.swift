@@ -41,20 +41,28 @@ package enum EngineLocator {
     /// - What: Пытается найти и проверить движок.
     /// - Dependencies: `AntiBrowserEngineInfo`, `UserDefaults.standard`, `Bundle.main`, `AntiBrowser.app`, `FileManager.default`, `AntiBrowser`
     package static func locate() -> AntiBrowserEngineInfo? {
-        var candidates: [URL] = []
-
-        if let configured = UserDefaults.standard.string(forKey: "engine.path"), !configured.isEmpty {
-            candidates.append(URL(fileURLWithPath: configured))
-        }
+        let configuredPath = UserDefaults.standard.string(forKey: "engine.path")
+        var fallbacks: [URL] = []
         if let bundled = Bundle.main.resourceURL?.appendingPathComponent("AntiBrowser.app") {
-            candidates.append(bundled)
+            fallbacks.append(bundled)
         }
         let home = FileManager.default.homeDirectoryForCurrentUser
-        candidates.append(home.appendingPathComponent("AntiBrowser/out156/Chromium.app"))
-        candidates.append(URL(fileURLWithPath: "/Applications/AntiBrowser.app"))
-        candidates.append(home.appendingPathComponent("Applications/AntiBrowser.app"))
+        fallbacks.append(home.appendingPathComponent("AntiBrowser/out156/Chromium.app"))
+        fallbacks.append(URL(fileURLWithPath: "/Applications/AntiBrowser.app"))
+        fallbacks.append(home.appendingPathComponent("Applications/AntiBrowser.app"))
+        return locate(configuredPath: configuredPath, fallbackCandidates: fallbacks)
+    }
 
-        for candidate in candidates {
+    /// - Input: optional configured path and already ordered fallback URLs.
+    /// - Output: first verified engine or nil.
+    /// - What: checks only the supplied paths; does not read preferences or discover new locations.
+    /// - Dependencies: `verify`.
+    package static func locate(configuredPath: String?, fallbackCandidates: [URL]) -> AntiBrowserEngineInfo? {
+        if let configuredPath, !configuredPath.isEmpty,
+           let engine = verify(URL(fileURLWithPath: configuredPath)) {
+            return engine
+        }
+        for candidate in fallbackCandidates {
             if let info = verify(candidate) {
                 return info
             }

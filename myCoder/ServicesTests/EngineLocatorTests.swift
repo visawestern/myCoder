@@ -7,9 +7,8 @@ import Testing
 /// Покрытие `EngineLocator`: verify (рабочий бандл с исполняемым бинарём и
 /// Info.plist → версия; бинарник не исполняемый → nil; бинарник без
 /// Info.plist → версия пустая, isVerified == false), isVerified, locate
-/// (явный `engine.path` из UserDefaults ведёт к найденному движку; без
-/// конфигурации и без движка на диске → nil). Все пути — временные файлы,
-/// `engine.path` выставляется с cleanup (как AppStateServerTests).
+/// (явный путь приоритетнее кандидатов; неверный путь не мешает запасному).
+/// Все пути — временные файлы. Тест не читает и не меняет общие настройки.
 @Suite("EngineLocator — поиск сборки AntiBrowser", .serialized)
 struct EngineLocatorTests {
 
@@ -74,31 +73,34 @@ struct EngineLocatorTests {
         #expect(EngineLocator.verify(app) == nil)
     }
 
-    @Test("locate: engine.path из UserDefaults ведёт к движку")
+    @Test("locate: настроенный путь приоритетнее запасных, контексты независимы")
     func locateConfigured() throws {
         let app = try makeFakeEngine()
         defer { try? FileManager.default.removeItem(at: app) }
-        UserDefaults.standard.set(app.path, forKey: "engine.path")
-        defer { UserDefaults.standard.removeObject(forKey: "engine.path") }
+        let other = try makeFakeEngine(version: "157.0.0")
+        defer { try? FileManager.default.removeItem(at: other) }
 
-        let info = EngineLocator.locate()
-        #expect(info?.appURL == app)
-        #expect(info?.version == "156.0.0")
+        let first = EngineLocator.locate(configuredPath: app.path, fallbackCandidates: [other])
+        let second = EngineLocator.locate(configuredPath: other.path, fallbackCandidates: [app])
+        #expect(first?.appURL == app)
+        #expect(first?.version == "156.0.0")
+        #expect(second?.appURL == other)
+        #expect(second?.version == "157.0.0")
     }
 
-    @Test("locate: engine.path битый → остальные кандидаты не дают движка")
+    @Test("locate: неверный, пустой или отсутствующий путь не мешает запасному")
     func locateFallthrough() throws {
         let missing = FileManager.default.temporaryDirectory
-            .appendingPathComponent("mycoder-engine-\(UUID().uuidString).app").path
-        UserDefaults.standard.set(missing, forKey: "engine.path")
-        defer { UserDefaults.standard.removeObject(forKey: "engine.path") }
+            .appendingPathComponent("mycoder-engine-\(UUID().uuidString).app")
+        let fallback = try makeFakeEngine()
+        defer { try? FileManager.default.removeItem(at: fallback) }
 
-        // На машине без AntiBrowser-сборки locate честно отдаёт nil.
-        // (Если движок установлен — тест проверяет fallthrough-ветку:
-        // невалидный конфиг не мешает найти реальный.)
-        if let info = EngineLocator.locate() {
-            #expect(info.appURL.path != missing, "битый путь не возвращается")
+        for configuredPath in [missing.path, "", nil] {
+            let info = EngineLocator.locate(configuredPath: configuredPath,
+                                            fallbackCandidates: [missing, fallback])
+            #expect(info?.appURL == fallback)
         }
+        #expect(EngineLocator.locate(configuredPath: missing.path, fallbackCandidates: [missing]) == nil)
     }
 
     @Test("EngineLocatorError: описание упоминает AntiBrowser")
