@@ -19,8 +19,35 @@ package enum TurnArtifactsLogic {
     /// Инструменты, чьи вызовы дают файл-результат.
     package static let fileTools: Set<String> = ["write_file", "append_file", "edit_file"]
 
-    /// - Input: строка аргументов вызова (JSON из истории или `k=v` из живого
-    ///   web-чата).
+    /// - Input: a tool name, its turn-event arguments, and the captured project root.
+    /// - Output: minimal structured file metadata, or the existing representation for other tools.
+    /// - What: preserves filenames with spaces without copying content or edit text into history.
+    ///   A file outside the captured project does not become a new actionable artifact link.
+    /// - Dependencies: NativeToolCall.jsonArguments, PlanWorkspacePath, projectArtifactPath.
+    package static func timelineArguments(tool: String, arguments: [String: String], projectRoot: String) -> String {
+        guard fileTools.contains(tool) else {
+            return arguments.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
+        }
+        guard let path = arguments["path"], !path.utf8.contains(0),
+              !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              PlanWorkspacePath.isVirtual(path) || projectArtifactPath(path, root: projectRoot)
+        else { return "{}" }
+        return NativeToolCall.jsonArguments(["path": path])
+    }
+
+    /// - Input: candidate file path and the project root captured for the turn.
+    /// - Output: whether the path names a descendant of the concrete project, not its root.
+    /// - What: compares canonical paths, so traversal and symlinked sibling escapes do not become links.
+    /// - Dependencies: url(for:projectRoot:), WebToolProtocolEmulator.resolvedPath.
+    private static func projectArtifactPath(_ path: String, root: String) -> Bool {
+        guard root.hasPrefix("/"), root != "/", !root.utf8.contains(0) else { return false }
+        let project = WebToolProtocolEmulator.resolvedPath(root)
+        guard project != "/" else { return false }
+        let candidate = WebToolProtocolEmulator.resolvedPath(url(for: path, projectRoot: root).path)
+        return candidate.hasPrefix(project + "/")
+    }
+
+    /// - Input: строка аргументов вызова (JSON или легаси `k=v` из истории).
     /// - Output: словарь аргументов (пустой, если разобрать нечего).
     /// - What: сначала JSON, затем формат «ключ=значение» через пробелы.
     /// - Dependencies: `JSONSerialization`.
@@ -57,11 +84,10 @@ package enum TurnArtifactsLogic {
                   let toolResult,
                   !TurnToolEvidence.isFailed(toolResult),
                   let path = arguments(args)["path"] else { continue }
-            let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty,
-                  !PlanWorkspacePath.isVirtual(trimmed),
-                  seen.insert(trimmed).inserted else { continue }
-            result.append(TurnArtifact(path: trimmed, tool: name))
+            guard !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !PlanWorkspacePath.isVirtual(path),
+                  seen.insert(path).inserted else { continue }
+            result.append(TurnArtifact(path: path, tool: name))
         }
         return result
     }

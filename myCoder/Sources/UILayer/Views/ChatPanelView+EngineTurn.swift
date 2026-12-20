@@ -125,7 +125,7 @@ extension ChatPanelView {
                 state.timelineParts.append(.text(prose))
             }
             state.startedCalls[callID] = tool
-            let args = arguments.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
+            let args = TurnArtifactsLogic.timelineArguments(tool: tool, arguments: arguments, projectRoot: projectRoot)
             state.timelineParts.append(.toolCall(name: tool, args: args, result: nil, callID: callID))
             // Живая карточка вызова видна до результата, а не после.
             publishTimeline(state.timelineParts, assistantID: assistantID)
