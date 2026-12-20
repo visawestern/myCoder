@@ -55,6 +55,8 @@ package final class AppEnvironment: Observable {
     nonisolated package let modelCooldowns: ModelCooldownStore
     /// Счётчик ходов, которым понадобился ремонт вызова инструмента.
     nonisolated package let toolCallRepairStats: ToolCallRepairStats
+    /// Фоновые команды, журнал доказательств, память плана, LSP и MCP.
+    nonisolated package let toolServices: ToolRuntimeServices
 
     /// Циклы доработки целей относятся к этому окружению, а не к процессу.
     nonisolated package let goalCompletionAttempts = GoalCompletionAttemptStore()
@@ -81,6 +83,7 @@ package final class AppEnvironment: Observable {
         quotaGate = QuotaGate()
         modelCooldowns = ModelCooldownStore()
         toolCallRepairStats = ToolCallRepairStats()
+        toolServices = ToolRuntimeServices()
         worktreeWorkers = WorktreeWorkerCoordinator()
         self.completionSound = completionSound ?? CompletionSoundPlayer()
     }

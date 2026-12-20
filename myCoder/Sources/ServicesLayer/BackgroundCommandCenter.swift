@@ -82,8 +82,6 @@ package final class LockedOutputBuffer: Sendable {
 /// результат возвращается ожидающему (цикл агента).
 package actor BackgroundCommandCenter {
 
-    package static let shared = BackgroundCommandCenter()
-
     /// Сколько ждём фоновую команду, прежде чем принудительно завершить её.
     package static let defaultTimeoutSeconds: TimeInterval = 600
 
@@ -91,8 +89,7 @@ package actor BackgroundCommandCenter {
     private var timeoutTasks: [String: Task<Void, Never>] = [:]
     private var runningProcesses: [String: Process] = [:]
 
-    /// Internal (не private): тесты создают свежий центр на тест, чтобы
-    /// тайминговые проверки не страдали от общего синглтона под нагрузкой.
+    /// Один центр на `AppEnvironment` (книга, п. 3.4); тесты создают свой.
     package init() {}
 
     /// Сколько завершённых задач держим в памяти (F-TRT-4): раньше каждое

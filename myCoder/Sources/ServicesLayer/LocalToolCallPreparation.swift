@@ -17,13 +17,14 @@ package enum LocalToolCallPreparation {
     /// - Input: `calls` — [WebToolCall], `modelContext` — String, `projectRoot` — String, `accessLevel` — AccessLevel, `agentMode` — AgentMode, `afterExternalRead` — Bool
     /// - Output: [PreparedLocalToolCall]
     /// - What: Подготавливает локальные tool-вызовы: валидация, denial для read-only режимов, approval для требующих доступа.
-    /// - Dependencies: `WebToolCall`, `AccessLevel`, `AgentMode`, `PreparedLocalToolCall`, `WebToolProtocolEmulator.validate`, `LiveMCPRuntime.shared`, `PlanModeToolPolicy`, `WebToolAccessGate`
+    /// - Dependencies: `WebToolCall`, `AccessLevel`, `AgentMode`, `PreparedLocalToolCall`, `WebToolProtocolEmulator.validate`, `MCPToolCalling` (рантайм исполнителя), `PlanModeToolPolicy`, `WebToolAccessGate`
     package static func prepare(
         _ calls: [WebToolCall],
         modelContext: String,
         projectRoot: String,
         accessLevel: AccessLevel,
-        agentMode: AgentMode, afterExternalRead: Bool = false
+        agentMode: AgentMode, afterExternalRead: Bool = false,
+        mcp: (any MCPToolCalling)?
     ) -> [PreparedLocalToolCall] {
         calls.map { call in
             let callID = UUID().uuidString
@@ -37,7 +38,7 @@ package enum LocalToolCallPreparation {
             // встроенной таблицы он не проходит по определению, решение по
             // нему принимает гейт доступа ниже (mcp__ → requireApproval).
             if case .unknownTool = validationError,
-               LiveMCPRuntime.shared.mcpDescriptor(
+               mcp?.mcpDescriptor(
                    forQualifiedName: WebToolProtocolEmulator.canonicalized(call).name) != nil {
                 validationError = nil
             }

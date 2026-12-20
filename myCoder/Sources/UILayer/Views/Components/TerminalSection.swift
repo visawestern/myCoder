@@ -258,11 +258,12 @@ package struct TerminalSection: View {
     /// - Input: нет
     /// - Output: нет
     /// - What: Reload the visible list for the OPEN chat: only active commands. still selected after the await (a slow snapshot must not leak another chat's commands). Depends on `AppState.selectedSession` and `BackgroundCommandCenter.activeSnapshot` (owner 2026-12-13: completed tasks leave the panel, the chat result injection keeps using `snapshot`).
-    /// - Dependencies: `BackgroundCommandCenter.shared`
+    /// - Dependencies: `AppEnvironment.toolServices.backgroundCommands`
     private func refresh() {
         let sessionID = appState.selectedSession?.id
+        let commands = appState.environment.toolServices.backgroundCommands
         Task {
-            let visible = await BackgroundCommandCenter.shared.activeSnapshot(sessionID: sessionID)
+            let visible = await commands.activeSnapshot(sessionID: sessionID)
             guard appState.selectedSession?.id == sessionID else { return }
             tasks = visible
         }
@@ -274,9 +275,10 @@ package struct TerminalSection: View {
     /// - Input: `task` — BackgroundCommandTask
     /// - Output: нет
     /// - What: Stop a running task. Input: task. Output: none. Depends on `BackgroundCommandCenter.cancel`; the changed notification refreshes the list when the process actually exits.
-    /// - Dependencies: `BackgroundCommandTask`, `BackgroundCommandCenter.shared`
+    /// - Dependencies: `BackgroundCommandTask`, `AppEnvironment.toolServices.backgroundCommands`
     private func stop(_ task: BackgroundCommandTask) {
-        Task { await BackgroundCommandCenter.shared.cancel(id: task.id) }
+        let commands = appState.environment.toolServices.backgroundCommands
+        Task { await commands.cancel(id: task.id) }
     }
 
     /// Remove a completed task. Input: task. Output: none. Depends on
@@ -284,9 +286,10 @@ package struct TerminalSection: View {
     /// - Input: `task` — BackgroundCommandTask
     /// - Output: нет
     /// - What: Remove a completed task. Input: task. Output: none. Depends on `BackgroundCommandCenter.remove`; the notification triggers `refresh`.
-    /// - Dependencies: `BackgroundCommandTask`, `BackgroundCommandCenter.shared`
+    /// - Dependencies: `BackgroundCommandTask`, `AppEnvironment.toolServices.backgroundCommands`
     private func remove(_ task: BackgroundCommandTask) {
-        Task { _ = await BackgroundCommandCenter.shared.remove(id: task.id) }
+        let commands = appState.environment.toolServices.backgroundCommands
+        Task { _ = await commands.remove(id: task.id) }
     }
 
     /// Put text on the system pasteboard. Input: arbitrary text. Output:

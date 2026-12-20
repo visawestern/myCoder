@@ -12,6 +12,8 @@ import MyCoderTestSupport
 @MainActor
 @Suite("Фоновый терминал — логика")
 struct BackgroundCommandLogicTests {
+    /// Свой центр у каждого теста (книга, п. 3.4: общего центра больше нет).
+    private let center = BackgroundCommandCenter()
 
     @Test("Формат результата включает вывод и код возврата")
     func renderResultIncludesOutputAndExit() {
@@ -152,7 +154,7 @@ struct BackgroundCommandLogicTests {
 
     @Test("Живая команда видна в активном срезе панели, завершённая — нет")
     func activeSnapshotDropsCompletedLiveTask() async {
-        let center = BackgroundCommandCenter.shared
+        let center = BackgroundCommandCenter()
         let sessionID = "panel-live-\(UUID().uuidString)"
         let id = await center.start(
             command: "sleep 30", workingDirectory: "/tmp", sessionID: sessionID)
@@ -219,11 +221,11 @@ struct BackgroundCommandLogicTests {
 
     @Test("Фоновая команда выполняется и возвращает вывод")
     func backgroundRunReturnsOutput() async {
-        let id = await BackgroundCommandCenter.shared.start(
+        let id = await center.start(
             command: "echo hello-bg",
             workingDirectory: "/tmp"
         )
-        let task = await BackgroundCommandCenter.shared.awaitCompletion(id: id)
+        let task = await center.awaitCompletion(id: id)
         #expect(task.isCompleted)
         #expect(task.exitCode == 0)
         #expect(task.output.contains("hello-bg"))
@@ -231,11 +233,11 @@ struct BackgroundCommandLogicTests {
 
     @Test("Команда с ошибкой возвращает ненулевой код")
     func backgroundRunCapturesExitCode() async {
-        let id = await BackgroundCommandCenter.shared.start(
+        let id = await center.start(
             command: "exit 7",
             workingDirectory: "/tmp"
         )
-        let task = await BackgroundCommandCenter.shared.awaitCompletion(id: id)
+        let task = await center.awaitCompletion(id: id)
         #expect(task.isCompleted)
         #expect(task.exitCode == 7)
         #expect(task.output.contains("exit 7"))
@@ -244,16 +246,16 @@ struct BackgroundCommandLogicTests {
     @Test("Фоновая задача помнит чат, который её запустил")
     func backgroundRunKeepsSessionID() async {
         let sessionID = "chat-\(UUID().uuidString)"
-        let id = await BackgroundCommandCenter.shared.start(
+        let id = await center.start(
             command: "echo bound-to-chat",
             workingDirectory: "/tmp",
             sessionID: sessionID
         )
-        let task = await BackgroundCommandCenter.shared.awaitCompletion(id: id)
+        let task = await center.awaitCompletion(id: id)
         #expect(task.sessionID == sessionID)
-        let mine = await BackgroundCommandCenter.shared.snapshot(sessionID: sessionID)
+        let mine = await center.snapshot(sessionID: sessionID)
         #expect(mine.contains { $0.id == id })
-        let foreign = await BackgroundCommandCenter.shared.snapshot(
+        let foreign = await center.snapshot(
             sessionID: "chat-other-\(UUID().uuidString)"
         )
         #expect(!foreign.contains { $0.id == id })
@@ -262,15 +264,15 @@ struct BackgroundCommandLogicTests {
     @Test("Завершённую задачу можно убрать, активную — нельзя")
     func removeOnlyCompletedTasks() async {
         let sessionID = "chat-\(UUID().uuidString)"
-        let id = await BackgroundCommandCenter.shared.start(
+        let id = await center.start(
             command: "echo removable",
             workingDirectory: "/tmp",
             sessionID: sessionID
         )
-        _ = await BackgroundCommandCenter.shared.awaitCompletion(id: id)
-        let removed = await BackgroundCommandCenter.shared.remove(id: id)
+        _ = await center.awaitCompletion(id: id)
+        let removed = await center.remove(id: id)
         #expect(removed)
-        let snapshot = await BackgroundCommandCenter.shared.snapshot(sessionID: sessionID)
+        let snapshot = await center.snapshot(sessionID: sessionID)
         #expect(!snapshot.contains { $0.id == id })
 
         // Долго живущий процесс: под нагрузкой полного прогона 30с могло не
@@ -278,7 +280,7 @@ struct BackgroundCommandLogicTests {
         // 3600с, а не 120с: под полной нагрузкой тело теста может идти
         // сотни секунд, и короткий sleep успевает завершиться сам (прогон
         // 2026-12-09: 545с — задача стала completed до проверки отмены).
-        let runningID = await BackgroundCommandCenter.shared.start(
+        let runningID = await center.start(
             command: "sleep 3600",
             workingDirectory: "/tmp",
             sessionID: sessionID
@@ -286,21 +288,21 @@ struct BackgroundCommandLogicTests {
         // Под нагрузкой полного прогона процесс может не успеть появиться в
         // снапшоте, тогда remove увидит «завершённую» запись. Ждём появления.
         for _ in 0..<1200 {
-            let snapshot = await BackgroundCommandCenter.shared.snapshot(sessionID: sessionID)
+            let snapshot = await center.snapshot(sessionID: sessionID)
             if snapshot.contains(where: { $0.id == runningID }) { break }
             try? await Task.sleep(nanoseconds: 25_000_000)
         }
-        let runningRemoved = await BackgroundCommandCenter.shared.remove(id: runningID)
+        let runningRemoved = await center.remove(id: runningID)
         #expect(!runningRemoved)
         // cancel terminates the process; there is no guarantee the completion
         // continuation fires for a forcibly terminated command, so do not
         // await it here (that would hang the whole suite under load).
-        await BackgroundCommandCenter.shared.cancel(id: runningID)
+        await center.cancel(id: runningID)
     }
 
     @Test("Отмена закрывает задачу, а не только процесс")
     func cancelClosesTask() async {
-        let center = BackgroundCommandCenter.shared
+        let center = BackgroundCommandCenter()
         // Под нагрузкой полного прогона процесс может не стартовать вовсе
         // (fork-отказ) — тогда задача честно completed, и отменять нечего.
         // Добиваемся именно running-задачи (предмет теста), до 5 попыток.

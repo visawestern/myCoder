@@ -36,7 +36,8 @@ extension ChatPanelView {
             messageId: assistantID,
             isProjectless: isProjectless,
             tabKey: browserToolTabKey,
-            planWorkspaceRedirect: agentMode == .plan
+            planWorkspaceRedirect: agentMode == .plan,
+            services: appState.environment.toolServices
         )
         executor.projectlessWritePrompt = { suggested in
             await self.promptCreateProjectForFileWrite(suggestedName: suggested, sessionID: sessionID)

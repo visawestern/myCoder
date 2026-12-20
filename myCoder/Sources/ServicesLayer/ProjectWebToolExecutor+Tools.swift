@@ -118,7 +118,7 @@ extension ProjectWebToolExecutor {
         guard Set(normalized.compactMap { $0["id"] as? String }).count == normalized.count else {
             return "error: duplicate todo id"
         }
-        return PlanEvidenceLedger.shared.withChecklistWrite {
+        return services.evidence.withChecklistWrite {
             guard let merged = Self.mergeTodos(baseline: baseline, current: loadTodoItems(), proposed: normalized) else {
                 return "error: concurrent changes to the same todo. Read the latest list via todo_read and retry."
             }
@@ -154,7 +154,7 @@ extension ProjectWebToolExecutor {
             )
             let completed = completionNotes(key: evidenceKey, previous: previous.map(Self.evidenceItem(from:)),
                                             accepted: decision.accepted)
-            PlanEvidenceLedger.shared.synchronize(sessionID: evidenceKey, items: decision.accepted,
+            services.evidence.synchronize(sessionID: evidenceKey, items: decision.accepted,
                                                   checklistID: todoTableName())
             if let undoManager, let sessionId {
                 let previousJSON = previous.isEmpty

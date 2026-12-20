@@ -69,8 +69,12 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
     /// `WebToolAccessGate.permission` (прод-поведение не меняется).
     package var accessDecision: ((WebToolCall, AccessLevel, String) -> Bool)? = nil
     /// MCP-рантайм для квалифицированных вызовов `mcp__<server>__<tool>`:
-    /// по умолчанию общий живой клиент, в тестах подставляется фейк.
-    package var mcpRuntime: (any MCPToolCalling)? = LiveMCPRuntime.shared
+    /// по умолчанию живой рантайм из `services`, в тестах подставляется фейк.
+    package var mcpRuntime: (any MCPToolCalling)?
+    /// Сервисы инструментов приложения (книга, п. 3.4): фоновые команды,
+    /// журнал доказательств, память плана, LSP и MCP. Копии исполнителя
+    /// делят один набор.
+    package let services: ToolRuntimeServices
     /// T2 (ревью 2026-12-13): вызов одобрен пользователем на красной
     /// карточке разрушительной команды — внутренняя модель его не
     /// перепроверяет. Ставится только в `execute(_:userApproved:destructiveCardApproved:)`.
@@ -90,6 +94,13 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
         return WebToolAccessGate.permission(for: call, accessLevel: accessLevel, projectRoot: projectRoot, afterExternalRead: untrustedSources.hasExternalRead) == .requireApproval
     }
 
+    /// - Input: корень проекта, файловая система, журнал отката, чат,
+    ///   сообщение, уровень доступа, флаг «без проекта», запрос создания
+    ///   проекта, домашний каталог, консоль и сервисы инструментов
+    ///   (без них — свой пустой набор, как в тестах).
+    /// - Output: исполнитель.
+    /// - What: запоминает параметры; MCP-рантайм берётся из сервисов.
+    /// - Dependencies: `ToolRuntimeServices`.
     package init(projectRoot: String,
          fileManager: FileManager = .default,
          undoManager: ProjectUndoManager? = nil,
@@ -99,7 +110,10 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
          isProjectless: Bool = false,
          projectlessWritePrompt: (@MainActor (String) async -> String?)? = nil,
          homeDirectory: URL? = nil,
-         console: ChatConsole? = nil) {
+         console: ChatConsole? = nil,
+         services: ToolRuntimeServices = ToolRuntimeServices()) {
+        self.services = services
+        self.mcpRuntime = services.mcp
         self.projectRoot = projectRoot
         self.fileManager = fileManager
         self.undoManager = undoManager
@@ -123,7 +137,7 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
     /// Executor with the browser bridge connected.
     ///
     /// - Input: project root, access level, optional session/message IDs,
-    ///   projectless flag and browser tab key.
+    ///   projectless flag, browser tab key and the app's tool services.
     /// - Output: a configured executor.
     /// - What: attaches the shared anti-browser bridge and automatic
     ///   diagnostics so `browser_fetch` works for direct models.
@@ -136,7 +150,8 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
                         isProjectless: Bool = false,
                         tabKey: String = "tools",
                         planWorkspaceRedirect: Bool = false,
-                        console: ChatConsole? = nil) -> ProjectWebToolExecutor {
+                        console: ChatConsole? = nil,
+                        services: ToolRuntimeServices) -> ProjectWebToolExecutor {
         var executor = ProjectWebToolExecutor(
             projectRoot: projectRoot,
             undoManager: (try? ProjectUndoManager(projectPath: projectRoot)),
@@ -144,7 +159,8 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
             messageId: messageId,
             accessLevel: accessLevel,
             isProjectless: isProjectless,
-            console: console
+            console: console,
+            services: services
         )
         executor.bridge = AntiBrowserTabManager.shared.bridge(tabKey: tabKey)
         executor.automaticDiagnostics = true

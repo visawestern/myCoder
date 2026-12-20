@@ -140,10 +140,13 @@ extension ChatPanelView {
             records: pointContextRecords,
             query: contextQuery
         )
+        let lsp = appState.environment.toolServices.lsp
         let lspFacts = await LSPPointContextLogic.facts(
             candidates: lspCandidates,
             projectRoot: pointContextProjectRoot
-        )
+        ) { path, root in
+            await lsp.diagnosticsSummary(path: path, projectRoot: root)
+        }
         let lspSection = LSPPointContextLogic.section(facts: lspFacts)
         let preparation = await SendContextPreparationLogic.prepareAsync(
             message: text,
@@ -161,7 +164,7 @@ extension ChatPanelView {
             hasTaskInstructions: true, toolNames: instruction.contract.names,
             skillsDirectory: skillsDirectory,
             impact: impactReport,
-            runningBackgroundTasks: await BackgroundCommandCenter.shared.snapshot(sessionID: sendSessionID).filter { !$0.isCompleted },
+            runningBackgroundTasks: await appState.environment.toolServices.backgroundCommands.snapshot(sessionID: sendSessionID).filter { !$0.isCompleted },
             onStage: { stage in
                 // Compiler runs off-main; hop back per stage (user directive п.2).
                 let line = ContextStageLogLogic.line(for: stage)

@@ -113,17 +113,21 @@ package struct RoutedToolTurnRunner {
     let snapshot: RoutedTurnSnapshot
     let presenter: any RoutedTurnPresenter
     let console: ChatConsole?
+    let toolServices: ToolRuntimeServices
 
-    /// - Input: ход, снимок маршрута, показ и журнал окружения.
+    /// - Input: ход, снимок маршрута, показ, журнал окружения и сервисы
+    ///   инструментов приложения (без них — свой пустой набор).
     /// - Output: исполнитель хода.
     /// - What: связывает граф ролей с чатом.
     /// - Dependencies: нет.
     package init(input: RoutedToolTurnInput, snapshot: RoutedTurnSnapshot,
-                 presenter: any RoutedTurnPresenter, console: ChatConsole? = nil) {
+                 presenter: any RoutedTurnPresenter, console: ChatConsole? = nil,
+                 toolServices: ToolRuntimeServices = ToolRuntimeServices()) {
         self.input = input
         self.snapshot = snapshot
         self.presenter = presenter
         self.console = console
+        self.toolServices = toolServices
     }
 
     /// - Input: нет.
@@ -157,7 +161,7 @@ package struct RoutedToolTurnRunner {
         }
         let execute = RoleToolExecutorFactory.make(
             projectRoot: presenter.toolWorkingDirectory(sessionID: input.sendSessionID),
-            sessionID: input.sendSessionID, console: console)
+            sessionID: input.sendSessionID, console: console, services: toolServices)
         let hasWriter = graph.initialRoles.contains { RoleToolAccess.writes($0) }
         var state = RoutedToolTurnState(assistantID: input.assistantID)
 

@@ -109,8 +109,6 @@ package enum PlanWorkspaceError: Error, Equatable {
 /// - Dependencies: только Foundation; запись — actor, без дисковой проекции.
 package actor PlanWorkspaceStore {
 
-    package static let shared = PlanWorkspaceStore()
-
     package static let maxFileCharacters = 1_000_000
     package static let maxFilesPerChat = 200
     package static let maxTotalCharactersPerChat = 5_000_000
@@ -119,7 +117,8 @@ package actor PlanWorkspaceStore {
     private var filesBySession: [String: [String: String]] = [:]
     private var sessionOrder: [String] = []
 
-    private init() {}
+    /// Одна память плана на `AppEnvironment` (книга, п. 3.4); тест создаёт свою.
+    package init() {}
 
     /// - Input: session id.
     /// - Output: none (mutates the store).

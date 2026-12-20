@@ -45,14 +45,12 @@ package enum LSPPointContextLogic {
     /// - Input: `candidates` — [String], `projectRoot` — String, `limit` — Int, `diagnostics` — (String, String) async -> String?
     /// - Output: [LSPPointFact]
     /// - What: Collect facts for candidate files (bounded count).
-    /// - Dependencies: `LSPManager.shared`
+    /// - Dependencies: `diagnostics` (в приложении — `LSPManager` из `AppEnvironment`)
     package static func facts(
         candidates: [String],
         projectRoot: String,
         limit: Int = maxProbedFiles,
-        diagnostics: (String, String) async -> String? = { path, root in
-            await LSPManager.shared.diagnosticsSummary(path: path, projectRoot: root)
-        }
+        diagnostics: (String, String) async -> String?
     ) async -> [LSPPointFact] {
         let paths = Array(candidates.prefix(max(0, limit)))
         var result: [LSPPointFact] = []

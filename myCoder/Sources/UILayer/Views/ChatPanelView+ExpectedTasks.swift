@@ -46,7 +46,8 @@ extension ChatPanelView {
                 "Report concisely: what you checked, what you found, which files are involved.",
             ],
             quotaGate: appState.environment.quotaGate,
-            console: appState.environment.console
+            console: appState.environment.console,
+            toolServices: appState.environment.toolServices
         )
     }
 

@@ -43,10 +43,10 @@ extension ProjectWebToolExecutor {
     /// - Input: `path` — String
     /// - Output: String
     /// - What: Language-server check appended to a file mutation. diagnostics are off or no server covers the file. Dependencies: `LSPManager` + the enabled server registry.
-    /// - Dependencies: `LSPManager.shared`
+    /// - Dependencies: `services.lsp`
     private func diagnosticsSuffix(path: String) async -> String {
         guard automaticDiagnostics else { return "" }
-        guard let summary = await LSPManager.shared.diagnosticsSummary(
+        guard let summary = await services.lsp.diagnosticsSummary(
             path: path,
             projectRoot: projectRoot,
             timeout: 15
@@ -61,7 +61,7 @@ extension ProjectWebToolExecutor {
     /// - Input: `call` — WebToolCall
     /// - Output: String
     /// - What: Execute the `lsp` tool. 1-based `line`/`column`). Output: formatted server answer or an actionable error. Dependencies: `LSPManager`, `url(for:)`.
-    /// - Dependencies: `WebToolCall`, `LSPManager.shared`
+    /// - Dependencies: `WebToolCall`, `services.lsp`
     package func lspToolResult(call: WebToolCall) async -> String {
         guard let rawOperation = call.arguments["operation"]?
             .trimmingCharacters(in: .whitespacesAndNewlines), !rawOperation.isEmpty else {
@@ -72,7 +72,7 @@ extension ProjectWebToolExecutor {
         }
         let line = call.arguments["line"].flatMap { Int($0.filter(\.isNumber)) } ?? 1
         let column = call.arguments["column"].flatMap { Int($0.filter(\.isNumber)) } ?? 1
-        return await LSPManager.shared.perform(
+        return await services.lsp.perform(
             operation: rawOperation.lowercased(),
             path: url(for: path).path,
             projectRoot: projectRoot,

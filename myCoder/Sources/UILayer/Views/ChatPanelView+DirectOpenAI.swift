@@ -82,6 +82,9 @@ extension ChatPanelView {
         // Мост браузера обязателен: без него browser_fetch отвечает
         // «bridge not available» даже при живом движке (живой прогон
         // 2026-11-04: mercury-3 ушёл на web_fetch).
+        // Фоновые команды приложения (книга, п. 3.4): нужны замыканиям хода
+        // вне главного актора, поэтому берутся заранее.
+        let backgroundCommands = appState.environment.toolServices.backgroundCommands
         var executor = ProjectWebToolExecutor.bridged(
             projectRoot: projectRoot,
             accessLevel: appState.effectiveAccessLevel,
@@ -90,7 +93,8 @@ extension ChatPanelView {
             isProjectless: isProjectlessTurn,
             tabKey: browserToolTabKey,
             planWorkspaceRedirect: agentMode == .plan,
-            console: appState.environment.console
+            console: appState.environment.console,
+            services: appState.environment.toolServices
         )
         executor.projectlessWritePrompt = { suggested in
             await self.promptCreateProjectForFileWrite(
@@ -199,7 +203,7 @@ extension ChatPanelView {
                 maxIterations: maxIterations,
                 beforeIteration: {
                     guard let bgSessionID = sendSessionID else { return [] }
-                    let finished = await BackgroundCommandCenter.shared.snapshot(sessionID: bgSessionID)
+                    let finished = await backgroundCommands.snapshot(sessionID: bgSessionID)
                     return await MainActor.run {
                         guard appState.environment.turnPhases.isActive(turn) else { return [] }
                         var injected: [DirectChatMessage] = []
@@ -226,7 +230,7 @@ extension ChatPanelView {
             // Финальная инъекция: фоновая задача могла завершиться уже
             // после последнего ответа модели.
             if let bgSessionID = sendSessionID {
-                let finished = await BackgroundCommandCenter.shared.snapshot(sessionID: bgSessionID)
+                let finished = await backgroundCommands.snapshot(sessionID: bgSessionID)
                 for task in finished where BackgroundCommandLogic.needsCompletionReport(
                     task, reported: engineState.reportedBackgroundIDs) {
                     engineState.reportedBackgroundIDs.insert(task.id)

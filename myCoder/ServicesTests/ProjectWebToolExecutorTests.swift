@@ -86,7 +86,8 @@ struct ProjectWebToolExecutorTests {
             projectRoot: root.path,
             accessLevel: .fullAccess,
             sessionId: "s-bridged",
-            messageId: "assistant-bridged"
+            messageId: "assistant-bridged",
+            services: ToolRuntimeServices()
         )
         let result = await exec.execute(WebToolCall(name: "write_file",
                                                     arguments: ["path": "b.txt", "content": "hello"]))

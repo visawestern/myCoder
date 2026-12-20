@@ -15,11 +15,14 @@ extension MyCoderAPIServer {
     /// - Dependencies: `JSONSerialization.jsonObject`, `ContextPreviewService`, `Request`, `ModelParameterResolver.parameters`, `SendRouteResolver.route`, `LocalProviderLogic.load`
     package func handleContextPreview(
         body: String,
-        catalog: (SendRoute) async -> (tools: [MCPToolDescriptor], unavailable: [String]) = ChatPanelView.mcpCatalog(for:)
+        catalog injected: ((SendRoute) async -> (tools: [MCPToolDescriptor], unavailable: [String]))? = nil
     ) async -> String {
-        guard await Self.mainRead({ currentAppState() != nil }) else {
+        guard let appState = await Self.mainRead({ currentAppState() }) else {
             return jsonResponse(["error": "app not ready"])
         }
+        // MCP-каталог — из сервисов приложения (книга, п. 3.4); тесты подставляют свой.
+        let mcp = appState.environment.toolServices.mcp
+        let catalog = injected ?? { route in await ChatPanelView.mcpCatalog(for: route, mcp: mcp) }
         guard let data = body.data(using: .utf8),
               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let message = object["message"] as? String,

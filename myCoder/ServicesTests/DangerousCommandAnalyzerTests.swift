@@ -227,7 +227,7 @@ struct DangerousCommandAnalyzerTests {
         let backgroundSource = (try? RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ProjectWebToolExecutor+BackgroundTools.swift")) ?? ""
         let source = mainSource + backgroundSource
         let gateIndex = source.range(of: "ProjectShellRunner.safetyBlock(")
-        let startIndex = source.range(of: "BackgroundCommandCenter.shared.start(")
+        let startIndex = source.range(of: "services.backgroundCommands.start(")
         #expect(gateIndex != nil)
         #expect(startIndex != nil)
         if let gateIndex, let startIndex {

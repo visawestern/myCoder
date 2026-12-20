@@ -7,8 +7,9 @@ import MyCoderStorage
 /// discovery параллельный с таймаутом на сервер — медленный сервер не
 /// блокирует остальные и честно попадает в failures.
 /// Всё изменяемое состояние рантайма под одним `Mutex` (книга, п. 4.2).
+/// Один рантайм на `AppEnvironment` (книга, п. 3.4), в наборе
+/// `ToolRuntimeServices`.
 package final class LiveMCPRuntime: MCPToolCalling, Sendable {
-    package static let shared = LiveMCPRuntime()
 
     private struct Connection: Sendable {
         let session: any MCPSession

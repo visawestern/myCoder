@@ -65,7 +65,7 @@ struct BackgroundToolAsyncTests {
         let id = extractBackgroundID(started)
         #expect(id != nil)
         guard let id else { return }
-        await BackgroundCommandCenter.shared.cancel(id: id)
+        await exec.services.backgroundCommands.cancel(id: id)
         let waited = await exec.execute(WebToolCall(
             name: "wait_background", arguments: ["id": id]))
         #expect(waited.contains("bg-hello"), "wait_background должен вернуть вывод: \(waited)")
@@ -167,9 +167,9 @@ struct BackgroundToolAsyncTests {
         let id = extractBackgroundID(rendered)
         let taskID = try #require(id)
         // Процесс НЕ убит: задача всё ещё running в центре (Ctrl+Z-модель).
-        let snapshot = await BackgroundCommandCenter.shared.task(id: taskID)
+        let snapshot = await exec.services.backgroundCommands.task(id: taskID)
         #expect(snapshot?.state == .running)
-        await BackgroundCommandCenter.shared.cancel(id: taskID)
+        await exec.services.backgroundCommands.cancel(id: taskID)
     }
 
     @Test("cancelling the waiter resumes it promptly (F-TRT-1)")
@@ -227,7 +227,7 @@ struct BackgroundToolAsyncTests {
         let list = await exec.execute(WebToolCall(name: "list_background", arguments: [:]))
         #expect(list.contains("tail -f"), "список должен показать команду: \(list)")
         if let id = extractBackgroundID(started) {
-            await BackgroundCommandCenter.shared.cancel(id: id)
+            await exec.services.backgroundCommands.cancel(id: id)
         }
     }
 
@@ -303,15 +303,15 @@ struct BackgroundToolAsyncTests {
         for id in [id1, id2] {
             var waited: TimeInterval = 0
             while waited < 10 {
-                let snapshot = await BackgroundCommandCenter.shared.task(id: id)
+                let snapshot = await exec.services.backgroundCommands.task(id: id)
                 if (snapshot?.liveOutput ?? "").contains("one")
                     || (snapshot?.liveOutput ?? "").contains("two") { break }
                 try? await Task.sleep(nanoseconds: 100_000_000)
                 waited += 0.1
             }
         }
-        await BackgroundCommandCenter.shared.cancel(id: id1)
-        await BackgroundCommandCenter.shared.cancel(id: id2)
+        await exec.services.backgroundCommands.cancel(id: id1)
+        await exec.services.backgroundCommands.cancel(id: id2)
         let w2 = await exec.execute(WebToolCall(name: "wait_background", arguments: ["id": id2]))
         let w1 = await exec.execute(WebToolCall(name: "wait_background", arguments: ["id": id1]))
         #expect(w1.contains("one"), "итерация \(iteration): \(w1)")

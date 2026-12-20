@@ -260,13 +260,16 @@ private actor RolePromptTransport: ChatTransport {
 /// executor, fenced to the project folder (a role runs without a user card,
 /// so it may never reach a path the chat would have to ask about).
 package enum RoleToolExecutorFactory {
-    /// - Input: корень проекта, id чата и журнал его окружения.
+    /// - Input: корень проекта, id чата, журнал его окружения и сервисы
+    ///   инструментов приложения.
     /// - Output: замыкание «вызов → результат» для `RoleToolLoop`.
     /// - What: чтение внутри проекта; путь вне проекта — отказ текстом.
     /// - Dependencies: `ProjectWebToolExecutor`, `WebToolAccessGate.outOfProjectPath`.
-    package static func make(projectRoot: String, sessionID: String?, console: ChatConsole? = nil) -> RoleToolLoop.Execute {
+    package static func make(projectRoot: String, sessionID: String?, console: ChatConsole? = nil,
+                             services: ToolRuntimeServices) -> RoleToolLoop.Execute {
         let executor = ProjectWebToolExecutor(
-            projectRoot: projectRoot, sessionId: sessionID, accessLevel: .fullAccess, console: console)
+            projectRoot: projectRoot, sessionId: sessionID, accessLevel: .fullAccess, console: console,
+            services: services)
         return { call in
             if let sessionID {
                 await MainActor.run {

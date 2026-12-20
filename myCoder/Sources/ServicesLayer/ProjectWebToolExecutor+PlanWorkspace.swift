@@ -47,7 +47,7 @@ extension ProjectWebToolExecutor {
                 return "error: \(path) is the virtual plan folder itself; use list_dir to see its files"
             }
             do {
-                let content = try await PlanWorkspaceStore.shared.read(
+                let content = try await services.planWorkspaces.read(
                     sessionID: planWorkspaceSessionID, relativePath: rel)
                 let windowed = arguments["offset"] != nil || arguments["limit"] != nil
                 guard windowed else { return content }
@@ -84,7 +84,7 @@ extension ProjectWebToolExecutor {
             return "error: \(displayPath) is the virtual plan folder itself; name a file inside it"
         }
         do {
-            let count = try await PlanWorkspaceStore.shared.write(
+            let count = try await services.planWorkspaces.write(
                 sessionID: planWorkspaceSessionID, relativePath: rel, content: content)
             return "ok: wrote \(displayPath) (\(count) chars, memory only — virtual plan workspace, not on disk)"
         } catch let error as PlanWorkspaceError {
@@ -116,7 +116,7 @@ extension ProjectWebToolExecutor {
             return "error: \(displayPath) is the virtual plan folder itself; name a file inside it"
         }
         do {
-            _ = try await PlanWorkspaceStore.shared.edit(
+            _ = try await services.planWorkspaces.edit(
                 sessionID: planWorkspaceSessionID, relativePath: rel, old: old, new: new)
             return "ok: edited \(displayPath) (memory only — virtual plan workspace, not on disk)"
         } catch let error as PlanWorkspaceError {
@@ -135,7 +135,7 @@ extension ProjectWebToolExecutor {
         case .failure(let message):
             return message
         case .ok(let rel):
-            let children = await PlanWorkspaceStore.shared.children(
+            let children = await services.planWorkspaces.children(
                 sessionID: planWorkspaceSessionID, prefix: rel)
             guard !children.isEmpty else {
                 return "error: cannot list \(path): no virtual plan files there"
@@ -154,7 +154,7 @@ extension ProjectWebToolExecutor {
             return message
         case .ok(let rel):
             do {
-                return try await PlanWorkspaceStore.shared.grep(
+                return try await services.planWorkspaces.grep(
                     sessionID: planWorkspaceSessionID, prefix: rel, pattern: pattern)
             } catch let error as PlanWorkspaceError {
                 return "error: \(error.message)"
@@ -177,7 +177,7 @@ extension ProjectWebToolExecutor {
                   let regex = try? NSRegularExpression(pattern: regexPattern) else {
                 return "error: invalid glob pattern"
             }
-            let files = await PlanWorkspaceStore.shared.list(
+            let files = await services.planWorkspaces.list(
                 sessionID: planWorkspaceSessionID, prefix: rel)
             let hits = files.filter {
                 regex.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) != nil
@@ -231,9 +231,9 @@ extension ProjectWebToolExecutor {
                 return "error: \(path) is the virtual plan folder itself; name a file inside it"
             }
             var existing = ""
-            if await PlanWorkspaceStore.shared.exists(sessionID: planWorkspaceSessionID, relativePath: rel) {
+            if await services.planWorkspaces.exists(sessionID: planWorkspaceSessionID, relativePath: rel) {
                 do {
-                    existing = try await PlanWorkspaceStore.shared.read(
+                    existing = try await services.planWorkspaces.read(
                         sessionID: planWorkspaceSessionID, relativePath: rel)
                 } catch let error as PlanWorkspaceError {
                     return "error: \(error.message)"
@@ -259,11 +259,11 @@ extension ProjectWebToolExecutor {
         guard !rel.isEmpty else {
             return "error: \(path) is the project folder itself; name a file inside it"
         }
-        let exists = await PlanWorkspaceStore.shared.exists(
+        let exists = await services.planWorkspaces.exists(
             sessionID: planWorkspaceSessionID, relativePath: rel)
         var existing = ""
         if exists {
-            existing = (try? await PlanWorkspaceStore.shared.read(
+            existing = (try? await services.planWorkspaces.read(
                 sessionID: planWorkspaceSessionID, relativePath: rel)) ?? ""
         } else if let real = try? String(contentsOf: url(for: path), encoding: .utf8) {
             existing = real
@@ -285,14 +285,14 @@ extension ProjectWebToolExecutor {
         guard PlanFilePathLogic.isPlanFile(path) else {
             return PlanModeToolPolicy.stopAndAskToSwitchReason
         }
-        let exists = await PlanWorkspaceStore.shared.exists(
+        let exists = await services.planWorkspaces.exists(
             sessionID: planWorkspaceSessionID, relativePath: rel)
         if !exists {
             guard let content = try? String(contentsOf: url(for: path), encoding: .utf8) else {
                 return "error: cannot read \(path)"
             }
             do {
-                _ = try await PlanWorkspaceStore.shared.write(
+                _ = try await services.planWorkspaces.write(
                     sessionID: planWorkspaceSessionID, relativePath: rel, content: content)
             } catch let error as PlanWorkspaceError {
                 return "error: \(error.message)"
@@ -310,7 +310,7 @@ extension ProjectWebToolExecutor {
     package func virtualFileRelativeIfPresent(for path: String) async -> String? {
         guard planWorkspaceRedirect,
               let rel = redirectRelativePath(for: path), !rel.isEmpty else { return nil }
-        let exists = await PlanWorkspaceStore.shared.exists(
+        let exists = await services.planWorkspaces.exists(
             sessionID: planWorkspaceSessionID, relativePath: rel)
         return exists ? rel : nil
     }

@@ -16,8 +16,9 @@ struct PlanWorkEvidenceTests {
     func reopenedInAnotherChat() async throws {
         let first = try executor()
         defer { try? FileManager.default.removeItem(atPath: first.projectRoot) }
+        // Соседний чат того же приложения делит журнал доказательств (п. 3.4).
         let second = ProjectWebToolExecutor(projectRoot: first.projectRoot, sessionId: UUID().uuidString,
-                                            accessLevel: .fullAccess)
+                                            accessLevel: .fullAccess, services: first.services)
         let both = #"[{"id":"a","content":"Write Auth.swift","status":"in_progress"},{"id":"b","content":"Write Billing.swift","status":"in_progress"}]"#
         _ = first.todoWrite(todosJson: both)
         for file in ["Auth.swift", "Billing.swift"] {

@@ -359,7 +359,8 @@ package final class AppActionRouter {
         case "browser.fetch":
             return try await BrowserFetchAPILogic.performInApp(
                 params: params, projectRoot: appState.toolWorkingDirectory,
-                accessLevel: appState.effectiveAccessLevel)
+                accessLevel: appState.effectiveAccessLevel,
+                services: appState.environment.toolServices)
 
         case "provider.list":
             return ["providers": providerRows(appState: appState)]

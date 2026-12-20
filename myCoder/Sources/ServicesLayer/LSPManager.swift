@@ -9,9 +9,8 @@ import MyCoderStorage
 /// every time. A failed start is remembered so a broken binary does not cost
 /// a launch attempt on every keystroke; `resetFailures()` lets the settings
 /// screen retry after the user fixes the command.
+/// Один менеджер на `AppEnvironment` (книга, п. 3.4).
 package actor LSPManager {
-
-    package static let shared = LSPManager()
 
     private let homeDirectory: URL
     private let fileManager: FileManager

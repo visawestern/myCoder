@@ -72,8 +72,11 @@ package enum SubagentRunner {
         /// Гейт квот приложения (книга, п. 3.4); nil — без учёта квот.
         package var quotaGate: QuotaGate?
         package var console: ChatConsole?
+        /// Сервисы инструментов приложения: фоновые команды субагента видны
+        /// в панели терминала, память плана — общая с родителем.
+        package var toolServices: ToolRuntimeServices
 
-        package init(parentSessionID: String, projectKey: String, directory: String, projectRoot: String, transport: Transport, directives: [String] = [], allowedTools: Set<String> = SubagentRunner.readOnlyTools, workingRoot: String? = nil, approvalRequest: ((WebToolCall) async -> Bool)? = nil, quotaGate: QuotaGate? = nil, console: ChatConsole? = nil) {
+        package init(parentSessionID: String, projectKey: String, directory: String, projectRoot: String, transport: Transport, directives: [String] = [], allowedTools: Set<String> = SubagentRunner.readOnlyTools, workingRoot: String? = nil, approvalRequest: ((WebToolCall) async -> Bool)? = nil, quotaGate: QuotaGate? = nil, console: ChatConsole? = nil, toolServices: ToolRuntimeServices = ToolRuntimeServices()) {
             self.parentSessionID = parentSessionID
             self.projectKey = projectKey
             self.directory = directory
@@ -85,6 +88,7 @@ package enum SubagentRunner {
             self.approvalRequest = approvalRequest
             self.quotaGate = quotaGate
             self.console = console
+            self.toolServices = toolServices
         }
 
     }
@@ -170,7 +174,8 @@ package enum SubagentRunner {
             projectRoot: boundaryRoot,
             sessionId: child.id,
             accessLevel: .fullAccess,
-            console: context.console
+            console: context.console,
+            services: context.toolServices
         )
         executor.automaticDiagnostics = true
         // A worker in an isolated worktree may only touch that worktree.

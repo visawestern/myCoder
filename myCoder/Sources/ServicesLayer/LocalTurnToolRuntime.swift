@@ -113,7 +113,8 @@ package final class LocalTurnToolRuntime {
         let level = accessLevel()
         let prepared = LocalToolCallPreparation.prepare(
             [call], modelContext: state.finalText, projectRoot: projectRoot,
-            accessLevel: level, agentMode: agentMode, afterExternalRead: afterExternalRead)
+            accessLevel: level, agentMode: agentMode, afterExternalRead: afterExternalRead,
+            mcp: executor.mcpRuntime)
         guard let item = prepared.first else {
             return .deny(reason: "error: the call was not prepared")
         }

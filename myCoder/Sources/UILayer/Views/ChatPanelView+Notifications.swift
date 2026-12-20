@@ -75,11 +75,12 @@ extension ChatPanelView {
         // Фоновые команды чата: без этого откат правит файлы из-под процесса,
         // который в них же пишет. Центр — @MainActor, поэтому идём через
         // Task на главном акторе, а не из синхронного контекста.
-        let runningTaskIDs = await BackgroundCommandCenter.shared.activeTasks()
+        let backgroundCommands = appState.environment.toolServices.backgroundCommands
+        let runningTaskIDs = await backgroundCommands.activeTasks()
             .filter { $0.sessionID == nil || $0.sessionID == sessionID }
             .map(\.id)
         for id in runningTaskIDs {
-            await BackgroundCommandCenter.shared.cancel(id: id)
+            await backgroundCommands.cancel(id: id)
         }
     }
 
