@@ -379,12 +379,12 @@ extension DatabaseManager {
         return (value as? Int64).map(Int.init) ?? 0
     }
 
-    /// 0-based display position of one message, or nil when it does not exist.
+    /// 0-based display position of one message in its chat, or nil when it is absent there.
     ///
     /// - Parameters:
     ///   - sessionIdValue: chat session id.
     ///   - messageID: target message id.
-    /// - Returns: position in the `created_at, rowid` total order.
+    /// - Returns: position in the chat’s `created_at, rowid` total order.
     /// - Input: `sessionIdValue` — String, `messageID` — String
     /// - Output: Int?
     /// - What: 0-based display position of one message, or nil when it does not exist.
@@ -394,25 +394,21 @@ extension DatabaseManager {
         messageID: String
     ) throws -> Int? {
         guard let db = db else { throw DatabaseError.notInitialized }
-        let exists = try db.scalar(
-            messages.filter(messageId == messageID).count
-        )
-        guard exists > 0 else { return nil }
+        // Require the target row to belong to this chat. Resolve its rank in
+        // the same statement, using the same (created_at, rowid) order as paging.
         let sql = """
-            SELECT COUNT(*) FROM messages
-            WHERE session_id = ?
-              AND (
-                created_at < (SELECT created_at FROM messages WHERE id = ?)
-                OR (
-                    created_at = (SELECT created_at FROM messages WHERE id = ?)
-                    AND rowid < (SELECT rowid FROM messages WHERE id = ?)
-                )
-              )
+            SELECT (
+                SELECT COUNT(*) FROM messages AS earlier
+                WHERE earlier.session_id = target.session_id AND earlier.created_at < target.created_at
+            ) + (
+                SELECT COUNT(*) FROM messages AS tied
+                WHERE tied.session_id = target.session_id AND tied.created_at = target.created_at
+                  AND tied.rowid < target.rowid
+            )
+            FROM messages AS target
+            WHERE target.id = ? AND target.session_id = ?
         """
-        let value = try db.scalar(
-            sql,
-            [sessionIdValue, messageID, messageID, messageID]
-        )
+        let value = try db.scalar(sql, [messageID, sessionIdValue])
         return (value as? Int64).map(Int.init)
     }
 

@@ -67,7 +67,7 @@ extension DatabaseBridge {
     ///   - messageID: target message id.
     ///   - before: rows to include above the target.
     ///   - after: rows to include below the target.
-    /// - Returns: the window, or nil when the message does not exist.
+    /// - Returns: the window, or nil if this session does not own the target at the expected rank.
     /// - Input: `sessionId` — String, `messageID` — String, `before` — Int, `after` — Int
     /// - Output: MessageWindow?
     /// - What: Load a window centred on one message. Used when the navigator asks for a message that is not in the current feed: the app can jump straight to the first question of a 10k-message chat without paging through every intermediate page.
@@ -93,7 +93,10 @@ extension DatabaseBridge {
             limit: end - start,
             offset: start
         )
-        guard !messages.isEmpty else { return nil }
+        // Paging is a separate read. If history changed after resolving the
+        // target's rank, never replace the visible feed with the wrong window.
+        let targetIndex = position - start
+        guard messages.indices.contains(targetIndex), messages[targetIndex].id == messageID else { return nil }
         return MessageWindow(
             messages: messages,
             startIndex: start,
