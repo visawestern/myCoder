@@ -69,7 +69,7 @@ package enum AppLocalizationKey: String, CaseIterable {
     case deleteButton, cancelButton, deleteAllArchivedChats, compressDatabase
     case resetStorageTitle, resetAppCache, resetAppCacheConfirmTitle, resetButton
     case resetFullDatabase, resetFullDatabaseConfirmTitle, resetAppCacheWarning, resetFullDatabaseWarning
-    case resetPlanPathsTitle, archiveNow, loc180Days, locActiveChats
+    case resetPlanPathsTitle, resetStorageIncomplete, archiveNow, loc180Days, locActiveChats
     case locActiveDays, locAdd, locAddAnotherAccount, locAddFilesMycodercommands
     case locAddProvider, locAddProvider1, locAdjustTheDefaultFontSizeUsedCodePreviews, locApiKey
     case locAppUsage, locArchiveAfter, locArchived, locArchivedProjects

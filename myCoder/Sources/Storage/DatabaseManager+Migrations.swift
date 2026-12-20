@@ -305,24 +305,38 @@ extension DatabaseManager {
         }
     }
 
-    /// Full wipe: close the connection, delete the database file and its SQLite
-    /// sidecars (`-journal`, `-wal`, `-shm`), then reopen a fresh empty
-    /// database. This is the honest implementation of "clear app cache" — the
-    /// file on disk is really gone and a clean one is recreated, instead of
-    /// dropping tables into an unlinked inode.
-    /// - Input: нет
-    /// - Output: нет
-    /// - What: Full wipe: close the connection, delete the database file and its SQLite sidecars (`-journal`, `-wal`, `-shm`), then reopen a fresh empty database. This is the honest implementation of "clear app cache" — the file on disk is really gone and a clean one is recreated, instead of dropping tables into an unlinked inode.
-    /// - Dependencies: `FileManager.default`, `DatabaseError.notInitialized`
+    /// Disconnect, attempt removal of the database and SQLite sidecars,
+    /// and reopen using the usual storage preparation.
+    /// - Input: none.
+    /// - Output: none; throws when the database could not be reopened.
+    /// - What: best-effort wipe. A reopened connection alone does not prove
+    ///   that every old file was removed.
+    /// - Dependencies: wipeAndReopen(observing:).
     package func wipeAndReopen() throws {
+        var retries = StorageResetRetryObservation()
+        try wipeAndReopen(observing: &retries)
+    }
+
+    /// - Input: observer for the existing retry removals.
+    /// - Output: none; an unavailable reopened handle still throws.
+    /// - What: keeps the existing wipe sequence and records actual unlink
+    ///   outcomes even if reopening subsequently fails.
+    /// - Dependencies: FileManager, StorageResetRetryObservation, AppLog, openPreparedConnection.
+    package func wipeAndReopen(observing retries: inout StorageResetRetryObservation) throws {
         try lifecycleLock.withLock {
             db = nil
-            for suffix in ["", "-journal", "-wal", "-shm"] {
-                let path = dbPath + suffix
-                // Сайдкаров может не быть; ошибка удаления существующего файла видна в логе.
+            for member in StorageResetDatabaseMember.allCases {
+                let path = dbPath + member.rawValue
+                // A skipped existence check is not evidence of a completed removal.
                 guard FileManager.default.fileExists(atPath: path) else { continue }
                 AppLog.attempt("Delete database file \(path)") {
-                    try FileManager.default.removeItem(atPath: path)
+                    do {
+                        try FileManager.default.removeItem(atPath: path)
+                        retries.recordRemoved(member)
+                    } catch {
+                        retries.recordFailure(member, error: error)
+                        throw error
+                    }
                 }
             }
             openPreparedConnection()

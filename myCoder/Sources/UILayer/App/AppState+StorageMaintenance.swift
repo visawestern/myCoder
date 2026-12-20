@@ -217,25 +217,22 @@ extension AppState {
         // it (wipeAndReopen) so the deleted inode can never poison later
         // statements, and `SQLiteSafeQuery` makes any transient error during
         // the window throw instead of crash (SIGILL).
-        for path in plan.deletesPaths {
-            try? FileManager.default.removeItem(atPath: path)
-            for suffix in ["-journal", "-wal", "-shm"] {
-                try? FileManager.default.removeItem(atPath: path + suffix)
+        let observation = StorageResetLogic.executeObservingFailures(
+            plan,
+            databasePath: MyCoderPaths.globalDatabaseURL(homeDirectory: home).path,
+            retryDatabasePath: resetDatabase == nil ? databaseBridge.db.dbPath : nil,
+            remove: { try FileManager.default.removeItem(atPath: $0) },
+            reopen: { retries in
+                if let resetDatabase {
+                    resetDatabase()
+                } else {
+                    try databaseBridge.db.wipeAndReopen(observing: &retries)
+                }
             }
-        }
-
-        // Reinitialize the app database (recreates the cleared mycoder.db on
-        // disk). Default = wipeAndReopen(): closes the stale open handle to
-        // the removed file, ensures the file+sidecars are gone, and opens a
-        // brand-new empty database. Tests substitute a no-op closure so the
-        // real singleton is never touched.
-        if let resetDatabase {
-            resetDatabase()
-        } else {
-            try? databaseBridge.db.wipeAndReopen()
-        }
+        )
 
         clearInMemoryState()
+        presentation.storageResetObservation = presentation.storageResetObservation.applying(observation, for: scope)
 
         Task { @MainActor in
             await loadProjectsFromDatabase()

@@ -23,6 +23,8 @@ package final class PresentationState {
     /// Панель защищённого соединения myCoder ↔ myCoder.
     package var showMyCoderRemote: Bool = false
     package var settingsTab: SettingsTab = .general
+    /// Keeps an observed reset failure visible when the Storage tab is reopened.
+    package var storageResetObservation = StorageResetObservation()
     /// Quick archive popover from the sidebar (plan Раздел 11 Блок 2 п.16).
     package var showArchivePopover: Bool = false
     package var showNotifications: Bool = false

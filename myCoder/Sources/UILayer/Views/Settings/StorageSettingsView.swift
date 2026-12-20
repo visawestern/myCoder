@@ -249,6 +249,12 @@ package struct StorageSettingsView: View {
                     .tint(Color.mimo.error)
                     .controlSize(.small)
                     .help(AppLocalization.string(.resetFullDatabaseWarning, language: appState.appLanguage))
+                    if appState.presentation.storageResetObservation.isIncomplete {
+                        Label(AppLocalization.string(.resetStorageIncomplete, language: appState.appLanguage),
+                              systemImage: "exclamationmark.triangle")
+                            .interfaceFont(size: 12)
+                            .foregroundColor(Color.mimo.error)
+                    }
                 }
             }
                 }
