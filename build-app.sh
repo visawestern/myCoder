@@ -233,7 +233,6 @@ if [ "$UNIVERSAL" -eq 0 ]; then
     # Один слайс: lipo не нужен, но имя оставляем то же, чтобы упаковка ниже
     # не знала о режиме сборки.
     cp "$INTEL_BIN" "$UNIVERSAL_BIN"
-    echo "━━━ ✅ Single-arch binary: $(lipo -archs "$UNIVERSAL_BIN" | tr '\n' ' ')"
 else
     # ── Merge into a universal binary ────────────────────────
     echo "━━━ Merging universal binary (x86_64 + arm64)…"
@@ -247,8 +246,27 @@ else
         echo "━━━ ❌ lipo merge failed."
         exit 1
     fi
-    echo "━━━ ✅ Universal binary: $(lipo -archs "$UNIVERSAL_BIN" | tr '\n' ' ')"
 fi
+
+# Confirm that the packaged binary matches the selected build profile.
+if ! BIN_ARCHS="$(lipo -archs "$UNIVERSAL_BIN")"; then
+    echo "━━━ ❌ Could not read architectures in $UNIVERSAL_BIN." >&2
+    exit 1
+fi
+if [ "$UNIVERSAL" -eq 0 ]; then
+    EXPECTED_ARCHS="x86_64"
+    EXPECTED_ARCHS_RE='^[[:blank:]]*x86_64[[:blank:]]*$'
+    BINARY_KIND="Single-arch"
+else
+    EXPECTED_ARCHS="x86_64 + arm64"
+    EXPECTED_ARCHS_RE='^[[:blank:]]*(x86_64[[:blank:]]+arm64|arm64[[:blank:]]+x86_64)[[:blank:]]*$'
+    BINARY_KIND="Universal"
+fi
+if ! [[ "$BIN_ARCHS" =~ $EXPECTED_ARCHS_RE ]]; then
+    echo "━━━ ❌ Expected binary architectures: $EXPECTED_ARCHS; found: ${BIN_ARCHS:-none}." >&2
+    exit 1
+fi
+echo "━━━ ✅ $BINARY_KIND binary: $BIN_ARCHS"
 
 # ── Apply the version bump now that the build succeeded ───────
 if [ -n "$BUMP_KIND" ]; then
@@ -309,6 +327,6 @@ else
 fi
 
 BIN_SIZE=$(stat -f "%z" "$UNIVERSAL_BIN" 2>/dev/null || stat --format="%s" "$UNIVERSAL_BIN" 2>/dev/null || echo "0")
-echo "━━━ ✅ Built v$NEW_SHORT (build $NEW_BUILD) — $((BIN_SIZE / 1024)) KB (archs: $(lipo -archs "$UNIVERSAL_BIN" | tr '\n' ' '))"
+echo "━━━ ✅ Built v$NEW_SHORT (build $NEW_BUILD) — $((BIN_SIZE / 1024)) KB (archs: $BIN_ARCHS)"
 echo "━━━ App: $SCRIPT_DIR/$APP_BUNDLE"
 echo "━━━ Run: open '$APP_BUNDLE'"
