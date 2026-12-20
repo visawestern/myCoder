@@ -45,6 +45,58 @@ struct TurnArtifactActionLogicTests {
         #expect(TurnArtifactActionLogic.availableURL(for: artifact, projectRoot: root.path) == nil)
     }
 
+    @Test("Кнопка HTML берёт браузер по HTTPS, а открывает точный локальный файл")
+    func browserActionUsesDefaultWebHandler() throws {
+        let root = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = "Мой отчёт #2.HTM"
+        let file = root.appendingPathComponent(path)
+        try Data("<!doctype html><title>local fixture</title>".utf8).write(to: file)
+        let event = MessagePartContent.toolCall(
+            name: "write_file", args: #"{"path":"Мой отчёт #2.HTM"}"#, result: "ok", callID: "fixture")
+        let artifact = try #require(TurnArtifactsLogic.artifacts(from: [event], projectRoot: root.path).first)
+        let browser = URL(fileURLWithPath: "/Applications/Fixture Browser.app")
+        let editor = URL(fileURLWithPath: "/Applications/Fixture Editor.app")
+        var queries: [URL] = []
+        var opened: [[URL]] = []
+        let action: (URL) -> Void = { url in
+            TurnArtifactActionLogic.openInBrowser(fileURL: url, handler: { candidate in
+                queries.append(candidate)
+                return candidate.scheme == "https" ? browser : editor
+            }, open: { file, app in opened.append([file, app]) })
+        }
+
+        TurnArtifactActionLogic.perform(artifact, projectRoot: root.path, action: action)
+        #expect(queries.map(\.scheme) == ["https"])
+        #expect(opened == [[file, browser]])
+
+        try FileManager.default.removeItem(at: file)
+        TurnArtifactActionLogic.perform(artifact, projectRoot: root.path, action: action)
+        #expect(queries.count == 1)
+        #expect(opened.count == 1)
+    }
+
+    @Test("Отсутствие браузера не отправляет файл в редактор; другие пути не запрашивают обработчик")
+    func browserActionDoesNotFallBack() throws {
+        let root = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let html = root.appendingPathComponent("page.html")
+        let text = root.appendingPathComponent("readme.txt")
+        try Data().write(to: html)
+        try Data().write(to: text)
+        let remote = try #require(URL(string: "https://example.invalid/page.html"))
+        var queries: [URL] = []
+        var opened = 0
+        for url in [html, text, remote] {
+            TurnArtifactActionLogic.openInBrowser(fileURL: url, handler: { candidate in
+                queries.append(candidate)
+                return nil
+            }, open: { _, _ in opened += 1 })
+        }
+        #expect(queries.map(\.scheme) == ["https"])
+        #expect(opened == 0)
+    }
+
     @Test("Подтверждённая копия байт-в-байт; исчезнувший источник не меняет назначение")
     func saveChecksFileAfterDestinationChoice() throws {
         let root = try makeDirectory()

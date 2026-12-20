@@ -249,12 +249,12 @@ package enum BackgroundCommandLogic {
     ///
     /// - Input: завершённая задача центра.
     /// - Output: `.toolCall` с командой в аргументах и результатом.
-    /// - What: вывод фона пользователь открывает сам в закрытом по умолчанию
-    ///   спойлере; в ленту инъекции идёт только компактная строка завершения.
-    /// - Dependencies: `renderResult`.
+    /// - What: сохраняет только отображаемую команду для спойлера и истории;
+    ///   исходная команда остаётся в задаче для явного копирования из терминала.
+    /// - Dependencies: `renderResult`, `BackgroundCommandTask.displayCommand`.
     package static func completionPart(for task: BackgroundCommandTask) -> MessagePartContent {
         let rendered = renderResult(output: task.output, exitCode: task.exitCode ?? -1)
-        let object: [String: Any] = ["command": task.command, "background": "true"]
+        let object: [String: Any] = ["command": task.displayCommand, "background": "true"]
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data()
         let args = String(data: data, encoding: .utf8) ?? #"{"background":"true","command":""}"#
         return .toolCall(name: completionToolName, args: args, result: rendered, callID: task.id)

@@ -3,6 +3,24 @@ import Foundation
 import MyCoderCore
 import MyCoderStorage
 
+extension MessageStore.SessionFeed {
+    /// - Input: history rows from this feed's own session, in display order.
+    /// - Output: the same rows and ordering, with current detached snapshots restored.
+    /// - What: moves each returned stream into the visible lane exactly once.
+    /// - Dependencies: `detachedStreaming`, `Message.id`.
+    package mutating func restoreDetachedStreaming(in rows: [Message]) -> [Message] {
+        guard !detachedStreaming.isEmpty, !rows.isEmpty else { return rows }
+        let returnedIDs = Set(rows.map(\.id))
+        var restored: [String: Message] = [:]
+        detachedStreaming.removeAll { message in
+            guard returnedIDs.contains(message.id) else { return false }
+            restored[message.id] = message
+            return true
+        }
+        return rows.map { restored[$0.id] ?? $0 }
+    }
+}
+
 extension MessageStore {
     // MARK: - Navigator jump and bidirectional paging
 
@@ -68,35 +86,28 @@ extension MessageStore {
         ) else { return false }
 
         let repairedMessages = InterruptedTurnRepairLogic.repaired(window.messages)
-        // Живой стрим не хороним DB-копией: как в loadFromDatabase, in-memory
-        // стримящие строки поверх отремонтированного хвоста.
-        let liveByID = Dictionary(
-            uniqueKeysWithValues: (feeds[sessionId]?.messages ?? [])
-                .filter(\.isStreaming).map { ($0.id, $0) }
-        )
-        var mergedMessages = repairedMessages
-        for index in mergedMessages.indices {
-            if let live = liveByID[mergedMessages[index].id] {
-                mergedMessages[index] = live
-            }
-        }
         objectWillChange.send()
+        guard currentSessionID == sessionId else { return false }
         var feed = feeds[sessionId] ?? SessionFeed()
-        feed.messages = mergedMessages
-        // F-R7-2: живые стримы вне окна уходят в detached, а не выбрасываются.
+        // A live row must occupy exactly one lane. Returning to the part of
+        // history that contains it brings its newest in-memory copy back.
+        let liveByID = Dictionary(
+            feed.messages.lazy.filter(\.isStreaming).map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let restored = feed.restoreDetachedStreaming(in: repairedMessages)
         let windowIDs = Set(repairedMessages.map(\.id))
-        let evicted = (feeds[sessionId]?.messages ?? []).filter {
+        let evicted = feed.messages.filter {
             $0.isStreaming && !windowIDs.contains($0.id)
         }
-        var stash = feed.detachedStreaming
         for message in evicted {
-            if let existing = stash.firstIndex(where: { $0.id == message.id }) {
-                stash[existing] = message
+            if let existing = feed.detachedStreaming.firstIndex(where: { $0.id == message.id }) {
+                feed.detachedStreaming[existing] = message
             } else {
-                stash.append(message)
+                feed.detachedStreaming.append(message)
             }
         }
-        feed.detachedStreaming = stash
+        feed.messages = restored.map { liveByID[$0.id] ?? $0 }
         feed.windowStart = window.startIndex
         feed.hasMoreMessages = window.hasOlder
         feed.hasNewerMessages = window.hasNewer
@@ -112,7 +123,7 @@ extension MessageStore {
             into: feed.navigatorIndex
         )
         feeds[sessionId] = feed
-        scheduleMarkdownPrewarm(for: repairedMessages)
+        scheduleMarkdownPrewarm(for: feed.messages)
         refreshStreamingSessions()
         return true
     }
@@ -149,10 +160,11 @@ extension MessageStore {
             return false
         }
         objectWillChange.send()
-        feed.messages.append(contentsOf: fresh)
+        let restored = feed.restoreDetachedStreaming(in: fresh)
+        feed.messages.append(contentsOf: restored)
         feed.hasNewerMessages = page.hasMore
         feeds[sessionId] = feed
-        scheduleMarkdownPrewarm(for: fresh)
+        scheduleMarkdownPrewarm(for: restored)
         return true
     }
 

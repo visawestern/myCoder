@@ -20,6 +20,18 @@ package enum TurnArtifactActionLogic {
         action(url)
     }
 
+    /// - Input: a local HTML file, registered-handler lookup and explicit app opener.
+    /// - Output: opens the selected file with the HTTPS handler, if there is one.
+    /// - What: looks up the default browser without navigating to a website;
+    ///   never falls back to the file-extension handler, which can be an editor.
+    /// - Dependencies: URL, TurnArtifactsLogic.opensInBrowser, injected lookup and opener.
+    package static func openInBrowser(fileURL: URL, handler: (URL) -> URL?, open: (URL, URL) -> Void) {
+        guard fileURL.isFileURL, TurnArtifactsLogic.opensInBrowser(fileURL.path),
+              let schemeProbe = URL(string: "https://example.invalid/"),
+              let browser = handler(schemeProbe) else { return }
+        open(fileURL, browser)
+    }
+
     /// - Input: source selected from the card and destination confirmed by the user.
     /// - Output: a copy at the destination, or no write for a stale source or same file URL.
     /// - What: revalidate the source after the save panel and write the copy atomically.

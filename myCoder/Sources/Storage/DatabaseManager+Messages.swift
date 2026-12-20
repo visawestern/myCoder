@@ -7,7 +7,7 @@ extension DatabaseManager {
     
     /// - Input: id, сессия, роль, контент, модель/провайдер, reasoning, usage, metadata.
     /// - Output: нет.
-    /// - What: вставляет сообщение в таблицу.
+    /// - What: вставляет новое сообщение или обновляет его в прежнем чате.
     /// - Dependencies: `db`, `messages`, `UsageCapture`.
     package func insertMessage(
         id: String,
@@ -33,9 +33,10 @@ extension DatabaseManager {
         // строку в порядке (created_at,rowid), на котором стоит вся пагинация
         // и навигатор, а FTS-копия осиротевала (DELETE-триггер на REPLACE
         // не срабатывает). UPDATE сохраняет rowid и created_at; FTS ведёт
-        // messages_au. Вставка — только для новых id.
+        // messages_au. Вставка — только для новых id. Если id уже
+        // принадлежит другому чату, его PRIMARY KEY отклонит вставку:
+        // чужая строка и её части не трогаются, без отдельного поиска.
         let setters: [SQLite.Setter] = [
-            messageSessionId <- sessionId,
             messageRole <- role,
             messageContent <- content,
             messageModelId <- modelId ?? usage?.modelID,
@@ -47,7 +48,8 @@ extension DatabaseManager {
             messageMetadata <- metadata,
             messageIsFinished <- isFinished,
         ]
-        let updatedCount = try db.run(messages.filter(messageId == id).update(setters))
+        let ownedRow = messages.filter(messageId == id && messageSessionId == sessionId)
+        let updatedCount = try db.run(ownedRow.update(setters))
         if updatedCount == 0 {
             try db.run(messages.insert(
                 messageId <- id,

@@ -153,6 +153,67 @@ struct MessageStoreBridgeProtocolTests {
         #expect(store.jumpToMessage(sessionId: "s1", messageID: "m"))
     }
 
+    enum ReturnPath: CaseIterable, Sendable { case jump, older, newer, prepared }
+
+    @Test("Navigation returns the live snapshot to one lane, not the abandoned disk copy",
+          arguments: ReturnPath.allCases)
+    func returningToDetachedStreamingRow(path: ReturnPath) throws {
+        let session = "owner"
+        let bridge = FakeBridge()
+        bridge.tail = [msg("tail")]
+        bridge.totalCount = 4
+        let store = MessageStore(bridge: bridge)
+        store.loadFromDatabase(sessionId: session)
+        store.append(Message(id: "live", role: .assistant, content: "live partial",
+                             isStreaming: true, isFinished: false), to: session)
+        bridge.window = MessageWindow(messages: [msg("middle")], startIndex: 2, totalCount: 5)
+        try #require(store.jumpToMessage(sessionId: session, messageID: "middle"))
+        #expect(store.feeds[session]?.detachedStreaming.map(\.id) == ["live"])
+        #expect(!store.messages.contains { $0.id == "live" })
+        #expect(store.streamingSessionIDs == [session])
+        store.update(id: "live") { $0.content += " + held chunk" }
+
+        // A closed/reopened SQLite row does not carry the transient in-memory
+        // isStreaming flag. Only the separate dead row should be repaired.
+        let stale = Message(id: "live", role: .assistant, content: "Waiting for fixture to respond…",
+                            isFinished: false)
+        let dead = Message(id: "dead", role: .assistant, content: "Waiting for obsolete to respond…",
+                           isFinished: false)
+        let disk = [stale, dead]
+        switch path {
+        case .jump:
+            bridge.window = MessageWindow(messages: disk, startIndex: 3, totalCount: 5)
+            #expect(store.jumpToMessage(sessionId: session, messageID: "live"))
+        case .older:
+            bridge.older = (disk, false)
+            #expect(store.loadOlderFromDatabase(sessionId: session, pageSize: 2))
+        case .newer:
+            bridge.newer = (disk, false)
+            #expect(store.loadNewerFromDatabase(sessionId: session, pageSize: 2))
+        case .prepared:
+            var feed = try #require(store.feeds[session])
+            let page = PreparedOlderPage(start: 2, fresh: InterruptedTurnRepairLogic.repaired(disk),
+                                         hasMore: false, olderUserMessageCount: 0, renderedRows: [:])
+            #expect(store.applyPreparedOlderPage(page, to: &feed, sessionId: session))
+        }
+
+        let live = try #require(store.messages.first { $0.id == "live" })
+        #expect(live.content == "live partial + held chunk")
+        #expect(live.isStreaming && !live.isFinished && !live.wasInterrupted)
+        #expect(store.messages.first { $0.id == "dead" }?.wasInterrupted == true)
+        #expect(store.feeds[session]?.detachedStreaming.isEmpty == true)
+        #expect(store.streamingSessionIDs == [session])
+
+        store.update(id: "live") {
+            $0.content += " + final"
+            $0.isFinished = true
+            $0.setStreaming(false)
+        }
+        #expect(store.messages.filter { $0.id == "live" }.count == 1)
+        #expect(store.messages.first { $0.id == "live" }?.content == "live partial + held chunk + final")
+        #expect(store.streamingSessionIDs.isEmpty)
+    }
+
     @Test("resetToTail не хоронит живой стрим DB-копией с отремонтированным хвостом")
     func resetToTailKeepsLiveStream() {
         let bridge = FakeBridge()

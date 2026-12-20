@@ -60,4 +60,30 @@ struct BackgroundCompletionRedactionTests {
         #expect(BackgroundCommandLogic.renderResult(output: "", exitCode: 0) == "(нет вывода)\n(exit 0)")
         #expect(BackgroundCommandLogic.renderResult(output: "готово ✓", exitCode: 0) == "готово ✓\n(exit 0)")
     }
+
+    @Test("Timeline receipt serializes only the display command", arguments: [false, true])
+    func completionCommandMasksBeforeSerialization(containsSecret: Bool) throws {
+        let sample = "fixture-\(UUID().uuidString)/\"\\\n雪-end"
+        SecretRedactor.register(sample)
+        let prefix = "команда 📘 "
+        let suffix = " — конец"
+        let command = prefix + (containsSecret ? sample : #"обычный\путь/«雪»"#) + suffix
+        let shown = containsSecret ? prefix + SecretRedactor.mask(sample) + suffix : command
+        var task = BackgroundCommandTask(id: "command-receipt", command: command, workingDirectory: "")
+        task.output = "готово ✓"
+        task.exitCode = 17
+
+        let receipt = BackgroundCommandLogic.completionPart(for: task)
+        guard case let .toolCall(name, args, result, callID) = receipt else {
+            Issue.record("Expected a background completion card")
+            return
+        }
+        let decoded = try #require(JSONSerialization.jsonObject(with: Data(args.utf8)) as? [String: String])
+        #expect(decoded == ["background": "true", "command": shown])
+        #expect(!args.contains(String(sample.prefix(32))))
+        #expect(name == BackgroundCommandLogic.completionToolName)
+        #expect(result == "готово ✓\n(exit 17)")
+        #expect(callID == task.id)
+        #expect(task.command == command)
+    }
 }

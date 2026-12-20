@@ -60,7 +60,7 @@ package struct TurnArtifactsBlock: View {
                 }
                 if TurnArtifactsLogic.opensInBrowser(artifact.path) {
                     action("safari", L.t("Open in browser"), artifact: artifact) { url in
-                        ChatFileOpenLogic.open(fileURL: url, applicationURL: nil)
+                        ChatFileOpenLogic.openInSystemBrowser(fileURL: url)
                     }
                 }
                 action("arrow.up.right.square", L.t("Open"), artifact: artifact) { url in
@@ -86,6 +86,7 @@ package struct TurnArtifactsBlock: View {
             Image(systemName: icon).interfaceFont(size: 10)
         }
         .buttonStyle(HandCursorButtonStyle())
+        .accessibilityLabel(Text(help))
         .help(help)
     }
 

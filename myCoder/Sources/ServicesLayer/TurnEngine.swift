@@ -205,8 +205,10 @@ package actor TurnEngine {
                 let begin = timeline.begin(.repair)
                 let repair = await repairer.repair(response: text, finishReason: finishReason,
                                                    conversation: conversation)
+                // Stop can arrive while either repair request is suspended.
+                // Keep that time in repair, and never present a late result as complete.
+                try Task.checkCancellation()
                 repairTimedOut = repair.timedOut && repair.calls.isEmpty
-                if repairTimedOut { try Task.checkCancellation() }
                 calls = repair.calls.map { call in
                     NativeToolCall(id: UUID().uuidString, name: call.name,
                                    arguments: NativeToolCall.jsonArguments(call.arguments),

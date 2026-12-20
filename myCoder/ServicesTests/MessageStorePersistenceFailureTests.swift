@@ -50,6 +50,32 @@ struct MessageStorePersistenceFailureTests {
         #expect(feed.hasUnsavedHistoryChanges)
     }
 
+    @Test("A message ID already used in another chat leaves only the failed chat unsaved")
+    func collidingMessageIsVisibleButNotAcknowledged() throws {
+        let fixture = try makeFixture()
+        defer { cleanup(fixture.home) }
+        let store = fixture.store
+        try fixture.db.insertProject(id: "fixture-project", name: "Fixture", path: fixture.home.path)
+        for session in ["chat-a", "chat-b"] {
+            try fixture.db.insertSession(id: session, projectId: "fixture-project", title: session,
+                                         directory: fixture.home.path)
+        }
+        store.currentSessionID = "chat-a"
+        store.append(Message(id: "duplicate", role: .user, content: "owner"), to: "chat-a")
+        #expect(!store.hasUnsavedHistoryChanges)
+
+        store.currentSessionID = "chat-b"
+        store.append(Message(id: "duplicate", role: .user, content: "not saved"), to: "chat-b")
+        #expect(store.messages.first?.content == "not saved")
+        #expect(store.hasUnsavedHistoryChanges)
+        #expect(try fixture.db.query("SELECT session_id FROM messages WHERE id = 'duplicate'").first?.first as? String
+                == "chat-a")
+
+        store.currentSessionID = "chat-a"
+        #expect(store.messages.first?.content == "owner")
+        #expect(!store.hasUnsavedHistoryChanges)
+    }
+
     @Test("A failed final part rolls back previous body and parts and displays an unsaved notice")
     func failedFinalSaveKeepsPriorDurablePayload() throws {
         let fixture = try makeFixture()

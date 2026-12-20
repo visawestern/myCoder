@@ -96,7 +96,7 @@ package struct DirectChatStreamAccumulator: Sendable {
             // A provider may resend the whole message instead of a delta.
             if let message = choice.message {
                 if applyFullMessage(message) { changed = true }
-                if ingestFullToolCalls(message.toolCalls) { changed = true }
+                if replaceFullToolCalls(message.toolCalls) { changed = true }
             }
         }
         // Ollama-native shape, in case the endpoint proxies /api/chat.
@@ -137,17 +137,23 @@ package struct DirectChatStreamAccumulator: Sendable {
         )
     }
 
-    /// - Input: `message.tool_calls` из не-SSE чанка (позиция = index).
-    /// - Output: true, если что-то принято.
-    /// - What: приводит полную форму к потоковой и склеивает тем же кодом.
+    /// - Input: `message.tool_calls` из полного SSE-снимка (позиция = index).
+    /// - Output: true, если снимок изменил принятые вызовы.
+    /// - What: заменяет предшествующие фрагменты целиком, чтобы JSON аргументов
+    ///   не дописывался дважды; пустой снимок без имени не стирает фрагменты.
     /// - Dependencies: `NativeToolCallAccumulator.ingest`.
-    private mutating func ingestFullToolCalls(_ calls: [ToolCallDelta]) -> Bool {
+    private mutating func replaceFullToolCalls(_ calls: [ToolCallDelta]) -> Bool {
+        guard !calls.isEmpty else { return false }
         let indexed = calls.enumerated().map { position, call -> ToolCallDelta in
             var copy = call
             copy.index = position
             return copy
         }
-        return nativeToolCalls.ingest(indexed)
+        var replacement = NativeToolCallAccumulator()
+        replacement.ingest(indexed)
+        guard replacement.calls.contains(where: \.isComplete), replacement != nativeToolCalls else { return false }
+        nativeToolCalls = replacement
+        return true
     }
 
     /// - Input: one decoded SSE payload.
