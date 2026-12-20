@@ -3,6 +3,7 @@ import Foundation
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 @MainActor
 @Suite("Provider management")
@@ -29,9 +30,8 @@ struct ProviderManagementTests {
         )
     }
 
-    private func makeDefaults() -> (UserDefaults, String) {
-        let suite = "ProviderManagementTests.\(UUID().uuidString)"
-        return (UserDefaults(suiteName: suite)!, suite)
+    private func makeDefaults() -> TestDefaults {
+        TestDefaults("ProviderManagementTests")
     }
 
     @Test("removingDuplicates: строки с одинаковым id сворачиваются в первую")
@@ -122,8 +122,8 @@ struct ProviderManagementTests {
 
     @Test("Disabled models are tracked per provider")
     func disabledModelsAreStoredPerProvider() {
-        let (defaults, suite) = makeDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = makeDefaults()
+        defer { defaults.removeDomain() }
 
         DisabledModelStore.setDisabled(true, providerID: "p1", modelID: "m1", defaults: defaults)
         #expect(DisabledModelStore.isDisabled(providerID: "p1", modelID: "m1", defaults: defaults))
@@ -165,8 +165,8 @@ struct ProviderManagementTests {
 
     @Test("Local providers can be edited, disabled, pruned and deleted")
     func localProviderLifecycle() {
-        let (defaults, suite) = makeDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = makeDefaults()
+        defer { defaults.removeDomain() }
 
         let config = LocalProviderConfig(id: "ollama-local", kind: .strata, models: ["a", "b"])
         LocalProviderLogic.save([config], defaults: defaults)

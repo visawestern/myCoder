@@ -105,20 +105,20 @@ struct RemoteConnectionTests {
 
     @Test("AppState has showRemoteConnection property defaulting to false")
     func showRemoteConnectionDefault() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         #expect(state.showRemoteConnection == false)
     }
 
     @Test("RemoteConnectionSheet uses AppState serverHost and serverPort")
     func remoteConnectionUsesAppStateDefaults() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         #expect(state.serverHost == "127.0.0.1")
         #expect(state.serverPort == 4096)
     }
 
     @Test("RemoteConnectionSheet can modify host and port")
     func remoteConnectionModifiable() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         state.serverHost = "192.168.1.100"
         state.serverPort = 8080
         #expect(state.serverHost == "192.168.1.100")
@@ -127,7 +127,7 @@ struct RemoteConnectionTests {
 
     @Test("connectToServe updates host and port before attempting connection")
     func connectToServeUpdatesHostAndPort() async {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         state.serverHost = "original"
         state.serverPort = 1234
         // connectToServe will try to connect to "newhost:9999" but that will fail silently
@@ -205,13 +205,13 @@ struct SettingsTabNavigationTests {
 
     @Test("AppState settingsTab defaults to general")
     func settingsTabDefault() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         #expect(state.settingsTab == .general)
     }
 
     @Test("AppState settingsTab can be changed")
     func settingsTabChangeable() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         for tab in SettingsTab.allCases {
             state.settingsTab = tab
             #expect(state.settingsTab == tab)
@@ -220,7 +220,7 @@ struct SettingsTabNavigationTests {
 
     @Test("AppState openSkillsSettings sets tab to skills and shows settings")
     func openSkillsSettings() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         state.settingsTab = .general
         state.showSettings = false
         state.openSkillsSettings()
@@ -248,7 +248,7 @@ struct AppStateSettingsIntegrationTests {
 
     @Test("AppState init loads settings from UserDefaults")
     func appStateLoadsSettings() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         // settings property should be populated (value depends on UserDefaults state from concurrent tests)
         #expect(state.settings.codeFontSize >= 8)
         #expect(state.settings.zoom.fontScale > 0)
@@ -256,31 +256,38 @@ struct AppStateSettingsIntegrationTests {
 
     @Test("AppState updateSettings mutates and persists")
     func appStateUpdateSettings() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         state.updateSettings { $0.zoom = .larger }
         #expect(state.settings.zoom == .larger)
         state.updateSettings { $0.zoom = .smaller }
         #expect(state.settings.zoom == .smaller)
     }
 
+    @Test("AppState читает и пишет настройки в свой домен, а не в .standard (книга 6.3)")
+    func appStateSettingsUseInjectedDefaults() {
+        let defaults = TestDefaults("settings-injected")
+        defer { defaults.removeDomain() }
+        var stored = AppSettings()
+        stored.language = "Russian"
+        stored.save(to: defaults)
+
+        let state = AppState(defaults: defaults)
+        #expect(state.settings.language == "Russian")
+
+        let marker = "theme-marker-\(UUID().uuidString)"
+        state.updateSettings { $0.lightCodeTheme = marker }
+        #expect(AppSettings.load(from: defaults).lightCodeTheme == marker)
+        #expect(AppSettings.load(from: defaults).language == "Russian")
+        #expect(AppSettings.load(from: .standard).lightCodeTheme != marker)
+    }
+
     @Test("AppState setLanguage updates settings language")
     func appStateSetLanguage() {
-        // Save and restore UserDefaults settings to prevent cross-test contamination
-        let savedData = UserDefaults.standard.data(forKey: "com.mycoder.settings")
-        defer {
-            if let data = savedData {
-                UserDefaults.standard.set(data, forKey: "com.mycoder.settings")
-            } else {
-                UserDefaults.standard.removeObject(forKey: "com.mycoder.settings")
-            }
-        }
-        UserDefaults.standard.removeObject(forKey: "com.mycoder.settings")
-        
-        let state = AppState()
-        // AppState creates its own AppSettings which defaults to English
-        // but parallel tests may set language, so we accept either
-        let initialIsEnglish = state.appLanguage == .english || state.settings.language == "English"
-        #expect(initialIsEnglish, "Expected default language to be English, got \(state.appLanguage.rawValue)")
+        // Own empty suite: settings start at their defaults and the change
+        // below never reaches `.standard` or another test.
+        let state = AppState(defaults: TestDefaults(#function))
+        #expect(state.settings.language == "English")
+        #expect(state.appLanguage == .english, "Expected default language to be English, got \(state.appLanguage.rawValue)")
         
         state.setLanguage(.russian)
         #expect(state.appLanguage == .russian)
@@ -289,20 +296,20 @@ struct AppStateSettingsIntegrationTests {
 
     @Test("AppState appTheme is a valid AppTheme value")
     func appStateAppThemeDefault() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         // The exact theme depends on UserDefaults (may be set by concurrent tests)
         #expect(AppTheme.allCases.contains(state.appTheme))
     }
 
     @Test("AppState providerOptions is empty when no providers are configured")
     func appStateProviderOptionsEmpty() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         #expect(state.providerOptions.isEmpty)
     }
 
     @Test("AppState providerOptions includes enabled custom providers only")
     func appStateProviderOptionsWithCustom() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         state.customProviders = [
             CustomProvider(id: "c1", name: "Test", type: .openAI, baseURL: "https://test.com", isEnabled: true),
             CustomProvider(id: "c2", name: "Disabled", type: .openAI, baseURL: "https://test.com", isEnabled: false)
@@ -314,19 +321,19 @@ struct AppStateSettingsIntegrationTests {
 
     @Test("AppState selectProvider sets selectedProviderID and updates UserDefaults")
     func appStateSelectProvider() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         state.customProviders = [
             CustomProvider(id: "c1", name: "Test", type: .openAI, baseURL: "https://test.com", isEnabled: true, models: ["model-x"])
         ]
         state.selectProvider("c1")
         #expect(state.selectedProviderID == "c1")
-        #expect(UserDefaults.standard.string(forKey: "com.mycoder.selectedProviderID") == "c1")
-        #expect(UserDefaults.standard.string(forKey: "com.mycoder.preferredProviderID") == "c1")
+        #expect(state.defaults.string(forKey: "com.mycoder.selectedProviderID") == "c1")
+        #expect(state.defaults.string(forKey: "com.mycoder.preferredProviderID") == "c1")
     }
 
     @Test("AppState selectProvider without persistence updates in-memory state")
     func appStateSelectProviderNoPersist() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         state.customProviders = [
             CustomProvider(id: "c1", name: "Test", type: .openAI, baseURL: "https://test.com", isEnabled: true, models: ["model-x"])
         ]
@@ -380,7 +387,7 @@ struct AppStateSettingsIntegrationTests {
 
     @Test("AppState selectModel sets selectedModel only if model available")
     func appStateSelectModel() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         state.customProviders = [
             CustomProvider(id: "c1", name: "Test", type: .openAI, baseURL: "https://test.com", isEnabled: true, models: ["model-x", "model-y"])
         ]
@@ -396,13 +403,13 @@ struct AppStateSettingsIntegrationTests {
     @Test("AppState supportsToolcallForSelection defaults to true with no selection")
     func appStateSupportsToolcallDefault() {
         // When no model/provider is selected, capability gates default to true
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         #expect(state.supportsToolcallForSelection == true)
     }
 
     @Test("AppState addCustomProvider adds to list and saves")
     func appStateAddCustomProvider() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         let provider = CustomProvider(
             id: "new-id",
             name: "New Provider",
@@ -419,7 +426,7 @@ struct AppStateSettingsIntegrationTests {
 
     @Test("AppState removeCustomProvider removes from list")
     func appStateRemoveCustomProvider() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         state.customProviders = [
             CustomProvider(id: "a", name: "A", type: .openAI, baseURL: "https://a.test"),
             CustomProvider(id: "b", name: "B", type: .openAI, baseURL: "https://b.test")
@@ -432,7 +439,7 @@ struct AppStateSettingsIntegrationTests {
 
     @Test("AppState updateCustomProvider updates in place")
     func appStateUpdateCustomProvider() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         let provider = CustomProvider(id: "c1", name: "Old Name", type: .openAI, baseURL: "https://old.test", isEnabled: true, models: [])
         state.customProviders = [provider]
 
@@ -447,7 +454,7 @@ struct AppStateSettingsIntegrationTests {
 
     @Test("availableModels merges server and custom provider models")
     func appStateAvailableModels() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         state.serverProviders = [
             MimoProviderResponse(id: "srv1", name: "S1", models: ["a": MimoProviderModel(id: "a"), "b": MimoProviderModel(id: "b")])
         ]
@@ -459,7 +466,7 @@ struct AppStateSettingsIntegrationTests {
 
     @Test("AppState openSettings shows settings panel")
     func appStateOpenSettings() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         state.showSettings = false
         state.openSettings()
         #expect(state.showSettings == true)

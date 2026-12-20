@@ -102,12 +102,15 @@ package enum ChatHTMLBook {
     }
 
     /// - Input: активность инструмента.
-    /// - Output: HTML-блок с аргументами и результатом.
-    /// - What: экранирует текст и добавляет секцию результата.
+    /// - Output: HTML-блок с аргументами, статусом незавершённого вызова и результатом.
+    /// - What: экранирует текст и добавляет секции статуса и результата.
     /// - Dependencies: `MarkdownBookRenderer.escape`, `ChatExportLogic.ToolActivity`.
     private static func toolBlock(_ tool: ChatExportLogic.ToolActivity) -> String {
         var body = "<div class=\"tool-label\">Arguments</div><pre>"
             + MarkdownBookRenderer.escape(tool.arguments) + "</pre>"
+        if let state = tool.state {
+            body += "<div class=\"tool-label\">Status: " + MarkdownBookRenderer.escape(state) + "</div>"
+        }
         if let result = tool.result, !result.isEmpty {
             body += "<div class=\"tool-label\">Result</div><pre>"
                 + MarkdownBookRenderer.escape(result) + "</pre>"

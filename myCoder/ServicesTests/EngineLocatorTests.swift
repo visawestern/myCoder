@@ -3,6 +3,7 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 /// Покрытие `EngineLocator`: verify (рабочий бандл с исполняемым бинарём и
 /// Info.plist → версия; бинарник не исполняемый → nil; бинарник без
@@ -78,10 +79,11 @@ struct EngineLocatorTests {
     func locateConfigured() throws {
         let app = try makeFakeEngine()
         defer { try? FileManager.default.removeItem(at: app) }
-        UserDefaults.standard.set(app.path, forKey: "engine.path")
-        defer { UserDefaults.standard.removeObject(forKey: "engine.path") }
+        let defaults = TestDefaults("engine-locate-configured")
+        defer { defaults.removeDomain() }
+        defaults.set(app.path, forKey: "engine.path")
 
-        let info = EngineLocator.locate()
+        let info = EngineLocator.locate(defaults: defaults)
         #expect(info?.appURL == app)
         #expect(info?.version == "156.0.0")
     }
@@ -90,13 +92,14 @@ struct EngineLocatorTests {
     func locateFallthrough() throws {
         let missing = FileManager.default.temporaryDirectory
             .appendingPathComponent("mycoder-engine-\(UUID().uuidString).app").path
-        UserDefaults.standard.set(missing, forKey: "engine.path")
-        defer { UserDefaults.standard.removeObject(forKey: "engine.path") }
+        let defaults = TestDefaults("engine-locate-fallthrough")
+        defer { defaults.removeDomain() }
+        defaults.set(missing, forKey: "engine.path")
 
         // На машине без AntiBrowser-сборки locate честно отдаёт nil.
         // (Если движок установлен — тест проверяет fallthrough-ветку:
         // невалидный конфиг не мешает найти реальный.)
-        if let info = EngineLocator.locate() {
+        if let info = EngineLocator.locate(defaults: defaults) {
             #expect(info.appURL.path != missing, "битый путь не возвращается")
         }
     }

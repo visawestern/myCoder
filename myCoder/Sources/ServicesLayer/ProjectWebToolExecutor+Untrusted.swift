@@ -13,20 +13,44 @@ extension ProjectWebToolExecutor {
     /// - Input: вызов, уже прошедший гейты `execute`.
     /// - Output: результат инструмента; вывод внешнего источника — внутри
     ///   `<untrusted source="…">…</untrusted>`.
-    /// - What: сетевой источник (веб, браузер, поиск, MCP) записывается в
-    ///   `untrustedSources` хода — с этого момента мутирующие вызовы идут
-    ///   через одобрение; первое такое чтение хода пишет предупреждение в
-    ///   консоль чата.
-    /// - Dependencies: `dispatchTool`, `UntrustedToolOutput`,
-    ///   `TurnUntrustedSources`, `ChatConsoleLog`.
+    /// - What: внешний источник (веб, браузер, поиск, MCP, чтение файла вне
+    ///   проекта) записывается в `untrustedSources` хода — с этого момента
+    ///   мутирующие вызовы идут через одобрение; первое такое чтение хода
+    ///   пишет предупреждение в консоль чата. Чтение внутри проекта ход не
+    ///   заражает.
+    /// - Dependencies: `dispatchTool`, `untrustedSource(for:)`,
+    ///   `UntrustedToolOutput`, `TurnUntrustedSources`, `ChatConsoleLog`.
     func run(_ call: WebToolCall) async -> String {
         let result = await dispatchTool(call)
-        guard let source = UntrustedToolOutput.source(for: call, projectRoot: projectRoot) else {
+        guard let source = untrustedSource(for: call) else {
             return result
         }
-        if UntrustedToolOutput.taintsTurn(call), untrustedSources.record(source) {
+        if untrustedSources.record(source) {
             await recordConsole(UntrustedToolOutput.consoleWarning(source: source))
         }
         return UntrustedToolOutput.wrap(result, source: source)
+    }
+
+    /// Внешний источник вызова для этого исполнителя (книга, п. 8.2).
+    ///
+    /// - Input: вызов модели.
+    /// - Output: метка источника (`web_fetch:…`, `mcp:…`, `read_file:/путь`)
+    ///   или nil для доверенного вывода (проект, хост).
+    /// - What: граница проекта — корень этого исполнителя, поэтому файл вне
+    ///   проекта распознаётся одинаково в `run` и в `TurnEngine`.
+    /// - Dependencies: `UntrustedToolOutput.source`.
+    package func untrustedSource(for call: WebToolCall) -> String? {
+        UntrustedToolOutput.source(for: call, projectRoot: projectRoot)
+    }
+
+    /// Источник для `TurnEngine` (`TurnToolExecuting`).
+    ///
+    /// - Input: вызов инструмента.
+    /// - Output: метка внешнего источника или nil.
+    /// - What: граница проекта — корень исполнителя: файл вне него тоже
+    ///   внешний источник, как и в `run` (книга, п. 8.2).
+    /// - Dependencies: `untrustedSource(for:)`.
+    package func externalSource(of call: WebToolCall) async -> String? {
+        untrustedSource(for: call)
     }
 }

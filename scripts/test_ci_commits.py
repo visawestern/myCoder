@@ -1,59 +1,175 @@
-"""Проверка плана CI на локальной истории, без GitHub и SwiftPM."""
+"""Проверка плана CI и отчёта diff-coverage на локальной истории, без GitHub и SwiftPM."""
 
+import io
 import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
-from ci_commits import matrix
+import diff_coverage
+from ci_commits import EMPTY_TREE, matrix, pushed_from_env
 
 
-class CommitMatrixTests(unittest.TestCase):
+class GitFixture(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.git("init", "-q")
-        self.base = self.commit("README.md", "base")
-        self.code = self.commit("Example.swift", "let x = 1")
-        self.docs = self.commit("README.md", "docs")
+        self.git("init", "-q", "-b", "main")
 
     def git(self, *args):
         return subprocess.check_output(
             ["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
              "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args],
-            cwd=self.root, text=True
+            cwd=self.root, text=True, stderr=subprocess.DEVNULL
         ).strip()
 
     def commit(self, path, body):
-        (self.root / path).write_text(body)
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(body)
         self.git("add", path)
-        self.git("commit", "-qm", body)
+        self.git("commit", "-qm", body.splitlines()[0] if body else path)
         return self.git("rev-parse", "HEAD")
 
+    def plan(self, event, head, base, pushed=None):
+        with redirect_stderr(io.StringIO()):
+            return matrix(self.root, event, head, base, pushed)["include"]
+
+
+class CommitMatrixTests(GitFixture):
+    def setUp(self):
+        super().setUp()
+        self.base = self.commit("README.md", "base")
+        self.code = self.commit("Example.swift", "let x = 1")
+        self.docs = self.commit("README.md", "docs")
+
     def test_direct_push(self):
-        rows = matrix(self.root, "push", self.code, self.base)["include"]
+        rows = self.plan("push", self.code, self.base)
         self.assertEqual(rows, [dict(sha=self.code, base=self.base, coverage=True)])
 
     def test_multi_push_includes_each_commit_with_own_parent(self):
-        rows = matrix(self.root, "push", self.docs, self.base)["include"]
+        rows = self.plan("push", self.docs, self.base)
         self.assertEqual(rows, [
             dict(sha=self.code, base=self.base, coverage=True),
             dict(sha=self.docs, base=self.code, coverage=False),
         ])
 
-    def test_pr_uses_merge_against_pr_base(self):
-        rows = matrix(self.root, "pull_request", self.docs, self.base)["include"]
+    def test_push_of_two_swift_commits_reports_each_against_its_parent(self):
+        first = self.commit("myCoder/Sources/Core/A.swift", "let a = 1")
+        second = self.commit("myCoder/Sources/Core/B.swift", "let b = 2")
+        rows = self.plan("push", second, self.docs)
+        self.assertEqual(rows, [
+            dict(sha=first, base=self.docs, coverage=True),
+            dict(sha=second, base=first, coverage=True),
+        ])
+
+    def test_pr_without_merge_commit_uses_event_base(self):
+        rows = self.plan("pull_request", self.docs, self.base)
         self.assertEqual(rows, [dict(sha=self.docs, base=self.base, coverage=True)])
 
-    def test_initial_branch_and_rewind_do_not_skip_head(self):
-        for sha, before in [(self.base, "0" * 40), (self.code, self.docs)]:
-            rows = matrix(self.root, "push", sha, before)["include"]
-            self.assertEqual(rows[-1]["sha"], sha)
+    def test_pr_merge_commit_compares_with_its_first_parent(self):
+        self.git("checkout", "-q", "-b", "feature", self.docs)
+        feature = self.commit("Docs.md", "only docs in the PR")
+        self.git("checkout", "-q", "main")
+        # База ушла вперёд Swift-коммитом уже после того, как событие
+        # записало base.sha = self.docs.
+        moved = self.commit("Later.swift", "let later = 1")
+        self.git("merge", "-q", "--no-ff", "-m", "synthetic merge", feature)
+        merge = self.git("rev-parse", "HEAD")
+        rows = self.plan("pull_request", merge, self.docs)
+        # Сравнение с первым родителем: чужой Later.swift не считается
+        # изменением PR, поэтому покрытие Swift для него не требуется.
+        self.assertEqual(rows, [dict(sha=merge, base=moved, coverage=False)])
+
+    def test_first_push_of_branch_checks_head_against_its_parent(self):
+        rows = self.plan("push", self.docs, "0" * 40)
+        self.assertEqual(rows, [dict(sha=self.docs, base=self.code, coverage=False)])
+
+    def test_first_push_of_root_commit_compares_with_empty_tree(self):
+        rows = self.plan("push", self.base, "0" * 40)
+        self.assertEqual(rows, [dict(sha=self.base, base=EMPTY_TREE, coverage=False)])
+
+    def test_rewind_to_existing_sha_still_reports_head(self):
+        rows = self.plan("push", self.code, self.docs)
+        self.assertEqual(rows, [dict(sha=self.code, base=self.base, coverage=True)])
+
+    def test_force_push_with_known_before_reports_only_new_commits(self):
+        self.git("checkout", "-q", "-b", "rewrite", self.code)
+        replaced = self.commit("Replaced.swift", "let r = 1")
+        rows = self.plan("push", replaced, self.docs)
+        self.assertEqual(rows, [dict(sha=replaced, base=self.code, coverage=True)])
+
+    def test_force_push_with_lost_before_uses_event_commit_list(self):
+        lost = "f" * 40  # прежней вершины нет ни в одной ветке checkout
+        first = self.commit("One.swift", "let one = 1")
+        second = self.commit("Two.md", "two")
+        rows = self.plan("push", second, lost, pushed=[first, second])
+        self.assertEqual(rows, [
+            dict(sha=first, base=self.docs, coverage=True),
+            dict(sha=second, base=first, coverage=False),
+        ])
+
+    def test_force_push_with_lost_before_and_no_list_still_reports_head(self):
+        rows = self.plan("push", self.code, "e" * 40, pushed=[])
+        self.assertEqual(rows, [dict(sha=self.code, base=self.base, coverage=True)])
+
+    def test_force_push_list_without_head_appends_head(self):
+        rows = self.plan("push", self.docs, "e" * 40, pushed=[self.code, "not-a-sha"])
+        self.assertEqual([row["sha"] for row in rows], [self.code, self.docs])
 
     def test_invalid_revision_fails_closed(self):
         with self.assertRaises(ValueError):
             matrix(self.root, "push", self.docs, "--all")
+        with self.assertRaises(ValueError):
+            matrix(self.root, "push", "a" * 40, self.base)
+        with self.assertRaises(ValueError):
+            matrix(self.root, "workflow_dispatch", self.docs, self.base)
+
+    def test_pushed_list_from_event_json(self):
+        self.assertEqual(pushed_from_env('["%s"]' % self.code), [self.code])
+        for raw in ["", "null", "{}", "not json", "[1, null]"]:
+            self.assertEqual(pushed_from_env(raw), [])
+
+
+class DiffCoverageReportTests(GitFixture):
+    """Намеренно непокрытая изменённая строка видна в отчёте и роняет порог."""
+
+    def test_uncovered_changed_line_is_listed_and_fails_threshold(self):
+        parent = self.commit("Sources/Calc.swift", "func a() {}\n")
+        sha = self.commit("Sources/Calc.swift",
+                          "func a() {}\nfunc b() {\n    let unused = 1\n}\n")
+        diff = self.git("-c", "core.quotePath=false", "diff", "--unified=0",
+                        parent, sha, "--", "*.swift")
+        source = self.root / "Sources" / "Calc.swift"
+        lcov = f"SF:{source}\nDA:1,3\nDA:2,1\nDA:3,0\nDA:4,1\nend_of_record\n"
+        coverage = diff_coverage.parse_lcov(lcov)
+        changed = diff_coverage.changed_lines(diff)
+        self.assertEqual(changed, {"Sources/Calc.swift": {2, 3, 4}})
+        rows, overall, passed = diff_coverage.report(coverage, changed, str(self.root), 95)
+        self.assertFalse(passed)
+        self.assertAlmostEqual(overall, 200 / 3)
+        text = diff_coverage.render(rows, overall, 95)
+        self.assertIn("Sources/Calc.swift: 2/3", text)
+        self.assertIn("без покрытия: 3", text)
+
+    def test_main_exit_code_follows_threshold(self):
+        directory = Path(tempfile.mkdtemp(dir=self.root))
+        (directory / "c.lcov").write_text(f"SF:{self.root}/X.swift\nDA:1,0\nend_of_record\n")
+        (directory / "c.diff").write_text(
+            "diff --git a/X.swift b/X.swift\n--- /dev/null\n+++ b/X.swift\n@@ -0,0 +1 @@\n+let x = 1\n")
+        argv = ["--lcov", str(directory / "c.lcov"), "--diff", str(directory / "c.diff"),
+                "--root", str(self.root), "--threshold", "95"]
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(diff_coverage.main(argv), 1)
+            self.assertEqual(diff_coverage.main(argv + ["--threshold", "0"]), 0)
+        self.assertIn("без покрытия: 1", output.getvalue())
+
+    def test_selftest_passes(self):
+        with redirect_stdout(io.StringIO()):
+            diff_coverage.selftest()
 
 
 if __name__ == "__main__":

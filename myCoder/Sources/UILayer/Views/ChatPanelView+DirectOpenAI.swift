@@ -136,9 +136,11 @@ extension ChatPanelView {
                 try DirectRequestDispatch.validate(primary, custom: custom, local: local)
                 try DirectRequestDispatch.validate(target, custom: custom, local: local)
             },
-            onProviderHealth: { providerID, state in
-                guard appState.environment.turnPhases.isActive(turn) else { return }
-                appState.environment.providerHealth.record(state, providerID: providerID)
+            onProviderHealth: { report in
+                // Health is a fact about the provider that answered, not about
+                // this turn: a late answer of a superseded turn still updates
+                // its own provider (book 7.3). Stop is filtered by the transport.
+                appState.environment.providerHealth.record(report)
             },
             retryNow: retryNowSignal,
             consoleSessionID: sendSessionID,

@@ -97,12 +97,13 @@ struct ChatExportStreamingTests {
         #expect(compact[1]["state"] as? String == "finished")
     }
 
-    @Test("законченный, но оборванный лимитом ответ не переписывается")
-    func finishedCutAnswerKeepsContent() {
+    @Test("законченный, но оборванный посреди блока ответ — interrupted, блок вынесен")
+    func finishedCutAnswerIsInterrupted() {
         let message = Message(role: .assistant, content: "x\n" + openBlock, isFinished: true)
         let split = ChatExportStreamingLogic.split(message)
-        #expect(split.content == message.content)
-        #expect(split.partialToolCall == nil)
+        #expect(ChatExportStreamingLogic.state(of: message) == "interrupted")
+        #expect(split.content == "x")
+        #expect(split.partialToolCall == openBlock)
     }
 
     @Test("ход на паузе (не стрим, но не закончен) — тоже streaming")

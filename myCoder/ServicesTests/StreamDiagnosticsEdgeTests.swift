@@ -3,6 +3,7 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 /// Ветви `StreamDiagnostics` через подменяемое окружение и настройку.
 /// Логи пишутся в уникальную временную папку и удаляются.
@@ -11,9 +12,8 @@ struct StreamDiagnosticsEdgeTests {
 
     @Test("diagnosticsEnabled: env=1 включает; env=0 без настройки выключает")
     func isEnabledEnvBranches() {
-        let suite = "diag-edge-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = TestDefaults("diag-edge")
+        defer { defaults.removeDomain() }
         #expect(StreamDiagnostics.diagnosticsEnabled(
             defaults: defaults, environment: ["MYCODER_LOG_SSE": "1"]))
         #expect(!StreamDiagnostics.diagnosticsEnabled(

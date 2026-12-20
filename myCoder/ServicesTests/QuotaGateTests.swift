@@ -3,6 +3,7 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 /// TDD for quota limits (directive 2026-11-13): per-model request limits,
 /// provider-wide cross-chat request limits, per-API-key limits, token quotas
@@ -227,9 +228,8 @@ struct QuotaGateTests {
         provider.tokenQuotaPerMinute = 250_000
         provider.apiKeyLimitPerMinute = 5
 
-        let suite = "QuotaTests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = TestDefaults("QuotaTests")
+        defer { defaults.removeDomain() }
         ProviderAPIKeyPoolStore.save(providerID: provider.id, pool: ["extra-1", "extra-2"], defaults: defaults)
 
         let modelParams = ["gpt-test": ModelCallParameters(requestLimitPerMinute: 3, tokenQuotaPerMinute: 99)]
@@ -338,9 +338,8 @@ let originalLanguage = LocalizationRuntime.currentLanguage
             baseURL: "https://pool.example.com/v1",
             apiKeyLimitPerMinute: 1
         )
-        let suite = "QuotaPoolTests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = TestDefaults("QuotaPoolTests")
+        defer { defaults.removeDomain() }
         ProviderAPIKeyPoolStore.save(providerID: provider.id, pool: ["key-b"], defaults: defaults)
         FakeQuotaTransport.resetRecordedKeys()
         let now = Date(timeIntervalSince1970: 1_700_000_070)

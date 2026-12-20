@@ -28,12 +28,33 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify CI planner
-        run: python3 -B scripts/test_ci_commits.py
+      - name: Verify CI planner and diff-coverage report
+        run: |
+          python3 -B scripts/test_ci_commits.py
+          python3 -B scripts/diff_coverage.py --selftest
+      # Книга, п. 6.5: отчёт diff-coverage у каждого SHA. push — каждый
+      # новый коммит против своего родителя (при force-push без прежней
+      # вершины — по списку коммитов события), PR — синтетический merge
+      # против его первого родителя. Правила — в scripts/ci_commits.py.
       - id: commits
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: python3 scripts/ci_commits.py >> "$GITHUB_OUTPUT"
+          PUSHED_SHAS: ${{ toJSON(github.event.commits.*.id) }}
+        run: python3 -B scripts/ci_commits.py >> "$GITHUB_OUTPUT"
+
+  # Книга улучшений, п. 9.1: README и ТЗ не расходятся с Package.swift и
+  # docs/project-facts.json. Отдельная задача, чтобы расхождение документов
+  # не останавливало сборку и тесты.
+  docs-facts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: README and specification match the code
+        run: |
+          python3 -B scripts/test_project_facts.py
+          python3 -B scripts/gen_project_facts.py --check
 
   build-lint-test:
     needs: plan

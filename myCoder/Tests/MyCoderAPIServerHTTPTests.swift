@@ -17,7 +17,8 @@ import Testing
 ///
 /// Безопасность: каждый тест слушает порт 0 — ОС выдаёт свой порт, и запрос
 /// не может уйти в РЕАЛЬНЫЙ myCoder на 8766 или в сервер соседнего процесса
-/// прогона. Запросы несут loopback-`Host` (аудит 8.3: чужой Host → 403).
+/// прогона. Запросы несут loopback-`Host` с портом листнера (аудит 8.3:
+/// чужой Host и Host без порта на нестандартном порту → 403).
 /// Свой процесс не выставляет app state, поэтому мутирующие POST-ы
 /// отвечают guard'ом «app not ready» без побочных эффектов.
 @Suite("MyCoderAPIServer — HTTP-роутер end-to-end", .serialized)
@@ -232,7 +233,7 @@ struct MyCoderAPIServerHTTPTests {
             "/api/screenshot",
             "/api/markdown-perf"
         ] {
-            let response = try await httpRoundTrip("GET \(path) HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            let response = try await httpRoundTrip("GET \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\n\r\n")
             #expect(response.statusLine.contains(expectedStatus(for: path)), "GET \(path) → \(response.statusLine)")
             // Тело — JSON (или ошибка app-not-ready, всё равно JSON).
             let parsed = try JSONSerialization.jsonObject(with: Data(response.body.utf8))
@@ -246,12 +247,12 @@ struct MyCoderAPIServerHTTPTests {
         server.start(port: 0)
         try waitUntilReady()
 
-        let unknown = try await httpRoundTrip("GET /api/no-such-route HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        let unknown = try await httpRoundTrip("GET /api/no-such-route HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\n\r\n")
         #expect(unknown.statusLine.contains("404"))
         #expect(!unknown.body.isEmpty)
 
         // Метод не из таблицы (PUT) — тоже default.
-        let badMethod = try await httpRoundTrip("PUT /api/actions HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        let badMethod = try await httpRoundTrip("PUT /api/actions HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\n\r\n")
         #expect(badMethod.statusLine.contains("404"))
     }
 
@@ -263,7 +264,7 @@ struct MyCoderAPIServerHTTPTests {
         // Строка без пробелов: parts.count == 1 → метод = вся строка,
         // путь = "/" — маршрут не находится → 404. Host нужен: без него
         // проверка адресата (аудит 8.3) ответила бы 400 до роутера.
-        let response = try await httpRoundTrip("garbage-line\r\nHost: 127.0.0.1\r\n\r\n")
+        let response = try await httpRoundTrip("garbage-line\r\nHost: 127.0.0.1:\(port)\r\n\r\n")
         #expect(response.statusLine.contains("404"), "status=\(response.statusLine)")
     }
 
@@ -275,12 +276,12 @@ struct MyCoderAPIServerHTTPTests {
         // Имя заголовка в нижнем регистре + непустое тело у GET:
         // ветка разбора contentLength + извлечение body.
         let withBody = try await httpRoundTrip(
-            "GET /api/actions HTTP/1.1\r\nHost: 127.0.0.1\r\ncontent-length: 5\r\n\r\nhello")
+            "GET /api/actions HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\ncontent-length: 5\r\n\r\nhello")
         #expect(withBody.statusLine.contains("200"))
         #expect(withBody.body.contains("count") || withBody.body.contains("error"))
         // Значение-мусор → 0 (запрос без тела всё равно обрабатывается).
         let garbageLength = try await httpRoundTrip(
-            "GET /api/actions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: abc\r\n\r\n")
+            "GET /api/actions HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nContent-Length: abc\r\n\r\n")
         #expect(garbageLength.statusLine.contains("200"))
     }
 
@@ -292,7 +293,7 @@ struct MyCoderAPIServerHTTPTests {
         // Заголовок и тело приходят разными записями: сервер копит буфер,
         // пока не наберёт content-length.
         let response = try await httpRoundTrip(
-            "GET /api/actions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 5\r\n\r\nhello",
+            "GET /api/actions HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nContent-Length: 5\r\n\r\nhello",
             chunks: 4)
         #expect(response.statusLine.contains("200"))
     }
@@ -304,7 +305,7 @@ struct MyCoderAPIServerHTTPTests {
         try waitUntilReady()
         let big = String(repeating: "x", count: 4 * 1024 * 1024 + 1024)
         let response = try await httpRoundTrip(
-            "GET /api/actions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: \(big.count)\r\n\r\n" + big)
+            "GET /api/actions HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nContent-Length: \(big.count)\r\n\r\n" + big)
         #expect(response.statusLine.contains("413"))
         #expect(response.body.contains("exceeds 4 MB"))
     }
@@ -320,7 +321,7 @@ struct MyCoderAPIServerHTTPTests {
             ("/api/inspect", #"{"probe":"chat"}"#)            // диагностика чтения
         ] {
             let response = try await httpRoundTrip(
-                "POST \(path) HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body)
+                "POST \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body)
             #expect(response.statusLine.contains(expectedStatus(for: path)), "\(path) → \(response.statusLine)")
         }
     }
@@ -332,7 +333,7 @@ struct MyCoderAPIServerHTTPTests {
         try waitUntilReady()
         // Заголовок без разделителя и сразу полу-закрытие: isComplete →
         // cancel, клиент видит EOF без ответа.
-        let response = try await httpRoundTrip("GET /api/actions HTTP/1.1\r\nHost: 127.0.0.1", closeWrite: true)
+        let response = try await httpRoundTrip("GET /api/actions HTTP/1.1\r\nHost: 127.0.0.1:\(port)", closeWrite: true)
         #expect(response.statusLine.isEmpty, "ответа быть не должно, EOF: \(response.statusLine)")
     }
 
@@ -363,7 +364,7 @@ struct MyCoderAPIServerHTTPTests {
             ("/api/context-preview", #"{"message":"hi"}"#)
         ] {
             let response = try await httpRoundTrip(
-                "POST \(path) HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body)
+                "POST \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body)
             #expect(response.statusLine.contains(expectedStatus(for: path)), "\(path) → \(response.statusLine)")
             let parsed = try JSONSerialization.jsonObject(with: Data(response.body.utf8))
             #expect(parsed is [String: Any], "\(path) body=\(response.body.prefix(120))")
@@ -376,7 +377,7 @@ struct MyCoderAPIServerHTTPTests {
         server.start(port: 0)
         try waitUntilReady()
         server.start(port: 0) // второй вызов — ранний возврат по guard
-        let response = try await httpRoundTrip("GET /api/actions HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        let response = try await httpRoundTrip("GET /api/actions HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\n\r\n")
         #expect(response.statusLine.contains("200"))
     }
 }
