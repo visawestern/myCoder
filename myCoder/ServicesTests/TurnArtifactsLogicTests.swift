@@ -192,6 +192,32 @@ struct TurnArtifactsLogicTests {
         #expect(TurnArtifactsLogic.url(for: "/abs/x.swift", projectRoot: root.path).path == "/abs/x.swift")
     }
 
+    @Test("Artifact actions require a regular file, not a replacement folder")
+    func rejectsDirectoryReusingArtifactFilename() throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory.appendingPathComponent("artifact-file-kind-\(UUID())", isDirectory: true)
+        try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: root) }
+
+        let file = root.appendingPathComponent("report.html")
+        let alias = root.appendingPathComponent("report-link.html")
+        try "sample HTML".write(to: file, atomically: true, encoding: .utf8)
+        try fileManager.createSymbolicLink(at: alias, withDestinationURL: file)
+        let isAvailable: (URL) -> Bool = { url in
+            TurnArtifactsLogic.exists(path: url.lastPathComponent, projectRoot: root.path, fileManager: fileManager)
+        }
+        #expect(isAvailable(file))
+        #expect(isAvailable(alias))
+
+        try fileManager.removeItem(at: file)
+        #expect(!isAvailable(file))
+        #expect(!isAvailable(alias))
+
+        try fileManager.createDirectory(at: file, withIntermediateDirectories: false)
+        #expect(!isAvailable(file))
+        #expect(!isAvailable(alias))
+    }
+
     @Test("HTML открывается в браузере, остальное нет")
     func browserOnlyForHTML() {
         #expect(TurnArtifactsLogic.opensInBrowser("index.html"))

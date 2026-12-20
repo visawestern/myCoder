@@ -121,13 +121,23 @@ package enum TurnArtifactsLogic {
     }
 
     /// - Input: путь, корень проекта и файловый менеджер.
-    /// - Output: существует ли файл (иначе кнопки неактивны).
-    /// - What: одна проверка для всех кнопок блока результатов.
-    /// - Dependencies: `url(for:projectRoot:)`.
+    /// - Output: указывает ли путь на обычный файл (иначе кнопки неактивны).
+    /// - What: папка на месте файла не получает файловые действия; ссылка на обычный файл по-прежнему доступна.
+    /// - Dependencies: `url(for:projectRoot:)`, `FileManager.attributesOfItem`.
     package static func exists(path: String,
                                projectRoot: String,
                                fileManager: FileManager = .default) -> Bool {
-        fileManager.fileExists(atPath: url(for: path, projectRoot: projectRoot).path)
+        let candidate = url(for: path, projectRoot: projectRoot)
+        do {
+            let attributes = try fileManager.attributesOfItem(atPath: candidate.path)
+            guard let type = attributes[.type] as? FileAttributeType else { return false }
+            guard type == .typeSymbolicLink else { return type == .typeRegular }
+            let target = candidate.resolvingSymlinksInPath()
+            let targetAttributes = try fileManager.attributesOfItem(atPath: target.path)
+            return targetAttributes[.type] as? FileAttributeType == .typeRegular
+        } catch {
+            return false
+        }
     }
 
     /// - Input: путь.
