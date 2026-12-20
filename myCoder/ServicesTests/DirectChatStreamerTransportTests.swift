@@ -231,34 +231,6 @@ struct DirectChatStreamerTransportTests {
         #expect(second.contains(StreamContinuationLogic.continuationPrompt))
     }
 
-    @Test("stream: «переподключить сейчас» во время открытого сокета переподключает поток")
-    func reconnectRequestedDuringOpenStream() async throws {
-        let host = uniqueHost()
-        FakeSSEProtocol.registerSequence(host: host, responses: [
-            Scenario(status: 200, body: Data("data: {\"choices\":[{\"delta\":{\"content\":\"До.\"}}]}\n\n".utf8),
-                     delay: 2.0),
-            Scenario(status: 200, body: Data("data: {\"choices\":[{\"delta\":{\"content\":\"После.\"}}]}\n\ndata: [DONE]\n\n".utf8)),
-        ])
-        let signal = StreamReconnectSignal()
-        let trigger = Task {
-            try? await Task.sleep(nanoseconds: 500_000_000)
-            signal.request()
-        }
-        let result = try await DirectChatStreamer.stream(
-            baseURL: "http://\(host)/v1",
-            apiKey: nil, model: "m", messages: [message("hi")],
-            reconnectSignal: signal,
-            retrySleep: { _ in },
-            quotaGate: nil, quotaProviders: [],
-            session: fakeSession(),
-            onUpdate: { _ in })
-        _ = await trigger.value
-        // Сокет ещё открыт, но пользователь просит переподключиться: поток
-        // рвётся и переподключается, а не ждёт решения по карточке тишины.
-        #expect(FakeSSEProtocol.requestCount(host: host) == 2)
-        #expect(result.content == "После.")
-    }
-
     @Test("stream: переполнение контекста — история урезается и запрос повторяется")
     func streamTrimsContextOnOverflow() async throws {
         let host = uniqueHost()

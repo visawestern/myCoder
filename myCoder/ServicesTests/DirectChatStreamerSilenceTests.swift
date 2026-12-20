@@ -424,6 +424,61 @@ struct DirectChatStreamerSilenceTests {
         #expect(pauses.value.allSatisfy { $0 <= RequestRetryPolicy.maxDelaySeconds })
     }
 
+    @Test("Ручное переподключение открытого сокета сохраняет уже показанный текст", arguments: [false, true])
+    func manualReconnectBeforeOrAfterContent(hasPrefix: Bool) async throws {
+        let host = uniqueHost()
+        let connection = session()
+        let release = SendableBox(false)
+        defer {
+            release.set(true)
+            connection.invalidateAndCancel()
+            ScriptedSSEProtocol.finish(host: host)
+        }
+        let time = SendableBox(Date(timeIntervalSince1970: 1_000_000))
+        let ticks = SendableBox(0)
+        let signal = StreamReconnectSignal()
+        let updates = SendableBox<[String]>([])
+        let notices = SendableBox<[String]>([])
+        let retryPauses = SendableBox<[TimeInterval]>([])
+        let prefix = "До. "
+        var first: [Step] = []
+        if hasPrefix {
+            first = [.send(chunk(prefix)), .waitUntil { updates.value.contains(prefix) }]
+        }
+        // Первый запрос не заканчивается сам: обычный EOF не должен подменить кнопку.
+        first += [.run { signal.request() }, .waitUntil { release.value }]
+        ScriptedSSEProtocol.register(host: host, responses: [
+            first, [.send(chunk("После.") + "data: [DONE]\n\n")],
+        ])
+        let result = try await DirectChatStreamer.stream(
+            baseURL: "http://\(host)/v1", apiKey: nil, model: "m",
+            messages: [DirectChatMessage(role: "user", content: "hi")],
+            silenceClock: virtualClock(time, ticks: ticks),
+            reconnectSignal: signal, retrySleep: { delay in retryPauses.mutate { $0.append(delay) } },
+            quotaGate: nil, quotaProviders: [], session: connection,
+            onNotice: { notice in notices.mutate { $0.append(notice) } },
+            onUpdate: { update in updates.mutate { $0.append(update.content) } })
+
+        let expected = (hasPrefix ? prefix : "") + "После."
+        #expect(result.content == expected)
+        #expect(updates.value.last == expected)
+        #expect(updates.value.contains(prefix) == hasPrefix)
+        #expect(ScriptedSSEProtocol.requestCount(host: host) == 2)
+        #expect(notices.value.count == 1)
+        #expect(retryPauses.value.isEmpty)
+        let secondBody = try #require(ScriptedSSEProtocol.body(host: host, at: 1))
+        let object = try #require(JSONSerialization.jsonObject(with: Data(secondBody.utf8)) as? [String: Any])
+        let actual = try #require(object["messages"] as? [[String: String]])
+        var expectedMessages = [["role": "user", "content": "hi"]]
+        if hasPrefix {
+            expectedMessages += [
+                ["role": "assistant", "content": prefix],
+                ["role": "user", "content": StreamContinuationLogic.continuationPrompt],
+            ]
+        }
+        #expect(actual == expectedMessages)
+    }
+
     @Test("Обрыв при открытой карточке тишины: переподключение без решения по карточке")
     func cutWhileSilenceCardPendingReconnects() async throws {
         let host = uniqueHost()

@@ -39,13 +39,28 @@ struct ChatFollowSignalsTests {
         #expect(!ChatScrollLogic.followingTail(
             previousOffsetY: 1000, currentOffsetY: 700, isAtBottom: false,
             wasFollowing: true, isUserScrolling: true))
-        // Выключенное следование раскладка не включает, низ — включает.
+        // Раскладка сама не возобновляет отключённое следование,
+        // даже если после изменения геометрии маркер снова показывает низ.
         #expect(!ChatScrollLogic.followingTail(
             previousOffsetY: 1000, currentOffsetY: 700, isAtBottom: false,
             wasFollowing: false, isUserScrolling: false))
-        #expect(ChatScrollLogic.followingTail(
+        #expect(!ChatScrollLogic.followingTail(
             previousOffsetY: 1000, currentOffsetY: 700, isAtBottom: true,
             wasFollowing: false, isUserScrolling: false))
+        // Намеренный спуск до неподвижного низа возобновляет следование.
+        #expect(ChatScrollLogic.followingTail(
+            previousOffsetY: 699.5, currentOffsetY: 700, isAtBottom: true,
+            wasFollowing: false, isUserScrolling: true,
+            previousMaxOffsetY: 700, currentMaxOffsetY: 700, backingScale: 2))
+        // При сдвиге самого низа на пиксель совпадение не доказывает возврат.
+        #expect(!ChatScrollLogic.followingTail(
+            previousOffsetY: 699.5, currentOffsetY: 700, isAtBottom: true,
+            wasFollowing: false, isUserScrolling: true,
+            previousMaxOffsetY: 700.5, currentMaxOffsetY: 700, backingScale: 2))
+        // Один физический пиксель вверх уже отключает следование на Retina.
+        #expect(!ChatScrollLogic.followingTail(
+            previousOffsetY: 700, currentOffsetY: 699.5, isAtBottom: false,
+            wasFollowing: true, isUserScrolling: true, backingScale: 2))
     }
 
     @Test("Возврат к низу после сдвига раскладки — только без жеста пользователя (C2)")
