@@ -14,6 +14,13 @@ package enum ChatExportStreamingLogic {
     package static let streamingState = "streaming"
     /// Значение поля `state` для законченного хода.
     package static let finishedState = "finished"
+    /// Значение поля `state` для хода, который закончился (стоп, ошибка,
+    /// обрыв лимитом) посреди вызова: вызов без результата или недописанный
+    /// ```tool блок; у такого вызова то же `state`.
+    package static let interruptedState = "interrupted"
+    /// Значение поля `state` у вызова инструмента идущего хода, который ещё
+    /// не вернул результат (нативный или уже разобранный текстовый вызов).
+    package static let runningCallState = "running"
 
     /// Сообщение после выноса незакрытого блока вызова.
     package struct Split {
@@ -36,11 +43,64 @@ package enum ChatExportStreamingLogic {
     }
 
     /// - Input: сообщение чата.
-    /// - Output: `"streaming"` или `"finished"`.
-    /// - What: однозначная метка состояния для экспорта.
-    /// - Dependencies: `isInProgress`.
+    /// - Output: `"streaming"`, `"interrupted"` или `"finished"`.
+    /// - What: однозначная метка состояния для экспорта: идущий ход —
+    ///   streaming; законченный ход, оборванный посреди вызова (вызов без
+    ///   результата или недописанный ```tool блок в тексте), — interrupted;
+    ///   иначе finished.
+    /// - Dependencies: `isInProgress`, `isUnfinishedCall`, `hasOpenToolFence`.
     package static func state(of message: Message) -> String {
-        isInProgress(message) ? streamingState : finishedState
+        if isInProgress(message) { return streamingState }
+        guard message.role == .assistant else { return finishedState }
+        let interrupted = hasOpenToolFence(message)
+            || message.parts.contains { isUnfinishedCall($0, in: message) }
+        return interrupted ? interruptedState : finishedState
+    }
+
+    /// - Input: сообщение чата.
+    /// - Output: true — в `content` или в последней текстовой части остался
+    ///   незакрытый ```tool блок.
+    /// - What: признак вызова, который начали писать и не дописали.
+    /// - Dependencies: `splitPartialToolCall`.
+    package static func hasOpenToolFence(_ message: Message) -> Bool {
+        if splitPartialToolCall(message.content).partial != nil { return true }
+        guard let text = lastTextPart(message.parts) else { return false }
+        return splitPartialToolCall(text).partial != nil
+    }
+
+    /// - Input: части сообщения.
+    /// - Output: текст последней текстовой части или nil.
+    /// - What: чтение без изменений.
+    /// - Dependencies: `MessagePartContent`.
+    private static func lastTextPart(_ parts: [MessagePartContent]) -> String? {
+        for part in parts.reversed() {
+            if case .text(let value) = part { return value }
+        }
+        return nil
+    }
+
+    /// - Input: часть сообщения и само сообщение.
+    /// - Output: true — это вызов инструмента с callID, у которого нет
+    ///   результата ни в памяти, ни в хранилище.
+    /// - What: вызов, записанный при старте (`result == nil`) и не получивший
+    ///   результата. Вызов из истории с метаданными `toolResultMeta` уже
+    ///   сохранён целиком (его результат мог быть пустым) и незаконченным не
+    ///   считается; вызов без callID не сопоставить с результатом — тоже.
+    /// - Dependencies: `MessagePartContent`, `Message.toolResultMeta`.
+    package static func isUnfinishedCall(_ part: MessagePartContent, in message: Message) -> Bool {
+        guard case .toolCall(_, _, let result, let callID) = part, result == nil,
+              let callID, !callID.isEmpty else { return false }
+        return message.toolResultMeta[callID] == nil
+    }
+
+    /// - Input: часть сообщения и само сообщение.
+    /// - Output: `"running"` у вызова без результата в идущем ходе,
+    ///   `"interrupted"` — в законченном; nil у остальных частей.
+    /// - What: метка конкретного незавершённого вызова для экспорта.
+    /// - Dependencies: `isUnfinishedCall`, `isInProgress`.
+    package static func callState(of part: MessagePartContent, in message: Message) -> String? {
+        guard message.role == .assistant, isUnfinishedCall(part, in: message) else { return nil }
+        return isInProgress(message) ? runningCallState : interruptedState
     }
 
     /// - Input: текст ответа (возможно, оборванный посреди вызова).
@@ -63,11 +123,12 @@ package enum ChatExportStreamingLogic {
     /// - Input: сообщение чата.
     /// - Output: содержимое, части и вынесенный блок; у законченного хода —
     ///   всё без изменений и `partialToolCall == nil`.
-    /// - What: у идущего хода выносит незакрытый блок из `content` и из
-    ///   последней текстовой части (пустая после выноса часть убирается).
-    /// - Dependencies: `isInProgress`, `splitPartialToolCall`.
+    /// - What: у идущего или оборванного хода выносит незакрытый блок из
+    ///   `content` и из последней текстовой части (пустая после выноса часть
+    ///   убирается).
+    /// - Dependencies: `state(of:)`, `splitPartialToolCall`.
     package static func split(_ message: Message) -> Split {
-        guard isInProgress(message) else {
+        guard state(of: message) != finishedState else {
             return Split(content: message.content, parts: message.parts, partialToolCall: nil)
         }
         let contentSplit = splitPartialToolCall(message.content)
