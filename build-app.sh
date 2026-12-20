@@ -4,6 +4,7 @@
 #
 # Build is build-only: tests never run unless `--with-tests` is passed.
 # `--skip-tests` is accepted as a no-op for backward compatibility.
+# --incremental opts into a separate single-job x86_64 Swift cache.
 # A release bump is explicit: ./build-app.sh --bump [patch|minor|major].
 # The selected release operation increments the marketing version once and
 # increments CFBundleVersion once. There is no hidden/double bump.
@@ -16,6 +17,7 @@ cd "$SCRIPT_DIR"
 APP_NAME="myCoder"
 APP_BUNDLE="myCoder.app"
 BUILD_DIR=".build/release"
+RELEASE_SCRATCH_DIR="$SCRIPT_DIR/.build"
 RESOURCES_DIR="myCoder/Resources"
 INFO_PLIST="$RESOURCES_DIR/Info.plist"
 
@@ -23,6 +25,7 @@ RUN_TESTS=0
 BUMP_KIND=""
 PARALLEL=0
 UNIVERSAL=0
+INCREMENTAL=0
 
 while (($# > 0)); do
     case "$1" in
@@ -57,6 +60,10 @@ while (($# > 0)); do
             PARALLEL=1
             shift
             ;;
+        --incremental)
+            INCREMENTAL=1
+            shift
+            ;;
         --x86-only)
             # Дефолт сборки: только x86_64 (быстро). Флаг оставлен для
             # совместимости — он просто подтверждает дефолт.
@@ -74,6 +81,11 @@ while (($# > 0)); do
             ;;
     esac
 done
+
+if [ "$INCREMENTAL" -eq 1 ] && { [ "$PARALLEL" -eq 1 ] || [ "$UNIVERSAL" -eq 1 ]; }; then
+    echo "━━━ ❌ --incremental cannot be combined with --parallel or --universal." >&2
+    exit 2
+fi
 
 # ── Platform/toolchain preflight ─────────────────────────────
 if [ "$(uname -s)" != "Darwin" ]; then
@@ -175,12 +187,21 @@ else
     echo "    (single-thread, -Onone — avoids Swift 6.3 deadlock)"
 fi
 
+if [ "$INCREMENTAL" -eq 1 ]; then
+    RELEASE_SCRATCH_DIR="$RELEASE_SCRATCH_DIR/incremental-release-x86_64"
+    echo "    (experimental incremental Swift compilation; isolated release cache)"
+fi
+
 build_release_for() {
     local triple="$1"
+    shift
+    if [ "$INCREMENTAL" -eq 1 ]; then
+        set -- --scratch-path "$RELEASE_SCRATCH_DIR" -Xswiftc -incremental
+    fi
     echo "━━━ Building $triple ..."
     if ! swift build -c release --product "$APP_NAME" --triple "$triple" \
         $BUILD_ARGS $DISABLE_SPM_SANDBOX \
-        -Xswiftc -no-whole-module-optimization -Xswiftc "$OPT_FLAG"; then
+        -Xswiftc -no-whole-module-optimization -Xswiftc "$OPT_FLAG" "$@"; then
         echo ""
         echo "━━━ ❌ BUILD FAILED for $triple. Full compiler output is above (not truncated)."
         echo "━━━    Fix the errors and re-run ./build-app.sh"
@@ -198,10 +219,14 @@ fi
 for triple in "${ARCH_TRIPLES[@]}"; do
     build_release_for "$triple"
 done
-ARCH_BUILD_DIR="$SCRIPT_DIR/.build/${ARCH_TRIPLES[0]}/release"
+ARCH_BUILD_DIR="$RELEASE_SCRATCH_DIR/${ARCH_TRIPLES[0]}/release"
+if [ "$INCREMENTAL" -eq 1 ]; then
+    # Keep the staging binary in the same cache as the executable and resources.
+    BUILD_DIR="$ARCH_BUILD_DIR"
+fi
 
-INTEL_BIN="$SCRIPT_DIR/.build/x86_64-apple-macosx/release/$APP_NAME"
-ARM_BIN="$SCRIPT_DIR/.build/arm64-apple-macosx/release/$APP_NAME"
+INTEL_BIN="$RELEASE_SCRATCH_DIR/x86_64-apple-macosx/release/$APP_NAME"
+ARM_BIN="$RELEASE_SCRATCH_DIR/arm64-apple-macosx/release/$APP_NAME"
 
 UNIVERSAL_BIN="$BUILD_DIR/myCoder-universal"
 if [ "$UNIVERSAL" -eq 0 ]; then

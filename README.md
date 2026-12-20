@@ -67,10 +67,19 @@ Build the application bundle with:
 
 ```bash
 ./build-app.sh                       # build only (tests are not run)
+./build-app.sh --incremental         # experimental x86_64 compile cache
 ./build-app.sh --with-tests          # explicit automatic-test run + build
 ```
 
 `--skip-tests` remains accepted as a backward-compatible no-op.
+
+The experimental `--incremental` profile keeps the one-job, `-Onone` x86_64
+compiler workaround. It uses `.build/incremental-release-x86_64`, so its first
+build is cold and switching back does not evict the standard release cache.
+SwiftPM still rebuilds affected dependents as needed. This option cannot be
+combined with `--parallel` or `--universal`. It packages the same `myCoder.app`;
+do not run two packaging builds in this checkout at the same time. Use the
+default command if the experimental profile fails on your Xcode toolchain.
 
 For local development without packaging or running tests:
 
