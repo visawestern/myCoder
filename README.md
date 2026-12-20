@@ -61,7 +61,10 @@ Automatic tests are deterministic and hermetic; they run separately from the app
 `myCoderManualTests` covers tests that touch real system resources: the live
 `NSPasteboard.general`, real `python3`/`sourcekit-lsp` processes, running
 servers, or a running myCoder.app. They never run automatically; see the
-script header for the required environment variables.
+[manual runner's header](scripts/run-manual-tests.sh) for each suite's requirements.
+The opt-in `LiveIntegrationTests` suite (`MIMO_LIVE_TESTS=1`) uses an existing
+MiMo-compatible server at `127.0.0.1:8080`. The runner does not start a backend;
+retired OpenCode and Ollama-specific integrations are not prerequisites.
 
 Build the application bundle with:
 
