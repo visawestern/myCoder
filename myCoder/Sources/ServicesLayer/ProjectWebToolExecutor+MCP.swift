@@ -21,7 +21,7 @@ extension ProjectWebToolExecutor {
         do {
             return try mcpRuntime.mcpCall(
                 qualifiedName: descriptor.qualifiedName,
-                arguments: call.arguments
+                call: call
             )
         } catch let error as MCPCallError {
             return "error: MCP tool \(descriptor.qualifiedName) failed: \(error.message)"

@@ -150,6 +150,40 @@ class DiffCoverageGitTests(unittest.TestCase):
         self.assertIn("0.0%", low.stdout)
         self.assertNotIn("отчёт LCOV", low.stderr)
 
+    def test_llvm_summary_overcount_is_ignored_only_for_unscored_records(self):
+        source = self.write("Sources/Measure.swift", OLD_SWIFT)
+        self.commit()
+        self.write("Sources/Measure.swift", NEW_SWIFT)
+        self.git("add", ".")
+        diff = self.diff()
+        # Swift LLVM 17 emits LF/LH from function summaries, DA from merged line data.
+        generated = f"SF:{self.root / '.build/runner.swift'}\nDA:6,1\nDA:9,0\nLF:4\nLH:2\nend_of_record\n"
+        unchanged = f"SF:{self.root / 'Tests/UnchangedTests.swift'}\nDA:2,1\nLF:3\nLH:2\nend_of_record\n"
+        for negative_hits, expected_exit, percentage in ((0, 1, "50.0%"), (1, 0, "100.0%")):
+            with self.subTest(negative_hits=negative_hits):
+                measured = f"SF:{source}\nDA:5,1\nDA:6,{negative_hits}\nLF:2\nLH:{1 + negative_hits}\nend_of_record\n"
+                result = self.report(diff, generated + unchanged + measured)
+                self.assertEqual(result.returncode, expected_exit, result.stdout + result.stderr)
+                self.assertIn(percentage, result.stdout)
+                if expected_exit:
+                    self.assertIn("без покрытия: 6", result.stdout)
+        mismatched_measured = f"SF:{source}\nDA:5,1\nDA:6,1\nLF:3\nLH:2\nend_of_record\n"
+        good_measured = mismatched_measured.replace("LF:3", "LF:2")
+        for lcov in (
+            generated + mismatched_measured,
+            good_measured + generated.replace("end_of_record\n", ""),
+            good_measured + generated.replace("DA:9,0", "DA:6,0"),
+            good_measured + generated.replace("LH:2", "LH:4"),
+            good_measured + generated.replace("LF:4", "LF:1"),
+            good_measured + generated.replace("LH:2\n", ""),
+            good_measured + generated.replace("DA:6,1\nDA:9,0\n", ""),
+        ):
+            with self.subTest(lcov=lcov):
+                result = self.report(diff, lcov)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("отчёт LCOV", result.stderr)
+                self.assertEqual(result.stdout, "")
+
     def test_coverage_path_lookup_failure_does_not_use_existing_products(self):
         source = self.write("Measure.swift", "func measure() -> Int { 0 }\n")
         self.commit()

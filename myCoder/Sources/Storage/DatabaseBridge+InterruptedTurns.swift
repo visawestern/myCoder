@@ -24,7 +24,7 @@ package struct InterruptedTurnStorageRepair: Sendable {
 extension DatabaseBridge {
     /// - Input: original lite snapshot, repair plan, and owning session.
     /// - Output: true only after a matching unfinished row is committed.
-    /// - What: commits interrupted-turn recovery without re-saving lazy payloads or other metadata.
+    /// - What: commits recovery and its marker without re-saving lazy payloads or dropping existing metadata.
     /// - Dependencies: `DatabaseManager.applyInterruptedTurnRepair`, `AppLog`.
     package func persistInterruptedTurnRepair(_ repair: InterruptedTurnStorageRepair, sessionId: String) -> Bool {
         AppLog.attempt("Persist interrupted-turn repair") {
@@ -47,30 +47,33 @@ extension DatabaseManager {
 
     /// - Input: a repair plan derived from an unfinished assistant snapshot and its session.
     /// - Output: true for a committed repair, false for absent/changed/already finished rows.
-    /// - What: verifies source text and part layout on one connection, then updates only the body, finish flag, and affected text.
-    /// - Dependencies: `SQLite.Connection`, `interruptedParts`, `editInterruptedText`.
+    /// - What: updates the body, finish flag, interruption marker and affected text in one transaction.
+    /// - Dependencies: SQLite.Connection, interruptedParts, editInterruptedText, MessageMetadataCodec.
     package func applyInterruptedTurnRepair(_ repair: InterruptedTurnStorageRepair, sessionId: String) throws -> Bool {
         let original = repair.original
         guard original.role == .assistant, !original.isFinished, !original.isStreaming else { return false }
         guard let connection = db else { throw DatabaseError.notInitialized }
         var applied = false
         try connection.transaction(.immediate) {
-            let source = try connection.scalar("""
-                SELECT content FROM messages
+            let rows = try SQLiteSafeQuery.rows(connection.prepare("""
+                SELECT content, metadata FROM messages
                 WHERE id = ? AND session_id = ? AND role = 'assistant' AND is_finished = 0
-                """, original.id, sessionId) as? String
-            guard let source, source.utf8.elementsEqual(original.content.utf8) else { return }
+                """, original.id, sessionId))
+            guard let row = rows.first, let source = row[0] as? String,
+                  source.utf8.elementsEqual(original.content.utf8),
+                  row[1] == nil || row[1] is String else { return }
 
             let parts = try interruptedParts(on: connection, messageID: original.id)
             guard parts.count == original.parts.count,
                   zip(parts, parts.dropFirst()).allSatisfy({ $0.0.order < $0.1.order }),
                   zip(parts, original.parts).allSatisfy({ matchesInterruptedPart($0.0, $0.1) }) else { return }
 
+            let markedMetadata = try MessageMetadataCodec.encodeInterruptedRecovery(row[1] as? String)
             try connection.run("""
-                UPDATE messages SET is_finished = 1, content = ?
+                UPDATE messages SET is_finished = 1, content = ?, metadata = ?
                 WHERE id = ? AND session_id = ? AND role = 'assistant' AND is_finished = 0
                   AND content COLLATE BINARY = ?
-                """, repair.content, original.id, sessionId, original.content)
+                """, repair.content, markedMetadata, original.id, sessionId, original.content)
             guard connection.changes == 1 else { throw InterruptedRepairConflict.staleWrite }
 
             try editInterruptedText(repair.textEdit, parts: parts, on: connection, messageID: original.id)

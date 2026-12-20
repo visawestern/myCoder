@@ -31,7 +31,7 @@ package final class DirectTurnEngineState {
     /// - Output: стабильный отпечаток имени и аргументов.
     /// - What: согласует решение гейта с исполнением (какой вызов одобрен).
     /// - Dependencies: нет.
-    package static func fingerprint(_ call: WebToolCall) -> String {
+    nonisolated package static func fingerprint(_ call: WebToolCall) -> String {
         // Структурное кодирование вместо склейки строками: значения с "&"/"="
         // не должны давать тот же отпечаток, что и другой набор аргументов
         // (одобренный вызов иначе снял бы гейт с другого).
@@ -39,7 +39,10 @@ package final class DirectTurnEngineState {
         guard let data = try? JSONSerialization.data(withJSONObject: [call.name, pairs]) else {
             return call.name
         }
-        return data.base64EncodedString()
+        // Identical displayed text from the legacy route must not approve
+        // a different typed wire value after a transport change.
+        let prefix = call.nativeMCPArguments == nil ? "" : "native-mcp:"
+        return prefix + data.base64EncodedString()
     }
 }
 
@@ -92,7 +95,15 @@ package struct ChatTurnApprovalGate: TurnApprovalGate {
     /// - What: собирает вызов и делегирует решению вью (обычный путь).
     /// - Dependencies: `approveCall`.
     package func approve(tool: String, arguments: [String: String]) async -> TurnApprovalVerdict {
-        await approveCall(WebToolCall(name: tool, arguments: arguments), false)
+        await approve(WebToolCall(name: tool, arguments: arguments))
+    }
+
+    /// - Input: the actual call with its argument representation.
+    /// - Output: the verdict recorded by the local runtime.
+    /// - What: does not strip native MCP arguments from the approval identity.
+    /// - Dependencies: approveCall.
+    package func approve(_ call: WebToolCall) async -> TurnApprovalVerdict {
+        await approveCall(call, false)
     }
 
     /// - Input: имя мутирующего инструмента, аргументы, внешний источник.
@@ -100,13 +111,22 @@ package struct ChatTurnApprovalGate: TurnApprovalGate {
     /// - What: после внешнего чтения карточка обязательна (requiresUserVerdict).
     /// - Dependencies: `approveCall`.
     package func approveAfterExternalRead(tool: String, arguments: [String: String], source: String) async -> TurnApprovalVerdict {
-        await approveCall(WebToolCall(name: tool, arguments: arguments), true)
+        await approveAfterExternalRead(WebToolCall(name: tool, arguments: arguments), source: source)
+    }
+
+    /// - Input: the actual call and first external source.
+    /// - Output: the verdict recorded by the local runtime.
+    /// - What: preserves typed identity and still requires post-read approval.
+    /// - Dependencies: approveCall.
+    package func approveAfterExternalRead(_ call: WebToolCall, source: String) async -> TurnApprovalVerdict {
+        await approveCall(call, true)
     }
 }
 
 /// Ремонт текстовых вызовов прямого хода: внутренняя модель, затем роль
 /// «Tool calls» со строками консоли (книга, п. 2.1, 2.4).
 package struct ChatTurnToolCallRepairer: TurnToolCallRepairing {
+    private let onTurnStarted: () async -> Void
     package let repairCall: (String, String?, [DirectChatMessage]) async -> (calls: [WebToolCall], timedOut: Bool)
 
     /// - Input: замыкание ремонта вью.
@@ -114,10 +134,18 @@ package struct ChatTurnToolCallRepairer: TurnToolCallRepairing {
     /// - What: хранит замыкание.
     /// - Dependencies: нет.
     package init(
+        onTurnStarted: @escaping () async -> Void = {},
         repairCall: @escaping (String, String?, [DirectChatMessage]) async -> (calls: [WebToolCall], timedOut: Bool)
     ) {
+        self.onTurnStarted = onTurnStarted
         self.repairCall = repairCall
     }
+
+    /// - Input: none; the first transport stream was obtained.
+    /// - Output: none.
+    /// - What: records the eligible started turn if this adapter tracks incidence.
+    /// - Dependencies: onTurnStarted.
+    package func turnStarted() async { await onTurnStarted() }
 
     /// - Input: ответ модели, причина конца, переписка хода.
     /// - Output: вызовы ремонта и признак таймаута.

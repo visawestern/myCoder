@@ -2,13 +2,10 @@ import Testing
 import Foundation
 import CoreGraphics
 @testable import myCoder
-import MyCoderTestSupport
 
-/// CHROMECAST must stay on after the browser panel is hidden: the right-panel
-/// PiP thumbnail keeps showing the last live tab. These pure rules decide
-/// which tab to cast, when the controller must be replaced, and the thumbnail
-/// geometry.
-@Suite("Browser cast — always-on tab and PiP thumbnail")
+/// Choosing what the PiP shows does not decide when capture starts. Tab
+/// identity must match the existing local-browser bridge when it is the default.
+@Suite("Browser cast — tab identity and PiP geometry")
 struct WebBrowserCastLogicTests {
 
     private func config(
@@ -34,27 +31,13 @@ struct WebBrowserCastLogicTests {
         ) == visible)
     }
 
-    @Test("A hidden panel keeps the remembered cast tab")
-    func hiddenPanelKeepsCasting() {
+    @Test("A hidden panel can display the remembered tab without starting capture")
+    func hiddenPanelKeepsSelection() {
         let remembered = config("kimi")
         #expect(WebBrowserCastLogic.displayConfig(
             panelConfig: nil,
             castConfig: remembered
         ) == remembered)
-        #expect(WebBrowserCastLogic.shouldCast(castConfig: remembered))
-        #expect(!WebBrowserCastLogic.shouldCast(castConfig: nil))
-    }
-
-    @Test("A new controller is created only when the tab actually changes")
-    func controllerReuse() {
-        let tab = config("kimi")
-        #expect(WebBrowserCastLogic.needsNewController(current: nil, requested: tab))
-        #expect(!WebBrowserCastLogic.needsNewController(current: tab, requested: tab))
-        #expect(WebBrowserCastLogic.needsNewController(
-            current: tab,
-            requested: config("kimi", chat: "c2")
-        ))
-        #expect(WebBrowserCastLogic.needsNewController(current: tab, requested: nil))
     }
 
     @Test("The PiP thumbnail keeps a 16:9 frame")
@@ -73,14 +56,15 @@ struct WebBrowserCastLogicTests {
                                                  chatID: "chat"))
     }
 
-    @Test("Открытие локального файла навигирует в таб каста, а не в голый chatID")
-    func localFileNavigationUsesCastTabKey() throws {
-        // Live-баг 2026-12-12: панель смотрела таб local-file|проект|чат (пустой),
-        // а navigate шёл в мост по голому chatID — файл грузился не в ту вкладку.
-        // Открытие локального файла живёт в WebBrowserCastStore.activate:
-        // мост таба каста строится по WebBrowserCastLogic.tabKey(for: requested).
-        let store = try RepoRoot.sourceText("myCoder/Sources/UILayer/Services/WebBrowserCastStore.swift")
-        #expect(store.contains("WebBrowserCastLogic.tabKey(for: requested)"))
-        #expect(!store.contains("bridge(tabKey: config.chatID)"))
+    @Test("A bridge key is independent of the tab label")
+    func labelChangesDoNotRetarget() {
+        let id = UUID()
+        let first = WebBrowserPanelConfig(providerID: "local-file", providerName: "First",
+                                          projectID: "project", chatID: "chat", tabID: id)
+        let renamed = WebBrowserPanelConfig(providerID: "local-file", providerName: "Renamed",
+                                            projectID: "project", chatID: "chat", tabID: id)
+        #expect(WebBrowserCastLogic.tabKey(for: first) == WebBrowserCastLogic.tabKey(for: renamed))
+        #expect(WebBrowserCastLogic.tabKey(for: first)
+                != WebBrowserCastLogic.tabKey(for: config("local-file", project: "project", chat: "chat")))
     }
 }

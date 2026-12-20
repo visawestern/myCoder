@@ -18,8 +18,8 @@ import sys
 from pathlib import Path
 
 
-def parse_lcov(text):
-    """- Input: lcov из `llvm-cov export -format=lcov`.
+def parse_lcov(text, *, is_measured_path=None):
+    """- Input: lcov из `llvm-cov export -format=lcov`, необязательная проверка пути.
     - Output: {файл: {строка: попаданий}}.
     - What: читает DA-записи только из завершённых записей файлов."""
     files = {}
@@ -46,7 +46,10 @@ def parse_lcov(text):
                 "LH": sum(hits > 0 for hits in executable.values()),
             }
             for field, count in totals.items():
-                if actual_totals[field] != count:
+                if actual_totals[field] == count:
+                    continue
+                if (is_measured_path is None or is_measured_path(current)
+                        or not unmeasured_summary_can_overcount(totals, actual_totals)):
                     raise ValueError(f"строка {position}: итог {field} не совпадает с DA")
             files.setdefault(current, {}).update(executable)
             current = None
@@ -71,6 +74,20 @@ def parse_lcov(text):
     if not files:
         raise ValueError("нет ни одной завершённой записи SF")
     return files
+
+
+def unmeasured_summary_can_overcount(totals, actual):
+    """- Input: LLVM file summary and counts from complete per-line records.
+    - Output: whether a nonempty unscored record has a plausible additive summary.
+    - What: LLVM emits DA from merged file coverage and LF/LH from function
+      summaries. Their overcount outside the diff cannot affect its threshold.
+    - Dependencies: нет.
+    """
+    if not actual["LF"] or "LF" not in totals or "LH" not in totals:
+        return False
+    extra_lines = totals["LF"] - actual["LF"]
+    extra_hits = totals["LH"] - actual["LH"]
+    return 0 <= extra_hits <= extra_lines
 
 
 _HUNK_HEADER = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?:.*)$")
@@ -290,16 +307,20 @@ def main(argv=None):
     if not args.lcov or not args.diff:
         parser.error("нужны --lcov и --diff (или --selftest)")
     try:
-        coverage = parse_lcov(Path(args.lcov).read_text(encoding="utf-8"))
-    except (OSError, UnicodeError) as error:
-        parser.error(f"не удалось прочитать отчёт LCOV ({type(error).__name__})")
-    except ValueError as error:
-        parser.error(f"некорректный отчёт LCOV: {error}")
-    try:
         with Path(args.diff).open(errors="ignore", newline="") as diff:
             changed = changed_lines(diff.read())
     except ValueError as error:
         parser.error(str(error))
+    measured = {path for path in changed if path.endswith(".swift")}
+    try:
+        coverage = parse_lcov(
+            Path(args.lcov).read_text(encoding="utf-8"),
+            is_measured_path=lambda source: relative(source, args.root) in measured,
+        )
+    except (OSError, UnicodeError) as error:
+        parser.error(f"не удалось прочитать отчёт LCOV ({type(error).__name__})")
+    except ValueError as error:
+        parser.error(f"некорректный отчёт LCOV: {error}")
     rows, missing = report_with_missing(coverage, changed, args.root)
     rows, overall, passed = summarize(rows, args.threshold)
     print(render(rows, overall, args.threshold, missing))

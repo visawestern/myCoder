@@ -36,7 +36,7 @@ package enum InterruptedTurnRepairLogic {
         guard isDeadTurn(message) else { return message }
 
         var repaired = message
-        repaired.isFinished = true
+        repaired.finishInterrupted()
 
         let trimmedContent = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
         if isStatusOnly(trimmedContent) {
@@ -80,7 +80,8 @@ package enum InterruptedTurnRepairLogic {
     package static func storageRepair(
         from original: Message, to repaired: Message
     ) -> InterruptedTurnStorageRepair? {
-        guard isDeadTurn(original), repaired.isFinished, repaired.id == original.id else { return nil }
+        guard isDeadTurn(original), repaired.isFinished, repaired.wasInterrupted,
+              repaired.id == original.id else { return nil }
 
         let textChanged = !original.parts.elementsEqual(repaired.parts) { before, after in
             switch (before, after) {

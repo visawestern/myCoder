@@ -5,10 +5,15 @@ import Testing
 @testable import MyCoderServices
 import MyCoderTestSupport
 
-/// TEST-ONLY helper: proves the injected `complete` closure was really called.
-private actor CompletionFlag {
-    private(set) var wasCalled = false
-    func set() { wasCalled = true }
+/// Record only the request fields used by the assertion, not a provider response.
+private actor PlannerRequestCapture {
+    private(set) var roles: [[String]] = []
+    private(set) var userPrompts: [String] = []
+
+    func record(roles: [String], userPrompt: String) {
+        self.roles.append(roles)
+        userPrompts.append(userPrompt)
+    }
 }
 
 /// M1 wiring guards: the routed send path must exist in the real composer code,
@@ -56,32 +61,39 @@ struct ModelRoutingWiringTests {
         #expect(source.contains("recordRouteJournalEntry"))
     }
 
-    @Test("Planner accepts the routed completion closure")
-    func planningServiceHasCompletePassthrough() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/TurnContextPlanningService.swift")
-        #expect(source.contains("complete:"))
-    }
-
-    @Test("Planner passthrough really reaches InternalContextPlanner")
-    func planningServiceUsesInjectedComplete() async {
-        let flag = CompletionFlag()
+    @Test("Routed planner consumes the injected request and reply", arguments: [false, true])
+    func planningServiceUsesInjectedComplete(emptyReply: Bool) async throws {
+        // Even if production stops forwarding the injected closure, do not
+        // allow this test to select a real configured provider.
+        try #require(InternalModelStore().models.isEmpty)
+        let capture = PlannerRequestCapture()
+        let message = "Locate the synthetic index entry"
         let result = await TurnContextPlanningService.plan(
-            message: "fix the bug",
+            message: message,
             board: ContextBoard(projectPath: "/nonexistent-routing-test", entries: [], builtAt: Date()),
             memories: [],
             records: [],
             priorTurns: [],
             ledger: nil,
-            complete: { _ in
-                await flag.set()
-                return "{}"
+            complete: { messages in
+                await capture.record(roles: messages.map(\.role), userPrompt: messages.last?.content ?? "")
+                return emptyReply ? "{}" : #"{"terms":["fixture anchor"]}"#
             }
         )
-        #expect(await flag.wasCalled)
-        if case .fallback(let reason) = result.status {
-            #expect(reason == "empty internal plan")
+        let roles = await capture.roles
+        let prompts = await capture.userPrompts
+        #expect(roles == [["system", "user"]])
+        let userPrompt = try #require(prompts.first)
+        #expect(userPrompt.contains(message))
+        if emptyReply {
+            #expect(result.status == .fallback(reason: "empty internal plan"))
+            #expect(result.plan == nil)
         } else {
-            Issue.record("Injected complete must be used; got status \(result.status)")
+            guard case .local = result.status else {
+                Issue.record("Injected completion must produce the local plan")
+                return
+            }
+            #expect(result.plan?.terms == ["fixture anchor"])
         }
     }
 

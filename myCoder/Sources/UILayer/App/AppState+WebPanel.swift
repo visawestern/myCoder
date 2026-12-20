@@ -24,8 +24,7 @@ extension AppState {
             chatID: chatID
         )
         webBrowserLastProviderID = config.id
-        // Start the always-on cast for this tab. It is not stopped by
-        // `hideWebBrowserPanel`, so the right-panel PiP keeps streaming.
+        // Selecting a tab never starts capture; manual capture survives hide.
         webBrowserCast.activate(webBrowserPanelConfig)
     }
 
@@ -39,9 +38,39 @@ extension AppState {
     /// - What: Show a specific browser tab (the CHROMECAST thumbnail was clicked). Reuses the same live AntiBrowser tab — no new page, no new login.
     /// - Dependencies: `WebBrowserPanelConfig`
     package func openWebBrowserPanel(_ config: WebBrowserPanelConfig) {
+        guard webBrowserCast.activate(config) else { return }
         webBrowserPanelConfig = config
         webBrowserLastProviderID = config.providerID
-        webBrowserCast.activate(config)
+    }
+
+    /// - Input: origin captured by the visible browser controls.
+    /// - Output: whether this exact browser panel still belongs to the active chat.
+    /// - What: a delayed picker/menu action cannot affect another chat or panel.
+    /// - Dependencies: reusableBrowserCast.
+    @MainActor
+    package func ownsVisibleBrowserTab(_ origin: WebBrowserPanelConfig) -> Bool {
+        webBrowserPanelConfig == origin && webBrowserCast.config == origin
+            && Self.reusableBrowserCast(origin, workspace: selectedWorkspace, session: selectedSession) == origin
+    }
+
+    /// - Input: captured visible tab.
+    /// - Output: selects a new sibling if the local extra-tab cap allows it.
+    /// - What: only a user button allocates a sibling ID; the page remains passive.
+    /// - Dependencies: WebBrowserCastStore.
+    @MainActor
+    package func addBrowserTab(from origin: WebBrowserPanelConfig) {
+        guard ownsVisibleBrowserTab(origin), let next = webBrowserCast.newTab(for: origin) else { return }
+        openWebBrowserPanel(next)
+    }
+
+    /// - Input: existing destination and the tab whose menu was opened.
+    /// - Output: updates the selected panel only when ownership and membership still match.
+    /// - What: switching tabs neither starts a cast nor affects a sibling cast.
+    /// - Dependencies: WebBrowserCastStore.
+    @MainActor
+    package func selectBrowserTab(_ destination: WebBrowserPanelConfig, from origin: WebBrowserPanelConfig) {
+        guard ownsVisibleBrowserTab(origin), webBrowserCast.availableTabs(for: origin).contains(destination) else { return }
+        openWebBrowserPanel(destination)
     }
 
     /// Hide the visible panel. The AntiBrowser tab keeps its state (login,

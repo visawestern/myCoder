@@ -120,6 +120,11 @@ package actor TurnEngine {
                 model: request.model,
                 parameters: request.parameters,
                 tools: tools, toolMessageStyle: messageStyle))
+            if iterations == 1, let repairer {
+                try Task.checkCancellation()
+                await repairer.turnStarted()
+                try Task.checkCancellation()
+            }
             var text = ""
             var calls: [NativeToolCall] = []
             var sawTransportFinish = false
@@ -204,7 +209,8 @@ package actor TurnEngine {
                 if repairTimedOut { try Task.checkCancellation() }
                 calls = repair.calls.map { call in
                     NativeToolCall(id: UUID().uuidString, name: call.name,
-                                   arguments: NativeToolCall.jsonArguments(call.arguments))
+                                   arguments: NativeToolCall.jsonArguments(call.arguments),
+                                   argumentSource: .emulated)
                 }
                 await onEvent(.console(timeline.finish(.repair, since: begin, step: iterations)))
             }
@@ -288,7 +294,7 @@ package actor TurnEngine {
                 for call in calls {
                     await onEvent(.toolStarted(
                         tool: call.name,
-                        arguments: call.emulatedArguments(),
+                        arguments: TransportToolCalls.executionCall(call).arguments,
                         callID: call.id.isEmpty ? UUID().uuidString : call.id))
                 }
                 await onEvent(.finished(finishReason: "iteration limit"))
@@ -302,19 +308,17 @@ package actor TurnEngine {
             let batchSources = try await externalSources(of: calls)
             for (index, call) in calls.enumerated() {
                 try Task.checkCancellation()
-                let arguments = call.emulatedArguments()
                 let callID = call.id.isEmpty ? UUID().uuidString : call.id
-                let toolCall = WebToolCall(name: call.name, arguments: arguments)
+                let toolCall = TransportToolCalls.executionCall(call)
                 // Мутацию из той же пачки тоже подтверждает пользователь.
                 // Не считаем внешний вызов собственным соседом (например, единственный MCP).
                 let neighbour = batchSources.first { $0.index != index }?.source
                 let gatedBy = WebToolAccessGate.isMutating(toolCall) ? (externalSource ?? neighbour) : nil
                 let verdict: TurnApprovalVerdict
                 if let gatedBy {
-                    verdict = await approvals.approveAfterExternalRead(
-                        tool: call.name, arguments: arguments, source: gatedBy)
+                    verdict = await approvals.approveAfterExternalRead(toolCall, source: gatedBy)
                 } else {
-                    verdict = await approvals.approve(tool: call.name, arguments: arguments)
+                    verdict = await approvals.approve(toolCall)
                 }
                 try Task.checkCancellation()
                 decisions.append((call, callID, toolCall, verdict))
@@ -444,7 +448,7 @@ package actor TurnEngine {
         var sources: [(index: Int, source: String)] = []
         for (index, call) in calls.enumerated() {
             try Task.checkCancellation()
-            let tool = WebToolCall(name: call.name, arguments: call.emulatedArguments())
+            let tool = TransportToolCalls.executionCall(call)
             if let source = await executor.externalSource(of: tool) {
                 sources.append((index, source))
             }

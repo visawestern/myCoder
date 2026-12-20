@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 
 /// Мини-каст вкладки браузера: показывает живой кадр из `ScreencastController`
 /// и передаёт пользовательский ввод (клик/скролл) в браузер через REST
@@ -268,6 +269,7 @@ package struct ObservedBrowserCastView: View {
             BrowserCastView(screencast: screencast, bridge: bridge)
             CastStatusOverlay(
                 hasFrame: screencast.frame != nil,
+                isActive: screencast.isActive,
                 problem: navigationError ?? screencast.failure,
                 compact: compact
             )
@@ -279,6 +281,7 @@ package struct ObservedBrowserCastView: View {
 /// каста или полоса с ошибкой над последним (уже устаревшим) кадром.
 private struct CastStatusOverlay: View {
     let hasFrame: Bool
+    let isActive: Bool
     let problem: String?
     let compact: Bool
 
@@ -290,9 +293,18 @@ private struct CastStatusOverlay: View {
                 blocker(problem)
             }
         } else if !hasFrame {
-            ProgressView()
-                .scaleEffect(compact ? 0.6 : 0.9)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if isActive {
+                ProgressView()
+                    .scaleEffect(compact ? 0.6 : 0.9)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if compact {
+                Image(systemName: "globe")
+            } else {
+                Text(L.t(AppLocalizationKey.locBrowserChooseOrStart))
+                    .interfaceFont(size: 11)
+                    .foregroundColor(Color.mimo.textMuted)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
     }
 
@@ -353,27 +365,122 @@ private struct CastStatusOverlay: View {
     }
 }
 
-/// Renders the app-wide always-on cast instead of creating a second
-/// screenshot loop. The chat panel and the right-sidebar CHROMECAST PiP share
-/// this controller, so one tab is polled exactly once. If the store has not
-/// reached this tab yet, `.task` activates it on the next runloop.
+/// A real button opts this tab into capture. Displaying the panel does not
+/// start the loop; the right-sidebar thumbnail shares the same controller.
 package struct SharedCastPanelHost: View {
     @ObservedObject package var store: WebBrowserCastStore
+    @EnvironmentObject private var appState: AppState
     package let config: WebBrowserPanelConfig
 
+    package init(store: WebBrowserCastStore, config: WebBrowserPanelConfig) {
+        self.store = store
+        self.config = config
+    }
+
     package var body: some View {
-        Group {
-            if store.config == config,
-               let screencast = store.controller,
-               let bridge = store.bridge {
-                ObservedBrowserCastView(screencast: screencast, bridge: bridge,
-                                        navigationError: store.navigationError)
+        VStack(spacing: 0) {
+            if store.config == config {
+                browserControls
+                browserPreview
             } else {
-                Color.mimo.background
+                passivePreview
             }
         }
-        .task(id: config) {
-            store.activate(config)
+        .background(Color.mimo.background)
+    }
+
+    private var browserControls: some View {
+        HStack {
+            if appState.ownsVisibleBrowserTab(config) {
+                tabMenu
+                Button {
+                    chooseLocalFile()
+                } label: {
+                    Image(systemName: "folder")
+                }
+                .buttonStyle(.borderless)
+                .help(L.t(AppLocalizationKey.locBrowserOpenLocalFile))
+                .accessibilityLabel(L.t(AppLocalizationKey.locBrowserOpenLocalFile))
+            }
+            Spacer()
+            Button {
+                guard appState.ownsVisibleBrowserTab(config) else { return }
+                store.setCasting(!store.isCasting, for: config)
+            } label: {
+                Label(L.t(store.isCasting ? AppLocalizationKey.locStop : AppLocalizationKey.locChromecast),
+                      systemImage: store.isCasting ? "stop.circle" : "dot.radiowaves.left.and.right")
+            }
+            .buttonStyle(.borderless)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+    }
+
+    private var tabMenu: some View {
+        let available = store.availableTabs(for: config)
+        return Menu {
+            ForEach(available.indices, id: \.self) { index in
+                let tab = available[index]
+                Button {
+                    appState.selectBrowserTab(tab, from: config)
+                } label: {
+                    let label = index == 0 ? L.t(AppLocalizationKey.locDefault) : String(index + 1)
+                    Label(label, systemImage: tab == config ? "checkmark" : "macwindow")
+                }
+            }
+            Divider()
+            if store.canAddTab {
+                Button(L.t(AppLocalizationKey.locAdd)) { appState.addBrowserTab(from: config) }
+            } else {
+                Text(L.t(AppLocalizationKey.locBrowserTabLimit))
+            }
+        } label: {
+            Label(L.t(AppLocalizationKey.locBrowserTabs), systemImage: "rectangle.on.rectangle")
+        }
+        .fixedSize()
+    }
+
+    @ViewBuilder
+    private var browserPreview: some View {
+        if let screencast = store.controller, let bridge = store.bridge {
+            ObservedBrowserCastView(screencast: screencast, bridge: bridge, navigationError: store.navigationError)
+                // The representable captures the bridge in makeNSView. A
+                // different tab must not inherit its predecessor's inputs.
+                .id(WebBrowserCastLogic.identity(for: config))
+                .allowsHitTesting(store.isCasting)
+        } else {
+            passivePreview
+        }
+    }
+
+    private var passivePreview: some View {
+        Label(L.t(AppLocalizationKey.locBrowserChooseOrStart), systemImage: "globe")
+            .interfaceFont(size: 11)
+            .foregroundColor(Color.mimo.textMuted)
+            .multilineTextAlignment(.center)
+            .padding(6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// - Input: the currently visible scoped tab (captured before presenting a picker).
+    /// - Output: loads a chosen previewable local file through the existing bridge.
+    /// - What: explicit file choice only; no capture is started and a late result
+    ///   is ignored when the originating chat/tab is no longer visible.
+    /// - Dependencies: NSOpenPanel, ChatFileOpenLogic, WebBrowserCastStore.
+    private func chooseLocalFile() {
+        let origin = config
+        guard appState.ownsVisibleBrowserTab(origin) else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.html, .pdf, .plainText, .image, .json]
+        panel.begin { response in
+            Task { @MainActor in
+                guard response == .OK, let url = panel.url, url.isFileURL,
+                      ChatFileOpenLogic.isPreviewableInBrowser(url),
+                      appState.ownsVisibleBrowserTab(origin) else { return }
+                await store.navigate(to: url, displayName: url.lastPathComponent, for: origin)
+            }
         }
     }
 }

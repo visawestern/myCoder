@@ -69,6 +69,14 @@ package final class LiveMCPRuntime: MCPToolCalling, Sendable {
     /// - What: выполняет живой MCP-вызов; ошибки сервера — бросок.
     /// - Dependencies: сессия сервера.
     package func mcpCall(qualifiedName: String, arguments: [String: String]) throws -> String {
+        try mcpCall(qualifiedName: qualifiedName, nativeArguments: MCPArguments.typedObject(from: arguments))
+    }
+
+    /// - Input: qualified tool name and original JSON arguments.
+    /// - Output: the server result; execution errors are not retried.
+    /// - What: sends the JSON values unchanged to the selected session.
+    /// - Dependencies: MCPSession.callTool.
+    package func mcpCall(qualifiedName: String, nativeArguments: [String: JSONValue]) throws -> String {
         let match = state.withLock { state -> (MCPToolDescriptor, any MCPSession)? in
             guard let tool = state.descriptorsByQualified[qualifiedName]
                     ?? state.descriptorsByQualified[MCPToolNaming.sanitize(qualifiedName)],
@@ -79,7 +87,7 @@ package final class LiveMCPRuntime: MCPToolCalling, Sendable {
             throw MCPCallError.notConnected("MCP-тул \(qualifiedName) не подключён")
         }
         do {
-            return try session.callTool(name: descriptor.name, arguments: MCPArguments.typedObject(from: arguments))
+            return try session.callTool(name: descriptor.name, arguments: nativeArguments)
         } catch {
             // Не повторяем действие: сервер мог исполнить его до обрыва.
             state.withLock { state in

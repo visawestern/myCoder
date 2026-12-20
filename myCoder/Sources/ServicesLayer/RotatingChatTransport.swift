@@ -34,6 +34,10 @@ package final class RotatingChatTransport: ChatTransport {
     private let quotaGate: QuotaGate?
     /// Паузы моделей приложения: переживают ход.
     private let cooldowns: ModelCooldownStore
+    /// The active rotation and its health/notice projections share one clock.
+    /// Live defaults preserve the existing wait and do not schedule idle requests.
+    private let rotationNow: @Sendable () -> Date
+    private let rotationSleep: @Sendable (TimeInterval) async throws -> Void
     /// Исправления слишком большого запроса внутри хода (max_tokens).
     /// Экземпляр принадлежит одному ходу: движок вызывает `stream`
     /// последовательно, поэтому гонки нет (strict concurrency модуля выключен).
@@ -61,7 +65,9 @@ package final class RotatingChatTransport: ChatTransport {
                  onSwitch: ((RotationTarget, RotationTarget, RotationSwitchReason) -> Void)? = nil,
                  fallbackTransport: DirectChatTransport = URLSessionDirectChatTransport(),
                  quotaGate: QuotaGate? = nil,
-                 cooldowns: ModelCooldownStore = ModelCooldownStore()) {
+                 cooldowns: ModelCooldownStore = ModelCooldownStore(),
+                 rotationNow: @escaping @Sendable () -> Date = { Date() },
+                 rotationSleep: @escaping @Sendable (TimeInterval) async throws -> Void = RequestRetryPolicy.defaultSleep) {
         self.targets = targets
         self.currentTargets = currentTargets
         self.authorizeTarget = authorizeTarget
@@ -80,6 +86,8 @@ package final class RotatingChatTransport: ChatTransport {
         self.fallbackTransport = fallbackTransport
         self.quotaGate = quotaGate
         self.cooldowns = cooldowns
+        self.rotationNow = rotationNow
+        self.rotationSleep = rotationSleep
     }
 
     /// - Input: none.
@@ -109,7 +117,8 @@ package final class RotatingChatTransport: ChatTransport {
     private func run(request: TurnRequest,
                      continuation: AsyncThrowingStream<TransportEvent, Error>.Continuation) async throws -> DirectChatResult {
         // Keep the captured primary. The backup list can change even during a solo retry.
-        var runner = ModelRotationRunner(targets: targets, store: cooldowns)
+        var runner = ModelRotationRunner(targets: targets, store: cooldowns,
+                                         now: rotationNow, sleep: rotationSleep)
         runner.currentTargets = currentTargets
         runner.onSingleRetry = { notice in
             if !notice.isCountdown {
@@ -127,17 +136,17 @@ package final class RotatingChatTransport: ChatTransport {
             case .waiting(let until):
                 continuation.yield(.retryWaiting(attempt: nil, until: until))
             case .retrying(_, let attempt, let delay, _):
-                continuation.yield(.retryWaiting(attempt: attempt, until: Date().addingTimeInterval(delay)))
+                continuation.yield(.retryWaiting(attempt: attempt, until: self.rotationNow().addingTimeInterval(delay)))
             default:
                 break
             }
-            continuation.yield(.notice(Self.note(for: event)))
+            continuation.yield(.notice(Self.note(for: event, now: self.rotationNow())))
             if case .switched(let from, let to, let reason) = event {
                 self.onSwitch?(from, to, reason)
             }
         }
         let outcome = try await runner.run(onEvent: report, onCountdown: { event in
-            continuation.yield(.notice(Self.note(for: event)))
+            continuation.yield(.notice(Self.note(for: event, now: self.rotationNow())))
         }, operation: { target in
             try await self.attempt(target: target, request: request, continuation: continuation)
         })
@@ -177,7 +186,9 @@ package final class RotatingChatTransport: ChatTransport {
             attempt.reportDispatch = { date in dispatch.withLock { $0 = date } }
             let result = try await attempt.send(request, to: continuation)
             if !Task.isCancelled, let dispatchedAt = dispatch.withLock({ $0 }) {
-                let state = result.reportedProviderError.map { ProviderHealthLogic.classify(providerError: $0) } ?? .ok
+                let state = result.reportedProviderError.map {
+                    ProviderHealthLogic.classify(providerError: $0, now: rotationNow())
+                } ?? .ok
                 await onProviderHealth?(ProviderHealthReport(
                     providerID: target.providerID, state: state, dispatchedAt: dispatchedAt))
             }
@@ -187,7 +198,7 @@ package final class RotatingChatTransport: ChatTransport {
                let dispatchedAt = dispatch.withLock({ $0 }) {
                 await onProviderHealth?(ProviderHealthReport(
                     providerID: target.providerID,
-                    state: ProviderHealthLogic.classify(error: error),
+                    state: ProviderHealthLogic.classify(error: error, now: rotationNow()),
                     dispatchedAt: dispatchedAt))
             }
             throw error

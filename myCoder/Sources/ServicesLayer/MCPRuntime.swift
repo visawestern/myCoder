@@ -270,4 +270,30 @@ package protocol MCPToolCalling: AnyObject {
     /// - What: выполняет живой MCP-вызов; ошибки сервера — бросок.
     /// - Dependencies: сессия сервера.
     func mcpCall(qualifiedName: String, arguments: [String: String]) throws -> String
+    /// - Input: qualified tool name and the original native JSON object.
+    /// - Output: server result, or an error instead of a lossy retry.
+    /// - What: sends values without text-protocol coercion.
+    /// - Dependencies: MCP session.
+    func mcpCall(qualifiedName: String, nativeArguments: [String: JSONValue]) throws -> String
+}
+
+extension MCPToolCalling {
+    /// - Input: qualified tool name and native JSON arguments.
+    /// - Output: an unsupported-representation error for a text-only runtime.
+    /// - What: fails closed; never guesses native argument types from display text.
+    /// - Dependencies: MCPCallError.
+    package func mcpCall(qualifiedName: String, nativeArguments: [String: JSONValue]) throws -> String {
+        throw MCPCallError.invalidResponse("MCP runtime does not accept native JSON arguments")
+    }
+
+    /// - Input: qualified tool name and the call that was approved.
+    /// - Output: result from the appropriate MCP runtime entry point.
+    /// - What: only the legacy text route may apply text-to-type heuristics.
+    /// - Dependencies: the two MCPToolCalling overloads.
+    package func mcpCall(qualifiedName: String, call: WebToolCall) throws -> String {
+        if let native = call.nativeMCPArguments {
+            return try mcpCall(qualifiedName: qualifiedName, nativeArguments: native)
+        }
+        return try mcpCall(qualifiedName: qualifiedName, arguments: call.arguments)
+    }
 }

@@ -92,4 +92,34 @@ struct AppStateWebPanelTests {
         #expect(state.webBrowserPanelConfig?.providerID == "internal")
         #expect(state.webBrowserPanelConfig?.chatID == "c1")
     }
+
+    @Test("Explicit browser tabs are listed in their own chat, remain passive, and respect the cap")
+    func registeredTabControls() throws {
+        let state = makeState()
+        let original = WebBrowserPanelConfig(providerID: AntiBrowserSessionProvider.id, providerName: "Browser",
+                                             projectID: "global", chatID: "provider-default")
+        state.openWebBrowserPanel(original)
+        #expect(state.ownsVisibleBrowserTab(original))
+        #expect(state.webBrowserCast.bridge == nil)
+        for _ in 0..<8 {
+            let current = try #require(state.webBrowserPanelConfig)
+            state.addBrowserTab(from: current)
+            #expect(state.webBrowserPanelConfig?.tabID != nil)
+            #expect(state.webBrowserCast.bridge == nil && !state.webBrowserCast.isCasting)
+        }
+        let selected = try #require(state.webBrowserPanelConfig)
+        #expect(state.webBrowserCast.availableTabs(for: selected).count == 9)
+        #expect(!state.webBrowserCast.canAddTab)
+        state.addBrowserTab(from: selected)
+        #expect(state.webBrowserPanelConfig == selected)
+
+        let foreign = WebBrowserPanelConfig(providerID: selected.providerID, providerName: selected.providerName,
+                                            projectID: selected.projectID, chatID: "other", tabID: selected.tabID)
+        #expect(state.webBrowserCast.availableTabs(for: foreign).count == 1)
+        state.selectBrowserTab(foreign, from: selected)
+        #expect(state.webBrowserPanelConfig == selected)
+        state.selectBrowserTab(original, from: selected)
+        #expect(state.webBrowserPanelConfig == original)
+        #expect(state.webBrowserCast.bridge == nil && !state.webBrowserCast.isCasting)
+    }
 }

@@ -9,7 +9,7 @@ on:
 # исполнителя. Сборка без warnings, линт без новых нарушений и тесты
 # гоняются на каждый коммит в main и каждый PR.
 # Защита ветки main (merge только при зелёном CI) — настройка репозитория,
-# её делает владелец в GitHub: Settings → Branches → Require status checks.
+# её делает владелец в GitHub: Settings → Branches → Require status checks (ci-required).
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.run_id }}
@@ -142,3 +142,34 @@ jobs:
           name: diff-coverage-${{ matrix.sha }}
           path: ${{ runner.temp }}/diff-coverage.txt
           if-no-files-found: error
+
+  required-ci:
+    # Stable check name on both pull requests and direct pushes. GitHub can
+    # report a skipped job as successful for branch protection, so this
+    # aggregator must run and reject skipped dependencies explicitly.
+    name: ci-required
+    if: ${{ always() }}
+    needs: [plan, docs-facts, build-lint-test, diff-coverage]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every upstream check to succeed
+        shell: bash
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          DOCS_RESULT: ${{ needs.docs-facts.result }}
+          BUILD_RESULT: ${{ needs.build-lint-test.result }}
+          COVERAGE_RESULT: ${{ needs.diff-coverage.result }}
+        run: |
+          failed=0
+          check() {
+            if [[ "$2" != success ]]; then
+              printf '::error::%s did not succeed (%s)\n' "$1" "${2:-missing}"
+              failed=1
+            fi
+          }
+          check plan "$PLAN_RESULT"
+          check docs-facts "$DOCS_RESULT"
+          check build-lint-test "$BUILD_RESULT"
+          check diff-coverage "$COVERAGE_RESULT"
+          exit "$failed"

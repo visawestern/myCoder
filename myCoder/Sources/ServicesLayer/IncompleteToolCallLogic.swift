@@ -16,6 +16,7 @@ enum IncompleteToolCallLogic {
         do {
             let arguments = try JSONDecoder().decode(Arguments.self, from: Data(call.arguments.utf8))
             return arguments.__mycoder_truncated != nil
+                || (TransportToolCalls.usesNativeMCPArguments(call) && call.structuredArguments() == nil)
         } catch {
             return true
         }

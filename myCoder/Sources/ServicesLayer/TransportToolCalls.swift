@@ -21,8 +21,30 @@ package enum TransportToolCalls {
         guard native.isEmpty else { return native }
         return WebToolProtocolEmulator.parseToolCalls(from: content).map { call in
             NativeToolCall(id: UUID().uuidString, name: call.name,
-                           arguments: NativeToolCall.jsonArguments(call.arguments))
+                           arguments: NativeToolCall.jsonArguments(call.arguments),
+                           argumentSource: .emulated)
         }
+    }
+
+    /// - Input: a completed, validated transport call.
+    /// - Output: the executor's call and, for native MCP, its original JSON values.
+    /// - What: keeps legacy text and host-owned questions on their established paths.
+    /// - Dependencies: NativeToolCall, PlanQuestionLogic.
+    static func executionCall(_ call: NativeToolCall) -> WebToolCall {
+        if usesNativeMCPArguments(call), let arguments = call.structuredArguments() {
+            return WebToolCall(name: call.name, nativeMCPArguments: arguments)
+        }
+        return WebToolCall(name: call.name, arguments: call.emulatedArguments())
+    }
+
+    /// - Input: a provider or emulated tool call.
+    /// - Output: true only for a native external MCP call.
+    /// - What: lets validation reject undecodable native JSON before approval.
+    /// - Dependencies: PlanQuestionLogic preserves host question compatibility.
+    static func usesNativeMCPArguments(_ call: NativeToolCall) -> Bool {
+        let name = call.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return call.argumentSource == .native && name.hasPrefix("mcp__")
+            && !PlanQuestionLogic.isQuestionTool(name)
     }
 
     /// - Input: история, в которой до отказа провайдера могли быть нативные вызовы.

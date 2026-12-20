@@ -352,7 +352,8 @@ extension ChatPanelView {
                         images: queued.images,
                         agentModeOverride: queued.type.toAgentMode,
                         existingUserMessageID: optimisticID,
-                        sessionID: queued.sessionID
+                        sessionID: queued.sessionID,
+                        queuedSince: queued.queuedSince
                     )
                 }
             )

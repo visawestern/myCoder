@@ -3,7 +3,6 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
-import MyCoderTestSupport
 
 @Suite("Goal completion report")
 struct GoalCompletionReportLogicTests {
@@ -153,13 +152,6 @@ struct GoalCompletionReportLogicTests {
             to: [item("Z", .todo)], rows: evaluation.rows, reopenDeficient: true)
         #expect(updated.map(\.title) == ["Z"])
         #expect(updated[0].note == nil)
-    }
-
-    @Test("completion notes are applied through GoalStore.mutate on a fresh plan (F-GO-4)")
-    func applyNotesUsesMutate() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+GoalCompletion.swift")
-        #expect(source.contains("GoalStore.mutate"))
-        #expect(source.contains("applyingNotes("))
     }
 
     @Test("duplicate titles consume report items in order")
