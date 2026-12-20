@@ -224,6 +224,25 @@ package actor QuotaGate {
         return result
     }
 
+    /// Only the provider-owned local accounting window; it says nothing about
+    /// a remote quota, a global model window, or credentials.
+    package struct ProviderQuotaWindow: Equatable, Sendable {
+        package let providerID: String
+        package let expiresAt: Date
+    }
+
+    /// - Input: exact provider id and the presentation sample time.
+    /// - Output: the current local provider window, or nil if not observed.
+    /// - What: reads only that provider's window; does not reserve or reset quota.
+    /// - Dependencies: `QuotaGateLogic.isCurrent`, `QuotaGateLogic.windowSeconds`.
+    package func providerQuotaWindow(for providerID: String, now: Date = Date()) -> ProviderQuotaWindow? {
+        guard !providerID.isEmpty,
+              let window = providerWindows[providerID],
+              QuotaGateLogic.isCurrent(window, now: now) else { return nil }
+        let expiration = Date(timeIntervalSince1970: window.start + QuotaGateLogic.windowSeconds)
+        return ProviderQuotaWindow(providerID: providerID, expiresAt: expiration)
+    }
+
     /// - Input: id провайдера.
     /// - Output: последний использованный ключ или nil.
     /// - What: читает `lastKeys`.

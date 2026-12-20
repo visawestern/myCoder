@@ -1,66 +1,39 @@
+import Foundation
 import SwiftUI
 
-/// Live quota accounting for one provider (directive 2026-11-13): which API
-/// key is currently active and how much of the minute's allowance remains.
-/// Reads `QuotaGate` state; refreshes when the view appears / provider changes.
+/// The selected provider's local accounting window. The provider card cannot
+/// attribute shared model and key windows to this provider.
 package struct QuotaStatusView: View {
     package let providerID: String
-    /// Гейт квот приложения (книга, п. 3.4).
     package let gate: QuotaGate
-    @State private var activeKey: String?
-    @State private var statuses: [QuotaScopeStatus] = []
+
+    @State private var presentation = ProviderQuotaCardPresentation()
 
     package var body: some View {
+        let scope = ProviderQuotaCardPresentation.Scope(providerID: providerID, gate: gate)
         VStack(alignment: .leading, spacing: 4) {
-            if let activeKey, !activeKey.isEmpty {
-                Label(L.t("Active key: "), systemImage: "key.fill")
-                    .interfaceFont(size: 10)
-                    .foregroundColor(Color.mimo.textMuted)
-                Text(shortKey(activeKey))
-                    .interfaceFont(size: 10, design: .monospaced)
-                    .foregroundColor(Color.mimo.success)
-            }
-            ForEach(statuses.prefix(6), id: \.scopeKey) { status in
-                Text(render(status))
+            if let window = presentation.window(for: scope, now: Date()) {
+                let expiration = window.expiresAt.formatted(date: .omitted, time: .standard)
+                Text(L.t(AppLocalizationKey.locLocalQuotaWindowUntil, expiration))
                     .interfaceFont(size: 10)
                     .foregroundColor(Color.mimo.textMuted)
             }
         }
-        .onAppear(perform: refresh)
-        .onChange(of: providerID) { _, _ in refresh() }
+        .task(id: scope) { await refresh(for: scope) }
     }
 
-    /// - Input: нет.
-    /// - Output: нет.
-    /// - What: в фоне читает снапшот квоты и активный ключ и обновляет состояние на main.
-    /// - Dependencies: `QuotaGate`, `MainActor.run`.
-    private func refresh() {
-        Task {
-            let snapshot = await gate.snapshot()
-            let key = await gate.activeKey(for: providerID)
-            await MainActor.run {
-                statuses = snapshot.filter {
-                    $0.kind == .provider ? $0.scopeKey == providerID
-                        : ($0.kind == .model ? $0.scopeKey.contains(providerID) : true)
-                }
-                activeKey = key
-            }
-        }
-    }
-
-    /// - Input: `status` — статус квоты.
-    /// - Output: строка вида «kind key: reset in Ns».
-    /// - What: форматирует статус для UI.
-    /// - Dependencies: `shortKey`.
-    private func render(_ status: QuotaScopeStatus) -> String {
-        "\(status.kind.rawValue) \(shortKey(status.scopeKey)): reset in \(status.resetSeconds)s"
-    }
-
-    /// - Input: ключ.
-    /// - Output: хвост из 12 символов с «…» или ключ целиком.
-    /// - What: сокращает длинный ключ.
-    /// - Dependencies: нет.
-    private func shortKey(_ key: String) -> String {
-        key.count > 12 ? "…\(key.suffix(12))" : key
+    /// - Input: identity captured by the current card task.
+    /// - Output: none.
+    /// - What: reads one provider scope and clears it once when it expires.
+    /// - Dependencies: `ProviderQuotaCardPresentation`, `QuotaGate.providerQuotaWindow`.
+    @MainActor
+    private func refresh(for scope: ProviderQuotaCardPresentation.Scope) async {
+        guard !Task.isCancelled else { return }
+        let refresh = presentation.begin(scope)
+        let window = await gate.providerQuotaWindow(for: scope.providerID)
+        guard !Task.isCancelled,
+              let remaining = presentation.receive(window, for: refresh, now: Date()) else { return }
+        guard await ProviderQuotaCardPresentation.waitForExpiry(after: remaining), !Task.isCancelled else { return }
+        presentation.expire(refresh)
     }
 }

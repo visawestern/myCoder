@@ -10,7 +10,7 @@ import MyCoderStorage
 /// - the language decision so all prompts follow the selected app language.
 package enum GoalVerificationPromptBuilder {
 
-    package static var `default` = AppLanguage.english
+    package static let `default` = AppLanguage.english
 
     /// Language of the prompts. Falls back to English for languages that do
     /// not yet have a translation.
