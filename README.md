@@ -38,7 +38,7 @@ in one native SwiftUI application.
 
 ## Status
 
-<!-- project-facts --> 18 SwiftPM targets · 1,099 Swift source files · 181,288 source lines · 8,669 `@Test` and 1,232 `@Suite` occurrences
+<!-- project-facts --> 18 SwiftPM targets · 1,099 Swift source files · 181,270 source lines · 8,674 `@Test` and 1,233 `@Suite` occurrences
 
 The full product capability set is described by activity in
 [`TECHNICAL_SPECIFICATION.md`](TECHNICAL_SPECIFICATION.md). The canonical user-story/status
@@ -96,6 +96,10 @@ the full automatic suite unless you also pass `--module`.
 `NSPasteboard.general`, real `python3`/`sourcekit-lsp` processes, running
 servers, or a running myCoder.app. They never run automatically; see the
 [manual runner's header](scripts/run-manual-tests.sh) for each suite's requirements.
+The manual runner selects all enabled manual tests. Passing an extra `--filter`
+does not narrow that selection: SwiftPM combines repeated filters with OR. To
+run just one suite, use the single module-qualified SwiftPM filter shown in the
+runner's header.
 The opt-in `LiveIntegrationTests` suite (`MIMO_LIVE_TESTS=1`) uses an existing
 MiMo-compatible server at `127.0.0.1:8080`. The runner does not start a backend;
 retired OpenCode and Ollama-specific integrations are not prerequisites.

@@ -98,17 +98,18 @@ package enum TurnPresentation {
 ///
 /// Ждём модель без таймаута. Сетевые ошибки повторяем до отмены хода.
 package enum InternalContextPlanner {
-    /// - Input: сообщение, контекст, параметры ожидания и колбэк модели.
+    /// - Input: сообщение, контекст, параметры ожидания, внутренняя модель и
+    ///   необязательное переопределение маршрута.
     /// - Output: результат локального плана.
     /// - What: строит промпт планировщика, зовёт модель и разбирает план.
     /// - Dependencies: `LocalPlannerPromptBuilder`, `LocalQueryPlanParser`, `LocalPlannerContext`.
     package static func plan(message: String, context: LocalPlannerContext,
                      retries: InternalReviewRetries = InternalReviewRetries(),
-                     complete: @escaping @Sendable ([DirectChatMessage]) async throws -> String = { messages in
-                         // No timeout: `timeout: nil` means the transport keeps
-                         // waiting until the model answers or fails to connect.
-                         try await InternalModelRunner.complete(messages: messages, timeout: nil)
-                     }) async -> LocalQueryPlanResult {
+                     defaultComplete: @Sendable ([DirectChatMessage], TimeInterval?) async throws -> String = {
+                         messages, timeout in
+                         try await InternalModelRunner.complete(messages: messages, timeout: timeout)
+                     },
+                     complete: (@Sendable ([DirectChatMessage]) async throws -> String)? = nil) async -> LocalQueryPlanResult {
         let prompt = LocalPlannerPromptBuilder.build(message: message, context: context)
         let messages = [
             DirectChatMessage(role: "system", content: prompt.system),
@@ -118,8 +119,11 @@ package enum InternalContextPlanner {
             let response: String? = try await RequestRetryPolicy.withRetries(
                 retryNow: retries.retryNow, sleep: retries.sleep, onStatus: retries.onStatus
             ) {
-                do { return try await complete(messages) }
-                catch is InternalModelRunner.NoModelError { return nil }
+                do {
+                    if let complete { return try await complete(messages) }
+                    // No total per-call deadline; transport silence handling still applies.
+                    return try await defaultComplete(messages, nil)
+                } catch is InternalModelRunner.NoModelError { return nil }
                 catch let error as URLError where error.code == .cancelled { throw CancellationError() }
             }
             try Task.checkCancellation()

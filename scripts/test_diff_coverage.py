@@ -225,12 +225,7 @@ class DiffCoverageGitTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse_lcov(records, is_measured_path=lambda _: True, verify_measured_path=verifier)
 
-    def test_coverage_path_lookup_failure_does_not_use_existing_products(self):
-        source = self.write("Measure.swift", "func measure() -> Int { 0 }\n")
-        self.commit()
-        base = self.git("rev-parse", "HEAD").strip()
-        self.write("Measure.swift", "func measure() -> Int { 1 }\n")
-        self.commit()
+    def wrapper_fixture(self, lcov):
         wrapper = self.write(
             "scripts/diff-coverage.sh", Path(__file__).with_name("diff-coverage.sh").read_text()
         )
@@ -249,10 +244,8 @@ class DiffCoverageGitTests(unittest.TestCase):
             '#!/bin/bash\n[ "$*" = "test --show-codecov-path" ] || exit 98\n'
             'printf "%s\\n" "$FIXTURE_JSON"\nexit "$FIXTURE_PROBE_STATUS"\n',
         )
-        exporter = self.write(
-            "fixtures/xcrun",
-            '#!/bin/bash\nprintf "SF:%s\\nDA:1,1\\nLF:1\\nLH:1\\nend_of_record\\n" "$FIXTURE_SOURCE"\n',
-        )
+        exporter = self.write("fixtures/xcrun", '#!/bin/bash\ncat "$FIXTURE_LCOV"\n')
+        records = self.write("fixtures/coverage.lcov", lcov)
         for file in (probe, exporter):
             file.chmod(0o755)
         env = {
@@ -261,10 +254,20 @@ class DiffCoverageGitTests(unittest.TestCase):
             "SKIP_TESTS": "1",
             "THRESHOLD": "95",
             "FIXTURE_JSON": str(self.root / profile_dir / "myCoder.json"),
-            "FIXTURE_SOURCE": str(source),
+            "FIXTURE_LCOV": str(records),
+            "FIXTURE_PROBE_STATUS": "0",
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": os.devnull,
         }
+        return wrapper, env
+
+    def test_coverage_path_lookup_failure_does_not_use_existing_products(self):
+        source = self.write("Measure.swift", "func measure() -> Int { 0 }\n")
+        self.commit()
+        base = self.git("rev-parse", "HEAD").strip()
+        self.write("Measure.swift", "func measure() -> Int { 1 }\n")
+        self.commit()
+        wrapper, env = self.wrapper_fixture(f"SF:{source}\nDA:1,1\nLF:1\nLH:1\nend_of_record\n")
         for status, emits_path in (("0", True), ("71", True), ("71", False), ("0", False)):
             with self.subTest(probe_status=status, emits_path=emits_path):
                 report = subprocess.run(
@@ -282,6 +285,53 @@ class DiffCoverageGitTests(unittest.TestCase):
                     self.assertIn("Не удалось определить путь", report.stderr)
                     self.assertNotIn("%", report.stdout)
                     self.assertNotIn("llvm-cov export", report.stdout)
+
+    def assert_wrapper_measures_source_with_git_presentation(self, ordinary_diff):
+        old = "func sample(_ flag: Bool) -> Int {\n    if flag { return 10 }\n    return 20\n}\n"
+        source = self.write("Sources/Fixture.swift", old)
+        self.commit()
+        base = self.git("rev-parse", "HEAD").strip()
+        self.write("Sources/Fixture.swift", old.replace("return 10", "return 11").replace("return 20", "return 22"))
+        self.commit()
+        ordinary_diff(self.git("diff", "--unified=0", base, "HEAD", "--", "Sources/Fixture.swift"))
+        low = f"SF:{source}\nDA:2,1\nDA:3,0\nLF:2\nLH:1\nend_of_record\n"
+        wrapper, env = self.wrapper_fixture(low)
+
+        def run():
+            return subprocess.run(
+                ["bash", str(wrapper), base], check=False, capture_output=True, text=True, env=env,
+            )
+
+        result = run()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("50.0% изменённых строк (порог 95%)", result.stdout)
+        self.assertIn("Sources/Fixture.swift: 1/2", result.stdout)
+        self.assertIn("без покрытия: 3", result.stdout)
+        Path(env["FIXTURE_LCOV"]).write_text(low.replace("DA:3,0", "DA:3,1").replace("LH:1", "LH:2"),
+                                            encoding="utf-8")
+        covered = run()
+        self.assertEqual(covered.returncode, 0, covered.stdout + covered.stderr)
+        self.assertIn("Sources/Fixture.swift: 2/2", covered.stdout)
+
+    def test_binary_diff_attribute_does_not_hide_uncovered_swift(self):
+        self.write(".gitattributes", "Sources/*.swift -diff\n")
+        self.assert_wrapper_measures_source_with_git_presentation(
+            lambda diff: self.assertIn("Binary files", diff),
+        )
+
+    def test_color_and_no_prefix_do_not_hide_uncovered_swift(self):
+        self.git("config", "color.ui", "always")
+        self.git("config", "diff.noprefix", "true")
+        self.assert_wrapper_measures_source_with_git_presentation(
+            lambda diff: self.assertIn("\x1b[", diff),
+        )
+
+    def test_textconv_does_not_hide_uncovered_swift(self):
+        self.write(".gitattributes", "Sources/*.swift diff=fixture\n")
+        self.git("config", "diff.fixture.textconv", "true")
+        self.assert_wrapper_measures_source_with_git_presentation(
+            lambda diff: self.assertEqual(diff, ""),
+        )
 
     def test_lcov_reports_missing_file_without_changing_the_gate(self):
         other = self.write("Unchanged.swift", "func number() -> Int { 4 }\n")

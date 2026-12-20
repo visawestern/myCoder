@@ -1,9 +1,6 @@
 import Foundation
 import SQLite
-#if canImport(SQLite3)
-import SQLite3
 import MyCoderCore
-#endif
 
 extension ProjectDatabaseManager {
     // MARK: - Maintenance
@@ -16,46 +13,12 @@ extension ProjectDatabaseManager {
         try db.execute("VACUUM")
     }
 
-    /// `PRAGMA integrity_quick_check` — returns nil when the database is intact,
-    /// or a description of the corruption otherwise (plan Раздел 8 п.48).
-    /// Uses the raw SQLite C API: the SQLite.swift wrapper doesn't surface
-    /// PRAGMA result rows, and quick_check returns no rows on a fresh DB.
-    /// - Input: нет
-    /// - Output: String?
-    /// - What: `PRAGMA integrity_quick_check` — returns nil when the database is intact, or a description of the corruption otherwise (plan Раздел 8 п.48). Uses the raw SQLite C API: the SQLite.swift wrapper doesn't surface PRAGMA result rows, and quick_check returns no rows on a fresh DB.
-    /// - Dependencies: нет
-    package func integrityCheck() throws -> String? {
-        try Self.integrityQuickCheck(on: db)
-    }
-
-    /// Read-only `PRAGMA integrity_quick_check` against a bare connection.
-    /// Used by `ProjectOpenIntegrity.checkOnOpen` so the open-time corruption
-    /// probe never routes through `openConnection` (which runs `createSchema()`
-    /// + `PRAGMA journal_mode=WAL` and would re-initialize a corrupt/garbage
-    /// file, masking the corruption — a data-loss bug). A fresh read-only
-    /// connection validates the on-disk file as-is, deterministically and
-    /// independently of the connection-pool state.
-    /// - Input: `connection` — Connection
-    /// - Output: String?
-    /// - What: Read-only `PRAGMA integrity_quick_check` against a bare connection. Used by `ProjectOpenIntegrity.checkOnOpen` so the open-time corruption probe never routes through `openConnection` (which runs `createSchema()` + `PRAGMA journal_mode=WAL` and would re-initialize a corrupt/garbage file, masking the corruption — a data-loss bug). A fresh read-only connection validates the on-disk file as-is, deterministically and independently of the connection-pool state.
-    /// - Dependencies: `Connection`, `UnsafeMutableRawPointer`, `Unmanaged.passRetained`, `NSMutableString`, `PRAGMA`, `Unmanaged`
-    package static func integrityQuickCheck(on connection: Connection) throws -> String? {
-        let handle = connection.handle
-        let context = UnsafeMutableRawPointer(Unmanaged.passRetained(NSMutableString()).toOpaque())
-        let sql = "PRAGMA integrity_quick_check"
-        let rc = sqlite3_exec(handle, sql, { ctx, colCount, values, _ in
-            let result = Unmanaged<NSMutableString>.fromOpaque(ctx!).takeUnretainedValue()
-            var parts: [String] = []
-            for i in 0..<Int(colCount) {
-                if let c = values![i] { parts.append(String(cString: c)) }
-            }
-            result.append(parts.joined(separator: ","))
-            return 0
-        }, context, nil)
-        let collected = Unmanaged<NSMutableString>.fromOpaque(context).takeRetainedValue() as String
-        guard rc == SQLITE_OK else { return "integrity check failed (rc \(rc))" }
-        let trimmed = collected.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty || trimmed == "ok" ? nil : trimmed
+    /// - Input: an open connection, preferably a fresh read-only connection for a project-open probe.
+    /// - Output: nothing if the schema can be read; throws the actual SQLite error otherwise.
+    /// - What: reads at most one schema row, never scans user tables or claims full integrity.
+    /// - Dependencies: `Connection.prepare`, `Statement.failableNext`.
+    package static func verifyReadableSchema(on connection: Connection) throws {
+        _ = try connection.prepare("SELECT name FROM sqlite_schema LIMIT 1").failableNext()
     }
 
     /// - Input: нет.

@@ -19,31 +19,40 @@ struct InternalContextPlannerRetryTests {
         )
     }
 
-    @Test("У планировщика нет таймаута (нет бюджета по умолчанию)")
-    func plannerHasNoBudget() {
-        // Источник не должен содержать таймаут-механику: откажемся от 20s/300s
-        // бюджета целиком — ждём ответа или ошибку соединения.
-        let source = (try? RepoRoot.sourceText("myCoder/Sources/ServicesLayer/TurnPresentation.swift")) ?? ""
-        #expect(!source.contains("withTimeout"))
-        #expect(!source.contains("TimeoutError"))
-        #expect(!source.contains("did not answer within"))
-    }
-
-    @Test("Медленная, но отвечающая модель НЕ обрывается (никакого 5-минутного реза)")
-    func slowButAnsweringModelIsNotCut() async {
-        let json = #"{"intent":"fix","terms":["x"],"symbols":[],"files":[],"memoryTags":[]}"#
+    @Test("Обычный точечный план передаёт модели запрос без общего таймаута")
+    func defaultRouteHasNoOverallTimeout() async {
+        let calls = SendableBox(0)
         let result = await InternalContextPlanner.plan(
             message: "fix",
             context: context(),
-            complete: { _ in
-                try await Task.sleep(nanoseconds: 2_000_000_000) // 2s: больше любого мыслимого реза
-                return json
+            defaultComplete: { messages, timeout in
+                calls.update { $0 += 1 }
+                #expect(timeout == nil)
+                #expect(messages.map(\.role) == ["system", "user"])
+                return #"{"intent":"fix","terms":["fixture_term"]}"#
             }
         )
+        #expect(calls.value == 1)
+        #expect(result.plan?.terms == ["fixture_term"])
         guard case .local = result.status else {
-            Issue.record("медленный ответ не должен обрываться; got \(result.status)")
+            Issue.record("успешный ответ модели должен дать .local, получено: \(result.status)")
             return
         }
+    }
+
+    @Test("Явный маршрут точечного плана не вызывает внутреннюю модель по умолчанию")
+    func routedCompletionDoesNotUseDefault() async {
+        let result = await InternalContextPlanner.plan(
+            message: "fix",
+            context: context(),
+            defaultComplete: { _, _ in
+                Issue.record("выбранный маршрут нельзя заменить внутренней моделью")
+                throw CancellationError()
+            }
+        ) { _ in
+            #"{"intent":"fix","terms":["routed_fixture"]}"#
+        }
+        #expect(result.plan?.terms == ["routed_fixture"])
     }
 
     @Test("Ошибка части → РЕТРАЙ на ней, а не пропуск")

@@ -7,8 +7,8 @@ import MyCoderTestSupport
 /// remembered-состояние, серверные провайдеры (+ отключённые через
 /// ProviderEnablementStore), кастомные (enabled + требования API-ключа),
 /// локальные, непройденный отбор → false; selectedProviderConnected — кэш с
-/// TTL (повторный вызов отдаёт закэшированное даже при изменившемся стостоянии)
-/// и invalidateProviderConnectedCache.
+/// TTL для неизменившегося результата проверки,
+/// и ручная инвалидация при изменениях конфигурации.
 @MainActor
 @Suite("AppState — связь выбранного провайдера", .serialized)
 struct AppStateConnectivityTests {
@@ -84,21 +84,21 @@ struct AppStateConnectivityTests {
         #expect(state.selectedProviderConnected == false)
     }
 
-    @Test("кэш: TTL-окно отдаёт старое значение, invalidate — пересчитывает")
-    func cacheTTL() {
+    @Test("Новый результат проверки сразу заменяет старый, даже при тёплом кэше")
+    func freshProbeResultIsVisibleImmediately() {
         let state = makeState()
         state.selectedProviderID = "mimo"
         state.serverProviders = []
         state.customProviders = []
         state.providerConnectivity = ["mimo": false]
-        // Первый вызов: false + запись в кэш.
         #expect(state.selectedProviderConnected == false)
-        // Меняем remembered ПОД кэшем — кэш ещё жив (TTL 5с).
         state.providerConnectivity = ["mimo": true]
-        #expect(state.selectedProviderConnected == false, "кэш отдаёт старое")
-        // Инвалидация → пересчёт.
+        #expect(state.selectedProviderConnected == true)
+        // Warm true independently so the opposite transition also tests cache reuse.
         state.invalidateProviderConnectedCache()
-        #expect(state.selectedProviderConnected == true, "после invalidate — новое")
+        #expect(state.selectedProviderConnected == true)
+        state.providerConnectivity = ["mimo": false]
+        #expect(state.selectedProviderConnected == false)
     }
 
     @Test("Архивный веб-провайдер: даже с сохранённым логином не подключён")
