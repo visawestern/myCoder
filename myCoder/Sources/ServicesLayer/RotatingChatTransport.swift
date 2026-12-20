@@ -13,6 +13,7 @@ package final class RotatingChatTransport: ChatTransport {
     private let targets: [RotationTarget]
     private let currentTargets: (@MainActor () -> [RotationTarget])?
     private let authorizeTarget: (@MainActor @Sendable (RotationTarget) throws -> Void)?
+    private let onProviderHealth: (@MainActor @Sendable (String, ProviderHealthState) -> Void)?
     private let session: URLSession?
     private let retryNow: RetryNowSignal?
     /// Часы тишины стрима (книга, п. 1.3): порог карточки и её действия.
@@ -43,6 +44,7 @@ package final class RotatingChatTransport: ChatTransport {
     package init(targets: [RotationTarget],
                  currentTargets: (@MainActor () -> [RotationTarget])? = nil,
                  authorizeTarget: (@MainActor @Sendable (RotationTarget) throws -> Void)? = nil,
+                 onProviderHealth: (@MainActor @Sendable (String, ProviderHealthState) -> Void)? = nil,
                  session: URLSession? = nil,
                  retryNow: RetryNowSignal? = nil,
                  consoleSessionID: String? = nil,
@@ -59,6 +61,7 @@ package final class RotatingChatTransport: ChatTransport {
         self.targets = targets
         self.currentTargets = currentTargets
         self.authorizeTarget = authorizeTarget
+        self.onProviderHealth = onProviderHealth
         self.session = session
         self.retryNow = retryNow
         self.consoleSessionID = consoleSessionID
@@ -101,31 +104,15 @@ package final class RotatingChatTransport: ChatTransport {
     /// - Dependencies: `RequestRetryPolicy`, `ModelRotationRunner`.
     private func run(request: TurnRequest,
                      continuation: AsyncThrowingStream<TransportEvent, Error>.Continuation) async throws -> DirectChatResult {
-        // Снимок на один запрос. Перестановка не прерывает активный стрим.
+        // Keep the captured primary. The backup list can change even during a solo retry.
         var runner = ModelRotationRunner(targets: targets, store: cooldowns)
         runner.currentTargets = currentTargets
-        let active = await runner.activeTargets()
-        guard active.count > 1 else {
-            let target = active.first ?? RotationTarget(
-                providerID: "", baseURL: "", apiKey: nil, model: request.model)
-            return try await RequestRetryPolicy.withRetries(retryNow: retryNow, onStatus: { notice in
-                if !notice.isCountdown {
-                    continuation.yield(.retryWaiting(attempt: notice.nextAttempt,
-                                                     until: notice.now.addingTimeInterval(notice.delaySeconds)))
-                }
-                continuation.yield(.notice("⚠︎ " + notice.text))
-            }) {
-                do {
-                    return try await self.attempt(target: target, request: request, continuation: continuation)
-                } catch {
-                    if ModelRotationLogic.classify(error) == .oversizedRequest,
-                       self.fixes.reduce(model: target.model) {
-                        continuation.yield(.notice(Self.note(
-                            for: .requestReduced(target: target))))
-                    }
-                    throw error
-                }
+        runner.onSingleRetry = { notice in
+            if !notice.isCountdown {
+                continuation.yield(.retryWaiting(attempt: notice.nextAttempt,
+                                                 until: notice.now.addingTimeInterval(notice.delaySeconds)))
             }
+            continuation.yield(.notice("⚠︎ " + notice.text))
         }
         runner.retryNow = retryNow
         runner.reduceRequest = { [fixes] target in fixes.reduce(model: target.model) }
@@ -163,6 +150,27 @@ package final class RotatingChatTransport: ChatTransport {
     private func attempt(target: RotationTarget,
                          request: TurnRequest,
                          continuation: AsyncThrowingStream<TransportEvent, Error>.Continuation) async throws -> DirectChatResult {
+        // Only this scope knows which provider actually handled the request,
+        // including fallback, a failed primary and the successful backup.
+        do {
+            let result = try await send(target: target, request: request, continuation: continuation)
+            if !Task.isCancelled { await onProviderHealth?(target.providerID, .ok) }
+            return result
+        } catch {
+            if !Task.isCancelled, !(error is CancellationError), !(error is DirectRouteInvalidated) {
+                await onProviderHealth?(target.providerID, ProviderHealthLogic.classify(error: error))
+            }
+            throw error
+        }
+    }
+
+    /// - Input: authorized target candidate, request and stream continuation.
+    /// - Output: answer after any protocol fallback, or the transport error.
+    /// - What: revalidates the route at each physical dispatch.
+    /// - Dependencies: DirectRequestDispatch, DirectChatStreamer, DirectChatClient.
+    private func send(target: RotationTarget,
+                      request: TurnRequest,
+                      continuation: AsyncThrowingStream<TransportEvent, Error>.Continuation) async throws -> DirectChatResult {
         let authorizeDispatch: DirectRequestDispatch.Authorization?
         if let authorizeTarget {
             authorizeDispatch = { try authorizeTarget(target) }

@@ -274,9 +274,12 @@ extension ChatPanelView {
                       center.isActive(retryTurn),
                       case .retrying = center.phase(for: sendSessionID) else { return nil }
             }
-            let turn = appState.beginGeneration(sessionID: sendSessionID, assistantID: assistantID)
+            let awaitingDispatch = prepared.capturedRoute.primary != nil && appState.modelRoutingConfiguration.mode != .perRole
+            let turn = appState.beginGeneration(sessionID: sendSessionID, assistantID: assistantID,
+                                                awaitingDispatch: awaitingDispatch)
             beginAssistantMessage(assistantID: assistantID, sessionID: sendSessionID,
-                retry: retryPlan != nil, phase: .requesting, contextAssemblyReport: contextAssemblyReport)
+                retry: retryPlan != nil, phase: center.phase(for: sendSessionID) ?? .preparing,
+                contextAssemblyReport: contextAssemblyReport)
             appState.isLoading = true
             streamingText = ""
             return turn

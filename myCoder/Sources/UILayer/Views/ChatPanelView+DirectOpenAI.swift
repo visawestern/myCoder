@@ -72,15 +72,9 @@ extension ChatPanelView {
             systemPrompt: instruction.text, priorTurns: prior, userText: modelText,
             parts: directParts.isEmpty ? nil : directParts
         )
-        // Round 8 P4: show a visible waiting state (the old flow left an
-        // empty streaming bubble with no indication for up to 120 s).
+        // Only publish the placeholder once a POST actually starts.
         let providerName = appState.customProviders.first(where: { $0.id == primary.providerID })?.name
-        await MainActor.run {
-            guard appState.environment.turnPhases.isActive(turn) else { return }
-            self.messageStore.update(id: assistantID) { msg in
-                msg.content = SendStatusText.waitingForResponse(modelID: model, providerName: providerName)
-            }
-        }
+        let waitingText = SendStatusText.waitingForResponse(modelID: model, providerName: providerName)
         // Direct local/OpenAI-compatible models do not execute tools
         // server-side. Run the same text-protocol loop used by the
         // the selected project, and its result is fed back so the
@@ -137,6 +131,10 @@ extension ChatPanelView {
                 let local = LocalProviderLogic.load(defaults: appState.defaults)
                 try DirectRequestDispatch.validate(primary, custom: custom, local: local)
                 try DirectRequestDispatch.validate(target, custom: custom, local: local)
+            },
+            onProviderHealth: { providerID, state in
+                guard appState.environment.turnPhases.isActive(turn) else { return }
+                ProviderHealthStore.shared.record(state, providerID: providerID)
             },
             retryNow: retryNowSignal,
             consoleSessionID: sendSessionID,
@@ -223,7 +221,7 @@ extension ChatPanelView {
                     event, assistantID: assistantID, sessionID: sendSessionID,
                     projectRoot: projectRoot,
                     isProjectless: isProjectlessTurn,
-                    state: engineState, turn: turn)
+                    state: engineState, turn: turn, waitingText: waitingText)
             }
             // Финальная инъекция: фоновая задача могла завершиться уже
             // после последнего ответа модели.
@@ -267,11 +265,6 @@ extension ChatPanelView {
             let terminal: TurnPhase = cancelled ? .cancelled : .failed(reason: error.localizedDescription)
             await MainActor.run {
                 guard self.appState.environment.turnPhases.isActive(turn) else { return }
-                if !(error is DirectRouteInvalidated) {
-                    ProviderHealthStore.shared.record(
-                        ProviderHealthLogic.classify(error: error),
-                        providerID: primary.providerID)
-                }
                 if finishesTurn || cancelled { self.appState.endGeneration(turn, phase: terminal) }
                 if cancelled {
                     // Stop pressed: keep whatever already streamed in

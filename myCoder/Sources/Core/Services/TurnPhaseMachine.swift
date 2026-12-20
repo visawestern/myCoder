@@ -63,7 +63,9 @@ package struct TurnPhaseMachine: Equatable, Sendable {
     package static func canMove(from: TurnPhase, to: TurnPhase) -> Bool {
         switch (from, to) {
         case (.idle, .preparing), (.idle, .idle): return true
-        case (.preparing, .requesting), (.preparing, .failed), (.preparing, .cancelled): return true
+        // Every target can already be cooling down before the first dispatch.
+        case (.preparing, .requesting), (.preparing, .retrying),
+             (.preparing, .failed), (.preparing, .cancelled): return true
         case (.requesting, .requesting), (.requesting, .streaming), (.requesting, .retrying),
              (.requesting, .awaitingApproval), (.requesting, .executingTool),
              (.requesting, .failed), (.requesting, .cancelled),

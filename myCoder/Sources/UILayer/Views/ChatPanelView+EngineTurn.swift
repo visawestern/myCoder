@@ -70,7 +70,8 @@ extension ChatPanelView {
                                    projectRoot: String,
                                    isProjectless: Bool,
                                    state: DirectTurnEngineState,
-                                   turn: TurnPhaseCenter.Turn) {
+                                   turn: TurnPhaseCenter.Turn,
+                                   waitingText: String? = nil) async {
         let center = appState.environment.turnPhases
         if case .finished = event {
             // The engine emitted its final payload, but the caller still has
@@ -85,7 +86,6 @@ extension ChatPanelView {
             if let sessionID {
                 appState.environment.console.store.setStatus(sessionID: sessionID, nil)
             }
-            ProviderHealthStore.shared.record(.ok, providerID: appState.selectedProviderID)
             messageStore.update(id: assistantID) { msg in
                 if !text.isEmpty { msg.content = text }
                 let parts = AssistantTurnPartsLogic.directStreamingParts(
@@ -157,7 +157,6 @@ extension ChatPanelView {
             // статусе рядом с «Генерация…» и ОДНОЙ заметкой в таймлайне:
             // повторный текст заменяет прошлую, а не плодит части.
             if let sessionID {
-                appState.environment.console.store.log(sessionID: sessionID, text)
                 appState.environment.console.store.setStatus(sessionID: sessionID, text)
             }
             guard state.lastNotice != text else { break }
@@ -171,6 +170,7 @@ extension ChatPanelView {
             } else {
                 state.timelineParts.append(.orchestratorNote(note))
             }
+            await appState.environment.console.record(sessionID, text)
         case .console(let line):
             // Диагностика стрима: только консоль, без заметки в сообщении.
             if let sessionID { appState.environment.console.store.log(sessionID: sessionID, line) }
@@ -191,6 +191,11 @@ extension ChatPanelView {
             }
         case .requestStarted:
             if let sessionID { appState.environment.console.store.setStatus(sessionID: sessionID, nil) }
+            if let waitingText {
+                messageStore.update(id: assistantID) { msg in
+                    if msg.content.isEmpty { msg.content = waitingText }
+                }
+            }
         case .retryWaiting, .externalSourceRead:
             break
         }

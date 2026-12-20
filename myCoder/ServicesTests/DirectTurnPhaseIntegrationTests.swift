@@ -39,12 +39,12 @@ struct DirectTurnPhaseIntegrationTests {
     @Test func retryFinishAndStreamingProjectFromOneOwner() async throws {
         let center = TurnPhaseCenter()
         let turn = center.begin(sessionID: "synthetic", assistantID: "answer")
-        #expect(center.move(to: .requesting, for: turn))
+        #expect(center.phase(for: "synthetic") == .preparing)
         let due = Date(timeIntervalSince1970: 1_200)
         let bytes = Date(timeIntervalSince1970: 1_203)
         let engine = TurnEngine(
             transport: PhaseFixtureTransport(events: [
-                .requestStarted, .retryWaiting(attempt: 2, until: due), .notice("mock countdown"),
+                .notice("checking quota"), .requestStarted, .retryWaiting(attempt: 2, until: due), .notice("mock countdown"),
                 .requestStarted, .text("Текст 🐾"), .finish(reason: "stop")
             ]), executor: NoToolCalls(), approvals: NoToolApprovals())
         let trace = PhaseTrace()
@@ -52,6 +52,10 @@ struct DirectTurnPhaseIntegrationTests {
             await trace.record(event, in: center, turn: turn, now: bytes)
         }
         #expect(trace.answers == ["Текст 🐾"])
+        let firstPost = try #require(trace.events.firstIndex(of: .requestStarted))
+        #expect(firstPost > 0)
+        #expect(trace.phases.prefix(firstPost).allSatisfy { $0 == .preparing })
+        #expect(trace.phases[firstPost] == .requesting)
         #expect(trace.events.contains(.retryWaiting(attempt: 2, until: due)))
         #expect(trace.phases.contains(.retrying(attempt: 2, at: due)))
         #expect(trace.phases.contains(.streaming(lastByteAt: bytes)))

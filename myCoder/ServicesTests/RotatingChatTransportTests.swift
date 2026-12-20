@@ -197,6 +197,26 @@ struct RotatingChatTransportTests {
     }
 
     @MainActor
+    @Test("1.8: a backup added while the first request is in flight takes over after 429")
+    func backupAddedDuringFirstRequest() async throws {
+        let first = host()
+        let second = host()
+        let a = RotationTarget(providerID: first, baseURL: "http://\(first)/v1", apiKey: nil, model: "A")
+        let b = RotationTarget(providerID: second, baseURL: "http://\(second)/v1", apiKey: nil, model: "B")
+        FakeProvider.register(host: first, responses: [(429, Data("rate limit".utf8)), (200, sse("stale"))])
+        FakeProvider.register(host: second, responses: [(200, sse("backup"))])
+        let store = ModelCooldownStore()
+        let transport = RotatingChatTransport(
+            targets: [a], currentTargets: { FakeProvider.count(host: first) > 0 ? [a, b] : [a] },
+            session: session(), cooldowns: store)
+        let events = try await collect(transport.stream(TurnRequest(messages: [], model: a.model)))
+        #expect(events.contains(.text("backup")))
+        #expect(FakeProvider.count(host: first) == 1)
+        #expect(FakeProvider.count(host: second) == 1)
+        #expect(store.cooldownReason(for: a.key) == .rateLimited)
+    }
+
+    @MainActor
     @Test("1.8: изменение порядка B/C между запросами одного хода учитывает паузу A")
     func reorderDuringTurn() async throws {
         let hosts = [host(), host(), host()]
@@ -341,6 +361,7 @@ extension RotatingChatTransportTests {
         let backup: RotationTarget
         var records: [CustomProvider]
         var pickedProviderID: String
+        let health = ProviderHealthStore()
         var checks = 0
         var updateAt: Int?
         var applyEdit: (() -> Void)?
@@ -379,6 +400,7 @@ extension RotatingChatTransportTests {
             targets: [catalog.primary, catalog.backup],
             currentTargets: { [catalog.backup] },
             authorizeTarget: { try catalog.authorize($0) },
+            onProviderHealth: { catalog.health.record($1, providerID: $0) },
             session: fake,
             fallbackTransport: URLSessionDirectChatTransport(session: fake),
             cooldowns: cooldowns)
@@ -397,6 +419,8 @@ extension RotatingChatTransportTests {
         let transport = routeTransport(catalog)
         let events = try await collect(transport.stream(TurnRequest(messages: [], model: catalog.primary.model)))
         #expect(catalog.pickedProviderID == catalog.backup.providerID)
+        #expect(catalog.health.state(for: catalog.primary.providerID) == .ok)
+        #expect(catalog.health.state(for: catalog.backup.providerID) == nil)
         #expect(events.contains(.text("A")))
         #expect(events.filter { $0 == .requestStarted }.count == 1)
         let started = try #require(events.firstIndex(of: .requestStarted))
@@ -404,6 +428,28 @@ extension RotatingChatTransportTests {
         #expect(started < answer)
         #expect(FakeProvider.count(host: a) == 1)
         #expect(FakeProvider.count(host: b) == 0)
+    }
+
+    @MainActor
+    @Test("A limited primary and a healthy backup retain their own results, then A recovers")
+    func healthFollowsPhysicalTarget() async throws {
+        let catalog = dispatchFixture()
+        let a = try #require(URL(string: catalog.primary.baseURL)?.host)
+        let b = try #require(URL(string: catalog.backup.baseURL)?.host)
+        FakeProvider.register(host: a, responses: [(429, Data("rate limit".utf8)), (200, sse("A"))])
+        FakeProvider.register(host: b, responses: [(200, sse("B"))])
+        let request = TurnRequest(messages: [], model: catalog.primary.model)
+        let rotated = try await collect(routeTransport(catalog).stream(request))
+        #expect(rotated.contains(.text("B")))
+        let primaryHealth = try #require(catalog.health.state(for: catalog.primary.providerID))
+        guard case .limited = primaryHealth else {
+            Issue.record("Primary should be limited")
+            return
+        }
+        #expect(catalog.health.state(for: catalog.backup.providerID) == .ok)
+        let recovered = try await collect(routeTransport(catalog).stream(request))
+        #expect(recovered.contains(.text("A")))
+        #expect(catalog.health.state(for: catalog.primary.providerID) == .ok)
     }
 
     @MainActor
@@ -438,6 +484,7 @@ extension RotatingChatTransportTests {
             #expect(edit == .stop ? error is CancellationError : error is DirectRouteInvalidated)
         }
         #expect(!events.contains(.requestStarted))
+        #expect(catalog.health.states.isEmpty)
         #expect(catalog.checks == 2)
         #expect([a, b, replacement].allSatisfy { FakeProvider.count(host: $0) == 0 })
         #expect(cooldowns.availability(for: catalog.primary.key, now: Date()) == .working)
@@ -469,6 +516,7 @@ extension RotatingChatTransportTests {
         }
         #expect(events.filter { $0 == .requestStarted }.count == 1)
         #expect(catalog.checks == catalog.updateAt)
+        #expect(catalog.health.states.isEmpty)
         #expect(FakeProvider.count(host: a) == 1)
         #expect(FakeProvider.count(host: b) == 0)
     }
@@ -490,6 +538,7 @@ extension RotatingChatTransportTests {
         #expect(FakeProvider.count(host: a) == 2)
         #expect(FakeProvider.count(host: b) == 0)
         #expect(catalog.checks == (status == 400 ? 3 : 4))
+        #expect(catalog.health.state(for: catalog.primary.providerID) == .ok)
         let startIndices = events.indices.filter { events[$0] == .requestStarted }
         let lastStart = try #require(startIndices.last)
         let result = try #require(events.firstIndex(of: .text("accepted")))

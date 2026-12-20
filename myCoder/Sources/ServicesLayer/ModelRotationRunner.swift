@@ -162,6 +162,8 @@ package enum RotationEvent: Equatable {
 package struct ModelRotationRunner {
     package let targets: [RotationTarget]
     package var currentTargets: (@MainActor () -> [RotationTarget])?
+    /// Direct uses the unlimited request retry schedule while no backup is configured.
+    package var onSingleRetry: ((RetryNotice) -> Void)?
     package var store: ModelCooldownStore
     package var now: @Sendable () -> Date = { Date() }
     package var sleep: @Sendable (TimeInterval) async throws -> Void = RequestRetryPolicy.defaultSleep
@@ -311,6 +313,15 @@ package struct ModelRotationRunner {
                         onCountdown: ((RotationEvent) -> Void)?) async throws -> RotationSwitchReason {
         let time = now()
         let kind = ModelRotationLogic.classify(error, now: time)
+        if let onSingleRetry, target == targets.first, await activeTargets().count == 1 {
+            let count = (failures[target.key] ?? 0) + 1
+            failures[target.key] = count
+            let reduced = kind == .oversizedRequest && reduceRequest?(target) == true
+            if reduced { onEvent(.requestReduced(target: target)) }
+            let addedBackup = try await waitForSingleRetry(error, attempt: count, since: time, status: onSingleRetry)
+            if !addedBackup || reduced || kind == .transient { return .failing }
+            // Apply the original refusal or limit to this model without sending it another POST.
+        }
         let reason: ModelCooldownReason
         switch error as? DirectChatError {
         case .http(401, _), .http(403, _): reason = .credentialsRejected
@@ -368,5 +379,28 @@ package struct ModelRotationRunner {
         store.setCooldown(target.key, until: ModelRotationLogic.cooldownUntil(resetAt: claimedReset, now: time),
                           claimedReset: claimedReset, reason: reason)
         failures[target.key] = nil
+    }
+
+    /// - Input: the failed single-model attempt and its status sink.
+    /// - Output: true if a backup was added before the retry.
+    /// - What: refresh the order on the existing countdown ticks without resetting the retry deadline.
+    /// - Dependencies: RequestRetryPolicy, activeTargets, retryNow.
+    private func waitForSingleRetry(_ error: Error, attempt: Int, since start: Date,
+                                    status: (RetryNotice) -> Void) async throws -> Bool {
+        let delay = RequestRetryPolicy.jittered(RequestRetryPolicy.delayBeforeRetry(attempt: attempt), unit: jitter())
+        let notice = RetryNotice(nextAttempt: attempt + 1, maxAttempts: nil,
+                                 delaySeconds: delay, error: error, now: start)
+        var remaining = delay
+        status(notice)
+        while remaining > 0 {
+            let step = min(remaining, RequestRetryPolicy.countdownTickSeconds)
+            let requested = try await RequestRetryPolicy.sleep(step, retryNow: retryNow, sleep: sleep)
+            try Task.checkCancellation()
+            if currentTargets != nil, await activeTargets().count > 1 { return true }
+            if requested { return false }
+            remaining = min(remaining - step, delay - now().timeIntervalSince(start))
+            if remaining > 0 { status(notice.countdown(remaining: remaining)) }
+        }
+        return false
     }
 }

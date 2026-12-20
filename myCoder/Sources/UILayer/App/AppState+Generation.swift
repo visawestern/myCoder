@@ -4,16 +4,18 @@ import MyCoderCore
 import MyCoderServices
 
 extension AppState {
-    /// - Input: captured session and assistant message ids.
+    /// - Input: captured ids and whether the transport reports actual dispatch.
     /// - Output: identity for callbacks of this turn.
     /// - What: starts generation; app activity is derived from the phase owner.
     /// - Dependencies: `TurnPhaseCenter`.
     @MainActor
     @discardableResult
-    package func beginGeneration(sessionID: String?, assistantID: String? = nil) -> TurnPhaseCenter.Turn {
+    package func beginGeneration(sessionID: String?, assistantID: String? = nil,
+                                 awaitingDispatch: Bool = false) -> TurnPhaseCenter.Turn {
         let center = environment.turnPhases
         let turn = center.begin(sessionID: sessionID, assistantID: assistantID)
-        center.move(to: .requesting, for: turn)
+        // Direct may still be denied, or wait on quota before its first POST.
+        if !awaitingDispatch { center.move(to: .requesting, for: turn) }
         if let sessionID { environment.console.store.setStatus(sessionID: sessionID, nil) }
         return turn
     }

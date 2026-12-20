@@ -97,6 +97,50 @@ struct ModelRotationTests {
         #expect(back.target == a)
     }
 
+    @Test("Direct adopts a new backup during backoff without moving the original recheck deadline")
+    func backupAddedDuringBackoff() async throws {
+        let store = ModelCooldownStore()
+        let clock = Clock(start: now)
+        var rotation = runner([a], store: store, clock: clock)
+        rotation.currentTargets = { clock.sleeps.count >= 2 ? [a, b] : [a] }
+        var delays: [TimeInterval] = []
+        rotation.onSingleRetry = { if !$0.isCountdown { delays.append($0.delaySeconds) } }
+        var calls: [String] = []
+        var switches: [RotationSwitchReason] = []
+        let result = try await rotation.run(onEvent: { event in
+            if case .switched(_, _, let reason) = event { switches.append(reason) }
+        }) { target in
+            calls.append(target.model)
+            if target == a && calls.count <= 2 { throw DirectChatError.http(status: 429, body: "") }
+            return target.model
+        }
+        #expect(result.value == b.model)
+        #expect(calls == ["a", "a", "b"])
+        #expect(switches == [.limit])
+        #expect(delays == [5, 10])
+        #expect(clock.sleeps == [5, 5])
+        #expect(store.cooldown(for: a.key, now: clock.now) == now.addingTimeInterval(305))
+    }
+
+    @Test("Direct retries a single model until success with no rotation cooldown")
+    func soloBackoff() async throws {
+        let store = ModelCooldownStore()
+        let clock = Clock(start: now)
+        var rotation = runner([a], store: store, clock: clock)
+        var attempts: [Int] = []
+        rotation.onSingleRetry = { if !$0.isCountdown { attempts.append($0.nextAttempt) } }
+        var calls = 0
+        let result = try await rotation.run(onEvent: { _ in }) { target in
+            calls += 1
+            if calls < 4 { throw DirectChatError.http(status: 401, body: "") }
+            return target.model
+        }
+        #expect(result.value == a.model)
+        #expect(attempts == [2, 3, 4])
+        #expect(clock.now == now.addingTimeInterval(35))
+        #expect(store.cooldown(for: a.key, now: clock.now) == nil)
+    }
+
     @Test("A transient error is retried with a growing pause before switching")
     func transientRetries() async throws {
         let store = ModelCooldownStore()

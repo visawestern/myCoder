@@ -151,8 +151,22 @@ package struct ModelRotationSection: View {
                     }
                 }
             }
+            .contentShape(Rectangle())
+            .coordinateSpace(name: listSpace)
+            // The list owns the gesture across countdown updates and row redraws.
+            .highPriorityGesture(DragGesture(minimumDistance: 4, coordinateSpace: .local)
+                .updating($destination) { value, state, _ in
+                    guard ModelRoutingSwitchesLogic.dropIndex(
+                        value.startLocation, frames: rowFrames, count: rotation.count) != nil else { return }
+                    state = ModelRoutingSwitchesLogic.dropIndex(
+                        value.location, frames: rowFrames, count: rotation.count)
+                }
+                .onEnded { value in
+                    if let next = ModelRoutingSwitchesLogic.movingByDrag(
+                        appState.modelRoutingConfiguration, from: value.startLocation,
+                        to: value.location, frames: rowFrames) { apply(next) }
+                })
         }
-        .coordinateSpace(name: listSpace)
         .onAppear(perform: load)
     }
 
@@ -276,17 +290,6 @@ package struct ModelRotationSection: View {
         } action: { frame in
             rowFrames[index] = frame
         }
-        .simultaneousGesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(listSpace))
-            .updating($destination) { value, state, _ in
-                state = ModelRoutingSwitchesLogic.dropIndex(value.location, frames: rowFrames, count: rotation.count)
-            }
-            .onEnded { value in
-                guard let from = rotation.firstIndex(of: assignment),
-                      let to = ModelRoutingSwitchesLogic.dropIndex(value.location, frames: rowFrames, count: rotation.count),
-                      from != to else { return }
-                apply(ModelRoutingSwitchesLogic.movingInRotation(
-                    appState.modelRoutingConfiguration, from: from, to: to))
-            })
     }
 
     /// - Input: provider/model display assignment.

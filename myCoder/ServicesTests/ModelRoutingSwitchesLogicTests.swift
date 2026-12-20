@@ -89,4 +89,25 @@ struct ModelRoutingSwitchesLogicTests {
         #expect(ModelRoutingSwitchesLogic.dropIndex(CGPoint(x: 10, y: 90), frames: frames, count: 2) == nil)
         #expect(ModelRoutingSwitchesLogic.dropIndex(CGPoint(x: 330, y: 70), frames: frames, count: 3) == nil)
     }
+
+    @Test("Перенос за ручку между разновысокими строками не захватывает закреплённую модель")
+    func dragAcrossRows() {
+        var config = ModelRoutingConfiguration()
+        let c = ModelAssignment(providerID: "other", modelID: "b")
+        config.rotation = [a, b, c]
+        let frames = [0: CGRect(x: 0, y: 40, width: 320, height: 24),
+                      1: CGRect(x: 0, y: 70, width: 320, height: 54),
+                      2: CGRect(x: 0, y: 130, width: 320, height: 24)]
+        let start = CGPoint(x: 8, y: 138)
+        let end = CGPoint(x: 9, y: 79)
+        let moved = ModelRoutingSwitchesLogic.movingByDrag(config, from: start, to: end, frames: frames)
+        #expect(moved?.rotation == [a, c, b])
+        let reversed = ModelRoutingSwitchesLogic.movingByDrag(config, from: end, to: start, frames: frames)
+        #expect(reversed?.rotation == [a, c, b])
+        for invalid in [CGPoint(x: 8, y: 12), CGPoint(x: -10, y: 138), end] {
+            #expect(ModelRoutingSwitchesLogic.movingByDrag(config, from: invalid, to: end, frames: frames) == nil)
+        }
+        config.rotation.removeLast()
+        #expect(ModelRoutingSwitchesLogic.movingByDrag(config, from: start, to: end, frames: frames) == nil)
+    }
 }

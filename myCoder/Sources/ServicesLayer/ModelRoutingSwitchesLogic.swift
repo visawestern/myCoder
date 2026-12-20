@@ -14,6 +14,20 @@ package enum ModelRoutingSwitchesLogic {
         (0..<count).first { frames[$0]?.insetBy(dx: 0, dy: -3).contains(point) == true }
     }
 
+    /// - Input: цепочка, начало и конец жеста в координатах списка и рамки резервов.
+    /// - Output: новый порядок либо nil, если ни одну модель перемещать не нужно.
+    /// - What: закреплённая строка основной модели и кнопки вне списка не участвуют в переносе.
+    /// - Dependencies: dropIndex, movingInRotation.
+    package static func movingByDrag(_ configuration: ModelRoutingConfiguration,
+                                     from start: CGPoint, to end: CGPoint,
+                                     frames: [Int: CGRect]) -> ModelRoutingConfiguration? {
+        let count = configuration.rotation.count
+        guard let from = dropIndex(start, frames: frames, count: count),
+              let to = dropIndex(end, frames: frames, count: count),
+              from != to else { return nil }
+        return movingInRotation(configuration, from: from, to: to)
+    }
+
     /// - Input: captured active primary, configured backups.
     /// - Output: a fixed display row if none of the editable rows is the primary.
     /// - What: shows the otherwise absent first model without changing backup ranks.
