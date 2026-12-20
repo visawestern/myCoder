@@ -51,15 +51,22 @@ struct ProjectFactsTests {
         return (files, lines)
     }
 
-    private func liveTestStats() throws -> (tests: Int, suites: Int) {
-        guard let enumerator = FileManager.default.enumerator(at: RepoRoot.url, includingPropertiesForKeys: nil) else {
+    private func liveTestStats(in repository: URL = RepoRoot.url) throws -> (tests: Int, suites: Int) {
+        let testRoot = repository.appendingPathComponent("myCoder", isDirectory: true).resolvingSymlinksInPath()
+        guard let enumerator = FileManager.default.enumerator(at: testRoot, includingPropertiesForKeys: nil) else {
             return (0, 0)
         }
+        let prefixCount = testRoot.pathComponents.count
         var tests = 0
         var suites = 0
-        for case let url as URL in enumerator where url.pathExtension == "swift" {
-            guard url.path.contains("/myCoder/"),
-                  url.pathComponents.contains(where: { $0.hasSuffix("Tests") }) else { continue }
+        for case let url as URL in enumerator {
+            if url.lastPathComponent == ".build" {
+                enumerator.skipDescendants()
+                continue
+            }
+            let parent = url.pathComponents.dropFirst(prefixCount).dropLast()
+            guard url.pathExtension == "swift",
+                  parent.contains(where: { $0.hasSuffix("Tests") }) else { continue }
             let text = try String(contentsOf: url, encoding: .utf8)
             tests += text.components(separatedBy: "@Test").count - 1
             suites += text.components(separatedBy: "@Suite").count - 1
@@ -70,6 +77,32 @@ struct ProjectFactsTests {
     private func withinFivePercent(_ live: Int, _ stored: Int) -> Bool {
         guard stored > 0 else { return live == 0 }
         return abs(live - stored) <= stored / 20
+    }
+
+    @Test("Тесты считаются только под myCoder, без .build и имён внешних папок")
+    func testCountsStayInsideProjectSourceTree() throws {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let repository = temp.appendingPathComponent("OuterTests/myCoder")
+        defer { try? FileManager.default.removeItem(at: temp) }
+
+        let samples = [
+            ("myCoder/ServicesTests/Nested/Real.swift", "@Suite @Test @Test"),
+            ("myCoder/Subarea/CoreTests/Second.swift", "@Test"),
+            ("myCoder/Sources/Regular.swift", "@Suite @Test"),
+            (".build/checkouts/Dependency/Tests/Dependency.swift", "@Suite @Test"),
+            ("myCoder/CoreTests/.build/checkouts/OtherTests/NestedBuild.swift", "@Suite @Test"),
+            ("ExternalTests/External.swift", "@Suite @Test")
+        ]
+        for (path, input) in samples {
+            let file = repository.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            try input.write(to: file, atomically: true, encoding: .utf8)
+        }
+
+        let tests = try liveTestStats(in: repository)
+        #expect(tests.tests == 3)
+        #expect(tests.suites == 1)
     }
 
     @Test("Модули, файлы, строки и тесты совпадают с docs/project-facts.json")
