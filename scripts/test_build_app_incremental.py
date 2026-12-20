@@ -1,0 +1,203 @@
+"""Exercise release packaging in a temporary project, without building or signing the app."""
+
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+if __package__:
+    from .bundle_digest import bundle_digest
+else:
+    from bundle_digest import bundle_digest
+
+
+class DigestTests(unittest.TestCase):
+    def test_contents_paths_permissions_links_and_identity_but_not_timestamps(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bundle = Path(directory, "assets.bundle")
+            bundle.mkdir()
+            data = bundle / "sample"
+            data.write_bytes(b"first")
+            link = bundle / "link"
+            link.symlink_to("sample")
+            original = bundle_digest("A", [bundle])
+            os.utime(data, (10, 10))
+            self.assertEqual(bundle_digest("A", [bundle]), original)
+            self.assertNotEqual(bundle_digest("B", [bundle]), original)
+            data.write_bytes(b"other")
+            self.assertNotEqual(bundle_digest("A", [bundle]), original)
+            data.write_bytes(b"first")
+            mode = data.stat().st_mode
+            data.chmod(mode ^ 0o100)
+            self.assertNotEqual(bundle_digest("A", [bundle]), original)
+            data.chmod(mode)
+            link.unlink()
+            link.symlink_to("missing")
+            self.assertNotEqual(bundle_digest("A", [bundle]), original)
+            link.unlink()
+            link.symlink_to("sample")
+            self.assertEqual(bundle_digest("A", [bundle]), original)
+            data.rename(bundle / "renamed")
+            self.assertNotEqual(bundle_digest("A", [bundle]), original)
+
+
+@unittest.skipUnless(Path("/usr/libexec/PlistBuddy").is_file(), "build-app.sh requires macOS")
+class ReleaseBuildTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name, "project with spaces")
+        scripts = self.root / "scripts"
+        scripts.mkdir(parents=True)
+        source = Path(__file__).resolve().parent
+        shutil.copy2(source.parent / "build-app.sh", self.root)
+        shutil.copy2(source / "bundle_digest.py", scripts)
+        resources = self.root / "myCoder/Resources"
+        resources.mkdir(parents=True)
+        self.info = resources / "Info.plist"
+        self.info.write_bytes(plistlib.dumps(dict(CFBundleShortVersionString="1.2.3", CFBundleVersion="8")))
+        self.icon = resources / "AppIcon.icns"
+        self.icon.write_text("icon")
+        self.app = self.root / "myCoder.app/Contents"
+        self.intel = self.root / ".build/x86_64-apple-macosx/release/myCoder"
+        self.arm = self.root / ".build/arm64-apple-macosx/release/myCoder"
+        for binary in (self.intel, self.arm):
+            binary.parent.mkdir(parents=True)
+        self.intel.write_text("x86")
+        self.arm.write_text("arm")
+        (self.root / ".build/release").symlink_to(self.intel.parent)
+        self.asset = self.intel.parent / "My Data.bundle/ru.lproj/label"
+        self.asset.parent.mkdir(parents=True)
+        self.asset.write_text("text")
+
+        tools = self.root / "bin"
+        tools.mkdir()
+        self.env = dict(PATH=f"{tools}:/usr/bin:/bin", CODESIGN_IDENTITY="Test identity",
+                        MYCODER_BUILD_JOBS="3", MYCODER_SCOPED_TEST_TARGET="MyCoderCoreTests",
+                        PYTHON=sys.executable)
+        self.stub(tools / "swift", """
+            test -z "${MYCODER_SCOPED_TEST_TARGET:-}"
+            echo "record swift $*"
+            case "$1" in
+                run) exit 0 ;;
+                build) exit "${BUILD_RESULT:-0}" ;;
+                *) exit 77 ;;
+            esac
+        """)
+        self.stub(tools / "codesign", """
+            echo "record codesign $*"
+            case "$1" in
+                --force) exit "${SIGN_RESULT:-0}" ;;
+                --verify) exit "${VERIFY_RESULT:-0}" ;;
+                *) exit 77 ;;
+            esac
+        """)
+        self.stub(tools / "lipo", """
+            case "$1" in
+                -create) test "${MERGE_RESULT:-0}" = 0 && cat "$2" "$3" > "$5" ;;
+                -archs) echo "fake" ;;
+                *) exit 77 ;;
+            esac
+        """)
+        self.stub(tools / "python3", """
+            if [ "${FAIL_OUTPUT_HASH:-0}" = 1 ] && [ "$3" = myCoder.app ]; then exit 42; fi
+            exec "$PYTHON" "$@"
+        """)
+        self.stub(tools / "xcodebuild", "exit 77")
+        self.stub(tools / "security", "exit 77")
+        self.stub(scripts / "run-tests-only.sh", 'echo "record test $*"')
+
+    @staticmethod
+    def stub(path, body):
+        path.write_text("#!/bin/bash\nset -eu\n" + body + "\n")
+        path.chmod(0o755)
+
+    def build(self, *args, failed=False, **env):
+        result = subprocess.run(
+            ["/bin/bash", str(self.root / "build-app.sh"), *args], cwd="/",
+            env=dict(self.env, **env), capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode != 0, failed, result.stdout + result.stderr)
+        return result.stdout
+
+    def test_warm_run_keeps_installed_app_but_checks_swiftpm_and_explicit_tests(self):
+        first = self.build()
+        self.assertNotIn("record test", first)
+        self.assertIn("record codesign --force", first)
+        binary = self.app / "MacOS/myCoder"
+        os.utime(binary, (10, 10))
+        self.intel.touch()
+        second = self.build("--with-tests")
+        self.assertIn("record test", second)
+        self.assertIn("record swift build -c release --product myCoder", second)
+        self.assertIn("--jobs 3", second)
+        self.assertIn("-Xswiftc -incremental", second)
+        self.assertNotIn("record codesign --force", second)
+        self.assertEqual(binary.stat().st_mtime, 10)
+
+    def test_input_changes_and_output_tampering_force_repackaging(self):
+        self.build()
+        installed = self.app / "Resources/My Data.bundle/ru.lproj/label"
+        self.asset.write_text("new")
+        self.build()
+        self.assertEqual(installed.read_text(), "new")
+        installed.unlink()
+        self.build()
+        self.assertEqual(installed.read_text(), "new")
+        self.icon.unlink()
+        self.build()
+        self.assertFalse((self.app / "Resources/AppIcon.icns").exists())
+        self.intel.write_text("new executable")
+        self.build()
+        self.assertEqual((self.app / "MacOS/myCoder").read_text(), "new executable")
+        self.assertIn("record codesign --force", self.build(CODESIGN_IDENTITY="Another identity"))
+
+    def test_verification_build_has_independent_destination_and_stamp(self):
+        self.build()
+        self.intel.write_text("testing")
+        self.build(MYCODER_VERIFY_BUILD="1")
+        self.assertEqual((self.root / ".build/myCoder-verify.app/Contents/MacOS/myCoder").read_text(), "testing")
+        self.assertEqual((self.app / "MacOS/myCoder").read_text(), "x86")
+        self.intel.write_text("x86")
+        self.assertNotIn("record codesign --force", self.build())
+
+    def test_universal_tracks_both_slices(self):
+        self.build()
+        self.build("--universal")
+        binary = self.app / "MacOS/myCoder"
+        self.assertEqual(binary.read_text(), "x86arm")
+        self.assertNotIn("record codesign --force", self.build("--universal"))
+        self.arm.write_text("new arm")
+        self.build("--universal")
+        self.assertEqual(binary.read_text(), "x86new arm")
+        self.build()
+        self.assertEqual(binary.read_text(), "x86")
+
+    def test_bump_only_after_successful_build_and_merge(self):
+        before = self.info.read_bytes()
+        self.build("--bump", failed=True, BUILD_RESULT="1")
+        self.assertEqual(self.info.read_bytes(), before)
+        self.build("--universal", "--bump", failed=True, MERGE_RESULT="1")
+        self.assertEqual(self.info.read_bytes(), before)
+        self.build("--bump")
+        self.assertEqual(plistlib.loads((self.app / "Info.plist").read_bytes()),
+                         dict(CFBundleShortVersionString="1.2.4", CFBundleVersion="9"))
+        self.assertNotIn("record codesign --force", self.build())
+
+    def test_signing_failures_are_retried(self):
+        self.build(SIGN_RESULT="1")
+        self.assertIn("record codesign --force", self.build(VERIFY_RESULT="1"))
+        self.assertIn("record codesign --force", self.build())
+
+    def test_failed_output_digest_cannot_publish_a_cache_hit(self):
+        self.build(failed=True, FAIL_OUTPUT_HASH="1")
+        self.build(failed=True, FAIL_OUTPUT_HASH="1")
+        self.assertIn("record codesign --force", self.build())
+
+
+if __name__ == "__main__":
+    unittest.main()

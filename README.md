@@ -51,12 +51,28 @@ macOS for the final runtime regression; a Linux-only sandbox cannot compile Swif
 
 ## Build And Test
 
-Automatic tests are deterministic and hermetic; they run separately from the app build:
+Automatic tests can run separately from the app build.
 
 ```bash
-./scripts/run-tests-only.sh          # full automatic suite
+./scripts/run-tests-only.sh          # changed modules
+./scripts/run-tests-only.sh --plan   # preview the selection
+./scripts/run-tests-only.sh --since HEAD~3
+./scripts/run-tests-only.sh --module MyCoderServicesTests --filter TurnToolContractTests
+./scripts/run-tests-only.sh --all    # full automatic suite
 ./scripts/run-manual-tests.sh        # opt-in system/live tests (myCoderManualTests)
 ```
+
+The first local run selects modules with staged, unstaged or untracked edits.
+On a clean checkout it checks the last commit against its first parent.
+Subsequent default runs compare each module's inputs with a local snapshot
+in `.build/test-module-inputs-v1.json`. A failed module stays pending.
+Committing already tested work leaves the snapshot valid. Editing test
+helpers selects their consumers. Changing the package manifest or dependency
+lockfile selects all automatic modules. Run `--all` for cross-module regression
+coverage. A standalone `--filter` with an exact test filename stem, optional
+`/method` or a list such as `'SuiteATests|SuiteBTests'` selects the matching
+modules. For arbitrary regular expressions SwiftPM searches
+the full automatic suite unless you also pass `--module`.
 
 `myCoderManualTests` covers tests that touch real system resources: the live
 `NSPasteboard.general`, real `python3`/`sourcekit-lsp` processes, running
@@ -67,10 +83,16 @@ Build the application bundle with:
 
 ```bash
 ./build-app.sh                       # build only (tests are not run)
-./build-app.sh --with-tests          # explicit automatic-test run + build
+./build-app.sh --with-tests          # changed module tests + build
 ```
 
-`--skip-tests` remains accepted as a backward-compatible no-op.
+SwiftPM reuses release objects and tracks source dependencies. The default
+build uses 16 jobs. Set `MYCODER_BUILD_JOBS` to limit concurrency. Changing
+architecture, toolchain or optimization flags can invalidate those objects.
+The packaging step also compares both the current inputs and the installed
+bundle to the last successful build. If both match, it leaves the bundle
+and signature untouched. Set `MYCODER_VERIFY_BUILD=1` to package a separate
+copy in `.build/myCoder-verify.app`. `--skip-tests` is still accepted.
 
 For local development without packaging or running tests:
 

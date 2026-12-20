@@ -24,6 +24,13 @@ class DevBuildTests(unittest.TestCase):
         tool.write_text(
             "#!/usr/bin/env python3\n"
             "import json, os, sys\n"
+            "if 'RECORD_TEST_TMP' in os.environ:\n"
+            "    tmp = os.environ['TMPDIR']\n"
+            "    assert os.path.samefile(tmp, os.environ['MYCODER_TEST_TMP'])\n"
+            "    assert os.path.isdir(tmp) and not os.listdir(tmp)\n"
+            "    open(os.environ['RECORD_TEST_TMP'], 'a').write(tmp + '\\n')\n"
+            "    open(os.path.join(tmp, 'mycoder-test-global.db'), 'w').close()\n"
+            "    sys.exit(int(os.getenv('TEST_EXIT_CODE', '0')))\n"
             "print(json.dumps([os.getcwd(), os.getenv('MYCODER_SCOPED_TEST_TARGET'), sys.argv[1:]]))\n"
         )
         tool.chmod(0o755)
@@ -66,6 +73,18 @@ class DevBuildTests(unittest.TestCase):
         self.assert_command(result, "MyCoderCoreTests", [
             "test", "--scratch-path", ".build/module-tests/MyCoderCoreTests", "--filter", "one pattern",
         ])
+
+    def test_scoped_runs_have_clean_databases_even_after_failure(self):
+        paths = self.root / "temporary-directories"
+        for code in (1, 0):
+            result = self.invoke("test-module.sh", "MyCoderStorageTests", env={
+                "TMPDIR": str(self.root), "RECORD_TEST_TMP": str(paths), "TEST_EXIT_CODE": str(code),
+            })
+            self.assertEqual(result.returncode, code, result.stderr)
+        first, second = paths.read_text().splitlines()
+        self.assertNotEqual(first, second)
+        self.assertFalse(Path(first).exists())
+        self.assertFalse(Path(second).exists())
 
     def test_scope_rejects_conflicting_or_stale_options_before_running_swift(self):
         for args in (

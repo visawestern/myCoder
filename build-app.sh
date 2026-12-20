@@ -12,6 +12,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
+unset MYCODER_SCOPED_TEST_TARGET
 
 # Enforced Coding Standards: the build fails on any NEW standards violation.
 # Legacy debt is recorded in scripts/lint-baseline.json and may only shrink.
@@ -25,6 +26,9 @@ fi
 
 APP_NAME="myCoder"
 APP_BUNDLE="myCoder.app"
+if [ "${MYCODER_VERIFY_BUILD:-0}" = 1 ]; then
+    APP_BUNDLE=".build/myCoder-verify.app"
+fi
 BUILD_DIR=".build/release"
 RESOURCES_DIR="myCoder/Resources"
 INFO_PLIST="$RESOURCES_DIR/Info.plist"
@@ -170,17 +174,21 @@ if [ "$PARALLEL" -eq 1 ]; then
     OPT_FLAG="-O"
     echo "    (parallel: $CORES jobs, -O optimization)"
 else
-    BUILD_ARGS="--jobs 1"
+    CORES="${MYCODER_BUILD_JOBS:-16}"
+    BUILD_ARGS="--jobs $CORES"
     OPT_FLAG="-Onone"
-    echo "    (single-thread, -Onone — avoids Swift 6.3 deadlock)"
+    echo "    (incremental: $CORES jobs, -Onone)"
 fi
 
 build_release_for() {
     local triple="$1"
     echo "━━━ Building $triple ..."
+    # A stable SwiftPM build directory per architecture keeps the dependency
+    # graph intact. Always let SwiftPM validate changed inputs and importers.
     if ! swift build -c release --product "$APP_NAME" --triple "$triple" \
         $BUILD_ARGS $DISABLE_SPM_SANDBOX \
-        -Xswiftc -no-whole-module-optimization -Xswiftc "$OPT_FLAG"; then
+        -Xswiftc -no-whole-module-optimization -Xswiftc "$OPT_FLAG" \
+        -Xswiftc -incremental -Xswiftc -enable-batch-mode; then
         echo ""
         echo "━━━ ❌ BUILD FAILED for $triple. Full compiler output is above (not truncated)."
         echo "━━━    Fix the errors and re-run ./build-app.sh"
@@ -203,6 +211,43 @@ ARCH_BUILD_DIR="$SCRIPT_DIR/.build/${ARCH_TRIPLES[0]}/release"
 INTEL_BIN="$SCRIPT_DIR/.build/x86_64-apple-macosx/release/$APP_NAME"
 ARM_BIN="$SCRIPT_DIR/.build/arm64-apple-macosx/release/$APP_NAME"
 
+# ── Apply the version bump now that the build succeeded ───────
+
+SIGN_IDENTITY="${CODESIGN_IDENTITY:-}"
+if [ -z "$SIGN_IDENTITY" ]; then
+    SIGN_IDENTITY=$(security find-identity -v -p codesigning 2>/dev/null \
+        | awk -F'"' '/Apple Development:/{print $2; exit}')
+fi
+if [ -z "$SIGN_IDENTITY" ]; then
+    SIGN_IDENTITY=$(security find-identity -v -p codesigning 2>/dev/null \
+        | awk -F'"' '/Developer ID Application:/{print $2; exit}')
+fi
+
+# Packaging has separate inputs from compilation. Do not replace or re-sign
+# the app if the slices, resources, identity and installed output still match.
+STAMP="$ARCH_BUILD_DIR/$(basename "$APP_BUNDLE").sha256"
+INPUTS=("$INTEL_BIN" "$INFO_PLIST")
+if [ "$UNIVERSAL" -eq 1 ]; then INPUTS+=("$ARM_BIN"); fi
+if [ -f "$RESOURCES_DIR/AppIcon.icns" ]; then INPUTS+=("$RESOURCES_DIR/AppIcon.icns"); fi
+shopt -s nullglob
+INPUTS+=("$ARCH_BUILD_DIR"/*.bundle)
+shopt -u nullglob
+package_hash() {
+    python3 "$SCRIPT_DIR/scripts/bundle_digest.py" "$SIGN_IDENTITY" "$@"
+}
+input_hash() {
+    package_hash "${INPUTS[@]}" "$SCRIPT_DIR/build-app.sh" "$SCRIPT_DIR/scripts/bundle_digest.py"
+}
+if [ -z "$BUMP_KIND" ]; then
+    INPUT_HASH="$(input_hash)"
+    if [ -f "$STAMP" ] && [ -x "$APP_BUNDLE/Contents/MacOS/$APP_NAME" ]; then
+        OUTPUT_HASH="$(package_hash "$APP_BUNDLE")"
+        if [ "$(cat "$STAMP")" = "$INPUT_HASH $OUTPUT_HASH" ]; then
+            echo "━━━ App unchanged, keeping $APP_BUNDLE"
+            exit 0
+        fi
+    fi
+fi
 UNIVERSAL_BIN="$BUILD_DIR/myCoder-universal"
 if [ "$UNIVERSAL" -eq 0 ]; then
     # Один слайс: lipo не нужен, но имя оставляем то же, чтобы упаковка ниже
@@ -225,15 +270,16 @@ else
     echo "━━━ ✅ Universal binary: $(lipo -archs "$UNIVERSAL_BIN" | tr '\n' ' ')"
 fi
 
-# ── Apply the version bump now that the build succeeded ───────
+# ── Assemble the .app bundle in the repo root ────────────────
 if [ -n "$BUMP_KIND" ]; then
     /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $NEW_SHORT" "$INFO_PLIST"
     /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $NEW_BUILD" "$INFO_PLIST"
     echo "━━━ Version set: v$NEW_SHORT (build $NEW_BUILD)"
+    INPUT_HASH="$(input_hash)"
 fi
 
-# ── Assemble the .app bundle in the repo root ────────────────
 echo "━━━ Assembling $APP_BUNDLE (clean)…"
+: > "$STAMP"
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 
@@ -261,26 +307,24 @@ fi
 # A fresh unsigned bundle triggers Gatekeeper/XProtect on every launch.
 # Use an explicit identity via CODESIGN_IDENTITY, otherwise prefer a local
 # Apple Development identity, then fall back to ad-hoc signing.
-SIGN_IDENTITY="${CODESIGN_IDENTITY:-}"
-if [ -z "$SIGN_IDENTITY" ]; then
-    SIGN_IDENTITY=$(security find-identity -v -p codesigning 2>/dev/null \
-        | awk -F'"' '/Apple Development:/{print $2; exit}')
-fi
-if [ -z "$SIGN_IDENTITY" ]; then
-    SIGN_IDENTITY=$(security find-identity -v -p codesigning 2>/dev/null \
-        | awk -F'"' '/Developer ID Application:/{print $2; exit}')
-fi
 if [ -n "$SIGN_IDENTITY" ]; then
     echo "━━━ Signing with: $SIGN_IDENTITY"
     if ! codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_BUNDLE"; then
         echo "━━━ ⚠️  Signing failed — leaving the bundle unsigned"
+        SIGN_FAILED=1
     elif codesign --verify --deep --strict "$APP_BUNDLE"; then
         echo "━━━ ✅ Signature verified"
     else
         echo "━━━ ⚠️  Signature verification failed"
+        SIGN_FAILED=1
     fi
 else
     echo "━━━ ⚠️  No code-signing identity found; macOS may re-check the app on launch"
+fi
+
+if [ "${SIGN_FAILED:-0}" != 1 ]; then
+    OUTPUT_HASH="$(package_hash "$APP_BUNDLE")"
+    printf '%s %s\n' "$INPUT_HASH" "$OUTPUT_HASH" > "$STAMP"
 fi
 
 BIN_SIZE=$(stat -f "%z" "$UNIVERSAL_BIN" 2>/dev/null || stat --format="%s" "$UNIVERSAL_BIN" 2>/dev/null || echo "0")

@@ -1,32 +1,15 @@
 #!/bin/bash
-# ═══════════════════════════════════════════════════════════════
-# run-tests-only.sh — Автоматические тесты ОТДЕЛЬНО от сборки приложения.
-#
-# По умолчанию запускает автоматические цели: MyCoderCoreTests,
-# MyCoderStorageTests, MyCoderServicesExecutionTests,
-# MyCoderServicesLoggingTests, MyCoderServicesTests, MyCoderLintTests и myCoderTests
-# (детерминированные, изолированные unit/integration-тесты). Системные и
-# живые тесты живут в `myCoderManualTests` и здесь не участвуют.
-#
-# Один или несколько автоматических модулей, каждый в своём кэше:
-#   ./scripts/run-tests-only.sh --module MyCoderCoreTests
-#   ./scripts/run-tests-only.sh --module MyCoderServicesTests --filter TurnToolContractTests
-# Для одной библиотеки без тестов: swift build --target MyCoderServices
-#
-# Быстрый прогон с фильтром (например, только новые тесты):
-#   ./scripts/run-tests-only.sh --filter ModelPickerRowMetadata
-#   ./scripts/run-tests-only.sh --skip-build
-#
-# Без --module SwiftPM собирает все тестовые цели даже при --filter.
-# ═══════════════════════════════════════════════════════════════
+# ./scripts/run-tests-only.sh                   # changed modules, private caches
+# ./scripts/run-tests-only.sh --plan            # show selection only
+# ./scripts/run-tests-only.sh --since HEAD~3    # include recent commits
+# ./scripts/run-tests-only.sh --module MyCoderServicesTests --filter TurnToolContractTests
+# ./scripts/run-tests-only.sh --all             # full automatic test suite
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$PROJECT_ROOT"
 
-# Filter by target module: `<Target>.<Suite>` is matched by SwiftPM.
-# Extra args (--skip-build, --filter ...) are appended.
 AUTOMATIC_TARGETS='MyCoderCoreTests|MyCoderStorageTests|MyCoderServicesExecutionTests|MyCoderServicesLoggingTests|MyCoderServicesTests|MyCoderLintTests|myCoderTests'
 if [[ "${1:-}" == --module ]]; then
     if [[ ! "${2:-}" =~ ^($AUTOMATIC_TARGETS)(,($AUTOMATIC_TARGETS))*$ ]]; then
@@ -45,4 +28,13 @@ if [[ "${1:-}" == --module ]]; then
     done
     exit 0
 fi
-swift test --jobs 8 --disable-sandbox --filter "^($AUTOMATIC_TARGETS)\\." "$@"
+# Explicit options that require the normal full-suite artifact keep that behavior.
+case "${1:-}" in
+    --all) shift ;;
+    --skip-build|--enable-code-coverage|--show-codecov-path|--list-tests) ;;
+    *) exec python3 -B "$SCRIPT_DIR/changed_test_modules.py" "$@" ;;
+esac
+unset MYCODER_SCOPED_TEST_TARGET
+# Multiple --filter patterns are joined with OR. Exclude manual tests separately
+# so an explicit suite filter never expands to all automatic tests.
+exec swift test --jobs 8 --disable-sandbox --skip '^myCoderManualTests\.' "$@"

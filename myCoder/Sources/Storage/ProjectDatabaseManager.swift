@@ -201,7 +201,7 @@ package final class ProjectDatabaseManager {
     package static func currentDatabaseURL(homeDirectory: URL) -> URL {
         let realHome = FileManager.default.homeDirectoryForCurrentUser
         if TestRunDetector.isRunningTests, homeDirectory == realHome {
-            return FileManager.default.temporaryDirectory
+            return testTemporaryDirectory
                 .appendingPathComponent("mycoder-test-global.db")
         }
         return MyCoderPaths.globalDatabaseURL(homeDirectory: homeDirectory)
@@ -383,6 +383,16 @@ package final class ProjectDatabaseManager {
 
     private static let pool = Mutex<[String: ProjectDatabaseManager]>([:])
 
+    // Foundation on macOS can return the system temporary directory even when
+    // the test launcher overrides TMPDIR. Only consulted inside the test runner.
+    private static var testTemporaryDirectory: URL {
+        let environment = ProcessInfo.processInfo.environment
+        if let path = environment["MYCODER_TEST_TMP"] ?? environment["TMPDIR"], path.hasPrefix("/") {
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        return FileManager.default.temporaryDirectory
+    }
+
     /// Returns the pooled manager for `path`, opening and caching a new one
     /// if none exists yet. Safe to call repeatedly with equivalent paths
     /// (trailing slashes, `..` components, etc.) — the pool key is always
@@ -396,7 +406,7 @@ package final class ProjectDatabaseManager {
             // Под $TMPDIR, а не /tmp: параллельные процессы тестов
             // (scripts/test-parallel.sh) получают каждый свой TMPDIR
             // и не делят одну SQLite-базу.
-            return FileManager.default.temporaryDirectory
+            return testTemporaryDirectory
                 .appendingPathComponent("mycoder-tests/default-home", isDirectory: true)
         }
         return FileManager.default.homeDirectoryForCurrentUser

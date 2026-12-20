@@ -11,7 +11,7 @@ Examples:
   ./scripts/test-module.sh MyCoderServicesTests --filter TurnToolContractTests
 Only one automatic test target and its dependencies are built. Its cache is
 separate from full-suite tests, and --skip-build is not accepted on this path.
-Use ./scripts/run-tests-only.sh for the unchanged full automatic test workflow.
+Use ./scripts/run-tests-only.sh --all for the full automatic test workflow.
 EOF
 }
 
@@ -36,4 +36,8 @@ command=(swift test --scratch-path ".build/module-tests/$target")
 if [[ "${MYCODER_DISABLE_SPM_SANDBOX:-0}" == 1 ]]; then
     command+=(--disable-sandbox)
 fi
-exec "${command[@]}" "$@"
+# ProjectDatabaseManager keeps the test SQLite database under TMPDIR.
+# Keep the SwiftPM cache warm, but never share a database with another run.
+test_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mc.XXXXXXXX")
+trap 'rm -rf -- "$test_tmp"' EXIT
+MYCODER_TEST_TMP="$test_tmp" TMPDIR="$test_tmp/" "${command[@]}" "$@"
