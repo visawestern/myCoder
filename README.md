@@ -84,6 +84,13 @@ combined with `--parallel` or `--universal`. It packages the same `myCoder.app`;
 do not run two packaging builds in this checkout at the same time. Use the
 default command if the experimental profile fails on your Xcode toolchain.
 
+`Built` confirms assembly, not signing. Check for `Signature verified` or run
+`codesign --verify --deep --strict myCoder.app` to verify the bundle's signature.
+
+Run the packaging regression with `python3 -B scripts/test_build_app_preflight.py`.
+This also runs in the Linux CI planner. It uses stub build tools and does not
+verify a real macOS build, signature, or build time.
+
 For local development without packaging or running tests:
 
 ```bash
@@ -99,7 +106,7 @@ compiler flag changes. Stay in the same profile for a warm build: the app uses
 Switching graph modes in one SwiftPM cache can re-plan and recompile seemingly
 unrelated code. These separate caches have separate first-build costs, and a
 public interface change may legitimately recompile dependents. Neither dev
-cache replaces the release/architecture caches or signed app from `build-app.sh`.
+cache replaces the release/architecture caches or packaged app from `build-app.sh`.
 
 With ordinary `swift test --filter`, filtering selects which tests run, not
 which targets compile. `test-module.sh` scopes the graph to one automatic test

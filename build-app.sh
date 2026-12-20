@@ -302,8 +302,8 @@ fi
 
 # ── Code signing ──────────────────────────────────────────────
 # A fresh unsigned bundle triggers Gatekeeper/XProtect on every launch.
-# Use an explicit identity via CODESIGN_IDENTITY, otherwise prefer a local
-# Apple Development identity, then fall back to ad-hoc signing.
+# Use CODESIGN_IDENTITY if set; otherwise try an Apple Development identity,
+# then a Developer ID Application identity. Without an identity, skip signing.
 SIGN_IDENTITY="${CODESIGN_IDENTITY:-}"
 if [ -z "$SIGN_IDENTITY" ]; then
     SIGN_IDENTITY=$(security find-identity -v -p codesigning 2>/dev/null \
