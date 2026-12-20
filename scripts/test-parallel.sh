@@ -183,9 +183,11 @@ echo "━━━ Готово за $wall с"
 
 python3 - "$OUT" "$SHARDS" "$wall" <<'PY'
 import glob, os, re, sys
+from collections import Counter
 out, shards, wall = sys.argv[1], int(sys.argv[2]), max(1, int(sys.argv[3]))
 st_start = re.compile(r'^◇ Test (.+?) started\.')
-st_end = re.compile(r'^[✔✘➜] Test (.+?) (?:passed|failed|skipped)')
+st_end = re.compile(r'^[✔✘➜↷] Test (.+) (?:passed|failed)(?: after [0-9.]+ seconds\b.*|\.?)$')
+st_skip = re.compile(r'^[✔✘➜↷] Test ("(?:\\.|[^"\\])*"|.+?) skipped(?:[.:].*)?$')
 st_fail = re.compile(r'^✘ Test (.+?) (?:failed|recorded an issue)')
 st_time = re.compile(r'^[✔✘] Test (.+?) (?:passed|failed) after ([0-9.]+) seconds')
 xc_start = re.compile(r"^Test Case '(.+?)' started\.")
@@ -204,32 +206,48 @@ for log in sorted(glob.glob(f"{out}/chunk-[0-9][0-9][0-9][0-9].log")):
     if tm: busy[tm[0]] = busy.get(tm[0], 0) + secs
     expected = read(f"{out}/chunk-{c}.count", "?")
     chunk_times.append((secs, c, expected))
-    started, ended, failed, issues = [], set(), set(), {}
+    started, ended, failed, issues = [], Counter(), set(), {}
+    skipped = 0
     text_lines = [raw.rstrip("\n") for raw in open(log, errors="replace")]
     for line in text_lines:
-        if m := st_start.match(line): started.append(m.group(1))
-        elif m := xc_start.match(line): started.append(m.group(1))
-        if m := st_end.match(line): ended.add(m.group(1))
+        if m := st_start.match(line):
+            if m.group(1) != "run":  # Swift Testing's run banner is not a test.
+                started.append(m.group(1))
+        elif m := xc_start.match(line):
+            started.append(m.group(1))
+        if m := st_end.match(line):
+            if not st_run.match(m.group(1)):
+                ended[m.group(1)] += 1
+        elif m := st_skip.match(line):
+            ended[m.group(1)] += 1
+            skipped += 1
         if m := st_fail.match(line): failed.add(m.group(1))
         if m := st_issue.match(line): issues.setdefault(m.group(1), m.group(2))
         if m := st_time.match(line): slow.append((float(m.group(2)), m.group(1)))
         if m := xc_end.match(line):
-            ended.add(m.group(1)); slow.append((float(m.group(3)), m.group(1)))
+            ended[m.group(1)] += 1
+            slow.append((float(m.group(3)), m.group(1)))
             if m.group(2) == "failed": failed.add(m.group(1))
+            if m.group(2) == "skipped": skipped += 1
     failed = {t for t in failed if not st_run.match(t)}
-    if code != "0" or failed or not started:
+    # Display names can repeat in different suites. Require one terminal
+    # event per start rather than treating one completion as proof for all.
+    unfinished = list((Counter(started) - ended).elements())
+    observed_tests = bool(started or skipped)
+    if code != "0" or failed or unfinished or not observed_tests:
         bad = True
         status = "ЗАВИСЛА (снята watchdog)" if code == "124" else f"код {code}"
-        if code == "0" and not started:
+        if code == "0" and not observed_tests:
             status = "ни один тест не запущен"
-        res.append(f"порция {c}: {status}, {secs} с, начато {len(set(started))} из {expected}, упало {len(failed)}")
+        elif code == "0" and unfinished:
+            status = "не все начатые тесты завершились"
+        res.append(f"порция {c}: {status}, {secs} с, начато {len(started)} из {expected}, упало {len(failed)}")
         for t in sorted(failed):
             res.append(f"    упал: {t}")
             if t in issues: res.append(f"        {issues[t][:300]}")
-        if code == "124":
-            for t in [t for t in dict.fromkeys(started) if t not in ended][-10:]:
-                res.append(f"    не закончился: {t}")
-        if not started:
+        for t in unfinished[-10:]:
+            res.append(f"    не закончился: {t}")
+        if not observed_tests:
             # Процесс упал до первого теста: причина — в его собственном выводе.
             tail = [l for l in text_lines if err_line.search(l)][-6:] or text_lines[-6:]
             res += [f"    вывод: {l[:300]}" for l in tail]
