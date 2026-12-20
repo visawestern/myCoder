@@ -28,8 +28,9 @@ extension ChatPanelView {
 
         // Веб-драйверный интерактивный вопрос (WebQuestionCenter): ответ
         // отпускает ожидание драйвера, серверный SSE-путь не затрагивается.
-        if WebQuestionCenter.shared.current?.requestID == requestID {
-            WebQuestionCenter.shared.resolve(requestID: requestID, answers: answers)
+        let questions = appState.environment.toolServices.questions
+        if questions.current?.requestID == requestID {
+            questions.resolve(requestID: requestID, answers: answers)
             appState.pendingQuestionRequest = nil
             return
         }
@@ -152,9 +153,10 @@ extension ChatPanelView {
         if case .retrying = center.phase(for: turnSessionID) { return }
 
         // Консоль генерации: каждое принятое событие хода — строка лога.
+        let consoleStore = appState.environment.console.store
         let genLog: (String, String?) -> Void = { text, streamKey in
             if let sid = turnSessionID ?? (sessionID.isEmpty ? nil : sessionID) {
-                GenerationLogStore.shared.log(sessionID: sid, text, streamKey: streamKey)
+                consoleStore.log(sessionID: sid, text, streamKey: streamKey)
             }
         }
         // Части сообщения пишут свои строки ниже; общая строка — для
@@ -318,7 +320,7 @@ extension ChatPanelView {
     package func pauseForPendingQuestion(_ turn: TurnPhaseCenter.Turn) {
         appState.environment.turnPhases.move(to: .awaitingApproval(tool: "question"), for: turn)
         if let sid = turn.sessionID {
-            GenerationLogStore.shared.log(sessionID: sid, "pause: pending question")
+            appState.environment.console.store.log(sessionID: sid, "pause: pending question")
         }
         if currentAssistantMessageID == turn.assistantID { appState.isLoading = false }
     }
@@ -382,7 +384,7 @@ extension ChatPanelView {
             ? .failed(reason: ProviderResponseValidationLogic.emptyCompletionMessage) : .finished)
         messageStore.setFinished(id: assistantID)
         if let sid = turnSessionID {
-            GenerationLogStore.shared.log(
+            appState.environment.console.store.log(
                 sessionID: sid,
                 "finish streaming (empty=\(isEmptyCompletion))")
         }

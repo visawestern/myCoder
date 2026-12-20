@@ -37,16 +37,16 @@ extension ExternalAgentReply {
 }
 
 extension MimoServeClient {
-    /// - Input: сессия сервера, текст сообщения, настройки отправки и
-    ///   параметры модели.
+    /// - Input: сессия сервера, текст сообщения, настройки отправки,
+    ///   параметры модели и консоль окружения.
     /// - Output: текст ответа ассистента.
     /// - What: шаг хода MiMo Serve через движок (книга, п. 2.2, 3.1): сервер
     ///   помнит историю, уходит только последнее сообщение движка.
     /// - Dependencies: `sendMessage`, `SessionSendLogic.assistantResponse`,
-    ///   `GenerationLogStore.record`.
+    ///   `ChatConsole`.
     package func sessionReply(sessionID: String, text: String, options: MessageSendOptions,
-                              parameters: ModelCallParameters) async throws -> String {
-        await GenerationLogStore.record(sessionID, "loop sendBack \(text.count) chars")
+                              parameters: ModelCallParameters, console: ChatConsole?) async throws -> String {
+        await console?.record(sessionID, "loop sendBack \(text.count) chars")
         let messages = try await sendMessage(sessionID: sessionID, parts: [.text(text)],
                                              options: options, parameters: parameters)
         return SessionSendLogic.assistantResponse(from: messages)?.textContent ?? ""

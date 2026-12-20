@@ -368,7 +368,7 @@ extension ChatPanelView {
                     ?? selectedID else {
                 throw MimoServeError.httpError(statusCode: 0)
             }
-            await GenerationLogStore.record(sessionID, "send start model=\(appState.effectiveSelectedModel())")
+            await appState.environment.console.record(sessionID, "send start model=\(appState.effectiveSelectedModel())")
 
             // Do not re-pin the visible chat: the user may have opened another
             // one while this turn was being prepared.
@@ -414,10 +414,11 @@ extension ChatPanelView {
                     agentMode: agentMode
                 ) { block in
                     try await mimoClient.sessionReply(sessionID: sessionID, text: block,
-                                                      options: sendOptions, parameters: modelParameters)
+                                                      options: sendOptions, parameters: modelParameters,
+                                                      console: appState.environment.console)
                 }
                 let loopSummary = "limit=\(loopResult.iterationLimitReached) final=\(loopResult.finalText.count) chars"
-                await GenerationLogStore.record(sessionID, "loop done \(loopSummary)")
+                await appState.environment.console.record(sessionID, "loop done \(loopSummary)")
                 if loopResult.finalText != firstResponse.textContent || loopResult.iterationLimitReached {
                     let info = MimoMessageInfo(
                         id: nil, role: "assistant", agent: nil,

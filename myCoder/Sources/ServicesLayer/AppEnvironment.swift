@@ -49,6 +49,8 @@ package final class AppEnvironment: Observable {
     /// Captured API primary for the routing panel, independent of the live chooser.
     nonisolated package let directRotationPresentation: DirectRotationPresentation
 
+    /// Последние ответы провайдеров для точки здоровья в статус-баре.
+    nonisolated package let providerHealth: ProviderHealthStore
     /// Квоты запросов к провайдерам: общие для всех чатов приложения.
     nonisolated package let quotaGate: QuotaGate
     /// Паузы моделей после лимита или сбоя: переживают ход.
@@ -60,6 +62,12 @@ package final class AppEnvironment: Observable {
 
     /// Циклы доработки целей относятся к этому окружению, а не к процессу.
     nonisolated package let goalCompletionAttempts = GoalCompletionAttemptStore()
+    /// Обновление графа кода после изменений файлов проекта.
+    nonisolated package let codeGraph: CodeGraphAutoUpdater
+    /// Какие вопросы модели уже отвечает оркестратор и какие провалились.
+    package let orchestratorQuestions: OrchestratorQuestionTracker
+    /// Волны шагов активной цели.
+    package let goalDispatcher: OrchestratorGoalDispatcher
     /// Задачи в отдельных рабочих копиях git.
     package let worktreeWorkers: WorktreeWorkerCoordinator
     /// Звук завершения хода.
@@ -80,10 +88,14 @@ package final class AppEnvironment: Observable {
         imagePaths = ChatImagePathExtractionCache()
         base64Images = ChatBase64ImageCache()
         thumbnails = ChatThumbnailCache()
+        providerHealth = ProviderHealthStore()
         quotaGate = QuotaGate()
         modelCooldowns = ModelCooldownStore()
         toolCallRepairStats = ToolCallRepairStats()
         toolServices = ToolRuntimeServices()
+        codeGraph = CodeGraphAutoUpdater()
+        orchestratorQuestions = OrchestratorQuestionTracker()
+        goalDispatcher = OrchestratorGoalDispatcher()
         worktreeWorkers = WorktreeWorkerCoordinator()
         self.completionSound = completionSound ?? CompletionSoundPlayer()
     }

@@ -20,7 +20,8 @@ extension ProviderHealthLevel {
 /// Точка здоровья провайдера (книга, п. 7.3): цвет и подсказка по последнему
 /// ответу, а без ответов — прежний индикатор соединения.
 package struct ProviderHealthDot: View {
-    @ObservedObject private var store = ProviderHealthStore.shared
+    /// Сервисы окна; без них (вью вне окна) — только прежний индикатор.
+    @Environment(AppEnvironment.self) private var environment: AppEnvironment?
     package let providerID: String
     /// Прежний индикатор, пока по провайдеру нет ответа (nil — не показывать).
     package let fallbackConnected: Bool?
@@ -33,7 +34,7 @@ package struct ProviderHealthDot: View {
     }
 
     package var body: some View {
-        let state = store.state(for: providerID)
+        let state = environment?.providerHealth.state(for: providerID)
         let level = ProviderHealthLogic.level(for: state)
         if level == .unknown, fallbackConnected == nil {
             EmptyView()

@@ -359,7 +359,7 @@ extension ChatPanelView {
               !appState.isLoading,
               let goal = currentActiveGoal() else { return }
         let home = goalStoreHome
-        let dispatcher = OrchestratorGoalDispatcher.shared
+        let dispatcher = appState.environment.goalDispatcher
         dispatcher.runStep = { [self] goal, waveItem in
             await assessGoalStep(goal: goal, item: waveItem)
         }

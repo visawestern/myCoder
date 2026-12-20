@@ -12,8 +12,8 @@ import MyCoderStorage
 @MainActor
 package final class OrchestratorGoalDispatcher: ObservableObject {
 
+    /// Один диспетчер на `AppEnvironment` (книга, п. 3.4).
     package init() {}
-    package static let shared = OrchestratorGoalDispatcher()
 
     package struct Outcome: Equatable {
         package let verified: Bool

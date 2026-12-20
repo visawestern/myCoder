@@ -207,11 +207,7 @@ package final class RotatingChatTransport: ChatTransport {
                     // При «Стоп» поток событий уже может быть закрыт.
                     if let consoleSessionID {
                         Task {
-                            if let console {
-                                await console.record(consoleSessionID, line)
-                            } else {
-                                await ChatConsoleLog.record(consoleSessionID, line)
-                            }
+                            await console?.record(consoleSessionID, line)
                         }
                     } else {
                         continuation.yield(.console(line))

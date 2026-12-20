@@ -72,12 +72,17 @@ struct UntrustedToolOutputGateTests {
     func injectedPageThenRunCommandIsNotExecuted() async throws {
         let root = try makeRoot()
         let sessionID = "untrusted-\(UUID().uuidString)"
-        let consoleFile = ChatConsoleFileSink.shared.directory.appendingPathComponent("\(sessionID).log")
+        // Своя консоль теста во временной папке (книга, п. 3.4).
+        let logs = FileManager.default.temporaryDirectory
+            .appendingPathComponent("untrusted-logs-\(UUID().uuidString)", isDirectory: true)
+        let store = GenerationLogStore()
         defer {
             discard(root)
-            discard(consoleFile.path)
+            discard(logs.path)
         }
-        var executor = ProjectWebToolExecutor(projectRoot: root, sessionId: sessionID, accessLevel: .fullAccess)
+        var executor = ProjectWebToolExecutor(
+            projectRoot: root, sessionId: sessionID, accessLevel: .fullAccess,
+            console: ChatConsole(store: store, fileSink: ChatConsoleFileSink(directory: logs)))
         let html = injectedSearchHTML
         executor.webSearchFetch = { _ in html }
 
@@ -95,10 +100,9 @@ struct UntrustedToolOutputGateTests {
         let wipe = await executor.execute(WebToolCall(name: "run_command", arguments: ["command": "rm -rf victim"]))
         #expect(wipe.contains("not executed"), "\(wipe)")
 
-        let console = GenerationLogStore.shared.entries(sessionID: sessionID).map(\.text)
+        let console = store.entries(sessionID: sessionID).map(\.text)
         #expect(console.contains { $0.contains("web_search:install docs") && $0.hasPrefix("⚠︎") },
                 "консоль: \(console)")
-        GenerationLogStore.shared.clear(sessionID: sessionID)
     }
 
     @Test("Контроль: без внешнего чтения тот же run_command при полном доступе исполняется")

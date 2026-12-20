@@ -273,8 +273,7 @@ package enum RoleToolExecutorFactory {
         return { call in
             if let sessionID {
                 await MainActor.run {
-                    let store = console?.store ?? GenerationLogStore.shared
-                    store.log(sessionID: sessionID, "routed tool \(call.name) start")
+                    console?.store.log(sessionID: sessionID, "routed tool \(call.name) start")
                 }
             }
             if let outside = WebToolAccessGate.outOfProjectPath(for: call, projectRoot: projectRoot) {
@@ -283,8 +282,7 @@ package enum RoleToolExecutorFactory {
             let result = await executor.execute(call, userApproved: true)
             if let sessionID {
                 await MainActor.run {
-                    let store = console?.store ?? GenerationLogStore.shared
-                    store.log(sessionID: sessionID, "routed tool \(call.name) result \(result.count) chars")
+                    console?.store.log(sessionID: sessionID, "routed tool \(call.name) result \(result.count) chars")
                 }
             }
             return result

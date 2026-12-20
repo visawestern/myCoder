@@ -138,7 +138,7 @@ extension ChatPanelView {
             },
             onProviderHealth: { providerID, state in
                 guard appState.environment.turnPhases.isActive(turn) else { return }
-                ProviderHealthStore.shared.record(state, providerID: providerID)
+                appState.environment.providerHealth.record(state, providerID: providerID)
             },
             retryNow: retryNowSignal,
             consoleSessionID: sendSessionID,

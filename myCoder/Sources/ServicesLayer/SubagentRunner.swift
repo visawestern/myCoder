@@ -156,11 +156,7 @@ package enum SubagentRunner {
         """
         // Контракт подагента виден в консоли его чата, как у обычного хода (п. 2.3).
         for line in contractLines(toolList) {
-            if let console = context.console {
-                await console.record(child.id, line)
-            } else {
-                await ChatConsoleLog.record(child.id, line)
-            }
+            await context.console?.record(child.id, line)
         }
         let systemPrompt = (context.directives.isEmpty
             ? basePrompt

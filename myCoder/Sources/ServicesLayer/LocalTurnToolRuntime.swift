@@ -170,7 +170,7 @@ package final class LocalTurnToolRuntime {
         if let turn, !phases.isActive(turn) { return ToolCallSkipReason.cancelled.text }
         let presenter = presenter
         if let questionResult = await InteractiveQuestionRouter.routeIfQuestion(
-            call: call, sessionID: sessionID ?? "",
+            call: call, sessionID: sessionID ?? "", center: executor.services.questions,
             present: { pending in presenter.presentQuestion(pending) }) {
             return questionResult
         }

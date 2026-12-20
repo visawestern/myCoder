@@ -93,17 +93,6 @@ package enum ChatConsoleHistory {
     /// Длина штампа `dd.MM HH:mm:ss.SSS` в начале строки файла.
     private static let stampLength = 18
 
-    /// - Input: id открытого чата.
-    /// - Output: none.
-    /// - What: один раз за запуск подгружает в общую консоль строки прошлых
-    ///   запусков этого чата (чтение и разбор — не на главном потоке).
-    /// - Dependencies: `GenerationLogStore.shared`, `ChatConsoleFileSink.shared`.
-    @MainActor
-    package static func loadPreviousRun(sessionID: String) async {
-        await loadPreviousRun(sessionID: sessionID, store: GenerationLogStore.shared,
-                              sink: ChatConsoleFileSink.shared, maxLines: maxLines, now: Date())
-    }
-
     /// - Input: id чата, хранилище консоли, файловый хвост, лимит строк, «сейчас».
     /// - Output: none.
     /// - What: если история сессии ещё не запрошена — читает её вне главного

@@ -29,11 +29,7 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
     ///   старый путь записи без изменения настроек или прав.
     /// - Dependencies: ChatConsole, ChatConsoleLog.
     func recordConsole(_ line: String) async {
-        if let console {
-            await console.record(sessionId, line)
-        } else {
-            await ChatConsoleLog.record(sessionId, line)
-        }
+        await console?.record(sessionId, line)
     }
     /// Номер сообщения модели, во время которого выполняется инструмент:
     /// правки файлов привязываются к нему для точного отката диалога.

@@ -420,7 +420,6 @@ package enum OrchestratorNoteLogic {
 /// не смог ответить (тогда карточка показывается пользователю).
 @MainActor
 package final class OrchestratorQuestionTracker {
-    package static let shared = OrchestratorQuestionTracker()
 
     private(set) var inFlightIDs: Set<String> = []
     private(set) var failedIDs: Set<String> = []

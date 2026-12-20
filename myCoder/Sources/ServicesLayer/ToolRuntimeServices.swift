@@ -4,7 +4,8 @@ import MyCoderCore
 
 /// Сервисы, которыми пользуются инструменты хода (книга улучшений, п. 3.4):
 /// фоновые команды, журнал доказательств чек-листа, виртуальная память
-/// плана, языковые серверы и подключённые MCP-серверы. Раньше каждый был общим статическим экземпляром; теперь набор
+/// плана, языковые серверы, подключённые MCP-серверы и вопросы модели
+/// пользователю. Раньше каждый был общим статическим экземпляром; теперь набор
 /// принадлежит `AppEnvironment` и передаётся исполнителю инструментов и
 /// субагентам. Исполнитель, созданный без набора
 /// (тесты), получает свой пустой набор и ничего не делит с соседями.
@@ -19,6 +20,8 @@ package struct ToolRuntimeServices: Sendable {
     package let lsp: LSPManager
     /// Подключённые MCP-серверы и их инструменты.
     package let mcp: LiveMCPRuntime
+    /// Вопросы модели пользователю (`ask_user`), ждущие ответа.
+    package let questions: WebQuestionCenter
 
     /// - Input: сервисы, которые нужно подменить; остальные создаются новыми.
     /// - Output: набор сервисов инструментов.
@@ -28,11 +31,13 @@ package struct ToolRuntimeServices: Sendable {
                  evidence: PlanEvidenceLedger = PlanEvidenceLedger(),
                  planWorkspaces: PlanWorkspaceStore = PlanWorkspaceStore(),
                  lsp: LSPManager = LSPManager(),
-                 mcp: LiveMCPRuntime = LiveMCPRuntime()) {
+                 mcp: LiveMCPRuntime = LiveMCPRuntime(),
+                 questions: WebQuestionCenter = WebQuestionCenter()) {
         self.backgroundCommands = backgroundCommands
         self.evidence = evidence
         self.planWorkspaces = planWorkspaces
         self.lsp = lsp
         self.mcp = mcp
+        self.questions = questions
     }
 }

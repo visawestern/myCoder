@@ -92,7 +92,7 @@ extension ChatPanelView {
     /// - Dependencies: `OrchestratorQuestionTracker`.
     package func orchestratorQuestionCardVisible(_ pending: PendingQuestionRequest) -> Bool {
         !orchestratorShouldHandle(pending)
-            || OrchestratorQuestionTracker.shared.isFailed(pending.requestID)
+            || appState.environment.orchestratorQuestions.isFailed(pending.requestID)
     }
 
     /// Вставить заметку оркестратора сразу после тула вопроса в его сообщении.
@@ -146,7 +146,7 @@ extension ChatPanelView {
     package func handleOrchestratorQuestion() {
         guard let pending = appState.pendingQuestionRequest,
               orchestratorShouldHandle(pending) else { return }
-        let tracker = OrchestratorQuestionTracker.shared
+        let tracker = appState.environment.orchestratorQuestions
         guard !tracker.isInFlight(pending.requestID),
               !tracker.isFailed(pending.requestID) else { return }
         tracker.markInFlight(pending.requestID)

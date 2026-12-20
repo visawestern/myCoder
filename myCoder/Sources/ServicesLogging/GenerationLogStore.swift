@@ -77,7 +77,6 @@ package enum GenerationLogLogic {
 /// записи, чтобы длинная генерация не росла без bound.
 @MainActor
 package final class GenerationLogStore: ObservableObject {
-    package static let shared = GenerationLogStore()
 
     /// Максимум записей на одну сессию.
     package let capacity: Int
@@ -120,16 +119,6 @@ package final class GenerationLogStore: ObservableObject {
         if overflow > 0 {
             entriesBySession[sessionID]?.removeFirst(overflow)
         }
-    }
-
-    /// Запись из любого контекста (фоновые замыкания цикла инструментов).
-    ///
-    /// - Input: id сессии и текст события.
-    /// - Output: none.
-    /// - What: переход на главный актор и `log`.
-    /// - Dependencies: `shared`.
-    package nonisolated static func record(_ sessionID: String, _ text: String) async {
-        await MainActor.run { shared.log(sessionID: sessionID, text) }
     }
 
     /// Поставить (или снять, `nil`) временный статус генерации сессии.

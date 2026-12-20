@@ -14,7 +14,6 @@ import MyCoderStorage
 /// только если его номер для проекта всё ещё последний. Класс `Sendable`
 /// без `@unchecked`.
 package final class CodeGraphAutoUpdater: Sendable {
-    package static let shared = CodeGraphAutoUpdater()
     /// Пауза после последнего изменения перед обновлением графа.
     package static let debounce: TimeInterval = 2
 

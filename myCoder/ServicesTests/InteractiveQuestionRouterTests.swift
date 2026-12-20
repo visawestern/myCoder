@@ -35,7 +35,7 @@ struct InteractiveQuestionRouterTests {
         let call = WebToolCall(name: "read_file", arguments: ["path": "App.swift"])
         var presented = 0
         let result = await InteractiveQuestionRouter.routeIfQuestion(
-            call: call, present: { _ in presented += 1 })
+            call: call, center: WebQuestionCenter(), present: { _ in presented += 1 })
         #expect(result == nil)
         #expect(presented == 0, "карточка не показывается")
     }
@@ -44,7 +44,7 @@ struct InteractiveQuestionRouterTests {
     func routeInvalidArguments() async throws {
         let call = WebToolCall(name: "ask_user", arguments: [:])
         let result = await InteractiveQuestionRouter.routeIfQuestion(
-            call: call, present: { _ in })
+            call: call, center: WebQuestionCenter(), present: { _ in })
         #expect(result?.contains("ask_user requires") == true)
     }
 

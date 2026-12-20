@@ -8,8 +8,8 @@ import MyCoderStorage
 /// (`PlanQuestionCardView`), пользователь отвечает — `resolve` отпускает
 /// ожидание драйвера. Ожидание реализовано continuation'ами и не блокирует
 /// cooperative thread или MainActor.
+/// Один ящик на `AppEnvironment` (книга, п. 3.4), в `ToolRuntimeServices`.
 package final class WebQuestionCenter: Sendable {
-    package static let shared = WebQuestionCenter()
 
     private struct Waiter: Sendable {
         package let requestID: String
