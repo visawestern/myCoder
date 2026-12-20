@@ -14,6 +14,14 @@ extension ChatConsoleLog {
             return shortHTTPError(status: status, body: body)
         }
         if let local = error as? LocalizedError, let text = local.errorDescription {
+            if case DirectChatError.transport = error {
+                // Retry notices reach status and timeline before console sanitization.
+                let maximumInspectionBytes = 512 * 1024
+                guard text.utf8.prefix(maximumInspectionBytes + 1).count <= maximumInspectionBytes else {
+                    return "…[masked]"
+                }
+                return String(RawDiagnosticRedaction.redact(text).prefix(200))
+            }
             return String(text.prefix(200))
         }
         return String(String(describing: error).prefix(200))

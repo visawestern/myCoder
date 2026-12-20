@@ -210,12 +210,8 @@ extension ChatPanelView {
                         for task in finished where BackgroundCommandLogic.needsCompletionReport(
                             task, reported: engineState.reportedBackgroundIDs) {
                             engineState.reportedBackgroundIDs.insert(task.id)
-                            let rendered = BackgroundCommandLogic.renderResult(
-                                output: task.output, exitCode: task.exitCode ?? -1)
                             engineState.timelineParts.append(BackgroundCommandLogic.completionPart(for: task))
-                            injected.append(DirectChatMessage(
-                                role: "user",
-                                content: "[background result id=\(task.id)]\n" + rendered))
+                            injected.append(BackgroundCommandLogic.modelCompletionMessage(for: task))
                         }
                         return injected
                     }
