@@ -191,8 +191,10 @@ package struct TopBarView: View {
                 showsLabel: false,
                 action: { withAnimation { appState.consoleVisible.toggle() } }
             )
+            .keyboardShortcut("c", modifiers: [.command, .option])
+            .disabled(appState.selectedSession == nil)
             .accessibilityIdentifier("chatConsoleToggle")
-            .help(L.t("Generation log"))
+            .help(L.t("Generation log") + " (⌘⌥C)")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)

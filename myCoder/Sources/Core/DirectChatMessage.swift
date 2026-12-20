@@ -4,7 +4,7 @@ import Foundation
 /// providers so messages actually reach the selected model (fixes the empty-
 /// response bug for non-serve providers). Body building is pure/testable; the
 /// HTTP send uses an injectable transport.
-package struct DirectChatMessage: Equatable {
+package struct DirectChatMessage: Equatable, Sendable {
     package let role: String   // "user" | "assistant" | "system" | "tool"
     package let content: String
 

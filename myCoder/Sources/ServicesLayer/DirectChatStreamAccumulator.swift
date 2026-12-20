@@ -11,6 +11,8 @@ package struct DirectChatStreamAccumulator: Sendable {
     package private(set) var content = ""
     package private(set) var reasoning = ""
     package private(set) var usage: UsageCapture?
+    private var usageWire: ProviderUsage?
+    private var usageModel: String?
     package private(set) var sawDataLine = false
     /// Concatenated non-SSE lines. Some providers ignore `stream: true` and
     /// answer with one plain JSON body; that body is parsed on completion
@@ -105,11 +107,41 @@ package struct DirectChatStreamAccumulator: Sendable {
         }
         // A frame can contain both its final text and the stop reason.
         if terminalInThisFrame { terminalFollowsAnswer = true }
-        if let parsedUsage = DirectChatClient.usage(from: chunk, contextBytes: contextBytes) {
-            usage = parsedUsage
-            changed = true
-        }
+        if applyUsage(from: chunk, contextBytes: contextBytes) { changed = true }
         return changed ? snapshot(changed: true) : nil
+    }
+
+    /// - Input: a decoded frame and context size of this physical SSE attempt.
+    /// - Output: true if its cumulative, provider-reported capture changed.
+    /// - What: keep missing fields within one response; never carry values to another identity.
+    /// - Dependencies: ProviderUsage.retainingOmitted, DirectChatClient.usage.
+    private mutating func applyUsage(from chunk: ChatCompletionChunk, contextBytes: Int) -> Bool {
+        let changedIdentity = Self.changedLabel(usageModel, chunk.model)
+            || Self.changedLabel(usageWire?.providerID, chunk.usage?.providerID)
+        if changedIdentity {
+            usageWire = nil
+            usageModel = nil
+        }
+        if let model = chunk.model, !model.isEmpty { usageModel = model }
+        if let report = chunk.usage { usageWire = report.retainingOmitted(from: usageWire) }
+
+        guard changedIdentity || chunk.usage != nil else { return false }
+        var merged = chunk
+        merged.usage = usageWire
+        merged.model = usageModel
+        let updated = DirectChatClient.usage(from: merged, contextBytes: contextBytes)
+        guard usage != updated else { return false }
+        usage = updated
+        return true
+    }
+
+    /// - Input: previous and incoming source labels.
+    /// - Output: true only for two known, distinct identities.
+    /// - What: missing or empty metadata is not a provider or model change.
+    /// - Dependencies: none.
+    private static func changedLabel(_ previous: String?, _ incoming: String?) -> Bool {
+        guard let previous, let incoming, !previous.isEmpty, !incoming.isEmpty else { return false }
+        return previous != incoming
     }
 
     package var isEmpty: Bool {

@@ -29,22 +29,12 @@ package enum DirectTurnService {
         let schemas = tools == nil ? nil : nativeTools
         let request = TurnRequest(messages: messages, model: model, tools: schemas,
                                   toolMessageStyle: schemas == nil ? .text : .native)
-        let background: @Sendable () async -> [DirectChatMessage] = {
-            guard let tools, let sessionID, let backgroundCommands else { return [] }
+        let background: @Sendable () async -> TurnIterationInput = {
+            guard let tools, let sessionID, let backgroundCommands else { return .init() }
             let finished = await backgroundCommands.snapshot(sessionID: sessionID)
             return await MainActor.run {
-                guard phases.isActive(turn) else { return [] }
-                var injected: [DirectChatMessage] = []
-                for task in finished where BackgroundCommandLogic.needsCompletionReport(
-                    task, reported: tools.state.reportedBackgroundIDs) {
-                    tools.state.reportedBackgroundIDs.insert(task.id)
-                    let rendered = BackgroundCommandLogic.renderResult(
-                        output: task.output, exitCode: task.exitCode ?? -1)
-                    tools.state.timelineParts.append(BackgroundCommandLogic.completionPart(for: task))
-                    injected.append(DirectChatMessage(role: "user",
-                        content: "[background result id=\(task.id)]\n" + rendered))
-                }
-                return injected
+                guard phases.isActive(turn) else { return .init() }
+                return completedBackgroundInput(finished, state: tools.state)
             }
         }
         let completion = try await engine.run(request, maxIterations: DirectTurnLoopLogic.maxIterations,
@@ -55,6 +45,25 @@ package enum DirectTurnService {
             await onEvent(.console(userTimeline.finish(.background, since: backgroundStart)))
         }
         return completion
+    }
+
+    /// - Input: scoped background snapshots and the state of the current turn.
+    /// - Output: the host-labelled messages newly ready for the next request.
+    /// - What: marks delivered task IDs once and keeps UI receipts separate
+    ///   from external provenance passed into the engine.
+    /// - Dependencies: `BackgroundCommandLogic`, `TurnIterationInput`.
+    package static func completedBackgroundInput(
+        _ snapshots: [BackgroundCommandTask], state: DirectTurnEngineState
+    ) -> TurnIterationInput {
+        var messages: [DirectChatMessage] = []
+        for task in snapshots where BackgroundCommandLogic.needsCompletionReport(
+            task, reported: state.reportedBackgroundIDs) {
+            state.reportedBackgroundIDs.insert(task.id)
+            state.timelineParts.append(BackgroundCommandLogic.completionPart(for: task))
+            messages.append(BackgroundCommandLogic.modelCompletionMessage(for: task))
+        }
+        return TurnIterationInput(messages: messages,
+                                  firstExternalSource: messages.isEmpty ? nil : UntrustedToolOutput.backgroundSource)
     }
 
     /// Without a presenter even a text-encoded call cannot run a local tool.

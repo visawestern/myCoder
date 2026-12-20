@@ -51,7 +51,7 @@ package actor TurnEngine {
     @discardableResult
     package func run(_ request: TurnRequest,
                      maxIterations: Int = 8,
-                     beforeIteration: (@Sendable () async -> [DirectChatMessage])? = nil,
+                     beforeIteration: (@Sendable () async -> TurnIterationInput)? = nil,
                      userTimeline: TurnTimeline? = nil,
                      onEvent: @escaping @Sendable (TurnEvent) async -> Void) async throws -> Completion {
         // A caller-owned timeline includes context and committing the result.
@@ -82,7 +82,7 @@ package actor TurnEngine {
     /// - Dependencies: `ChatTransport`, `TurnToolExecuting`, `TurnApprovalGate`, `TurnTimeline`.
     private func runLoop(_ request: TurnRequest,
                          maxIterations: Int,
-                         beforeIteration: (@Sendable () async -> [DirectChatMessage])?,
+                         beforeIteration: (@Sendable () async -> TurnIterationInput)?,
                          timeline: TurnTimeline,
                          onEvent: @escaping @Sendable (TurnEvent) async -> Void) async throws -> Completion {
         var conversation = request.messages
@@ -108,7 +108,14 @@ package actor TurnEngine {
             // итерациями, приходит модели сообщением (owner 2026-12-08).
             if iterations > 1, let beforeIteration {
                 let begin = timeline.begin(.background)
-                conversation.append(contentsOf: await beforeIteration())
+                let input = await beforeIteration()
+                try Task.checkCancellation()
+                conversation.append(contentsOf: input.messages)
+                if externalSource == nil, !input.messages.isEmpty, let source = input.firstExternalSource {
+                    externalSource = source
+                    await onEvent(.externalSourceRead(source: source))
+                    try Task.checkCancellation()
+                }
                 await onEvent(.console(timeline.finish(.background, since: begin, step: iterations)))
             }
             // Флаг «прошлый ответ был битым» живёт ровно один раунд.

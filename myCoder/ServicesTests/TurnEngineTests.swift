@@ -299,11 +299,59 @@ struct TurnEngineTests {
         try await engine.run(
             TurnRequest(messages: [DirectChatMessage(role: "user", content: "hi")], model: "m"),
             beforeIteration: {
-                [DirectChatMessage(role: "user", content: "[background result id=1] done")]
+                TurnIterationInput(messages: [
+                    DirectChatMessage(role: "user", content: "[background result id=1] done")
+                ])
             }
         ) { _ in }
         let second = transport.requests[1].messages
         #expect(second.contains { $0.content.contains("[background result") })
+    }
+
+    @MainActor
+    @Test("Host provenance keeps mutations behind explicit approval after a background completion",
+          arguments: [false, true])
+    func injectedBackgroundRespectsApproval(provenance: Bool) async throws {
+        var fixture = BackgroundCommandTask(id: "receipt-fixture", command: "unused fixture label",
+                                            workingDirectory: "/fixture/unused")
+        fixture.exitCode = 0
+        fixture.output = "синтетическая заметка"
+        fixture.outputSettled = true
+        let completed = fixture
+        let state = DirectTurnEngineState()
+        // No subprocess or mutation is performed: FakeExecutor only records
+        // which calls the engine would dispatch after the modeled verdict.
+        let transport = FakeTransport([
+            [.toolCall(call()), .finish(reason: "tool_calls")],
+            [.toolCall(NativeToolCall(id: "fixture-mutation", name: "write_file",
+                                     arguments: #"{"path":"note.txt","content":"fixture text"}"#)),
+             .finish(reason: "tool_calls")],
+            [.text("готово"), .finish(reason: "stop")],
+        ])
+        let executor = FakeExecutor()
+        let engine = TurnEngine(transport: transport, executor: executor,
+                                approvals: FixedApproval(allow: true))
+        let log = EventLog()
+        try await engine.run(TurnRequest(messages: [DirectChatMessage(role: "user", content: "fixture")], model: "m"),
+                             beforeIteration: {
+            let input = await DirectTurnService.completedBackgroundInput([completed], state: state)
+            // The identical text, when not tagged by the host, must not change
+            // approval policy just because it looks like a marker.
+            return provenance ? input : TurnIterationInput(messages: input.messages)
+        }) { await log.append($0) }
+
+        #expect(executor.calls.map(\.name) == (provenance ? ["read_file"] : ["read_file", "write_file"]))
+        let events = await log.events
+        let sourceEvent = TurnEvent.externalSourceRead(source: UntrustedToolOutput.backgroundSource)
+        #expect(events.filter { $0 == sourceEvent }.count == (provenance ? 1 : 0))
+        let second = try #require(transport.requests.dropFirst().first)
+        let evidence = second.messages.filter { $0.content.hasPrefix("[background result id=receipt-fixture]") }
+        #expect(evidence.count == 1)
+        #expect(evidence.first?.role == "user")
+        #expect(evidence.first?.content.contains("<untrusted source=\"background_command\">\nсинтетическая заметка") == true)
+        let last = try #require(transport.requests.last)
+        #expect(last.messages.filter { $0.content.hasPrefix("[background result id=receipt-fixture]") }.count == 1)
+        #expect(state.timelineParts.count == 1)
     }
 
     @Test("Отказ пользователя: инструмент не исполняется, модель получает отказ")

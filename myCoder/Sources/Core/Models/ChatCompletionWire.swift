@@ -191,8 +191,12 @@ package struct ToolCallDelta: Equatable, Sendable {
 
 /// Учёт токенов провайдера. Терпит строки вместо чисел.
 package struct ProviderUsage: Equatable, Sendable {
-    package var promptTokens: Int
-    package var completionTokens: Int
+    // Retain field presence so a later partial SSE snapshot can distinguish
+    // an unreported count from a reported zero. Non-stream callers still see zero.
+    private var reportedPromptTokens: Int?
+    private var reportedCompletionTokens: Int?
+    package var promptTokens: Int { reportedPromptTokens ?? 0 }
+    package var completionTokens: Int { reportedCompletionTokens ?? 0 }
     package var costUSD: Double?
     package var providerID: String?
     package var extra: [String: JSONValue]
@@ -207,11 +211,25 @@ package struct ProviderUsage: Equatable, Sendable {
     /// - Dependencies: `JSONValue.intValue`, `JSONValue.doubleValue`.
     package init?(json: JSONValue) {
         guard let object = json.objectValue else { return nil }
-        promptTokens = object["prompt_tokens"]?.intValue ?? 0
-        completionTokens = object["completion_tokens"]?.intValue ?? 0
+        reportedPromptTokens = object["prompt_tokens"]?.intValue
+        reportedCompletionTokens = object["completion_tokens"]?.intValue
         costUSD = object["cost_usd"]?.doubleValue ?? object["cost"]?.doubleValue
         providerID = object["provider_id"]?.stringValue
         extra = JSONValue.unknownFields(of: object, known: Self.knownKeys)
+    }
+
+    /// - Input: preceding snapshot from the same physical response and identity.
+    /// - Output: current snapshot with only omitted values carried forward.
+    /// - What: provider snapshots are cumulative, not additive; zero is an explicit report.
+    /// - Dependencies: none.
+    package func retainingOmitted(from previous: Self?) -> Self {
+        guard let previous else { return self }
+        var merged = self
+        merged.reportedPromptTokens = reportedPromptTokens ?? previous.reportedPromptTokens
+        merged.reportedCompletionTokens = reportedCompletionTokens ?? previous.reportedCompletionTokens
+        merged.costUSD = UsageCostSafety.sanitized(costUSD) ?? previous.costUSD
+        if providerID?.isEmpty != false { merged.providerID = previous.providerID }
+        return merged
     }
 }
 
