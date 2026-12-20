@@ -45,7 +45,7 @@ package enum ProjectOpenIntegrity {
     /// - Dependencies: `FileManager.default`, `ProjectOpenIntegrityResult`, `ProjectDatabaseManager.currentDatabaseURL`, `SQLite`, `Connection`, `ProjectDatabaseManager.integrityQuickCheck`
     package static func checkOnOpen(
         projectPath: String,
-        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+        homeDirectory: URL
     ) -> ProjectOpenIntegrityResult {
         let dbURL = ProjectDatabaseManager.currentDatabaseURL(homeDirectory: homeDirectory)
         guard FileManager.default.fileExists(atPath: dbURL.path) else { return .ok }

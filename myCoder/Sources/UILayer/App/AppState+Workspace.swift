@@ -167,8 +167,9 @@ extension AppState {
         // database (audit 2026-12-11, F37).
         let path = workspace.path
         if previous?.path != path {
+            let home = registryHomeDirectory
             Task.detached(priority: .utility) {
-                if case .corrupt(let message) = ProjectOpenIntegrity.checkOnOpen(projectPath: path) {
+                if case .corrupt(let message) = ProjectOpenIntegrity.checkOnOpen(projectPath: path, homeDirectory: home) {
                     let alert = ProjectIntegrityAlert(projectPath: path, message: message)
                     await MainActor.run { self.projectIntegrityAlert = alert }
                 }

@@ -7,8 +7,13 @@ import Combine
 /// Runtime localization resolver. Returns the string in the current app
 /// language, falling back to English when no translation exists.
 package enum LocalizationRuntime {
-    /// The current language. Set by AppState on language change.
-    package static var currentLanguage: AppLanguage = .english
+    private static let languageState = Mutex<AppLanguage>(.english)
+
+    /// The current language. Snapshot atomically before resolving a translation.
+    package static var currentLanguage: AppLanguage {
+        get { languageState.withLock { $0 } }
+        set { languageState.withLock { $0 = newValue } }
+    }
 
     /// Кэш разрешённых переводов (S1e): `L.t` зовётся тысячами раз за
     /// проход раскладки, а разрешение каждый раз сканирует enum по
@@ -442,8 +447,9 @@ package enum LocalizationRuntime {
     /// - What: берёт перевод из кэша (или резолвит) и форматирует.
     /// - Dependencies: `cachedTranslation`, `resolveLocalized`, `currentLanguage`.
     package static func t(_ key: String, arguments args: [CVarArg]) -> String {
-        let localizedFormat = cachedTranslation(key, language: currentLanguage) {
-            resolveLocalized(key, language: currentLanguage)
+        let language = currentLanguage
+        let localizedFormat = cachedTranslation(key, language: language) {
+            resolveLocalized(key, language: language)
         }
         return String(format: localizedFormat, arguments: args)
     }
