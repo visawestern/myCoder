@@ -203,23 +203,40 @@ extension MyCoderAPIServer {
     ///
     /// - Input: `header` — текст заголовков со строкой запроса; `serverPort` — фактический порт слушателя.
     /// - Output: `.allowed` или причина отказа.
-    /// - What: ровно один `Host`, и он loopback (`127.0.0.1`, `localhost`, `[::1]`) с портом сервера или без порта; иначе отказ. После DNS-rebinding браузер шлёт `Host` с именем чужого сайта — такой запрос не доходит до роутера даже с верным токеном. `Origin` есть только у запросов браузера: допускается лишь origin самого сервера (`http://<loopback>:<порт>`), любой другой (включая `null`) и повтор заголовка — отказ.
-    /// - Dependencies: `apiHeaderValues`, `isLoopbackAuthority`.
+    /// - What: достаёт все значения `Host` и `Origin` (с повторами) и передаёт решение чистой `checkRequestTarget`; правила описаны там.
+    /// - Dependencies: `apiHeaderValues`, `checkRequestTarget`.
     package static func checkRequestOrigin(header: String, serverPort: Int) -> APIRequestOriginCheck {
-        let hosts = apiHeaderValues("Host", in: header)
+        checkRequestTarget(
+            hosts: apiHeaderValues("Host", in: header),
+            origins: apiHeaderValues("Origin", in: header),
+            serverPort: serverPort
+        )
+    }
+
+    /// Решает, пускать ли запрос к маршрутам, по его `Host` и `Origin`
+    /// (аудит 8.3, DNS-rebinding). Сеть и роутер не участвуют.
+    ///
+    /// - Input: `hosts` — все значения `Host` в порядке появления; `origins` — все значения `Origin`; `serverPort` — фактический порт слушателя (0 — ещё неизвестен).
+    /// - Output: `.allowed`; `.malformedHost` (400) — `Host` нет, пуст или повторён; `.foreignHost` (403) — чужое имя или порт; `.foreignOrigin` (403) — чужой или повторённый `Origin`.
+    /// - What: решение не зависит от HTTP-метода: у API нет «безопасных» запросов — GET тоже отдаёт состояние окна и переписку. Правила:
+    ///   1. `Host` ровно один и равен `127.0.0.1`, `localhost` или `[::1]` (регистр не важен) с портом слушателя. Сервер не на 80 и `Host` без порта отклоняется: по RFC 9110 §7.2 запись без порта означает :80, то есть другой сервер; curl и URLSession на нестандартном порту всегда пишут порт. После DNS-rebinding браузер пишет в `Host` имя сайта злоумышленника — отказ даже с верным токеном.
+    ///   2. `[::1]` оставлен: IP-литерал нельзя перепривязать через DNS, а слушатель принимает только IPv4 loopback — такой `Host` пишет лишь локальный клиент вручную. `localhost` браузеры и ОС всегда разрешают в loopback, владелец чужого домена им не управляет.
+    ///   3. `Origin` шлют только браузеры. Нет `Origin` — запрос не из браузера (curl, скрипт, URLSession) — пропуск. Есть — допускается лишь собственный origin сервера `http://<loopback>:<порт>`: документ этого origin отдаёт только сам API, а он отдаёт JSON, а не страницы со скриптами, поэтому чужой код в этом origin не исполняется. `https://…` отклоняется: слушатель — обычный TCP без TLS, https-origin на этом порту не может быть им самим. `null` (sandbox-iframe, `file://`, редирект), чужой сайт, другой порт, путь после authority и повтор заголовка — отказ. Origin без порта совпадает с сервером только на порту 80.
+    /// - Dependencies: `isLoopbackAuthority`.
+    package static func checkRequestTarget(hosts: [String], origins: [String], serverPort: Int) -> APIRequestOriginCheck {
         guard hosts.count == 1, let host = hosts.first, !host.isEmpty else { return .malformedHost }
-        guard isLoopbackAuthority(host, serverPort: serverPort, portlessIsServer: true) else {
+        // Порт по умолчанию (80) клиент в `Host` и браузер в `Origin` не пишут.
+        let portlessIsServer = serverPort == 80
+        guard isLoopbackAuthority(host, serverPort: serverPort, portlessIsServer: portlessIsServer) else {
             return .foreignHost
         }
-        let origins = apiHeaderValues("Origin", in: header)
         guard let origin = origins.first else { return .allowed }
         guard origins.count == 1 else { return .foreignOrigin }
         let scheme = "http://"
         let lowered = origin.lowercased()
         guard lowered.hasPrefix(scheme) else { return .foreignOrigin }
         let authority = String(lowered.dropFirst(scheme.count))
-        // Порт по умолчанию браузер в Origin не пишет: без порта это :80.
-        return isLoopbackAuthority(authority, serverPort: serverPort, portlessIsServer: serverPort == 80)
+        return isLoopbackAuthority(authority, serverPort: serverPort, portlessIsServer: portlessIsServer)
             ? .allowed
             : .foreignOrigin
     }

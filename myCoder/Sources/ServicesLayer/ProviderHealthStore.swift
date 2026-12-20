@@ -12,16 +12,27 @@ import MyCoderStorage
 @Observable
 package final class ProviderHealthStore {
     package private(set) var states: [String: ProviderHealthState] = [:]
+    /// Последний принятый отчёт по каждому провайдеру: момент отправки
+    /// нужен, чтобы запоздалый ответ на старый запрос не затёр свежий.
+    @ObservationIgnored private var reports: [String: ProviderHealthReport] = [:]
 
+    /// - Input: нет.
+    /// - Output: пустое хранилище.
+    /// - What: одно на `AppEnvironment`; в тестах — своё.
+    /// - Dependencies: нет.
     package init() {}
 
-    /// - Input: состояние и id провайдера.
+    /// - Input: отчёт транспорта: провайдер, захваченный при отправке,
+    ///   состояние по его ответу и момент отправки запроса.
     /// - Output: нет.
-    /// - What: заменяет состояние провайдера последним ответом.
-    /// - Dependencies: нет.
-    package func record(_ state: ProviderHealthState, providerID: String) {
-        guard !providerID.isEmpty else { return }
-        states[providerID] = state
+    /// - What: применяет `ProviderHealthRecordLogic`: пишет только под
+    ///   провайдером отчёта и не даёт ответу на более старый запрос затереть
+    ///   ответ на более новый.
+    /// - Dependencies: `ProviderHealthRecordLogic.accepts`, `.apply`.
+    package func record(_ report: ProviderHealthReport) {
+        guard ProviderHealthRecordLogic.accepts(report, over: reports[report.providerID]) else { return }
+        reports = ProviderHealthRecordLogic.apply(report, to: reports)
+        states[report.providerID] = report.state
     }
 
     /// - Input: id провайдера.
@@ -38,5 +49,6 @@ package final class ProviderHealthStore {
     /// - Dependencies: нет.
     package func clear() {
         states.removeAll()
+        reports.removeAll()
     }
 }
