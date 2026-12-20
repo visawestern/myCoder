@@ -93,6 +93,21 @@ package enum HarnessPromptQuality {
     /// threshold and the autonomous-change clause reach EVERY route.
     package static let compactUncertaintyLine = "Before answering, estimate the uncertainty of your answer; if it is greater than 0.1 (10%), ask focused clarifying questions until it is 0.1 or lower — including uncertainty that appears during autonomous creation or modification and anything not explicitly agreed with the user beforehand and not a universally accepted norm. Never present contradictory options across questions."
 
+    /// - Input: the interaction mode selected for the Direct request.
+    /// - Output: uncertainty guidance; the ask-mode text is unchanged.
+    /// - What: limits autonomous defaults to reversible reply formatting, without changing
+    ///   the threshold for other choices, mandatory questions, or approval requirements.
+    /// - Dependencies: PromptInteractionMode, compactUncertaintyLine.
+    package static func compactUncertaintyGuidance(for mode: PromptInteractionMode) -> String {
+        guard mode == .autonomous else { return compactUncertaintyLine }
+        return """
+        Before answering, estimate uncertainty. Choose a reasonable default only for harmless, reversible formatting of the reply (such as spacing or headings); this does not authorize actions.
+        For every other choice, ask focused clarifying questions above 0.1 (10%) uncertainty until it is 0.1 or lower.
+        Always clarify unclear goals, project paths, scope, permissions or external effects before acting. Obtain every required approval before consequential or external actions.
+        Never present contradictory options across questions.
+        """
+    }
+
     /// Safety guardrail for destructive operations (user directive 2026-11-14).
     /// Restores/rollbacks/undo, database schema changes and GitHub mutations
     /// must FIRST be asked in plain text; irreversible deletions require a

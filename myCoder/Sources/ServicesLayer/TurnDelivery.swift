@@ -121,7 +121,8 @@ package enum TurnDelivery {
                 mcpTools: contract.mcp, mcpUnavailable: mcpUnavailable,
                 size: sizeClass)))
             parts.append(NamedBlock(title: "Response conduct", text: interactionMode.conductLine))
-            parts.append(NamedBlock(title: "Uncertainty contract", text: HarnessPromptQuality.compactUncertaintyLine))
+            parts.append(NamedBlock(title: "Uncertainty contract",
+                                    text: HarnessPromptQuality.compactUncertaintyGuidance(for: interactionMode)))
             parts.append(NamedBlock(title: "Safety", text: HarnessPromptQuality.compactSafetyGuardrail))
             if sizeClass != .small || tools.contains(.gitCommit) || tools.contains(.gitPush) {
                 parts.append(NamedBlock(title: "Git policy", text: HarnessPromptQuality.compactGitGuardrail))
