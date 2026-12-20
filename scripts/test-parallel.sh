@@ -104,22 +104,23 @@ echo "━━━ Режим: $MODE"
 # Suites → небольшие порции (примерно по 1/6 доли одного процесса) в
 # очереди, крупные первыми. Процессы берут следующую порцию, как только
 # освобождаются, — один долгий suite не держит остальные ядра пустыми.
-python3 - "$OUT/list.txt" "$SHARDS" "$TARGET" "$OUT" <<'PY'
+python3 - "$OUT/list.txt" "$SHARDS" "$TARGET" "$OUT" <<'PY' || exit 1
 import re, sys, collections, os
 path, shards, target, out = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
-# Группа → (библиотека, число тестов). У Swift Testing id кончается
-# скобками `name()`/`name(arg:)`, у XCTest — `Class/testMethod` без скобок.
+# Группа — (библиотека, suite). Один класс может содержать тесты обеих
+# библиотек: Swift Testing id оканчивается скобкой, XCTest — именем метода.
 groups = collections.Counter()
-lib = {}
+ids = collections.defaultdict(list)
 for line in open(path, errors="replace"):
     line = line.strip()
     if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*[/(]", line):
         continue
     if target and not line.startswith(target + "."):
         continue
-    key = line.split("/", 1)[0] + ("/" if "/" in line else "")
+    kind = "swift-testing" if line.endswith(")") else "xctest"
+    key = (kind, line.split("/", 1)[0] + ("/" if "/" in line else ""))
     groups[key] += 1
-    lib[key] = "swift-testing" if line.endswith(")") else "xctest"
+    ids[key].append(line)
 total = sum(groups.values())
 size = max(1, total // max(1, shards * 6))
 # Порция содержит тесты одной библиотеки: процесс запускает только её
@@ -128,7 +129,7 @@ size = max(1, total // max(1, shards * 6))
 chunks = []
 for kind in ("swift-testing", "xctest"):
     cur, n = [], 0
-    for key, cnt in sorted(((k, c) for k, c in groups.items() if lib[k] == kind), key=lambda kv: -kv[1]):
+    for key, cnt in sorted(((k, c) for k, c in groups.items() if k[0] == kind), key=lambda kv: -kv[1]):
         cur.append(key); n += cnt
         if n >= size:
             chunks.append((n, kind, cur)); cur, n = [], 0
@@ -138,9 +139,12 @@ chunks.sort(key=lambda c: -c[0])
 os.makedirs(f"{out}/queue", exist_ok=True)
 for i, (cnt, kind, keys) in enumerate(chunks, 1):
     with open(f"{out}/queue/{i:04d}", "w") as f:
-        f.write(kind + "\n" + "|".join(re.escape(k) for k in keys) + "\n")
+        f.write(kind + "\n" + "|".join(re.escape(key) for _, key in keys) + "\n")
     with open(f"{out}/chunk-{i:04d}.count", "w") as f:
         f.write(str(cnt))
+    if kind == "swift-testing":
+        with open(f"{out}/chunk-{i:04d}.ids", "w", encoding="utf-8") as f:
+            f.writelines(test_id + "\n" for key in keys for test_id in ids[key])
 xc = sum(c for c, k, _ in chunks if k == "xctest")
 print(f"{total} тестов ({xc} XCTest) в {len(groups)} группах → {len(chunks)} порций на {shards} процессов")
 PY
@@ -151,10 +155,27 @@ start=$(date +%s)
 
 # Прогон одной порции под watchdog; код выхода — в chunk-N.exit.
 run_chunk() {
-    WATCHDOG_LOG="$OUT/chunk-$1.log" WATCHDOG_STALL="$STALL" WATCHDOG_TIMEOUT="$TIMEOUT" \
+    local chunk="$1"
+    shift
+    WATCHDOG_LOG="$OUT/chunk-$chunk.log" WATCHDOG_STALL="$STALL" WATCHDOG_TIMEOUT="$TIMEOUT" \
         "$SCRIPT_DIR/test-watchdog.sh" swift test --skip-build "$extra" "$only" \
-        --disable-sandbox --filter "$(sed -n 2p "$OUT/claimed/$1")" >"$OUT/chunk-$1.watchdog" 2>&1
-    echo $? >"$OUT/chunk-$1.exit"
+        --disable-sandbox --filter "$(sed -n 2p "$OUT/claimed/$chunk")" "$@" >"$OUT/chunk-$chunk.watchdog" 2>&1
+    echo $? >"$OUT/chunk-$chunk.exit"
+}
+
+run_attempt() {
+    local chunk="$1" xml="$OUT/chunk-$1.xml"
+    if [ "$2" = "swift-testing" ]; then
+        # Do not accept a report left by a prior attempt.
+        if ! rm -f -- "$xml"; then
+            echo "Не удалось очистить отчёт Swift Testing." >"$OUT/chunk-$chunk.log"
+            echo 1 >"$OUT/chunk-$chunk.exit"
+            return
+        fi
+        run_chunk "$chunk" --xunit-output "$xml"
+    else
+        run_chunk "$chunk"
+    fi
 }
 
 worker() {
@@ -177,13 +198,14 @@ worker() {
         t0=$(date +%s)
         kind="$(sed -n 1p "$OUT/claimed/$c")"
         if [ "$kind" = "xctest" ]; then only="--disable-swift-testing"; else only="--disable-xctest"; fi
-        run_chunk "$c"
-        # Упал, не начав ни одного теста, — сбой запуска, а не тестов:
-        # один повтор. Первый вывод остаётся в chunk-N.first.log, и
-        # итог печатает его причину, даже если повтор прошёл.
-        if [ "$(cat "$OUT/chunk-$c.exit")" != "0" ] && ! grep -q "started\." "$OUT/chunk-$c.log"; then
+        run_attempt "$c" "$kind"
+        # Старый повтор сохраняется только у XCTest. У Swift Testing
+        # потерянная строка "started." не является доказательством сбоя до запуска;
+        # исходный код завершения и отчёт никогда не заменяются повтором.
+        if [ "$kind" = "xctest" ] && [ "$(cat "$OUT/chunk-$c.exit")" != "0" ] \
+           && ! grep -q "started\." "$OUT/chunk-$c.log"; then
             mv "$OUT/chunk-$c.log" "$OUT/chunk-$c.first.log"
-            run_chunk "$c"
+            run_attempt "$c" "$kind"
         fi
         echo "$w $t0 $(date +%s)" >"$OUT/chunk-$c.time"
         echo "  порция $c: код $(cat "$OUT/chunk-$c.exit"), $(( $(date +%s) - t0 )) с, процесс $w"
@@ -204,8 +226,9 @@ wall=$(( $(date +%s) - start ))
 echo "━━━ Готово за $wall с"
 
 python3 - "$OUT" "$SHARDS" "$wall" <<'PY'
-import glob, os, re, sys
+import glob, math, os, re, sys
 from collections import Counter
+from xml.etree import ElementTree
 out, shards, wall = sys.argv[1], int(sys.argv[2]), max(1, int(sys.argv[3]))
 st_start = re.compile(r'^◇ Test (.+?) started\.')
 st_end = re.compile(r'^[✔✘➜↷] Test (.+) (?:passed|failed)(?: after [0-9.]+ seconds\b.*|\.?)$')
@@ -215,7 +238,67 @@ st_time = re.compile(r'^[✔✘] Test (.+?) (?:passed|failed) after ([0-9.]+) se
 xc_start = re.compile(r"^Test Case '(.+?)' started\.")
 xc_end = re.compile(r"^Test Case '(.+?)' (passed|failed|skipped) \(([0-9.]+) seconds\)")
 def read(p, default=""):
-    return open(p).read().strip() if os.path.exists(p) else default
+    return open(p, encoding="utf-8").read().strip() if os.path.exists(p) else default
+
+def swift_report(stem, expected_count):
+    # JUnitXMLRecorder emits one row per test function, not per argument.
+    # A row without an end time and without an explicit skip never completed.
+    planned = read(stem + ".ids").splitlines()
+    if not planned or str(len(planned)) != expected_count or len(set(planned)) != len(planned):
+        return 0, 0, "отсутствует или повреждён план идентификаторов Swift Testing"
+    try:
+        root = ElementTree.parse(stem + ".xml").getroot()
+    except (OSError, ElementTree.ParseError):
+        return 0, 0, "нет полного отчёта xUnit Swift Testing"
+    if root.tag != "testsuites" or len(root) != 1:
+        return 0, 0, "неожиданная структура отчёта xUnit Swift Testing"
+    suite = root[0]
+    if suite.tag != "testsuite" or suite.get("name") != "TestResults":
+        return 0, 0, "неожиданный набор в отчёте xUnit Swift Testing"
+
+    results, completed, skipped, failed_cases = Counter(), 0, 0, 0
+    for case in suite:
+        owner, name = case.get("classname"), case.get("name")
+        if case.tag != "testcase" or not owner or not name:
+            return completed, failed_cases, "нет полного идентификатора теста в отчёте xUnit"
+        # Swift Testing XML flattens the module and every containing type
+        # into classname. Discovery prints Module.function() for a global
+        # test or Module.Suite/Nested/function() for a suite member.
+        types = owner.split(".")
+        if not all(types) or "/" in owner or "/" in name:
+            return completed, failed_cases, "некорректный идентификатор теста в отчёте xUnit"
+        if len(types) == 1:
+            test_id = owner + "." + name
+        else:
+            test_id = ".".join(types[:2]) + "/" + "/".join([*types[2:], name])
+        results[test_id] += 1
+        outcomes = [child.tag for child in case]
+        if any(len(child) for child in case):
+            return completed, failed_cases, "вложенный результат в отчёте xUnit: " + test_id[:180]
+        if outcomes == ["skipped"]:
+            skipped += 1
+        elif any(tag not in {"failure", "error"} for tag in outcomes):
+            return completed, failed_cases, "неожиданный результат xUnit: " + test_id[:180]
+        else:
+            failed_cases += bool(outcomes)
+            try:
+                duration = float(case.attrib["time"])
+            except (KeyError, ValueError):
+                return completed, failed_cases, "тест не завершён в отчёте xUnit: " + test_id[:180]
+            if not math.isfinite(duration) or duration < 0:
+                return completed, failed_cases, "некорректное время завершения xUnit: " + test_id[:180]
+        completed += 1
+
+    plan = Counter(planned)
+    if results != plan:
+        missing = list((plan - results).elements())[:3]
+        extra = list((results - plan).elements())[:3]
+        return completed, failed_cases, f"идентификаторы xUnit не совпадают с планом: нет {missing}, лишние {extra}"
+    if (failed_cases or suite.get("tests") != str(completed - skipped) or suite.get("skipped") != str(skipped)
+            or suite.get("failures") != "0" or suite.get("errors") != "0"):
+        return completed, failed_cases, "счётчики xUnit Swift Testing не подтверждают полный успешный прогон"
+    return completed, failed_cases, ""
+
 st_issue = re.compile(r'^✘ Test (.+?) recorded an issue at (.+)$')
 st_run = re.compile(r'^run with \d+ tests?')   # итог прогона, не тест
 err_line = re.compile(r'error|fatal|crash|signal|could not|cannot|unable', re.I)
@@ -226,7 +309,10 @@ for log in sorted(glob.glob(f"{out}/chunk-[0-9][0-9][0-9][0-9].log")):
     tm = read(f"{out}/chunk-{c}.time").split()
     secs = int(tm[2]) - int(tm[1]) if len(tm) == 3 else 0
     if tm: busy[tm[0]] = busy.get(tm[0], 0) + secs
-    expected = read(f"{out}/chunk-{c}.count", "?")
+    stem = f"{out}/chunk-{c}"
+    expected = read(stem + ".count", "?")
+    claim = read(f"{out}/claimed/{c}").splitlines()
+    kind = claim[0] if claim else ""
     chunk_times.append((secs, c, expected))
     started, ended, failed, issues = [], Counter(), set(), {}
     skipped = 0
@@ -256,19 +342,42 @@ for log in sorted(glob.glob(f"{out}/chunk-[0-9][0-9][0-9][0-9].log")):
     # event per start rather than treating one completion as proof for all.
     unfinished = list((Counter(started) - ended).elements())
     observed_tests = bool(started or skipped)
-    if code != "0" or failed or unfinished or not observed_tests:
+    report_problem = ""
+    progress = f"начато {len(started)} из {expected}"
+    failures = len(failed)
+    if kind == "swift-testing":
+        completed, failures, report_problem = swift_report(stem, expected)
+        failed = {name for name in failed if not name.startswith("case passing ")}
+        progress = f"завершено {completed} из {expected}"
+        # Human-readable output remains diagnostic. Parallel writes and
+        # parameter case events are not authoritative completion evidence.
+        incomplete = bool(report_problem)
+    elif kind == "xctest":
+        incomplete = bool(failed or unfinished or not observed_tests)
+    else:
+        report_problem = "нет сведений о тестовом режиме порции"
+        incomplete = True
+    if code != "0" or incomplete:
         bad = True
         status = "ЗАВИСЛА (снята watchdog)" if code == "124" else f"код {code}"
-        if code == "0" and not observed_tests:
+        if code == "0" and report_problem:
+            status = "не подтверждён полный прогон"
+        elif code == "0" and not observed_tests:
             status = "ни один тест не запущен"
         elif code == "0" and unfinished:
             status = "не все начатые тесты завершились"
-        res.append(f"порция {c}: {status}, {secs} с, начато {len(started)} из {expected}, упало {len(failed)}")
+        res.append(f"порция {c}: {status}, {secs} с, {progress}, упало {failures}")
+        if report_problem:
+            res.append(f"    отчёт: {report_problem[:300]}")
         for t in sorted(failed):
             res.append(f"    упал: {t}")
             if t in issues: res.append(f"        {issues[t][:300]}")
-        for t in unfinished[-10:]:
-            res.append(f"    не закончился: {t}")
+        if kind == "xctest":
+            for t in unfinished[-10:]:
+                res.append(f"    не закончился: {t}")
+        elif kind == "swift-testing" and code == "124":
+            for t in unfinished[-10:]:
+                res.append(f"    без финальной строки в текстовом логе: {t}")
         if not observed_tests:
             # Процесс упал до первого теста: причина — в его собственном выводе.
             tail = [l for l in text_lines if err_line.search(l)][-6:] or text_lines[-6:]

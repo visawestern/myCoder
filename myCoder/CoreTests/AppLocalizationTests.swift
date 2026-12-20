@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import MyCoderCore
 
@@ -82,6 +83,23 @@ struct AppLocalizationTests {
                 #expect(value != key || language == .english,
                         "\(key) is not translated for \(language)")
             }
+        }
+    }
+
+    @Test("STRATA subtitle is translated without changing the brand or protocol names")
+    func strataSubtitle() throws {
+        let brand = LocalProviderKind.strata.displayName
+        let key = AppLocalizationKey.locLocalStrataHTTPAPI
+        let english = AppLocalization.string(key, language: .english)
+        for language in AppLanguage.allCases {
+            let template = AppLocalization.string(key, language: language)
+            #expect(template != english || language == .english)
+            try #require(template.filter { $0 == "%" }.count == 1 && template.contains("%@"))
+            let title = String(format: template, brand)
+            if language == .english {
+                #expect(title == "STRATA · OpenAI-compatible HTTP API")
+            }
+            #expect([brand, "OpenAI", "HTTP", "API"].allSatisfy { title.contains($0) })
         }
     }
 

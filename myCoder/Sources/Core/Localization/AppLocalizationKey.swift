@@ -93,6 +93,7 @@ package enum AppLocalizationKey: String, CaseIterable {
     case locImagePreview, locInactiveChatsAreAutomaticallyArchivedAfterTheSe, locIndexNewFolders, locIndexRepositoriesForInstantGrep
     case locIndexing, locKeep, locLibrary, locLightCodeTheme
     case locLoadingChat, locLoadingMessages, locLoadingOlderMessages, locLocalProviders
+    case locLocalStrataHTTPAPI
     case locManageCustomModelProvidersAndViewServerconnecte, locManageMycoderAgentCommandFilesCommandsCanInvoke, locManagedBrowser, locMcpServers
     case locMessages, locMycoder, locModel, locModelDetails
     case locModelEffortAreChosenTheChatInputAfterConnecting, locModelSettings, locInternalModels, locInternalModelsDescription

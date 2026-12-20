@@ -11,7 +11,7 @@ struct SourceTextRatchetTests {
 
     /// Текущий потолок. Заменил source-проверку поведенческой — снизь число.
     /// Цель книги: не больше 20 вызовов, и только архитектурных.
-    static let ceiling = 183
+    static let ceiling = 182
     /// Сколько вызовов остаётся архитектурным правилам в линтере.
     static let architectureAllowance = 20
 

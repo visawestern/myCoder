@@ -216,33 +216,27 @@ package enum CodeIndexService {
                        limit: Int = 8,
                        records: [FileIndexRecord]? = nil) throws -> [CodeSearchHit] {
         let store = try CodeIndexStore.open(projectPath: projectPath)
-        // Live API audit 2026-11-04: a read-only search used to re-run the
-        // whole incremental index pass on EVERY call — 1009 file-state
-        // comparisons, mtime touches, reparse of changed files and an edge
-        // rebuild. The context pipeline calls search twice per turn (planner
-        // graph + compiler graph), so `context-preview` on the real project
-        // took 59-60 s and regularly hit its 60 s deadline. Indexing is
-        // event-driven (FSEvents watcher / explicit ensureIndexed); only a
-        // brand-new, completely empty store needs a first build here.
-        //
-        // One more case needs a re-index: after a changed file is read and
-        // marked stale (`read_symbol` refuses to return stale line numbers),
-        // a later search must heal it. We re-index only when the store has
-        // stale files — in steady state that count is 0, so the performance
-        // win of the event-driven model is preserved.
-        //
-        // F3 (owner 2026-12-12, «код граф часто не собирается»): правки
-        // агента и новые файлы раньше в граф не попадали вовсе — watcher
-        // обновляет файловый индекс, но не граф. Теперь дешёвая сверка
-        // хэшей файлового индекса с графом запускает инкрементальный
-        // проход, разбирающий только изменённые файлы.
         let fileRecords = records ?? PointContextIndexLogic.records(projectPath: projectPath)
-        let counts = AppLog.attempt("Read code index counts") { try store.counts() }
-        if counts?.symbols == 0
-            || (counts?.staleFiles ?? 0) > 0
-            || (AppLog.attempt("Read code index file states", { try store.fileStates() }).map {
-                CodeIndexFreshness.needsReindex(states: $0, records: fileRecords)
-            } ?? false) {
+        return try search(store: store, projectPath: projectPath, query: query, limit: limit, records: fileRecords)
+    }
+
+    /// - Input: opened store, project path, query, result limit and file records.
+    /// - Output: matching symbols and graph neighbors.
+    /// - What: searches the store and rebuilds the graph only when needed.
+    /// - Dependencies: `CodeIndexStore`, `CodeIndexFreshness`.
+    static func search(store: CodeIndexStore,
+                       projectPath: String,
+                       query: String,
+                       limit: Int = 8,
+                       records fileRecords: [FileIndexRecord]) throws -> [CodeSearchHit] {
+        // Search is read-only for a fresh cache, including files with no
+        // declarations. The file-state comparison also handles first use:
+        // a text candidate missing from an empty cache requires indexing, but
+        // an empty list of candidates does not. Stale rows still need repair
+        // even if the recorded hashes match. Failed reads are not a warm cache.
+        let counts = try store.counts()
+        if try counts.staleFiles > 0
+            || CodeIndexFreshness.needsReindex(states: store.fileStates(), records: fileRecords) {
             _ = try index(store: store, projectPath: projectPath, records: fileRecords)
         }
 
