@@ -30,6 +30,7 @@ package final class SessionLoopTransport: ChatTransport {
     ///   Сервер отдаёт полный ответ, поэтому причина конца — `stop`.
     /// - Dependencies: `TransportToolCalls.resolve`.
     package func stream(_ request: TurnRequest) async throws -> AsyncThrowingStream<TransportEvent, Error> {
+        try Task.checkCancellation()
         let text: String
         if let first = pendingFirst.withLock({ value -> String? in
             defer { value = nil }
@@ -40,6 +41,7 @@ package final class SessionLoopTransport: ChatTransport {
             let message = request.messages.last(where: { $0.role == "user" })?.content ?? ""
             text = try await send(message)
         }
+        try Task.checkCancellation()
         let calls = TransportToolCalls.resolve(native: [], content: text, finishReason: "stop")
         return AsyncThrowingStream { continuation in
             continuation.yield(.text(text))
