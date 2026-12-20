@@ -13,10 +13,9 @@ extension ProjectWebToolExecutor {
     /// - Input: вызов, уже прошедший гейты `execute`.
     /// - Output: результат инструмента; вывод внешнего источника — внутри
     ///   `<untrusted source="…">…</untrusted>`.
-    /// - What: сетевой источник (веб, браузер, поиск, MCP) записывается в
-    ///   `untrustedSources` хода — с этого момента мутирующие вызовы идут
-    ///   через одобрение; первое такое чтение хода пишет предупреждение в
-    ///   консоль чата.
+    /// - What: учитывает тот же внешний источник, которым помечается вывод.
+    ///   Уже распознанное чтение вне проекта действует на гейт так же, как
+    ///   сетевой источник; первое такое чтение пишет предупреждение в консоль.
     /// - Dependencies: `dispatchTool`, `UntrustedToolOutput`,
     ///   `TurnUntrustedSources`, `ChatConsoleLog`.
     func run(_ call: WebToolCall) async -> String {
@@ -24,7 +23,7 @@ extension ProjectWebToolExecutor {
         guard let source = UntrustedToolOutput.source(for: call, projectRoot: projectRoot) else {
             return result
         }
-        if UntrustedToolOutput.taintsTurn(call), untrustedSources.record(source) {
+        if untrustedSources.record(source) {
             await recordConsole(UntrustedToolOutput.consoleWarning(source: source))
         }
         return UntrustedToolOutput.wrap(result, source: source)
