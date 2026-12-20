@@ -68,6 +68,31 @@ struct RawResponseRedactionTests {
         #expect(events[2] == "ordinary: [DONE]")
     }
 
+    @Test("Экранированные имя и значение секретного поля в строке JSON")
+    func escapedFieldName() throws {
+        let inner = #"{"api\u005fkey" : "fixtureN0tAKey1234", "access_token":"abc\u0031/+secret","label":"keep"}"#
+        let outer = try json(["nested": inner])
+        let event = RawResponseSpoilerView(rawEvents: [outer]).rawEvents[0]
+        let nested = try #require(try object(event)["nested"] as? String)
+        let decoded = try object(nested)
+        #expect(decoded["api_key"] as? String == "…[masked]")
+        #expect(decoded["access_token"] as? String == "…[masked]")
+        #expect(decoded["label"] as? String == "keep")
+    }
+
+    @Test("Значение чувствительного ключа скрывается целиком, включая объекты и массивы")
+    func masksCompositeValues() throws {
+        let raw = #"{"pass\u0077ord":["p@ss",{"nested":"bracket ] ,"}],"token":{"value":"ab+/xy"},"label":"keep","apiKey":42}"#
+        let event = RawResponseSpoilerView(rawEvents: [raw]).rawEvents[0]
+        let result = try object(event)
+        for key in ["password", "token", "apiKey"] {
+            #expect(result[key] as? String == "…[masked]")
+        }
+        #expect(result["label"] as? String == "keep")
+        #expect(!event.contains("p@ss"))
+        #expect(!event.contains("ab+/xy"))
+    }
+
     @Test("Слишком глубокий или большой JSON скрывается, соседние строки остаются")
     func payloadLimitsFailClosed() throws {
         let fake = "SYNTHETIC-81-limit-fixture-雪"

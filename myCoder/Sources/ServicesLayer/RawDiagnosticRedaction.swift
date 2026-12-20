@@ -47,8 +47,8 @@ package enum RawDiagnosticRedaction {
     }
 
     /// - Input: bytes of validated JSON.
-    /// - Output: JSON with only changed string tokens rewritten.
-    /// - What: decodes escaping without reserializing numbers, keys or whitespace.
+    /// - Output: JSON with sensitive field values and decoded secrets masked.
+    /// - What: preserves the exact formatting of unrelated keys and values.
     /// - Dependencies: JSONSerialization.
     private static func redactStringTokens(_ bytes: [UInt8], depth: Int, budget: inout Int) -> String {
         var index = 0
@@ -58,6 +58,19 @@ package enum RawDiagnosticRedaction {
             guard let original = try? JSONSerialization.jsonObject(
                 with: Data(bytes[range]), options: [.fragmentsAllowed]
             ) as? String else { return hiddenJSON }
+            let next = skipWhitespace(bytes, from: index)
+            if next < bytes.count, bytes[next] == 0x3A {
+                let key = original.lowercased().filter { $0 != "_" && $0 != "-" }
+                if ["apikey", "token", "secret", "password"].contains(where: { key.hasSuffix($0) }) {
+                    let start = skipWhitespace(bytes, from: next + 1)
+                    guard let end = valueEnd(in: bytes, from: start) else { return hiddenJSON }
+                    output.append(contentsOf: bytes[copied..<start])
+                    output.append(contentsOf: hiddenJSON.utf8)
+                    copied = end
+                    index = end
+                    continue
+                }
+            }
             let masked = redactPayload(original, depth: depth + 1, budget: &budget)
             guard masked != original else { continue }
             guard let encoded = try? JSONSerialization.data(
@@ -71,7 +84,49 @@ package enum RawDiagnosticRedaction {
         return String(decoding: output, as: UTF8.self)
     }
 
-    /// - Input: validated JSON and a byte cursor.
+    /// - Input: validated UTF-8 JSON and the position after a key or colon.
+    /// - Output: next non-whitespace byte index, or the end.
+    /// - What: skips only the four whitespace characters permitted in JSON.
+    /// - Dependencies: none.
+    private static func skipWhitespace(_ bytes: [UInt8], from start: Int) -> Int {
+        var cursor = start
+        while cursor < bytes.count, [0x20, 0x09, 0x0A, 0x0D].contains(bytes[cursor]) { cursor += 1 }
+        return cursor
+    }
+
+    /// - Input: validated JSON and the start of a sensitive field's value.
+    /// - Output: exclusive end of the complete value, or nil on unexpected input.
+    /// - What: skips a scalar or nested container in one pass. Delimiters
+    ///   inside strings are data, including after an escaped quote.
+    /// - Dependencies: none.
+    private static func valueEnd(in bytes: [UInt8], from start: Int) -> Int? {
+        var index = start
+        var nesting = 0
+        var quoted = false
+        while index < bytes.count {
+            let byte = bytes[index]
+            if quoted {
+                if byte == 0x5C { index += 1 }
+                else if byte == 0x22 { quoted = false }
+            } else {
+                switch byte {
+                case 0x22: quoted = true
+                case 0x5B, 0x7B: nesting += 1
+                case 0x5D, 0x7D:
+                    if nesting == 0 { return index > start ? index : nil }
+                    nesting -= 1
+                case 0x2C, 0x20, 0x09, 0x0A, 0x0D:
+                    if nesting == 0 { return index > start ? index : nil }
+                default: break
+                }
+            }
+            index += 1
+        }
+        // A field value must be followed by another field or a closing brace.
+        return nil
+    }
+
+    /// - Input: validated JSON and byte cursor.
     /// - Output: next escaped or potentially nested JSON string token, if any.
     /// - What: skips escaped delimiters and leaves ordinary tokens untouched.
     /// - Dependencies: none.
@@ -91,7 +146,9 @@ package enum RawDiagnosticRedaction {
                     let first = bytes[(start + 1)..<(index - 1)].first {
                         $0 != 0x20 && $0 != 0x09 && $0 != 0x0A && $0 != 0x0D
                     }
-                    if hasEscape || first == 0x7B || first == 0x5B { return start..<index }
+                    let next = skipWhitespace(bytes, from: index)
+                    if hasEscape || first == 0x7B || first == 0x5B
+                        || (next < bytes.count && bytes[next] == 0x3A) { return start..<index }
                     break
                 }
             }
