@@ -30,22 +30,14 @@ struct GeneralSettingsTests {
 
     @Test("AppSettings.load returns defaults when no data stored")
     func appSettingsLoadDefaults() {
-        // Use a dedicated defaults suite so parallel test runs never race on
-        // the shared `.standard` domain (Round 12 flake fix).
-        let suiteName = "com.mycoder.tests.appSettingsLoadDefaults"
-        guard let defaults = UserDefaults(suiteName: suiteName) else {
-            Issue.record("Could not create defaults suite")
-            return
+        // A fresh, uniquely named suite so parallel test processes never race
+        // on a shared domain; it is removed even when an expectation fails.
+        withTestDefaults("appSettingsLoadDefaults") { defaults in
+            let loaded = AppSettings.load(from: defaults)
+            #expect(loaded.theme == .dark)
+            #expect(loaded.language == "English")
+            #expect(loaded.zoom == .default)
         }
-        defaults.removePersistentDomain(forName: suiteName)
-
-        let loaded = AppSettings.load(from: defaults)
-        #expect(loaded.theme == .dark)
-        #expect(loaded.language == "English")
-        #expect(loaded.zoom == .default)
-
-        // Clean up the dedicated suite.
-        defaults.removePersistentDomain(forName: suiteName)
     }
 
     @Test("AppSettings encoding round-trips all properties")

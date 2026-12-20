@@ -20,9 +20,8 @@ struct WebBrowserRuntimeTests {
 
     @Test("Remote chat mappings isolate local chat, project and active login")
     func remoteChatMappingIsolationAndRoundTrip() {
-        let suiteName = "WebRemoteChatStoreTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = TestDefaults("WebRemoteChatStoreTests")
+        defer { defaults.removeDomain() }
 
         let firstKey = WebRemoteChatKey(providerID: "qwen", activeSessionID: "work", projectID: "project-a", localChatID: "chat-1")
         let secondKey = WebRemoteChatKey(providerID: "qwen", activeSessionID: "work", projectID: "project-a", localChatID: "chat-2")
@@ -71,9 +70,8 @@ struct WebBrowserRuntimeTests {
 
     @Test("Journal records the verified remote chat ID")
     func journalKeepsRemoteChatID() throws {
-        let suiteName = "WebBrowserJournalRemote.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = TestDefaults("WebBrowserJournalRemote")
+        defer { defaults.removeDomain() }
         let record = WebBrowserActionRecord(action: "send_started",
                                             projectID: "project",
                                             chatID: "local",

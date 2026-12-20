@@ -3,6 +3,7 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 struct ModelMetadataCatalogTests {
     private let fixture = """
@@ -104,9 +105,8 @@ struct ModelMetadataCatalogTests {
     }
 
     @Test func storeRoundTripsPerProvider() {
-        let suite = "ModelMetadataStoreTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = TestDefaults("ModelMetadataStoreTests")
+        defer { defaults.removeDomain() }
 
         let override = ModelMetadataOverride(context: 64_000, reasoning: true, efforts: ["low", "high"])
         ModelMetadataStore.set(override, providerID: "p1", modelID: "m1", defaults: defaults)
