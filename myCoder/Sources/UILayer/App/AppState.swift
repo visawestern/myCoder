@@ -203,7 +203,10 @@ package class AppState: ObservableObject {
          environment: AppEnvironment? = nil,
          uiServices: AppUIServices? = nil) {
         self.databaseBridge = databaseBridge
-        self.environment = environment ?? AppEnvironment(internalModelDefaults: defaults)
+        // An explicitly supplied environment owns its dependencies; when
+        // composing one here, the expected-task queue must use this window's database.
+        self.environment = environment ?? AppEnvironment(internalModelDefaults: defaults,
+                                                        expectedTaskDatabase: databaseBridge)
         self.uiServices = uiServices ?? AppUIServices()
         self.registryHomeDirectory = Self.isRunningTests
             ? FileManager.default.temporaryDirectory

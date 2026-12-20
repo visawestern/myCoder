@@ -35,6 +35,8 @@ jobs:
           python3 -B scripts/test_diff_coverage.py
           python3 -B scripts/test_build_app_preflight.py
           python3 -B scripts/test_parallel_scratch_isolation.py
+          python3 -B scripts/test_parallel_summary.py
+          python3 -B scripts/test_repo_artifacts.py
           python3 -B scripts/diff_coverage.py --selftest
       # Книга, п. 6.5: отчёт diff-coverage у каждого SHA. push — каждый
       # новый коммит против своего родителя (при force-push без прежней
@@ -45,6 +47,10 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           PUSHED_SHAS: ${{ toJSON(github.event.commits.*.id) }}
         run: python3 -B scripts/ci_commits.py >> "$GITHUB_OUTPUT"
+      - name: Reject committed tool caches and SQLite artifacts
+        env:
+          ARTIFACT_CHECK_MATRIX: ${{ steps.commits.outputs.matrix }}
+        run: python3 -B scripts/check_repo_artifacts.py --ci-matrix <<< "$ARTIFACT_CHECK_MATRIX"
 
   # Книга улучшений, п. 9.1: README и ТЗ не расходятся с Package.swift и
   # docs/project-facts.json. Отдельная задача, чтобы расхождение документов

@@ -139,16 +139,25 @@ path, shards, target, out = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv
 # библиотек: Swift Testing id оканчивается скобкой, XCTest — именем метода.
 groups = collections.Counter()
 ids = collections.defaultdict(list)
-for line in open(path, errors="replace"):
-    line = line.strip()
-    if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*[/(]", line):
-        continue
-    if target and not line.startswith(target + "."):
-        continue
-    kind = "swift-testing" if line.endswith(")") else "xctest"
-    key = (kind, line.split("/", 1)[0] + ("/" if "/" in line else ""))
-    groups[key] += 1
-    ids[key].append(line)
+# Swift identifiers can be Cyrillic, emoji, or other Unicode. Validate the
+# discovery record structure, not an ASCII approximation of identifier syntax.
+# Unknown nonempty records must stop the run instead of shrinking its census.
+component = r"[^.\s/()]+"
+identifier = re.compile(rf"{component}\.{component}(?:/{component})*(?:\([^()\s/]*\))?")
+with open(path, encoding="utf-8") as listing:
+    for number, raw in enumerate(listing, start=1):
+        line = raw.strip()
+        if not line:
+            continue
+        swift_testing = line.endswith(")")
+        if not identifier.fullmatch(line) or (not swift_testing and "/" not in line):
+            sys.exit(f"Некорректная запись обнаружения тестов (строка {number}): {line[:160]}")
+        if target and not line.startswith(target + "."):
+            continue
+        kind = "swift-testing" if swift_testing else "xctest"
+        key = (kind, line.split("/", 1)[0] + ("/" if "/" in line else ""))
+        groups[key] += 1
+        ids[key].append(line)
 total = sum(groups.values())
 size = max(1, total // max(1, shards * 6))
 # Порция содержит тесты одной библиотеки: процесс запускает только её
@@ -166,7 +175,7 @@ for kind in ("swift-testing", "xctest"):
 chunks.sort(key=lambda c: -c[0])
 os.makedirs(f"{out}/queue", exist_ok=True)
 for i, (cnt, kind, keys) in enumerate(chunks, 1):
-    with open(f"{out}/queue/{i:04d}", "w") as f:
+    with open(f"{out}/queue/{i:04d}", "w", encoding="utf-8") as f:
         f.write(kind + "\n" + "|".join(re.escape(key) for _, key in keys) + "\n")
     with open(f"{out}/chunk-{i:04d}.count", "w") as f:
         f.write(str(cnt))

@@ -20,6 +20,192 @@
     "myCoderManualTests",
     "myCoderTests"
   ],
+  "targetGraph": [
+    {
+      "name": "MyCoderCore",
+      "kind": "target",
+      "path": "myCoder/Sources/Core",
+      "dependencies": []
+    },
+    {
+      "name": "MyCoderStorage",
+      "kind": "target",
+      "path": "myCoder/Sources/Storage",
+      "dependencies": [
+        "SQLite (SQLite.swift)",
+        "MyCoderCore"
+      ]
+    },
+    {
+      "name": "MyCoderServicesLogging",
+      "kind": "target",
+      "path": "myCoder/Sources/ServicesLogging",
+      "dependencies": [
+        "MyCoderCore",
+        "MyCoderStorage"
+      ]
+    },
+    {
+      "name": "MyCoderServicesExecution",
+      "kind": "target",
+      "path": "myCoder/Sources/ServicesExecution",
+      "dependencies": [
+        "MyCoderCore",
+        "MyCoderStorage"
+      ]
+    },
+    {
+      "name": "MyCoderServices",
+      "kind": "target",
+      "path": "myCoder/Sources/ServicesLayer",
+      "dependencies": [
+        "MyCoderCore",
+        "MyCoderStorage",
+        "MyCoderServicesExecution",
+        "MyCoderServicesLogging"
+      ]
+    },
+    {
+      "name": "MyCoderUI",
+      "kind": "target",
+      "path": "myCoder/Sources/UILayer",
+      "dependencies": [
+        "MyCoderCore",
+        "MyCoderStorage",
+        "MyCoderServices",
+        "MyCoderServicesExecution",
+        "MyCoderServicesLogging"
+      ]
+    },
+    {
+      "name": "myCoder",
+      "kind": "executableTarget",
+      "path": "myCoder/Sources/AppEntry",
+      "dependencies": [
+        "MyCoderCore",
+        "MyCoderStorage",
+        "MyCoderServices",
+        "MyCoderServicesExecution",
+        "MyCoderServicesLogging",
+        "MyCoderUI"
+      ]
+    },
+    {
+      "name": "MyCoderLint",
+      "kind": "executableTarget",
+      "path": "myCoder/Lint",
+      "dependencies": []
+    },
+    {
+      "name": "MyCoderTestSupport",
+      "kind": "target",
+      "path": "myCoder/TestSupport/Common",
+      "dependencies": []
+    },
+    {
+      "name": "MyCoderStorageTestSupport",
+      "kind": "target",
+      "path": "myCoder/TestSupport/Storage",
+      "dependencies": [
+        "MyCoderCore",
+        "MyCoderStorage"
+      ]
+    },
+    {
+      "name": "MyCoderCoreTests",
+      "kind": "testTarget",
+      "path": "myCoder/CoreTests",
+      "dependencies": [
+        "MyCoderCore",
+        "MyCoderTestSupport"
+      ]
+    },
+    {
+      "name": "MyCoderStorageTests",
+      "kind": "testTarget",
+      "path": "myCoder/StorageTests",
+      "dependencies": [
+        "SQLite (SQLite.swift)",
+        "MyCoderCore",
+        "MyCoderStorage",
+        "MyCoderTestSupport",
+        "MyCoderStorageTestSupport"
+      ]
+    },
+    {
+      "name": "MyCoderServicesLoggingTests",
+      "kind": "testTarget",
+      "path": "myCoder/ServicesLoggingTests",
+      "dependencies": [
+        "MyCoderCore",
+        "MyCoderStorage",
+        "MyCoderServicesLogging",
+        "MyCoderTestSupport"
+      ]
+    },
+    {
+      "name": "MyCoderServicesExecutionTests",
+      "kind": "testTarget",
+      "path": "myCoder/ServicesExecutionTests",
+      "dependencies": [
+        "MyCoderCore",
+        "MyCoderStorage",
+        "MyCoderServicesExecution",
+        "MyCoderTestSupport"
+      ]
+    },
+    {
+      "name": "MyCoderServicesTests",
+      "kind": "testTarget",
+      "path": "myCoder/ServicesTests",
+      "dependencies": [
+        "SQLite (SQLite.swift)",
+        "MyCoderCore",
+        "MyCoderStorage",
+        "MyCoderServices",
+        "MyCoderServicesExecution",
+        "MyCoderServicesLogging",
+        "MyCoderTestSupport",
+        "MyCoderStorageTestSupport"
+      ]
+    },
+    {
+      "name": "MyCoderLintTests",
+      "kind": "testTarget",
+      "path": "myCoder/LintTests",
+      "dependencies": [
+        "MyCoderLint"
+      ]
+    },
+    {
+      "name": "myCoderTests",
+      "kind": "testTarget",
+      "path": "myCoder/Tests",
+      "dependencies": [
+        "myCoder",
+        "MyCoderCore",
+        "MyCoderStorage",
+        "MyCoderServices",
+        "MyCoderServicesExecution",
+        "MyCoderServicesLogging",
+        "MyCoderUI",
+        "MyCoderTestSupport",
+        "MyCoderStorageTestSupport"
+      ]
+    },
+    {
+      "name": "myCoderManualTests",
+      "kind": "testTarget",
+      "path": "myCoder/ManualTests",
+      "dependencies": [
+        "myCoder",
+        "MyCoderCore",
+        "MyCoderStorage",
+        "MyCoderServices",
+        "MyCoderUI"
+      ]
+    }
+  ],
   "swiftToolsVersion": "5.9",
   "minimumMacOS": "26.0",
   "swiftLanguageMode": null,
@@ -36,8 +222,8 @@
     "MyCoderServicesExecution",
     "MyCoderServicesLogging"
   ],
-  "sourceFiles": 1094,
-  "sourceLines": 180648,
-  "testAttributes": 8611,
-  "testSuites": 1215
+  "sourceFiles": 1099,
+  "sourceLines": 181288,
+  "testAttributes": 8669,
+  "testSuites": 1232
 }

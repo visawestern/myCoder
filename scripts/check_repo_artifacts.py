@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Read-only guard against committing local tool state or generated SQLite."""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+
+
+CACHE_PARTS = {b".repowise", b".codegraph", b".mycoder", b"__pycache__"}
+SQLITE_SIDECARS = tuple(
+    extension + suffix
+    for extension in (b".db", b".sqlite", b".sqlite3")
+    for suffix in (b"-wal", b"-shm", b"-journal")
+)
+SQLITE_HEADER = b"SQLite format 3\x00"
+CHUNK_SIZE = 65536
+
+
+def git_output(*args):
+    return subprocess.check_output(["git", *args], stderr=subprocess.PIPE)
+
+
+def blobs(revision):
+    tree = git_output("rev-parse", "--verify", "--end-of-options", revision + "^{tree}").strip()
+    records = git_output("ls-tree", "-r", "-z", "--full-tree", "-l", tree.decode("ascii")).split(b"\0")
+    for record in records:
+        if not record:
+            continue
+        header, path = record.split(b"\t", 1)
+        mode, obj_type, oid, size = header.split()
+        if obj_type == b"blob":
+            yield mode, oid, int(size), path
+
+
+def has_sqlite_header(process, oid, size):
+    process.stdin.write(oid + b"\n")
+    process.stdin.flush()
+    if process.stdout.readline().split() != [oid, b"blob", str(size).encode("ascii")]:
+        raise ValueError("не удалось подтвердить размер или тип объекта Git")
+
+    head = process.stdout.read(len(SQLITE_HEADER))
+    remaining = size - len(head)
+    # The batch protocol requires draining each blob; don't store or print it.
+    while remaining:
+        count = len(process.stdout.read(min(remaining, CHUNK_SIZE)))
+        if count == 0:
+            raise ValueError("неполный объект Git")
+        remaining -= count
+    if process.stdout.read(1) != b"\n":
+        raise ValueError("неполное завершение объекта Git")
+    return head == SQLITE_HEADER
+
+
+def inspect(revisions):
+    checked = {}
+    bad = 0
+    with subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
+        for revision in revisions:
+            for mode, oid, size, path in blobs(revision):
+                parts = path.split(b"/")
+                # Workspace notes are not caches and are outside this check.
+                if b".workbuddy-ai" in parts:
+                    continue
+                if CACHE_PARTS.intersection(parts) or path.lower().endswith(SQLITE_SIDECARS):
+                    reason = "локальный кэш или журнал SQLite"
+                elif mode in (b"100644", b"100755") and size >= len(SQLITE_HEADER):
+                    if oid not in checked:
+                        checked[oid] = has_sqlite_header(process, oid, size)
+                    reason = "бинарная база SQLite" if checked[oid] else None
+                else:
+                    reason = None
+                if reason:
+                    print(f"{revision!r}: {reason}: {os.fsdecode(path)!r}", file=sys.stderr)
+                    bad += 1
+        process.stdin.close()
+        if process.wait() != 0:
+            raise ValueError("git cat-file завершился с ошибкой")
+    return bad
+
+
+def planned_revisions(stream):
+    payload = json.load(stream)
+    rows = payload.get("include") if isinstance(payload, dict) else None
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("пустая или неверная матрица CI")
+    shas = [row.get("sha") if isinstance(row, dict) else None for row in rows]
+    if not all(isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha) for sha in shas):
+        raise ValueError("ожидаются полные SHA коммитов матрицы CI")
+    return list(dict.fromkeys(shas))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("revisions", metavar="TREE-ISH", nargs="*")
+    parser.add_argument("--ci-matrix", action="store_true", help="read the planned GitHub matrix from stdin")
+    args = parser.parse_args(argv)
+    if args.ci_matrix and args.revisions:
+        parser.error("укажи либо матрицу CI, либо ревизии")
+    try:
+        revisions = planned_revisions(sys.stdin) if args.ci_matrix else args.revisions or ["HEAD"]
+        if inspect(revisions):
+            return 1
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"Не удалось проверить артефакты: {error}", file=sys.stderr)
+        return 2
+    print(f"Проверено деревьев Git: {len(revisions)}. Локальные базы и кэши не найдены.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

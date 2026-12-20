@@ -2,8 +2,9 @@
 
 import unittest
 
-from gen_project_facts import (check_document, check_target_count, check_test_runner,
-                               compare_facts, package_facts, readme_summary, refresh_summary)
+from gen_project_facts import (ARCH_END, ARCH_START, check_architecture, check_document,
+                               check_target_count, check_test_runner, compare_facts,
+                               package_facts, readme_summary, refresh_architecture, refresh_summary)
 
 PACKAGE = '''// swift-tools-version: 5.9
 let package = Package(
@@ -69,6 +70,41 @@ class ProjectFactsTests(unittest.TestCase):
         for invalid in ("Heading", original * 2):
             with self.assertRaises(ValueError):
                 refresh_summary(invalid, facts)
+
+    def test_architecture_mirrors_paths_and_dependencies_not_just_counts(self):
+        before = self.facts
+        text = f"Before\n{ARCH_START}\n{ARCH_END}\nAfter\n"
+        generated = refresh_architecture(text, before)
+        self.assertEqual(check_architecture(generated, before), [])
+        self.assertIn("| `CoreTests` | `testTarget` | `Tests/CoreTests` | `Core` |", generated)
+        self.assertTrue(generated.startswith("Before\n"))
+        self.assertTrue(generated.endswith("After\n"))
+        changed = package_facts(PACKAGE.replace('dependencies: ["Core"]', 'dependencies: ["UI"]'))
+        self.assertEqual(changed["modules"], before["modules"])
+        self.assertTrue(check_architecture(generated, changed))
+        self.assertEqual(check_architecture(refresh_architecture(generated, changed), changed), [])
+        stored = dict(before, sourceFiles=1, sourceLines=2, testAttributes=3, testSuites=4)
+        live = dict(stored, targetGraph=changed["targetGraph"])
+        self.assertEqual(compare_facts(live, stored),
+                         ["targetGraph: в project-facts.json расходятся определения: CoreTests"])
+        for invalid in ("Before only", text + text, text.replace(ARCH_END, "")):
+            self.assertTrue(check_architecture(invalid, before))
+            with self.assertRaises(ValueError):
+                refresh_architecture(invalid, before)
+
+    def test_architecture_knows_products_paths_and_ignores_commented_out_targets(self):
+        text = PACKAGE.replace('.target(name: "UI", path: "b")', '''
+          // .target(name: "Ignored")
+          /* .target(name: "AlsoIgnored") */
+          .target(name: "UI", dependencies: [.byName(name: "Core"),
+                    .product(name: "SQLite", package: "SQLite.swift"),], path: "b")
+        ''')
+        graph = package_facts(text)["targetGraph"]
+        self.assertEqual(len(graph), 4)
+        self.assertEqual(graph[1], {"name": "UI", "kind": "target", "path": "b",
+                                   "dependencies": ["Core", "SQLite (SQLite.swift)"]})
+        with self.assertRaisesRegex(ValueError, "неизвестная форма зависимости"):
+            package_facts(text.replace('.byName(name: "Core")', 'makeDependency()'))
 
     def test_counters_allow_five_percent(self):
         stored = dict(self.facts, sourceFiles=100, sourceLines=1000, testAttributes=40, testSuites=20)

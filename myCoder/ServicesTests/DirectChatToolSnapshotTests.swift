@@ -40,6 +40,34 @@ struct DirectChatToolSnapshotTests {
         #expect(call.structuredArguments() == ["id": .string("b")])
     }
 
+    @Test("A repeated complete tool snapshot does not duplicate typed arguments or partial usage")
+    func fullToolSnapshotAndSplitUsageStayIndependent() throws {
+        var stream = DirectChatStreamAccumulator()
+        let initial = #"data: {"model":"fixture-model","choices":[{"delta":{"tool_calls":[{"index":0,"id":"lookup","function":{"name":"mcp__fixture__lookup","arguments":"{\"old\":\""}}]}}],"usage":{"prompt_tokens":128,"provider_id":"fixture-provider"}}"#
+        let complete = #"data: {"choices":[{"message":{"tool_calls":[{"id":"lookup","function":{"name":"mcp__fixture__lookup","arguments":{"code":"001","flags":[true,2,null]}}}]},"finish_reason":"tool_calls"}],"usage":{"completion_tokens":7}}"#
+        _ = stream.ingest(initial)
+        let observed = stream.ingest(complete)
+        let update = try #require(observed)
+        #expect(stream.ingest(complete) == nil)
+        #expect(update.nativeCalls.map(\.id) == ["lookup"])
+        #expect(update.usage?.totalTokens == 135)
+        #expect(update.usage?.modelID == "fixture-model")
+        #expect(update.usage?.providerID == "fixture-provider")
+        #expect(stream.result().finishReason == "tool_calls")
+        #expect(!stream.sawDone)
+        let beforeDone = try #require(stream.result().toolCalls.first)
+        #expect(beforeDone.structuredArguments() == [
+            "code": .string("001"), "flags": .array([.bool(true), .number(2), .null])
+        ])
+
+        _ = stream.ingest(#"data: {"choices":[{"message":{"tool_calls":[]}}],"usage":{"cost_usd":0.125}}"#)
+        _ = stream.ingest("data: [DONE]")
+        let result = stream.result()
+        #expect(result.toolCalls == [beforeDone])
+        #expect(result.usage?.totalTokens == 135 && result.usage?.costUSD == 0.125)
+        #expect(result.wireEvidence == .cleanTerminal)
+    }
+
     @Test("Text-only, empty and unidentifiable complete messages do not discard actual fragments")
     func ordinaryFragmentsStillAppend() throws {
         var accumulator = DirectChatStreamAccumulator()
