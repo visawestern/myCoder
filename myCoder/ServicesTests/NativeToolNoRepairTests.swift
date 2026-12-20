@@ -129,6 +129,62 @@ struct NativeToolNoRepairTests {
         let text = TransportToolCalls.resolve(native: [], content: content, finishReason: "stop")
         #expect(text.map(\.name) == ["read_file"])
         #expect(TransportToolCalls.resolve(native: [], content: content, finishReason: "length").isEmpty)
+        #expect(TransportToolCalls.resolve(native: native, content: content, finishReason: "length").isEmpty)
+    }
+
+    @Test("Обычный completion без текста сохраняет порядок, аргументы и причину завершения")
+    func completionToolCalls() throws {
+        let json = """
+        {"choices":[{"message":{"content":null,"tool_calls":[
+          {"id":"one","function":{"name":"list_dir","arguments":"{}"}},
+          {"id":"two","function":{"name":"read_file","arguments":{"path":"sample.txt"}}}
+        ]},"finish_reason":"tool_calls"}]}
+        """
+        let result = try #require(DirectChatClient.parseResponse(Data(json.utf8)))
+        #expect(result.finishReason == "tool_calls")
+        #expect(result.toolCalls.map(\.id) == ["one", "two"])
+        #expect(result.toolCalls.last?.emulatedArguments()["path"] == "sample.txt")
+    }
+
+    private actor RejectingTransport: ChatTransport {
+        var requests: [TurnRequest] = []
+        func stream(_ request: TurnRequest) async throws -> AsyncThrowingStream<TransportEvent, Error> {
+            requests.append(request)
+            let first = requests.count == 1
+            return AsyncThrowingStream { sink in
+                if first {
+                    sink.yield(.textToolFallback)
+                    sink.yield(.toolCall(NativeToolCall(id: "new", name: "list_dir", arguments: "{}")))
+                } else {
+                    sink.yield(.text("OK"))
+                }
+                sink.yield(.finish(reason: "stop"))
+                sink.finish()
+            }
+        }
+    }
+
+    @Test("После отказа tools весь остаток хода использует текст, включая уже полученные результаты")
+    func fallbackPersistsInEngine() async throws {
+        let transport = RejectingTransport()
+        let executor = CountingExecutor()
+        let engine = TurnEngine(transport: transport, executor: executor, approvals: AllowAll())
+        let previous = NativeToolCall(id: "old", name: "read_file", arguments: "{}")
+        try await engine.run(TurnRequest(messages: [
+            DirectChatMessage(role: "user", content: "read"),
+            DirectChatMessage(role: "assistant", content: "", toolCalls: [previous]),
+            DirectChatMessage(role: "tool", content: "first result", toolCallID: "old")
+        ], model: "m", tools: WebToolNativeSchema.tools(for: [.listDir])),
+        maxIterations: 2) { _ in }
+        let requests = await transport.requests
+        #expect(requests.count == 2)
+        let next = try #require(requests.last)
+        #expect(next.tools == nil)
+        #expect(next.toolMessageStyle == .text)
+        #expect(next.messages.allSatisfy { $0.role != "tool" && $0.toolCalls == nil && $0.toolCallID == nil })
+        #expect(next.messages.contains { $0.content.contains("read_file") && $0.content.contains("first result") })
+        #expect(next.messages.last?.content.contains("ok: list_dir") == true)
+        #expect(executor.calls.withLock { $0.map(\.name) } == ["list_dir"])
     }
 
     @Test("Провайдер без tools: ремонт даёт вызов, он исполняется один раз; обрыв лимитом не ремонтируется")

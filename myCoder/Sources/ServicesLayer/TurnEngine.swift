@@ -184,6 +184,8 @@ package actor TurnEngine {
                          timeline: TurnTimeline,
                          onEvent: @escaping @Sendable (TurnEvent) async -> Void) async throws {
         var conversation = request.messages
+        var tools = request.tools
+        var messageStyle = request.toolMessageStyle
         var iterations = 0
         // Первый внешний источник хода (книга, п. 8.2).
         var externalSource: String?
@@ -214,7 +216,7 @@ package actor TurnEngine {
                 messages: conversation,
                 model: request.model,
                 parameters: request.parameters,
-                tools: request.tools))
+                tools: tools, toolMessageStyle: messageStyle))
             var text = ""
             var calls: [NativeToolCall] = []
             var finishReason: String?
@@ -239,6 +241,10 @@ package actor TurnEngine {
                     await onEvent(.reasoning(chunk))
                 case .toolCall(let call):
                     calls.append(call)
+                case .textToolFallback:
+                    tools = nil
+                    messageStyle = .text
+                    conversation = TransportToolCalls.textHistory(conversation)
                 case .usage(let usage):
                     await onEvent(.usage(usage))
                 case .finish(let reason):
@@ -281,7 +287,7 @@ package actor TurnEngine {
             // Ремонт только для текстового протокола (п. 2.1): в нативном ходе
             // вызовы приходят структурой, и проза ответа протоколом не
             // считается. Ответ, оборванный лимитом, не ремонтируется (п. 2.4).
-            if calls.isEmpty, request.tools == nil, let repairer,
+            if calls.isEmpty, tools == nil, let repairer,
                !StreamContinuationLogic.isCutByOutputLimit(finishReason: finishReason) {
                 let begin = timeline.begin(.repair)
                 calls = await repairer.repair(response: text, finishReason: finishReason,
@@ -435,7 +441,7 @@ package actor TurnEngine {
             await onEvent(.console(timeline.finish(.tools, since: toolsBegin, step: iterations)))
             // История для модели: нативный протокол или текстовый блок
             // результатов (провайдеры без поддержки tools).
-            switch request.toolMessageStyle {
+            switch messageStyle {
             case .native:
                 conversation.append(DirectChatMessage(role: "assistant", content: text, toolCalls: calls))
                 for item in finishedCalls {

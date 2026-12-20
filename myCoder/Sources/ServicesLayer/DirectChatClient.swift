@@ -146,14 +146,21 @@ package enum DirectChatClient {
         }
         // A few gateways put the thinking channel at the top level.
         if reasoning == nil { reasoning = chunk.reasoning }
-        guard let content,
-              ProviderResponseValidationLogic.hasVisibleContent(content) else { return nil }
+        let nativeCalls = (choiceMessage ?? chunk.message)?.toolCalls.compactMap { call -> NativeToolCall? in
+            guard let name = call.name, !name.isEmpty else { return nil }
+            return NativeToolCall(id: call.id ?? UUID().uuidString, name: name,
+                                  arguments: call.arguments ?? "")
+        } ?? []
+        guard !nativeCalls.isEmpty || ProviderResponseValidationLogic.hasVisibleContent(content ?? "") else {
+            return nil
+        }
 
         return DirectChatResult(
-            content: content,
+            content: content ?? "",
             reasoning: normalizedReasoning(reasoning),
             usage: usage(from: chunk, contextBytes: contextBytes),
-            finishReason: finishReason
+            finishReason: finishReason,
+            toolCalls: nativeCalls
         )
     }
 
@@ -274,6 +281,7 @@ package enum DirectChatClient {
                     model: String,
                     messages: [DirectChatMessage],
                     parameters: ModelCallParameters = ModelCallParameters(),
+                    tools: [ToolSchema]? = nil,
                     transport: DirectChatTransport = URLSessionDirectChatTransport(),
                     quotaGate: QuotaGate?,
                     quotaProviders: [CustomProvider]? = nil,
@@ -309,7 +317,7 @@ package enum DirectChatClient {
 
         var headers = ["Content-Type": "application/json"]
         if let key = effectiveKey, !key.isEmpty { headers["Authorization"] = "Bearer \(key)" }
-        let data = try requestBody(model: model, messages: messages, parameters: parameters).encoded()
+        let data = try requestBody(model: model, messages: messages, parameters: parameters, tools: tools).encoded()
         if StreamDiagnostics.isEnabled {
             StreamDiagnostics.log("[REQ] \(url) body=\(String(data: data, encoding: .utf8) ?? "")")
         }
@@ -340,7 +348,9 @@ package enum DirectChatClient {
         return DirectChatResult(content: result.content,
                                 reasoning: result.reasoning,
                                 usage: result.usage,
-                                rawEvents: rawBody.isEmpty ? [] : [rawBody])
+                                rawEvents: rawBody.isEmpty ? [] : [rawBody],
+                                finishReason: result.finishReason,
+                                toolCalls: result.toolCalls)
     }
 }
 

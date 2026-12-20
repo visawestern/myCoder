@@ -173,6 +173,7 @@ package final class RotatingChatTransport: ChatTransport {
         // A blocked correction, reconnect or completion fallback emits none.
         let onDispatchStarted: @Sendable () -> Void = { _ = continuation.yield(.requestStarted) }
         let parameters = fixes.parameters(for: target.model)
+        let rejectedTools = Mutex(false)
         do {
             var lastReasoning = 0
             var progress = StreamingToolProgress()
@@ -191,6 +192,7 @@ package final class RotatingChatTransport: ChatTransport {
                 onQuotaWait: { message in continuation.yield(.notice(message)) },
                 session: session,
                 onNotice: { notice in continuation.yield(.notice(notice)) },
+                onToolsRejected: { rejectedTools.withLock { $0 = true } },
                 onSilence: onSilence,
                 onSilenceCard: onSilenceCard,
                 onConsole: { [consoleSessionID, console] line in
@@ -220,6 +222,8 @@ package final class RotatingChatTransport: ChatTransport {
                     }
                     if let usage = update.usage { continuation.yield(.usage(usage)) }
                 })
+            // Меняем протокол только для ответа выигравшей попытки ротации.
+            if rejectedTools.withLock({ $0 }) { continuation.yield(.textToolFallback) }
             // Нативные вызовы или текстовые блоки, но не оба сразу (п. 2.1).
             for call in TransportToolCalls.resolve(
                 native: result.toolCalls, content: result.content, finishReason: result.finishReason) {
@@ -234,18 +238,33 @@ package final class RotatingChatTransport: ChatTransport {
                   status == 501 || ModelRotationLogic.classify(error) == .broken else { throw error }
             // Провайдер не умеет SSE: один обычный completion тем же телом.
             continuation.yield(.console("SSE failed HTTP \(status) → completion fallback"))
-            let fallback = try await DirectChatClient.send(
-                baseURL: target.baseURL,
-                apiKey: target.apiKey,
-                providerID: target.providerID,
-                model: target.model,
-                messages: request.messages,
-                parameters: parameters,
-                transport: fallbackTransport,
-                quotaGate: quotaGate,
-                onQuotaWait: { message in continuation.yield(.notice(message)) },
-                authorizeDispatch: authorizeDispatch,
-                onDispatchStarted: onDispatchStarted)
+            let completion: (Bool) async throws -> DirectChatResult = { [self] textOnly in
+                try await DirectChatClient.send(
+                    baseURL: target.baseURL,
+                    apiKey: target.apiKey,
+                    providerID: target.providerID,
+                    model: target.model,
+                    messages: textOnly ? TransportToolCalls.textHistory(request.messages) : request.messages,
+                    parameters: parameters,
+                    tools: textOnly ? nil : request.tools,
+                    transport: fallbackTransport,
+                    quotaGate: quotaGate,
+                    onQuotaWait: { message in continuation.yield(.notice(message)) },
+                    authorizeDispatch: authorizeDispatch,
+                    onDispatchStarted: onDispatchStarted)
+            }
+            var textOnly = rejectedTools.withLock { $0 }
+            let fallback: DirectChatResult
+            do {
+                fallback = try await completion(textOnly)
+            } catch let refusal as DirectChatError {
+                guard !textOnly, request.tools != nil, case .http(400, _) = refusal,
+                      ModelRotationLogic.classify(refusal) == .broken else { throw refusal }
+                textOnly = true
+                continuation.yield(.notice(L.t("Provider rejected native tools (HTTP 400): falling back to text tool emulation")))
+                fallback = try await completion(true)
+            }
+            if textOnly { continuation.yield(.textToolFallback) }
             continuation.yield(.text(fallback.content))
             // Откат обязан отдать и вызовы, иначе блок ```tool остаётся прозой
             // и не исполняется (ревью 860c9f4).

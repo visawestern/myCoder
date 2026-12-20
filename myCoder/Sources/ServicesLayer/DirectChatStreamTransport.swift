@@ -47,6 +47,7 @@ package struct DirectChatStreamTransport: ChatTransport {
                         quotaGate: quotaGate,
                         session: session,
                         onNotice: { continuation.yield(.notice($0)) },
+                        onToolsRejected: { continuation.yield(.textToolFallback) },
                         onSilence: { if let status = $0 { continuation.yield(.console(status)) } },
                         onSilenceCard: { continuation.yield(.notice($0)) },
                         onConsole: { continuation.yield(.console($0)) },

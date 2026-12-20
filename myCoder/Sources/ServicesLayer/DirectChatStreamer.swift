@@ -137,6 +137,7 @@ package enum DirectChatStreamer {
         maxWaitSeconds: Int = 60,
         session: URLSession? = nil,
         onNotice: (@MainActor (String) -> Void)? = nil,
+        onToolsRejected: (@Sendable () -> Void)? = nil,
         onSilence: (@MainActor (String?) -> Void)? = nil,
         onSilenceCard: (@MainActor (String) -> Void)? = nil,
         onConsole: (@MainActor (String) -> Void)? = nil,
@@ -307,6 +308,9 @@ package enum DirectChatStreamer {
                 let oversized = kind == .oversizedRequest
                 if failure.status == 400, activeTools != nil, kind == .broken {
                     activeTools = nil
+                    baseMessages = TransportToolCalls.textHistory(baseMessages)
+                    currentMessages = TransportToolCalls.textHistory(currentMessages)
+                    onToolsRejected?()
                     let note = L.t("Provider rejected native tools (HTTP 400): falling back to text tool emulation")
                     StreamDiagnostics.log("[TOOLS] " + note)
                     await MainActor.run { onNotice?(note) }

@@ -4,18 +4,33 @@ import MyCoderCore
 import MyCoderStorage
 /// Проверка поддержки нативных инструментов у провайдера фактом (книга, п. 2.1):
 /// вместо ручного флага `supportsTools` делается короткий запрос с одним
-/// инструментом `list_dir`. Успех доказывает поддержку, 400 с упоминанием
+/// инструментом `list_dir`. Нативный вызов доказывает поддержку, 400 с упоминанием
 /// tools/function — отказ; остальные ошибки ничего не доказывают и флаг не меняют.
 package enum ProviderToolSupportProbe {
 
     /// - Input: HTTP-статус ответа и тело ошибки.
     /// - Output: true (tools приняты), false (провайдер их отверг) или nil
     ///   (ответ ничего не говорит о tools: сеть, лимит, неверный ключ).
-    /// - What: 2xx доказывает поддержку; 400/404/422 с упоминанием
+    /// - What: проверяем сам вызов list_dir, поскольку часть прокси игнорирует tools.
+    ///   400/404/422 с упоминанием
     ///   tool/function в теле — отказ; всё остальное неоднозначно.
-    /// - Dependencies: нет.
+    /// - Dependencies: ChatCompletionChunk, JSONValue.
     package static func classify(status: Int, body: String) -> Bool? {
-        if (200..<300).contains(status) { return true }
+        if (200..<300).contains(status) {
+            do {
+                let chunk = try ChatCompletionChunk.decode(Data(body.utf8))
+                guard chunk.error == nil, let choice = chunk.choices.first,
+                      !StreamContinuationLogic.isCutByOutputLimit(finishReason: choice.finishReason),
+                      let calls = choice.message?.toolCalls, calls.count == 1,
+                      let call = calls.first, call.name == "list_dir",
+                      call.type == nil || call.type == "function",
+                      let arguments = call.arguments,
+                      try JSONValue.decode(Data(arguments.utf8)).objectValue != nil else { return nil }
+                return true
+            } catch {
+                return nil
+            }
+        }
         let lower = body.lowercased()
         let mentionsTools = lower.contains("tool") || lower.contains("function")
         if [400, 404, 422].contains(status), mentionsTools { return false }

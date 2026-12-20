@@ -39,6 +39,8 @@ package struct TurnRequest {
 /// OpenAI-совместимого пути, ACP, web и остальных адаптеров.
 package enum TransportEvent: Equatable, Sendable {
     case requestStarted
+    /// Сервер отклонил схемы. С этого шага результаты тоже передаются текстом.
+    case textToolFallback
     case retryWaiting(attempt: Int?, until: Date)
     /// Накопленный видимый текст итерации.
     case text(String)

@@ -9,10 +9,16 @@ import Foundation
 @Suite("Проверка поддержки нативных инструментов (книга, п. 2.1)")
 struct ProviderToolSupportProbeTests {
 
-    @Test("2xx доказывает поддержку")
-    func successMeansSupported() {
-        #expect(ProviderToolSupportProbe.classify(status: 200, body: "") == true)
-        #expect(ProviderToolSupportProbe.classify(status: 201, body: "{}") == true)
+    @Test("Поддержку доказывает только завершённый нативный list_dir с JSON-аргументами")
+    func requiresNativeCall() {
+        let valid = #"{"choices":[{"message":{"tool_calls":[{"id":"1","type":"function","function":{"name":"list_dir","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}"#
+        #expect(ProviderToolSupportProbe.classify(status: 200, body: valid) == true)
+        for body in ["", "{}", #"{"choices":[{"message":{"content":"list_dir"}}]}"#,
+                     valid.replacingOccurrences(of: "list_dir", with: "read_file"),
+                     valid.replacingOccurrences(of: "{}", with: "{"),
+                     valid.replacingOccurrences(of: #""finish_reason":"tool_calls""#, with: #""finish_reason":"length""#)] {
+            #expect(ProviderToolSupportProbe.classify(status: 200, body: body) == nil)
+        }
     }
 
     @Test("400 с упоминанием tools/function — отказ")
