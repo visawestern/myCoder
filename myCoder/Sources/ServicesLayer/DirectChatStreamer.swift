@@ -5,8 +5,10 @@ import MyCoderStorage
 import FoundationNetworking
 #endif
 
-/// Диагностика сырых ответов сервера (SSE-строки, обновления, итерации
-/// агента). Включается в настройках (General) или переменной окружения
+/// Диагностика потока (метаданные SSE, обновления, итерации агента).
+/// Файловые записи Direct о запросах и строках потока не содержат адресов,
+/// заголовков или тел; просмотр сырого ответа в интерфейсе не меняется.
+/// Включается в настройках (General) или переменной окружения
 /// `MYCODER_LOG_SSE=1` для отладки без UI; пишет в
 /// `~/.mycoder/logs/diagnostics/` через общий `LogFile` с ротацией и
 /// маскированием секретов (книга, п. 5.3).
@@ -35,6 +37,22 @@ package enum StreamDiagnostics {
 
     /// Совместимость с прежними call-site: включена ли диагностика сейчас.
     package static var isEnabled: Bool { diagnosticsEnabled() }
+
+    /// - Input: byte count of the encoded request body.
+    /// - Output: POST method and count, with no URL, headers or body text.
+    /// - What: builds the metadata-only Direct request file trace.
+    /// - Dependencies: none.
+    package static func directRequestMetadata(bodyBytes: Int) -> String {
+        "[REQ] POST bodyBytes=\(bodyBytes)"
+    }
+
+    /// - Input: UTF-8 byte count of one received stream line.
+    /// - Output: SSE line count without response content.
+    /// - What: builds the file trace without changing the line passed to the decoder.
+    /// - Dependencies: none.
+    package static func directStreamLineMetadata(bytes: Int) -> String {
+        "[SSE] lineBytes=\(bytes)"
+    }
 
     /// - Input: строка, канал, домашняя папка и дом настроек (для тестов).
     /// - Output: нет.
@@ -254,7 +272,7 @@ package enum DirectChatStreamer {
                 tools: activeTools
             ).encoded()
             if StreamDiagnostics.isEnabled {
-                StreamDiagnostics.log("[REQ] \(url) body=\(String(data: request.httpBody ?? Data(), encoding: .utf8) ?? "")")
+                StreamDiagnostics.log(StreamDiagnostics.directRequestMetadata(bodyBytes: request.httpBody?.count ?? 0))
             }
 
             // Один сетевой запрос (п. 1.3): чтение и сторож тишины идут

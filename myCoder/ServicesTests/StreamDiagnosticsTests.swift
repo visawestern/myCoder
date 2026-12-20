@@ -34,6 +34,17 @@ struct StreamDiagnosticsTests {
         #expect(text.contains("on line"))
     }
 
+    @Test("Direct file traces include only the request and SSE byte counts")
+    func directTraceMetadataContainsNoPayload() {
+        let requestBody = Data("fixture request ✓".utf8)
+        let streamLine = "data: пример"
+        let request = StreamDiagnostics.directRequestMetadata(bodyBytes: requestBody.count)
+        let frame = StreamDiagnostics.directStreamLineMetadata(bytes: streamLine.utf8.count)
+        #expect(request == "[REQ] POST bodyBytes=19")
+        #expect(frame == "[SSE] lineBytes=18")
+        #expect(StreamDiagnostics.directRequestMetadata(bodyBytes: 0) == "[REQ] POST bodyBytes=0")
+    }
+
     @Test("Файл диагностики лежит под ~/.mycoder/logs/diagnostics")
     func fileLocation() {
         let home = URL(fileURLWithPath: "/Users/example")

@@ -322,7 +322,7 @@ package enum DirectChatClient {
         if let key = effectiveKey, !key.isEmpty { headers["Authorization"] = "Bearer \(key)" }
         let data = try requestBody(model: model, messages: messages, parameters: parameters, tools: tools).encoded()
         if StreamDiagnostics.isEnabled {
-            StreamDiagnostics.log("[REQ] \(url) body=\(String(data: data, encoding: .utf8) ?? "")")
+            StreamDiagnostics.log(StreamDiagnostics.directRequestMetadata(bodyBytes: data.count))
         }
         try await DirectRequestDispatch.check(authorizeDispatch)
         onDispatchStarted?()
