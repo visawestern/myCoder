@@ -191,13 +191,17 @@ package enum CodeIndexService {
               !path.hasPrefix("/"),
               !path.split(separator: "/").contains("..") else { return nil }
         let url = URL(fileURLWithPath: projectPath).appendingPathComponent(path)
-        guard let data = try? Data(contentsOf: url), // best-effort: file may be gone; caller falls back to the snapshot
+        // A deleted file is not an error: the caller falls back to the snapshot.
+        guard FileManager.default.fileExists(atPath: url.path),
+              let data = AppLog.attempt("Read \(path) for the code graph", { try Data(contentsOf: url) }),
               data.count <= ProjectFileIndexLogic.defaultMaxFileSize,
               !data.contains(0) else { return nil }
         let prefix = data.prefix(ProjectFileIndexLogic.defaultSearchableTextMaxBytes)
         guard let text = String(data: prefix, encoding: .utf8) else { return nil }
-        let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))? // best-effort: mtime is only a hint next to the content hash
-            .contentModificationDate?.timeIntervalSince1970 ?? 0
+        // The mtime is only a hint next to the content hash.
+        let mtime = AppLog.attempt("Read mtime of \(path)") {
+            try url.resourceValues(forKeys: [.contentModificationDateKey])
+        }?.contentModificationDate?.timeIntervalSince1970 ?? 0
         return (text, ProjectFileScanner.hash(of: data), data.count, mtime)
     }
 
@@ -381,7 +385,11 @@ package enum CodeIndexService {
             throw CodeIndexError.staleFile(symbol.path)
         }
         let url = URL(fileURLWithPath: projectPath).appendingPathComponent(symbol.path)
-        guard let data = try? Data(contentsOf: url) else { // best-effort: an unreadable file is reported to the caller as staleFile
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            // An unreadable file is reported to the caller as stale.
             AppLog.attempt("Mark \(symbol.path) stale in the code index") {
                 try store.markStale(paths: [symbol.path])
             }

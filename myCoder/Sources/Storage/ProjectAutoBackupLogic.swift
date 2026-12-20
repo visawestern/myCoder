@@ -213,7 +213,11 @@ package enum ProjectAutoBackupLogic {
     /// - What: читает `creationDateKey`; нечитаемая дата считается самой старой.
     /// - Dependencies: `URL.resourceValues`.
     private static func creationDate(of url: URL) -> Date {
-        (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast // best-effort: unreadable date sorts as oldest
+        let date = AppLog.attempt("Read creation date of \(url.lastPathComponent)") {
+            try url.resourceValues(forKeys: [.creationDateKey]).creationDate
+        }
+        // An unreadable date sorts as the oldest copy.
+        return (date ?? nil) ?? .distantPast
     }
 
     /// Test helper: write a placeholder file into the deleted-backups area.

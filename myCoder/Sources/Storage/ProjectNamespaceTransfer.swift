@@ -276,8 +276,10 @@ package enum ProjectNamespaceTransfer {
     package static func estimatedSizeBytes(_ manager: ProjectDatabaseManager) throws -> Int64 {
         let prefix = manager.tablePrefix
         // 1. Попытка точного dbstat.
-        if let exact = try? dbstatSize(manager.db, prefix: prefix) { // best-effort: dbstat may be absent in this SQLite build; row-count estimate follows
-            return exact
+        do {
+            return try dbstatSize(manager.db, prefix: prefix)
+        } catch {
+            // dbstat may be absent in this SQLite build: the row-count estimate follows.
         }
         // 2. Эвристика по числу строк.
         var total: Int64 = 0

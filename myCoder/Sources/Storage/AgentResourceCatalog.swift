@@ -159,8 +159,14 @@ package enum AgentResourceCatalog {
         // Also consider nested resource bundles inside each candidate's
         // Contents/Resources (SPM packages resources into <Target>_<Product>.bundle).
         for base in candidates {
+            var isDirectory: ObjCBool = false
+            // Most loaded bundles have no resources folder: that is not an error.
             if let resURL = base.resourceURL,
-               let entries = try? FileManager.default.contentsOfDirectory(at: resURL, includingPropertiesForKeys: nil) { // best-effort: probing every loaded bundle; most have no nested bundles
+               FileManager.default.fileExists(atPath: resURL.path, isDirectory: &isDirectory),
+               isDirectory.boolValue,
+               let entries = AppLog.attempt("List resources of \(base.bundleURL.lastPathComponent)", {
+                   try FileManager.default.contentsOfDirectory(at: resURL, includingPropertiesForKeys: nil)
+               }) {
                 for entry in entries where entry.pathExtension == "bundle" {
                     if let nested = Bundle(url: entry) { candidates.append(nested) }
                 }

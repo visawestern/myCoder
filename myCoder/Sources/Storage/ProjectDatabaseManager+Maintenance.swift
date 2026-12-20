@@ -68,8 +68,12 @@ extension ProjectDatabaseManager {
         /// - What: читает атрибуты файла.
         /// - Dependencies: `FileManager`.
         func size(_ url: URL) -> UInt64 {
-            guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else { return 0 } // best-effort: -wal/-shm exist only in WAL use; missing = 0 bytes
-            return (attrs[.size] as? UInt64) ?? 0
+            // -wal/-shm exist only in WAL mode: a missing sidecar is 0 bytes, not an error.
+            guard FileManager.default.fileExists(atPath: url.path) else { return 0 }
+            let attrs = AppLog.attempt("Read size of \(url.lastPathComponent)") {
+                try FileManager.default.attributesOfItem(atPath: url.path)
+            }
+            return (attrs?[.size] as? UInt64) ?? 0
         }
         // WAL (E21): the main .db file stays at its page size while new writes
         // land in the -wal sidecar, so "real on-disk usage" = db + wal + shm.

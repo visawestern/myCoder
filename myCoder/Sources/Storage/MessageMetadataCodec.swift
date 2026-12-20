@@ -63,8 +63,14 @@ package enum MessageMetadataCodec {
         }
         // New envelope first. The check on `Envelope` is unambiguous: a bare
         // MessageSendInfo has no `sendInfo` key.
-        if let envelope = try? JSONDecoder().decode(Envelope.self, from: data), // best-effort: probe; on failure the legacy decode below logs
-           envelope.sendInfo != nil || envelope.contextSummary != nil {
+        let envelope: Envelope?
+        do {
+            envelope = try JSONDecoder().decode(Envelope.self, from: data)
+        } catch {
+            // Not an envelope: the legacy decode below reports a damaged row.
+            envelope = nil
+        }
+        if let envelope, envelope.sendInfo != nil || envelope.contextSummary != nil {
             return Decoded(sendInfo: envelope.sendInfo, contextSummary: envelope.contextSummary)
         }
         // Legacy row: the whole JSON is MessageSendInfo.

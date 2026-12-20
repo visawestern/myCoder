@@ -43,6 +43,7 @@ func collectViolations(root: URL) -> [LintViolation] {
         violations += LintRules.imports(path: path, lines: lines)
         violations += LintRules.processSingletons(path: path, lines: lines)
         violations += LintRules.statementsPerLine(path: path, lines: lines)
+        violations += LintRules.unexplainedTryQuestion(path: path, lines: lines)
         violations += LintRules.softFileLength(path: path, lines: lines)
         violations += LintRules.functionLength(path: path, lines: lines)
         singletons += LintRules.singletonDeclarations(lines: lines).count
@@ -111,7 +112,7 @@ if fresh.isEmpty {
     print("✅ Lint passed: 0 new violations "
         + "(\(violations.count) legacy violations baselined; rules: file size, "
         + "function contracts, localization, concurrency, architecture, process singletons, "
-        + "one statement per line, root hygiene).")
+        + "one statement per line, explained try?, root hygiene).")
     exit(0)
 } else {
     print("\n❌ \(fresh.count) NEW coding-standard violations "
