@@ -291,8 +291,10 @@ package enum DirectChatStreamer {
             let watch = StreamSilenceWatch(
                 minutes: silenceMinutes, clock: silenceClock, reconnectSignal: reconnectSignal,
                 onSilence: onSilence, onSilenceCard: onSilenceCard)
+            let readCompletedNormally: Bool
             do {
                 try await runWatchedAttempt(input, box: box, watch: watch, onConsole: onConsole, onUpdate: onUpdate)
+                readCompletedNormally = true
             } catch let error as URLError where error.code != .cancelled && !box.responded && !box.reconnectRequested {
                 // Соединение не открылось (сеть, DNS, прокси): повтор по
                 // политике п. 1.2, а после частичного ответа — на месте.
@@ -305,6 +307,7 @@ package enum DirectChatStreamer {
                 let interrupted = box.reconnectRequested
                     || (!Task.isCancelled && (error is URLError || error is StreamInterruption))
                 guard interrupted else { throw error }
+                readCompletedNormally = false
             }
             await MainActor.run { onSilence?(nil) }
 
@@ -481,8 +484,35 @@ package enum DirectChatStreamer {
                 rawEvents: allRawEvents,
                 finishReason: part.finishReason,
                 toolCalls: combinedToolCalls,
-                continuationsUsed: continuationCount
+                continuationsUsed: continuationCount,
+                wireEvidence: part.wireEvidence.retainingContribution(
+                    readCompleted: readCompletedNormally && !box.reconnectRequested,
+                    combined: combinedContent, previousBytes: previousBytes)
             )
         }
+    }
+}
+
+extension DirectChatResult.WireEvidence {
+    /// - Input: physical read status, joined answer, and its length before joining the last fragment.
+    /// - Output: credit only when that clean terminal actually contributed new visible bytes.
+    /// - What: an empty terminal or a repeated fragment cannot credit text recovered from previous attempts.
+    /// - Dependencies: ProviderResponseValidationLogic, ToolProtocolStripping.
+    func retainingContribution(readCompleted: Bool, combined: String, previousBytes: Int) -> Self {
+        guard self == .cleanTerminal, readCompleted, combined.utf8.count > previousBytes else {
+            return .unverified
+        }
+        if previousBytes == 0 {
+            // The turn engine already validates the full text once more for presentation.
+            return ProviderResponseValidationLogic.hasVisibleContent(combined) ? self : .unverified
+        }
+        // Use the same complete-message projection as the chat. A status or tool
+        // block can cross the read boundary, so stripping a detached tail is unsafe.
+        let prior = String(decoding: combined.utf8.prefix(previousBytes), as: UTF8.self)
+        let before = ToolProtocolStripping.visibleText(from: prior)
+        let after = ToolProtocolStripping.visibleText(from: combined)
+        guard after.utf8.starts(with: before.utf8) else { return .unverified }
+        let addedVisible = String(decoding: after.utf8.dropFirst(before.utf8.count), as: UTF8.self)
+        return ProviderResponseValidationLogic.hasVisibleContent(addedVisible) ? self : .unverified
     }
 }

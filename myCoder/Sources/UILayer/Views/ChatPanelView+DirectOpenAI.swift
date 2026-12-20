@@ -193,7 +193,7 @@ extension ChatPanelView {
             modelID: model, providerID: primary.providerID,
             providers: appState.serverProviders, customProviders: appState.customProviders))
         do {
-            try await engine.run(
+            let completion = try await engine.run(
                 TurnRequest(
                     messages: msgs,
                     model: model,
@@ -238,7 +238,15 @@ extension ChatPanelView {
             await MainActor.run {
                 guard self.appState.environment.turnPhases.isActive(turn), !Task.isCancelled else { return }
                 let reasoning = DirectChatClient.mergedReasoning(engineState.reasoningChunks)
+                // This presentation receipt must match the feed chosen by update.
+                // A detached or missing row can still take the old write path below.
+                let ownsAssistantRow = finishesTurn && turn.sessionID != nil && turn.assistantID == assistantID
+                    && turn.sessionID == sendSessionID
+                    && self.messageStore.locateFeedMessage(id: assistantID)?.0 == turn.sessionID
+                var didWriteOwnAssistant = false
                 self.messageStore.update(id: assistantID) { msg in
+                    // A synchronous change notification may have replaced the captured row.
+                    didWriteOwnAssistant = ownsAssistantRow && msg.id == assistantID && msg.role == .assistant
                     msg.content = ToolProtocolStripping.visibleText(from: engineState.finalText)
                     msg.usage = engineState.finalUsage
                     msg.rawResponses = engineState.allRawEvents.isEmpty ? nil : engineState.allRawEvents
@@ -251,7 +259,11 @@ extension ChatPanelView {
                     msg.setStreaming(false)
                 }
                 if finishesTurn {
-                    self.appState.endGeneration(turn)
+                    let accepted = self.appState.endGeneration(turn)
+                    if completion == .finalAnswer, accepted, didWriteOwnAssistant,
+                       let winner = transport.lastSuccessfulAssignment() {
+                        rotationPresentation.recordCompleted(winner, for: turn, didWriteOwnAssistant: true, phases: phases)
+                    }
                     if self.currentAssistantMessageID == assistantID {
                         self.appState.isLoading = false
                         self.streamingText = ""

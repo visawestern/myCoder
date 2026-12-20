@@ -40,6 +40,8 @@ package final class RotatingChatTransport: ChatTransport {
     /// Модель, ответившая на прошлый запрос хода (п. 1.8): следующий запрос
     /// считает смену от неё, так что возврат на приоритетную виден в чате.
     private let lastTarget = Mutex<RotationTarget?>(nil)
+    /// Display evidence for the same successful round; never consulted by the runner.
+    private let lastVerifiedAnswer = Mutex<ModelAssignment?>(nil)
 
     package init(targets: [RotationTarget],
                  currentTargets: (@MainActor () -> [RotationTarget])? = nil,
@@ -75,6 +77,14 @@ package final class RotatingChatTransport: ChatTransport {
         self.fallbackTransport = fallbackTransport
         self.quotaGate = quotaGate
         self.cooldowns = cooldowns
+    }
+
+    /// - Input: none.
+    /// - Output: identifiers only when the most recent successful round has verified wire evidence.
+    /// - What: lets the chat record the winner only after its own completion is accepted.
+    /// - Dependencies: lastVerifiedAnswer.
+    package func lastSuccessfulAssignment() -> ModelAssignment? {
+        lastVerifiedAnswer.withLock { $0 }
     }
 
     /// - Input: запрос шага.
@@ -138,6 +148,10 @@ package final class RotatingChatTransport: ChatTransport {
             try await self.attempt(target: target, request: request, continuation: continuation)
         })
         lastTarget.withLock { $0 = outcome.target }
+        lastVerifiedAnswer.withLock {
+            $0 = outcome.value.wireEvidence == .cleanTerminal
+                ? ModelAssignment(providerID: outcome.target.providerID, modelID: outcome.target.model) : nil
+        }
         return outcome.value
     }
 

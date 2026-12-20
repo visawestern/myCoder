@@ -129,6 +129,8 @@ package struct ModelRotationSection: View {
 
     package var body: some View {
         let primary = capturedPrimary
+        let lastAnswer = appState.environment.directRotationPresentation.lastCompletedAnswer(
+            for: appState.selectedSession?.id)
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text(L.t("Model rotation"))
@@ -147,7 +149,8 @@ package struct ModelRotationSection: View {
                         primaryRow(fixedPrimary, now: context.date)
                     }
                     ForEach(Array(rotation.enumerated()), id: \.offset) { index, assignment in
-                        row(index: index, assignment: assignment, primary: primary, now: context.date)
+                        row(index: index, assignment: assignment, primary: primary,
+                            lastAnswer: lastAnswer, now: context.date)
                     }
                 }
             }
@@ -226,7 +229,7 @@ package struct ModelRotationSection: View {
         }
     }
 
-    /// - Input: позиция, модель, основной маршрут хода и текущее время.
+    /// - Input: позиция, модель, основной маршрут, последний ответ этого чата и время.
     /// - Output: строка очереди: номер, имя, статус и кнопки.
     /// - What: строку можно перетащить на другую позицию (порядок задаёт
     ///   пользователь), «выше» и «×» остаются для клавиатуры/точности; статус
@@ -236,9 +239,10 @@ package struct ModelRotationSection: View {
     ///   ротации — честная пометка.
     /// - Dependencies: `ModelRoutingSwitchesLogic`, `ModelCooldownStore`,
     ///   `ModelRotationLogic`, `ModelRoutingPanelLogic.assignmentLabel`.
-    private func row(index: Int, assignment: ModelAssignment, primary: ModelAssignment?, now: Date) -> some View {
+    private func row(index: Int, assignment: ModelAssignment, primary: ModelAssignment?,
+                     lastAnswer: ModelAssignment?, now: Date) -> some View {
         let key = "\(assignment.providerID)::\(assignment.modelID)"
-        let answeredLast = appState.environment.modelCooldowns.lastServedKey() == key
+        let answeredLast = lastAnswer.map { ModelRoutingSwitchesLogic.sameModel($0, assignment) } ?? false
         let isPrimary = primary.map { ModelRoutingSwitchesLogic.sameModel($0, assignment) } ?? false
         let isSelected = assignment.providerID == appState.selectedProviderID
             && assignment.modelID == appState.selectedModel
