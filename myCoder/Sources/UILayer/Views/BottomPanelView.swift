@@ -10,11 +10,13 @@ package struct BottomPanelView: View {
             BottomTabBar(selectedTab: $selectedTab, onClose: { appState.showTerminal = false })
                 .environmentObject(appState)
                 .environment(appState.environment)
+                .environment(appState.uiServices)
             
             if selectedTab == 0 {
                 TerminalView()
                     .environmentObject(appState)
                     .environment(appState.environment)
+                    .environment(appState.uiServices)
             } else {
                 GitPanelView()
             }

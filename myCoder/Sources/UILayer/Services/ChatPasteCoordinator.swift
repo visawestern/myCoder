@@ -3,8 +3,6 @@ import MyCoderStorage
 @preconcurrency import AppKit
 
 package final class ChatPasteCoordinator {
-    package static let shared = ChatPasteCoordinator()
-
     private var monitor: Any?
     private var attachmentStore: MessageAttachmentStore?
     private var onInsertText: ((String) -> Void)?
@@ -192,15 +190,5 @@ package final class ChatPasteCoordinator {
     /// - Dependencies: `PasteDebugTrace`.
     private func log(_ source: String, _ message: String, store: MessageAttachmentStore?) {
         PasteDebugTrace.log(source, message, store: store)
-    }
-}
-
-package final class AppDelegate: NSObject, NSApplicationDelegate {
-    /// - Input: `notification`.
-    /// - Output: нет.
-    /// - What: запускает общий координатор вставки.
-    /// - Dependencies: `ChatPasteCoordinator.shared`.
-    package func applicationDidFinishLaunching(_ notification: Notification) {
-        ChatPasteCoordinator.shared.start()
     }
 }

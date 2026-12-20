@@ -19,6 +19,8 @@ struct TurnDeliveryPromptBudgetTests {
             agentMode: .build,
             contextLimitTokens: contextLimit,
             interactionMode: mode,
+            homeDirectory: FileManager.default.temporaryDirectory
+                .appendingPathComponent("prompt-budget-empty-\(UUID().uuidString)", isDirectory: true),
             message: "создай HTML аквариум с рыбками и анимацией")
     }
 
@@ -41,6 +43,24 @@ struct TurnDeliveryPromptBudgetTests {
             let hasAutonomous = text.contains("work autonomously")
             #expect(!(hasAsk && hasAutonomous), "режим \(mode)")
         }
+    }
+
+    @Test("Direct formatting defaults do not remove mandatory questions or approvals",
+          arguments: [8_000, 128_000])
+    func directModePreservesMandatoryQuestions(contextLimit: Int) throws {
+        let automatic = instruction(contextLimit: contextLimit, mode: .autonomous)
+        let interactive = instruction(contextLimit: contextLimit, mode: .askWhenUncertain)
+        let guidance = try #require(automatic.blocks.first(where: { $0.title == "Uncertainty contract" })?.text)
+        #expect(guidance.contains("reversible formatting of the reply"))
+        #expect(guidance.contains("does not authorize actions"))
+        #expect(guidance.contains("above 0.1 (10%) uncertainty"))
+        #expect(guidance.contains("unclear goals, project paths, scope, permissions or external effects"))
+        #expect(guidance.contains("required approval before consequential or external actions"))
+        #expect(interactive.blocks.first(where: { $0.title == "Uncertainty contract" })?.text ==
+                HarnessPromptQuality.compactUncertaintyLine)
+        let safety = try #require(automatic.blocks.first(where: { $0.title == "Safety" }))
+        #expect(safety == interactive.blocks.first(where: { $0.title == "Safety" }))
+        #expect(automatic.text.contains("Правила проекта: не трогай чужие файлы."))
     }
 
     @Test("Инструкции задачи маленькой модели не длиннее трёх строк")

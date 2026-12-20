@@ -48,7 +48,7 @@ extension ProjectWebToolExecutor {
         } else {
             resolved = "pending"
         }
-        return PlanEvidenceLedger.shared.withChecklistWrite {
+        return services.evidence.withChecklistWrite {
             createTaskItem(content: content, resolved: resolved)
         }
     }
@@ -75,7 +75,7 @@ extension ProjectWebToolExecutor {
     ///   без доказательств работы возвращается в in_progress (п. 1.5).
     /// - Dependencies: `loadTodoItems`, `saveTodoItems`, `updatePlanItem`.
     package func taskUpdate(id: String, content: String?, status: String?) -> String {
-        PlanEvidenceLedger.shared.withChecklistWrite {
+        services.evidence.withChecklistWrite {
             updateTaskItem(id: id, content: content, status: status)
         }
     }
@@ -136,7 +136,7 @@ extension ProjectWebToolExecutor {
         let nodes = (try? store.nodes(revisionID: revision.id)) ?? []
         guard let node = nodes.first(where: { $0.externalKey == id }) else { return nil }
         let planStatus = Self.planStatus(for: status)
-        let ledger = PlanEvidenceLedger.shared
+        let ledger = services.evidence
         let item = PlanEvidenceItem(id: id, title: node.title, status: "in_progress")
         if planStatus == "done", node.status != "done" {
             let needsImage = PlanCompletionEvidenceLogic.requiresBrowserScreenshot(title: node.title)

@@ -118,6 +118,9 @@ package enum ModelProxyLogic {
 /// Круговой выбор прокси и кэш сессий URLSession по прокси.
 /// Всё изменяемое состояние под одним `Mutex` (книга, п. 4.2).
 package final class ModelProxyRotation: Sendable {
+    /// Общий экземпляр процесса (книга, п. 3.4): HTTP-прокси — настройка
+    /// приложения, а кэш `URLSession` по прокси переиспользуют все транспорты;
+    /// отдельные экземпляры дробили бы ротацию и пулы соединений.
     package static let shared = ModelProxyRotation(text: AppSettings.load().httpProxy)
     /// Сколько секунд пропускается прокси, на котором запрос упал.
     package static let cooldown: TimeInterval = 60

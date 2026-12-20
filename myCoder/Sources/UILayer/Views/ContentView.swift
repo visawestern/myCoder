@@ -43,7 +43,7 @@ package struct ContentView: View {
                             // уходили бы в чужой проект.
                             .id(wizardPath)
                     } else {
-                        ChatPanelView()
+                        ChatPanelView(databaseBridge: appState.databaseBridge)
                     }
                 }
                 // Консоль справа — оверлей поверх чата, а не колонка: открытие
@@ -159,6 +159,7 @@ package struct ContentView: View {
                 SettingsView()
                     .environmentObject(appState)
                     .environment(appState.environment)
+                    .environment(appState.uiServices)
                     .frame(maxWidth: 960, maxHeight: 720)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .overlay(

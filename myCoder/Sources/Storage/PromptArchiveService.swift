@@ -13,8 +13,6 @@ import MyCoderCore
 /// фрагментов (`PromptArchiveReview`), бюджет на ход — 4 фрагмента / 3,2 КБ,
 /// внутри — приоритет: выбор внутренней модели → модули решения → продолжение.
 package final class PromptArchiveService: Sendable {
-    package static let shared = PromptArchiveService()
-
     /// Состояние импорта под Mutex (книга, п. 4.2) вместо NSLock/@unchecked.
     private struct ImportState {
         var finished = false
@@ -25,7 +23,12 @@ package final class PromptArchiveService: Sendable {
     /// Id схемы менеджера БД, в котором живут таблицы архива (v7).
     package static let schemaVersion = 7
 
-    private init() {}
+    /// - Input: нет.
+    /// - Output: сервис архива с неначатым импортом.
+    /// - What: экземпляр принадлежит окружению приложения (`AppEnvironment`);
+    ///   импорт идемпотентен, повторный вызов на том же экземпляре — no-op.
+    /// - Dependencies: нет.
+    package init() {}
 
     /// - Input: нет.
     /// - Output: нет — заполняет `importFinished`/`importError` и пишет лог.
@@ -108,14 +111,20 @@ package final class PromptArchiveService: Sendable {
             "ready": finished,
             "detail": error ?? (finished ? "ready" : "not imported yet")
         ]
-        if let connection = DatabaseManager.shared.db,
-           let count = try? PromptArchiveStore.fragmentCount(connection) { // best-effort: status poll; import errors are reported via importError
-            result["fragments"] = count
-        }
-        if let connection = DatabaseManager.shared.db,
-           let meta = try? PromptArchiveStore.meta(connection) { // best-effort: status poll; no meta before the first import
-            result["commit"] = String(meta.commitSHA.prefix(12))
-            result["license"] = meta.license
+        // Before a finished import the tables may be absent; a failed import
+        // is already reported through `detail`.
+        if finished, error == nil, let connection = DatabaseManager.shared.db {
+            if let count = AppLog.attempt("Count prompt archive fragments", {
+                try PromptArchiveStore.fragmentCount(connection)
+            }) {
+                result["fragments"] = count
+            }
+            if let meta = AppLog.attempt("Read prompt archive meta", {
+                try PromptArchiveStore.meta(connection)
+            }) ?? nil {
+                result["commit"] = String(meta.commitSHA.prefix(12))
+                result["license"] = meta.license
+            }
         }
         result["allowedFragments"] = PromptArchiveReview.allowed.count
         return result

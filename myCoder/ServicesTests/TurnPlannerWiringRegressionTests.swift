@@ -14,8 +14,13 @@ struct TurnPlannerWiringRegressionTests {
         #expect(planner.contains("graphContext:"))
         #expect(planner.contains("skillIDs:"))
         #expect(source.contains("semanticTerms:"))
-        #expect(source.contains("preparedSystemPrompt: sysPrompt"))
-        #expect(source.contains("TurnDelivery.withSystem(sysPrompt"))
+        // Direct API sends the finalized instructions as a separate system message.
+        // The bound context preparation and per-role route still use the same text.
+        #expect(source.contains("let sysPrompt = instruction.text"))
+        #expect(source.contains("systemPrompt: sysPrompt"))
+        #expect(source.contains("preparation: preparation, instruction: instruction"))
+        #expect(source.contains("request: TurnDelivery.withSystem(sysPrompt, modelText: preparation.modelText)"))
+        #expect(source.contains("systemPrompt: instruction.text, priorTurns: prior, userText: modelText"))
     }
     @Test func modelQuestionsReachTheMainModelPack() {
         let plan = LocalQueryPlan(intent: .refactor, terms: [], symbols: [], files: [], memoryTags: [], questions: ["Is the folder picker still needed?"], skills: [])

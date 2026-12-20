@@ -257,13 +257,25 @@ struct ProviderSelectionLogicTests {
 @MainActor
 @Suite("SendReadinessLogic")
 struct SendReadinessLogicTests {
+    private static let serveProviderID = "fixture-serve"
+    private static let serveCatalog = [serveProviderID]
 
     // MARK: - connectionValidationError
 
-    @Test("connectionValidationError nil when server is connected")
+    @Test("connectionValidationError accepts a registered provider on connected Serve")
     func connectionValidServerConnected() {
-        let error = SendReadinessLogic.connectionValidationError(serverConnected: true, selectedProviderID: "mimo")
+        let error = SendReadinessLogic.connectionValidationError(
+            serverConnected: true, selectedProviderID: Self.serveProviderID, serverProviderIDs: Self.serveCatalog
+        )
         #expect(error == nil)
+    }
+
+    @Test("Serve connection alone does not make an unregistered provider ready")
+    func connectionErrorConnectedUnregisteredProvider() {
+        let error = SendReadinessLogic.connectionValidationError(
+            serverConnected: true, selectedProviderID: "not-in-catalog", serverProviderIDs: Self.serveCatalog
+        )
+        #expect(error != nil)
     }
 
     @Test("connectionValidationError returns error when server is disconnected with no provider")
@@ -272,13 +284,13 @@ struct SendReadinessLogicTests {
             serverConnected: false, selectedProviderID: "", customProviders: []
         )
         #expect(error != nil)
-        #expect(error == "No provider is ready. Connect the local agent, add a custom provider, configure a local model, or connect a web provider.")
+        #expect(error == "No provider is ready. Select a configured API provider before sending.")
     }
 
     @Test("connectionValidationError nil when custom provider does not require API key")
     func connectionValidCustomProviderNoAPIKey() {
         let custom = CustomProvider(
-            id: "local-llm", name: "Local", type: .openAI, baseURL: "http://localhost:11434",
+            id: "local-llm", name: "Local", type: .openAI, baseURL: "http://localhost:8080/v1",
             apiKey: "", isEnabled: true, requiresAPIKey: false
         )
         let error = SendReadinessLogic.connectionValidationError(
@@ -366,8 +378,9 @@ struct SendReadinessLogicTests {
             images: [],
             files: [],
             modelID: "gpt-4",
-            providerID: "openai",
-            serverConnected: true
+            providerID: Self.serveProviderID,
+            serverConnected: true,
+            serverProviderIDs: Self.serveCatalog
         )
         #expect(result)
     }
@@ -379,8 +392,9 @@ struct SendReadinessLogicTests {
             images: [],
             files: [],
             modelID: "gpt-4",
-            providerID: "openai",
-            serverConnected: true
+            providerID: Self.serveProviderID,
+            serverConnected: true,
+            serverProviderIDs: Self.serveCatalog
         )
         #expect(!result)
     }
@@ -393,8 +407,9 @@ struct SendReadinessLogicTests {
             images: images,
             files: [],
             modelID: "gpt-4",
-            providerID: "openai",
-            serverConnected: true
+            providerID: Self.serveProviderID,
+            serverConnected: true,
+            serverProviderIDs: Self.serveCatalog
         )
         #expect(result)
     }
@@ -407,8 +422,9 @@ struct SendReadinessLogicTests {
             images: [],
             files: files,
             modelID: "gpt-4",
-            providerID: "openai",
-            serverConnected: true
+            providerID: Self.serveProviderID,
+            serverConnected: true,
+            serverProviderIDs: Self.serveCatalog
         )
         #expect(result)
     }
@@ -420,8 +436,9 @@ struct SendReadinessLogicTests {
             images: [],
             files: [],
             modelID: "",
-            providerID: "openai",
-            serverConnected: true
+            providerID: Self.serveProviderID,
+            serverConnected: true,
+            serverProviderIDs: Self.serveCatalog
         )
         #expect(!result)
     }
@@ -434,21 +451,22 @@ struct SendReadinessLogicTests {
             files: [],
             modelID: "gpt-4",
             providerID: nil,
-            serverConnected: true
+            serverConnected: true,
+            serverProviderIDs: Self.serveCatalog
         )
         #expect(!result)
     }
 
-    @Test("canSendMessage false when server is disconnected and no valid custom provider")
+    @Test("canSendMessage false for a registered Serve provider when Serve is disconnected")
     func canSendServerDisconnected() {
         let result = SendReadinessLogic.canSendMessage(
             text: "Hello",
             images: [],
             files: [],
             modelID: "gpt-4",
-            providerID: "openai",
+            providerID: Self.serveProviderID,
             serverConnected: false,
-            customProviders: []
+            serverProviderIDs: Self.serveCatalog
         )
         #expect(!result)
     }
@@ -471,6 +489,30 @@ struct SendReadinessLogicTests {
         #expect(result)
     }
 
+    @Test("A saved Ollama or OpenCode type cannot send even if its ID is in the connected Serve catalog",
+          arguments: [ProviderType.ollama, .openCodeZen])
+    func cannotSendWithRetiredCustomType(_ type: ProviderType) {
+        let archived = CustomProvider(
+            id: Self.serveProviderID, name: "Saved provider", type: type,
+            baseURL: "https://fixture.example.test/v1", isEnabled: true, requiresAPIKey: false
+        )
+        #expect(!SendReadinessLogic.canSendMessage(
+            text: "Hello", images: [], files: [], modelID: "fixture-model",
+            providerID: archived.id, serverConnected: true,
+            customProviders: [archived], serverProviderIDs: Self.serveCatalog
+        ))
+    }
+
+    @Test("Old web readiness flags cannot approve a saved web model route")
+    func cannotSendWithRetiredWebRoute() {
+        let retiredID = "web:fixture"
+        #expect(!SendReadinessLogic.canSendMessage(
+            text: "Hello", images: [], files: [], modelID: "fixture-model",
+            providerID: retiredID, serverConnected: true,
+            webProviderIDs: ["fixture"], serverProviderIDs: [retiredID], webConnected: true
+        ))
+    }
+
     @Test("canSendMessage false when everything else is valid but text is whitespace only")
     func canSendWhitespaceOnly() {
         let result = SendReadinessLogic.canSendMessage(
@@ -478,8 +520,9 @@ struct SendReadinessLogicTests {
             images: [],
             files: [],
             modelID: "gpt-4",
-            providerID: "openai",
-            serverConnected: true
+            providerID: Self.serveProviderID,
+            serverConnected: true,
+            serverProviderIDs: Self.serveCatalog
         )
         #expect(!result)
     }

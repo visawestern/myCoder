@@ -7,8 +7,13 @@ import Combine
 /// Runtime localization resolver. Returns the string in the current app
 /// language, falling back to English when no translation exists.
 package enum LocalizationRuntime {
-    /// The current language. Set by AppState on language change.
-    package static var currentLanguage: AppLanguage = .english
+    private static let languageState = Mutex<AppLanguage>(.english)
+
+    /// The current language. Snapshot atomically before resolving a translation.
+    package static var currentLanguage: AppLanguage {
+        get { languageState.withLock { $0 } }
+        set { languageState.withLock { $0 = newValue } }
+    }
 
     /// Кэш разрешённых переводов (S1e): `L.t` зовётся тысячами раз за
     /// проход раскладки, а разрешение каждый раз сканирует enum по
@@ -389,6 +394,7 @@ package enum LocalizationRuntime {
         "Nothing to export in this chat yet.": "В этом чате пока нечего экспортировать.",
         "Saved %@": "Сохранено: %@",
         "Could not save the chat: %@": "Не удалось сохранить чат: %@",
+        "Could not save this chat’s project binding. Try again.": "Не удалось привязать чат к проекту. Попробуйте ещё раз.",
         "Provider cut the reply at its output limit (%@ tokens): the unfinished tool call was not executed, the model was asked to write in parts": "Провайдер оборвал ответ на лимите вывода (%@ токенов): незаконченный вызов инструмента не исполнен, модель попросили писать по частям",
         "Request failed: %@ — retry %@ of %@ in %@ s": "Ошибка запроса: %@ — повтор %@ из %@ через %@ с",
         "Request failed: %@ — attempt %@ in %@ s, retries until Stop":
@@ -441,8 +447,9 @@ package enum LocalizationRuntime {
     /// - What: берёт перевод из кэша (или резолвит) и форматирует.
     /// - Dependencies: `cachedTranslation`, `resolveLocalized`, `currentLanguage`.
     package static func t(_ key: String, arguments args: [CVarArg]) -> String {
-        let localizedFormat = cachedTranslation(key, language: currentLanguage) {
-            resolveLocalized(key, language: currentLanguage)
+        let language = currentLanguage
+        let localizedFormat = cachedTranslation(key, language: language) {
+            resolveLocalized(key, language: language)
         }
         return String(format: localizedFormat, arguments: args)
     }

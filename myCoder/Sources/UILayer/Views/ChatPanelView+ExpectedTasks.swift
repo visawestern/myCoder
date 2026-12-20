@@ -46,7 +46,8 @@ extension ChatPanelView {
                 "Report concisely: what you checked, what you found, which files are involved.",
             ],
             quotaGate: appState.environment.quotaGate,
-            console: appState.environment.console
+            console: appState.environment.console,
+            toolServices: appState.environment.toolServices
         )
     }
 
@@ -68,7 +69,7 @@ extension ChatPanelView {
                 : DatabaseBridge.shared.loadMessages(sessionId: task.sessionID),
             approvals: appState.environment.approvals.pendingApprovals(in: task.sessionID),
             subagents: appState.subagentSessions.filter { $0.parentSessionID == task.sessionID },
-            expectedTasks: ExpectedTaskStore.shared.tasks(for: task.sessionID),
+            expectedTasks: appState.environment.expectedTasks.tasks(for: task.sessionID),
             goalTitle: isVisibleChat ? appState.currentSessionGoal : nil,
             gitBranch: isVisibleChat ? appState.gitBranch : nil
         )
@@ -87,15 +88,15 @@ extension ChatPanelView {
         // Worktree-изоляция разрешена и есть свободный слот: флаг уходит в
         // clamp оценки (F-WT-2 — раньше не передавался, и мутационные
         // директивы вечно откладывались при включённых воркерах).
-        let runningWorkers = ExpectedTaskStore.shared.tasks(for: task.sessionID)
+        let runningWorkers = appState.environment.expectedTasks.tasks(for: task.sessionID)
             .filter { $0.status == .runningParallel || $0.status == .verifying }
             .count
         let worktreeMode = WorktreeWorkerSettingsLogic.canLaunch(
             enabled: appState.settings.workerWorktreesEnabled,
-            maxParallel: ExpectedTaskDispatcher.shared.limits.maxParallel,
+            maxParallel: appState.environment.expectedTaskDispatcher.limits.maxParallel,
             runningWorkers: runningWorkers)
         Task {
-            ExpectedTaskStore.shared.update(id: task.id, sessionID: task.sessionID) { stored in
+            appState.environment.expectedTasks.update(id: task.id, sessionID: task.sessionID) { stored in
                 _ = ExpectedTaskStatusLogic.transition(&stored, to: .assessing)
             }
             // Файлы директивы — ДО вердикта оркестратора (owner 14.12).
@@ -121,16 +122,16 @@ extension ChatPanelView {
                 snapshot: snapshot,
                 language: language,
                 projectRoot: projectRoot,
-                maxParallelTasks: ExpectedTaskDispatcher.shared.limits.maxParallel,
+                maxParallelTasks: appState.environment.expectedTaskDispatcher.limits.maxParallel,
                 worktreeMode: worktreeMode,
                 pointContextSummary: pointContextSummary
             )
             // Пока работал планировщик, задачу могли отменить: отменённую
             // директиву не пишем в стор и не диспатчим (F-GO-2).
-            guard let current = ExpectedTaskStore.shared.tasks(for: task.sessionID)
+            guard let current = appState.environment.expectedTasks.tasks(for: task.sessionID)
                 .first(where: { $0.id == task.id }),
                   !ExpectedTaskStatusLogic.isTerminal(current.status) else { return }
-            ExpectedTaskStore.shared.update(id: task.id, sessionID: task.sessionID) { stored in
+            appState.environment.expectedTasks.update(id: task.id, sessionID: task.sessionID) { stored in
                 if stored.status == .assessing {
                     _ = ExpectedTaskStatusLogic.transition(&stored, to: .deferred)
                 }
@@ -148,7 +149,7 @@ extension ChatPanelView {
                    let repoPath = appState.selectedWorkspace?.path, !repoPath.isEmpty {
                     runWorktreeWorker(for: task, proposal: proposal, repoRoot: repoPath)
                 } else {
-                    ExpectedTaskDispatcher.shared.enqueue(
+                    appState.environment.expectedTaskDispatcher.enqueue(
                         taskID: task.id,
                         sessionID: task.sessionID,
                         context: expectedTaskContext(for: task),
@@ -164,7 +165,7 @@ extension ChatPanelView {
                     sessionID: task.sessionID,
                     expectedTaskID: task.id
                 )
-                ExpectedTaskStore.shared.update(id: task.id, sessionID: task.sessionID) { stored in
+                appState.environment.expectedTasks.update(id: task.id, sessionID: task.sessionID) { stored in
                     _ = ExpectedTaskStatusLogic.transition(&stored, to: .queuedInline)
                 }
                 if !appState.streamingSessionIDs.contains(task.sessionID) { messageQueue.processNext() }
@@ -174,7 +175,7 @@ extension ChatPanelView {
                 // ждала бы следующего хода, хотя условие уже наступило
                 // (owner 2026-12-13). Исполняем сразу — детерминированно,
                 // без повторного планирования.
-                if let stored = ExpectedTaskStore.shared.tasks(for: task.sessionID)
+                if let stored = appState.environment.expectedTasks.tasks(for: task.sessionID)
                     .first(where: { $0.id == task.id }),
                    OrchestratorIntakeLogic.shouldExecuteNow(
                        stored, snapshot: expectedTaskSnapshot(for: task)) {
@@ -188,13 +189,13 @@ extension ChatPanelView {
                 // поток, когда ход закончится. `.askUser` — старые задачи,
                 // сохранённые до 2026-12-13: их тоже решает оркестратор.
                 if task.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    ExpectedTaskStore.shared.cancel(id: task.id, sessionID: task.sessionID)
+                    appState.environment.expectedTasks.cancel(id: task.id, sessionID: task.sessionID)
                     return
                 }
-                ExpectedTaskStore.shared.update(id: task.id, sessionID: task.sessionID) { stored in
+                appState.environment.expectedTasks.update(id: task.id, sessionID: task.sessionID) { stored in
                     stored.deferTrigger = .afterMainTurn
                 }
-                if let stored = ExpectedTaskStore.shared.task(id: task.id),
+                if let stored = appState.environment.expectedTasks.task(id: task.id),
                    OrchestratorIntakeLogic.shouldExecuteNow(
                        stored, snapshot: expectedTaskSnapshot(for: task)) {
                     executeDeferredInline(stored)
@@ -213,7 +214,7 @@ extension ChatPanelView {
     package func runWorktreeWorker(for task: ExpectedTask, proposal: IntakeProposal, repoRoot: String) {
         let context = expectedTaskContext(for: task)
         Task {
-            ExpectedTaskStore.shared.update(id: task.id, sessionID: task.sessionID) { stored in
+            appState.environment.expectedTasks.update(id: task.id, sessionID: task.sessionID) { stored in
                 if stored.status == .deferred || stored.status == .pending {
                     _ = ExpectedTaskStatusLogic.transition(&stored, to: .assessing)
                 }
@@ -225,7 +226,7 @@ extension ChatPanelView {
                 context: context,
                 workerPrompt: proposal.parallelPrompt ?? task.text
             )
-            ExpectedTaskStore.shared.update(id: task.id, sessionID: task.sessionID) { stored in
+            appState.environment.expectedTasks.update(id: task.id, sessionID: task.sessionID) { stored in
                 switch outcome {
                 case .merged:
                     _ = ExpectedTaskStatusLogic.transition(&stored, to: .verifying)
@@ -254,7 +255,7 @@ extension ChatPanelView {
         // P5 (ревью 2026-12-13): ход мог закончиться в другом, невидимом
         // чате — его директивы с условием «после хода» тоже исполняются,
         // детерминированно и без вызова планировщика.
-        for task in ExpectedTaskStore.shared.allActiveTasks()
+        for task in appState.environment.expectedTasks.allActiveTasks()
         where task.sessionID != sessionID && task.status == .deferred
             && OrchestratorIntakeLogic.shouldExecuteNow(task, snapshot: expectedTaskSnapshot(for: task)) {
             executeDeferredInline(task)
@@ -262,7 +263,7 @@ extension ChatPanelView {
         guard !sessionID.isEmpty else { return }
         // Interrupted — то же, что deferred: директива ждёт переоценки
         // после краха (F-ET-3, страховка на случай прямой загрузки в обход стора).
-        let tasks = ExpectedTaskStore.shared.tasks(for: sessionID)
+        let tasks = appState.environment.expectedTasks.tasks(for: sessionID)
         for task in tasks where task.status == .deferred || task.status == .interrupted {
             // Директива владельца (2026-12-11): помеченная условием задача
             // исполняется детерминированно при наступлении условия (чат
@@ -311,7 +312,7 @@ extension ChatPanelView {
             sessionID: task.sessionID,
             expectedTaskID: task.id
         )
-        ExpectedTaskStore.shared.update(id: task.id, sessionID: task.sessionID) { stored in
+        appState.environment.expectedTasks.update(id: task.id, sessionID: task.sessionID) { stored in
             stored.deferTrigger = nil
             if stored.status == .interrupted {
                 _ = ExpectedTaskStatusLogic.transition(&stored, to: .assessing)
@@ -358,7 +359,7 @@ extension ChatPanelView {
               !appState.isLoading,
               let goal = currentActiveGoal() else { return }
         let home = goalStoreHome
-        let dispatcher = OrchestratorGoalDispatcher.shared
+        let dispatcher = appState.environment.goalDispatcher
         dispatcher.runStep = { [self] goal, waveItem in
             await assessGoalStep(goal: goal, item: waveItem)
         }
@@ -416,8 +417,8 @@ extension ChatPanelView {
     package func settleQueuedDirective(_ queued: QueuedMessage, as status: ExpectedTask.Status) {
         guard let taskID = queued.expectedTaskID,
               let sessionID = queued.sessionID
-                ?? ExpectedTaskStore.shared.task(id: taskID)?.sessionID else { return }
-        ExpectedTaskStore.shared.update(id: taskID, sessionID: sessionID) { stored in
+                ?? appState.environment.expectedTasks.task(id: taskID)?.sessionID else { return }
+        appState.environment.expectedTasks.update(id: taskID, sessionID: sessionID) { stored in
             _ = ExpectedTaskStatusLogic.transition(&stored, to: status)
         }
     }

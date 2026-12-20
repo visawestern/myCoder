@@ -117,10 +117,9 @@ extension AppState {
                 let (data, response) = try await URLSession.shared.data(for: request)
                 guard let http = response as? HTTPURLResponse,
                       (200..<300).contains(http.statusCode) else {
-                    let body = String(data: data, encoding: .utf8) ?? ""
-                    await MainActor.run {
-                        self.providerModelLoadMessages[provider.id] = "Model request failed (HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)): \(String(body.prefix(180)))"
-                    }
+                    let message = ProviderConnectionValidationLogic.modelRefreshFailureMessage(
+                        statusCode: (response as? HTTPURLResponse)?.statusCode)
+                    await MainActor.run { self.providerModelLoadMessages[provider.id] = message }
                     return
                 }
                 guard JSONValue.parsedIfJSON(data)?.objectValue != nil else {

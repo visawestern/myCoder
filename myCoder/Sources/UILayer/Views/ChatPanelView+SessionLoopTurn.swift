@@ -36,7 +36,8 @@ extension ChatPanelView {
             messageId: assistantID,
             isProjectless: isProjectless,
             tabKey: browserToolTabKey,
-            planWorkspaceRedirect: agentMode == .plan
+            planWorkspaceRedirect: agentMode == .plan,
+            services: appState.environment.toolServices
         )
         executor.projectlessWritePrompt = { suggested in
             await self.promptCreateProjectForFileWrite(suggestedName: suggested, sessionID: sessionID)
@@ -48,11 +49,17 @@ extension ChatPanelView {
             assistantID: assistantID, sessionID: sessionID, projectRoot: projectRoot,
             agentMode: agentMode, accessLevel: { self.appState.effectiveAccessLevel },
             phases: appState.environment.turnPhases, turn: turn)
+        let planWorkspaceRedirect = executor.planWorkspaceRedirect
         let (toolExecutor, approvalGate) = tools.engineAdapters()
         let repairer = toolCallRepairService(sessionID: sessionID, model: model, turnID: assistantID).engineRepairer()
-        let engine = TurnEngine(
-            transport: SessionLoopTransport(firstResponse: firstText, send: send),
-            executor: toolExecutor, approvals: approvalGate, repairer: repairer)
+        let phases = appState.environment.turnPhases
+        let transport = SessionLoopTransport(firstResponse: firstText) { message in
+            guard await MainActor.run(body: { phases.isActive(turn) }) else { throw CancellationError() }
+            try Task.checkCancellation()
+            return try await send(message)
+        }
+        let engine = TurnEngine(transport: transport, executor: toolExecutor,
+                                approvals: approvalGate, repairer: repairer)
         let limit = SessionLoopOutcome()
         try await engine.run(
             TurnRequest(messages: [], model: model, toolMessageStyle: .text),
@@ -63,7 +70,8 @@ extension ChatPanelView {
             }
             await self.reduceEngineEvent(
                 event, assistantID: assistantID, sessionID: sessionID,
-                projectRoot: projectRoot, isProjectless: isProjectless, state: state, turn: turn)
+                projectRoot: projectRoot, isProjectless: isProjectless, state: state, turn: turn,
+                planWorkspaceRedirect: planWorkspaceRedirect)
         }
         return await MainActor.run { (state.finalText, limit.reached) }
     }

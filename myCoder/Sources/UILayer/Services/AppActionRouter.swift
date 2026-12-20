@@ -1,19 +1,5 @@
 import Foundation
 
-/// Ошибки диспетчера действий (отражаются как HTTP-ошибки API).
-
-/// Описание запроса на откат диалога (`chat.rollback`). Чистая структура:
-/// разбор параметров выполняется без AppState/UI и покрыт юнит-тестами.
-package struct RollbackRequest: Equatable, Sendable {
-    package let messageID: String
-    package let chatID: String?
-
-    package init(messageID: String, chatID: String? = nil) {
-        self.messageID = messageID
-        self.chatID = chatID
-    }
-}
-
 /// Semantic bridge between the local HTTP API and AppState. Every mutation is
 /// applied on the main actor; the endpoint catalog lives in
 /// `AppActionRouter+Catalog.swift`, domain handlers in the sibling
@@ -21,14 +7,12 @@ package struct RollbackRequest: Equatable, Sendable {
 /// automation clients (and mirrors the app's primary buttons/commands).
 @MainActor
 package final class AppActionRouter {
+    /// Общий экземпляр процесса (книга, п. 3.4): диспетчер без своего
+    /// изменяемого состояния — окно, его `AppEnvironment` и `AppUIServices`
+    /// приходят параметром `appState`; меню, API и панели зовут одну точку входа.
     package static let shared = AppActionRouter()
 
-    /// Lazily resolve the saved internal models; fixture stores stay isolated from user settings.
-    package let internalModels: () -> InternalModelStore
-
-    package init(internalModels: @escaping () -> InternalModelStore = { .shared }) {
-        self.internalModels = internalModels
-    }
+    package init() {}
 
     // MARK: - Dispatch
 
@@ -292,7 +276,7 @@ package final class AppActionRouter {
                 providerId: params["providerId"] as? String,
                 modelId: params["modelId"] as? String,
                 chatId: params["chatId"] as? String,
-                message: message
+                message: message, headless: params["headless"] as? Bool == true
             )
             let target: MyCoderAPIServer.ResolvedSendTarget
             switch result {
@@ -308,6 +292,11 @@ package final class AppActionRouter {
                 "modelId": target.modelID
             ]
         case "chat.stop":
+            if let chat = (params["chatId"] as? String) ?? appState.selectedSession?.id,
+               appState.environment.headlessTurns.stop(chat) { return ["status": "stopping"] }
+            if let chat = params["chatId"] as? String, chat != appState.selectedSession?.id {
+                return ["status": "idle"]
+            }
             NotificationCenter.default.post(name: .stopGeneration, object: nil)
             return ["status": "stopping"]
         case "session.draft":
@@ -359,7 +348,8 @@ package final class AppActionRouter {
         case "browser.fetch":
             return try await BrowserFetchAPILogic.performInApp(
                 params: params, projectRoot: appState.toolWorkingDirectory,
-                accessLevel: appState.effectiveAccessLevel)
+                accessLevel: appState.effectiveAccessLevel,
+                services: appState.environment.toolServices)
 
         case "provider.list":
             return ["providers": providerRows(appState: appState)]
@@ -377,20 +367,22 @@ package final class AppActionRouter {
         case "model.list":
             return ["models": appState.availableModels, "selectedModel": appState.effectiveSelectedModel()]
         case "internalModel.list":
-            return ["models": internalModelRows()]
+            return ["models": internalModelRows(store: appState.environment.internalModels)]
         case "internalModel.add":
             let providerID = try requireString("providerId", params)
             let modelID = try requireString("modelId", params)
             guard !appState.isRetiredProvider(providerID) else {
                 throw AppActionError.invalidParameter("providerId", "This provider is no longer supported.")
             }
-            internalModels().add(InternalModelRef(providerID: providerID, modelID: modelID))
-            return ["models": internalModelRows()]
+            let store = appState.environment.internalModels
+            store.add(InternalModelRef(providerID: providerID, modelID: modelID))
+            return ["models": internalModelRows(store: store)]
         case "internalModel.remove":
             let providerID = try requireString("providerId", params)
             let modelID = try requireString("modelId", params)
-            internalModels().remove(InternalModelRef(providerID: providerID, modelID: modelID))
-            return ["models": internalModelRows()]
+            let store = appState.environment.internalModels
+            store.remove(InternalModelRef(providerID: providerID, modelID: modelID))
+            return ["models": internalModelRows(store: store)]
 
         case "git.refresh", "git.commit", "git.push", "git.branch.checkout", "git.pr.create":
             return try await gitAction(action: action, params: params, appState: appState)
@@ -467,23 +459,14 @@ package final class AppActionRouter {
         case "remote.server.start", "remote.server.stop", "remote.token",
              "remote.connect", "remote.state", "remote.invoke",
              "remote.screenshot", "remote.disconnect":
-            return try await remoteAction(action: action, params: params)
+            return try await remoteAction(
+                action: action, params: params,
+                controller: appState.uiServices.remote, display: appState.uiServices.remoteDisplay)
 
         // Автономный CEO-режим: заказчик даёт задание и принимает этапы.
-        case "ceo.submitTask":
-            return try await ceoSubmitTask(params: params)
-        case "ceo.state":
-            return ceoSpec()
-        case "ceo.acceptSpec":
-            return try await ceoAcceptSpec()
-        case "ceo.feedback":
-            return try await ceoFeedback(params: params)
-        case "ceo.pause":
-            return ceoPause()
-        case "ceo.resume":
-            return try await ceoResume()
-        case "ceo.stop":
-            return ceoStop()
+        case "ceo.submitTask", "ceo.state", "ceo.acceptSpec", "ceo.feedback",
+             "ceo.pause", "ceo.resume", "ceo.stop":
+            return try await ceoAction(action: action, params: params, controller: appState.uiServices.ceo)
         case "ceo.approval.resolve":
             return ceoResolveApproval(params: params, appState: appState)
 
@@ -553,26 +536,4 @@ package final class AppActionRouter {
         }
     }
 
-    /// Чистый разбор параметров `chat.rollback` (покрыт юнит-тестами).
-    ///
-    /// `nonisolated`: парсер не трогает AppState/UI, поэтому не должен
-    /// наследовать `@MainActor` роутера — иначе его нельзя вызвать из
-    /// синхронного юнит-теста (это ломало сборку тестового таргета).
-    /// - Input: `params` — [String: Any], `defaultChatID` — String?
-    /// - Output: RollbackRequest
-    /// - What: Чистый разбор параметров `chat.rollback` (покрыт юнит-тестами).
-    /// - Dependencies: `RollbackRequest`, `AppActionError.missingParameter`
-    package nonisolated static func rollbackRequest(params: [String: Any], defaultChatID: String? = nil) throws -> RollbackRequest {
-        // Пробельный идентификатор — это отсутствующий идентификатор: API
-        // клиенты часто шлют " " вместо пустой строки.
-        let trimmedMessageID = (params["messageId"] as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !trimmedMessageID.isEmpty else {
-            throw AppActionError.missingParameter("messageId")
-        }
-        let trimmedChatID = (params["chatId"] as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let chatID = (trimmedChatID?.isEmpty == false ? trimmedChatID : nil) ?? defaultChatID
-        return RollbackRequest(messageID: trimmedMessageID, chatID: chatID)
-    }
 }

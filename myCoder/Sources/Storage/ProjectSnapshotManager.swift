@@ -140,10 +140,11 @@ package final class ProjectSnapshotManager {
         }
         let stored = Data(blob.bytes)
         if encoding == "zlib" {
-            guard let decompressed = StorageCompression.decompress(stored) else {
+            do {
+                return try StorageCompression.decompress(stored)
+            } catch {
                 throw SnapshotError.invalidMetadata
             }
-            return decompressed
         }
         return stored
     }
@@ -180,10 +181,11 @@ package final class ProjectSnapshotManager {
         let stored = Data(blob.bytes)
         let content: Data
         if encoding == "zlib" {
-            guard let decompressed = StorageCompression.decompress(stored) else {
+            do {
+                content = try StorageCompression.decompress(stored)
+            } catch {
                 throw SnapshotError.invalidMetadata
             }
-            content = decompressed
         } else {
             content = stored
         }

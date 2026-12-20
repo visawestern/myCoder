@@ -34,8 +34,17 @@ package final class AppEnvironment: Observable {
     package let base64Images: ChatBase64ImageCache
     /// Кэш миниатюр картинок по путям.
     package let thumbnails: ChatThumbnailCache
+    /// Результаты инструментов в памяти (спойлеры, экспорт).
+    package let toolResults: ToolResultStore
+    /// Выборы пользователя по спойлерам на время визита в чат.
+    nonisolated package let spoilers: ChatSpoilerStore
 
     // MARK: Ход и инструменты
+
+    /// Черновики композера: очередь записи и кэш неудачных записей по чатам.
+    nonisolated package let drafts = ChatDraftWriter()
+    /// Архив промптов: импорт и отбор фрагментов для ходов.
+    nonisolated package let promptArchive = PromptArchiveService()
 
     /// Живой журнал и история принадлежат этому окружению, а не процессу.
     nonisolated package let console: ChatConsole
@@ -45,29 +54,49 @@ package final class AppEnvironment: Observable {
     /// Очередь подтверждений вызовов инструментов.
     nonisolated package let approvals: ToolApprovalCenter
     /// Фаза хода по чату для индикатора «Генерация…».
+    package let headlessTurns = HeadlessDirectTurns()
     nonisolated package let turnPhases: TurnPhaseCenter
     /// Captured API primary for the routing panel, independent of the live chooser.
     nonisolated package let directRotationPresentation: DirectRotationPresentation
 
+    /// Последние ответы провайдеров для точки здоровья в статус-баре.
+    nonisolated package let providerHealth: ProviderHealthStore
+    /// Модели для внутренних запросов (список из настроек).
+    package let internalModels: InternalModelStore
     /// Квоты запросов к провайдерам: общие для всех чатов приложения.
     nonisolated package let quotaGate: QuotaGate
     /// Паузы моделей после лимита или сбоя: переживают ход.
     nonisolated package let modelCooldowns: ModelCooldownStore
     /// Счётчик ходов, которым понадобился ремонт вызова инструмента.
     nonisolated package let toolCallRepairStats: ToolCallRepairStats
+    /// Фоновые команды, журнал доказательств, память плана, LSP и MCP.
+    nonisolated package let toolServices: ToolRuntimeServices
 
     /// Циклы доработки целей относятся к этому окружению, а не к процессу.
     nonisolated package let goalCompletionAttempts = GoalCompletionAttemptStore()
+    /// Обновление графа кода после изменений файлов проекта.
+    nonisolated package let codeGraph: CodeGraphAutoUpdater
+    /// Какие вопросы модели уже отвечает оркестратор и какие провалились.
+    package let orchestratorQuestions: OrchestratorQuestionTracker
+    /// Волны шагов активной цели.
+    package let goalDispatcher: OrchestratorGoalDispatcher
+    /// Ожидаемые задачи чатов (параллельные работники оркестратора).
+    package let expectedTasks: ExpectedTaskStore
+    /// Очередь и лимиты запуска ожидаемых задач.
+    package let expectedTaskDispatcher: ExpectedTaskDispatcher
     /// Задачи в отдельных рабочих копиях git.
     package let worktreeWorkers: WorktreeWorkerCoordinator
     /// Звук завершения хода.
     package let completionSound: CompletionSoundPlayer
 
-    /// - Input: необязательные зависимости, переданные точкой сборки.
+    /// - Input: необязательные зависимости и настройки внутренних моделей, переданные точкой сборки;
+    ///   `markInterruptedTasks` — пометить задачи прошлого запуска
+    ///   прерванными (только приложение: тест не трогает чужие задачи в базе).
     /// - Output: контейнер со своими экземплярами сервисов.
     /// - What: без явной инъекции журнал нового окружения живёт в памяти.
     /// - Dependencies: конструкторы сервисов.
-    package init(completionSound: CompletionSoundPlayer? = nil, console: ChatConsole? = nil) {
+    package init(completionSound: CompletionSoundPlayer? = nil, console: ChatConsole? = nil,
+                 internalModelDefaults: UserDefaults = .standard, markInterruptedTasks: Bool = false) {
         self.console = console ?? ChatConsole(store: GenerationLogStore())
         let events = AppEventBus()
         self.events = events
@@ -78,10 +107,21 @@ package final class AppEnvironment: Observable {
         imagePaths = ChatImagePathExtractionCache()
         base64Images = ChatBase64ImageCache()
         thumbnails = ChatThumbnailCache()
+        spoilers = ChatSpoilerStore()
+        toolResults = ToolResultStore()
+        providerHealth = ProviderHealthStore()
+        internalModels = InternalModelStore(defaults: internalModelDefaults)
         quotaGate = QuotaGate()
         modelCooldowns = ModelCooldownStore()
         toolCallRepairStats = ToolCallRepairStats()
-        worktreeWorkers = WorktreeWorkerCoordinator()
+        toolServices = ToolRuntimeServices()
+        codeGraph = CodeGraphAutoUpdater()
+        orchestratorQuestions = OrchestratorQuestionTracker()
+        goalDispatcher = OrchestratorGoalDispatcher()
+        let expectedTasks = ExpectedTaskStore(markInterrupted: markInterruptedTasks)
+        self.expectedTasks = expectedTasks
+        expectedTaskDispatcher = ExpectedTaskDispatcher(store: expectedTasks)
+        worktreeWorkers = WorktreeWorkerCoordinator(tasks: expectedTasks)
         self.completionSound = completionSound ?? CompletionSoundPlayer()
     }
 

@@ -60,7 +60,7 @@ extension ChatPanelView {
                 onStop: stopGeneration,
                 isLoading: visibleSessionIsStreaming,
                 attachmentStore: attachmentStore,
-                expectedTaskStore: ExpectedTaskStore.shared,
+                expectedTaskStore: appState.environment.expectedTasks,
                 onForceSendExpectedTask: { executeDeferredInline($0) },
                 showFilePicker: $showFilePicker,
                 messageQueue: messageQueue,
@@ -177,6 +177,7 @@ extension ChatPanelView {
     /// - Dependencies: `MessageRow`, `ChatScrollProbe`.
     @ViewBuilder
     package func feedContent(feed: ChatFeedSnapshot) -> some View {
+        let hydration = visiblePartsHydration
         ForEach(Array(feed.messages.enumerated()), id: \.element.id) { index, message in
             if let separator = feed.separators[index] {
                 WorkedTimeSeparator(label: separator)
@@ -188,7 +189,8 @@ extension ChatPanelView {
                 sessionID: messageStore.currentSessionID,
                 pairIndex: feed.pairKeys[message.id],
                 isHighlighted: message.id == highlightedMessageID,
-                theme: appState.appTheme
+                theme: appState.appTheme,
+                partsHydration: hydration
             )
                 .equatable()
                 .id(message.id)

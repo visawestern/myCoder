@@ -31,8 +31,8 @@ package enum TurnDelivery {
 
     /// Как поступить с архивом фрагментов для этого хода (для тестов).
     package enum ArchiveInjection {
-        /// Боевой путь: `PromptArchiveService.shared` (nil, если импорт не удался).
-        case automatic
+        /// Боевой путь: архив окружения (nil-выбор, если импорт не удался).
+        case automatic(PromptArchiveService)
         /// Не подмешивать.
         case disabled
         /// Подложить готовый выбор (проверка сборки промпта без БД).
@@ -76,7 +76,7 @@ package enum TurnDelivery {
                       previousRequest: String? = nil,
                       isMyCoderProject: Bool? = nil,
                       isGoalTurn: Bool = false,
-                      archive: ArchiveInjection = .automatic,
+                      archive: ArchiveInjection = .disabled,
                       mcpTools: [MCPToolDescriptor] = [],
                       mcpUnavailable: [String] = []) -> Instruction {
         let inMyCoder = isMyCoderProject
@@ -121,7 +121,8 @@ package enum TurnDelivery {
                 mcpTools: contract.mcp, mcpUnavailable: mcpUnavailable,
                 size: sizeClass)))
             parts.append(NamedBlock(title: "Response conduct", text: interactionMode.conductLine))
-            parts.append(NamedBlock(title: "Uncertainty contract", text: HarnessPromptQuality.compactUncertaintyLine))
+            parts.append(NamedBlock(title: "Uncertainty contract",
+                                    text: HarnessPromptQuality.compactUncertaintyGuidance(for: interactionMode)))
             parts.append(NamedBlock(title: "Safety", text: HarnessPromptQuality.compactSafetyGuardrail))
             if sizeClass != .small || tools.contains(.gitCommit) || tools.contains(.gitPush) {
                 parts.append(NamedBlock(title: "Git policy", text: HarnessPromptQuality.compactGitGuardrail))
@@ -171,10 +172,10 @@ package enum TurnDelivery {
         let isContinuation = TaskHarnessCues.isContinuation(message) && !trimmedPrevious.isEmpty
         let selection: PromptArchiveSelector.Selection?
         switch archive {
-        case .automatic:
+        case .automatic(let service):
             // Маленькой модели архивные фрагменты не отправляются: бюджет её
             // промпта уходит на ядро правил (книга, п. 1.7).
-            selection = sizeClass == .small ? nil : PromptArchiveService.shared.selection(
+            selection = sizeClass == .small ? nil : service.selection(
                 decision: decision, message: message,
                 isContinuation: isContinuation, isGoalTurn: isGoalTurn,
                 plannerPicks: localPlan?.plan?.fragments ?? [])
@@ -229,7 +230,7 @@ package enum TurnDelivery {
                                   previousRequest: String? = nil,
                                   isMyCoderProject: Bool? = nil,
                                   isGoalTurn: Bool = false,
-                                  archive: ArchiveInjection = .automatic,
+                                  archive: ArchiveInjection = .disabled,
                                   mcpTools: [MCPToolDescriptor] = [],
                                   mcpUnavailable: [String] = []) -> String {
         build(route: route, userRules: userRules, projectRoot: projectRoot,

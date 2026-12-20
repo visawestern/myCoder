@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import SQLite
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
@@ -190,6 +191,42 @@ struct TaskLedgerStoreTests {
         #expect(try store.load(sessionID: "s1")?.openQuestions == ["Новый вопрос?"])
     }
 
+    @Test("Ledger хранит одинаковые id сессий в разных пространствах проекта")
+    func ledgerNamespacesShareOnlyTheConnection() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ledger-namespaces-\(UUID().uuidString)", isDirectory: true)
+        let manager = try ProjectDatabaseManager.createInMemory(
+            projectPath: root.appendingPathComponent("a").path)
+        let store = try manager.makeLedgerStore()
+        let usesProjectConnection = store.db === manager.db
+        #expect(usesProjectConnection)
+        let matchingTables = try manager.db.scalar(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?",
+            "\(manager.tablePrefix)_task_ledgers") as? Int64
+        #expect(matchingTables == 1)
+
+        let otherPath = root.appendingPathComponent("b").path
+        let otherPrefix = ProjectTableNamespace.tablePrefix(
+            projectID: IdentifierNormalization.projectID(for: ChatSession.normalizedPath(otherPath)))
+        try #require(otherPrefix != manager.tablePrefix)
+        try TaskLedgerStore.createSchema(manager.db, prefix: otherPrefix)
+        let otherStore = TaskLedgerStore(db: manager.db, prefix: otherPrefix)
+
+        var first = sampleLedger()
+        first.projectPath = manager.projectPath
+        var second = first
+        second.projectPath = otherPath
+        second.goal = "Независимая цель второго проекта"
+        try store.save(first)
+        #expect(try otherStore.load(sessionID: first.sessionID) == nil)
+        try otherStore.save(second)
+
+        #expect(try store.load(sessionID: first.sessionID) == first)
+        #expect(try otherStore.load(sessionID: second.sessionID) == second)
+        #expect(try store.count() == 1)
+        #expect(try otherStore.count() == 1)
+    }
+
     // MARK: - T3: pack and history replacement
 
     private func priorTurns() -> [ChatHistoryBuilder.Turn] {
@@ -199,11 +236,22 @@ struct TaskLedgerStoreTests {
         ]
     }
 
-    @Test("Ledger попадает в ContextPack дословно и со ссылкой на задачу")
+    private func createUserStoreFixture(in root: URL) throws -> String {
+        let path = "Sources/UserStore.swift"
+        let file = root.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("struct UserStore {}\n".utf8).write(to: file)
+        return path
+    }
+
+    @Test("Ledger передаёт дословную сводку и существующий артефакт")
     func ledgerReachesPack() throws {
         let root = try makeProjectDir()
         defer { cleanup(root) }
-        let ledger = sampleLedger()
+        let livePath = try createUserStoreFixture(in: root)
+        var ledger = sampleLedger()
+        ledger.projectPath = root.path
+        ledger.artifacts = [livePath]
 
         let preparation = SendContextPreparationLogic.prepare(
             message: "продолжай",
@@ -219,7 +267,45 @@ struct TaskLedgerStoreTests {
         #expect(pack.text.contains("## Состояние задачи"))
         #expect(pack.text.contains("Не трогай UserStore.swift — публичный API должен остаться прежним"))
         #expect(pack.text.contains("decision: используем SQLite FTS5"))
+        #expect(pack.text.contains("- Артефакты: \(livePath)"))
         #expect(preparation.modelText.contains("## Состояние задачи"))
+        #expect(preparation.modelText.contains("- Артефакты: \(livePath)"))
+    }
+
+    @Test("Отсутствующий артефакт не уходит модели, а факты и существующий путь сохраняются")
+    func ledgerOmitsMissingArtifactOnlyFromLiveContext() throws {
+        let root = try makeProjectDir()
+        defer { cleanup(root) }
+        let livePath = try createUserStoreFixture(in: root)
+        let missingPath = "Sources/RetiredLedgerArtifact.swift"
+        var ledger = sampleLedger()
+        ledger.projectPath = root.path
+        ledger.artifacts = [livePath, missingPath]
+
+        let preparation = SendContextPreparationLogic.prepare(
+            message: "продолжай",
+            records: [],
+            projectPath: root.path,
+            isEnabled: true,
+            ledger: ledger,
+            priorTurns: priorTurns()
+        )
+
+        let pack = try #require(preparation.pack)
+        let summary = try #require(pack.ledgerSummary)
+        let constraint = try #require(ledger.constraints.first)
+        let decision = try #require(ledger.decisions.first)
+        let goal = try #require(ledger.goal)
+        for text in [summary, pack.text, preparation.modelText] {
+            #expect(text.contains("- Артефакты: \(livePath)"))
+            #expect(text.contains("Файлов из истории задачи сейчас нет на диске: 1"))
+            #expect(!text.contains(missingPath))
+            #expect(text.contains(goal))
+            #expect(text.contains(constraint))
+            #expect(text.contains(decision))
+        }
+        #expect(summary.contains("- Покрытие: 2 сообщений, 1 файлов"))
+        #expect(ledger.summaryText.contains(missingPath), "Filtering the live pack must not erase ledger history.")
     }
 
     @Test("Ledger заменяет сырую историю только когда она действительно длинная")
@@ -289,8 +375,5 @@ struct TaskLedgerStoreTests {
     func schemaWiring() throws {
         let source = try RepoRoot.projectDatabaseSourceText
         #expect(source.contains("func makeLedgerStore()"))
-        let store = try RepoRoot.sourceText("myCoder/Sources/Storage/TaskLedgerStore.swift")
-        #expect(store.contains("task_ledgers"))
-        #expect(store.contains("createSchema"))
     }
 }

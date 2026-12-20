@@ -9,6 +9,8 @@ import MyCoderStorage
 @MainActor
 package final class AntiBrowserTabManager {
 
+    /// Общий экземпляр процесса (книга, п. 3.4): вкладки принадлежат
+    /// единственному движку (`EngineStatusCenter.shared`), ключ вкладки — чат.
     package static let shared = AntiBrowserTabManager()
 
     /// Единый ключ вкладки/моста для чата (совпадает с tab_key браузера).

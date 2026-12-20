@@ -245,8 +245,10 @@ struct RemoteHardeningTests {
 
     // MARK: - R4: concurrent access
 
-    @Test("R4: параллельные connect/disconnect/чтения клиента и дисплея не ломаются")
-    func concurrentClientAndDisplayAccess() async throws {
+    /// Дисплей удалённого окна изолирован на главном акторе (книга, п. 3.4):
+    /// гонку с ним исключает компилятор, параллельно проверяется только клиент.
+    @Test("R4: параллельные connect/disconnect/чтения клиента не ломаются")
+    func concurrentClientAccess() async throws {
         let client = RemoteMyCoderClient()
         let key = RemoteCipher.makeSessionKey().base64EncodedString()
         await withTaskGroup(of: Void.self) { group in
@@ -256,19 +258,13 @@ struct RemoteHardeningTests {
                         // `connect` сети не трогает; порт штатный, номер не нужен.
                         _ = try? await client.connect(host: "10.0.0.\(index % 250)",
                                                       token: "t", sessionKey: key)
-                        RemoteActionDisplay.state = ["i": index]
-                        RemoteActionDisplay.screenshot = Data([UInt8(index % 256)])
                     } else {
                         client.disconnect()
                         _ = client.connection?.host
-                        _ = RemoteActionDisplay.state
-                        _ = RemoteActionDisplay.screenshot
                     }
                 }
             }
         }
-        RemoteActionDisplay.state = nil
-        RemoteActionDisplay.screenshot = nil
     }
 
     // MARK: - R5: read timeout only for the reading phase

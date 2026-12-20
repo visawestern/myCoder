@@ -101,6 +101,7 @@ extension ChatPanelView {
             message: text,
             localPlan: localPlan,
             priorTurns: priorTurnsForContext,
+            archive: appState.environment.promptArchive,
             isGoalTurn: appState.sessionGoal(forSession: sendSessionID) != nil,
             contextLimitTokens: fullWindowTokens,
             forceAllTools: takeAllToolsRequest(),
@@ -140,10 +141,13 @@ extension ChatPanelView {
             records: pointContextRecords,
             query: contextQuery
         )
+        let lsp = appState.environment.toolServices.lsp
         let lspFacts = await LSPPointContextLogic.facts(
             candidates: lspCandidates,
             projectRoot: pointContextProjectRoot
-        )
+        ) { path, root in
+            await lsp.diagnosticsSummary(path: path, projectRoot: root)
+        }
         let lspSection = LSPPointContextLogic.section(facts: lspFacts)
         let preparation = await SendContextPreparationLogic.prepareAsync(
             message: text,
@@ -161,7 +165,7 @@ extension ChatPanelView {
             hasTaskInstructions: true, toolNames: instruction.contract.names,
             skillsDirectory: skillsDirectory,
             impact: impactReport,
-            runningBackgroundTasks: await BackgroundCommandCenter.shared.snapshot(sessionID: sendSessionID).filter { !$0.isCompleted },
+            runningBackgroundTasks: await appState.environment.toolServices.backgroundCommands.snapshot(sessionID: sendSessionID).filter { !$0.isCompleted },
             onStage: { stage in
                 // Compiler runs off-main; hop back per stage (user directive п.2).
                 let line = ContextStageLogLogic.line(for: stage)
@@ -365,7 +369,7 @@ extension ChatPanelView {
                     ?? selectedID else {
                 throw MimoServeError.httpError(statusCode: 0)
             }
-            await GenerationLogStore.record(sessionID, "send start model=\(appState.effectiveSelectedModel())")
+            await appState.environment.console.record(sessionID, "send start model=\(appState.effectiveSelectedModel())")
 
             // Do not re-pin the visible chat: the user may have opened another
             // one while this turn was being prepared.
@@ -394,7 +398,7 @@ extension ChatPanelView {
                 // Тот же движок хода, что у прямого пути (книга, п. 2.2): сервер
                 // помнит историю, результаты уходят одним сообщением сессии.
                 let send = serverTurn.replyTransport(
-                    client: appState.mimoClient,
+                    client: appState.mimoClient, console: appState.environment.console,
                     parameters: ModelParameterResolver.parameters(for: appState.effectiveSelectedModel())
                 )
                 let loopResult = try await runSessionToolLoop(
@@ -403,7 +407,7 @@ extension ChatPanelView {
                     agentMode: agentMode, send: send
                 )
                 let loopSummary = "limit=\(loopResult.iterationLimitReached) final=\(loopResult.finalText.count) chars"
-                await GenerationLogStore.record(sessionID, "loop done \(loopSummary)")
+                await appState.environment.console.record(sessionID, "loop done \(loopSummary)")
                 if loopResult.finalText != firstText || loopResult.iterationLimitReached {
                     let info = MimoMessageInfo(
                         id: nil, role: "assistant", agent: nil,

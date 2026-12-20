@@ -17,11 +17,12 @@ package enum StorageCompression {
     }
 
     /// - Input: `data` — сжатые данные.
-    /// - Output: разжатые данные.
-    /// - What: разжимает zlib-данные обратно.
+    /// - Output: разжатые данные; ошибка, если это не zlib-данные.
+    /// - What: разжимает zlib-данные обратно; вызывающий решает, допустим ли
+    ///   несжатый блоб (старые строки индекса) или это повреждение (снимки).
     /// - Dependencies: `NSData.decompressed`
-    package static func decompress(_ data: Data) -> Data? {
-        try? (data as NSData).decompressed(using: .zlib) as Data // best-effort: callers probe blobs that may be uncompressed; snapshots throw invalidMetadata on nil
+    package static func decompress(_ data: Data) throws -> Data {
+        try (data as NSData).decompressed(using: .zlib) as Data
     }
 
     /// - Input: `data` и порог `minimumBytes`.

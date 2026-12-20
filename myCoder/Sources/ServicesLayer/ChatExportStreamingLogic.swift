@@ -35,6 +35,15 @@ package enum ChatExportStreamingLogic {
         message.role == .assistant && (message.isStreaming || !message.isFinished)
     }
 
+    /// - Input: a message in the export snapshot.
+    /// - Output: a status bit for a live, uncut native call; never its preview.
+    /// - What: paused and terminal messages do not report active native arguments.
+    /// - Dependencies: Message, StreamingToolCard.origin.
+    package static func hasIncompleteNativeToolCall(_ message: Message) -> Bool {
+        message.role == .assistant && message.isStreaming && !message.isFinished
+            && message.toolProgress.cards.contains { $0.origin == .nativeToolCall && !$0.truncatedByLimit }
+    }
+
     /// - Input: сообщение чата.
     /// - Output: `"streaming"` или `"finished"`.
     /// - What: однозначная метка состояния для экспорта.

@@ -16,7 +16,9 @@ package class AppState: ObservableObject {
         for observer in observers.compactMap({ $0 }) {
             NotificationCenter.default.removeObserver(observer)
         }
-        MyCoderAPIServer.appendLog("💀 AppState.deinit: id=\(instanceID)")
+        if !Self.isRunningTests {
+            MyCoderAPIServer.appendLog("💀 AppState.deinit: id=\(instanceID)")
+        }
     }
     /// The UserDefaults instance used for persistence (tests inject their own).
     package var defaults: UserDefaults = .standard {
@@ -48,7 +50,10 @@ package class AppState: ObservableObject {
     @Published package var selectedSession: ChatSession? {
         didSet {
             // Любая смена чата убирает визард, открытый над другим чатом.
-            if oldValue?.id != selectedSession?.id { hideSpecWizardIfHostLeft() }
+            if oldValue?.id != selectedSession?.id {
+                presentation.projectlessBindingSelectionGeneration = UUID()
+                hideSpecWizardIfHostLeft()
+            }
             // Режим контекста — на каждый чат: применяем сохранённый режим сессии.
             applyContextModeForSelectedSession()
         }
@@ -101,12 +106,20 @@ package class AppState: ObservableObject {
     package let navigationLock = NSLock()
     
     @Published package var selectedWorkspace: Workspace? {
-        didSet { selectedWorkspaceDidChange(from: oldValue) }
-    }
-    @Published package var settings = AppSettings.load() {
         didSet {
-            settings.save()
-            ModelProxyRotation.shared.update(text: settings.httpProxy)
+            if oldValue?.id != selectedWorkspace?.id || oldValue?.path != selectedWorkspace?.path {
+                presentation.projectlessBindingSelectionGeneration = UUID()
+            }
+            selectedWorkspaceDidChange(from: oldValue)
+        }
+    }
+    @Published package var settings: AppSettings {
+        didSet {
+            settings.save(to: defaults)
+            // The process proxy belongs to the production settings domain.
+            if !Self.isRunningTests && defaults === UserDefaults.standard {
+                ModelProxyRotation.shared.update(text: settings.httpProxy)
+            }
             // «Index repositories for instant grep» переключает реальный
             // FSEvents-watcher: выключение останавливает индексацию, включение
             // запускает её для текущего проекта.
@@ -177,13 +190,16 @@ package class AppState: ObservableObject {
     /// передаются вниз — вью получают их из окружения SwiftUI, ход и
     /// инструменты — параметрами.
     nonisolated package let environment: AppEnvironment
+    /// Сервисы окна из слоя интерфейса (пул текстовых view, мастер ТЗ,
+    /// вставка, CEO, удалённый доступ) — свои у каждого `AppState`.
+    package let uiServices: AppUIServices
 
     /// Audit 2026-09-13 (user DB pollution): the XCTest check missed
     /// swift-testing runs entirely — `swift test` does NOT link XCTest into
     /// the runner process, so the old detector returned false in CI/local
     /// `swift test`. The shared `TestRunDetector` now also probes the
     /// swift-testing runtime classes.
-    private static let isRunningTests: Bool = TestRunDetector.isRunningTests
+    nonisolated private static let isRunningTests: Bool = TestRunDetector.isRunningTests
 
     /// Sandbox root for auxiliary per-person files (audit log, legacy
     /// registry import) when running tests. Project state itself lives in the
@@ -195,9 +211,11 @@ package class AppState: ObservableObject {
          port: Int = 4096,
          defaults: UserDefaults = .standard,
          databaseBridge: DatabaseBridge = .shared,
-         environment: AppEnvironment? = nil) {
+         environment: AppEnvironment? = nil,
+         uiServices: AppUIServices? = nil) {
         self.databaseBridge = databaseBridge
-        self.environment = environment ?? AppEnvironment()
+        self.environment = environment ?? AppEnvironment(internalModelDefaults: defaults)
+        self.uiServices = uiServices ?? AppUIServices()
         self.registryHomeDirectory = Self.isRunningTests
             ? FileManager.default.temporaryDirectory
                 .appendingPathComponent("mycoder-test-home-\(UUID().uuidString)", isDirectory: true)
@@ -211,11 +229,15 @@ package class AppState: ObservableObject {
             : (defaults.object(forKey: ServerProviderCatalogStore.portKey) as? Int ?? port)
         self.mimoClient = MimoServeClient(host: initialHost, port: initialPort)
         self.defaults = defaults
+        self._settings = Published(wrappedValue: AppSettings.load(from: defaults))
         server.serverHost = initialHost
         server.serverPort = initialPort
         server.serverConnectionManager = MimoServeConnectionManager(client: mimoClient)
         sidebar.expandedSidebarChatIDs = SidebarChatExpansionStore.load(defaults: defaults)
-        MyCoderAPIServer.appendLog("🆕 AppState.init: id=\(instanceID)")
+        // The shared API log uses the real home, not the test registry home.
+        if !Self.isRunningTests {
+            MyCoderAPIServer.appendLog("🆕 AppState.init: id=\(instanceID)")
+        }
 
         // Браузерная сессия AntiBrowser пошла в работу — сразу показываем
         // миниокно браузера (CHROMECAST), не дожидаясь конца вызова
@@ -271,7 +293,6 @@ package class AppState: ObservableObject {
         openChatTabs = ChatTabStripLogic.decode(defaults.data(forKey: ChatTabStripLogic.defaultsKey))
         recentlyClosedChatTabs = ChatTabStripLogic.decode(
             defaults.data(forKey: ChatTabStripLogic.recentlyClosedDefaultsKey))
-        // settings is already loaded by its own didSet-based persistence
         // Sync LocalizationRuntime with the loaded language
         LocalizationRuntime.currentLanguage = appLanguage
 

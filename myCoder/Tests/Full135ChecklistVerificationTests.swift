@@ -45,7 +45,7 @@ struct DBTests {
     }
     @Test("5. MessageStore") func t05() { let s=MessageStore(); s.append(Message(id:"m5",role:.user,content:"H")); #expect(s.messages.count==1) }
     @Test("6. UserDefaults") func t06() throws {
-        let k=ProviderAPIKeyStore.shared; try k.saveAPIKey("sk6",for:"p6")
+        let k=ProviderAPIKeyStore(); try k.saveAPIKey("sk6",for:"p6")
         #expect(k.hasAPIKey(for:"p6")); #expect(try k.getAPIKey(for:"p6")=="sk6")
         try k.deleteAPIKey(for:"p6"); #expect(!k.hasAPIKey(for:"p6"))
     }
@@ -216,7 +216,7 @@ struct ProvTests {
     }
     @Test("96. Health") func t96() async { await MimoServeConnectionManager(client:MimoServeClient(host:"0",port:0)).checkAvailability() }
     @Test("97. UserDefaults") func t97() throws {
-        let k=ProviderAPIKeyStore.shared; try k.saveAPIKey("sk97",for:"p97")
+        let k=ProviderAPIKeyStore(); try k.saveAPIKey("sk97",for:"p97")
         #expect(k.hasAPIKey(for:"p97")); #expect(try k.getAPIKey(for:"p97")=="sk97")
         try k.deleteAPIKey(for:"p97"); #expect(!k.hasAPIKey(for:"p97"))
     }
@@ -260,7 +260,7 @@ struct SearchT {
 @Suite("Part 7: Security (118-125)")
 struct SecT {
     @Test("118. UserDefaults") func t118() throws {
-        let k=ProviderAPIKeyStore.shared; try k.saveAPIKey("sk118",for:"p118")
+        let k=ProviderAPIKeyStore(); try k.saveAPIKey("sk118",for:"p118")
         #expect(try k.getAPIKey(for:"p118")=="sk118"); try k.deleteAPIKey(for:"p118")
     }
     @Test("121. Undo table") func t121() throws { #expect(try DatabaseManager.shared.query("SELECT COUNT(*) FROM undo_stack").count >= 0) }

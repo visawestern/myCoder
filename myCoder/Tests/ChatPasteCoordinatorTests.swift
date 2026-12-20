@@ -19,7 +19,15 @@ import Testing
 @Suite("ChatPasteCoordinator — жизненный цикл пасты", .serialized)
 struct ChatPasteCoordinatorTests {
 
-    private var coordinator: ChatPasteCoordinator { ChatPasteCoordinator.shared }
+    private let coordinator: ChatPasteCoordinator
+
+    /// - Input: нет.
+    /// - Output: suite со своим координатором (не общим на процесс).
+    /// - What: регистрации одного теста не видны другим.
+    /// - Dependencies: `ChatPasteCoordinator`.
+    init() {
+        coordinator = ChatPasteCoordinator()
+    }
 
     // MARK: - монитор
 

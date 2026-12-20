@@ -16,7 +16,7 @@ extension ChatPanelView {
     /// - Dependencies: `OrchestratorGoalDispatcher`, `messageStore`, `appState`.
     package func stopGeneration(cancelQueued: Bool) {
         // A running goal wave stops after its current step.
-        OrchestratorGoalDispatcher.shared.cancel()
+        appState.environment.goalDispatcher.cancel()
         // The running turn belongs to the chat it was started in; stopping it
         // must abort that session even if the user is reading another one.
         let turnSessionID = messageStore.sessionID(owningMessageID: currentAssistantMessageID ?? "")
@@ -86,7 +86,8 @@ extension ChatPanelView {
         // Явная остановка (кнопка Stop, не force-send новой директивой):
         // процессы сессии убиваются, а не уходят в фон (owner 2026-12-12).
         if cancelQueued, let sessionID = turnSessionID {
-            Task { await BackgroundCommandCenter.shared.terminateRunningTasks(sessionID: sessionID) }
+            let backgroundCommands = appState.environment.toolServices.backgroundCommands
+            Task { await backgroundCommands.terminateRunningTasks(sessionID: sessionID) }
         }
         // Отложенные директивы переоцениваются и на остановке: ход завершён,
         // чат свободен — иначе они висят в очереди до следующего хода

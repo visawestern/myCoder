@@ -1,6 +1,5 @@
 import SwiftUI
 
-
 package struct MessageRow: View {
     package let message: Message
     package var projectRoot: String = ""
@@ -16,6 +15,7 @@ package struct MessageRow: View {
     /// `.equatable()` строки — текст оставался серым до переоткрытия чата
     /// (owner 2026-12-08). Дефолт захватывает активную палитру при создании.
     package var theme: AppTheme = Color.mimo.appThemeNow
+    package var partsHydration: MessagePartsHydrationAction? = nil
     /// Rows live in a LazyVStack keyed by message id, so their stored inputs
     /// do not change on a theme switch. Reading `colorScheme` directly makes
     /// every visible row re-evaluate its palette (and its cards) instead of
@@ -23,9 +23,9 @@ package struct MessageRow: View {
     @Environment(\.colorScheme) private var colorScheme
     /// Кэши отрисовки окна (книга, п. 3.4); без них (строка вне окна
     /// приложения) строка разбирается без кэша.
-    @Environment(AppEnvironment.self) private var environment: AppEnvironment?
-    @State private var copied = false
-    @State private var showRawText = false
+    @Environment(AppEnvironment.self) var environment: AppEnvironment?
+    @State var copied = false
+    @State var showRawText = false
     /// Internal: используется расширением частей в отдельном файле
     /// (`MessageRowView+Parts.swift`).
     @State package var showCompiledContext = false
@@ -59,7 +59,7 @@ package struct MessageRow: View {
         )
     }
 
-    private var messageText: String {
+    var messageText: String {
         displayTexts.joined(separator: "\n\n")
     }
 
@@ -181,13 +181,8 @@ package struct MessageRow: View {
                             duration: message.reasoningDuration,
                             isThinking: isThinkingInProgress,
                             spoilerID: "\(message.id)#thinking",
-                            onExpand: {
-                                // Первая загрузка чата читает только текст:
-                                // внутренности спойлера приходят по запросу.
-                                NotificationCenter.default.post(
-                                    name: .hydrateMessageParts, object: nil,
-                                    userInfo: ["messageId": message.id])
-                            }
+                            onExpand: { requestPartsHydration() },
+                            spoilers: environment?.spoilers
                         )
                     }
                     messageContent
@@ -367,7 +362,8 @@ package struct MessageRow: View {
                 reasoning: blocks.joined(separator: "\n\n"),
                 duration: message.reasoningDuration,
                 isThinking: isThinkingInProgress,
-                spoilerID: "\(message.id)#\(segmentID)"
+                spoilerID: "\(message.id)#\(segmentID)",
+                spoilers: environment?.spoilers
             )
         case .toolCalls(let calls):
             if calls.contains(where: isPendingQuestion) {
@@ -378,118 +374,12 @@ package struct MessageRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                SplitToolInspectorView(
-                    steps: calls,
-                    messageID: message.id,
-                    // Живость хода (!isFinished), пока пишется в спойлер;
-                    // текстовый флаг стриминга падает между итерациями.
-                    isMessageLive: !message.isFinished,
-                    // Ключ по первому шагу, не по индексу сегмента: вставка
-                    // одобрения посредине группы делит сегменты и сдвигает
-                    // индексы — выбор остался бы у чужого спойлера.
-                    spoilerID: "\(message.id)#tools-\(calls.first?.id ?? "empty")"
-                )
+                // First call, not shifting segment index, owns the disclosure.
+                toolInspector(steps: calls, spoilerID: "\(message.id)#tools-\(calls.first?.id ?? "empty")")
             }
         case .approval(let approval):
             approvalCard(approval)
         }
-    }
-
-    /// Raw unformatted answer: single selectable Text so the whole reply can
-    /// be selected/copied as plain text in the same bubble.
-    private var rawTextBubble: some View {
-        ScrollView {
-            Text(TurnPresentation.rawText(events: message.rawResponses, fallback: messageText))
-                .font(.system(size: 12, design: .monospaced))
-                .foregroundColor(Color.mimo.textPrimary)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.mimo.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-    }
-
-    private var messageActions: some View {
-        HStack(spacing: 2) {
-            if !messageText.isEmpty {
-                MessageActionButton(
-                    icon: copied ? "checkmark" : "doc.on.doc",
-                    tooltip: copied ? L.t(AppLocalizationKey.locCopied) : L.t(AppLocalizationKey.locCopyAll),
-                    isActive: copied
-                ) {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(messageText, forType: .string)
-                    withAnimation { copied = true }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                        withAnimation { copied = false }
-                    }
-                }
-            }
-
-            // Raw/formatted toggle, next to resend/retry: swaps the rendered
-            // answer for the raw wire response and back (user directive
-            // 2026-11-03, п.3). It no longer exists to make the text
-            // selectable — that job is gone. It sits outside the copy block
-            // so a message with only raw events can still be switched.
-            if RawAnswerToggleLogic.canToggle(
-                messageText: messageText,
-                rawEvents: message.rawResponses
-            ) {
-                MessageActionButton(
-                    icon: RawAnswerToggleLogic.icon(isRaw: showRawText),
-                    tooltip: L.t(RawAnswerToggleLogic.tooltipKey(isRaw: showRawText)),
-                    isActive: showRawText
-                ) {
-                    withAnimation { showRawText = RawAnswerToggleLogic.toggled(isRaw: showRawText) }
-                }
-            }
-
-            if MessageEditLogic.canEdit(message) {
-                MessageActionButton(icon: "pencil", tooltip: "Edit") {
-                    NotificationCenter.default.post(
-                        name: .editMessage,
-                        object: nil,
-                        userInfo: ["messageId": message.id]
-                    )
-                }
-
-                if MessageEditLogic.canResend(message) {
-                    MessageActionButton(
-                        icon: message.role == .user ? "arrow.up.circle" : "arrow.counterclockwise",
-                        tooltip: message.role == .user ? L.t(AppLocalizationKey.locResend) : L.t(AppLocalizationKey.locRetry)
-                    ) {
-                        let name: Notification.Name = message.role == .user ? .resendMessage : .retryMessage
-                        NotificationCenter.default.post(
-                            name: name,
-                            object: nil,
-                            userInfo: ["messageId": message.id]
-                        )
-                    }
-                }
-            }
-
-            // Откат диалога к этому запросу пользователя: возвращает состояние
-            // чата и файлов к моменту запроса (через RollbackCoordinator).
-            if message.role == .user && !message.isStreaming {
-                MessageActionButton(icon: "arrow.uturn.backward", tooltip: L.t("Roll back to this request")) {
-                    NotificationCenter.default.post(
-                        name: .rollbackRequested,
-                        object: nil,
-                        userInfo: ["messageId": message.id]
-                    )
-                }
-            }
-        }
-        .padding(4)
-        .background(Color.mimo.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .overlay(
-            RoundedRectangle(cornerRadius: 6)
-                .stroke(Color.mimo.border, lineWidth: 1)
-        )
     }
 
     @MainActor
@@ -583,4 +473,3 @@ package struct MessageRow: View {
         )
     }
 }
-

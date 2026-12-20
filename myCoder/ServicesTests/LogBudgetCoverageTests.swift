@@ -26,7 +26,8 @@ struct LogBudgetCoverageTests {
         }
         // Общий приёмник консоли чатов пишет в настоящую папку логов приложения.
         let realHome = FileManager.default.homeDirectoryForCurrentUser
-        let chatFile = ChatConsoleFileSink.shared.directory.appendingPathComponent("chat-1.log")
+        let chatFile = ChatConsoleFileSink.appLogs(homeDirectory: realHome).directory
+            .appendingPathComponent("chat-1.log")
         #expect(LogBudget.enclosing(chatFile)?.key == LogBudget.appLogs(homeDirectory: realHome).key)
     }
 

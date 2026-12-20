@@ -76,23 +76,38 @@ package struct ModelMetadataEditor: View {
                 capabilityToggle(
                     L.t(AppLocalizationKey.locParamReasoning),
                     value: effective?.capabilities?.reasoning ?? false
-                ) { override.reasoning = $0; persist() }
+                ) {
+                    override.reasoning = $0
+                    persist()
+                }
                 capabilityToggle(
                     L.t(AppLocalizationKey.locVisionInput),
                     value: effective?.capabilities?.vision ?? false
-                ) { override.vision = $0; persist() }
+                ) {
+                    override.vision = $0
+                    persist()
+                }
                 capabilityToggle(
                     L.t(AppLocalizationKey.locImageGeneration),
                     value: effective?.capabilities?.imagegen ?? false
-                ) { override.imageGen = $0; persist() }
+                ) {
+                    override.imageGen = $0
+                    persist()
+                }
                 capabilityToggle(
                     L.t(AppLocalizationKey.locParamTools),
                     value: effective?.capabilities?.toolcall ?? false
-                ) { override.toolCall = $0; persist() }
+                ) {
+                    override.toolCall = $0
+                    persist()
+                }
                 capabilityToggle(
                     L.t(AppLocalizationKey.locParamPlan),
                     value: effective?.capabilities?.plan ?? false
-                ) { override.plan = $0; persist() }
+                ) {
+                    override.plan = $0
+                    persist()
+                }
             }
         }
         .padding(8)

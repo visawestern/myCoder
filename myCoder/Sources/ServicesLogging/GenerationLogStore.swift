@@ -77,7 +77,6 @@ package enum GenerationLogLogic {
 /// записи, чтобы длинная генерация не росла без bound.
 @MainActor
 package final class GenerationLogStore: ObservableObject {
-    package static let shared = GenerationLogStore()
 
     /// Максимум записей на одну сессию.
     package let capacity: Int
@@ -86,9 +85,10 @@ package final class GenerationLogStore: ObservableObject {
     /// Временный статус рядом с «Генерация...» (owner 2026-12-15): ошибка
     /// запроса и ближайший повтор. Снимается, как только пошёл ответ.
     @Published package private(set) var statusBySession: [String: String] = [:]
-    /// Сессии, для которых хвост файла прошлых запусков уже запрошен:
-    /// история грузится один раз за запуск (и не возвращается после «Сброса»).
-    private var historyRequested: Set<String> = []
+    private enum HistoryLoadState { case pending, settled }
+    /// История грузится один раз за запуск. Сброс погашает незавершённую
+    /// загрузку, не позволяя позднему результату вернуть очищенные строки.
+    private var historyLoads: [String: HistoryLoadState] = [:]
 
     package init(capacity: Int = 5000) {
         self.capacity = max(1, capacity)
@@ -120,16 +120,6 @@ package final class GenerationLogStore: ObservableObject {
         if overflow > 0 {
             entriesBySession[sessionID]?.removeFirst(overflow)
         }
-    }
-
-    /// Запись из любого контекста (фоновые замыкания цикла инструментов).
-    ///
-    /// - Input: id сессии и текст события.
-    /// - Output: none.
-    /// - What: переход на главный актор и `log`.
-    /// - Dependencies: `shared`.
-    package nonisolated static func record(_ sessionID: String, _ text: String) async {
-        await MainActor.run { shared.log(sessionID: sessionID, text) }
     }
 
     /// Поставить (или снять, `nil`) временный статус генерации сессии.
@@ -165,8 +155,20 @@ package final class GenerationLogStore: ObservableObject {
     ///   и не дублировало строки.
     /// - Dependencies: нет.
     package func beginHistoryLoad(sessionID: String) -> Bool {
-        guard !sessionID.isEmpty else { return false }
-        return historyRequested.insert(sessionID).inserted
+        guard !sessionID.isEmpty, historyLoads[sessionID] == nil else { return false }
+        historyLoads[sessionID] = .pending
+        return true
+    }
+
+    /// - Input: session id and historical rows returned from its suspended read.
+    /// - Output: none.
+    /// - What: applies the result only while the session still owns the pending load.
+    ///   A Clear or a duplicate completion cannot put older lines back.
+    /// - Dependencies: insertHistory.
+    package func finishHistoryLoad(sessionID: String, _ history: [GenerationLogEntry]) {
+        guard historyLoads[sessionID] == .pending else { return }
+        historyLoads[sessionID] = .settled
+        insertHistory(sessionID: sessionID, history)
     }
 
     /// - Input: id сессии и строки прошлых запусков в хронологическом порядке.
@@ -185,9 +187,10 @@ package final class GenerationLogStore: ObservableObject {
     /// Сбросить лог одной сессии (кнопка «Сброс» в консоли).
     /// - Input: id сессии.
     /// - Output: none.
-    /// - What: пустой лог сессии.
-    /// - Dependencies: нет.
+    /// - What: очищает видимые строки и погашает незавершённое чтение этого чата.
+    /// - Dependencies: historyLoads.
     package func clear(sessionID: String) {
+        if historyLoads[sessionID] == .pending { historyLoads[sessionID] = .settled }
         entriesBySession[sessionID] = []
     }
 }

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
 
 /// Покрытие `MyCoderAPIServer+SendAndWait` (POST /api/send-and-wait): guard'ы
 /// (message is required — битое тело/нет ключа/не String; app not ready),
@@ -8,12 +9,11 @@ import Testing
 /// ошибки (OpenCode Zen error:), ветка таймаута (нет готового ответа) и
 /// контракт isRealAnswer (статус-маркеры не завершают тур).
 ///
-/// Часть общего suite браузерного API: `DatabaseBridge.shared` — синглтон
-/// реальной (тест-изолированной) БД, сериализация убирает гонки сидов.
+/// Локальный сервер без слушающего сокета и отдельная БД в памяти на каждый запрос.
 @MainActor
 extension MyCoderAPIServerBrowserAPITests {
 
-    private var sendWaitServer: MyCoderAPIServer { MyCoderAPIServer.shared }
+    private var sendWaitServer: MyCoderAPIServer { MyCoderAPIServer() }
 
     private func json(_ response: String) -> [String: Any] {
         BrowserAPIHarness.json(response)
@@ -28,21 +28,43 @@ extension MyCoderAPIServerBrowserAPITests {
                encoding: .utf8) ?? ""
     }
 
-    /// Чистая сессия в изолированной тестовой БД + seed сообщений.
-    /// Возвращает состояние и id сессии (он же chatId в теле запроса).
-    /// Состояние обязано быть тем же, что попадёт в `__myCoderAppState`:
-    /// у каждого AppState своя изолированная БД.
-    @discardableResult
-    private func seedSession(messages: [(id: String, role: MessageRole, content: String, finished: Bool)]) throws -> (state: AppState, chatId: String) {
+    /// История существует до отправки. Только обработчик отправки может дописать
+    /// новый ответ или ошибку. При nil оставляем последней записью старый ответ.
+    private func sendWithReply(
+        _ reply: String?,
+        finished: Bool = true,
+        previous: String = "Понял задачу, начинаю.",
+        timeout: Int = 1
+    ) async -> [String: Any] {
         let state = BrowserAPIHarness.makeAppState()
-        let session = state.createStandaloneSession(title: "send-and-wait \(UUID().uuidString)")
-        for m in messages {
-            var msg = Message(id: m.id, role: m.role, content: m.content)
-            msg.isFinished = m.finished
-            // БД состояния изолирована (см. BrowserAPIHarness.makeAppState).
-            state.databaseBridge.saveMessage(msg, sessionId: session.id)
+        let server = sendWaitServer
+        server.appStateProvider = { state }
+        let chatID = state.createStandaloneSession(title: "send-and-wait \(UUID().uuidString)").id
+        let bridge = state.databaseBridge
+        bridge.saveMessage(Message(role: .user, content: "привет", isFinished: true), sessionId: chatID)
+        bridge.saveMessage(Message(role: .assistant, content: previous, isFinished: true), sessionId: chatID)
+        let question = "перейди на App.swift"
+        let body = sendWaitBody(["message": question, "chatId": chatID, "timeoutSec": timeout])
+        let response = await confirmation("Запрос передан один раз") { received in
+            let center = NotificationCenter.default
+            let token = center.addObserver(forName: .apiSendRequested, object: nil, queue: nil) { note in
+                guard note.userInfo?["chatId"] as? String == chatID,
+                      note.userInfo?["message"] as? String == question else { return }
+                received()
+                guard let reply else { return }
+                // dispatchAPISend публикует уведомление синхронно на MainActor.
+                MainActor.assumeIsolated {
+                    let db = state.databaseBridge
+                    db.saveMessage(Message(role: .user, content: question, isFinished: true), sessionId: chatID)
+                    db.saveMessage(Message(role: .assistant, content: reply, isFinished: finished), sessionId: chatID)
+                }
+            }
+            defer { center.removeObserver(token) }
+            return await server.handleSendAndWait(body: body)
         }
-        return (state, session.id)
+        let payload = json(response)
+        #expect(payload["chatId"] as? String == chatID)
+        return payload
     }
 
     // MARK: - guards
@@ -56,63 +78,46 @@ extension MyCoderAPIServerBrowserAPITests {
 
     @Test("sendAndWait: без AppState — app not ready")
     func sendAndWaitNeedsAppState() async throws {
-        #expect(errorText(await BrowserAPIHarness.withoutAppState {
-            await sendWaitServer.handleSendAndWait(body: #"{"message":"hi"}"#)
-        }) == "app not ready")
+        let server = sendWaitServer
+        server.appStateProvider = { nil }
+        #expect(errorText(await server.handleSendAndWait(body: #"{"message":"hi"}"#)) == "app not ready")
     }
 
     // MARK: - happy path
 
     @Test("sendAndWait: готовый реальный ответ — status answered + tail")
     func sendAndWaitAnswered() async throws {
-        let seeded = try seedSession(messages: [
-            ("sw-u1", .user, "привет", true),
-            ("sw-a1", .assistant, "Понял задачу, начинаю.", true),
-            ("sw-a2", .assistant, "Готово: файл переписан.", true)
-        ])
-        let state = seeded.state
-        __myCoderAppState = state
-        let payload = json(await sendWaitServer.handleSendAndWait(
-            body: sendWaitBody(["message": "перейди на App.swift", "chatId": seeded.chatId, "timeoutSec": 10]))
-        )
+        let payload = await sendWithReply("Готово: файл переписан.", timeout: 10)
         #expect(payload["error"] == nil)
         #expect(payload["status"] as? String == "answered")
-        #expect(payload["chatId"] as? String == seeded.chatId)
         // tail — последние 4 сообщения, контент урезан 2000 символов.
         let tail = payload["messages"] as? [[String: Any]]
-        #expect(tail?.count == 3)
+        #expect(tail?.count == 4)
         #expect((tail?.last?["content"] as? String ?? "") == "Готово: файл переписан.")
         #expect(tail?.last?["isFinished"] as? Bool == true)
         // роли сериализуются в user/assistant.
         #expect((tail?.first?["role"] as? String ?? "") == "user")
     }
 
+    @Test("sendAndWait: старый ответ или ошибка не завершают новый запрос",
+          arguments: ["Старый ответ ассистента", "OpenCode Zen error: previous failure"])
+    func sendAndWaitIgnoresPreviousReply(previous: String) async {
+        let payload = await sendWithReply(nil, previous: previous)
+        #expect(payload["status"] as? String == "timeout")
+        #expect(payload["messages"] == nil)
+        #expect(payload["error"] == nil)
+    }
+
     @Test("sendAndWait: непустой НЕ готовый ответ — ждём таймаута (isFinished=false)")
     func sendAndWaitUnfinishedIsNotAnswer() async throws {
-        let seeded = try seedSession(messages: [
-            ("sw-u2", .user, "сделай", true),
-            ("sw-part", .assistant, "еще думаю…", false)
-        ])
-        let state = seeded.state
-        __myCoderAppState = state
-        let payload = json(await sendWaitServer.handleSendAndWait(
-            body: sendWaitBody(["message": "делай", "chatId": seeded.chatId, "timeoutSec": 1]))
-        )
+        let payload = await sendWithReply("еще думаю…", finished: false)
         #expect(payload["status"] as? String == "timeout")
         #expect((payload["note"] as? String ?? "").contains("no finished assistant message"))
     }
 
     @Test("sendAndWait: статус-маркер вместо ответа — isRealAnswer=false → таймаут")
     func sendAndWaitStatusMarkerIsNotAnswer() async throws {
-        let seeded = try seedSession(messages: [
-            ("sw-u3", .user, "иди", true),
-            ("sw-think", .assistant, "Thinking… (analyzing the codebase)", true) // маркер статуса, не ответ
-        ])
-        let state = seeded.state
-        __myCoderAppState = state
-        let payload = json(await sendWaitServer.handleSendAndWait(
-            body: sendWaitBody(["message": "иди", "chatId": seeded.chatId, "timeoutSec": 1]))
-        )
+        let payload = await sendWithReply("Thinking… (analyzing the codebase)")
         #expect(payload["status"] as? String == "timeout")
     }
 
@@ -120,15 +125,7 @@ extension MyCoderAPIServerBrowserAPITests {
 
     @Test("sendAndWait: видимая ошибка вендора — status error + текст")
     func sendAndWaitVendorError() async throws {
-        let seeded = try seedSession(messages: [
-            ("sw-u4", .user, "спроси", true),
-            ("sw-err", .assistant, "OpenCode Zen error: rate limited", true)
-        ])
-        let state = seeded.state
-        __myCoderAppState = state
-        let payload = json(await sendWaitServer.handleSendAndWait(
-            body: sendWaitBody(["message": "спроси", "chatId": seeded.chatId, "timeoutSec": 10]))
-        )
+        let payload = await sendWithReply("OpenCode Zen error: rate limited", timeout: 10)
         #expect(payload["status"] as? String == "error")
         #expect((payload["error"] as? String ?? "") == "OpenCode Zen error: rate limited")
         // error-ответ несёт последние 2 сообщения.
@@ -142,15 +139,7 @@ extension MyCoderAPIServerBrowserAPITests {
             ("Web chat was not sent", "Web chat was not sent: no tab"),
             ("Web provider error:", "Web provider error: 502")
         ] {
-            let seeded = try seedSession(messages: [
-                ("sw-u-\(prefix.hashValue)", .user, "спроси", true),
-                ("sw-e-\(prefix.hashValue)", .assistant, content, true)
-            ])
-            let state = seeded.state
-            __myCoderAppState = state
-            let payload = json(await sendWaitServer.handleSendAndWait(
-                body: sendWaitBody(["message": "спроси", "chatId": seeded.chatId, "timeoutSec": 10]))
-            )
+            let payload = await sendWithReply(content, timeout: 10)
             #expect(payload["status"] as? String == "error")
             #expect((payload["error"] as? String ?? "").hasPrefix(prefix))
         }
@@ -159,10 +148,11 @@ extension MyCoderAPIServerBrowserAPITests {
     @Test("sendAndWait: без chatId — standalone-сессия создаётся, таймаут честный")
     func sendAndWaitCreatesSessionWithoutChatId() async throws {
         let state = BrowserAPIHarness.makeAppState()
-        __myCoderAppState = state
+        let server = sendWaitServer
+        server.appStateProvider = { state }
         // БЕЗ chatId: resolveSendTargets создаёт persisted standalone-чат;
         // сообщений в нём нет → таймаут. timeoutSec=1 → одна итерация (~1.5с).
-        let payload = json(await sendWaitServer.handleSendAndWait(
+        let payload = json(await server.handleSendAndWait(
             body: sendWaitBody(["message": "новый чат", "timeoutSec": 1]))
         )
         #expect(payload["status"] as? String == "timeout")

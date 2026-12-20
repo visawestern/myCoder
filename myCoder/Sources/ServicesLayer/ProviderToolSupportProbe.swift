@@ -62,9 +62,30 @@ package enum ProviderToolSupportProbe {
         request.httpBody = AppLog.attempt("Encode tool-support probe body for \(model)") {
             try body.encoded()
         }
-        guard let (data, response) = await AppLog.attemptAsync("Tool-support probe request to \(url)", {
-            [request] in try await session.data(for: request)
-        }), let http = response as? HTTPURLResponse else { return nil }
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            // URLs and underlying errors can contain configured endpoint data.
+            let diagnostic: ProbeRequestFailure
+            if let networkError = error as? URLError {
+                diagnostic = .networkCode(networkError.code.rawValue)
+            } else if error is CancellationError {
+                diagnostic = .cancelled
+            } else {
+                diagnostic = .requestFailed
+            }
+            AppLog.reportFailure("Tool-support probe request", error: diagnostic)
+            return nil
+        }
+        guard let http = response as? HTTPURLResponse else { return nil }
         return classify(status: http.statusCode, body: String(data: data, encoding: .utf8) ?? "")
+    }
+
+    private enum ProbeRequestFailure: Error {
+        case networkCode(Int)
+        case cancelled
+        case requestFailed
     }
 }

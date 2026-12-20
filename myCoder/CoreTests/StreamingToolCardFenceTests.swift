@@ -125,4 +125,34 @@ extension StreamingToolCardFenceTests {
         #expect(cut.displayHeadline(after: 5) == cut.truncatedHeadline)
         #expect(cut.elapsed == 8)
     }
+
+    @Test("Higher-priority argument aliases do not repeat progress for one fence")
+    func argumentAliasSwitchKeepsMilestones() {
+        var progress = StreamingToolProgress()
+        let lower = #"{"path":"old","detail":""# + String(repeating: "a", count: 4200) + "\"}"
+        let first = "```tool\n" + #"{"name":"list_dir","parameters":"# + lower
+        let higher = #"{"path":"new""#
+        let switched = first + #","args":"# + higher
+        let regrown = switched + #","detail":""# + String(repeating: "b", count: 4200)
+        let advanced = regrown + String(repeating: "c", count: 4200) + "\"}}"
+        let milestone = "streaming list_dir: 4.0 KB"
+
+        #expect(progress.update(text: first, now: now) == [milestone])
+        #expect(progress.cards.first?.bytes == lower.utf8.count)
+        #expect(progress.update(text: switched, now: now).isEmpty)
+        #expect(progress.cards.first?.bytes == higher.utf8.count)
+        #expect(progress.cards.first?.target == "new")
+        #expect(progress.update(text: regrown, now: now).isEmpty)
+        #expect(progress.cards.first?.bytes == regrown.utf8.count - first.utf8.count - #","args":"#.utf8.count)
+        #expect(progress.update(text: advanced, now: now) == ["streaming list_dir: 8.0 KB"])
+
+        let closed = advanced + "\n```"
+        #expect(progress.update(text: closed, now: now).isEmpty)
+        #expect(progress.cards.isEmpty)
+        let cut = progress.update(text: closed, cut: true, now: now)
+        #expect(cut.count == 1)
+        #expect(cut.first?.contains("cut by the output limit") == true)
+        #expect(progress.update(text: closed, cut: true, now: now).isEmpty)
+        #expect(progress.update(text: closed + "\n" + first, now: now) == [milestone])
+    }
 }

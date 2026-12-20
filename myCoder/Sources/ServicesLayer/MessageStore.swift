@@ -37,11 +37,15 @@ package class MessageStore: ObservableObject {
         package var detachedStreaming: [Message] = []
     }
 
+    /// A row's history action belongs to one visit, even on A → B → A.
+    package private(set) var partsHydrationVisitID = UUID()
+
     /// Session currently shown by the panel. Changing it swaps the visible
     /// feed and leaves every other feed untouched.
     @Published package var currentSessionID: String? {
         didSet {
             if oldValue != currentSessionID {
+                partsHydrationVisitID = UUID()
                 objectWillChange.send()
                 // W1: ушедший из вида чат больше не на экране — его голову
                 // можно срезать до окна, не двигая ничьих строк.
@@ -154,6 +158,41 @@ package class MessageStore: ObservableObject {
         currentSessionID ?? ""
     }
 
+    /// - Input: the DB bridge owned by the window requesting the export.
+    /// - Output: visible messages only if this feed has the exact same owner.
+    /// - What: rejects a retained or unbound feed without resolving a shared DB.
+    /// - Dependencies: injectedBridge, messages.
+    package func exportSnapshot(ownedBy bridge: DatabaseBridge) -> [Message]? {
+        guard injectedBridge === bridge else { return nil }
+        return messages
+    }
+
+    /// - Input: row ID, captured visit and session, database bridge of the requesting panel.
+    /// - Output: none; publishes only newly read presentation parts.
+    /// - What: hydrates the exact visible history row, never an active or detached message and never a SQLite write.
+    /// - Dependencies: `injectedBridge`, `loadOwnedHeavyParts`, `fillHeavyPartPlaceholders`.
+    @MainActor
+    package func hydrateVisibleMessageParts(messageID: String, sessionID: String, visitID: UUID,
+                                            ownedBy bridge: DatabaseBridge) {
+        guard !Task.isCancelled, injectedBridge === bridge, !sessionID.isEmpty,
+              currentSessionID == sessionID, partsHydrationVisitID == visitID,
+              let index = feeds[sessionID]?.messages.firstIndex(where: { $0.id == messageID }),
+              let source = feeds[sessionID]?.messages[index],
+              !source.isStreaming, source.role != .assistant || source.isFinished,
+              let stored = bridge.loadOwnedHeavyParts(for: source, sessionID: sessionID),
+              DatabaseBridge.fillHeavyPartPlaceholders(current: source.parts, stored: stored) != nil else { return }
+        objectWillChange.send()
+        // A synchronous observer can replace the visible row even here. Do
+        // not use the former offset or replace parts that it just populated.
+        guard !Task.isCancelled, currentSessionID == sessionID, partsHydrationVisitID == visitID,
+              let currentIndex = feeds[sessionID]?.messages.firstIndex(where: { $0.id == messageID }),
+              let current = feeds[sessionID]?.messages[currentIndex],
+              !current.isStreaming, current.role != .assistant || current.isFinished,
+              current.litePartRecordIDs == source.litePartRecordIDs,
+              let filled = DatabaseBridge.fillHeavyPartPlaceholders(current: current.parts, stored: stored) else { return }
+        feeds[sessionID]!.messages[currentIndex].parts = filled
+    }
+
     /// Messages of the chat the panel is showing.
     package var messages: [Message] {
         feeds[visibleKey]?.messages ?? []
@@ -239,54 +278,6 @@ package class MessageStore: ObservableObject {
         return eager
     }
 
-    // MARK: - Cross-session access
-
-    /// Messages of any loaded session, whether or not it is on screen.
-    /// - Input: id сессии (nil — лента без сессии).
-    /// - Output: сообщения загруженной ленты этой сессии или пустой массив.
-    /// - What: чтение без побочных эффектов, лента может быть не на экране.
-    /// - Dependencies: `feeds`.
-    package func messages(in sessionID: String?) -> [Message] {
-        feeds[sessionID ?? ""]?.messages ?? []
-    }
-
-    /// One message by id across every loaded session. A running turn must use
-    /// this instead of the visible feed: the user may have switched chats.
-    /// - Input: id сообщения.
-    /// - Output: сообщение из любой загруженной ленты или nil.
-    /// - What: перебор всех лент; видимая лента для этого не годится.
-    /// - Dependencies: `feeds`.
-    package func message(id: String) -> Message? {
-        for feed in feeds.values {
-            if let message = feed.messages.first(where: { $0.id == id }) {
-                return message
-            }
-        }
-        return nil
-    }
-
-    /// Session that owns a message. Streaming callbacks identify their turn by
-    /// message id and must resolve the chat from it, because the visible feed
-    /// may be a different conversation.
-    /// - Input: id сообщения.
-    /// - Output: id сессии, в ленте которой оно лежит, или nil.
-    /// - What: по нему стриминговые колбэки находят свой чат.
-    /// - Dependencies: `feeds`.
-    package func sessionID(owningMessageID: String) -> String? {
-        feeds.first(where: { $0.value.messages.contains { $0.id == owningMessageID } })?.key
-    }
-
-    /// Whether the session already has a loaded feed (cached, not necessarily
-    /// shown). Selecting such a chat must not re-read and replace its history:
-    /// a background stream may be ahead of the last database write.
-    /// - Input: id сессии.
-    /// - Output: true, если у сессии уже есть непустая лента в памяти.
-    /// - What: защищает фоновый стрим от перечитывания истории из базы.
-    /// - Dependencies: `feeds`.
-    package func hasLoadedMessages(sessionID: String) -> Bool {
-        !(feeds[sessionID]?.messages.isEmpty ?? true)
-    }
-
     // MARK: - Mutation
 
     /// - Input: сообщение.
@@ -343,46 +334,6 @@ package class MessageStore: ObservableObject {
         } else {
             AppLog.append("📝 MessageStore.append: saving message \(message.id) to session \(key)")
             saveHistoryMessage(message, sessionID: key)
-        }
-        refreshStreamingSessions()
-    }
-
-    /// - Input: id сообщения и замыкание правки.
-    /// - Output: нет; сообщение изменено в своей ленте (или в отложенных стримах после
-    ///   прыжка навигатора), запись в базу поставлена в очередь.
-    /// - What: ищет с конца видимой ленты; видимую панель перерисовывает не чаще
-    ///   кадра во время стрима, фоновые чаты её не трогают.
-    /// - Dependencies: `locateFeedMessage(id:)`, `publishChange(coalescing:)`,
-    ///   `streamingWriter.note`, `refreshStreamingSessions`.
-    package func update(id: String, mutate: (inout Message) -> Void) {
-        // S1: стримящееся сообщение почти всегда последнее в видимой ленте —
-        // ищем с конца и сначала там, а не перебором всех лент на каждый чанк.
-        if let (key, index) = locateFeedMessage(id: id) {
-            let wasStreaming = feeds[key]!.messages[index].isStreaming
-            // S11: чанк чужого (фонового) чата видимую панель не трогает.
-            if key == visibleKey { publishChange(coalescing: wasStreaming) }
-            mutate(&feeds[key]!.messages[index])
-            let message = feeds[key]!.messages[index]
-            if !key.isEmpty {
-                // Раньше здесь был прямой saveMessage на каждый чанк ответа —
-                // десятки тяжёлых SQLite-транзакций в секунду и дёрганье чата.
-                streamingWriter.note(message, sessionID: key)
-            }
-            // Полный обход лент нужен, только когда сменился флаг стрима.
-            if wasStreaming != message.isStreaming {
-                refreshStreamingSessions()
-            }
-            return
-        }
-        // F-R7-2: стрим, вытесненный прыжком навигатора в detachedStash, —
-        // дельты и финал долетают до него здесь, а не теряются молча.
-        guard let key = feeds.first(where: { $0.value.detachedStreaming.contains { $0.id == id } })?.key,
-              let index = feeds[key]?.detachedStreaming.firstIndex(where: { $0.id == id }) else { return }
-        if key == visibleKey { objectWillChange.send() }
-        mutate(&feeds[key]!.detachedStreaming[index])
-        let message = feeds[key]!.detachedStreaming[index]
-        if !key.isEmpty {
-            streamingWriter.note(message, sessionID: key)
         }
         refreshStreamingSessions()
     }
@@ -564,10 +515,18 @@ package class MessageStore: ObservableObject {
 
     // MARK: - Durable history status
 
-    private(set) var unsavedHistoryIDs: [String: Set<String>] = [:]
+    private var unsavedHistoryIDs: [String: Set<String>] = [:]
 
     package var hasUnsavedHistoryChanges: Bool {
         unsavedHistoryIDs[visibleKey]?.isEmpty == false
+    }
+
+    /// - Input: the owning chat, not necessarily the currently visible one.
+    /// - Output: IDs whose most recent history write was not acknowledged.
+    /// - What: lets the local reload distinguish an old SQLite copy from a retained unsaved row.
+    /// - Dependencies: `unsavedHistoryIDs`.
+    func unacknowledgedHistoryIDs(sessionID: String) -> Set<String> {
+        unsavedHistoryIDs[sessionID] ?? []
     }
 
     /// - Input: снимок сообщения и его чат.

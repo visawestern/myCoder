@@ -84,6 +84,7 @@ struct DirectTransportAttempt {
                 silenceMinutes: silenceMinutes,
                 silenceClock: silenceClock,
                 tools: request.tools,
+                requireValidToolStream: true,
                 reconnectSignal: reconnectSignal,
                 retryNow: retryNow,
                 quotaGate: quotaGate,
@@ -103,11 +104,7 @@ struct DirectTransportAttempt {
                     // При «Стоп» поток событий уже может быть закрыт.
                     if let consoleSessionID {
                         Task {
-                            if let console {
-                                await console.record(consoleSessionID, line)
-                            } else {
-                                await ChatConsoleLog.record(consoleSessionID, line)
-                            }
+                            await console?.record(consoleSessionID, line)
                         }
                     } else {
                         continuation.yield(.console(line))
@@ -126,9 +123,11 @@ struct DirectTransportAttempt {
                     }
                     if let usage = update.usage { continuation.yield(.usage(usage)) }
                 })
+            try Task.checkCancellation()
             publish(result, textOnly: rejectedTools.withLock { $0 }, to: continuation)
             return result
         } catch let error as DirectChatError {
+            try Task.checkCancellation()
             guard case .http(let status, _) = error,
                   [400, 405, 422, 501].contains(status),
                   status == 501 || ModelRotationLogic.classify(error) == .broken else { throw error }
@@ -160,6 +159,7 @@ struct DirectTransportAttempt {
                 continuation.yield(.notice(L.t("Provider rejected native tools (HTTP 400): falling back to text tool emulation")))
                 fallback = try await completion(true)
             }
+            try Task.checkCancellation()
             continuation.yield(.text(fallback.content))
             publish(fallback, textOnly: textOnly, to: continuation)
             return fallback

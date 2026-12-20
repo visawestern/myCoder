@@ -36,7 +36,7 @@ extension MessageStore {
 
         let dropCount = feed.messages.count - maxVisible
         let dropped = feed.messages.prefix(dropCount)
-        let unsaved = unsavedHistoryIDs[key] ?? []
+        let unsaved = unacknowledgedHistoryIDs(sessionID: key)
         guard !dropped.contains(where: { $0.isStreaming || unsaved.contains($0.id) }) else { return }
         if let start = feed.windowStart {
             // A windowed feed remembers its global position, so dropping rows
@@ -75,20 +75,21 @@ extension MessageStore {
     /// Publish a change, at most once per frame while a reply streams.
     ///
     /// - Input: `coalescing` — true for a delta of a streaming message.
-    /// - Output: none; `objectWillChange` fires now or once more next frame.
+    /// - Output: true only when `objectWillChange` fired synchronously, false if coalesced or deferred.
     /// - What: S2 — tokens arrive dozens of times a second; re-rendering the
     ///   chat for each one starved the main thread and the stream stuttered.
     ///   Every other change publishes immediately.
     /// - Dependencies: `ChatWindowLogic.shouldPublishStreamingNow`.
-    package func publishChange(coalescing: Bool) {
+    @discardableResult
+    package func publishChange(coalescing: Bool) -> Bool {
         let now = ProcessInfo.processInfo.systemUptime
         guard coalescing,
               !ChatWindowLogic.shouldPublishStreamingNow(lastPublish: lastStreamingPublishAt, now: now) else {
             lastStreamingPublishAt = now
             objectWillChange.send()
-            return
+            return true
         }
-        guard !isStreamingPublishScheduled else { return }
+        guard !isStreamingPublishScheduled else { return false }
         isStreamingPublishScheduled = true
         let delay = max(0, ChatWindowLogic.streamingPublishInterval - (now - lastStreamingPublishAt))
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
@@ -97,5 +98,6 @@ extension MessageStore {
             self.lastStreamingPublishAt = ProcessInfo.processInfo.systemUptime
             self.objectWillChange.send()
         }
+        return false
     }
 }

@@ -37,7 +37,10 @@ extension DestructiveCommandGuard {
         let chars = Array(command)
         var index = 0
         while index < chars.count {
-            guard chars[index] == ">" else { index += 1; continue }
+            guard chars[index] == ">" else {
+                index += 1
+                continue
+            }
             index += 1
             while index < chars.count, chars[index] == ">" || chars[index] == "|" || chars[index] == " " {
                 index += 1
@@ -219,8 +222,14 @@ extension DestructiveCommandGuard {
         var positional: [String] = []
         var skipNext = false
         for arg in lowered {
-            if skipNext { skipNext = false; continue }
-            if ["-r", "--repo", "--hostname"].contains(arg) { skipNext = true; continue }
+            if skipNext {
+                skipNext = false
+                continue
+            }
+            if ["-r", "--repo", "--hostname"].contains(arg) {
+                skipNext = true
+                continue
+            }
             if !arg.hasPrefix("-") { positional.append(arg) }
         }
         guard let group = positional.first else { return nil }

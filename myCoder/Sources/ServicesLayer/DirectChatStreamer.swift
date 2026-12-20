@@ -5,8 +5,10 @@ import MyCoderStorage
 import FoundationNetworking
 #endif
 
-/// Диагностика сырых ответов сервера (SSE-строки, обновления, итерации
-/// агента). Включается в настройках (General) или переменной окружения
+/// Диагностика потока (метаданные SSE, обновления, итерации агента).
+/// Файловые записи Direct о запросах и строках потока не содержат адресов,
+/// заголовков или тел; просмотр сырого ответа в интерфейсе не меняется.
+/// Включается в настройках (General) или переменной окружения
 /// `MYCODER_LOG_SSE=1` для отладки без UI; пишет в
 /// `~/.mycoder/logs/diagnostics/` через общий `LogFile` с ротацией и
 /// маскированием секретов (книга, п. 5.3).
@@ -35,6 +37,22 @@ package enum StreamDiagnostics {
 
     /// Совместимость с прежними call-site: включена ли диагностика сейчас.
     package static var isEnabled: Bool { diagnosticsEnabled() }
+
+    /// - Input: byte count of the encoded request body.
+    /// - Output: POST method and count, with no URL, headers or body text.
+    /// - What: builds the metadata-only Direct request file trace.
+    /// - Dependencies: none.
+    package static func directRequestMetadata(bodyBytes: Int) -> String {
+        "[REQ] POST bodyBytes=\(bodyBytes)"
+    }
+
+    /// - Input: UTF-8 byte count of one received stream line.
+    /// - Output: SSE line count without response content.
+    /// - What: builds the file trace without changing the line passed to the decoder.
+    /// - Dependencies: none.
+    package static func directStreamLineMetadata(bytes: Int) -> String {
+        "[SSE] lineBytes=\(bytes)"
+    }
 
     /// - Input: строка, канал, домашняя папка и дом настроек (для тестов).
     /// - Output: нет.
@@ -127,6 +145,7 @@ package enum DirectChatStreamer {
         silenceMinutes: Int = 10,
         silenceClock: StreamSilenceClock = .live,
         tools: [ToolSchema]? = nil,
+        requireValidToolStream: Bool = false,
         reconnectSignal: StreamReconnectSignal? = nil,
         retryNow: RetryNowSignal? = nil,
         retrySleep: @Sendable (TimeInterval) async throws -> Void = RequestRetryPolicy.defaultSleep,
@@ -254,7 +273,7 @@ package enum DirectChatStreamer {
                 tools: activeTools
             ).encoded()
             if StreamDiagnostics.isEnabled {
-                StreamDiagnostics.log("[REQ] \(url) body=\(String(data: request.httpBody ?? Data(), encoding: .utf8) ?? "")")
+                StreamDiagnostics.log(StreamDiagnostics.directRequestMetadata(bodyBytes: request.httpBody?.count ?? 0))
             }
 
             // Один сетевой запрос (п. 1.3): чтение и сторож тишины идут
@@ -273,8 +292,10 @@ package enum DirectChatStreamer {
             let watch = StreamSilenceWatch(
                 minutes: silenceMinutes, clock: silenceClock, reconnectSignal: reconnectSignal,
                 onSilence: onSilence, onSilenceCard: onSilenceCard)
+            let readCompletedNormally: Bool
             do {
                 try await runWatchedAttempt(input, box: box, watch: watch, onConsole: onConsole, onUpdate: onUpdate)
+                readCompletedNormally = true
             } catch let error as URLError where error.code != .cancelled && !box.responded && !box.reconnectRequested {
                 // Соединение не открылось (сеть, DNS, прокси): повтор по
                 // политике п. 1.2, а после частичного ответа — на месте.
@@ -287,6 +308,7 @@ package enum DirectChatStreamer {
                 let interrupted = box.reconnectRequested
                     || (!Task.isCancelled && (error is URLError || error is StreamInterruption))
                 guard interrupted else { throw error }
+                readCompletedNormally = false
             }
             await MainActor.run { onSilence?(nil) }
 
@@ -350,21 +372,18 @@ package enum DirectChatStreamer {
                 continue
             }
 
-            // An in-band error invalidates the entire attempt, even if an
-            // earlier delta already looked like a complete tool call. Never
-            // commit or replay those arguments after a failed continuation.
-            if let streamError = box.streamError {
-                let failure = DirectChatError.http(status: 503, body: streamError)
-                guard box.isEmpty else { throw failure }
-                try await retryContinuation(failure)
-                continue
-            }
             // A provider that ignored `stream: true` sent one JSON body.
             let fallback = box.sawDataLine ? nil : box.fallbackResult(contextBytes: attemptContextBytes)
             // «Переподключить сейчас» при пустом ответе — не ошибка, а
             // немедленное переподключение (ниже, как нетерминальный конец).
             guard fallback != nil || !box.isEmpty || box.reconnectRequested else {
-                try await retryContinuation(box.sawDataLine ? DirectChatError.emptyResponse : .decode)
+                // The provider reported an error inside the stream: surface its
+                // text (retryable like a gateway failure) instead of "empty".
+                if let streamError = box.streamError {
+                    try await retryContinuation(DirectChatError.http(status: 503, body: streamError))
+                } else {
+                    try await retryContinuation(box.sawDataLine ? DirectChatError.emptyResponse : .decode)
+                }
                 continue
             }
 
@@ -383,6 +402,15 @@ package enum DirectChatStreamer {
             }
 
             // EOF без [DONE] и без finish_reason = прерванный стрим.
+            // Raw stream diagnostics retain partial frames. Executing adapters must
+            // reject a failed tool call before reconnect, repair or dispatch. Plain
+            // text retains the normal recovery and incomplete-answer warning below.
+            if requireValidToolStream, let error = box.streamError,
+               !combinedToolCalls.isEmpty || WebToolCallRepairLogic.looksLikeToolCallAttempt(combinedContent)
+                    || !WebToolProtocolEmulator.parseToolCalls(from: combinedContent).isEmpty {
+                throw DirectChatError.http(status: 503, body: error)
+            }
+
             let terminal = fallback != nil || box.sawDone || box.finishReason != nil
             if !terminal {
                 reconnectCount += 1
@@ -458,7 +486,18 @@ package enum DirectChatStreamer {
                     tokens: usage.promptTokens + usage.completionTokens
                 )
             }
-            await MainActor.run { onUpdate(final) }
+            // A final [DONE] can follow an in-band error. Keep the partial
+            // answer and existing outcome, but do not present that text without a warning.
+            let incompleteAfterStreamError = onNotice != nil && readCompletedNormally
+                && !box.reconnectRequested && box.streamError != nil
+                && part.rawEvents.last == "[DONE]" && part.finishReason == nil && part.toolCalls.isEmpty
+                && ProviderResponseValidationLogic.hasVisibleContent(ToolProtocolStripping.visibleText(from: part.content))
+            await MainActor.run {
+                onUpdate(final)
+                if incompleteAfterStreamError && !Task.isCancelled {
+                    onNotice?(L.t("The provider reported a stream error. The answer may be incomplete."))
+                }
+            }
             return DirectChatResult(
                 content: combinedContent,
                 reasoning: combinedReasoning.isEmpty ? nil : combinedReasoning,
@@ -466,8 +505,35 @@ package enum DirectChatStreamer {
                 rawEvents: allRawEvents,
                 finishReason: part.finishReason,
                 toolCalls: combinedToolCalls,
-                continuationsUsed: continuationCount
+                continuationsUsed: continuationCount,
+                wireEvidence: part.wireEvidence.retainingContribution(
+                    readCompleted: readCompletedNormally && !box.reconnectRequested,
+                    combined: combinedContent, previousBytes: previousBytes)
             )
         }
+    }
+}
+
+extension DirectChatResult.WireEvidence {
+    /// - Input: physical read status, joined answer, and its length before joining the last fragment.
+    /// - Output: credit only when that clean terminal actually contributed new visible bytes.
+    /// - What: an empty terminal or a repeated fragment cannot credit text recovered from previous attempts.
+    /// - Dependencies: ProviderResponseValidationLogic, ToolProtocolStripping.
+    func retainingContribution(readCompleted: Bool, combined: String, previousBytes: Int) -> Self {
+        guard self == .cleanTerminal, readCompleted, combined.utf8.count > previousBytes else {
+            return .unverified
+        }
+        if previousBytes == 0 {
+            // The turn engine already validates the full text once more for presentation.
+            return ProviderResponseValidationLogic.hasVisibleContent(combined) ? self : .unverified
+        }
+        // Use the same complete-message projection as the chat. A status or tool
+        // block can cross the read boundary, so stripping a detached tail is unsafe.
+        let prior = String(decoding: combined.utf8.prefix(previousBytes), as: UTF8.self)
+        let before = ToolProtocolStripping.visibleText(from: prior)
+        let after = ToolProtocolStripping.visibleText(from: combined)
+        guard after.utf8.starts(with: before.utf8) else { return .unverified }
+        let addedVisible = String(decoding: after.utf8.dropFirst(before.utf8.count), as: UTF8.self)
+        return ProviderResponseValidationLogic.hasVisibleContent(addedVisible) ? self : .unverified
     }
 }

@@ -188,7 +188,7 @@ struct ComponentsSmokeTests {
             BottomInputBar(messageText: .constant(""),
                            onSend: {}, onStop: {},
                            attachmentStore: MessageAttachmentStore(),
-                           expectedTaskStore: ExpectedTaskStore.shared,
+                           expectedTaskStore: state.environment.expectedTasks,
                            showFilePicker: .constant(false),
                            messageQueue: MessageQueue()),
             state: state, sizes: [CGSize(width: 800, height: 120)])
@@ -196,7 +196,7 @@ struct ComponentsSmokeTests {
             BottomInputBar(messageText: .constant("запрос"),
                            onSend: {}, onStop: {}, isLoading: true,
                            attachmentStore: MessageAttachmentStore(),
-                           expectedTaskStore: ExpectedTaskStore.shared,
+                           expectedTaskStore: state.environment.expectedTasks,
                            showFilePicker: .constant(true),
                            messageQueue: MessageQueue(),
                            contextUsage: ContextUsage(usedTokens: 1000, limitTokens: 2000),

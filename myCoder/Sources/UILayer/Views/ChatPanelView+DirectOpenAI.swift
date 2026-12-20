@@ -80,6 +80,9 @@ extension ChatPanelView {
         // Мост браузера обязателен: без него browser_fetch отвечает
         // «bridge not available» даже при живом движке (живой прогон
         // 2026-11-04: mercury-3 ушёл на web_fetch).
+        // Фоновые команды приложения (книга, п. 3.4): нужны замыканиям хода
+        // вне главного актора, поэтому берутся заранее.
+        let backgroundCommands = appState.environment.toolServices.backgroundCommands
         var executor = ProjectWebToolExecutor.bridged(
             projectRoot: projectRoot,
             accessLevel: appState.effectiveAccessLevel,
@@ -88,7 +91,8 @@ extension ChatPanelView {
             isProjectless: isProjectlessTurn,
             tabKey: browserToolTabKey,
             planWorkspaceRedirect: agentMode == .plan,
-            console: appState.environment.console
+            console: appState.environment.console,
+            services: appState.environment.toolServices
         )
         executor.projectlessWritePrompt = { suggested in
             await self.promptCreateProjectForFileWrite(
@@ -128,7 +132,7 @@ extension ChatPanelView {
             },
             onProviderHealth: { providerID, state in
                 guard appState.environment.turnPhases.isActive(turn) else { return }
-                ProviderHealthStore.shared.record(state, providerID: providerID)
+                appState.environment.providerHealth.record(state, providerID: providerID)
             },
             retryNow: retryNowSignal,
             consoleSessionID: sendSessionID,
@@ -174,28 +178,38 @@ extension ChatPanelView {
             phases: appState.environment.turnPhases, turn: turn)
         // Ремонт битого текстового вызова (п. 2.4) — движок зовёт его только
         // в ходе без нативных tools (п. 2.1).
+        let planWorkspaceRedirect = executor.planWorkspaceRedirect
         let repairer = toolCallRepairService(sessionID: sendSessionID, model: model, turnID: assistantID).engineRepairer()
         let nativeTools = instruction.contract.nativeTools(supported: ProviderCapabilityGates.canUseTools(
             modelID: model, providerID: primary.providerID,
             providers: appState.serverProviders, customProviders: appState.customProviders))
         do {
-            try await DirectTurnService.run(
+            let completion = try await DirectTurnService.run(
                 messages: msgs, model: model, nativeTools: nativeTools,
                 transport: transport, tools: tools, repairer: repairer,
-                sessionID: sendSessionID, phases: phases, turn: turn
+                sessionID: sendSessionID, phases: phases, turn: turn, backgroundCommands: backgroundCommands
             ) { event in
                 await self.reduceEngineEvent(
                     event, assistantID: assistantID, sessionID: sendSessionID,
                     projectRoot: projectRoot,
                     isProjectless: isProjectlessTurn,
-                    state: engineState, turn: turn, waitingText: waitingText)
+                    state: engineState, turn: turn,
+                    planWorkspaceRedirect: planWorkspaceRedirect, waitingText: waitingText)
             }
             // Финальная инъекция: фоновая задача могла завершиться уже
             // после последнего ответа модели.
             await MainActor.run {
                 guard self.appState.environment.turnPhases.isActive(turn), !Task.isCancelled else { return }
                 let reasoning = DirectChatClient.mergedReasoning(engineState.reasoningChunks)
+                // This presentation receipt must match the feed chosen by update.
+                // A detached or missing row can still take the old write path below.
+                let ownsAssistantRow = finishesTurn && turn.sessionID != nil && turn.assistantID == assistantID
+                    && turn.sessionID == sendSessionID
+                    && self.messageStore.locateFeedMessage(id: assistantID)?.0 == turn.sessionID
+                var didWriteOwnAssistant = false
                 self.messageStore.update(id: assistantID) { msg in
+                    // A synchronous change notification may have replaced the captured row.
+                    didWriteOwnAssistant = ownsAssistantRow && msg.id == assistantID && msg.role == .assistant
                     msg.content = ToolProtocolStripping.visibleText(from: engineState.finalText)
                     msg.usage = engineState.finalUsage
                     msg.rawResponses = engineState.allRawEvents.isEmpty ? nil : engineState.allRawEvents
@@ -208,7 +222,11 @@ extension ChatPanelView {
                     msg.setStreaming(false)
                 }
                 if finishesTurn {
-                    self.appState.endGeneration(turn)
+                    let accepted = self.appState.endGeneration(turn)
+                    if completion == .finalAnswer, accepted, didWriteOwnAssistant,
+                       let winner = transport.lastSuccessfulAssignment() {
+                        rotationPresentation.recordCompleted(winner, for: turn, didWriteOwnAssistant: true, phases: phases)
+                    }
                     if self.currentAssistantMessageID == assistantID {
                         self.appState.isLoading = false
                         self.streamingText = ""

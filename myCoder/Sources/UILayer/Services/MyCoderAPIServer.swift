@@ -7,6 +7,9 @@ private let apiLog = OSLog(subsystem: "com.mycoder.app", category: "api")
 /// Local HTTP API server for myCoder testing and integration.
 /// Provides endpoints to list providers/models/chats and send messages.
 package final class MyCoderAPIServer {
+    /// Общий экземпляр процесса (книга, п. 3.4): локальный API слушает один
+    /// порт, второй сервер спорил бы за него. Состояние окна берётся через
+    /// `currentAppState()`, тесты подставляют своё `appStateProvider`.
     package static let shared = MyCoderAPIServer()
     package static let fixedPort: UInt16 = 8766
     /// Deadline for `POST /api/context-preview`. The preview runs the real

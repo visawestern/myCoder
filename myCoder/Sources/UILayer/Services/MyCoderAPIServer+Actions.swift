@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderServices
 
 extension MyCoderAPIServer {
     /// - Input: нет.
@@ -78,7 +79,7 @@ extension MyCoderAPIServer {
         guard await Self.mainRead({ currentAppState() != nil }) else {
             return ["error": "app not ready"]
         }
-        var providers: [[String: Any]] = []
+        let providers: [[String: Any]] = []
         
         // Web providers
         
@@ -123,7 +124,7 @@ extension MyCoderAPIServer {
     package func handleSend(body: String) async -> String {
         guard let data = body.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let message = json["message"] as? String else {
+              let message = json["message"] as? String, !message.isEmpty else {
             return jsonResponse(["error": "message is required"])
         }
         
@@ -138,7 +139,8 @@ extension MyCoderAPIServer {
         // Resolve, apply and dispatch atomically on the main actor.
         let result = await Self.mainRead {
             Self.dispatchAPISend(appState: appState, providerId: providerId,
-                                 modelId: modelId, chatId: chatId, message: message)
+                                 modelId: modelId, chatId: chatId, message: message,
+                                 headless: json["headless"] as? Bool == true)
         }
         let target: ResolvedSendTarget
         switch result {
@@ -155,6 +157,9 @@ extension MyCoderAPIServer {
     }
 
     package enum APISendRefusal: String, Error {
+        case unsupported = "Headless chat requires an enabled direct API provider and model"
+        case busy = "This chat already has an active turn"
+        case saveFailed = "Cannot store this API turn"
         case retired = "This provider is no longer supported. Select a direct API provider for the chat before sending."
         case readOnly = "subagent chat is read-only"
         case chatNotFound = "Target chat was not found. Omit chatId to create a new chat."
@@ -166,7 +171,7 @@ extension MyCoderAPIServer {
     /// - Dependencies: `resolveSendTargets`, chat metadata and `SubagentChatAccessLogic`.
     @MainActor
     package static func dispatchAPISend(appState: AppState, providerId: String?, modelId: String?,
-                                        chatId: String?, message: String) -> Result<ResolvedSendTarget, APISendRefusal> {
+                                        chatId: String?, message: String, headless: Bool = false) -> Result<ResolvedSendTarget, APISendRefusal> {
         let requestedChatID = chatId.flatMap { $0.isEmpty ? nil : $0 }
         let named = requestedChatID.flatMap { id in
             appState.sessions.first { $0.id == id }
@@ -184,12 +189,12 @@ extension MyCoderAPIServer {
         }
         let target = resolveSendTargets(appState: appState, providerId: explicit.isEmpty ? nil : explicit,
                                         modelId: modelId, chatId: chatId, message: message)
-        NotificationCenter.default.post(name: .apiSendRequested, object: nil,
-                                        userInfo: ["message": message, "chatId": target.chatID])
-        return .success(target)
+        return deliver(target, message: message, headless: headless, state: appState)
     }
 
     package struct ResolvedSendTarget {
+        var receipt: HeadlessDirectTurns.Receipt?
+        var previousID: String?
         package let chatID: String
         package let providerID: String
         package let modelID: String

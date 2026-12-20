@@ -4,8 +4,8 @@ import MyCoderCore
 
 /// Доказательство принадлежит одному открытию пункта. Держим только
 /// название, идентификатор и тип успешного вызова, без аргументов и вывода.
+/// Один журнал на `AppEnvironment` (книга, п. 3.4).
 package final class PlanEvidenceLedger: Sendable {
-    package static let shared = PlanEvidenceLedger()
     package static let maxCallsPerSession = 500
 
     struct Window: Equatable, Sendable {
@@ -30,6 +30,12 @@ package final class PlanEvidenceLedger: Sendable {
     /// Сериализуем чтение, проверку и сохранение, в том числе для task_create/update.
     /// Вызовы внешних инструментов выполняются вне этой блокировки.
     private let writes = Mutex<Void>(())
+
+    /// - Input: нет.
+    /// - Output: пустой журнал.
+    /// - What: свой журнал у каждого `AppEnvironment` и теста.
+    /// - Dependencies: нет.
+    package init() {}
 
     /// - Input: синхронная операция со списком задач.
     /// - Output: итог вызова.

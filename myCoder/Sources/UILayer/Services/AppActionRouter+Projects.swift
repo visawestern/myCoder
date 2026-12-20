@@ -26,7 +26,7 @@ extension AppActionRouter {
         appState.createNewProject(name: name, path: path)
         appState.openNewProjectTab(path: path, mode: mode)
         if mode == .wizard {
-            _ = try SpecWizardSessionStore.shared.session(
+            _ = try appState.uiServices.specWizard.session(
                 projectPath: path,
                 projectName: name,
                 appState: appState
@@ -41,7 +41,7 @@ extension AppActionRouter {
         ]
         if mode == .wizard {
             result["wizard"] = NSNull()
-            let session = try SpecWizardSessionStore.shared.session(
+            let session = try appState.uiServices.specWizard.session(
                 projectPath: path,
                 projectName: name,
                 appState: appState
@@ -126,7 +126,7 @@ extension AppActionRouter {
         let name = appState.workspaces.first(where: {
             ChatSession.normalizedPath($0.path) == path
         })?.name ?? (path as NSString).lastPathComponent
-        return try SpecWizardSessionStore.shared.session(
+        return try appState.uiServices.specWizard.session(
             projectPath: path,
             projectName: name,
             appState: appState

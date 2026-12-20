@@ -213,31 +213,37 @@ struct WebToolsClaudeParityTests {
 
     @Test func taskCreateListUpdateRoundTrip() async throws {
         let root = try makeTempRoot(prefix: "mimo-parity")
+        defer { try? FileManager.default.removeItem(at: root) }
         let exec = ProjectWebToolExecutor(projectRoot: root.path, accessLevel: .fullAccess)
-        let created = await exec.execute(
-            WebToolCall(name: "task_create", arguments: ["content": "Write tests"]))
-        #expect(created.hasPrefix("ok"), "create must succeed, got: \(created)")
+        let title = "Write tests.txt"
+        let created = await exec.execute(WebToolCall(name: "task_create", arguments: ["content": title]))
+        try #require(created.hasPrefix("ok:"), "create must succeed, got: \(created)")
         let listed = await exec.execute(WebToolCall(name: "task_list", arguments: [:]))
-        #expect(listed.contains("Write tests"))
-        #expect(listed.contains("pending"))
-        // Extract the generated id from the first checklist line
-        // "[pending] <id>: ..." (the list may have a "## Session checklist"
-        // header before it — skip non-todo lines).
-        let id = listed.split(separator: "\n")
-            .first { $0.hasPrefix("[pending]") || $0.contains("): ") }?
-            .split(separator: ":")
-            .first
-            .map { String($0).replacingOccurrences(of: "[pending] ", with: "")
-                .trimmingCharacters(in: .whitespaces) }
-            ?? ""
-        #expect(!id.isEmpty)
-        // Книга 1.5: completed принимается только после реальной работы по пункту.
-        _ = await exec.execute(WebToolCall(name: "list_dir", arguments: ["path": "."]))
-        let updated = await exec.execute(
-            WebToolCall(name: "TaskUpdate", arguments: ["id": id, "status": "done"]))
-        #expect(updated.contains("completed"), "done must normalize to completed, got: \(updated)")
+        let row = try #require(listed.split(separator: "\n").first {
+            $0.hasPrefix("[pending] ") && $0.hasSuffix(": \(title)")
+        })
+        let id = String(row.dropFirst("[pending] ".count).dropLast(": \(title)".count))
+        try #require(!id.isEmpty)
+
+        let start = await exec.execute(WebToolCall(name: "task_update", arguments: ["id": id, "status": "in_progress"]))
+        try #require(start.hasPrefix("ok: updated task \(id) [in_progress]:"))
+        let done = WebToolCall(name: "TaskUpdate", arguments: ["id": id, "status": "done"])
+        let unrelated = await exec.execute(WebToolCall(name: "list_dir", arguments: ["path": "."]))
+        #expect(!unrelated.hasPrefix("error:"))
+        let rejected = await exec.execute(done)
+        #expect(rejected.hasPrefix("error: task \(id) stays [in_progress]:"))
+        let afterRefusal = await exec.execute(WebToolCall(name: "task_list", arguments: [:]))
+        #expect(afterRefusal.split(separator: "\n").contains("[in_progress] \(id): \(title)"))
+
+        let work = await exec.execute(WebToolCall(name: "write_file",
+            arguments: ["path": "tests.txt", "content": "synthetic test evidence"]))
+        try #require(work.hasPrefix("ok:"))
+        #expect(try String(contentsOf: root.appendingPathComponent("tests.txt"), encoding: .utf8) == "synthetic test evidence")
+        let updated = await exec.execute(done)
+        #expect(updated.hasPrefix("ok: updated task \(id) [completed]:"))
+        #expect(updated.contains("completed with evidence: todo \(id)"))
         let relisted = await exec.execute(WebToolCall(name: "task_list", arguments: [:]))
-        #expect(relisted.contains("completed"))
+        #expect(relisted.split(separator: "\n").contains("[completed] \(id): \(title)"))
     }
 
     @Test func taskUpdateMissingIdErrorsHonestly() async throws {

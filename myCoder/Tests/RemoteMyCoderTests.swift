@@ -65,10 +65,8 @@ struct RemoteMyCoderTests {
     @MainActor
     @Test func actionsDriveRemoteController() async throws {
         let fake = FakeRemoteController()
-        let original = RemoteActionRuntime.controller
-        RemoteActionRuntime.controller = fake
-        defer { RemoteActionRuntime.controller = original }
-        let state = AppState(defaults: TestDefaults("remote"))
+        let state = AppState(defaults: TestDefaults("remote"),
+                             uiServices: AppUIServices(remote: fake))
         let router = AppActionRouter.shared
         let key = RemoteCipher.makeSessionKey().base64EncodedString()
 

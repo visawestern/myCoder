@@ -45,7 +45,7 @@ package enum ProjectOpenIntegrity {
     /// - Dependencies: `FileManager.default`, `ProjectOpenIntegrityResult`, `ProjectDatabaseManager.currentDatabaseURL`, `SQLite`, `Connection`, `ProjectDatabaseManager.integrityQuickCheck`
     package static func checkOnOpen(
         projectPath: String,
-        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+        homeDirectory: URL
     ) -> ProjectOpenIntegrityResult {
         let dbURL = ProjectDatabaseManager.currentDatabaseURL(homeDirectory: homeDirectory)
         guard FileManager.default.fileExists(atPath: dbURL.path) else { return .ok }
@@ -90,7 +90,9 @@ package enum ProjectOpenIntegrity {
         guard let handle = AppLog.attempt("Open \(url.lastPathComponent) for header check", {
             try FileHandle(forReadingFrom: url)
         }) else { return false }
-        defer { try? handle.close() } // best-effort: closing a read-only handle; the header is already read
+        defer {
+            AppLog.attempt("Close \(url.lastPathComponent) after the header check") { try handle.close() }
+        }
         guard let header = AppLog.attempt("Read header of \(url.lastPathComponent)", {
             try handle.read(upToCount: 16)
         }) ?? nil else { return false }

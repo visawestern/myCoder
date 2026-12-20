@@ -8,7 +8,7 @@ extension ChatPanelView {
     ///   `isProject` — открыт ли проект; `agentMode` — режим агента;
     ///   `message` — запрос пользователя; `localPlan` — план внутренней
     ///   модели; `priorTurns` — прежние ходы чата; `isGoalTurn` — ход
-    ///   внутри автономной цели.
+    ///   внутри автономной цели; `archive` — архив промптов окружения.
     /// - Output: `TurnDelivery.Instruction` — текст инструкции и разметка
     ///   блоков для журнала сборки контекста.
     /// - What: выбирает harness по «запрос + план + предыдущий запрос».
@@ -24,6 +24,7 @@ extension ChatPanelView {
         message: String,
         localPlan: LocalQueryPlanResult?,
         priorTurns: [ChatHistoryBuilder.Turn],
+        archive: PromptArchiveService,
         isGoalTurn: Bool = false,
         contextLimitTokens: Int = 0,
         forceAllTools: Bool = false,
@@ -45,6 +46,7 @@ extension ChatPanelView {
             previousRequest: HarnessDecisionLogic.previousRequest(
                 turns: priorTurns, current: message),
             isGoalTurn: isGoalTurn,
+            archive: .automatic(archive),
             mcpTools: mcpTools,
             mcpUnavailable: mcpUnavailable
         )

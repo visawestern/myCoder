@@ -69,7 +69,7 @@ package enum AppLocalizationKey: String, CaseIterable {
     case deleteButton, cancelButton, deleteAllArchivedChats, compressDatabase
     case resetStorageTitle, resetAppCache, resetAppCacheConfirmTitle, resetButton
     case resetFullDatabase, resetFullDatabaseConfirmTitle, resetAppCacheWarning, resetFullDatabaseWarning
-    case resetPlanPathsTitle, archiveNow, loc180Days, locActiveChats
+    case resetPlanPathsTitle, resetStorageIncomplete, archiveNow, loc180Days, locActiveChats
     case locActiveDays, locAdd, locAddAnotherAccount, locAddFilesMycodercommands
     case locAddProvider, locAddProvider1, locAdjustTheDefaultFontSizeUsedCodePreviews, locApiKey
     case locAppUsage, locArchiveAfter, locArchived, locArchivedProjects
@@ -93,6 +93,7 @@ package enum AppLocalizationKey: String, CaseIterable {
     case locImagePreview, locInactiveChatsAreAutomaticallyArchivedAfterTheSe, locIndexNewFolders, locIndexRepositoriesForInstantGrep
     case locIndexing, locKeep, locLibrary, locLightCodeTheme
     case locLoadingChat, locLoadingMessages, locLoadingOlderMessages, locLocalProviders
+    case locLocalStrataHTTPAPI
     case locManageCustomModelProvidersAndViewServerconnecte, locManageMycoderAgentCommandFilesCommandsCanInvoke, locManagedBrowser, locMcpServers
     case locMessages, locMycoder, locModel, locModelDetails
     case locModelEffortAreChosenTheChatInputAfterConnecting, locModelSettings, locInternalModels, locInternalModelsDescription
@@ -115,6 +116,7 @@ package enum AppLocalizationKey: String, CaseIterable {
     case locProvidersYet, locRemoteConnection, locRemove, locRetry
     case locRouteModelMcpCommandtoolAndAppRendererEgressTra, locRunModelsLocallyViaOllamaOpencodeMycoderCliserv, locSearch, locSelectProviderFirst
     case locShowLineNumbers, locSkills, locSnapshots, locStorageDatabase
+    case locMigrationBackupsKept, locLocalQuotaWindowUntil
     case locStorageQuotaExceeded, locSwitchPlanAgent, locSystemPrompt, locTaskCompletionsAndSystemAlertsWillAppearHere
     case locTasksYet, locTestConnection, locThemeUsedForCodeBlocksWhileTheInterfaceDarkMode, locThemeUsedForCodeBlocksWhileTheInterfaceLightMod
     case locThinking, locThisWillPermanentlyDeleteAllArchivedChatsAndThe, locTimeRange, locTitle

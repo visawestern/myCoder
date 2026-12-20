@@ -305,7 +305,7 @@ struct LSPManagerTests {
 /// Обёртка ожидания с таймаутом: реальный LSP иногда думает секунды, и
 /// «молчащий» operation не должен подвешивать тест навсегда.
 private enum TimeoutBox {
-    static func run<T>(seconds: Double, _ body: @escaping () async throws -> T) async throws -> T {
+    static func run<T: Sendable>(seconds: Double, _ body: @escaping @Sendable () async throws -> T) async throws -> T {
         try await withThrowingTaskGroup(of: T.self) { group in
             group.addTask { try await body() }
             group.addTask {

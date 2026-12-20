@@ -127,6 +127,7 @@ package struct WorkspacesSectionHeader: View {
             ArchivedProjectsPopover()
                 .environmentObject(appState)
                 .environment(appState.environment)
+                .environment(appState.uiServices)
         }
     }
 

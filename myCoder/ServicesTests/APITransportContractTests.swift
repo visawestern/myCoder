@@ -10,6 +10,7 @@ import MyCoderTestSupport
 @Suite("2.2 · Контракт API-адаптеров")
 struct APITransportContractTests {
     enum Route: String, CaseIterable, Sendable { case direct, rotating }
+    enum FailedPayload: CaseIterable, Sendable { case empty, native, textTool }
     private typealias Provider = DirectChatStreamerSilenceTests.ScriptedSSEProtocol
     private typealias Step = DirectChatStreamerSilenceTests.Step
 
@@ -149,15 +150,42 @@ struct APITransportContractTests {
         #expect(Provider.requestCount(host: host) == 1)
     }
 
+    @Test("Оба адаптера сохраняют частичный текст с единственным предупреждением", arguments: Route.allCases)
+    func partialText(_ route: Route) async throws {
+        let host = fixture.uniqueHost()
+        defer { Provider.finish(host: host) }
+        let events = SendableBox<[TurnEvent]>([])
+        let writer = Writer()
+        let error = "data: {\"error\":{\"message\":\"interrupted\"}}\n\n"
+        let partial = fixture.chunk("Частичный ответ.") + error + error + "data: [DONE]\n\n"
+        let turn = engine(route, host: host, responses: [[.send(partial)]], writer: writer)
+        try await turn.run(request) { event in events.mutate { $0.append(event) } }
+        let warning = L.t("The provider reported a stream error. The answer may be incomplete.")
+        #expect(events.value.contains(.text("Частичный ответ.")))
+        #expect(events.value.filter { $0 == .notice(warning) }.count == 1)
+        #expect(Provider.requestCount(host: host) == 1)
+        #expect(writer.files.value.isEmpty)
+    }
+
     @Test("Ошибка SSE аннулирует и пустой ответ, и уже полученный вызов",
-          arguments: Route.allCases, [false, true])
-    func streamError(_ route: Route, _ withCall: Bool) async throws {
+          arguments: Route.allCases, FailedPayload.allCases)
+    func streamError(_ route: Route, _ payload: FailedPayload) async throws {
         let host = fixture.uniqueHost()
         defer { Provider.finish(host: host) }
         let events = SendableBox<[TurnEvent]>([])
         let writer = Writer()
         let error = "data: {\"error\":{\"message\":\"rate limit exceeded\"}}\n\ndata: [DONE]\n\n"
-        let partial = withCall ? try writes(["forbidden.txt"]).components(separatedBy: "\n\n")[0] + "\n\n" : ""
+        let partial: String
+        switch payload {
+        case .empty:
+            partial = ""
+        case .native:
+            partial = try writes(["forbidden.txt"]).components(separatedBy: "\n\n")[0] + "\n\n"
+        case .textTool:
+            let text = #"<tool_call>{"name":"write_file","arguments":{"path":"forbidden.txt","content":"x"}}</tool_call>"#
+            let frame = try JSONSerialization.data(withJSONObject: ["choices": [["delta": ["content": text]]]])
+            partial = "data: " + String(decoding: frame, as: UTF8.self) + "\n\n"
+        }
         let turn = engine(route, host: host, responses: [[.send(partial + error)], [.send(answer)]], writer: writer)
         do {
             try await turn.run(request) { event in events.mutate { $0.append(event) } }
@@ -190,7 +218,7 @@ struct APITransportContractTests {
             try await turn.run(request) { event in events.mutate { $0.append(event) } }
         }
         do {
-            try await task.value
+            _ = try await task.value
             Issue.record("Ожидалась отмена")
         } catch is CancellationError {}
         #expect(writer.files.value == ["a.txt"])

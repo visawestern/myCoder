@@ -1,4 +1,16 @@
+import Foundation
 import SwiftUI
+
+/// Isolates an inspector's lazy result and attempted-read state from a
+/// retained row in another store, visit, message or stored part layout.
+private struct ToolInspectorHistoryIdentity: Hashable {
+    let store: ObjectIdentifier
+    let bridge: ObjectIdentifier
+    let visit: UUID
+    let sessionID: String
+    let messageID: String
+    let recordIDs: [String]
+}
 
 /// Расширение `MessageRow`: рендер отдельных частей содержимого
 /// сообщения (text/reasoning/tool-call/compiled-context/image). Вынесено
@@ -28,7 +40,8 @@ extension MessageRow {
                     reasoning: text,
                     duration: nil,
                     isThinking: message.isStreaming && !MessageDisplayLogic.hasVisibleAnswer(message),
-                    spoilerID: spoilerID
+                    spoilerID: spoilerID,
+                    spoilers: environment?.spoilers
                 )
             }
         case .stepStart, .stepFinish:
@@ -41,11 +54,11 @@ extension MessageRow {
             compiledContextButton(text)
         case .orchestratorNote(let text):
             if !text.isEmpty {
-                OrchestratorNoteView(text: text, spoilerID: spoilerID)
+                OrchestratorNoteView(text: text, spoilerID: spoilerID, spoilers: environment?.spoilers)
             }
         case .contextAssembly(let report):
             if report.hasEntries {
-                ContextAssemblySpoilerView(report: report, spoilerID: spoilerID)
+                ContextAssemblySpoilerView(report: report, spoilerID: spoilerID, spoilers: environment?.spoilers)
             }
         case .image(let base64, let mimeType):
             if !base64.isEmpty {
@@ -91,11 +104,10 @@ extension MessageRow {
     /// - Output: нет.
     /// - What: просит ChatPanelView догрузить тяжёлые части сообщения из БД
     ///   (слоистая загрузка чата: спойлеры и контекст открываются по запросу).
-    /// - Dependencies: `Notification.Name.hydrateMessageParts`.
+    /// - Dependencies: `MessagePartsHydrationAction`.
+    @MainActor
     package func requestPartsHydration() {
-        NotificationCenter.default.post(
-            name: .hydrateMessageParts, object: nil,
-            userInfo: ["messageId": message.id])
+        partsHydration?.run(message.id)
     }
 
     /// Честная кнопка «Контекст», когда пакет не собран: показывает причину
@@ -169,14 +181,32 @@ extension MessageRow {
     /// - What: Спойлер одного вызова инструмента.
     /// - Dependencies: `ToolCallInspectorStep`, `View`, `SplitToolInspectorView`
     package func toolCallSpoiler(_ call: ToolCallInspectorStep) -> some View {
-        SplitToolInspectorView(
-            steps: [call],
-            messageID: message.id,
-            // Живость хода, а не текстовый стриминг: между итерациями тулов
-            // isStreaming падает, и спойлер рождался закрытым (2026-12-07).
-            isMessageLive: !message.isFinished,
-            spoilerID: "\(message.id)#call-\(call.id)"
-        )
+        toolInspector(steps: [call], spoilerID: "\(message.id)#call-\(call.id)")
+    }
+
+    /// - Input: steps in one spoiler and its stable disclosure ID.
+    /// - Output: an inspector whose lazy results belong to the row's exact history scope.
+    /// - What: scopes both grouped and single-call inspectors without altering inline tool output.
+    /// - Dependencies: `MessagePartsHydrationAction`, `SplitToolInspectorView`.
+    package func toolInspector(steps: [ToolCallInspectorStep], spoilerID: String) -> some View {
+        let owner = partsHydration
+        let records = message.litePartRecordIDs
+        let identity = owner.flatMap { bound in
+            records.map {
+                ToolInspectorHistoryIdentity(store: bound.store, bridge: bound.bridge, visit: bound.visitID,
+                                             sessionID: bound.sessionID, messageID: message.id, recordIDs: $0)
+            }
+        }
+        let snapshot = owner == nil ? nil : message.liteToolResultSnapshotID
+        let parts = snapshot == nil ? [:] : ToolResultReadLogic.eligibleParts(in: message)
+        let refreshed = ToolResultReadLogic.refreshingOwnedAvailability(
+            in: steps, eligible: parts, snapshotID: snapshot)
+        return SplitToolInspectorView(
+            steps: refreshed, messageID: message.id, isMessageLive: !message.isFinished,
+            spoilerID: spoilerID, spoilers: environment?.spoilers, eligibleResultParts: parts,
+            snapshotID: snapshot,
+            resultReader: { receipt in owner?.readToolResult(message.id, receipt) })
+            .id(identity)
     }
 
     /// Является ли шаг «plan-вопросом» без ответа.

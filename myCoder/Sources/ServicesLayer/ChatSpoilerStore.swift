@@ -37,8 +37,9 @@ package enum ChatSpoilerStateLogic {
 /// - Dependencies: нет.
 /// Потокобезопасность: словарь под `Mutex` (книга, п. 4.2) — стор зовётся
 /// и из init вью (nonisolated), и с главного потока рендера.
+/// Один стор на `AppEnvironment` (книга, п. 3.4): вью получают его от
+/// строки ленты параметром.
 package final class ChatSpoilerStore: Sendable {
-    package static let shared = ChatSpoilerStore()
 
     private let storage = Mutex<[String: Bool]>([:])
 

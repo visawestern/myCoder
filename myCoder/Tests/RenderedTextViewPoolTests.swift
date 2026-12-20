@@ -15,8 +15,15 @@ import Testing
 @Suite("RenderedTextViewPool: пул текстовых view", .serialized)
 struct RenderedTextViewPoolTests {
 
+    /// Свой пул на тест (книга, п. 3.4): счётчики не делятся с соседями.
+    private let pool: RenderedTextViewPool
+
+    /// - Input: нет.
+    /// - Output: suite с пустым собственным пулом.
+    /// - What: соседние suites не трогают этот пул.
+    /// - Dependencies: `RenderedTextViewPool`.
     init() {
-        RenderedTextViewPool.shared.reset()
+        pool = RenderedTextViewPool()
     }
 
     private func key(text: String = "hello") -> MarkdownAttributedStringBuilder.RenderKey {
@@ -32,22 +39,21 @@ struct RenderedTextViewPoolTests {
 
     @Test("Пустой пул возвращает nil")
     func emptyPoolReturnsNil() {
-        #expect(RenderedTextViewPool.shared.dequeue(key: key()) == nil)
+        #expect(pool.dequeue(key: key()) == nil)
     }
 
     @Test("Возвращённый view отдаётся снова (тот же экземпляр)")
     func enqueueThenDequeueReturnsSameView() {
-        // Счётчики пула глобальные: соседние suites тоже dequeuing — сверяем
-        // дельту вокруг нашей пары enqueue/dequeue.
-        let beforeReturns = RenderedTextViewPool.shared.returns
-        let beforeDequeues = RenderedTextViewPool.shared.dequeues
+        // Сверяем дельту вокруг пары enqueue/dequeue.
+        let beforeReturns = pool.returns
+        let beforeDequeues = pool.dequeues
         let view = PathClickTextView()
         let k = key()
-        RenderedTextViewPool.shared.enqueue(view, key: k)
-        let out = RenderedTextViewPool.shared.dequeue(key: k)
+        pool.enqueue(view, key: k)
+        let out = pool.dequeue(key: k)
         #expect(out === view)
-        #expect(RenderedTextViewPool.shared.returns - beforeReturns == 1)
-        #expect(RenderedTextViewPool.shared.dequeues - beforeDequeues == 1)
+        #expect(pool.returns - beforeReturns == 1)
+        #expect(pool.dequeues - beforeDequeues == 1)
     }
 
     @Test("View с родителем не возвращается в пул и не выдаётся")
@@ -58,9 +64,9 @@ struct RenderedTextViewPoolTests {
         #expect(view.superview === container)
 
         let k = key()
-        RenderedTextViewPool.shared.enqueue(view, key: k)
-        #expect(RenderedTextViewPool.shared.discards >= 1)
-        #expect(RenderedTextViewPool.shared.dequeue(key: k) == nil)
+        pool.enqueue(view, key: k)
+        #expect(pool.discards >= 1)
+        #expect(pool.dequeue(key: k) == nil)
     }
 
     @Test("Ключи (профили рендера) независимы")
@@ -68,9 +74,9 @@ struct RenderedTextViewPoolTests {
         let k1 = key(text: "one")
         let k2 = key(text: "two")
         let view = PathClickTextView()
-        RenderedTextViewPool.shared.enqueue(view, key: k1)
-        #expect(RenderedTextViewPool.shared.dequeue(key: k2) == nil)
-        #expect(RenderedTextViewPool.shared.dequeue(key: k1) === view)
+        pool.enqueue(view, key: k1)
+        #expect(pool.dequeue(key: k2) == nil)
+        #expect(pool.dequeue(key: k1) === view)
     }
 
     @Test("Повторные возвраты накапливают несколько view одного ключа")
@@ -78,27 +84,27 @@ struct RenderedTextViewPoolTests {
         let k = key()
         let v1 = PathClickTextView()
         let v2 = PathClickTextView()
-        RenderedTextViewPool.shared.enqueue(v1, key: k)
-        RenderedTextViewPool.shared.enqueue(v2, key: k)
-        guard let first = RenderedTextViewPool.shared.dequeue(key: k),
-              let second = RenderedTextViewPool.shared.dequeue(key: k) else {
+        pool.enqueue(v1, key: k)
+        pool.enqueue(v2, key: k)
+        guard let first = pool.dequeue(key: k),
+              let second = pool.dequeue(key: k) else {
             Issue.record("ожидались два view из пула")
             return
         }
         #expect(Set([ObjectIdentifier(first), ObjectIdentifier(second)])
             == Set([ObjectIdentifier(v1), ObjectIdentifier(v2)]))
-        #expect(RenderedTextViewPool.shared.dequeue(key: k) == nil)
+        #expect(pool.dequeue(key: k) == nil)
     }
 
     @Test("reset очищает пул и счётчики")
     func resetClearsEverything() {
         let k = key()
-        RenderedTextViewPool.shared.enqueue(PathClickTextView(), key: k)
-        RenderedTextViewPool.shared.reset()
-        #expect(RenderedTextViewPool.shared.dequeue(key: k) == nil)
-        #expect(RenderedTextViewPool.shared.returns == 0)
-        #expect(RenderedTextViewPool.shared.dequeues == 0)
-        #expect(RenderedTextViewPool.shared.discards == 0)
+        pool.enqueue(PathClickTextView(), key: k)
+        pool.reset()
+        #expect(pool.dequeue(key: k) == nil)
+        #expect(pool.returns == 0)
+        #expect(pool.dequeues == 0)
+        #expect(pool.discards == 0)
     }
 
     @Test("Лимит пула: сверх maxCachedViews вытесняется самый старый view")
@@ -107,17 +113,17 @@ struct RenderedTextViewPoolTests {
         // Заполняем пул до лимита разными ключами.
         for i in 0..<limit {
             let view = PathClickTextView()
-            RenderedTextViewPool.shared.enqueue(view, key: key(text: "k\(i)"))
+            pool.enqueue(view, key: key(text: "k\(i)"))
         }
         // Ещё один возврат — должен вытеснить самый старый view.
         let extra = PathClickTextView()
-        RenderedTextViewPool.shared.enqueue(extra, key: key(text: "extra"))
+        pool.enqueue(extra, key: key(text: "extra"))
 
         // Самый старый ключ ("k0") больше не отдаёт свой view.
-        #expect(RenderedTextViewPool.shared.dequeue(key: key(text: "k0")) == nil)
+        #expect(pool.dequeue(key: key(text: "k0")) == nil)
         // Новый view в пуле.
-        #expect(RenderedTextViewPool.shared.dequeue(key: key(text: "extra")) === extra)
+        #expect(pool.dequeue(key: key(text: "extra")) === extra)
         // Оставшиеся ключи (кроме k0) живы.
-        #expect(RenderedTextViewPool.shared.dequeue(key: key(text: "k1")) != nil)
+        #expect(pool.dequeue(key: key(text: "k1")) != nil)
     }
 }

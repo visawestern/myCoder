@@ -8,17 +8,27 @@ import MyCoderTestSupport
 @Suite("AppActionRouter+Snapshots — row-проекции")
 struct AppActionRouterSnapshotRowsTests {
 
-    @Test("providerRows: включённый локальный провайдер попадает в снимок")
+    @Test("providerRows: только включённый STRATA, без архивных провайдеров")
     func providerRowsIncludeEnabledLocalProvider() {
         let state = AppState(defaults: TestDefaults("rows-providers"))
-        let localProvider = LocalProviderConfig(id: "l1", kind: .strata, port: 11434,
-                                        isEnabled: true, models: ["qwen3"])
-        let rows = AppActionRouter.shared.providerRows(appState: state,
-                                                       localProviders: [localProvider])
+        state.customProviders = [
+            CustomProvider(id: "old-custom-ollama", name: "Archived Ollama", type: .ollama,
+                           baseURL: "https://archived-ollama.invalid", isEnabled: true),
+            CustomProvider(id: "old-custom-opencode", name: "Archived OpenCode", type: .openCodeZen,
+                           baseURL: "https://archived-opencode.invalid", isEnabled: true)
+        ]
+        let localProviders = [
+            LocalProviderConfig(id: "l1", kind: .strata, isEnabled: true, models: ["qwen3"]),
+            LocalProviderConfig(id: "disabled-strata", kind: .strata, isEnabled: false),
+            LocalProviderConfig(id: "old-local-ollama", kind: .ollama, isEnabled: true),
+            LocalProviderConfig(id: "old-local-opencode", kind: .openCode, isEnabled: true)
+        ]
+        let rows = AppActionRouter.shared.providerRows(appState: state, localProviders: localProviders)
+        #expect(rows.map { $0["id"] as? String } == ["l1"])
         let local = rows.first { $0["id"] as? String == "l1" }
         #expect(local != nil)
         #expect(local?["isConnected"] as? Bool == true)
-        #expect(local?["name"] as? String == LocalProviderKind.ollama.displayName)
+        #expect(local?["name"] as? String == "STRATA")
         #expect((local?["models"] as? [String]) == ["qwen3"])
     }
 

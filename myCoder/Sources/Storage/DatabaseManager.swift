@@ -18,6 +18,9 @@ import MyCoderCore
 /// Колонки (`Table`, `Expression`) — неизменяемые `let`.
 /// Тест: `StorageTests/DatabaseManagerConcurrencyTests`.
 package final class DatabaseManager: @unchecked Sendable {
+    /// Общий экземпляр процесса (книга, п. 3.4): одно подключение и одна
+    /// подготовка схемы на файл `mycoder.db`; два менеджера одного файла гоняли бы
+    /// миграции и запись друг против друга.
     package static let shared = DatabaseManager()
     
     /// Current schema version — increment when tables change

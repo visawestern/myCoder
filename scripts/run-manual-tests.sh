@@ -10,8 +10,8 @@
 #   • python3 и свободные локальные порты (BrowserProcess);
 #   • Xcode / sourcekit-lsp (LSP live);
 #   • запущенный myCoder.app и MYCODER_LIVE_TESTS=1 (MyCoderAppLiveAPITests);
-#   • ollama serve + модель (MIMO_LIVE_TESTS=1 / MYCODER_LIVE_ROUTING=1);
-#   • открытый opencode serve на 127.0.0.1:4096 (MIMO_LIVE_TESTS=1);
+#   • уже запущенный MiMo-совместимый сервер на 127.0.0.1:8080
+#     (LiveIntegrationTests, MIMO_LIVE_TESTS=1); раннер сервер не запускает;
 #   • движок AntiBrowser на 127.0.0.1:5390 (MYCODER_LIVE_BROWSER=1).
 #
 # Примеры:

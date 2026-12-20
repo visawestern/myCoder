@@ -21,7 +21,7 @@ package enum InteractiveQuestionRouter {
     package static func routeIfQuestion(
         call: WebToolCall,
         sessionID: String = "",
-        center: WebQuestionCenter = .shared,
+        center: WebQuestionCenter,
         present: @escaping (PendingQuestionRequest?) -> Void
     ) async -> String? {
         guard PlanQuestionLogic.isQuestionTool(call.name) else { return nil }

@@ -23,7 +23,4 @@ extension Notification.Name {
     /// without this signal a Settings edit would not recalculate the size
     /// until some unrelated event (C6, user report 2026-11-09).
     package static let modelMetadataChanged = Notification.Name("com.mycoder.modelMetadataChanged")
-    /// Запрос догрузки тяжёлых частей сообщения (слоистая загрузка чата):
-    /// userInfo["messageId"].
-    package static let hydrateMessageParts = Notification.Name("com.mycoder.hydrateMessageParts")
 }

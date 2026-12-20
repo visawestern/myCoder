@@ -95,11 +95,11 @@ package struct SubagentsSection: View {
     /// - What: only for a non-terminal expected task
     /// - Dependencies: ExpectedTaskStore
     private func expectedTaskCancel(for session: ChatSession) -> (() -> Void)? {
-        guard let task = ExpectedTaskStore.shared
+        guard let task = appState.environment.expectedTasks
             .tasks(for: session.parentSessionID ?? "")
             .first(where: { $0.childSessionID == session.id }),
             !task.isTerminal else { return nil }
-        return { ExpectedTaskDispatcher.shared.cancel(taskID: task.id, sessionID: task.sessionID) }
+        return { appState.environment.expectedTaskDispatcher.cancel(taskID: task.id, sessionID: task.sessionID) }
     }
 
     /// Breadcrumb shown while the user reads a child chat.

@@ -87,7 +87,7 @@ package struct ToolCallRepairContext {
     package let stats: ToolCallRepairStats
     /// Часы (подменяются в тестах).
     package let now: () -> Date
-    /// Приёмник строк консоли.
+    /// Приёмник строк консоли (консоль окружения; в тестах — свой).
     package let log: (String) async -> Void
 
     package init(sessionID: String?,
@@ -96,32 +96,14 @@ package struct ToolCallRepairContext {
                  language: AppLanguage? = nil,
                  stats: ToolCallRepairStats,
                  now: @escaping () -> Date = { Date() },
-                 log: ((String) async -> Void)? = nil) {
+                 log: @escaping (String) async -> Void) {
         self.sessionID = sessionID
         self.model = model
         self.turnID = turnID
         self.language = language
         self.stats = stats
         self.now = now
-        if let log {
-            self.log = log
-        } else {
-            self.log = { line in await ChatConsoleLog.record(sessionID, line) }
-        }
-    }
-
-    /// - Input: чат (nil — без консоли), модель веб-провайдера, ход, счётчик
-    ///   ремонтов.
-    /// - Output: окружение ремонта для `WebChatDriver`.
-    /// - What: строки идут и в AppLog (у веб-хода может не быть чата), и в
-    ///   консоль чата.
-    /// - Dependencies: `AppLog`, `ChatConsoleLog`.
-    package static func webDriver(sessionID: String?, model: String, turnID: String,
-                                  stats: ToolCallRepairStats) -> ToolCallRepairContext {
-        ToolCallRepairContext(sessionID: sessionID, model: model, turnID: turnID, stats: stats, log: { line in
-            AppLog.append("[WebChatDriver] " + line)
-            await ChatConsoleLog.record(sessionID, line)
-        })
+        self.log = log
     }
 }
 

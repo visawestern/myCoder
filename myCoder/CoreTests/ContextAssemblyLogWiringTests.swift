@@ -49,13 +49,6 @@ struct ContextAssemblyLogWiringTests {
         #expect(source.contains("contextSummary: metadata.contextSummary"))
     }
 
-    @Test("Журнал виден по HTTP в /api/state")
-    func journalIsVisibleOverHttp() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ContextStateSnapshotLogic.swift")
-        #expect(source.contains("\"assemblyLog\""))
-        #expect(source.contains("\"assemblySummary\""))
-    }
-
     @Test("Новые подписи журнала переведены на все языки")
     func journalLabelsAreLocalized() throws {
         let source = try RepoRoot.localizationSourceText

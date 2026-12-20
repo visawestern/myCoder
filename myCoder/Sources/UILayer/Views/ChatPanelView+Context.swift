@@ -37,7 +37,7 @@ extension ChatPanelView {
             attachmentStore: attachmentStore,
             showFilePicker: $showFilePicker,
             messageQueue: messageQueue,
-            expectedTaskStore: ExpectedTaskStore.shared,
+            expectedTaskStore: appState.environment.expectedTasks,
             onSend: sendMessage,
             onStop: stopGeneration,
             isLoading: visibleSessionIsStreaming,
@@ -92,7 +92,7 @@ extension ChatPanelView {
     /// - Dependencies: `OrchestratorQuestionTracker`.
     package func orchestratorQuestionCardVisible(_ pending: PendingQuestionRequest) -> Bool {
         !orchestratorShouldHandle(pending)
-            || OrchestratorQuestionTracker.shared.isFailed(pending.requestID)
+            || appState.environment.orchestratorQuestions.isFailed(pending.requestID)
     }
 
     /// Вставить заметку оркестратора сразу после тула вопроса в его сообщении.
@@ -146,7 +146,7 @@ extension ChatPanelView {
     package func handleOrchestratorQuestion() {
         guard let pending = appState.pendingQuestionRequest,
               orchestratorShouldHandle(pending) else { return }
-        let tracker = OrchestratorQuestionTracker.shared
+        let tracker = appState.environment.orchestratorQuestions
         guard !tracker.isInFlight(pending.requestID),
               !tracker.isFailed(pending.requestID) else { return }
         tracker.markInFlight(pending.requestID)
@@ -162,7 +162,7 @@ extension ChatPanelView {
                 pending, contextSummary: summary,
                 onAttempt: { ref, round in
                     Task { @MainActor in
-                        guard round > 1 || ref != InternalModelStore.shared.models.first else { return }
+                        guard round > 1 || ref != appState.environment.internalModels.models.first else { return }
                         let next = L.t(AppLocalizationKey.locOrchestratorThinkingRetry, ref.modelID, "\(round)")
                         self.updateOrchestratorNote(note, to: next, sessionID: sessionID)
                     }
@@ -383,7 +383,7 @@ extension ChatPanelView {
         let orchestrated = appState.contextMode == .orchestrator
         if !orchestrated,
            !GoalActivationLogic.canSetGoal(
-               hasInternalModel: !InternalModelStore.shared.models.isEmpty) {
+               hasInternalModel: !appState.environment.internalModels.models.isEmpty) {
             messageStore.append(Message(
                 role: .assistant,
                 content: L.t(AppLocalizationKey.locGoalNeedsInternalModel),

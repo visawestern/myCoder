@@ -113,11 +113,14 @@ package final class ProjectFileIndexStore {
             var text: String?
             if let blob = row[5] as? Blob {
                 let data = Data(blob.bytes)
-                if let raw = StorageCompression.decompress(data) {
-                    text = String(data: raw, encoding: .utf8)
-                } else {
-                    text = String(data: data, encoding: .utf8)
+                let raw: Data
+                do {
+                    raw = try StorageCompression.decompress(data)
+                } catch {
+                    // Older rows kept the text uncompressed: read the blob as is.
+                    raw = data
                 }
+                text = String(data: raw, encoding: .utf8)
             }
             records.append(FileIndexRecord(
                 path: path,

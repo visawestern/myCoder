@@ -8,7 +8,7 @@ import Testing
 import MyCoderTestSupport
 
 /// REST-поверхность CEO-режима и каталог действий.
-/// Serialized: tests swap the global `CEORouterRuntime.controller`.
+/// Each test gives its own `CEOModeController` to its `AppState` (`AppUIServices`).
 @Suite("CEO REST actions", .serialized)
 struct AppActionRouterCEOTests {
 
@@ -33,11 +33,8 @@ struct AppActionRouterCEOTests {
         }
         controller.ports.openChat = { _ in "chat" }
         controller.ports.sendTask = { _, _ in "TEST_MOD-01: PASS\nPASS: a" }
-        let original = CEORouterRuntime.controller
-        CEORouterRuntime.controller = controller
-        defer { CEORouterRuntime.controller = original }
-
-        let state = AppState(defaults: TestDefaults("ceo-router"))
+        let state = AppState(defaults: TestDefaults("ceo-router"),
+                             uiServices: AppUIServices(ceo: controller))
         let router = AppActionRouter.shared
         let submitted = try await router.perform(action: "ceo.submitTask",
             params: ["task": "do it", "projectPath": "/tmp/p"], appState: state)
@@ -79,11 +76,8 @@ struct AppActionRouterCEOTests {
             return "TEST_MOD-01: PASS\nPASS: a"
         }
         let controller = CEOModeController(ports: ports)
-        let original = CEORouterRuntime.controller
-        CEORouterRuntime.controller = controller
-        defer { CEORouterRuntime.controller = original }
-
-        let state = AppState(defaults: TestDefaults("ceo-router-bg"))
+        let state = AppState(defaults: TestDefaults("ceo-router-bg"),
+                             uiServices: AppUIServices(ceo: controller))
         let router = AppActionRouter.shared
         _ = try await router.perform(action: "ceo.submitTask",
             params: ["task": "do it", "projectPath": "/tmp/p"], appState: state)

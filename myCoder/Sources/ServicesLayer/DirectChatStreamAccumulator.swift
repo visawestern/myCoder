@@ -27,6 +27,9 @@ package struct DirectChatStreamAccumulator: Sendable {
     /// Error message a provider sent INSIDE the SSE stream
     /// (`data: {"error":{"message":…}}`) instead of an HTTP status.
     package private(set) var streamError: String?
+    private var sawUndecodablePayload = false
+    /// Presentation proof only; later answer bytes need their own terminal, while usage can follow it.
+    private var terminalFollowsAnswer = false
     /// Нативные вызовы инструментов, склеенные по index (книга, п. 2.1).
     package private(set) var nativeToolCalls = NativeToolCallAccumulator()
 
@@ -60,22 +63,30 @@ package struct DirectChatStreamAccumulator: Sendable {
         }
         if payload == "[DONE]" {
             sawDone = true
+            terminalFollowsAnswer = true
             return snapshot(changed: true)
         }
-        guard !payload.isEmpty, // пустой data-кадр — не ошибка разбора
-              let chunk = AppLog.attempt("Parse stream event: \(payload.prefix(300))", {
-                  try ChatCompletionChunk.decode(Data(payload.utf8))
-              }) else {
+        guard !payload.isEmpty else { return nil } // пустой data-кадр — не ошибка разбора
+        let data = Data(payload.utf8)
+        let chunk: ChatCompletionChunk
+        do {
+            chunk = try ChatCompletionChunk.decode(data)
+        } catch {
+            sawUndecodablePayload = true
+            // Neither frame previews nor decoder details belong in the ordinary log.
+            AppLog.reportFailure("Parse stream event (\(data.count) bytes)", error: DirectChatError.decode)
             return nil
         }
 
         var changed = false
+        var terminalInThisFrame = false
         if let error = chunk.error {
             streamError = error.message
         }
         if let choice = chunk.choices.first {
             if let reason = choice.finishReason, !reason.isEmpty {
                 finishReason = reason
+                terminalInThisFrame = true
             }
             if let delta = choice.delta {
                 if apply(delta) { changed = true }
@@ -91,6 +102,8 @@ package struct DirectChatStreamAccumulator: Sendable {
         if let message = chunk.message, applyFullMessage(message) {
             changed = true
         }
+        // A frame can contain both its final text and the stop reason.
+        if terminalInThisFrame { terminalFollowsAnswer = true }
         if let parsedUsage = DirectChatClient.usage(from: chunk, contextBytes: contextBytes) {
             usage = parsedUsage
             changed = true
@@ -116,7 +129,9 @@ package struct DirectChatStreamAccumulator: Sendable {
             usage: usage,
             rawEvents: rawEvents,
             finishReason: finishReason,
-            toolCalls: nativeToolCalls.completeCalls()
+            toolCalls: nativeToolCalls.completeCalls(),
+            wireEvidence: terminalFollowsAnswer && streamError == nil && !sawUndecodablePayload
+                ? .cleanTerminal : .unverified
         )
     }
 
@@ -161,6 +176,9 @@ package struct DirectChatStreamAccumulator: Sendable {
     private mutating func apply(_ delta: ChatCompletionMessage) -> Bool {
         var changed = false
         if let text = delta.text {
+            if terminalFollowsAnswer, ProviderResponseValidationLogic.hasVisibleContent(text) {
+                terminalFollowsAnswer = false
+            }
             content += text
             changed = true
         }
@@ -180,6 +198,7 @@ package struct DirectChatStreamAccumulator: Sendable {
     private mutating func applyFullMessage(_ message: ChatCompletionMessage) -> Bool {
         var changed = false
         if let text = message.text, text != content {
+            terminalFollowsAnswer = false
             content = text
             changed = true
         }

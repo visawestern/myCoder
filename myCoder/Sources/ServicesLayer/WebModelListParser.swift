@@ -46,7 +46,10 @@ package enum WebModelListParser {
         guard !s.isEmpty else { return nil }
         // Strip leading selection markers / emojis commonly present in web menus.
         for prefix in ["✓", "✔", "•", "- ", "* "] {
-            if s.hasPrefix(prefix) { s.removeFirst(prefix.count); s = s.trimmingCharacters(in: .whitespaces) }
+            if s.hasPrefix(prefix) {
+                s.removeFirst(prefix.count)
+                s = s.trimmingCharacters(in: .whitespaces)
+            }
         }
         guard isValidModelLabel(s, vendor: vendor) else { return nil }
         return s
@@ -208,7 +211,10 @@ package enum WebModelListParser {
         guard !s.isEmpty else { return nil }
         // Strip leading selection markers / emojis commonly present in web menus.
         for prefix in ["✓", "✔", "•", "- ", "* "] {
-            if s.hasPrefix(prefix) { s.removeFirst(prefix.count); s = s.trimmingCharacters(in: .whitespaces) }
+            if s.hasPrefix(prefix) {
+                s.removeFirst(prefix.count)
+                s = s.trimmingCharacters(in: .whitespaces)
+            }
         }
         let lower = s.lowercased()
         let compact = lower.replacingOccurrences(of: "[^a-zа-яё0-9一-龯]", with: "", options: .regularExpression)

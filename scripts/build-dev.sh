@@ -13,7 +13,7 @@ Examples:
 The default compiles the myCoder product in debug. SwiftPM owns dependency
 and cache invalidation; no files are skipped based on the Git working tree.
 Each build mode has an isolated development cache, separate from releases.
-Use ./build-app.sh when you need a packaged, signed release .app.
+Use ./build-app.sh when you need to package myCoder.app.
 EOF
 }
 

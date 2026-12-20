@@ -8,7 +8,6 @@ import MyCoderStorage
 /// restores the queue instead of losing directives.
 @MainActor
 package final class ExpectedTaskStore: ObservableObject {
-    package static let shared = ExpectedTaskStore()
 
     @Published package private(set) var tasksBySessionID: [String: [ExpectedTask]] = [:]
 

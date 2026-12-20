@@ -11,7 +11,8 @@ import SwiftUI
 /// - Dependencies: `ContextModeLogic`, `InternalModelStore`, `AppState`.
 package struct ContextModePicker: View {
     @EnvironmentObject package var appState: AppState
-    @ObservedObject private var internalModels = InternalModelStore.shared
+    /// Модели внутренних запросов приложения (`@Observable`).
+    private var internalModels: InternalModelStore { appState.environment.internalModels }
 
     /// - Input: нет.
     /// - Output: символ SF Symbol по режиму.

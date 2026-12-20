@@ -7,11 +7,14 @@ import Darwin
 
 @main
 struct MyCoderApp: App {
-    // На этом снимке приложения старые маршруты ещё пишут в прежнюю
-    // консоль. Единственное окружение приложения читает те же память и
-    // файловый приёмник; второй актор на тот же каталог не создаём.
+    // Точка сборки (книга, п. 3.4): единственное окружение приложения
+    // держит живую консоль и файловый приёмник журналов чатов; других
+    // экземпляров консоли в процессе нет.
     @StateObject private var appState = AppState(environment: AppEnvironment(
-        console: ChatConsole(store: .shared, fileSink: .shared)
+        console: ChatConsole(
+            store: GenerationLogStore(),
+            fileSink: .appLogs(homeDirectory: FileManager.default.homeDirectoryForCurrentUser)),
+        markInterruptedTasks: true
     ))
     @NSApplicationDelegateAdaptor(MyCoderAppDelegate.self) private var appDelegate
 
@@ -20,11 +23,18 @@ struct MyCoderApp: App {
             ContentView()
                 .environmentObject(appState)
                 .environment(appState.environment)
+                .environment(appState.uiServices)
                 .onAppear {
                     __myCoderAppState = appState
                     StuckCursorFix.install()
                     appState.environment.events.install(appState: appState)
                     MyCoderAPIServer.shared.start()
+                    // Архив промптов: импорт в фоне один раз (идемпотентен);
+                    // ход без импорта просто идёт без блока архива.
+                    let promptArchive = appState.environment.promptArchive
+                    DispatchQueue.global(qos: .utility).async {
+                        promptArchive.preloadIfNeeded()
+                    }
                     // Движок AntiBrowser НЕ стартует при запуске приложения:
                     // он поднимается только по реальной надобности — вход в
                     // веб-провайдер, веб-чат или спецпоиск (browser_fetch).
@@ -51,7 +61,7 @@ struct MyCoderApp: App {
                 .keyboardShortcut("c", modifiers: .command)
 
                 Button(L.t(AppLocalizationKey.locPaste)) {
-                    _ = ChatPasteCoordinator.shared.performPaste()
+                    _ = appState.uiServices.paste.performPaste()
                 }
                 .keyboardShortcut("v", modifiers: .command)
 

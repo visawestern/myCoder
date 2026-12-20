@@ -154,7 +154,7 @@ extension DirectChatStreamer {
         for try await line in bytes.lines {
             if Task.isCancelled { throw CancellationError() }
             if StreamDiagnostics.isEnabled {
-                StreamDiagnostics.log("[SSE] " + line)
+                StreamDiagnostics.log(StreamDiagnostics.directStreamLineMetadata(bytes: line.utf8.count))
             }
             guard let update = box.ingest(line, contextBytes: input.contextBytes) else { continue }
             if StreamDiagnostics.isEnabled {

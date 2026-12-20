@@ -7,6 +7,7 @@
 разошёлся с кодом: перегенерируй его и обнови README/ТЗ.
 """
 import json
+import os
 import re
 import sys
 from datetime import date
@@ -18,8 +19,14 @@ PACKAGE = ROOT / "Package.swift"
 FACTS = ROOT / "docs" / "project-facts.json"
 
 def test_files():
-    return [p for p in (ROOT / "myCoder").rglob("*.swift")
-            if any(part.endswith("Tests") for part in p.parts) and ".build" not in p.parts]
+    test_root = ROOT / "myCoder"
+    files = []
+    for directory, children, filenames in os.walk(test_root):
+        children[:] = [name for name in children if name != ".build"]
+        folder = Path(directory)
+        if any(part.endswith("Tests") for part in folder.relative_to(test_root).parts):
+            files.extend(folder / name for name in filenames if name.endswith(".swift"))
+    return files
 
 def source_files():
     return sorted(SOURCES.rglob("*.swift"))

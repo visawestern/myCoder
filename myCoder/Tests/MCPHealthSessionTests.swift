@@ -2,68 +2,51 @@ import Testing
 import Foundation
 @testable import myCoder
 
+/// Каждый тест берёт свою сессию проверок (книга, п. 3.4): лимит слотов и
+/// кэш не делятся с соседними suites, поэтому ожидание чужих слотов не нужно.
 @MainActor
-@Suite("MCPHealthSession — concurrency limiter + session cache", .serialized)
+@Suite("MCPHealthSession — concurrency limiter + session cache")
 struct MCPHealthSessionTests {
 
     @MainActor
     @Test func sessionCachesResults() {
-        let s = MCPHealthSession.shared
-        let id = "cache-\(UUID().uuidString.prefix(6))"
-        s.update(id, .healthy)
-        #expect(s.cachedStatus(for: id) == .healthy)
-        #expect(s.cachedStatus(for: id + "-other") == nil)
-        s.update(id, .unknown) // cleanup
+        let s = MCPHealthSession()
+        s.update("cache", .healthy)
+        #expect(s.cachedStatus(for: "cache") == .healthy)
+        #expect(s.cachedStatus(for: "cache-other") == nil)
     }
 
     @MainActor
-    @Test func concurrencyLimitEnforced() async {
-        let s = MCPHealthSession.shared
-        let prefix = "conc-\(UUID().uuidString.prefix(6))"
-        var begun = 0
-        // Общий лимит (3 слота) в полном прогоне могут занимать соседние
-        // suites — ждём освобождения, как в beginCheckDeduplicatesInFlight.
-        for _ in 0..<1000 where begun < 3 {
-            if s.beginCheck("\(prefix)-\(begun)") { begun += 1 }
-            else { await Task.yield() }
-        }
-        #expect(begun <= 3)
-        #expect(begun >= 1)
-        // cleanup all we started
-        for i in 0..<begun { s.update("\(prefix)-\(i)", .healthy) }
+    @Test func concurrencyLimitEnforced() {
+        let s = MCPHealthSession()
+        let begun = (0..<5).filter { s.beginCheck("conc-\($0)") }.count
+        #expect(begun == 3)
     }
 
     @MainActor
-    @Test func beginCheckDeduplicatesInFlight() async {
-        let s = MCPHealthSession.shared
-        let id = "dup-\(UUID().uuidString.prefix(6))"
-        // Общий лимит (3 слота) в полном прогоне могут занимать соседние
-        // suites — ждём освобождения слота, иначе смысл теста потерян.
-        var acquired = false
-        for _ in 0..<1000 where !acquired {
-            if s.beginCheck(id) { acquired = true; break }
-            await Task.yield()
-        }
-        #expect(acquired)
-        #expect(s.beginCheck(id) == false) // already in-flight
-        s.update(id, .unknown) // cleanup
+    @Test func beginCheckDeduplicatesInFlight() {
+        let s = MCPHealthSession()
+        #expect(s.beginCheck("dup"))
+        #expect(s.beginCheck("dup") == false) // already in-flight
     }
 
     @MainActor
-    @Test func updateReleasesSlot() async {
-        let s = MCPHealthSession.shared
-        let id = "rel-\(UUID().uuidString.prefix(6))"
-        // Общий лимит слотов — ждём освобождения.
-        var acquired = false
-        for _ in 0..<1000 where !acquired {
-            if s.beginCheck(id) { acquired = true; break }
-            await Task.yield()
-        }
-        #expect(acquired)
-        s.update(id, .healthy)
-        #expect(s.cachedStatus(for: id) == .healthy)
-        // A new check should succeed (slot freed)
-        #expect(s.beginCheck(id + "-next") == true)
-        s.update(id + "-next", .unknown) // cleanup
+    @Test func updateReleasesSlot() {
+        let s = MCPHealthSession()
+        for index in 0..<3 { #expect(s.beginCheck("rel-\(index)")) }
+        #expect(s.beginCheck("rel-next") == false)
+        s.update("rel-0", .healthy)
+        #expect(s.cachedStatus(for: "rel-0") == .healthy)
+        #expect(s.beginCheck("rel-next"))
+    }
+
+    @MainActor
+    @Test func sessionsAreIndependent() {
+        let first = MCPHealthSession()
+        let second = MCPHealthSession()
+        for index in 0..<3 { #expect(first.beginCheck("a-\(index)")) }
+        first.update("shared-id", .unhealthy)
+        #expect(second.beginCheck("b-0"))
+        #expect(second.cachedStatus(for: "shared-id") == nil)
     }
 }

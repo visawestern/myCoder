@@ -151,6 +151,7 @@ struct NativeDirectConsoleAcceptanceTests {
     private func content(_ panel: ChatConsolePanel, state: AppState) -> some View {
         panel.environmentObject(state)
             .environment(state.environment)
+            .environment(state.uiServices)
             .frame(width: 880, height: 380)
     }
 

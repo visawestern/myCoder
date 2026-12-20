@@ -93,10 +93,9 @@ package struct RoleToolLoop {
                      send: @escaping Send,
                      execute: @escaping Execute) async throws -> ModelRoleResult {
         let contractText = contract()
-        guard !contractText.isEmpty else { return try await send(baseInput) }
         let transport = RolePromptTransport(
-            basePrompt: [baseInput, contractText].joined(separator: "\n\n"),
-            maxRounds: maxIterations,
+            basePrompt: contractText.isEmpty ? baseInput : baseInput + "\n\n" + contractText,
+            maxRounds: contractText.isEmpty ? nil : maxIterations,
             send: send
         )
         let engine = TurnEngine(
@@ -104,17 +103,12 @@ package struct RoleToolLoop {
             executor: RoleToolExecutor(allowedTools: allowedTools, role: role, execute: execute),
             approvals: RoleAutoApproval()
         )
-        do {
-            try await engine.run(
-                TurnRequest(messages: [DirectChatMessage(role: "user", content: baseInput)],
-                            model: role.rawValue),
-                maxIterations: maxIterations + 1
-            ) { _ in }
-        } catch let error as CancellationError {
-            throw error
-        }
-        guard let final = try await transport.finalResult() else { throw CancellationError() }
-        return final
+        let completion = try await engine.run(
+            TurnRequest(messages: [DirectChatMessage(role: "user", content: baseInput)],
+                        model: role.rawValue),
+            maxIterations: maxIterations + 1
+        ) { _ in }
+        return try await transport.finalResult(completion)
     }
 
     /// - Input: usage ответа и накопленная сумма. - Output: новая сумма.
@@ -163,11 +157,12 @@ private struct RoleToolExecutor: TurnToolExecuting {
 struct NestedTurnResponse: Sendable {
     private var text = ""
     private var finishReason: String?
+    private var requestedTools = false
 
     /// - Input: очередной ответ API, причина окончания и доступность инструментов.
     /// - Output: события одного раунда для движка.
     /// - What: склеивает продолжение текста, не исполняет блоки из обрезанного ответа.
-    /// - Dependencies: `StreamContinuationLogic`, `TransportToolCalls`, `WebToolProtocolEmulator`.
+    /// - Dependencies: `StreamContinuationLogic`, `TransportToolCalls`.
     mutating func events(content: String, reasoning: String? = nil, finishReason: String?,
                          toolsAllowed: Bool = true) -> [TransportEvent] {
         if StreamContinuationLogic.isCutByOutputLimit(finishReason: self.finishReason),
@@ -179,23 +174,26 @@ struct NestedTurnResponse: Sendable {
         self.finishReason = finishReason
         var events: [TransportEvent] = [.text(text)]
         if let reasoning, !reasoning.isEmpty { events.append(.reasoning(reasoning)) }
-        if toolsAllowed, !WebToolProtocolEmulator.isFinalResponse(text) {
-            for call in TransportToolCalls.resolve(native: [], content: text, finishReason: finishReason) {
-                events.append(.toolCall(call))
-            }
-        }
+        let calls = TransportToolCalls.resolve(native: [], content: text, finishReason: finishReason)
+        requestedTools = !calls.isEmpty
+        if toolsAllowed { events.append(contentsOf: calls.map(TransportEvent.toolCall)) }
         events.append(.finish(reason: finishReason))
         return events
     }
 
-    /// - Input: состояние после остановки движка.
+    /// - Input: результат движка и состояние последнего ответа.
     /// - Output: полный ответ или ошибка провайдера.
     /// - What: после исчерпания повторов родителю нельзя отдавать обрезанный вызов как результат.
-    /// - Dependencies: `StreamContinuationLogic`, `OutputLimitWarningLogic`.
-    func completedText() throws -> String {
+    /// - Dependencies: `TurnEngine.Completion`, `StreamContinuationLogic`, `OutputLimitWarningLogic`.
+    func completedText(_ completion: TurnEngine.Completion) throws -> String {
+        try Task.checkCancellation()
         guard !StreamContinuationLogic.isCutByOutputLimit(finishReason: finishReason) else {
             throw DirectChatError.provider(OutputLimitWarningLogic.cardMessage())
         }
+        guard !requestedTools else {
+            throw DirectChatError.provider(L.t(AppLocalizationKey.locWebIterationLimit))
+        }
+        guard completion == .finalAnswer else { throw DirectChatError.emptyResponse }
         return text
     }
 }
@@ -205,7 +203,7 @@ struct NestedTurnResponse: Sendable {
 /// сырые ответы копятся здесь же (книга, п. 3.1).
 private actor RolePromptTransport: ChatTransport {
     let basePrompt: String
-    let maxRounds: Int
+    let maxRounds: Int?
     let send: RoleToolLoop.Send
     private var rounds = 0
     private var totals = ModelRoleUsage(inputTokens: 0, outputTokens: 0)
@@ -213,7 +211,7 @@ private actor RolePromptTransport: ChatTransport {
     private var last: ModelRoleResult?
     private var response = NestedTurnResponse()
 
-    init(basePrompt: String, maxRounds: Int, send: @escaping RoleToolLoop.Send) {
+    init(basePrompt: String, maxRounds: Int?, send: @escaping RoleToolLoop.Send) {
         self.basePrompt = basePrompt
         self.maxRounds = maxRounds
         self.send = send
@@ -228,7 +226,7 @@ private actor RolePromptTransport: ChatTransport {
         rounds += 1
         let round = rounds
         var prompt = render(request.messages)
-        if round > maxRounds {
+        if let maxRounds, round > maxRounds {
             prompt += "\n\nTool budget is used up. Answer now from the evidence above, without tool blocks."
         }
         let result = try await send(prompt)
@@ -236,21 +234,20 @@ private actor RolePromptTransport: ChatTransport {
         raw.append(contentsOf: result.rawResponses ?? [])
         last = result
         let events = response.events(content: result.text, reasoning: result.reasoning,
-                                     finishReason: result.finishReason, toolsAllowed: round <= maxRounds)
+                                     finishReason: result.finishReason, toolsAllowed: maxRounds.map { round <= $0 } ?? false)
         return AsyncThrowingStream { continuation in
             for event in events { continuation.yield(event) }
             continuation.finish()
         }
     }
 
-    /// - Input: нет.
-    /// - Output: последний ответ роли с суммой usage и сырыми ответами (nil —
-    ///   ни одного раунда не было).
-    /// - What: видимый текст, а если его нет — сырой ответ.
-    /// - Dependencies: `ToolProtocolStripping`.
-    func finalResult() throws -> ModelRoleResult? {
-        guard let last else { return nil }
-        let text = try response.completedText()
+    /// - Input: причина остановки движка.
+    /// - Output: полный ответ роли с суммой usage и сырыми ответами.
+    /// - What: передаёт вызывающей роли видимый текст завершённого хода.
+    /// - Dependencies: `NestedTurnResponse`, `ToolProtocolStripping`.
+    func finalResult(_ completion: TurnEngine.Completion) throws -> ModelRoleResult {
+        guard let last else { throw DirectChatError.emptyResponse }
+        let text = try response.completedText(completion)
         let visible = ToolProtocolStripping.visibleText(from: text)
         return ModelRoleResult(
             text: visible.isEmpty ? text : visible,
@@ -296,18 +293,20 @@ private actor RolePromptTransport: ChatTransport {
 /// executor, fenced to the project folder (a role runs without a user card,
 /// so it may never reach a path the chat would have to ask about).
 package enum RoleToolExecutorFactory {
-    /// - Input: корень проекта, id чата и журнал его окружения.
+    /// - Input: корень проекта, id чата, журнал его окружения и сервисы
+    ///   инструментов приложения.
     /// - Output: замыкание «вызов → результат» для `RoleToolLoop`.
     /// - What: чтение внутри проекта; путь вне проекта — отказ текстом.
     /// - Dependencies: `ProjectWebToolExecutor`, `WebToolAccessGate.outOfProjectPath`.
-    package static func make(projectRoot: String, sessionID: String?, console: ChatConsole? = nil) -> RoleToolLoop.Execute {
+    package static func make(projectRoot: String, sessionID: String?, console: ChatConsole? = nil,
+                             services: ToolRuntimeServices) -> RoleToolLoop.Execute {
         let executor = ProjectWebToolExecutor(
-            projectRoot: projectRoot, sessionId: sessionID, accessLevel: .fullAccess, console: console)
+            projectRoot: projectRoot, sessionId: sessionID, accessLevel: .fullAccess, console: console,
+            services: services)
         return { call in
             if let sessionID {
                 await MainActor.run {
-                    let store = console?.store ?? GenerationLogStore.shared
-                    store.log(sessionID: sessionID, "routed tool \(call.name) start")
+                    console?.store.log(sessionID: sessionID, "routed tool \(call.name) start")
                 }
             }
             if let outside = WebToolAccessGate.outOfProjectPath(for: call, projectRoot: projectRoot) {
@@ -316,8 +315,7 @@ package enum RoleToolExecutorFactory {
             let result = await executor.execute(call, userApproved: true)
             if let sessionID {
                 await MainActor.run {
-                    let store = console?.store ?? GenerationLogStore.shared
-                    store.log(sessionID: sessionID, "routed tool \(call.name) result \(result.count) chars")
+                    console?.store.log(sessionID: sessionID, "routed tool \(call.name) result \(result.count) chars")
                 }
             }
             return result

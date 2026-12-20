@@ -116,9 +116,12 @@ extension AppActionRouter {
             param("message", "string", true, nil),
             param("chatId", "string", false, nil),
             param("providerId", "string", false, nil),
-            param("modelId", "string", false, nil)
+            param("modelId", "string", false, nil),
+            param("headless", "boolean", false, "Direct API text without interactive tools")
         ]),
-        action("chat.stop", "Stop the current generation", []),
+        action("chat.stop", "Stop the current generation", [
+            param("chatId", "string", false, "Target chat (defaults to the selected chat)")
+        ]),
         action("session.draft", "Read the chat composer draft; pass text to replace it (attachments preserved)", [
             param("id", "string", false, "Session id (defaults to the selected chat)"),
             param("text", "string", false, "New draft text; omit to only read")

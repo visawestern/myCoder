@@ -6,18 +6,20 @@ import Testing
 
 @Suite("План закрывается только собственной подтверждённой работой")
 struct PlanWorkEvidenceTests {
-    private func executor() throws -> ProjectWebToolExecutor {
+    private func executor(console: ChatConsole? = nil) throws -> ProjectWebToolExecutor {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        return ProjectWebToolExecutor(projectRoot: root.path, sessionId: UUID().uuidString, accessLevel: .fullAccess)
+        return ProjectWebToolExecutor(projectRoot: root.path, sessionId: UUID().uuidString, accessLevel: .fullAccess,
+                                      console: console)
     }
 
     @Test("Повторное открытие в соседнем чате отменяет старое доказательство только этого пункта")
     func reopenedInAnotherChat() async throws {
         let first = try executor()
         defer { try? FileManager.default.removeItem(atPath: first.projectRoot) }
+        // Соседний чат того же приложения делит журнал доказательств (п. 3.4).
         let second = ProjectWebToolExecutor(projectRoot: first.projectRoot, sessionId: UUID().uuidString,
-                                            accessLevel: .fullAccess)
+                                            accessLevel: .fullAccess, services: first.services)
         let both = #"[{"id":"a","content":"Write Auth.swift","status":"in_progress"},{"id":"b","content":"Write Billing.swift","status":"in_progress"}]"#
         _ = first.todoWrite(todosJson: both)
         for file in ["Auth.swift", "Billing.swift"] {
@@ -37,7 +39,9 @@ struct PlanWorkEvidenceTests {
 
     @Test("Не засчитываются старый вызов, чтение вместо правки, посторонняя запись и ошибка записи")
     func successfulRelatedActionOnly() async throws {
-        let exec = try executor()
+        // Своя консоль теста (книга, п. 3.4): общей консоли больше нет.
+        let store = await GenerationLogStore()
+        let exec = try executor(console: ChatConsole(store: store))
         defer { try? FileManager.default.removeItem(atPath: exec.projectRoot) }
         let write = WebToolCall(name: "write_file", arguments: ["path": "Auth.swift", "content": "struct Auth {}"])
         let first = #"{"id":"a","content":"Fix Auth.swift","status":"completed"}"#
@@ -58,7 +62,7 @@ struct PlanWorkEvidenceTests {
         #expect(partial.contains("Billing.swift"))
         #expect(exec.loadTodoItems().compactMap { $0["status"] as? String } == ["completed", "in_progress"])
         let session = try #require(exec.sessionId)
-        let lines = await GenerationLogStore.shared.entries(sessionID: session).map(\.text)
+        let lines = await store.entries(sessionID: session).map(\.text)
         #expect(lines.contains { $0.contains("todo a") && $0.contains("write_file") })
         #expect(lines.contains { $0.contains("NOT completed") })
         #expect(lines.filter { $0.contains("completed with evidence: todo a") }.count == 1)
@@ -67,7 +71,9 @@ struct PlanWorkEvidenceTests {
 
     @Test("Каждое принятое completed оставляет в консоли строку с подтвердившими инструментами")
     func acceptedCompletionIsLogged() async throws {
-        let exec = try executor()
+        // Своя консоль теста (книга, п. 3.4): общей консоли больше нет.
+        let store = await GenerationLogStore()
+        let exec = try executor(console: ChatConsole(store: store))
         defer { try? FileManager.default.removeItem(atPath: exec.projectRoot) }
         let session = try #require(exec.sessionId)
         let open = #"[{"id":"a","content":"Fix Auth.swift","status":"in_progress"},"#
@@ -89,7 +95,7 @@ struct PlanWorkEvidenceTests {
         let update = await exec.execute(WebToolCall(name: "task_update", arguments: ["id": "b", "status": "completed"]))
         #expect(update.hasPrefix("ok: updated task b [completed]"))
         #expect(update.contains(#"completed with evidence: todo b "Fix Billing.swift" (write_file)"#))
-        let lines = await GenerationLogStore.shared.entries(sessionID: session).map(\.text)
+        let lines = await store.entries(sessionID: session).map(\.text)
         #expect(lines.contains { $0.contains(note) })
         #expect(lines.contains { $0.contains("completed with evidence: todo b") })
         // Повтор того же completed не пишет новую строку: пункт уже закрыт.
@@ -178,7 +184,9 @@ struct PlanWorkEvidenceTests {
 
     @Test("Только читаемый снимок browser_fetch подтверждает проверку, текст страницы и битый кадр не подходят")
     func capturedScreenshot() async throws {
-        var exec = try executor()
+        // Своя консоль теста (книга, п. 3.4): общей консоли больше нет.
+        let store = await GenerationLogStore()
+        var exec = try executor(console: ChatConsole(store: store))
         defer { try? FileManager.default.removeItem(atPath: exec.projectRoot) }
         let item = #"{"id":"web","content":"Browser verification","status":"in_progress"}"#
         _ = exec.todoWrite(todosJson: "[\(item)]")
@@ -200,7 +208,7 @@ struct PlanWorkEvidenceTests {
         #expect(accepted.contains("(browser_fetch)"))
         #expect(exec.loadTodoItems().first?["status"] as? String == "completed")
         let session = try #require(exec.sessionId)
-        let lines = await GenerationLogStore.shared.entries(sessionID: session).map(\.text)
+        let lines = await store.entries(sessionID: session).map(\.text)
         #expect(lines.filter { $0.contains("todo web · browser_fetch · ok") }.count == 1)
         #expect(lines.filter { $0.contains("completed with evidence: todo web") }.count == 1)
     }

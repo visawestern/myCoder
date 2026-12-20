@@ -76,6 +76,7 @@ package struct ProvidersSettingsView: View {
                 )
                 .environmentObject(appState)
                 .environment(appState.environment)
+                .environment(appState.uiServices)
             }
         }
     }

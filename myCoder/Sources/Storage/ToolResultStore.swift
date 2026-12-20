@@ -16,8 +16,9 @@ import MyCoderCore
 /// Выход: текст результата; счётчики попаданий/промахов/вставок.
 /// Зависимости: нет (чистое хранилище, MainActor).
 @MainActor
+/// Одно хранилище на `AppEnvironment` (книга, п. 3.4): загрузчик и
+/// гидрация получают его параметром.
 package final class ToolResultStore {
-    package static let shared = ToolResultStore()
 
     /// Default cap: 32 MB of result text. `nonisolated`: неизменяемая
     /// константа, а значение по умолчанию init — не изолированный контекст.
@@ -114,21 +115,21 @@ package final class ToolResultStore {
 /// `ToolResultStore`, `DatabaseManager.getToolResults`.
 @MainActor
 package enum ToolResultLoader {
-    /// - Input: `steps` — шаги вызовов.
+    /// - Input: `steps` — шаги вызовов, `store` — RAM-хранилище окна.
     /// - Output: результат вызова по id.
     /// - What: берёт ключи, сначала память, недостающее из базы с прогревом кэша.
-    /// - Dependencies: `ToolCallRequestLogic`, `ToolResultHydrationLogic`, `DatabaseManager`, `ToolResultStore.shared`.
-    package static func load(for steps: [ToolCallInspectorStep]) -> [String: String] {
+    /// - Dependencies: `ToolCallRequestLogic`, `ToolResultHydrationLogic`, `DatabaseManager`, `ToolResultStore`.
+    package static func load(for steps: [ToolCallInspectorStep], store: ToolResultStore) -> [String: String] {
         let keys = ToolCallRequestLogic.keysToLoad(steps)
         guard !keys.isEmpty else { return [:] }
-        let split = ToolResultHydrationLogic.splitKeys(keys, memory: ToolResultStore.shared.results)
+        let split = ToolResultHydrationLogic.splitKeys(keys, memory: store.results)
         var available = split.fromMemory
         if !split.missing.isEmpty {
             let fromDB = AppLog.attempt("Load tool results for the inspector") {
                 try DatabaseManager.shared.getToolResults(callIDs: split.missing)
             } ?? [:]
             available.merge(fromDB) { _, new in new }
-            ToolResultStore.shared.insert(fromDB)
+            store.insert(fromDB)
         }
         return available
     }

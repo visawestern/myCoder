@@ -39,14 +39,6 @@ final class CodeBlockSpoilerLayoutTests: XCTestCase {
 
     private var windows: [NSWindow] = []
 
-    /// The store is process-wide. A fixture must start from "user has not
-    /// touched this spoiler", otherwise a choice recorded by an earlier test
-    /// decides whether the guarded body renders at all.
-    override func setUp() {
-        super.setUp()
-        ChatSpoilerStore.shared.reset()
-    }
-
     override func tearDown() {
         // Detach SwiftUI while every window is still strongly retained. Do
         // not leave delayed window work for a later async XCTest's run loop.
@@ -159,7 +151,9 @@ final class CodeBlockSpoilerLayoutTests: XCTestCase {
         // MessageRow builds the spoiler without an explicit startsExpanded;
         // represent a user-expanded history spoiler through the same store
         // the view reads. spoilerID is shared with the view.
-        ChatSpoilerStore.shared.setExpanded(
+        // Своё окружение теста (книга, п. 3.4): стор спойлеров не общий.
+        let environment = MainActor.assumeIsolated { AppEnvironment() }
+        environment.spoilers.setExpanded(
             true,
             spoilerID: CodeBlockSpoilerView.spoilerID(language: "python", code: code)
         )
@@ -171,6 +165,7 @@ final class CodeBlockSpoilerLayoutTests: XCTestCase {
             .padding(.vertical, 16)
         }
         .environment(\.codeDisplaySettings, .default)
+        .environment(environment)
 
         let host = host(chat, width: 820, height: 640)
         XCTAssertGreaterThanOrEqual(

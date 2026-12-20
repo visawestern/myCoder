@@ -21,6 +21,7 @@ package struct SpecWizardView: View {
                 SpecWizardContent(session: session)
                     .environmentObject(appState)
                     .environment(appState.environment)
+                    .environment(appState.uiServices)
             } else if let initError {
                 VStack(spacing: 12) {
                     Image(systemName: "exclamationmark.triangle")
@@ -50,11 +51,11 @@ package struct SpecWizardView: View {
     /// - Input: нет.
     /// - Output: нет.
     /// - What: создаёт сессию мастера один раз, если её ещё нет.
-    /// - Dependencies: `SpecWizardSessionStore.shared`, `projectPath`, `projectName`.
+    /// - Dependencies: `AppUIServices.specWizard`, `projectPath`, `projectName`.
     private func makeSession() {
         guard session == nil else { return }
         do {
-            let created = try SpecWizardSessionStore.shared.session(
+            let created = try appState.uiServices.specWizard.session(
                 projectPath: projectPath,
                 projectName: projectName,
                 appState: appState

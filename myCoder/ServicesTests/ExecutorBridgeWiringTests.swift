@@ -17,7 +17,8 @@ struct ExecutorBridgeWiringTests {
     func directExecutorHasBridge() {
         let executor = ProjectWebToolExecutor.bridged(
             projectRoot: "/tmp/proj",
-            accessLevel: .askBeforeChanges
+            accessLevel: .askBeforeChanges,
+            services: ToolRuntimeServices()
         )
         #expect(executor.bridge != nil,
                 "browser_fetch не сможет работать: мост не подключён")
@@ -27,7 +28,8 @@ struct ExecutorBridgeWiringTests {
     func bridgeUsesEngineProfile() {
         let executor = ProjectWebToolExecutor.bridged(
             projectRoot: "/tmp/proj",
-            accessLevel: .askBeforeChanges
+            accessLevel: .askBeforeChanges,
+            services: ToolRuntimeServices()
         )
         #expect(executor.bridge is AntiBrowserAutomationBridge)
     }
@@ -36,7 +38,8 @@ struct ExecutorBridgeWiringTests {
     func wiringKeepsExecutorSettings() {
         let executor = ProjectWebToolExecutor.bridged(
             projectRoot: "/tmp/proj",
-            accessLevel: .fullAccess
+            accessLevel: .fullAccess,
+            services: ToolRuntimeServices()
         )
         #expect(executor.projectRoot == "/tmp/proj")
         #expect(executor.accessLevel == .fullAccess)

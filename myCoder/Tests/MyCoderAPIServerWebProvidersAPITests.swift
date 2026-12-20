@@ -85,8 +85,8 @@ struct RetiredModelAPITests {
         state.customProviders = [
             CustomProvider(id: "old-custom", name: "Archive", type: .ollama, baseURL: "https://unused.invalid")
         ]
-        let store = InternalModelStore(defaults: defaults)
-        let router = AppActionRouter(internalModels: { store })
+        let store = state.environment.internalModels
+        let router = AppActionRouter()
         let existing = InternalModelRef(providerID: "web:saved", modelID: "historical")
         store.add(existing)
         for retired in ["web:historical", "old-custom"] {

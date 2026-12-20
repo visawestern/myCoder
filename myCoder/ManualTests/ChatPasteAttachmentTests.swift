@@ -110,35 +110,38 @@ struct ChatPasteAttachmentTests {
 
     @Test("register/unregister идемпотентны без установки монитора")
     func registerUnregisterIdempotent() {
+        let coordinator = ChatPasteCoordinator()
         // `start()` ставит PROCESS-WIDE local monitor для keyDown — под полным
         // прогоном он перехватывал события у PasteRoutingIntegration (hang).
         // Поэтому здесь проверяем только чистый жизненный цикл регистраций.
         let store = makeStore()
-        ChatPasteCoordinator.shared.register(store: store) { _ in }
-        ChatPasteCoordinator.shared.register(store: store) { _ in }
-        ChatPasteCoordinator.shared.unregister(store: store)
-        ChatPasteCoordinator.shared.unregister(store: store)
+        coordinator.register(store: store) { _ in }
+        coordinator.register(store: store) { _ in }
+        coordinator.unregister(store: store)
+        coordinator.unregister(store: store)
         #expect(Bool(true))
     }
 
     @Test("register/unregister: только совпадающий store снимаяется")
     func registerUnregister() {
+        let coordinator = ChatPasteCoordinator()
         let first = makeStore()
         let second = makeStore()
-        ChatPasteCoordinator.shared.start()
-        ChatPasteCoordinator.shared.register(store: first) { _ in }
+        coordinator.start()
+        coordinator.register(store: first) { _ in }
         // Снятие чужого стора не сбрасывает активную регистрацию.
-        ChatPasteCoordinator.shared.unregister(store: second)
-        ChatPasteCoordinator.shared.unregister(store: first)
+        coordinator.unregister(store: second)
+        coordinator.unregister(store: first)
         #expect(Bool(true))
     }
 
     @Test("performPaste: без ключевого окна возвращает Bool без падения")
     func performPasteWithoutKeyWindow() {
+        let coordinator = ChatPasteCoordinator()
         // performPaste разыменовывает NSApp для keyWindow.
         _ = NSApplication.shared
         // Ключевого окна в тестовом прогоне нет — путь «skip: window not key».
-        let handled = ChatPasteCoordinator.shared.performPaste()
+        let handled = coordinator.performPaste()
         // Headless: нет key window → «skip: window not key», не блокируем ввод.
         #expect(handled == false)
     }

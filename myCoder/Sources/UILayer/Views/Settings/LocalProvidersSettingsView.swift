@@ -3,8 +3,10 @@ import SwiftUI
 /// Local provider configuration + auto-detection by host:port (plan Раздел 1
 /// Блок 4 + Раздел 9 Блок 3). Uses ProviderAutoDetector / LocalProviderLogic.
 package struct LocalProvidersSection: View {
+    private static let defaultAddress = "localhost:\(LocalProviderKind.strata.defaultPort)"
+
     @EnvironmentObject package var appState: AppState
-    @State private var address: String = "localhost:8399"
+    @State private var address = LocalProvidersSection.defaultAddress
     @State private var detectUsername = ""
     @State private var detectPassword = ""
     @State private var detecting = false
@@ -19,13 +21,13 @@ package struct LocalProvidersSection: View {
             Text(L.t(AppLocalizationKey.locLocalProviders))
                 .interfaceFont(size: 18, weight: .semibold)
                 .foregroundColor(Color.mimo.textPrimary)
-            Text("STRATA · OpenAI-compatible HTTP API")
+            Text(L.t(.locLocalStrataHTTPAPI, LocalProviderKind.strata.displayName))
                 .interfaceFont(size: 13)
                 .foregroundColor(Color.mimo.textSecondary)
 
             // Auto-detect by address
             HStack(spacing: 8) {
-                TextField("localhost:8399", text: $address)
+                TextField(Self.defaultAddress, text: $address)
                     .zcodeTextFieldStyle()
                     .interfaceFont(size: 13)
                 Button(action: { runAutoDetect() }) {

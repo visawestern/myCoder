@@ -2,6 +2,11 @@ import Foundation
 
 /// Живая карточка вызова инструмента, пока блок ещё печатается (книга, п. 7.1).
 package struct StreamingToolCard: Equatable, Sendable {
+    package enum Origin: Equatable, Sendable {
+        case unspecified, textFence, nativeToolCall
+    }
+
+    package let origin: Origin
     package let toolName: String
     package let target: String?
     package let bytes: Int
@@ -10,7 +15,9 @@ package struct StreamingToolCard: Equatable, Sendable {
     package let truncatedByLimit: Bool
 
     package init(toolName: String, target: String?, bytes: Int,
-                 elapsed: TimeInterval, preview: String, truncatedByLimit: Bool) {
+                 elapsed: TimeInterval, preview: String, truncatedByLimit: Bool,
+                 origin: Origin = .unspecified) {
+        self.origin = origin
         self.toolName = toolName
         self.target = target
         self.bytes = max(0, bytes)
@@ -89,52 +96,60 @@ package enum StreamingToolCallCardLogic {
                      truncatedByLimit: Bool) -> StreamingToolCard? {
         let block = String(source.dropFirst("```tool".count)
             .drop(while: \.isWhitespace))
-        let call: (name: String, arguments: [String: String])
+        // Text wrappers can put unrelated data around the actual arguments.
+        // Count only those arguments. Avoid newly bringing raw values into
+        // view by shrinking the former envelope's tail preview.
         let prefix = block.prefix(while: { !$0.isWhitespace && $0 != "{" })
         if WebToolProtocolEmulator.canonicalToolName(String(prefix)) != nil {
-            call = (String(prefix), StreamingJSONFields.strings(in: String(block.dropFirst(prefix.count))))
-        } else {
-            guard let decoded = StreamingJSONFields.call(in: block) else { return nil }
-            call = decoded
+            let arguments = String(block.dropFirst(prefix.count))
+            return card(name: String(prefix), preview: (StreamingJSONFields.argumentByteCount(in: arguments), ""),
+                        fields: StreamingJSONFields.strings(in: arguments), startedAt: startedAt,
+                        now: now, truncatedByLimit: truncatedByLimit, origin: .textFence)
         }
-        return card(name: call.name, arguments: block, fields: call.arguments, startedAt: startedAt,
-                    now: now, truncatedByLimit: truncatedByLimit)
+        guard let decoded = StreamingJSONFields.call(in: block) else { return nil }
+        return card(name: decoded.name, preview: (decoded.scope.byteCount, ""), fields: decoded.arguments,
+                    startedAt: startedAt, now: now, truncatedByLimit: truncatedByLimit, origin: .textFence)
     }
 
-    /// - Input: имя инструмента и ещё не обязательно закрытый JSON.
+    /// - Input: имя нативного инструмента и ещё не обязательно закрытый JSON.
     /// - Output: карточка с размером данных в байтах UTF-8.
     /// - What: сопоставляет имена полей с теми же ключами, что и исполнитель.
     /// - Dependencies: WebToolProtocolEmulator, StreamingJSONFields, SecretRedactor.
     package static func card(name: String, arguments: String, startedAt: Date?, now: Date,
                              truncatedByLimit: Bool) -> StreamingToolCard? {
-        return card(name: name, arguments: arguments, fields: StreamingJSONFields.strings(in: arguments),
-                    startedAt: startedAt, now: now, truncatedByLimit: truncatedByLimit)
+        return card(name: name, preview: (arguments.utf8.count, arguments),
+                    fields: StreamingJSONFields.strings(in: arguments), startedAt: startedAt,
+                    now: now, truncatedByLimit: truncatedByLimit, origin: .nativeToolCall)
     }
 
-    /// - Input: имя, исходный срез, строки выбранного объекта аргументов и часы.
+    /// - Input: имя, ленивое превью аргументов, строки выбранного объекта и часы.
     /// - Output: живая карточка для известного инструмента.
     /// - What: канонизирует аргументы, показывает размер UTF-8 и маскирует хвост.
     /// - Dependencies: WebToolProtocolEmulator, SecretRedactor, previewText.
-    private static func card(name: String, arguments: String, fields parsed: [String: String],
-                             startedAt: Date?, now: Date, truncatedByLimit: Bool) -> StreamingToolCard? {
+    private static func card(name: String, preview: @autoclosure () -> (bytes: Int, text: String),
+                             fields parsed: [String: String],
+                             startedAt: Date?, now: Date, truncatedByLimit: Bool,
+                             origin: StreamingToolCard.Origin) -> StreamingToolCard? {
         guard let canonical = WebToolProtocolEmulator.canonicalToolName(name),
               let tool = WebEmulatedTool(rawValue: canonical) else { return nil }
         let fields = WebToolProtocolEmulator.normalizedArguments(for: tool, from: parsed)
         let target = ["path", "command", "query", "pattern", "url", "branch", "message"]
             .compactMap { fields[$0] }.first
-        let content: String
-        switch tool {
-        case .writeFile, .appendFile: content = fields["content"] ?? ""
-        case .editFile: content = fields["new"] ?? ""
-        default: content = arguments
+        let payload: (bytes: Int, text: String)
+        if let fileField = tool.streamingFileBodyField {
+            let content = fields[fileField] ?? ""
+            payload = (content.utf8.count, content)
+        } else {
+            payload = preview()
         }
         return StreamingToolCard(
             toolName: canonical,
             target: target.map { SecretRedactor.redact($0) },
-            bytes: content.utf8.count,
+            bytes: payload.bytes,
             elapsed: startedAt.map { now.timeIntervalSince($0) } ?? 0,
-            preview: previewText(SecretRedactor.redact(content)),
-            truncatedByLimit: truncatedByLimit
+            preview: previewText(SecretRedactor.redact(payload.text)),
+            truncatedByLimit: truncatedByLimit,
+            origin: origin
         )
     }
 
@@ -218,5 +233,16 @@ package enum StreamingToolCallCardLogic {
         let limit = 240
         if tail.count <= limit { return tail }
         return "…" + String(tail.suffix(limit))
+    }
+}
+
+extension WebEmulatedTool {
+    /// The displayed payload is file content, not serialized arguments, for these tools.
+    var streamingFileBodyField: String? {
+        switch self {
+        case .writeFile, .appendFile: "content"
+        case .editFile: "new"
+        default: nil
+        }
     }
 }

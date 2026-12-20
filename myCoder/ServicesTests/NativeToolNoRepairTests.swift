@@ -53,12 +53,13 @@ struct NativeToolNoRepairTests {
         let responses = Mutex<[String]>([])
         let answer: [WebToolCall]
         init(answer: [WebToolCall] = []) { self.answer = answer }
-        func repair(response: String, finishReason: String?, conversation: [DirectChatMessage]) async -> [WebToolCall] {
+        func repair(response: String, finishReason: String?,
+                    conversation: [DirectChatMessage]) async -> (calls: [WebToolCall], timedOut: Bool) {
             let first = responses.withLock { seen -> Bool in
                 seen.append(response)
                 return seen.count == 1
             }
-            return first ? answer : []
+            return (first ? answer : [], false)
         }
     }
 

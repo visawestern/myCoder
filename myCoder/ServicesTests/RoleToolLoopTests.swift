@@ -76,11 +76,24 @@ struct RoleToolLoopTests {
         let result = try await loop.run(baseInput: "TASK") { input in
             rounds += 1
             last = input
-            return reply(readCall)
+            return reply(rounds == 3 ? "Review complete" : readCall)
         } execute: { _ in "data" }
         #expect(rounds == 3)
         #expect(last.contains("Tool budget is used up"))
-        #expect(!result.text.isEmpty)
+        #expect(result.text == "Review complete")
+    }
+
+    @Test("A tool request on the last round cannot become the role's answer")
+    func exhaustedBudgetRefusesAnotherTool() async {
+        let loop = RoleToolLoop(role: .review, allowedTools: ["read_file"], maxIterations: 1)
+        var executions = 0
+        await #expect(throws: DirectChatError.self) {
+            try await loop.run(baseInput: "TASK") { _ in reply(readCall) } execute: { _ in
+                executions += 1
+                return "data"
+            }
+        }
+        #expect(executions == 1)
     }
 
     @Test("A role without tools sends one plain request")

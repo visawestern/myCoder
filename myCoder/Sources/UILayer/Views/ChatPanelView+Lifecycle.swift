@@ -90,7 +90,7 @@ extension ChatPanelView {
     ///   `ExpectedTaskStore`, `sendDirectly`, `loadSessionMessages`,
     ///   `reloadModelRouting`, `syncBackgroundActivity`.
     package func handleViewAppear() {
-        ChatPasteCoordinator.shared.register(store: attachmentStore) { text in
+        appState.uiServices.paste.register(store: attachmentStore) { text in
             if messageText.isEmpty {
                 messageText = text
             } else {
@@ -119,7 +119,7 @@ extension ChatPanelView {
             // F-ET-5: inline-директива фактически отправляется — задача
             // завершена (queuedInline → done), а не висит вечно.
             if let taskID = queued.expectedTaskID, let taskSessionID = queued.sessionID {
-                ExpectedTaskStore.shared.update(id: taskID, sessionID: taskSessionID) { stored in
+                appState.environment.expectedTasks.update(id: taskID, sessionID: taskSessionID) { stored in
                     _ = ExpectedTaskStatusLogic.transition(&stored, to: .done)
                 }
             }
@@ -139,7 +139,7 @@ extension ChatPanelView {
         // messages: the user sees them immediately and the model gets them on
         // its next call (the in-flight turn's context is never mutated).
         let store = messageStore
-        ExpectedTaskDispatcher.shared.noteSink = { sessionID, text in
+        appState.environment.expectedTaskDispatcher.noteSink = { sessionID, text in
             let message = Message(role: .assistant, content: text,
                                   agentName: "orchestrator", isFinished: true)
             DatabaseBridge.shared.saveMessage(message, sessionId: sessionID)
@@ -148,7 +148,7 @@ extension ChatPanelView {
             }
         }
         // Orchestrator intake limits come from Settings; applied when idle.
-        ExpectedTaskDispatcher.shared.applyLimits(ExpectedTaskLimits.resolved(
+        appState.environment.expectedTaskDispatcher.applyLimits(ExpectedTaskLimits.resolved(
             maxParallel: appState.settings.expectedTaskMaxParallel,
             maxPerChat: appState.settings.expectedTaskMaxPerChat,
             verifyRequired: appState.settings.expectedTaskVerifyRequired

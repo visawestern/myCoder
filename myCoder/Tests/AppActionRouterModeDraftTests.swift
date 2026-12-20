@@ -31,7 +31,7 @@ struct AppActionRouterModeDraftTests {
         let state = makeState()
         // В тестовом окружении INTERNAL-моделей может и не быть; если стор
         // непуст, гейт законно пропускает — тогда проверяем только мусор.
-        if InternalModelStore.shared.models.isEmpty {
+        if state.environment.internalModels.models.isEmpty {
             do {
                 _ = try await AppActionRouter.shared.perform(
                     action: "app.contextMode.set", params: ["mode": "orchestrator"], appState: state)

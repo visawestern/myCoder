@@ -14,7 +14,7 @@ extension MyCoderAPIServer {
     package func handleSendAndWait(body: String) async -> String {
         guard let data = body.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let message = json["message"] as? String else {
+              let message = json["message"] as? String, !message.isEmpty else {
             return jsonResponse(["error": "message is required"])
         }
         guard let appState = await Self.mainRead({ currentAppState() }) else {
@@ -26,7 +26,8 @@ extension MyCoderAPIServer {
 
         let result = await Self.mainRead {
             Self.dispatchAPISend(appState: appState, providerId: providerId,
-                                 modelId: modelId, chatId: json["chatId"] as? String, message: message)
+                                 modelId: modelId, chatId: json["chatId"] as? String, message: message,
+                                 headless: json["headless"] as? Bool == true)
         }
         let target: ResolvedSendTarget
         switch result {
@@ -44,8 +45,19 @@ extension MyCoderAPIServer {
         let bridge = appState.databaseBridge
         let deadline = Date().addingTimeInterval(TimeInterval(timeoutSec))
         while Date() < deadline {
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            let messages = bridge.loadMessages(sessionId: target.chatID)
+            do { try await Task.sleep(nanoseconds: 250_000_000) }
+            catch { break }
+            if let error = await Self.mainRead({ target.receipt?.error }) {
+                return jsonResponse(["status": "error", "error": error, "chatId": target.chatID,
+                                     "providerId": target.providerID, "modelId": target.modelID])
+            }
+            var messages = bridge.loadMessageTail(sessionId: target.chatID, take: 4)
+            if let receipt = target.receipt {
+                let expected = receipt.assistantID
+                guard let index = messages.firstIndex(where: { $0.id == expected }) else { continue }
+                messages = Array(messages[...index])
+            }
+            guard messages.last?.id != target.previousID else { continue }
             if let last = messages.last,
                last.role == .assistant,
                last.isFinished,

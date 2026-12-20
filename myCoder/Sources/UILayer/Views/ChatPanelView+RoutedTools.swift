@@ -54,7 +54,8 @@ extension ChatPanelView {
         }
         await RoutedToolTurnRunner(input: input, snapshot: snapshot,
                                    presenter: ChatRoutedTurnPresenter(view: self, turn: turn),
-                                   console: appState.environment.console).run()
+                                   console: appState.environment.console,
+                                   toolServices: appState.environment.toolServices).run()
     }
 }
 

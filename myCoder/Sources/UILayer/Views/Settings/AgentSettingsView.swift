@@ -8,7 +8,8 @@ package struct AgentSettingsView: View {
     @EnvironmentObject package var appState: AppState
     /// B3: the banner must disappear the moment a model is assigned, so the
     /// store is observed, not read once.
-    @ObservedObject private var internalModelStore = InternalModelStore.shared
+    /// Модели внутренних запросов (`@Observable`: баннер реагирует на список).
+    private var internalModelStore: InternalModelStore { appState.environment.internalModels }
 
     /// Orchestrator intake limits (optional settings with clamped defaults).
     private var limits: ExpectedTaskLimits {

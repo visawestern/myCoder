@@ -41,6 +41,15 @@ package enum ProviderConnectionValidationLogic {
         return !modelIDs(from: body).isEmpty
     }
 
+    /// - Input: optional HTTP status for the model-list request.
+    /// - Output: a concise diagnostic containing no provider payload.
+    /// - What: preserves real HTTP codes without displaying response contents.
+    /// - Dependencies: none.
+    package static func modelRefreshFailureMessage(statusCode: Int?) -> String {
+        guard let statusCode else { return "Model request failed (no HTTP status)." }
+        return "Model request failed (HTTP \(statusCode))."
+    }
+
     /// - Input: строка или nil.
     /// - Output: trimmed-строка или nil.
     /// - What: отбрасывает пустые.

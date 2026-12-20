@@ -85,9 +85,11 @@ package enum BackgroundCommandLogic {
     /// - Output: текст результата для карточки/инъекции.
     /// - What: добавляет код возврата к выводу (пустой вывод помечается);
     ///   длинный вывод обрезает до начала и хвоста с пометкой (T10).
-    /// - Dependencies: `boundedOutput`.
+    /// - Dependencies: `SecretRedactor`, `boundedOutput`.
     package static func renderResult(output: String, exitCode: Int) -> String {
-        var text = output.isEmpty ? "(нет вывода)" : boundedOutput(output)
+        // Mask before cropping so neither edge can keep part of a known key.
+        // This formats the model/timeline result; the terminal capture is unchanged.
+        var text = output.isEmpty ? "(нет вывода)" : boundedOutput(SecretRedactor.redact(output))
         text += "\n(exit \(exitCode))"
         return text
     }

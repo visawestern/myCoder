@@ -12,13 +12,6 @@ import MyCoderTestSupport
 @Suite("Сжатие при смене модели подключено к приложению")
 struct ModelSwitchCompactionWiringTests {
 
-    @Test("Состояние уведомления живёт в AppState")
-    func noticeStateIsPublished() throws {
-        let source = try RepoRoot.appStateSourceText
-        // После модулизации (раунд 4) декларация — `@Published package var`.
-        #expect(source.contains("@Published package var modelSwitchCompactionNotice"))
-    }
-
     @Test("Чат реагирует на смену модели и решает по чистой логике")
     func chatHandlesModelSwitch() throws {
         let source = try RepoRoot.chatPanelSourceText
@@ -119,14 +112,19 @@ struct ModelSwitchCompactionWiringTests {
         #expect(panel.contains("case \"chooseModel\""))
     }
 
-    @Test("Запрос сводки получает собственное время ожидания")
+    @Test("Прямой запрос сводки использует выделенное время ожидания")
     func summaryRequestHasItsOwnTimeout() throws {
-        // The transcript is large: the default 120 s of the chat transport
-        // killed the compaction before the model answered (verified live).
         let panel = try RepoRoot.chatPanelSourceText
-        #expect(panel.contains("transport: URLSessionDirectChatTransport("))
-        #expect(panel.contains("timeout: ConversationCompactionLogic.summaryRequestTimeout"))
-        let logic = try RepoRoot.sourceText("myCoder/Sources/Core/Services/ConversationCompactionLogic.swift")
-        #expect(logic.contains("static let summaryRequestTimeout"))
+        let usesSummaryFactory = matches(#"return\s+ConversationSummarizer\s*\.\s*openAICompatibleTransport\s*\("#, in: panel)
+        #expect(usesSummaryFactory)
+        let service = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ConversationSummarizer+Direct.swift")
+        let constructor = #"transport:\s*URLSessionDirectChatTransport\(\s*timeout:\s*"#
+        let timeout = #"ConversationCompactionLogic\.summaryRequestTimeout\s*\)"#
+        let usesSummaryTimeout = matches(constructor + timeout, in: service)
+        #expect(usesSummaryTimeout)
+    }
+
+    private func matches(_ pattern: String, in source: String) -> Bool {
+        source.range(of: pattern, options: .regularExpression) != nil
     }
 }

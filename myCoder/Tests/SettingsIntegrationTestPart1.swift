@@ -48,6 +48,28 @@ struct GeneralSettingsTests {
         defaults.removePersistentDomain(forName: suiteName)
     }
 
+    @Test("AppState loads settings from its own injected preferences")
+    func windowSettingsUseInjectedDomain() throws {
+        try #require(TestRunDetector.isRunningTests)
+        let firstDefaults = TestDefaults("window-settings-a")
+        let secondDefaults = TestDefaults("window-settings-b")
+        var first = AppSettings()
+        first.codeFontSize = 17
+        first.save(to: firstDefaults)
+        var second = AppSettings()
+        second.codeFontSize = 23
+        second.save(to: secondDefaults)
+
+        let firstState = AppState(defaults: firstDefaults,
+                                  databaseBridge: DatabaseBridge(db: .createInMemory()))
+        let secondState = AppState(defaults: secondDefaults,
+                                   databaseBridge: DatabaseBridge(db: .createInMemory()))
+        #expect(firstState.settings.codeFontSize == 17)
+        #expect(secondState.settings.codeFontSize == 23)
+        #expect(AppSettings.load(from: firstDefaults) == first)
+        #expect(AppSettings.load(from: secondDefaults) == second)
+    }
+
     @Test("AppSettings encoding round-trips all properties")
     func appSettingsEncodingRoundTrip() throws {
         var settings = AppSettings()

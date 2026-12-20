@@ -101,12 +101,12 @@ extension AppActionRouter {
 
     // MARK: - Internal models / chat draft rows
 
-    /// - Input: нет.
+    /// - Input: хранилище внутренних моделей текущего окружения.
     /// - Output: строки назначенных внутренних моделей (`providerID/modelID`).
-    /// - What: представление стора `InternalModelStore.shared` для ответов API.
+    /// - What: использует только модели окружения, переданного при вызове API.
     /// - Dependencies: `InternalModelStore`.
-    package func internalModelRows() -> [[String: Any]] {
-        internalModels().models.map {
+    package func internalModelRows(store: InternalModelStore) -> [[String: Any]] {
+        store.models.map {
             ["providerID": $0.providerID, "modelID": $0.modelID]
         }
     }
@@ -140,7 +140,7 @@ extension AppActionRouter {
             ?? appState.selectedSession?.id
             ?? ""
         guard !sessionID.isEmpty else { throw AppActionError.missingParameter("id") }
-        let writer = ChatDraftWriter.shared
+        let writer = appState.environment.drafts
         if let text = params["text"] as? String {
             do {
                 let committed = try await writer.replaceText(sessionID: sessionID, text: text)
@@ -254,7 +254,8 @@ extension AppActionRouter {
             directory: appState.selectedWorkspace?.path ?? ChatSession.standaloneProjectKey,
             projectRoot: (params["path"] as? String) ?? appState.selectedWorkspace?.path ?? "",
             transport: transport,
-            quotaGate: appState.environment.quotaGate)
+            quotaGate: appState.environment.quotaGate,
+            toolServices: appState.environment.toolServices)
     }
 
     /// - Input: `params` действия `subagent.spawn`; `appState`.

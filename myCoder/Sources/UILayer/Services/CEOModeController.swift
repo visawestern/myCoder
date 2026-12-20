@@ -47,7 +47,6 @@ package final class CEOModeController: ObservableObject {
         }
     }
 
-    package static let shared = CEOModeController()
     package static let critiqueHeader = "Critique (no solution hints):"
 
     @Published package private(set) var snapshot = CEOModeSnapshot()
@@ -91,11 +90,11 @@ package final class CEOModeController: ObservableObject {
     /// - Output: none; состояние переходит в `.awaitingApproval` или `.blocked`.
     /// - What: генерирует ТЗ, раскладывает его на модули, проверяет дерево;
     ///   начинает новое поколение — прежний прогон больше ничего не пишет.
-    /// - Dependencies: порт `generateSpec` или `TurnSupportModels`.
+    /// - Dependencies: порт `generateSpec` или `InternalModelRunner`.
     package func submitTask(_ task: String, projectPath: String) async throws {
         epoch += 1
         let generation = epoch
-        let text = try await (ports.generateSpec ?? TurnSupportModels.live.specification)(task)
+        let text = try await (ports.generateSpec ?? Self.generateSpecDefault)(task)
         guard generation == epoch else { return }
         let plan = CEOSpecDecomposer.decompose(text)
         let issues = CEOPlanValidator.validate(plan)
@@ -415,166 +414,4 @@ package final class CEOModeController: ObservableObject {
         (ports.persist ?? Self.persistDefault)(snapshot)
     }
 
-    // MARK: - Fresh answer detection
-
-    /// Что было в чате до отправки: ответ должен быть новее.
-    package struct AnswerBaseline {
-        package let ids: Set<String>
-        package let count: Int
-
-        package init(ids: Set<String>, count: Int) {
-            self.ids = ids
-            self.count = count
-        }
-
-        package init(_ messages: [Message]) {
-            self.init(ids: Set(messages.map(\.id)), count: messages.count)
-        }
-    }
-
-    /// Последнее завершённое сообщение ассистента, появившееся после отправки.
-    /// - Input: `messages` — [Message], `baseline` — AnswerBaseline
-    /// - Output: String?
-    /// - What: Последнее завершённое сообщение ассистента, появившееся после отправки.
-    /// - Dependencies: `Message`, `AnswerBaseline`
-    package static func freshAssistantAnswer(in messages: [Message], after baseline: AnswerBaseline) -> String? {
-        guard messages.count > baseline.count,
-              let last = messages.last,
-              !baseline.ids.contains(last.id),
-              last.role == .assistant, last.isFinished,
-              !last.content.isEmpty else { return nil }
-        return last.content
-    }
-
-    /// Фиксирует состояние чата, отправляет и ждёт ответ именно на это сообщение.
-    /// - Input: `post` — () -> Void, `load` — () -> [Message], `timeout` — TimeInterval, `pollNanoseconds` — UInt64
-    /// - Output: String
-    /// - What: Фиксирует состояние чата, отправляет и ждёт ответ именно на это сообщение.
-    /// - Dependencies: `Message`, `TimeInterval`, `UInt64`, `AnswerBaseline`, `AppActionError.failed`, `CEO`
-    package static func awaitFreshAnswer(post: () -> Void, load: () -> [Message],
-                                 timeout: TimeInterval, pollNanoseconds: UInt64) async throws -> String {
-        let baseline = AnswerBaseline(load())
-        post()
-        let deadline = Date().addingTimeInterval(timeout)
-        repeat {
-            try? await Task.sleep(nanoseconds: pollNanoseconds)
-            if let answer = freshAssistantAnswer(in: load(), after: baseline) {
-                return answer
-            }
-        } while Date() < deadline
-        throw AppActionError.failed("CEO chat did not answer in time")
-    }
-
-    /// Проект задачи среди открытых в приложении (сравнение нормализованных путей).
-    /// - Input: `path` — String, `workspaces` — [Workspace]
-    /// - Output: Workspace?
-    /// - What: Проект задачи среди открытых в приложении (сравнение нормализованных путей).
-    /// - Dependencies: `Workspace`, `ChatSession.normalizedPath`
-    package static func workspace(matching path: String, in workspaces: [Workspace]) -> Workspace? {
-        guard !path.isEmpty else { return nil }
-        let target = ChatSession.normalizedPath(path)
-        return workspaces.first { ChatSession.normalizedPath($0.path) == target }
-    }
-
-    // MARK: - Production defaults (nil = real implementation)
-
-    /// Выбирает проект задачи, если он открыт; иначе чат создаётся в текущем.
-    /// - Input: `projectPath` — String
-    /// - Output: Bool
-    /// - What: Выбирает проект задачи, если он открыт; иначе чат создаётся в текущем.
-    /// - Dependencies: нет
-    private static func selectProjectDefault(_ projectPath: String) async -> Bool {
-        guard let state = __myCoderAppState,
-              let target = workspace(matching: projectPath, in: state.workspaces) else { return false }
-        if state.selectedWorkspace?.id != target.id {
-            state.selectWorkspace(target)
-        }
-        return true
-    }
-
-    /// Реализация порта openChat по умолчанию: создаёт локальный чат для модуля.
-    ///
-    /// - Input: title — заголовок нового чата.
-    /// - Output: String — id созданного чата; бросает AppActionError.failed.
-    /// - What: Берёт глобальный AppState; без него или если чат не создан — ошибка. Иначе вызывает createLocalSessionForSend.
-    /// - Dependencies: __myCoderAppState, AppState.createLocalSessionForSend(title:)
-    private static func openChatDefault(_ title: String) async throws -> String {
-        guard let state = __myCoderAppState else {
-            throw AppActionError.failed("app not ready: cannot open CEO chat")
-        }
-        guard let id = state.createLocalSessionForSend(title: title) else {
-            throw AppActionError.failed("CEO chat was not created")
-        }
-        return id
-    }
-
-    /// Реализация порта sendTask по умолчанию: отправляет сообщение в чат и ждёт свежий ответ.
-    ///
-    /// - Input: chatID — id чата; text — текст сообщения.
-    /// - Output: String — текст нового ответа ассистента; бросает ошибку по таймауту (180 с).
-    /// - What: Через awaitFreshAnswer публикует .apiSendRequested с message и chatId и опрашивает БД каждые 1,5 с, пока не появится завершённый ответ ассистента.
-    /// - Dependencies: NotificationCenter, DatabaseBridge.shared.loadMessages, awaitFreshAnswer
-    private static func sendTaskDefault(_ chatID: String, _ text: String) async throws -> String {
-        try await awaitFreshAnswer(
-            post: {
-                NotificationCenter.default.post(
-                    name: .apiSendRequested,
-                    object: nil,
-                    userInfo: ["message": text, "chatId": chatID])
-            },
-            load: { DatabaseBridge.shared.loadMessages(sessionId: chatID) },
-            timeout: 180,
-            pollNanoseconds: 1_500_000_000)
-    }
-
-    /// Реализация порта applyGoal по умолчанию: создаёт цель в GoalService.
-    ///
-    /// - Input: goal — цель, выведенная из плана.
-    /// - Output: нет; бросает ошибку GoalService.
-    /// - What: Вызывает GoalService.apply(.create) с заголовком цели, домашним каталогом роутера и языком приложения (по умолчанию английский).
-    /// - Dependencies: GoalService, AppActionRouter.homeDirectory, __myCoderAppState
-    private static func applyGoalDefault(_ goal: CEOGoal) async throws {
-        _ = try GoalService.apply(
-            .create(title: goal.title),
-            homeDirectory: AppActionRouter.homeDirectory,
-            language: __myCoderAppState?.appLanguage ?? .english)
-    }
-
-    /// Возвращает URL файла снапшота режима CEO.
-    ///
-    /// - Input: нет
-    /// - Output: URL — ceo-mode.json в домашнем каталоге приложения.
-    /// - What: Добавляет имя файла к AppActionRouter.homeDirectory.
-    /// - Dependencies: AppActionRouter.homeDirectory
-    private static func snapshotURL() -> URL {
-        AppActionRouter.homeDirectory.appendingPathComponent("ceo-mode.json")
-    }
-
-    /// Читает сохранённый снапшот режима CEO с диска.
-    ///
-    /// - Input: нет
-    /// - Output: CEOModeSnapshot? — декодированный снапшот или nil при отсутствии/порче файла.
-    /// - What: Читает файл по snapshotURL() и декодирует JSON.
-    /// - Dependencies: snapshotURL(), JSONDecoder
-    private static func loadDefaultSnapshot() -> CEOModeSnapshot? {
-        guard let data = try? Data(contentsOf: snapshotURL()),
-              let snapshot = try? JSONDecoder().decode(CEOModeSnapshot.self, from: data) else {
-            return nil
-        }
-        return snapshot
-    }
-
-    /// Записывает снапшот режима CEO на диск.
-    ///
-    /// - Input: snapshot — снапшот для сохранения.
-    /// - Output: нет — ошибки кодирования/записи молча игнорируются.
-    /// - What: Кодирует в JSON, создаёт каталог при необходимости и пишет в snapshotURL().
-    /// - Dependencies: snapshotURL(), FileManager, JSONEncoder
-    private static func persistDefault(_ snapshot: CEOModeSnapshot) {
-        guard let data = try? JSONEncoder().encode(snapshot) else { return }
-        let url = snapshotURL()
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
-                                                 withIntermediateDirectories: true)
-        try? data.write(to: url)
-    }
 }

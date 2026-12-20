@@ -166,7 +166,7 @@ package struct RemoteMyCoderPanel: View {
             do {
                 _ = try await AppActionRouter.shared.perform(
                     action: "remote.screenshot", params: [:], appState: appState)
-                if let data = RemoteActionDisplay.screenshot {
+                if let data = appState.uiServices.remoteDisplay.screenshot {
                     remoteImage = NSImage(data: data)
                     status = L.t("Remote window screenshot received (%d bytes)", data.count)
                 }

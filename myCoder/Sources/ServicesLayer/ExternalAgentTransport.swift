@@ -42,7 +42,9 @@ package final class ExternalAgentTransport: ChatTransport {
     /// - What: выполняет запрос к агенту и переводит итог в события движка.
     /// - Dependencies: `fetch`.
     package func stream(_ request: TurnRequest) async throws -> AsyncThrowingStream<TransportEvent, Error> {
+        try Task.checkCancellation()
         let reply = try await fetch()
+        try Task.checkCancellation()
         return AsyncThrowingStream { continuation in
             continuation.yield(.text(reply.text))
             if let usage = reply.usage { continuation.yield(.usage(usage)) }

@@ -86,21 +86,33 @@ package enum ToolCallRoleClient {
     /// - Input: ответ сервера. - Output: один вызов или nil.
     /// - What: первый `tool_calls[0]`; аргументы приводятся к строкам;
     ///   неизвестный инструмент и оборванные аргументы отбрасываются.
-    /// - Dependencies: `ChatCompletionChunk`, `JSONValue`, `WebEmulatedTool`, `AppLog.attempt`.
+    /// - Dependencies: `ChatCompletionChunk`, `JSONValue`, `WebEmulatedTool`, `decodeWithMetadata`.
     package static func parseCall(from data: Data) -> WebToolCall? {
-        guard let chunk = AppLog.attempt(
-            "Parse role response (\(data.count) bytes): \(String(decoding: data.prefix(300), as: UTF8.self))",
-            { try ChatCompletionChunk.decode(data) }
-        ),
+        guard let chunk = decodeWithMetadata(data, operation: "Parse role response", using: ChatCompletionChunk.decode),
               let call = chunk.choices.first?.message?.toolCalls.first,
               let name = call.name,
               WebEmulatedTool(rawValue: name) != nil,
               let raw = call.arguments,
-              let object = AppLog.attempt("Parse \(name) tool-call arguments: \(raw.prefix(300))", {
-                  try JSONValue.decode(Data(raw.utf8))
-              })?.objectValue,
+              let object = decodeWithMetadata(
+                  Data(raw.utf8), operation: "Parse tool-call arguments", using: JSONValue.decode
+              )?.objectValue,
               object["__mycoder_truncated"] == nil else { return nil }
         return WebToolCall(name: name, arguments: object.compactMapValues(\.argumentText))
+    }
+
+    /// - Input: received bytes, fixed operation label, and the existing decoder.
+    /// - Output: decoded object or nil on a parse failure.
+    /// - What: logs byte count and stable category, not wire text or decoder details.
+    /// - Dependencies: `AppLog.reportFailure`, `DirectChatError.decode`.
+    private static func decodeWithMetadata<T>(
+        _ data: Data, operation: String, using decode: (Data) throws -> T
+    ) -> T? {
+        do {
+            return try decode(data)
+        } catch {
+            AppLog.reportFailure("\(operation) (\(data.count) bytes)", error: DirectChatError.decode)
+            return nil
+        }
     }
 
     /// Тайм-аут одного запроса роли (строка консоли «repair timeout 60 s»).

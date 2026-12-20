@@ -101,16 +101,23 @@ extension TurnToolExecuting {
 /// действие в настоящий вызов. Только для текстового протокола.
 package protocol TurnToolCallRepairing {
     /// - Input: текст ответа модели, причина конца и переписка хода.
-    /// - Output: вызовы, которые дал ремонт (пусто — не дал).
+    /// - Output: вызовы ремонта и признак таймаута, если результата нет.
     /// - What: единственная точка ремонта для движка.
     /// - Dependencies: нет.
-    func repair(response: String, finishReason: String?, conversation: [DirectChatMessage]) async -> [WebToolCall]
+    func repair(response: String, finishReason: String?,
+                conversation: [DirectChatMessage]) async -> (calls: [WebToolCall], timedOut: Bool)
 }
 
 /// Единственный движок хода (книга, п. 3.1): контекст → стрим → разбор →
 /// одобрения → исполнение → результат. Транспорт, исполнитель и одобрения
 /// подключаются протоколами, поэтому движок работает без SwiftUI.
 package actor TurnEngine {
+    /// Presentation receipt only. A normal return can also mean a limit, a partial call, or no answer.
+    package enum Completion: Equatable, Sendable {
+        case finalAnswer
+        case noFinalAnswer
+    }
+
     private let transport: ChatTransport
     private let executor: TurnToolExecuting
     private let approvals: TurnApprovalGate
@@ -140,17 +147,18 @@ package actor TurnEngine {
     /// - Input: запрос, потолок итераций, необязательный поставщик
     ///   дополнительных сообщений перед итерацией (фоновые результаты) и
     ///   подписчик событий.
-    /// - Output: нет; события идут в `onEvent`, ошибка пробрасывается.
+    /// - Output: факт финального ответа; события идут в `onEvent`, ошибка пробрасывается.
     /// - What: на каждой итерации сначала вставляет дополнительные сообщения
     ///   (если есть), затем стримит ответ транспорта; пока модель просит
     ///   инструменты, одобряет и исполняет их и продолжает диалог; без
     ///   вызовов ход заканчивается. После чтения внешнего источника
     ///   мутирующий вызов одобряется только `approveAfterExternalRead`.
     /// - Dependencies: `ChatTransport`, `TurnToolExecuting`, `TurnApprovalGate`.
+    @discardableResult
     package func run(_ request: TurnRequest,
                      maxIterations: Int = 8,
                      beforeIteration: (@Sendable () async -> [DirectChatMessage])? = nil,
-                     onEvent: @escaping @Sendable (TurnEvent) async -> Void) async throws {
+                     onEvent: @escaping @Sendable (TurnEvent) async -> Void) async throws -> Completion {
         // Время хода по этапам (п. 2.4): строка на каждый этап и итог, в
         // том числе когда ход прерван ошибкой или «Стоп».
         // Итог идёт прямо перед `.finished`, чтобы конец хода оставался
@@ -163,8 +171,8 @@ package actor TurnEngine {
             await onEvent(event)
         }
         do {
-            try await runLoop(request, maxIterations: maxIterations, beforeIteration: beforeIteration,
-                              timeline: timeline, onEvent: relay)
+            return try await runLoop(request, maxIterations: maxIterations, beforeIteration: beforeIteration,
+                                     timeline: timeline, onEvent: relay)
         } catch {
             await onEvent(.console(timeline.summary(outcome: "прерван")))
             throw error
@@ -174,7 +182,7 @@ package actor TurnEngine {
     /// Цикл хода; `run` оборачивает его итоговой строкой времени.
     ///
     /// - Input: как у `run`, плюс таймлайн хода.
-    /// - Output: нет; события идут в `onEvent`, ошибка пробрасывается.
+    /// - Output: факт финального ответа; события идут в `onEvent`, ошибка пробрасывается.
     /// - What: этапы фона, модели, ремонта, одобрения и инструментов
     ///   отмечаются строками консоли с длительностью.
     /// - Dependencies: `ChatTransport`, `TurnToolExecuting`, `TurnApprovalGate`, `TurnTimeline`.
@@ -182,7 +190,7 @@ package actor TurnEngine {
                          maxIterations: Int,
                          beforeIteration: (@Sendable () async -> [DirectChatMessage])?,
                          timeline: TurnTimeline,
-                         onEvent: @escaping @Sendable (TurnEvent) async -> Void) async throws {
+                         onEvent: @escaping @Sendable (TurnEvent) async -> Void) async throws -> Completion {
         var conversation = request.messages
         var tools = request.tools
         var messageStyle = request.toolMessageStyle
@@ -192,6 +200,7 @@ package actor TurnEngine {
         // Один нудж на «объявленное, но не сделанное» и до двух попыток на
         // битый блок вызова.
         var nudgedDanglingIntent = false
+        var nudgedRepairTimeout = false
         var malformedFeedbackCount = 0
         var previousWasMalformedFeedback = false
         // Сколько раз подряд ответ обрывался лимитом: карточка после двух
@@ -212,7 +221,6 @@ package actor TurnEngine {
             let hadMalformedFeedbackLastRound = previousWasMalformedFeedback
             previousWasMalformedFeedback = false
             let modelBegin = timeline.begin(.model)
-            try Task.checkCancellation()
             let stream = try await transport.stream(TurnRequest(
                 messages: conversation,
                 model: request.model,
@@ -220,13 +228,13 @@ package actor TurnEngine {
                 tools: tools, toolMessageStyle: messageStyle))
             var text = ""
             var calls: [NativeToolCall] = []
+            var sawTransportFinish = false
             var finishReason: String?
             if hasLiveCards {
                 await onEvent(.toolProgress([]))
                 hasLiveCards = false
             }
             for try await event in stream {
-                try Task.checkCancellation()
                 switch event {
                 case .requestStarted:
                     await onEvent(.requestStarted)
@@ -250,6 +258,7 @@ package actor TurnEngine {
                 case .usage(let usage):
                     await onEvent(.usage(usage))
                 case .finish(let reason):
+                    sawTransportFinish = true
                     finishReason = reason
                 case .notice(let text):
                     await onEvent(.notice(text))
@@ -261,8 +270,8 @@ package actor TurnEngine {
                     await onEvent(.rawEvents(events))
                 }
             }
-            // AsyncThrowingStream can end normally when its consumer is cancelled.
             try Task.checkCancellation()
+            let hasUnresolvedToolProgress = hasLiveCards
             await onEvent(.console(timeline.finish(.model, since: modelBegin, step: iterations)))
             if hasLiveCards && !StreamContinuationLogic.isCutByOutputLimit(finishReason: finishReason) {
                 await onEvent(.toolProgress([]))
@@ -276,7 +285,7 @@ package actor TurnEngine {
                 await onEvent(.console("Incomplete tool JSON. No calls executed."))
                 guard iterations < maxIterations, malformedFeedbackCount < 2 else {
                     await onEvent(.finished(finishReason: "incomplete tool JSON"))
-                    return
+                    return .noFinalAnswer
                 }
                 malformedFeedbackCount += 1
                 previousWasMalformedFeedback = true
@@ -291,17 +300,20 @@ package actor TurnEngine {
             // Ремонт только для текстового протокола (п. 2.1): в нативном ходе
             // вызовы приходят структурой, и проза ответа протоколом не
             // считается. Ответ, оборванный лимитом, не ремонтируется (п. 2.4).
+            var repairTimedOut = false
             if calls.isEmpty, tools == nil, let repairer,
                !StreamContinuationLogic.isCutByOutputLimit(finishReason: finishReason) {
                 let begin = timeline.begin(.repair)
-                calls = await repairer.repair(response: text, finishReason: finishReason,
-                                              conversation: conversation).map { call in
+                let repair = await repairer.repair(response: text, finishReason: finishReason,
+                                                   conversation: conversation)
+                repairTimedOut = repair.timedOut && repair.calls.isEmpty
+                if repairTimedOut { try Task.checkCancellation() }
+                calls = repair.calls.map { call in
                     NativeToolCall(id: UUID().uuidString, name: call.name,
                                    arguments: NativeToolCall.jsonArguments(call.arguments))
                 }
                 await onEvent(.console(timeline.finish(.repair, since: begin, step: iterations)))
             }
-            try Task.checkCancellation()
             if calls.isEmpty {
                 // Обрыв лимитом без вызова: просим продолжить, ход не кончается
                 // (п. 1.1/1.3). Потолок итераций прекращает возможный цикл.
@@ -313,7 +325,7 @@ package actor TurnEngine {
                         truncationCount = 0
                         await onEvent(.outputLimitWarning)
                         await onEvent(.finished(finishReason: finishReason))
-                        return
+                        return .noFinalAnswer
                     }
                     conversation.append(DirectChatMessage(role: "assistant", content: text))
                     // Обрыв посреди блока вызова: подсказка писать файл частями
@@ -325,16 +337,20 @@ package actor TurnEngine {
                     conversation.append(DirectChatMessage(role: "user", content: hint))
                     continue
                 }
-                // Битый блок вызова: один раз просим переписать корректно
-                // (то же поведение, что было в UI-цикле DirectOpenAI).
-                if iterations < maxIterations,
-                   malformedFeedbackCount < 2,
-                   let feedback = WebToolProtocolEmulator.malformedToolBlockFeedback(from: text) {
-                    malformedFeedbackCount += 1
-                    previousWasMalformedFeedback = true
-                    conversation.append(DirectChatMessage(role: "assistant", content: text))
-                    conversation.append(DirectChatMessage(role: "user", content: feedback))
-                    continue
+                // Точная диагностика блока важнее общей подсказки при таймауте.
+                // Таймаут даёт не больше одного повтора в общем бюджете подсказок.
+                if iterations < maxIterations, malformedFeedbackCount < 2 {
+                    let malformed = WebToolProtocolEmulator.malformedToolBlockFeedback(from: text)
+                    if let feedback = ToolCallRepairTrace.continuationHint(
+                        repairTimedOut: repairTimedOut && !nudgedRepairTimeout, malformedFeedback: malformed
+                    ) {
+                        nudgedRepairTimeout = nudgedRepairTimeout || repairTimedOut
+                        malformedFeedbackCount += 1
+                        previousWasMalformedFeedback = true
+                        conversation.append(DirectChatMessage(role: "assistant", content: text))
+                        conversation.append(DirectChatMessage(role: "user", content: feedback))
+                        continue
+                    }
                 }
                 // «Сейчас создам файл» без блока вызова: один раз просим
                 // модель выполнить объявленное.
@@ -350,7 +366,9 @@ package actor TurnEngine {
                 }
                 truncationCount = 0
                 await onEvent(.finished(finishReason: finishReason))
-                return
+                return Self.answerCompletion(text: text, sawTransportFinish: sawTransportFinish,
+                                             finishReason: finishReason,
+                                             hasUnresolvedToolProgress: hasUnresolvedToolProgress)
             }
             if StreamContinuationLogic.isCutByOutputLimit(finishReason: finishReason) {
                 truncationCount = OutputLimitWarningLogic.nextCount(
@@ -359,7 +377,7 @@ package actor TurnEngine {
                     truncationCount = 0
                     await onEvent(.outputLimitWarning)
                     await onEvent(.finished(finishReason: finishReason))
-                    return
+                    return .noFinalAnswer
                 }
                 // Обрезанный вызов не исполняется (п. 1.1): модели уходит
                 // просьба писать файл частями через write_file + append_file.
@@ -380,7 +398,7 @@ package actor TurnEngine {
                         callID: call.id.isEmpty ? UUID().uuidString : call.id))
                 }
                 await onEvent(.finished(finishReason: "iteration limit"))
-                return
+                return .noFinalAnswer
             }
             // Сначала одобрения (последовательно: карточки), затем исполнение:
             // независимые read-only вызовы одного ответа идут параллельно.
@@ -405,44 +423,50 @@ package actor TurnEngine {
             }
             await onEvent(.console(timeline.finish(.approval, since: approvalBegin, step: iterations)))
             let toolsBegin = timeline.begin(.tools)
+            // Approval, observers, and an executor may resume after Stop.
+            // A cancelled turn must not start more work or publish late results.
+            try Task.checkCancellation()
             var parallelResults: [String: String] = [:]
-            await withTaskGroup(of: (String, String).self) { group in
+            try await withThrowingTaskGroup(of: (String, String).self) { group in
                 for item in decisions where item.verdict == .allow {
-                    if Task.isCancelled { break }
+                    try Task.checkCancellation()
                     guard await executor.canRunInParallel(item.toolCall) else { continue }
-                    guard !Task.isCancelled else { break }
-                    await onEvent(.toolStarted(tool: item.call.name, arguments: item.toolCall.arguments,
-                                               callID: item.callID))
+                    try Task.checkCancellation()
+                    await onEvent(.toolStarted(
+                        tool: item.call.name, arguments: item.toolCall.arguments, callID: item.callID))
+                    try Task.checkCancellation()
                     group.addTask {
-                        guard !Task.isCancelled else { return (item.callID, "cancelled") }
+                        try Task.checkCancellation()
                         return (item.callID, await self.executor.execute(item.toolCall))
                     }
                 }
-                for await (callID, result) in group {
+                for try await (callID, result) in group {
                     parallelResults[callID] = result
                 }
             }
             var finishedCalls: [(call: NativeToolCall, callID: String, result: String)] = []
             for item in decisions {
+                try Task.checkCancellation()
                 let result: String
                 if let parallel = parallelResults[item.callID] {
                     result = parallel
                     externalSource = await recordExternalSource(
                         item.toolCall, current: externalSource, onEvent: onEvent)
                 } else {
-                    // Drain results of started reads, but never start a queued mutation after Stop.
-                    if Task.isCancelled { continue }
                     switch item.verdict {
                     case .allow:
-                        await onEvent(.toolStarted(tool: item.call.name, arguments: item.toolCall.arguments,
-                                                   callID: item.callID))
-                        if Task.isCancelled {
-                            await onEvent(.toolFinished(tool: item.call.name, callID: item.callID, result: "cancelled"))
-                            continue
-                        }
+                        await onEvent(.toolStarted(
+                            tool: item.call.name, arguments: item.toolCall.arguments, callID: item.callID))
+                        try Task.checkCancellation()
                         result = await executor.execute(item.toolCall)
+                        // A committed mutation cannot be undone by dropping its receipt.
+                        // Drain that one result, then stop before any more work.
+                        if Task.isCancelled, WebToolAccessGate.isMutating(item.toolCall) {
+                            await onEvent(.toolFinished(tool: item.call.name, callID: item.callID, result: result))
+                        }
+                        try Task.checkCancellation()
                         externalSource = await recordExternalSource(
-                            item.toolCall, current: externalSource, onEvent: onEvent)
+                        item.toolCall, current: externalSource, onEvent: onEvent)
                     case .deny(let reason):
                         result = reason
                     }
@@ -452,12 +476,13 @@ package actor TurnEngine {
                    result.hasPrefix("ok: wrote "), let content = item.toolCall.arguments["content"] {
                     await onEvent(.console("write_file bytes=\(content.utf8.count)"))
                 }
+                try Task.checkCancellation()
                 await onEvent(.toolFinished(tool: item.call.name, callID: item.callID, result: result))
             }
+            try Task.checkCancellation()
             // Параллельные чтения и последовательные вызовы — один интервал:
             // этапы не пересекаются, двойного учёта нет.
             await onEvent(.console(timeline.finish(.tools, since: toolsBegin, step: iterations)))
-            try Task.checkCancellation()
             // История для модели: нативный протокол или текстовый блок
             // результатов (провайдеры без поддержки tools).
             switch messageStyle {
@@ -475,8 +500,23 @@ package actor TurnEngine {
                 conversation.append(DirectChatMessage(role: "user", content: block))
             }
         }
-        try Task.checkCancellation()
         await onEvent(.finished(finishReason: "iteration limit"))
+        return .noFinalAnswer
+    }
+
+    /// - Input: only the terminating no-call round, its stream terminal and pending tool progress.
+    /// - Output: whether this round produced a positively identified visible final answer.
+    /// - What: distinguishes a reasonless transport terminal from EOF and leaves ambiguous rounds uncredited.
+    /// - Dependencies: ToolProtocolStripping, StreamContinuationLogic, WebToolProtocolEmulator.
+    private static func answerCompletion(text: String, sawTransportFinish: Bool, finishReason: String?,
+                                         hasUnresolvedToolProgress: Bool) -> Completion {
+        guard !Task.isCancelled, sawTransportFinish, !hasUnresolvedToolProgress,
+              finishReason == nil || finishReason?.lowercased() == "stop",
+              !StreamContinuationLogic.hasOpenToolBlock(text),
+              WebToolProtocolEmulator.malformedToolCall(from: text) == nil,
+              !ToolProtocolStripping.visibleText(from: text).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return .noFinalAnswer }
+        return .finalAnswer
     }
 
     /// - Input: исполненный вызов, текущий внешний источник и колбэк событий.

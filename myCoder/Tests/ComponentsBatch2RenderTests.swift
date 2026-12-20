@@ -42,14 +42,14 @@ struct ComponentsBatch2RenderTests {
             CenteredInputCard(messageText: .constant(""), onSend: {}, onStop: {},
                               attachmentStore: attachments, showFilePicker: picker,
                               messageQueue: MessageQueue(),
-                              expectedTaskStore: ExpectedTaskStore.shared),
+                              expectedTaskStore: state.environment.expectedTasks),
             state: state)
         ViewSmokeHarness.render(
             CenteredInputCard(messageText: .constant("Привет, мимо!"),
                               onSend: {}, onStop: {}, isLoading: true,
                               attachmentStore: MessageAttachmentStore(),
                               showFilePicker: picker, messageQueue: queue,
-                              expectedTaskStore: ExpectedTaskStore.shared,
+                              expectedTaskStore: state.environment.expectedTasks,
                               requestInputFocus: true, autoGrow: true,
                               maxTextHeight: 200),
             state: state)

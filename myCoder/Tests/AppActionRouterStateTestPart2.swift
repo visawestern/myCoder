@@ -54,11 +54,23 @@ extension AppActionRouterStateTests {
         #expect(sessionRows?.count == 1)
         #expect(sessions["selectedSessionId"] as? String == "s1")
 
+        let archivedWeb = try #require(state.defaults.data(forKey: WebProviderStore.storageKey))
+        let archive = try JSONDecoder().decode([WebProviderConfig].self, from: archivedWeb)
+        #expect(archive.map(\.id) == ["web1", "web2"])
         let providers = try await AppActionRouter.shared.perform(
             action: "provider.list", params: [:], appState: state)
-        let providerRows = providers["providers"] as? [[String: Any]]
-        // The two web accounts in richState are archived and must stay out of the API list.
-        #expect(providerRows?.compactMap { $0["id"] as? String }.sorted() == ["custom", "empty", "srv"])
+        let providerRows = try #require(providers["providers"] as? [[String: Any]])
+        #expect(providerRows.map { $0["id"] as? String } == ["srv", "empty", "custom"])
+        let server = providerRows.first { $0["id"] as? String == "srv" }
+        #expect(server?["models"] as? [String] == ["a-model", "b-model"])
+        #expect(server?["isConnected"] as? Bool == true)
+        let empty = providerRows.first { $0["id"] as? String == "empty" }
+        #expect(empty?["models"] as? [String] == [])
+        #expect(empty?["isConnected"] as? Bool == false)
+        let direct = providerRows.first { $0["id"] as? String == "custom" }
+        #expect(direct?["models"] as? [String] == ["m1", "m0"])
+        #expect(direct?["isConnected"] as? Bool == true)
+        #expect(state.defaults.data(forKey: WebProviderStore.storageKey) == archivedWeb)
 
         let models = try await AppActionRouter.shared.perform(
             action: "model.list", params: [:], appState: state)

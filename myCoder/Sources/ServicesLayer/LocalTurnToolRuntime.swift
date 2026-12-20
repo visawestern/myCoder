@@ -113,7 +113,8 @@ package final class LocalTurnToolRuntime {
         let level = accessLevel()
         let prepared = LocalToolCallPreparation.prepare(
             [call], modelContext: state.finalText, projectRoot: projectRoot,
-            accessLevel: level, agentMode: agentMode, afterExternalRead: afterExternalRead)
+            accessLevel: level, agentMode: agentMode, afterExternalRead: afterExternalRead,
+            mcp: executor.mcpRuntime)
         guard let item = prepared.first else {
             return .deny(reason: "error: the call was not prepared")
         }
@@ -169,7 +170,7 @@ package final class LocalTurnToolRuntime {
         if let turn, !phases.isActive(turn) { return ToolCallSkipReason.cancelled.text }
         let presenter = presenter
         if let questionResult = await InteractiveQuestionRouter.routeIfQuestion(
-            call: call, sessionID: sessionID ?? "",
+            call: call, sessionID: sessionID ?? "", center: executor.services.questions,
             present: { pending in presenter.presentQuestion(pending) }) {
             return questionResult
         }

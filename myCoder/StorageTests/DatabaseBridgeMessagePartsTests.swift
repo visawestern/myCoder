@@ -267,13 +267,14 @@ struct DatabaseBridgeMessagePartsTests {
         } else { Issue.record("expected full toolCall part") }
 
         // Гиддрация подтягивает результат из БД в lite-сообщение.
-        let hydrated = DatabaseBridge.shared.hydrateToolResults(lite)
+        let toolResults = ToolResultStore()
+        let hydrated = DatabaseBridge.shared.hydrateToolResults(lite, store: toolResults)
         if case .toolCall(_, _, let result, _) = hydrated[0].parts[4] {
             #expect(result == "file body")
         } else { Issue.record("hydration lost the toolCall part") }
 
         // Повторная гиддрация берёт результаты из памяти (store) — тот же итог.
-        let twice = DatabaseBridge.shared.hydrateToolResults(lite)
+        let twice = DatabaseBridge.shared.hydrateToolResults(lite, store: toolResults)
         if case .toolCall(_, _, let result, _) = twice[0].parts[4] {
             #expect(result == "file body")
         } else { Issue.record("hydration from memory lost the toolCall part") }

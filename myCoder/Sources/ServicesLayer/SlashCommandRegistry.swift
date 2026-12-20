@@ -19,7 +19,10 @@ package struct SlashCommand: Identifiable, Equatable {
     package let icon: String
 
     package var displayName: String { "/\(name)" }
-    package var isBuiltIn: Bool { if case .builtIn = kind { return true }; return false }
+    package var isBuiltIn: Bool {
+        if case .builtIn = kind { return true }
+        return false
+    }
 }
 
 /// Built-in commands modeled on Cursor/Claude Code/Codex (plan Раздел 5 Блок 2).

@@ -12,6 +12,12 @@ import FoundationNetworking
 /// separately from the answer (`reasoning_content`, `reasoning`, `thinking`);
 /// without it the UI had nothing to render and the spoiler stayed empty.
 package struct DirectChatResult: Equatable {
+    /// Private presentation evidence; does not affect the response payload, comparison, or retry policy.
+    enum WireEvidence: Equatable, Sendable {
+        case unverified
+        case cleanTerminal
+    }
+
     package let content: String
     package let reasoning: String?
     package let usage: UsageCapture?
@@ -27,10 +33,19 @@ package struct DirectChatResult: Equatable {
     /// Сколько автоматических продолжений было запрошено для этого ответа
     /// (книга, п. 1.1). 0 — ответ не обрывался лимитом вывода.
     package let continuationsUsed: Int
+    let wireEvidence: WireEvidence
 
     package init(content: String, reasoning: String? = nil, usage: UsageCapture? = nil,
          rawEvents: [String] = [], finishReason: String? = nil,
          toolCalls: [NativeToolCall] = [], continuationsUsed: Int = 0) {
+        self.init(content: content, reasoning: reasoning, usage: usage, rawEvents: rawEvents,
+                  finishReason: finishReason, toolCalls: toolCalls, continuationsUsed: continuationsUsed,
+                  wireEvidence: .unverified)
+    }
+
+    init(content: String, reasoning: String? = nil, usage: UsageCapture? = nil,
+         rawEvents: [String] = [], finishReason: String? = nil,
+         toolCalls: [NativeToolCall] = [], continuationsUsed: Int = 0, wireEvidence: WireEvidence) {
         self.content = content
         self.reasoning = reasoning
         self.usage = usage
@@ -38,6 +53,14 @@ package struct DirectChatResult: Equatable {
         self.finishReason = finishReason
         self.toolCalls = toolCalls
         self.continuationsUsed = continuationsUsed
+        self.wireEvidence = wireEvidence
+    }
+
+    // Keep existing response equality independent of the new presentation-only signal.
+    package static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.content == rhs.content && lhs.reasoning == rhs.reasoning && lhs.usage == rhs.usage
+            && lhs.rawEvents == rhs.rawEvents && lhs.finishReason == rhs.finishReason
+            && lhs.toolCalls == rhs.toolCalls && lhs.continuationsUsed == rhs.continuationsUsed
     }
 }
 
@@ -128,11 +151,14 @@ package enum DirectChatClient {
     ///   иначе из `message` (Ollama); размышления из сообщения или верхнего уровня.
     /// - Dependencies: `ChatCompletionChunk`, `ProviderResponseValidationLogic.hasVisibleContent`
     package static func parseResponse(_ data: Data, contextBytes: Int = 0) -> DirectChatResult? {
-        // Не-JSON тело (HTML-страница ошибки шлюза и т. п.) раньше исчезало молча.
-        guard let chunk = AppLog.attempt(
-            "Parse provider response (\(data.count) bytes): \(String(decoding: data.prefix(300), as: UTF8.self))",
-            { try ChatCompletionChunk.decode(data) }
-        ) else { return nil }
+        let chunk: ChatCompletionChunk
+        do {
+            chunk = try ChatCompletionChunk.decode(data)
+        } catch {
+            // A decoder error may contain provider-controlled keys or values.
+            AppLog.reportFailure("Parse provider response (\(data.count) bytes)", error: DirectChatError.decode)
+            return nil
+        }
 
         let choiceMessage = chunk.choices.first?.message
         let finishReason = chunk.choices.first?.finishReason ?? chunk.doneReason
@@ -160,7 +186,8 @@ package enum DirectChatClient {
             reasoning: normalizedReasoning(reasoning),
             usage: usage(from: chunk, contextBytes: contextBytes),
             finishReason: finishReason,
-            toolCalls: nativeCalls
+            toolCalls: nativeCalls,
+            wireEvidence: chunk.error == nil ? .cleanTerminal : .unverified
         )
     }
 
@@ -319,7 +346,7 @@ package enum DirectChatClient {
         if let key = effectiveKey, !key.isEmpty { headers["Authorization"] = "Bearer \(key)" }
         let data = try requestBody(model: model, messages: messages, parameters: parameters, tools: tools).encoded()
         if StreamDiagnostics.isEnabled {
-            StreamDiagnostics.log("[REQ] \(url) body=\(String(data: data, encoding: .utf8) ?? "")")
+            StreamDiagnostics.log(StreamDiagnostics.directRequestMetadata(bodyBytes: data.count))
         }
         try await DirectRequestDispatch.check(authorizeDispatch)
         onDispatchStarted?()
@@ -350,7 +377,8 @@ package enum DirectChatClient {
                                 usage: result.usage,
                                 rawEvents: rawBody.isEmpty ? [] : [rawBody],
                                 finishReason: result.finishReason,
-                                toolCalls: result.toolCalls)
+                                toolCalls: result.toolCalls,
+                                wireEvidence: result.wireEvidence)
     }
 }
 
@@ -370,7 +398,7 @@ package enum DirectChatError: Error, Equatable, LocalizedError {
     package var errorDescription: String? {
         switch self {
         case .transport(let msg):
-            return "Could not reach the provider: \(msg). Check the address/port and that the server is running."
+            return Self.transportDescription(msg)
         case .http(let status, let body):
             let detail = body.isEmpty ? "" : " — \(Self.diagnosticPreview(body))"
             return "Provider returned HTTP \(status)\(detail)"
@@ -385,6 +413,28 @@ package enum DirectChatError: Error, Equatable, LocalizedError {
         }
     }
 
+    private static let maximumDiagnosticInspectionBytes = 512 * 1024
+
+    /// - Input: the original transport failure detail, without changing its error case.
+    /// - Output: a bounded user-facing reason and the existing troubleshooting hint.
+    /// - What: omits configured endpoint addresses, and masks other details before cropping.
+    /// - Dependencies: `RawDiagnosticRedaction`.
+    private static func transportDescription(_ detail: String) -> String {
+        let prefix = "Could not reach the provider: "
+        let hint = ". Check the address/port and that the server is running."
+        if detail.hasPrefix("No response from ") {
+            return prefix + "No response from the configured address" + hint
+        }
+        if detail.hasPrefix("Invalid provider URL: ") {
+            return prefix + "Invalid provider URL" + hint
+        }
+
+        // The short console projection bounds the full presentation, including this wording.
+        let budget = maximumDiagnosticInspectionBytes - prefix.utf8.count - hint.utf8.count
+        guard detail.utf8.prefix(budget + 1).count <= budget else { return "…[masked]" }
+        return prefix + String(RawDiagnosticRedaction.redact(detail).prefix(200)) + hint
+    }
+
     /// - Input: untrusted HTTP body or provider error message.
     /// - Output: masked detail, limited to 200 visible characters.
     /// - What: masks before truncating so escaped JSON or a secret crossing
@@ -392,8 +442,7 @@ package enum DirectChatError: Error, Equatable, LocalizedError {
     ///   Oversized details are omitted rather than scanned or cut unsafely.
     /// - Dependencies: `RawDiagnosticRedaction`.
     private static func diagnosticPreview(_ detail: String) -> String {
-        let maximumInspectionBytes = 512 * 1024
-        guard detail.utf8.prefix(maximumInspectionBytes + 1).count <= maximumInspectionBytes else {
+        guard detail.utf8.prefix(maximumDiagnosticInspectionBytes + 1).count <= maximumDiagnosticInspectionBytes else {
             return "…[masked]"
         }
         return String(RawDiagnosticRedaction.redact(detail).prefix(200))
@@ -491,7 +540,8 @@ package struct URLSessionDirectChatTransport: DirectChatTransport {
                         if let proxy, (error as? URLError)?.code != .cancelled {
                             ModelProxyRotation.shared.markFailed(proxy)
                         }
-                        cont.resume(returning: nil); return
+                        cont.resume(returning: nil)
+                        return
                     }
                     cont.resume(returning: (http.statusCode, data))
                 }
@@ -524,7 +574,8 @@ package struct URLSessionDirectChatTransport: DirectChatTransport {
                         if let proxy, (error as? URLError)?.code != .cancelled {
                             ModelProxyRotation.shared.markFailed(proxy)
                         }
-                        cont.resume(returning: nil); return
+                        cont.resume(returning: nil)
+                        return
                     }
                     cont.resume(returning: (http.statusCode, data))
                 }

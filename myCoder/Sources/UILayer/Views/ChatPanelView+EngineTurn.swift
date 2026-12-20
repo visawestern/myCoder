@@ -58,7 +58,7 @@ extension ChatPanelView {
     }
 
     /// - Input: событие движка, id сообщения/сессии, корень проекта, флаг
-    ///   projectless и состояние хода.
+    ///   projectless, виртуальная маршрутизация исполнителя и состояние хода.
     /// - Output: нет.
     /// - What: обновляет сообщение, таймлайн и панель плана по событиям хода.
     /// - Dependencies: `AssistantTurnPartsLogic`, `localToolParts`,
@@ -71,6 +71,7 @@ extension ChatPanelView {
                                    isProjectless: Bool,
                                    state: DirectTurnEngineState,
                                    turn: TurnPhaseCenter.Turn,
+                                   planWorkspaceRedirect: Bool = false,
                                    waitingText: String? = nil) async {
         let center = appState.environment.turnPhases
         if case .finished = event {
@@ -125,7 +126,9 @@ extension ChatPanelView {
                 state.timelineParts.append(.text(prose))
             }
             state.startedCalls[callID] = tool
-            let args = arguments.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
+            let args = TurnArtifactsLogic.timelineArguments(
+                tool: tool, arguments: arguments, projectRoot: projectRoot,
+                planWorkspaceRedirect: planWorkspaceRedirect)
             state.timelineParts.append(.toolCall(name: tool, args: args, result: nil, callID: callID))
             // Живая карточка вызова видна до результата, а не после.
             publishTimeline(state.timelineParts, assistantID: assistantID)

@@ -1,5 +1,5 @@
 import Foundation
-import Network
+import Synchronization
 import Testing
 @testable import myCoder
 import MyCoderTestSupport
@@ -12,82 +12,81 @@ import MyCoderTestSupport
 /// недостижимый хост → catch → отключение), `stopServe` (полный сброс +
 /// фолбэк на enabled custom / очистка выбора).
 ///
-/// Фейковый MiMo-сервер (NWListener на свободном порту): /global/health,
-/// /config/providers, /global/config.
+/// Изолированный транспорт MiMo: /global/health, /config/providers, /global/config.
+/// Слушатель, сеть и общий реестр URLProtocol не используются.
 @MainActor
 @Suite("AppState — режим встроенного сервера", .serialized)
 struct AppStateServeTests {
 
-    private final class FakeMimoServer: @unchecked Sendable {
-        private var listener: NWListener?
-        private let semaphore = DispatchSemaphore(value: 0)
-        private var actualPort = 0
-        var healthy = true
-        var providersJSON = """
-        {"providers":[{"id":"serv-1","name":"Server Provider","models":{"m1":{"id":"m1","name":"Model One"}}}]}
-        """
-        var configJSON = #"{"permission":{"edit":"allow"}}"#
+    private enum Readiness: Sendable {
+        case healthy, unhealthy, unavailable, cancelled
+    }
 
-        init() {}
-
-        func start() throws {
-            let listener = try NWListener(using: .tcp)
-            listener.newConnectionHandler = { [weak self] connection in self?.handle(connection) }
-            listener.stateUpdateHandler = { [weak self] state in
-                if case .ready = state, let port = listener.port {
-                    self?.actualPort = Int(port.rawValue)
-                    self?.semaphore.signal()
-                }
-                if case .failed = state { self?.semaphore.signal() }
-            }
-            listener.start(queue: .global())
-            self.listener = listener
-            guard semaphore.wait(timeout: .now() + 5) == .success, actualPort > 0 else {
-                throw CancellationError()
-            }
+    private final class ReadinessProtocol: URLProtocol {
+        private struct Record: Sendable {
+            let readiness: Readiness
+            var paths: [String] = []
         }
 
-        private func handle(_ connection: NWConnection) {
-            connection.start(queue: .global())
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, _, _ in
-                guard let self, let data, !data.isEmpty else {
-                    connection.cancel(); return
-                }
-                let request = String(decoding: data, as: UTF8.self)
-                let firstLine = request.components(separatedBy: "\r\n").first ?? ""
-                let path = firstLine.split(separator: " ").count > 1
-                    ? String(firstLine.split(separator: " ")[1]) : "/"
-                let (status, body): (Int, String)
-                switch path {
-                case "/global/health":
-                    status = 200
-                    body = healthy
-                        ? #"{"healthy":true,"version":"9.9.9"}"#
-                        : #"{"healthy":false,"version":"0"}"#
-                case "/config/providers":
-                    status = 200
-                    body = providersJSON
-                case "/global/config":
-                    status = 200
-                    body = configJSON
-                default:
-                    status = 404
-                    body = #"{"error":"not found"}"#
-                }
-                let payload = Data(body.utf8)
-                let response = "HTTP/1.1 \(status) X\r\nContent-Type: application/json\r\nContent-Length: \(payload.count)\r\nConnection: close\r\n\r\n" + body
-                // Не блокируем global-поток семафором внутри receive-callback'а:
-                // под нагрузкой полного прогона это исчерпывает пул потоков.
-                connection.send(content: response.data(using: .utf8),
-                                completion: .contentProcessed { _ in
-                    connection.cancel()
-                })
-            }
+        private static let records = Mutex<[String: Record]>([:])
+
+        static func register(host: String, readiness: Readiness) {
+            records.withLock { $0[host] = Record(readiness: readiness) }
         }
 
-        func stop() { listener?.cancel() }
-        var host: String { "127.0.0.1" }
-        var port: Int { actualPort }
+        static func remove(host: String) {
+            records.withLock { $0[host] = nil }
+        }
+
+        static func paths(host: String) -> [String] {
+            records.withLock { $0[host]?.paths ?? [] }
+        }
+
+        // This protocol belongs only to the injected session. Fail closed
+        // even on an unexpected host or HTTP method rather than use a socket.
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+        override func startLoading() {
+            guard let url = request.url, let host = url.host,
+                  let readiness = Self.records.withLock({ entries -> Readiness? in
+                      entries[host]?.paths.append(url.path)
+                      return entries[host]?.readiness
+                  }), request.httpMethod == "GET" else {
+                client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
+                return
+            }
+
+            let response: (status: Int, body: String)
+            switch (readiness, url.path) {
+            case (.unavailable, _):
+                client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+                return
+            case (.cancelled, _):
+                client?.urlProtocol(self, didFailWithError: CancellationError())
+                return
+            case (.healthy, "/global/health"):
+                response = (200, #"{"healthy":true,"version":"9.9.9"}"#)
+            case (.unhealthy, "/global/health"):
+                response = (200, #"{"healthy":false,"version":"0"}"#)
+            case (.healthy, "/config/providers"):
+                response = (200, #"{"providers":[{"id":"serv-1","name":"Fixture API","models":{"m1":{"id":"m1","name":"Model One"}}}]}"#)
+            case (.healthy, "/global/config"):
+                response = (200, #"{"permission":{"edit":"allow"}}"#)
+            default:
+                response = (404, #"{"error":"unexpected readiness request"}"#)
+            }
+            guard let http = HTTPURLResponse(url: url, statusCode: response.status,
+                                             httpVersion: nil, headerFields: ["Content-Type": "application/json"]) else {
+                client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+                return
+            }
+            client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(response.body.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+
+        override func stopLoading() {}
     }
 
     private func makeState() -> AppState {
@@ -164,45 +163,52 @@ struct AppStateServeTests {
 
     // MARK: - connectToServe
 
+    private func connectFixture(_ readiness: Readiness, initiallyConnected: Bool = false) async
+        -> (state: AppState, host: String, port: Int, paths: [String]) {
+        let host = "serve-fixture-\(UUID().uuidString.lowercased()).invalid"
+        let port = 19_397
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ReadinessProtocol.self]
+        let session = URLSession(configuration: config)
+        ReadinessProtocol.register(host: host, readiness: readiness)
+        defer {
+            session.invalidateAndCancel()
+            ReadinessProtocol.remove(host: host)
+        }
+        let state = AppState(defaults: TestDefaults("serve-readiness"),
+                             databaseBridge: DatabaseBridge(db: .createInMemory()))
+        state.serverConnected = initiallyConnected
+        await state.connectToServeUsingSession(hostname: host, port: port, session: session)
+        return (state, host, port, ReadinessProtocol.paths(host: host))
+    }
+
     @Test("connectToServe: healthy — подключено, модели с сервера, каталог сохранён")
-    func connectHealthy() async throws {
-        let server = FakeMimoServer()
-        try server.start()
-        defer { server.stop() }
-        let state = makeState()
-
-        await state.connectToServe(hostname: server.host, port: server.port)
-
-        #expect(state.serverHost == server.host)
-        #expect(state.serverPort == server.port)
-        #expect(state.serverConnected == true)
-        // Модели провайдера с сервера загрузились в каталог.
-        #expect(state.serverProviders.map(\.id).contains("serv-1"))
-        #expect(state.defaults.bool(forKey: "com.mycoder.serverConnectionEnabled") == true)
-        // Каталог соединения персистен (host/port в домене).
-        #expect(state.defaults.object(forKey: ServerProviderCatalogStore.portKey) as? Int == server.port)
+    func connectHealthy() async {
+        let fixture = await connectFixture(.healthy)
+        let state = fixture.state
+        #expect(state.serverHost == fixture.host)
+        #expect(state.serverPort == fixture.port)
+        #expect(state.serverConnected)
+        #expect(state.serverProviders.map(\.id) == ["serv-1"])
+        #expect(state.defaults.bool(forKey: "com.mycoder.serverConnectionEnabled"))
+        #expect(state.defaults.object(forKey: ServerProviderCatalogStore.portKey) as? Int == fixture.port)
+        #expect(fixture.paths == ["/global/health", "/config/providers", "/global/config"])
     }
 
     @Test("connectToServe: unhealthy — connected=false, модели не грузим")
-    func connectUnhealthy() async throws {
-        let server = FakeMimoServer()
-        server.healthy = false
-        try server.start()
-        defer { server.stop() }
-        let state = makeState()
-
-        await state.connectToServe(hostname: server.host, port: server.port)
-
-        #expect(state.serverConnected == false)
-        #expect(state.serverProviders.isEmpty)
+    func connectUnhealthy() async {
+        let fixture = await connectFixture(.unhealthy, initiallyConnected: true)
+        #expect(fixture.state.serverConnected == false)
+        #expect(fixture.state.serverProviders.isEmpty)
+        #expect(fixture.paths == ["/global/health"])
     }
 
-    @Test("connectToServe: недостижимый хост — catch → connected=false")
-    func connectUnreachable() async {
-        let state = makeState()
-        // Порт 1 — отказ соединения (быстрый).
-        await state.connectToServe(hostname: "127.0.0.1", port: 1)
-        #expect(state.serverConnected == false)
+    @Test("connectToServe: отказ и отмена не подтверждают подключение", arguments: [false, true])
+    func connectFailureOrCancellation(cancelled: Bool) async {
+        let fixture = await connectFixture(cancelled ? .cancelled : .unavailable, initiallyConnected: true)
+        #expect(fixture.state.serverConnected == false)
+        #expect(fixture.state.serverProviders.isEmpty)
+        #expect(fixture.paths == ["/global/health"])
     }
 
     // MARK: - stopServe

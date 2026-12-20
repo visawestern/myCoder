@@ -47,6 +47,24 @@ package enum PlanWorkspacePath {
         return stack.joined(separator: "/")
     }
 
+    /// - Input: model path and the same captured project root used by the tool executor.
+    /// - Output: relative virtual workspace path, or nil if it cannot be mapped.
+    /// - What: shares Plan redirection between the actual writer and the timeline's display path.
+    /// - Dependencies: `relativePath(from:)`, `WebToolProtocolEmulator.resolvedPath`.
+    package static func redirectedRelativePath(from path: String, projectRoot: String) -> String? {
+        if isVirtual(path) {
+            return relativePath(from: path)
+        }
+        if path.hasPrefix("/") {
+            let root = WebToolProtocolEmulator.resolvedPath(projectRoot)
+            let standardized = (path as NSString).standardizingPath
+            guard standardized == root || standardized.hasPrefix(root + "/") else { return nil }
+            let rel = standardized == root ? "" : String(standardized.dropFirst(root.count + 1))
+            return relativePath(from: scheme + rel)
+        }
+        return relativePath(from: scheme + path)
+    }
+
     /// True для валидного виртуального пути именно к файлу (не к корню).
     /// - Input: path string.
     /// - Output: true for a valid plan:// path naming a file (not the folder root).
@@ -109,8 +127,6 @@ package enum PlanWorkspaceError: Error, Equatable {
 /// - Dependencies: только Foundation; запись — actor, без дисковой проекции.
 package actor PlanWorkspaceStore {
 
-    package static let shared = PlanWorkspaceStore()
-
     package static let maxFileCharacters = 1_000_000
     package static let maxFilesPerChat = 200
     package static let maxTotalCharactersPerChat = 5_000_000
@@ -119,7 +135,8 @@ package actor PlanWorkspaceStore {
     private var filesBySession: [String: [String: String]] = [:]
     private var sessionOrder: [String] = []
 
-    private init() {}
+    /// Одна память плана на `AppEnvironment` (книга, п. 3.4); тест создаёт свою.
+    package init() {}
 
     /// - Input: session id.
     /// - Output: none (mutates the store).

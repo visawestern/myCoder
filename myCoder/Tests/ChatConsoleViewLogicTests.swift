@@ -44,6 +44,32 @@ struct ChatConsoleViewLogicTests {
                 == ["⚠︎ Ошибка запроса: HTTP 429"])
     }
 
+    @Test("Warnings and Tools include current and restored unmarked host results")
+    func filtersUnmarkedHostResults() {
+        let warning = "Incomplete tool JSON. No calls executed."
+        let write = "write_file bytes=123"
+        let all = entries([warning, write, warning, write], previous: 2)
+        let warnings = ChatConsoleViewLogic.filtered(all, query: "", kinds: [.warning])
+        let tools = ChatConsoleViewLogic.filtered(all, query: "", kinds: [.tool])
+        #expect(warnings.map(\.text) == [warning, warning])
+        #expect(tools.map(\.text) == [write, write])
+        #expect(warnings.map(\.fromPreviousRun) == [true, false])
+        #expect(tools.map(\.fromPreviousRun) == [true, false])
+    }
+
+    @Test("Exact unmarked forms do not replace existing marker precedence or match lookalike prose")
+    func plainHostFormatsDoNotOverrideMarkersOrProse() {
+        let warning = "Incomplete tool JSON. No calls executed."
+        #expect(ChatConsoleLineKind.of("→ " + warning) == .request)
+        #expect(ChatConsoleLineKind.of("✗ write_file bytes=123") == .error)
+        #expect(ChatConsoleLineKind.of("⚠︎ write_file bytes=123") == .warning)
+        #expect(ChatConsoleLineKind.of("legacy error text") == .error)
+        #expect(ChatConsoleLineKind.of("write_file bytes=0") == .tool)
+        let unrelated = ["example: " + warning, "write_file bytes=", "write_file bytes=12 more",
+                         "write_file bytes=-1", "write_file bytes=۱۲", "notes about write_file bytes=12"]
+        #expect(unrelated.allSatisfy { ChatConsoleLineKind.of($0) == .normal })
+    }
+
     @Test("чипы и grep работают вместе")
     func chipsAndQuery() {
         let all = entries(sample)

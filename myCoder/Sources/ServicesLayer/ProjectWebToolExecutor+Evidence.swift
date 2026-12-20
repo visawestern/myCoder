@@ -73,7 +73,7 @@ extension ProjectWebToolExecutor {
               let work = PlanWorkMatch(tool: tool, arguments: call.arguments, result: result, screenshot: screenshot),
               let window = work.uniqueTarget(in: windows) else { return }
         await recordConsole("todo \(window.itemID) · \(tool.rawValue) · ok")
-        let ledger = PlanEvidenceLedger.shared
+        let ledger = services.evidence
         let key = ledger.windows(sessionID: planEvidenceKey).contains(window) ? planEvidenceKey : evidenceKey
         ledger.record(sessionID: key, window: window, tool: tool.rawValue, hasScreenshot: screenshot)
     }
@@ -87,7 +87,7 @@ extension ProjectWebToolExecutor {
     func completionNotes(key: String, previous: [PlanEvidenceItem], accepted: [PlanEvidenceItem]) -> [String] {
         let before = Dictionary(previous.map { ($0.id, $0.status) }, uniquingKeysWith: { first, _ in first })
         return accepted.filter { $0.status == "completed" && before[$0.id] != "completed" }.map { item in
-            let tools = PlanEvidenceLedger.shared.evidenceTools(sessionID: key, todoID: item.id, title: item.title)
+            let tools = services.evidence.evidenceTools(sessionID: key, todoID: item.id, title: item.title)
             let title = item.title.split(whereSeparator: \.isNewline).joined(separator: " ")
             return "\(Self.completedEvidencePrefix) todo \(item.id) \"\(title)\" (\(tools.joined(separator: ", ")))"
         }
@@ -98,7 +98,7 @@ extension ProjectWebToolExecutor {
     /// - What: сопоставляет идентификатор и название с активным окном.
     /// - Dependencies: PlanCompletionEvidenceLogic, PlanEvidenceLedger.
     func completionDecision(previous: [PlanEvidenceItem], proposed: [PlanEvidenceItem]) -> PlanCompletionDecision {
-        let ledger = PlanEvidenceLedger.shared
+        let ledger = services.evidence
         let key = evidenceKey
         var evidence = Set<String>()
         var screenshots = Set<String>()

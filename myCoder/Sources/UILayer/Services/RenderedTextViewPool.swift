@@ -22,10 +22,14 @@ import MyCoderStorage
 /// в двух местах иерархии.
 @MainActor
 package final class RenderedTextViewPool {
-    package static let shared = RenderedTextViewPool()
-
     /// Верхняя граница числа view в пуле (FIFO-вытеснение).
     package static let maxCachedViews = 512
+
+    /// - Input: нет.
+    /// - Output: пустой пул.
+    /// - What: экземпляр принадлежит `AppUIServices` своего окна.
+    /// - Dependencies: нет.
+    package init() {}
 
     private var available: [MarkdownAttributedStringBuilder.RenderKey: [PathClickTextView]] = [:]
     /// Порядок ключей по первой вставке (старый → новый) для эвикции.

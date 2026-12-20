@@ -136,7 +136,7 @@ package enum RepoRoot {
             // MessageRow* живут в UILayer/Views, MessageContentSegment при
             // модулизации (раунд 4) переехал в ServicesLayer — читаем обе.
             let inViews = try sourceTextOfFamily(in: "myCoder/Sources/UILayer/Views/Components",
-                                                 prefixes: ["MessageRow"])
+                                                 prefixes: ["MessageRow", "SplitToolInspectorView"])
             let inServices = try sourceTextOfFamily(in: "myCoder/Sources/ServicesLayer",
                                                     prefixes: ["MessageContentSegment"])
             return inViews + "\n" + inServices

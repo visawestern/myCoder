@@ -122,6 +122,7 @@ package struct NotificationsSheet: View {
                             NotificationRow(notification: notification)
                                 .environmentObject(appState)
                                 .environment(appState.environment)
+                                .environment(appState.uiServices)
                         }
                     }
                     .padding(.vertical, 4)

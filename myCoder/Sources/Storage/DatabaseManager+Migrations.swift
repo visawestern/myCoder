@@ -7,8 +7,8 @@ extension DatabaseManager {
     
     /// - Input: нет.
     /// - Output: нет.
-    /// - What: чистит старые бэкапы миграций и прогоняет недостающие версии.
-    /// - Dependencies: `MigrationBackupRetentionLogic`, `db`, `dbPath`.
+    /// - What: прогоняет недостающие миграции на открытом соединении.
+    /// - Dependencies: `db`, `runMigrationsIfNeeded(on:)`.
     package func runMigrationsIfNeeded() throws {
         guard let db else { return }
         try runMigrationsIfNeeded(on: db)
@@ -17,15 +17,12 @@ extension DatabaseManager {
     /// - Input: a single connection owned by the caller during schema setup.
     /// - Output: none; throws on a failed migration.
     /// - What: migrates that connection without consulting the published handle.
-    /// - Dependencies: `MigrationBackupRetentionLogic`.
+    /// - Dependencies: `runMigration`, `ensureLatestSchemaColumns`.
     func runMigrationsIfNeeded(on db: Connection) throws {
-        // Старые бэкапы миграций не лежат вечно (книга, п. 5.4): самый новый
-        // хранится всегда, остальные старше 30 дней уходят в Корзину.
-        if !isInMemory, !dbPath.isEmpty, dbPath != ":memory:" {
-            MigrationBackupRetentionLogic.prune(
-                in: URL(fileURLWithPath: dbPath).deletingLastPathComponent())
-        }
-        
+        // This entry point also runs during reset and before startup is known
+        // to have succeeded. Keep recovery copies here until automatic cleanup
+        // can count its retention period from a verified successful launch.
+
         // Create schema version table
         try db.execute("""
             CREATE TABLE IF NOT EXISTS schema_version (
@@ -46,7 +43,7 @@ extension DatabaseManager {
             // stamp the current version directly — no 1→latest chain and no
             // per-version log spam on every test/reset. Genuinely old stamped
             // databases (1..<latest) take the sequential chain below.
-            try backupDatabaseBeforeMigrationIfPossible(label: "v9")
+            try backupDatabaseBeforeMigrationIfPossible(label: "v9", on: db)
             try ensureLatestSchemaColumns(on: db)
             try db.run("INSERT OR IGNORE INTO schema_version (version, migrated_at) VALUES (?, ?)",
                       Self.schemaVersion, Int64(Date().timeIntervalSince1970))
@@ -146,25 +143,18 @@ extension DatabaseManager {
         try addColumnIfMissing(table: "expected_tasks", column: "defer_trigger", definition: "TEXT", on: db)
     }
 
-    /// Локальная копия БД перед миграцией, меняющей схему. Ошибка копирования
-    /// останавливает миграцию: лучше остаться на прежней версии, чем менять
-    /// схему без возможности отката. Копия делается один раз — первый бэкап
-    /// остаётся «до-миграционным», повторные запуски его не затирают.
-    /// - Input: `label` — String
-    /// - Output: нет
-    /// - What: Локальная копия БД перед миграцией, меняющей схему. Ошибка копирования останавливает миграцию: лучше остаться на прежней версии, чем менять схему без возможности отката. Копия делается один раз — первый бэкап остаётся «до-миграционным», повторные запуски его не затирают.
-    /// - Dependencies: `FileManager.default`, `DatabaseError.migrationBackupFailed`
-    package func backupDatabaseBeforeMigrationIfPossible(label: String) throws {
+    /// - Input: migration label and the same connection that will change the schema.
+    /// - Output: none; the numbered migration step propagates any snapshot failure.
+    /// - What: writes a standalone first snapshot, never replaces an existing one.
+    /// - Dependencies: MigrationBackupWriter, DatabaseError.migrationBackupFailed.
+    package func backupDatabaseBeforeMigrationIfPossible(label: String, on db: Connection) throws {
         guard !isInMemory, !dbPath.isEmpty, dbPath != ":memory:" else { return }
         let source = URL(fileURLWithPath: dbPath)
-        guard FileManager.default.fileExists(atPath: source.path) else { return }
         let backup = source.appendingPathExtension("pre-\(label)-backup")
-        guard !FileManager.default.fileExists(atPath: backup.path) else { return }
         do {
-            try FileManager.default.copyItem(at: source, to: backup)
+            try MigrationBackupWriter.write(from: db, at: source, to: backup)
         } catch {
-            throw DatabaseError.migrationBackupFailed(path: backup.path,
-                                                      reason: error.localizedDescription)
+            throw DatabaseError.migrationBackupFailed(path: backup.path, reason: error.localizedDescription)
         }
     }
 
@@ -179,7 +169,7 @@ extension DatabaseManager {
             // снапшота, фрагментов и терм-индекс. Только новые таблицы,
             // существующие не трогаются. Перед первой попыткой создаём
             // локальную копию БД рядом с файлом (один раз на файл).
-            try backupDatabaseBeforeMigrationIfPossible(label: "v7")
+            try backupDatabaseBeforeMigrationIfPossible(label: "v7", on: db)
             try createPromptArchiveTablesIfNeeded(on: db)
         case 1:
             // Initial schema — all tables created in createTables()
@@ -224,12 +214,12 @@ extension DatabaseManager {
             // (картинки base64 + файлы) JSON-блобом, чтобы написанное в
             // поле ввода переживало даже жёсткое завершение приложения.
             // Локальная копия БД перед миграцией — как в v7.
-            try backupDatabaseBeforeMigrationIfPossible(label: "v8")
+            try backupDatabaseBeforeMigrationIfPossible(label: "v8", on: db)
             try addColumnIfMissing(table: "sessions", column: "draft_attachments", definition: "TEXT", on: db)
         case 9:
             // Режим контекста на каждый чат (директива владельца 2026-12-05):
             // нормальный/точечный/оркестратор запоминается в строке сессии.
-            try backupDatabaseBeforeMigrationIfPossible(label: "v9")
+            try backupDatabaseBeforeMigrationIfPossible(label: "v9", on: db)
             try addColumnIfMissing(table: "sessions", column: "context_mode", definition: "TEXT", on: db)
         case 10:
             // Условие отложенной директивы (директива владельца 2026-12-11):
@@ -315,24 +305,38 @@ extension DatabaseManager {
         }
     }
 
-    /// Full wipe: close the connection, delete the database file and its SQLite
-    /// sidecars (`-journal`, `-wal`, `-shm`), then reopen a fresh empty
-    /// database. This is the honest implementation of "clear app cache" — the
-    /// file on disk is really gone and a clean one is recreated, instead of
-    /// dropping tables into an unlinked inode.
-    /// - Input: нет
-    /// - Output: нет
-    /// - What: Full wipe: close the connection, delete the database file and its SQLite sidecars (`-journal`, `-wal`, `-shm`), then reopen a fresh empty database. This is the honest implementation of "clear app cache" — the file on disk is really gone and a clean one is recreated, instead of dropping tables into an unlinked inode.
-    /// - Dependencies: `FileManager.default`, `DatabaseError.notInitialized`
+    /// Disconnect, attempt removal of the database and SQLite sidecars,
+    /// and reopen using the usual storage preparation.
+    /// - Input: none.
+    /// - Output: none; throws when the database could not be reopened.
+    /// - What: best-effort wipe. A reopened connection alone does not prove
+    ///   that every old file was removed.
+    /// - Dependencies: wipeAndReopen(observing:).
     package func wipeAndReopen() throws {
+        var retries = StorageResetRetryObservation()
+        try wipeAndReopen(observing: &retries)
+    }
+
+    /// - Input: observer for the existing retry removals.
+    /// - Output: none; an unavailable reopened handle still throws.
+    /// - What: keeps the existing wipe sequence and records actual unlink
+    ///   outcomes even if reopening subsequently fails.
+    /// - Dependencies: FileManager, StorageResetRetryObservation, AppLog, openPreparedConnection.
+    package func wipeAndReopen(observing retries: inout StorageResetRetryObservation) throws {
         try lifecycleLock.withLock {
             db = nil
-            for suffix in ["", "-journal", "-wal", "-shm"] {
-                let path = dbPath + suffix
-                // Сайдкаров может не быть; ошибка удаления существующего файла видна в логе.
+            for member in StorageResetDatabaseMember.allCases {
+                let path = dbPath + member.rawValue
+                // A skipped existence check is not evidence of a completed removal.
                 guard FileManager.default.fileExists(atPath: path) else { continue }
                 AppLog.attempt("Delete database file \(path)") {
-                    try FileManager.default.removeItem(atPath: path)
+                    do {
+                        try FileManager.default.removeItem(atPath: path)
+                        retries.recordRemoved(member)
+                    } catch {
+                        retries.recordFailure(member, error: error)
+                        throw error
+                    }
                 }
             }
             openPreparedConnection()

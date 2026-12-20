@@ -7,6 +7,9 @@ import Darwin
 /// orphaned SourceKit-LSP would keep indexing in the background.
 /// Набор pid под `Mutex` (книга, п. 4.2): класс `Sendable` без `@unchecked`.
 package final class LSPProcessRegistry: Sendable {
+    /// Общий экземпляр процесса (книга, п. 3.4): pid языковых серверов
+    /// убиваются при выходе, в том числе из обработчиков сигналов, где
+    /// окружения окна уже нет.
     package static let shared = LSPProcessRegistry()
     private let pids = Mutex<Set<pid_t>>([])
 

@@ -36,7 +36,7 @@ extension ProjectWebToolExecutor {
                 exitCode: Int(block.exitCode)
             ))
         }
-        let id = await BackgroundCommandCenter.shared.start(
+        let id = await services.backgroundCommands.start(
             command: command,
             workingDirectory: workingDirectory,
             sessionID: sessionId
@@ -51,7 +51,7 @@ extension ProjectWebToolExecutor {
     /// - What: validates existence and chat ownership, then awaits completion (bounded when a timeout is given).
     /// - Dependencies: BackgroundCommandCenter.
     package func waitBackground(id: String, timeoutSeconds: Double?) async -> String {
-        let center = BackgroundCommandCenter.shared
+        let center = services.backgroundCommands
         guard let task = await center.task(id: id) else {
             return "error: no background task with id \(id). Use list_background to see this chat's task ids."
         }
@@ -84,7 +84,7 @@ extension ProjectWebToolExecutor {
                 exitCode: Int(block.exitCode)
             ))
         }
-        let id = await BackgroundCommandCenter.shared.start(
+        let id = await services.backgroundCommands.start(
             command: command,
             workingDirectory: workingDirectory,
             sessionID: sessionId
@@ -92,10 +92,10 @@ extension ProjectWebToolExecutor {
         // Grace (owner 14.12): не завершилась за syncGraceSeconds — НЕ висим
         // до таймаута центра и НЕ убиваем процесс: уводим в фон с текущим
         // выводом, итог придёт фоновой инъекцией между итерациями.
-        guard let task = await BackgroundCommandCenter.shared.awaitCompletion(
+        guard let task = await services.backgroundCommands.awaitCompletion(
             id: id, timeoutSeconds: BackgroundCommandLogic.syncGraceSeconds)
         else {
-            let snapshot = await BackgroundCommandCenter.shared.task(id: id)
+            let snapshot = await services.backgroundCommands.task(id: id)
             let partial = (snapshot?.output ?? "") + "\n[detached to background id=\(id)]"
             return SecretRedactor.redact(BackgroundCommandLogic.renderResult(output: partial, exitCode: -15))
         }
@@ -110,7 +110,7 @@ extension ProjectWebToolExecutor {
         }
         // Итог уходит модели ответом этого вызова — фоновая инъекция его
         // повторять не должна.
-        await BackgroundCommandCenter.shared.markDeliveredInline(id: id)
+        await services.backgroundCommands.markDeliveredInline(id: id)
         return SecretRedactor.redact(BackgroundCommandLogic.renderResult(output: task.output, exitCode: task.exitCode ?? -1))
     }
 
@@ -133,7 +133,7 @@ extension ProjectWebToolExecutor {
     /// - What: snapshots the center for this chat and formats task lines.
     /// - Dependencies: BackgroundCommandCenter.snapshot.
     package func listBackgroundTasks() async -> String {
-        let tasks = await BackgroundCommandCenter.shared.snapshot(sessionID: sessionId)
+        let tasks = await services.backgroundCommands.snapshot(sessionID: sessionId)
         let mine = tasks.filter(backgroundTaskVisible)
         guard !mine.isEmpty else {
             return "no background tasks in this chat yet. Start one with run_command background=true."

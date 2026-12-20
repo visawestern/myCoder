@@ -1,5 +1,6 @@
 import Foundation
 import MyCoderCore
+import MyCoderServicesLogging
 
 /// MiMo Serve owns the history. The initial request may carry attachments,
 /// subsequent requests carry only the combined output of the local tools.
@@ -42,10 +43,11 @@ package struct SessionModelTurn {
     /// - Output: transport for the next block of tool results.
     /// - What: continues the server history using a single text message per round.
     /// - Dependencies: MimoServeClient.sessionReply.
-    package func replyTransport(client: MimoServeClient, parameters: ModelCallParameters)
+    package func replyTransport(client: MimoServeClient, console: ChatConsole?, parameters: ModelCallParameters)
         -> (String) async throws -> String {
         { block in
-            try await client.sessionReply(sessionID: sessionID, text: block, options: options, parameters: parameters)
+            try await client.sessionReply(sessionID: sessionID, text: block, options: options,
+                                          parameters: parameters, console: console)
         }
     }
 }

@@ -55,7 +55,8 @@ package enum BrowserFetchAPILogic {
     package static let tabKey = "internal-api|global|browser-fetch"
 
     @MainActor
-    /// - Input: `params`, рабочая папка и уровень доступа приложения.
+    /// - Input: `params`, рабочая папка, уровень доступа и сервисы
+    ///   инструментов приложения.
     /// - Output: словарь-результат с полями ответа.
     /// - What: исполняет browser_fetch исполнителем проекта во вкладке
     ///   внутреннего API (книга, п. 3.1: исполнение инструментов не в UI).
@@ -63,9 +64,11 @@ package enum BrowserFetchAPILogic {
     ///   обычный жизненный цикл браузера сохраняется.
     /// - Dependencies: `perform`, `AntiBrowserTabManager`, `ProjectWebToolExecutor`.
     package static func performInApp(params: [String: Any], projectRoot: String,
-                                      accessLevel: AccessLevel) async throws -> [String: Any] {
+                                      accessLevel: AccessLevel,
+                                      services: ToolRuntimeServices) async throws -> [String: Any] {
         try await perform(params: params) { arguments in
-            var executor = ProjectWebToolExecutor(projectRoot: projectRoot, accessLevel: accessLevel)
+            var executor = ProjectWebToolExecutor(projectRoot: projectRoot, accessLevel: accessLevel,
+                                                  services: services)
             executor.bridge = AntiBrowserTabManager.shared.bridge(tabKey: tabKey)
             return await executor.execute(WebToolCall(name: WebEmulatedTool.browserFetch.rawValue,
                                                       arguments: arguments))

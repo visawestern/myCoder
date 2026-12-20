@@ -75,11 +75,12 @@ extension ChatPanelView {
         // Фоновые команды чата: без этого откат правит файлы из-под процесса,
         // который в них же пишет. Центр — @MainActor, поэтому идём через
         // Task на главном акторе, а не из синхронного контекста.
-        let runningTaskIDs = await BackgroundCommandCenter.shared.activeTasks()
+        let backgroundCommands = appState.environment.toolServices.backgroundCommands
+        let runningTaskIDs = await backgroundCommands.activeTasks()
             .filter { $0.sessionID == nil || $0.sessionID == sessionID }
             .map(\.id)
         for id in runningTaskIDs {
-            await BackgroundCommandCenter.shared.cancel(id: id)
+            await backgroundCommands.cancel(id: id)
         }
     }
 
@@ -133,6 +134,7 @@ extension ChatPanelView {
             sessionID: sessionID,
             homeDirectory: home,
             removeMessage: { id in
+                // Even an unloaded API chat must confirm deletion before restoring the input.
                 guard self.messageStore.remove(id: id, includingUnloaded: true) else {
                     throw AppActionError.failed("Could not remove a message during rollback")
                 }
@@ -166,6 +168,8 @@ extension ChatPanelView {
     /// - What: отказывает сабагент-чату, иначе отправляет сообщение из API.
     /// - Dependencies: `SubagentChatAccessLogic`, `messageStore`.
     package func handleAPISendRequest(_ notification: Notification) {
+        if let claim = notification.userInfo?["dispatchClaim"] as? APISendClaim,
+           !claim.take(appState) { return }
         guard let message = notification.userInfo?["message"] as? String, !message.isEmpty else { return }
         let chatId = notification.userInfo?["chatId"] as? String
         // A sub-agent chat is driven by its parent agent: an API message
@@ -379,13 +383,16 @@ extension ChatPanelView {
     /// - Input: `variant` — ChatExportVariant
     /// - Output: нет
     /// - What: Copy or save the chat in one of the eight export variants. variants fill the pasteboard, save variants open a real save panel and write the file. Dependencies: `ChatExportLogic`, `ChatHTMLBook`, AppState (title + user-visible notice).
-    /// - Dependencies: `ChatExportVariant`, `Chat`, `DatabaseBridge.shared`, `ChatExportLogic.content`, `NotificationCenter.default`, `Nothing`
+    /// - Dependencies: `ChatExportVariant`, `MessageStore.exportSnapshot`, `AppState.databaseBridge`, `ChatExportLogic.content`.
     package func exportChat(variant: ChatExportVariant) {
+        let databaseBridge = appState.databaseBridge
+        guard let messages = messageStore.exportSnapshot(ownedBy: databaseBridge) else { return }
         let title = appState.selectedSession?.title ?? L.t("Chat")
         // Экспорт должен содержать полные результаты тулов и тяжёлые части
         // (reasoning, контекст): история могла грузиться слоями.
-        let hydratedMessages = DatabaseBridge.shared.hydrateToolResults(
-            DatabaseBridge.shared.hydrateMessageParts(messageStore.messages))
+        let hydratedMessages = databaseBridge.hydrateToolResults(
+            databaseBridge.hydrateMessageParts(messages),
+            store: appState.environment.toolResults)
         guard let content = ChatExportLogic.content(
             for: variant,
             messages: hydratedMessages,
@@ -408,21 +415,26 @@ extension ChatPanelView {
         saveExport(content: content, variant: variant, title: title)
     }
 
-    /// - Input: id сообщения.
-    /// - Output: нет.
-    /// - What: догружает тяжёлые части (reasoning, аргументы тулов, контекст,
-    ///   картинки) из БД и заменяет их в сообщении; тексты результатов тулов
-    ///   остаются ленивыми.
-    /// - Dependencies: `DatabaseBridge.hydrateMessageParts`, `messageStore`.
+    /// - Input: current panel and session.
+    /// - Output: a row callback bound to the exact store, bridge and session, or nil.
+    /// - What: requests lazy hydration only in this panel, without a process-wide message-ID event.
+    /// - Dependencies: `MessagePartsHydrationAction`, `MessageStore.hydrateVisibleMessageParts`.
     @MainActor
-    package func hydrateMessageParts(messageID: String) {
-        guard let message = messageStore.messages.first(where: { $0.id == messageID }),
-              let hydrated = DatabaseBridge.shared.hydrateMessageParts([message]).first else {
-            return
-        }
-        messageStore.update(id: messageID) { stored in
-            stored.parts = hydrated.parts
-        }
+    package var visiblePartsHydration: MessagePartsHydrationAction? {
+        let store = messageStore
+        let bridge = appState.databaseBridge
+        guard let sessionID = store.currentSessionID else { return nil }
+        let visitID = store.partsHydrationVisitID
+        return MessagePartsHydrationAction(
+            store: ObjectIdentifier(store), bridge: ObjectIdentifier(bridge), sessionID: sessionID, visitID: visitID,
+            run: { [weak store] messageID in
+                store?.hydrateVisibleMessageParts(messageID: messageID, sessionID: sessionID,
+                                                  visitID: visitID, ownedBy: bridge)
+            },
+            readToolResult: { [weak store] messageID, receipt in
+                store?.visibleToolResult(messageID: messageID, receipt: receipt,
+                                         sessionID: sessionID, visitID: visitID, ownedBy: bridge)
+            })
     }
 
     /// Write one save variant through the system save panel.

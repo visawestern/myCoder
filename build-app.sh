@@ -4,6 +4,7 @@
 #
 # Build is build-only: tests never run unless `--with-tests` is passed.
 # `--skip-tests` is accepted as a no-op for backward compatibility.
+# --incremental opts into a separate single-job x86_64 Swift cache.
 # A release bump is explicit: ./build-app.sh --bump [patch|minor|major].
 # The selected release operation increments the marketing version once and
 # increments CFBundleVersion once. There is no hidden/double bump.
@@ -14,22 +15,13 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
 unset MYCODER_SCOPED_TEST_TARGET
 
-# Enforced Coding Standards: the build fails on any NEW standards violation.
-# Legacy debt is recorded in scripts/lint-baseline.json and may only shrink.
-# The linter is a Swift executable in this package (myCoder/Lint), so the
-# standards live in the same language and test suite as the app itself.
-# See docs/CODING_STANDARDS.md for the rules and the ratchet policy.
-if ! swift run --disable-sandbox mycoder-lint; then
-    echo "━━━ ❌ Coding-standards lint failed — fix the violations above first."
-    exit 1
-fi
-
 APP_NAME="myCoder"
 APP_BUNDLE="myCoder.app"
 if [ "${MYCODER_VERIFY_BUILD:-0}" = 1 ]; then
     APP_BUNDLE=".build/myCoder-verify.app"
 fi
 BUILD_DIR=".build/release"
+RELEASE_SCRATCH_DIR="$SCRIPT_DIR/.build"
 RESOURCES_DIR="myCoder/Resources"
 INFO_PLIST="$RESOURCES_DIR/Info.plist"
 
@@ -37,6 +29,7 @@ RUN_TESTS=0
 BUMP_KIND=""
 PARALLEL=0
 UNIVERSAL=0
+INCREMENTAL=0
 
 while (($# > 0)); do
     case "$1" in
@@ -71,6 +64,10 @@ while (($# > 0)); do
             PARALLEL=1
             shift
             ;;
+        --incremental)
+            INCREMENTAL=1
+            shift
+            ;;
         --x86-only)
             # Дефолт сборки: только x86_64 (быстро). Флаг оставлен для
             # совместимости — он просто подтверждает дефолт.
@@ -89,6 +86,11 @@ while (($# > 0)); do
     esac
 done
 
+if [ "$INCREMENTAL" -eq 1 ] && { [ "$PARALLEL" -eq 1 ] || [ "$UNIVERSAL" -eq 1 ]; }; then
+    echo "━━━ ❌ --incremental cannot be combined with --parallel or --universal." >&2
+    exit 2
+fi
+
 # ── Platform/toolchain preflight ─────────────────────────────
 if [ "$(uname -s)" != "Darwin" ]; then
     echo "━━━ ❌ myCoder build requires macOS (SwiftUI/AppKit/WebKit)."
@@ -99,6 +101,16 @@ if [ ! -x /usr/libexec/PlistBuddy ] || ! command -v swift >/dev/null 2>&1 || ! c
     echo "━━━ ❌ myCoder build requires Xcode command-line tools and Swift on macOS."
     echo "━━━    Install/select Xcode, then re-run ./build-app.sh."
     exit 3
+fi
+
+# Enforced Coding Standards: the build fails on any NEW standards violation.
+# Legacy debt is recorded in scripts/lint-baseline.json and may only shrink.
+# The linter is a Swift executable in this package (myCoder/Lint), so the
+# standards live in the same language and test suite as the app itself.
+# See docs/CODING_STANDARDS.md for the rules and the ratchet policy.
+if ! swift run --disable-sandbox mycoder-lint; then
+    echo "━━━ ❌ Coding-standards lint failed — fix the violations above first."
+    exit 1
 fi
 
 # ── Version metadata ─────────────────────────────────────────
@@ -180,15 +192,24 @@ else
     echo "    (incremental: $CORES jobs, -Onone)"
 fi
 
+if [ "$INCREMENTAL" -eq 1 ]; then
+    RELEASE_SCRATCH_DIR="$RELEASE_SCRATCH_DIR/incremental-release-x86_64"
+    echo "    (experimental incremental Swift compilation; isolated release cache)"
+fi
+
 build_release_for() {
     local triple="$1"
+    shift
+    if [ "$INCREMENTAL" -eq 1 ]; then
+        set -- --scratch-path "$RELEASE_SCRATCH_DIR"
+    fi
     echo "━━━ Building $triple ..."
     # A stable SwiftPM build directory per architecture keeps the dependency
     # graph intact. Always let SwiftPM validate changed inputs and importers.
     if ! swift build -c release --product "$APP_NAME" --triple "$triple" \
         $BUILD_ARGS $DISABLE_SPM_SANDBOX \
         -Xswiftc -no-whole-module-optimization -Xswiftc "$OPT_FLAG" \
-        -Xswiftc -incremental -Xswiftc -enable-batch-mode; then
+        -Xswiftc -incremental -Xswiftc -enable-batch-mode "$@"; then
         echo ""
         echo "━━━ ❌ BUILD FAILED for $triple. Full compiler output is above (not truncated)."
         echo "━━━    Fix the errors and re-run ./build-app.sh"
@@ -206,10 +227,14 @@ fi
 for triple in "${ARCH_TRIPLES[@]}"; do
     build_release_for "$triple"
 done
-ARCH_BUILD_DIR="$SCRIPT_DIR/.build/${ARCH_TRIPLES[0]}/release"
+ARCH_BUILD_DIR="$RELEASE_SCRATCH_DIR/${ARCH_TRIPLES[0]}/release"
+if [ "$INCREMENTAL" -eq 1 ]; then
+    # Keep the staging binary in the same cache as the executable and resources.
+    BUILD_DIR="$ARCH_BUILD_DIR"
+fi
 
-INTEL_BIN="$SCRIPT_DIR/.build/x86_64-apple-macosx/release/$APP_NAME"
-ARM_BIN="$SCRIPT_DIR/.build/arm64-apple-macosx/release/$APP_NAME"
+INTEL_BIN="$RELEASE_SCRATCH_DIR/x86_64-apple-macosx/release/$APP_NAME"
+ARM_BIN="$RELEASE_SCRATCH_DIR/arm64-apple-macosx/release/$APP_NAME"
 
 # ── Apply the version bump now that the build succeeded ───────
 
@@ -238,22 +263,11 @@ package_hash() {
 input_hash() {
     package_hash "${INPUTS[@]}" "$SCRIPT_DIR/build-app.sh" "$SCRIPT_DIR/scripts/bundle_digest.py"
 }
-if [ -z "$BUMP_KIND" ]; then
-    INPUT_HASH="$(input_hash)"
-    if [ -f "$STAMP" ] && [ -x "$APP_BUNDLE/Contents/MacOS/$APP_NAME" ]; then
-        OUTPUT_HASH="$(package_hash "$APP_BUNDLE")"
-        if [ "$(cat "$STAMP")" = "$INPUT_HASH $OUTPUT_HASH" ]; then
-            echo "━━━ App unchanged, keeping $APP_BUNDLE"
-            exit 0
-        fi
-    fi
-fi
 UNIVERSAL_BIN="$BUILD_DIR/myCoder-universal"
 if [ "$UNIVERSAL" -eq 0 ]; then
     # Один слайс: lipo не нужен, но имя оставляем то же, чтобы упаковка ниже
     # не знала о режиме сборки.
     cp "$INTEL_BIN" "$UNIVERSAL_BIN"
-    echo "━━━ ✅ Single-arch binary: $(lipo -archs "$UNIVERSAL_BIN" | tr '\n' ' ')"
 else
     # ── Merge into a universal binary ────────────────────────
     echo "━━━ Merging universal binary (x86_64 + arm64)…"
@@ -267,10 +281,39 @@ else
         echo "━━━ ❌ lipo merge failed."
         exit 1
     fi
-    echo "━━━ ✅ Universal binary: $(lipo -archs "$UNIVERSAL_BIN" | tr '\n' ' ')"
 fi
 
-# ── Assemble the .app bundle in the repo root ────────────────
+# Confirm that the packaged binary matches the selected build profile.
+if ! BIN_ARCHS="$(lipo -archs "$UNIVERSAL_BIN")"; then
+    echo "━━━ ❌ Could not read architectures in $UNIVERSAL_BIN." >&2
+    exit 1
+fi
+if [ "$UNIVERSAL" -eq 0 ]; then
+    EXPECTED_ARCHS="x86_64"
+    EXPECTED_ARCHS_RE='^[[:blank:]]*x86_64[[:blank:]]*$'
+    BINARY_KIND="Single-arch"
+else
+    EXPECTED_ARCHS="x86_64 + arm64"
+    EXPECTED_ARCHS_RE='^[[:blank:]]*(x86_64[[:blank:]]+arm64|arm64[[:blank:]]+x86_64)[[:blank:]]*$'
+    BINARY_KIND="Universal"
+fi
+if ! [[ "$BIN_ARCHS" =~ $EXPECTED_ARCHS_RE ]]; then
+    echo "━━━ ❌ Expected binary architectures: $EXPECTED_ARCHS; found: ${BIN_ARCHS:-none}." >&2
+    exit 1
+fi
+echo "━━━ ✅ $BINARY_KIND binary: $BIN_ARCHS"
+
+if [ -z "$BUMP_KIND" ]; then
+    INPUT_HASH="$(input_hash)"
+    if [ -f "$STAMP" ] && [ -x "$APP_BUNDLE/Contents/MacOS/$APP_NAME" ]; then
+        OUTPUT_HASH="$(package_hash "$APP_BUNDLE")"
+        if [ "$(cat "$STAMP")" = "$INPUT_HASH $OUTPUT_HASH" ]; then
+            echo "━━━ App unchanged, keeping $APP_BUNDLE"
+            exit 0
+        fi
+    fi
+fi
+# ── Apply the version bump now that the build succeeded ───────
 if [ -n "$BUMP_KIND" ]; then
     /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $NEW_SHORT" "$INFO_PLIST"
     /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $NEW_BUILD" "$INFO_PLIST"
@@ -305,8 +348,8 @@ fi
 
 # ── Code signing ──────────────────────────────────────────────
 # A fresh unsigned bundle triggers Gatekeeper/XProtect on every launch.
-# Use an explicit identity via CODESIGN_IDENTITY, otherwise prefer a local
-# Apple Development identity, then fall back to ad-hoc signing.
+# Use CODESIGN_IDENTITY if set; otherwise try an Apple Development identity,
+# then a Developer ID Application identity. Without an identity, skip signing.
 if [ -n "$SIGN_IDENTITY" ]; then
     echo "━━━ Signing with: $SIGN_IDENTITY"
     if ! codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_BUNDLE"; then
@@ -328,6 +371,6 @@ if [ "${SIGN_FAILED:-0}" != 1 ]; then
 fi
 
 BIN_SIZE=$(stat -f "%z" "$UNIVERSAL_BIN" 2>/dev/null || stat --format="%s" "$UNIVERSAL_BIN" 2>/dev/null || echo "0")
-echo "━━━ ✅ Built v$NEW_SHORT (build $NEW_BUILD) — $((BIN_SIZE / 1024)) KB (archs: $(lipo -archs "$UNIVERSAL_BIN" | tr '\n' ' '))"
+echo "━━━ ✅ Built v$NEW_SHORT (build $NEW_BUILD) — $((BIN_SIZE / 1024)) KB (archs: $BIN_ARCHS)"
 echo "━━━ App: $SCRIPT_DIR/$APP_BUNDLE"
 echo "━━━ Run: open '$APP_BUNDLE'"

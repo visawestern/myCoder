@@ -398,13 +398,18 @@ package enum ToolCallPresentationLogic {
     /// - What: форматирует JSON с сортировкой ключей.
     /// - Dependencies: `JSONSerialization`.
     package static func formattedResult(_ result: String) -> String {
-        guard let data = result.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data), // best-effort: plain-text results are normal, shown as is
-              JSONSerialization.isValidJSONObject(object),
-              let formatted = try? JSONSerialization.data( // best-effort: pretty-print only; the raw result is shown on failure
-                withJSONObject: object,
-                options: [.prettyPrinted, .sortedKeys]
-              ),
+        guard let data = result.data(using: .utf8) else { return result }
+        let object: Any
+        do {
+            object = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            // Plain-text results are normal: they are shown as is.
+            return result
+        }
+        guard JSONSerialization.isValidJSONObject(object),
+              let formatted = AppLog.attempt("Pretty-print a JSON tool result", {
+                  try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
+              }),
               let string = String(data: formatted, encoding: .utf8) else {
             return result
         }

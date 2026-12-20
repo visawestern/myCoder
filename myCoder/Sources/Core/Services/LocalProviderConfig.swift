@@ -135,10 +135,10 @@ package struct LocalProviderConfig: Identifiable, Codable, Equatable {
     /// - Input: нет
     /// - Output: [String: String]
     /// - What: HTTP headers for authenticated requests to this provider's server. Password comes from the UserDefaults; missing/empty password = no header.
-    /// - Dependencies: `ProviderAPIKeyStore.shared`, `Authorization`
+    /// - Dependencies: `ProviderAPIKeyStore()`, `Authorization`
     package func authHeaders() -> [String: String] {
         guard kind.supportsDirectAPI, !username.isEmpty,
-              let password = try? ProviderAPIKeyStore.shared.getSecret(identifier: passwordStoreIdentifier),
+              let password = try? ProviderAPIKeyStore().getSecret(identifier: passwordStoreIdentifier),
               let header = Self.basicAuthHeader(username: username, password: password) else {
             return [:]
         }
@@ -149,14 +149,14 @@ package struct LocalProviderConfig: Identifiable, Codable, Equatable {
     /// - Input: `password` — String
     /// - Output: нет
     /// - What: Store the basic-auth password separately from the serialized provider row.
-    /// - Dependencies: `ProviderAPIKeyStore.shared`
+    /// - Dependencies: `ProviderAPIKeyStore()`
     package func savePassword(_ password: String) throws {
         guard kind.supportsDirectAPI else { return }
         if password.isEmpty {
-            try? ProviderAPIKeyStore.shared.deleteSecret(identifier: passwordStoreIdentifier)
+            try? ProviderAPIKeyStore().deleteSecret(identifier: passwordStoreIdentifier)
             return
         }
-        try ProviderAPIKeyStore.shared.saveSecret(password, identifier: passwordStoreIdentifier)
+        try ProviderAPIKeyStore().saveSecret(password, identifier: passwordStoreIdentifier)
     }
 }
 

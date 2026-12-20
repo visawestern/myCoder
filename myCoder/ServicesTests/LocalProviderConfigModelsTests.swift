@@ -183,13 +183,13 @@ struct LocalProviderConfigModelsTests {
         try config.savePassword("")
 
         try config.savePassword("secret-value")
-        let stored = try? ProviderAPIKeyStore.shared.getSecret(
+        let stored = try? ProviderAPIKeyStore().getSecret(
             identifier: config.passwordStoreIdentifier)
         #expect(stored == "secret-value")
 
         // Пустая строка удаляет секрет.
         try config.savePassword("")
-        let cleared = try? ProviderAPIKeyStore.shared.getSecret(
+        let cleared = try? ProviderAPIKeyStore().getSecret(
             identifier: config.passwordStoreIdentifier)
         #expect(cleared == nil)
 

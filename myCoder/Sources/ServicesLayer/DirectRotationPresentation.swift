@@ -2,7 +2,7 @@ import Observation
 
 import MyCoderCore
 
-/// Display-only identity of the captured primary of an API turn.
+/// Display-only identity of the captured primary and last accepted direct answer.
 /// No endpoint, credentials, transport or retry state is stored here.
 @MainActor
 @Observable
@@ -12,7 +12,15 @@ package final class DirectRotationPresentation {
         let primary: ModelAssignment
     }
 
+    private struct CompletedAnswer {
+        let turn: TurnPhaseCenter.Turn
+        let assignment: ModelAssignment
+    }
+
+    private static let completedChatLimit = 128
     private var entries: [String?: Entry] = [:]
+    private var completed: [String: CompletedAnswer] = [:]
+    @ObservationIgnored private var completionOrder: [String] = []
 
     package init() {}
 
@@ -35,6 +43,34 @@ package final class DirectRotationPresentation {
     package func release(turn: TurnPhaseCenter.Turn) {
         guard entries[turn.sessionID]?.turn == turn else { return }
         entries[turn.sessionID] = nil
+    }
+
+    /// - Input: successful winner, bound-row write receipt, and completed turn.
+    /// - Output: none.
+    /// - What: records an accepted direct reply in its own chat; never infers
+    ///   the last answer from the globally shared cooldown state.
+    /// - Dependencies: TurnPhaseCenter, ModelAssignment.
+    package func recordCompleted(_ assignment: ModelAssignment, for turn: TurnPhaseCenter.Turn,
+                                 didWriteOwnAssistant: Bool, phases: TurnPhaseCenter) {
+        guard didWriteOwnAssistant, assignment.isComplete,
+              let sessionID = turn.sessionID, !sessionID.isEmpty, turn.assistantID != nil,
+              entries[sessionID]?.turn == turn, completed[sessionID]?.turn != turn,
+              phases.turn(for: sessionID) == turn, phases.phase(for: sessionID) == .finished else { return }
+        completed[sessionID] = CompletedAnswer(turn: turn, assignment: assignment)
+        completionOrder.removeAll { $0 == sessionID }
+        completionOrder.append(sessionID)
+        if completionOrder.count > Self.completedChatLimit {
+            completed.removeValue(forKey: completionOrder.removeFirst())
+        }
+    }
+
+    /// - Input: displayed chat id.
+    /// - Output: its most recent confirmed direct model, or nil with no evidence.
+    /// - What: never falls back to another chat or to the composer's selection.
+    /// - Dependencies: completed history.
+    package func lastCompletedAnswer(for sessionID: String?) -> ModelAssignment? {
+        guard let sessionID else { return nil }
+        return completed[sessionID]?.assignment
     }
 
     /// - Input: displayed chat and phase center.

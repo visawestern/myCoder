@@ -13,7 +13,7 @@ struct ProviderConnectionStatusLogicTests {
             webConnected: true, localEnabled: true, customReady: true, remembered: true))
         #expect(ProviderConnectionStatusLogic.endpointLabel(
             selectedID: "web:old", serverProviderIDs: ["web:old"], serverConnected: true,
-            serverHost: "localhost", serverPort: 8766) == "web:old")
+            serverHost: "localhost", serverPort: 1234) == "web:old")
     }
     @Test("Serve connectivity cannot masquerade as an expired web login")
     func serverDoesNotMaskWeb() {

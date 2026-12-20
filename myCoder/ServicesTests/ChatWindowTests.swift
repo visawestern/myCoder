@@ -298,14 +298,22 @@ struct ChatWindowTests {
         #expect(store.locateFeedMessage(id: "none") == nil)
     }
 
-    @Test("Чат открывается хвостом, навигатор и фокус ищут цель страницами")
-    func wiringUsesWindow() throws {
+    @Test("При открытии большого чата запрашивается ровно одна страница")
+    func initialTailOnly() throws {
         let bridge = PagedBridge(total: ChatWindowLogic.initialTail + 19)
         let history = try #require(CachedOpeningHistory.read(for: "s1", bridge: bridge))
         #expect(bridge.requestedTakes == [ChatWindowLogic.initialTail])
         #expect(history.start == 19)
         #expect(history.messages.first?.id == "m19")
         #expect(history.messages.count == ChatWindowLogic.initialTail)
+    }
+
+    @Test("Чат открывается хвостом, навигатор и фокус ищут цель страницами")
+    func wiringUsesWindow() throws {
+        let history = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+OpenHistory.swift")
+        #expect(history.contains("client.getMessages(sessionID: sessionID, limit: ChatWindowLogic.initialTail)"))
+        #expect(history.contains("loadFromDatabase(sessionId: sessionID, limit: ChatWindowLogic.initialTail)"))
+        #expect(!history.contains("limit: nil"))
         let paging = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Paging.swift")
         #expect(paging.contains("await seekMessage(messageID, sessionID: sessionID)"))
         let scroll = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Scroll.swift")

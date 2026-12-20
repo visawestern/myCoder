@@ -113,11 +113,13 @@ package struct SidebarView: View {
             NotificationsSheet()
                 .environmentObject(appState)
                 .environment(appState.environment)
+                .environment(appState.uiServices)
         }
         .sheet(isPresented: $appState.showWorkspacesOverview) {
             WorkspacesOverviewSheet()
                 .environmentObject(appState)
                 .environment(appState.environment)
+                .environment(appState.uiServices)
         }
     }
     
@@ -160,6 +162,7 @@ package struct SidebarView: View {
             }
             .environmentObject(appState)
             .environment(appState.environment)
+            .environment(appState.uiServices)
         }
     }
 }

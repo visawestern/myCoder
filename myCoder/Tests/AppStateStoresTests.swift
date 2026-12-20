@@ -58,9 +58,8 @@ struct AppStateStoresTests {
         let counter = ChangeCounter()
         counter.cancellable = state.objectWillChange.sink { _ in counter.count += 1 }
         state.isLoading = true
-        _ = state.environment.turnPhases.begin(sessionID: "s1", assistantID: nil)
-        defer { state.environment.turnPhases.remove(sessionID: "s1") }
-        #expect(state.streamingSessionIDs.contains("s1"))
+        let turn = state.beginGeneration(sessionID: "s1", assistantID: "owner-fixture")
+        #expect(state.isStreaming && state.streamingSessionIDs == ["s1"])
         state.gitBranch = "feature"
         state.workspaceFilterQuery = "app"
         state.showSettings = true
@@ -69,6 +68,10 @@ struct AppStateStoresTests {
         state.serverConnected = true
         #expect(counter.count == 0)
         #expect(state.isLoading && state.gitBranch == "feature" && state.serverConnected)
+        let ended = state.endGeneration(turn)
+        #expect(ended)
+        #expect(!state.isStreaming && state.streamingSessionIDs.isEmpty)
+        #expect(counter.count == 0)
     }
 
     @Test("Остальные поля AppState по-прежнему публикуют изменения")

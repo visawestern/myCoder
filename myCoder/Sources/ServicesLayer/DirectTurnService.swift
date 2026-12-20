@@ -13,8 +13,9 @@ package enum DirectTurnService {
         transport: any ChatTransport, tools: LocalTurnToolRuntime? = nil,
         repairer: (any TurnToolCallRepairing)? = nil, sessionID: String?,
         phases: TurnPhaseCenter, turn: TurnPhaseCenter.Turn,
+        backgroundCommands: BackgroundCommandCenter? = nil,
         onEvent: @escaping @Sendable (TurnEvent) async -> Void
-    ) async throws {
+    ) async throws -> TurnEngine.Completion {
         let engine: TurnEngine
         if let tools {
             let adapters = tools.engineAdapters()
@@ -28,8 +29,8 @@ package enum DirectTurnService {
         let request = TurnRequest(messages: messages, model: model, tools: schemas,
                                   toolMessageStyle: schemas == nil ? .text : .native)
         let background: @Sendable () async -> [DirectChatMessage] = {
-            guard let tools, let sessionID else { return [] }
-            let finished = await BackgroundCommandCenter.shared.snapshot(sessionID: sessionID)
+            guard let tools, let sessionID, let backgroundCommands else { return [] }
+            let finished = await backgroundCommands.snapshot(sessionID: sessionID)
             return await MainActor.run {
                 guard phases.isActive(turn) else { return [] }
                 var injected: [DirectChatMessage] = []
@@ -45,9 +46,10 @@ package enum DirectTurnService {
                 return injected
             }
         }
-        try await engine.run(request, maxIterations: DirectTurnLoopLogic.maxIterations,
+        let completion = try await engine.run(request, maxIterations: DirectTurnLoopLogic.maxIterations,
                              beforeIteration: background, onEvent: onEvent)
         _ = await background()
+        return completion
     }
 
     /// Without a presenter even a text-encoded call cannot run a local tool.

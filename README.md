@@ -77,12 +77,16 @@ the full automatic suite unless you also pass `--module`.
 `myCoderManualTests` covers tests that touch real system resources: the live
 `NSPasteboard.general`, real `python3`/`sourcekit-lsp` processes, running
 servers, or a running myCoder.app. They never run automatically; see the
-script header for the required environment variables.
+[manual runner's header](scripts/run-manual-tests.sh) for each suite's requirements.
+The opt-in `LiveIntegrationTests` suite (`MIMO_LIVE_TESTS=1`) uses an existing
+MiMo-compatible server at `127.0.0.1:8080`. The runner does not start a backend;
+retired OpenCode and Ollama-specific integrations are not prerequisites.
 
 Build the application bundle with:
 
 ```bash
 ./build-app.sh                       # build only (tests are not run)
+./build-app.sh --incremental         # experimental x86_64 compile cache
 ./build-app.sh --with-tests          # changed module tests + build
 ```
 
@@ -93,6 +97,21 @@ The packaging step also compares both the current inputs and the installed
 bundle to the last successful build. If both match, it leaves the bundle
 and signature untouched. Set `MYCODER_VERIFY_BUILD=1` to package a separate
 copy in `.build/myCoder-verify.app`. `--skip-tests` is still accepted.
+
+The experimental `--incremental` profile keeps the one-job, `-Onone` x86_64
+compiler workaround. It uses `.build/incremental-release-x86_64`, so its first
+build is cold and switching back does not evict the standard release cache.
+SwiftPM still rebuilds affected dependents as needed. This option cannot be
+combined with `--parallel` or `--universal`. It packages the same `myCoder.app`;
+do not run two packaging builds in this checkout at the same time. Use the
+default command if the experimental profile fails on your Xcode toolchain.
+
+`Built` confirms assembly, not signing. Check for `Signature verified` or run
+`codesign --verify --deep --strict myCoder.app` to verify the bundle's signature.
+
+Run the packaging regression with `python3 -B scripts/test_build_app_preflight.py`.
+This also runs in the Linux CI planner. It uses stub build tools and does not
+verify a real macOS build, signature, or build time.
 
 For local development without packaging or running tests:
 
@@ -109,7 +128,7 @@ compiler flag changes. Stay in the same profile for a warm build: the app uses
 Switching graph modes in one SwiftPM cache can re-plan and recompile seemingly
 unrelated code. These separate caches have separate first-build costs, and a
 public interface change may legitimately recompile dependents. Neither dev
-cache replaces the release/architecture caches or signed app from `build-app.sh`.
+cache replaces the release/architecture caches or packaged app from `build-app.sh`.
 
 With ordinary `swift test --filter`, filtering selects which tests run, not
 which targets compile. `test-module.sh` scopes the graph to one automatic test
@@ -142,12 +161,18 @@ TECHNICAL_SPECIFICATION.md   Canonical product specification by activity
   docs/CONSOLIDATED_PROJECT_REPORT.md  Current project-wide summary
 ```
 
+## Localization
+
+The app offers 10 language choices: English, Russian, Spanish, French, German,
+Simplified Chinese, Japanese, Korean, Portuguese, and Arabic.
+
 ## Privacy And Storage
 
 myCoder is designed around local project storage. Project history, indexes, settings, and
 resource registries are stored locally unless a configured provider or remote service is used.
-API keys use the macOS Keychain where available. Review provider terms and privacy policies
-before connecting third-party services.
+Provider API keys are stored in the app's local preferences (UserDefaults), not
+in macOS Keychain. The local app API uses a separate access token. Review provider
+terms and privacy policies before connecting third-party services.
 
 ## Safety
 

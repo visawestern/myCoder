@@ -140,7 +140,7 @@ extension DatabaseBridge {
                     }
                     parts.append(convertLitePartFields(lite))
                 }
-                return Message(
+                var message = Message(
                     id: record.id,
                     role: stringToRole(record.role),
                     content: record.content,
@@ -152,6 +152,11 @@ extension DatabaseBridge {
                     contextSummary: metadata.contextSummary,
                     toolResultMeta: toolResultMeta
                 )
+                message.litePartRecordIDs = liteParts.map(\.id)
+                if toolResultMeta.values.contains(where: \.hasStoredResult) {
+                    message.liteToolResultSnapshotID = UUID()
+                }
+                return message
             }
         } catch {
            AppLog.append("❌ Failed to load messages: \(error)")
@@ -201,17 +206,17 @@ extension DatabaseBridge {
     /// Зависимости: `ToolResultHydrationLogic`, `ToolResultStore`,
     /// `DatabaseManager.getToolResults`.
     @MainActor
-    package func hydrateToolResults(_ messages: [Message]) -> [Message] {
+    package func hydrateToolResults(_ messages: [Message], store: ToolResultStore) -> [Message] {
         let keys = ToolResultHydrationLogic.keysNeeded(messages: messages)
         guard !keys.isEmpty else { return messages }
-        let split = ToolResultHydrationLogic.splitKeys(keys, memory: ToolResultStore.shared.results)
+        let split = ToolResultHydrationLogic.splitKeys(keys, memory: store.results)
         var available = split.fromMemory
         if !split.missing.isEmpty {
             let fromDB = AppLog.attempt("Load tool results for hydration") {
                 try db.getToolResults(callIDs: split.missing)
             } ?? [:]
             available.merge(fromDB) { _, new in new }
-            ToolResultStore.shared.insert(fromDB)
+            store.insert(fromDB)
         }
         return ToolResultHydrationLogic.apply(results: available, to: messages)
     }
@@ -228,20 +233,7 @@ extension DatabaseBridge {
     /// - Dependencies: `DatabaseManager.getMessagePartsFull`, `convertPartRecord`,
     ///   `AppLog.attempt`.
     package func hydrateMessageParts(_ messages: [Message]) -> [Message] {
-        let ids = messages.filter { message in
-            message.parts.contains { part in
-                switch part {
-                case .reasoning(let text): return text.isEmpty
-                case .compiledContext(let text): return text.isEmpty
-                case .toolCall(_, let args, _, _): return args == "{}"
-                case .image(let base64, _): return base64.isEmpty
-                case .text(let text): return text.isEmpty
-                case .routeInfo(let chips): return chips.isEmpty
-                case .orchestratorNote(let note): return note.isEmpty
-                default: return false
-                }
-            }
-        }.map(\.id)
+        let ids = messages.filter { $0.parts.contains(where: Self.needsHeavyPartHydration) }.map(\.id)
         guard !ids.isEmpty else { return messages }
         let full = AppLog.attempt("Hydrate heavy message parts of \(ids.count) messages") {
             try db.getMessagePartsFull(messageIds: ids)
@@ -251,6 +243,76 @@ extension DatabaseBridge {
             var copy = message
             copy.parts = records.map { convertPartRecord($0) }
             return copy
+        }
+    }
+
+    /// - Input: one visible lite row and the session that still owns it.
+    /// - Output: complete parts only for the exact recorded row identities.
+    /// - What: checks session ownership inside the query and discards stale or replaced layouts.
+    /// - Dependencies: `getMessagePartsFull`, `convertPartRecord`.
+    package func loadOwnedHeavyParts(for message: Message, sessionID: String) -> [MessagePartContent]? {
+        guard !sessionID.isEmpty, let ids = message.litePartRecordIDs,
+              ids.count == message.parts.count,
+              message.parts.contains(where: Self.needsHeavyPartHydration) else { return nil }
+        let records = AppLog.attempt("Read visible heavy message parts") {
+            try db.getMessagePartsFull(messageIds: [message.id], ownedBySession: sessionID)
+        }?[message.id]
+        guard let records, records.map(\.id) == ids else { return nil }
+        return records.map { record in
+            let part = convertPartRecord(record)
+            // Match the lite reader's stable fallback for old text tool calls.
+            if case .toolCall(let name, let args, let result, let callID) = part {
+                return .toolCall(name: name, args: args, result: result,
+                                 callID: callID?.isEmpty == false ? callID : record.id)
+            }
+            return part
+        }
+    }
+
+    /// - Input: the current visible parts and verified stored parts.
+    /// - Output: a changed presentation, or nil on mismatch or when already hydrated.
+    /// - What: fills only lite placeholders; newer text and loaded tool results stay in memory.
+    /// - Dependencies: `needsHeavyPartHydration`.
+    package static func fillHeavyPartPlaceholders(current: [MessagePartContent],
+                                                  stored: [MessagePartContent]) -> [MessagePartContent]? {
+        guard current.count == stored.count else { return nil }
+        var next = current
+        var changed = false
+        for index in current.indices {
+            switch (current[index], stored[index]) {
+            case (.text(_), .text(_)), (.reasoning(_), .reasoning(_)),
+                 (.compiledContext(_), .compiledContext(_)), (.image(_, _), .image(_, _)),
+                 (.routeInfo(_), .routeInfo(_)), (.orchestratorNote(_), .orchestratorNote(_)),
+                 (.stepStart, .stepStart), (.stepFinish, .stepFinish), (.contextAssembly(_), .contextAssembly(_)):
+                if needsHeavyPartHydration(current[index]), !needsHeavyPartHydration(stored[index]) {
+                    next[index] = stored[index]
+                    changed = true
+                }
+            case let (.toolCall(name, args, result, id), .toolCall(storedName, storedArgs, _, storedID)):
+                guard name == storedName, id == storedID else { return nil }
+                if args == "{}", storedArgs != "{}" {
+                    next[index] = .toolCall(name: name, args: storedArgs, result: result, callID: id)
+                    changed = true
+                }
+            default:
+                return nil
+            }
+        }
+        return changed ? next : nil
+    }
+
+    /// - Input: one display part.
+    /// - Output: true if the lite history reader may have left a placeholder.
+    /// - What: keeps the heavy-parts request lazy for both exporting and the visible chat.
+    /// - Dependencies: `MessagePartContent`.
+    private static func needsHeavyPartHydration(_ part: MessagePartContent) -> Bool {
+        switch part {
+        case .reasoning(let text), .compiledContext(let text), .text(let text),
+             .orchestratorNote(let text): return text.isEmpty
+        case .toolCall(_, let args, _, _): return args == "{}"
+        case .image(let base64, _): return base64.isEmpty
+        case .routeInfo(let chips): return chips.isEmpty
+        default: return false
         }
     }
 

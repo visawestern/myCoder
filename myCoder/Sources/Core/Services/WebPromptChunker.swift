@@ -109,7 +109,10 @@ package enum WebPromptChunker {
                 // A single oversized segment (e.g. a huge code block): flush
                 // current, then hard-split the segment on line boundaries only
                 // (still not mid-line/mid-token).
-                if !current.isEmpty { chunks.append(current); current = "" }
+                if !current.isEmpty {
+                    chunks.append(current)
+                    current = ""
+                }
                 chunks.append(contentsOf: hardSplitByLines(seg, budget: budget))
                 continue
             }
@@ -229,7 +232,10 @@ package enum WebPromptChunker {
         func bytes(_ s: String) -> Int { s.data(using: .utf8)?.count ?? s.count }
         for line in segment.components(separatedBy: "\n") {
             if bytes(line) > budget {
-                if !current.isEmpty { result.append(current); current = "" }
+                if !current.isEmpty {
+                    result.append(current)
+                    current = ""
+                }
                 result.append(contentsOf: hardSplitByBytes(line, budget: budget))
                 continue
             }

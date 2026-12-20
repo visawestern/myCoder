@@ -31,7 +31,10 @@ enum ViewSmokeHarness {
         schemes: [ColorScheme] = [.dark, .light],
         pump: TimeInterval = 0
     ) {
-        renderView(view.environmentObject(state).environment(state.environment), sizes: sizes,
+        let wired = view.environmentObject(state)
+            .environment(state.environment)
+            .environment(state.uiServices)
+        renderView(wired, sizes: sizes,
                    schemes: schemes, pump: pump)
     }
 

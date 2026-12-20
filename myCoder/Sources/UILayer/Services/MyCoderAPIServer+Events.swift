@@ -29,21 +29,22 @@ extension MyCoderAPIServer {
         }
         let events = await appState.environment.events.events(after: since, waitTimeout: wait)
         let nextSeq = events.last?.seq ?? since
-        let pending = await Self.mainRead { () -> [String: Any] in
+        let pending = await Self.mainRead { () -> [String: Any]? in
+            // The owner can change while long-polling. Never mix its pending
+            // state with buffered events from a window that is no longer current.
+            guard currentAppState() === appState else { return nil }
             let approvals = appState.environment.approvals.allPendingApprovals().map { entry in
                 AppEventPayloads.approvalPayload(
                     entry.approval, sessionID: entry.sessionID, assistantID: entry.assistantID)
             }
-            let question: Any = currentAppState()?.pendingQuestionRequest
+            let question: Any = appState.pendingQuestionRequest
                 .map(AppEventPayloads.questionPayload) ?? NSNull()
-            let goals = GoalStore.load(
-                homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
-            let scoped = currentAppState().map { state in
-                GoalContextLogic.visibleGoals(goals, context: GoalContextLogic.context(
-                    chatID: state.selectedSession?.id,
-                    sessionDirectory: state.selectedSession?.directory,
-                    selectedWorkspacePath: state.selectedWorkspace?.path))
-            } ?? goals
+            let goals = GoalStore.load(homeDirectory: appState.registryHomeDirectory)
+            let context = GoalContextLogic.context(
+                chatID: appState.selectedSession?.id,
+                sessionDirectory: appState.selectedSession?.directory,
+                selectedWorkspacePath: appState.selectedWorkspace?.path)
+            let scoped = GoalContextLogic.visibleGoals(goals, context: context)
             let activeGoal: Any = scoped.first { $0.state == .active }
                 .map(AppEventPayloads.goalSummary) ?? NSNull()
             return [
@@ -52,7 +53,9 @@ extension MyCoderAPIServer {
                 "activeGoal": activeGoal
             ]
         }
-        var payload = pending
+        guard var payload = pending else {
+            return jsonResponse(["error": "app not ready"])
+        }
         payload["events"] = events.map(\.dictionary)
         payload["nextSeq"] = nextSeq
         return jsonResponse(payload)

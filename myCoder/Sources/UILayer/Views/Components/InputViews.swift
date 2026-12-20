@@ -311,7 +311,10 @@ package struct WorkspaceDropdown: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(filteredWorkspaces) { workspace in
-                        Button(action: { appState.selectWorkspace(workspace); isPresented = false }) {
+                        Button(action: {
+                            appState.selectWorkspace(workspace)
+                            isPresented = false
+                        }) {
                             HStack(spacing: 8) {
                                 Image(systemName: "folder").interfaceFont(size: 12).foregroundColor(Color.mimo.textMuted)
                                 Text(workspace.name).interfaceFont(size: 13).foregroundColor(Color.mimo.textPrimary)
@@ -329,13 +332,19 @@ package struct WorkspaceDropdown: View {
                             Text(L.t(AppLocalizationKey.locOpenFolder)).interfaceFont(size: 13).foregroundColor(Color.mimo.textPrimary)
                         }.padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
                     }.buttonStyle(HandCursorButtonStyle())
-                    Button(action: { isPresented = false; appState.showRemoteConnection = true }) {
+                    Button(action: {
+                        isPresented = false
+                        appState.showRemoteConnection = true
+                    }) {
                         HStack(spacing: 8) {
                             Image(systemName: "cloud").interfaceFont(size: 12).foregroundColor(Color.mimo.textMuted)
                             Text(L.t(AppLocalizationKey.locRemoteConnection)).interfaceFont(size: 13).foregroundColor(Color.mimo.textPrimary)
                         }.padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
                     }.buttonStyle(HandCursorButtonStyle())
-                    Button(action: { isPresented = false; appState.showMyCoderRemote = true }) {
+                    Button(action: {
+                        isPresented = false
+                        appState.showMyCoderRemote = true
+                    }) {
                         HStack(spacing: 8) {
                             Image(systemName: "network").interfaceFont(size: 12).foregroundColor(Color.mimo.textMuted)
                             Text(L.t("Connect myCoder")).interfaceFont(size: 13).foregroundColor(Color.mimo.textPrimary)

@@ -146,6 +146,10 @@ package struct Message: Identifiable, Sendable {
     package var tokensAdded: Int?
     package var tokensRemoved: Int?
     package var parts: [MessagePartContent]
+    /// Ordered storage row IDs captured by the lite history reader. Never persisted or exported.
+    package var litePartRecordIDs: [String]? = nil
+    /// Identity of a materialized lite tool-result snapshot, not stored or exported.
+    package var liteToolResultSnapshotID: UUID? = nil
     package var reasoning: String
     /// Reasoning blocks in arrival order — every agent-loop iteration that
     /// produced thinking gets its own entry, so the chat renders one spoiler

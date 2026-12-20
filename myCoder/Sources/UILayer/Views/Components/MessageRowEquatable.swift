@@ -1,4 +1,24 @@
+import Foundation
 import SwiftUI
+
+/// The callback does not itself participate in row equality, but a change of
+/// its store, history bridge or session must replace a retained row's action.
+package struct MessagePartsHydrationAction: Equatable {
+    let store: ObjectIdentifier
+    let bridge: ObjectIdentifier
+    let sessionID: String
+    let visitID: UUID
+    let run: @MainActor (String) -> Void
+    let readToolResult: @MainActor (String, ToolResultReadReceipt) -> String?
+
+    /// - Input: two row actions.
+    /// - Output: true only for the same bound targets.
+    /// - What: keeps unchanged visible rows cheap without retaining an old owner on a rebind.
+    /// - Dependencies: none.
+    package static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.store == rhs.store && lhs.bridge == rhs.bridge && lhs.sessionID == rhs.sessionID && lhs.visitID == rhs.visitID
+    }
+}
 
 extension MessageRow: Equatable {
     /// Равенство входа строки для `.equatable()`: стрим-чанк одного
@@ -14,10 +34,16 @@ extension MessageRow: Equatable {
     ///   массивов с общим буфером (неизменённое сообщение) — O(1).
     /// - Dependencies: `MessageRenderEquality`.
     package static func == (lhs: MessageRow, rhs: MessageRow) -> Bool {
-        lhs.message.id == rhs.message.id
+        // Only owner-bound tool rows observe their lite result revision.
+        // The message render comparator and feed/scroll identities stay unchanged.
+        let leftInspectorSnapshot = lhs.partsHydration == nil ? nil : lhs.message.liteToolResultSnapshotID
+        let rightInspectorSnapshot = rhs.partsHydration == nil ? nil : rhs.message.liteToolResultSnapshotID
+        return lhs.message.id == rhs.message.id
+            && leftInspectorSnapshot == rightInspectorSnapshot
             && lhs.theme == rhs.theme
             && lhs.projectRoot == rhs.projectRoot
             && lhs.sessionID == rhs.sessionID
+            && lhs.partsHydration == rhs.partsHydration
             && lhs.pairIndex == rhs.pairIndex
             && lhs.isHighlighted == rhs.isHighlighted
             && MessageRenderEquality.sameRender(lhs.message, rhs.message)
@@ -45,7 +71,8 @@ package enum MessageRenderEquality {
               lhs.pendingApprovalMessage == rhs.pendingApprovalMessage,
               lhs.contextSummary == rhs.contextSummary,
               lhs.sendInfo == rhs.sendInfo,
-              lhs.toolResultMeta == rhs.toolResultMeta else { return false }
+              lhs.toolResultMeta == rhs.toolResultMeta,
+              lhs.litePartRecordIDs == rhs.litePartRecordIDs else { return false }
         guard sameFilePaths(lhs.files, rhs.files),
               sameApprovals(lhs.pendingApprovals, rhs.pendingApprovals),
               sameImages(lhs.attachedImages, rhs.attachedImages),

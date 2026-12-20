@@ -7,6 +7,9 @@ package struct StreamingToolProgress: Sendable {
     private var starts: [Int: Date] = [:]
     private var completedBlocks = 0
     private var previous: [Int: StreamingToolCard] = [:]
+    // An arriving args field can replace larger parameters in the same fence.
+    // Keep emitted milestones separate from the live, possibly smaller byte count.
+    private var textArgumentMilestones: [Int: Int] = [:]
 
     package init() {}
 
@@ -43,7 +46,7 @@ package struct StreamingToolProgress: Sendable {
                     block: text[block.range], startedAt: starts[key], now: now,
                     truncatedByLimit: truncated) else { continue }
             if block.closed && !truncated {
-                lines += Self.consoleLines(previous: previous[key], card: card)
+                lines += consoleLines(key: key, card: card)
                 if key == lastKey { closedCard = card }
             } else {
                 next[key] = card
@@ -59,7 +62,7 @@ package struct StreamingToolProgress: Sendable {
         for key in next.keys.sorted() {
             guard let card = next[key] else { continue }
             starts[key] = starts[key] ?? now
-            lines += Self.consoleLines(previous: previous[key], card: card)
+            lines += consoleLines(key: key, card: card)
             cards.append(card)
         }
         // finish_reason иногда приходит позже закрывающего разделителя.
@@ -69,24 +72,33 @@ package struct StreamingToolProgress: Sendable {
             next[lastKey] = closedCard
         }
         starts = starts.filter { next[$0.key] != nil }
+        // Only an open fence can cross another threshold. A closed card
+        // keeps its final bytes in previous for the already-supported late cut.
+        textArgumentMilestones = textArgumentMilestones.filter { $0.key < -closed && next[$0.key] != nil }
         previous = next
         return lines
     }
 
-    /// - Input: предыдущий и текущий срезы одного вызова.
+    /// - Input: слот текущего вызова и его карточка.
     /// - Output: отметка каждых 4 КиБ и сообщение об обрыве без тела файла.
     /// - What: учитывает несколько пройденных порогов между обновлениями UI.
     /// - Dependencies: StreamingToolCard.
-    private static func consoleLines(previous: StreamingToolCard?, card: StreamingToolCard) -> [String] {
-        let before = (previous?.bytes ?? 0) / 4096
+    private mutating func consoleLines(key: Int, card: StreamingToolCard) -> [String] {
+        let prior = previous[key]
         let current = card.bytes / 4096
+        var before = (prior?.bytes ?? 0) / 4096
+        if card.origin == .textFence, let tool = WebEmulatedTool(rawValue: card.toolName),
+           tool.streamingFileBodyField == nil {
+            before = max(before, textArgumentMilestones[key] ?? 0)
+            textArgumentMilestones[key] = max(before, current)
+        }
         var lines: [String] = []
         if current > before {
             for bucket in (before + 1)...current {
                 lines.append("streaming \(card.toolName): \(bucket * 4).0 KB")
             }
         }
-        if card.truncatedByLimit && previous?.truncatedByLimit != true {
+        if card.truncatedByLimit && prior?.truncatedByLimit != true {
             lines.append("streaming \(card.toolName): \(card.sizeText) · " + L.t("cut by the output limit"))
         }
         return lines

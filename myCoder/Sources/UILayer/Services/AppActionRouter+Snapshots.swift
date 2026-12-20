@@ -37,7 +37,7 @@ extension AppActionRouter {
                 "showProjectCreation": appState.showProjectCreation,
                 "projectCreationMode": appState.projectCreationMode.rawValue,
                 "showNotifications": appState.showNotifications,
-                "isLoadingMessages": appState.loadingChatSessionID != nil
+                "isLoadingMessages": appState.loadingChatSessionID.map { $0 == appState.selectedSession?.id } ?? false
             ],
             "activeSpecWizardProjectPath": appState.activeSpecWizardProjectPath ?? NSNull(),
             "workspaces": appState.workspaces.map(workspaceRow),
@@ -50,7 +50,7 @@ extension AppActionRouter {
                 isLocalQueryPlannerEnabled: appState.isLocalQueryPlannerEnabled,
                 isCompiling: appState.isCompilingContext,
                 stageLine: appState.contextPreparationStage,
-                internalModels: internalModels().models,
+                internalModels: appState.environment.internalModels.models,
                 indexedFileCount: appState.selectedWorkspace
                     .map { ProjectFileIndexStore.load(projectPath: $0.path).count } ?? 0,
                 log: appState.contextAssemblyLog,
@@ -62,10 +62,10 @@ extension AppActionRouter {
             )
         ]
         if let path = appState.activeSpecWizardProjectPath,
-           let session = SpecWizardSessionStore.shared.session(projectPath: path) {
+           let session = appState.uiServices.specWizard.session(projectPath: path) {
             state["wizard"] = wizardState(session: session, appState: appState)
         } else if let selected = appState.selectedWorkspace {
-            let session = try? SpecWizardSessionStore.shared.session(
+            let session = try? appState.uiServices.specWizard.session(
                 projectPath: selected.path,
                 projectName: selected.name,
                 appState: appState

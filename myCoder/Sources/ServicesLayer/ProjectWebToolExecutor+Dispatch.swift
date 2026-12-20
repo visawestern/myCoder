@@ -20,7 +20,7 @@ extension ProjectWebToolExecutor {
             arguments: WebToolProtocolEmulator.normalizedArguments(for: tool, from: call.arguments)
         )
         if let denial = workerBoundaryDenial(tool: tool, call: call) { return denial }
-        let ledger = PlanEvidenceLedger.shared
+        let ledger = services.evidence
         let windows = ledger.windows(sessionID: evidenceKey) + ledger.windows(sessionID: planEvidenceKey)
         var capturedImage = false
         let result = await performTool(tool, call: call) { capturedImage = true }
@@ -155,7 +155,7 @@ extension ProjectWebToolExecutor {
                 return await listVirtualPlan(path)
             }
             if planWorkspaceRedirect, let rel = redirectRelativePath(for: path) {
-                let children = await PlanWorkspaceStore.shared.children(
+                let children = await services.planWorkspaces.children(
                     sessionID: planWorkspaceSessionID, prefix: rel)
                 if !children.isEmpty {
                     if rel.isEmpty {
@@ -177,7 +177,7 @@ extension ProjectWebToolExecutor {
                 return await grepVirtualPlan(path, pattern: pattern)
             }
             if planWorkspaceRedirect, let rel = redirectRelativePath(for: path),
-               !(await PlanWorkspaceStore.shared.list(sessionID: planWorkspaceSessionID, prefix: rel)).isEmpty {
+               !(await services.planWorkspaces.list(sessionID: planWorkspaceSessionID, prefix: rel)).isEmpty {
                 return await grepVirtualPlan(PlanWorkspacePath.scheme + rel, pattern: pattern)
             }
             let target = url(for: path)

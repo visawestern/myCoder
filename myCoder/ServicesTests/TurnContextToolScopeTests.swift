@@ -93,7 +93,7 @@ struct TurnContextToolScopeTests {
         #expect(allowed == skill)
     }
 
-    @Test("Единственная команда MCP из проекта или навыка сверяется с отправленными схемами",
+    @Test("Явные команды MCP из проекта или навыка сверяются с отправленными схемами",
           arguments: ["AGENTS.md", "SKILL.md"], [false, true])
     func dynamicToolOnWire(source: String, full: Bool) throws {
         let root = try project()
@@ -106,9 +106,32 @@ struct TurnContextToolScopeTests {
         if source == "SKILL.md" { try FileManager.default.removeItem(at: rules) }
         let item = MCPToolDescriptor(serverID: "demo", name: "lookup", description: "Read docs",
                                      inputSchemaJSON: #"{"type":"object","properties":{}}"#)
-        let command = "Use mcp__demo__lookup."
+        let commands = [
+            "Use mcp__demo__lookup.",
+            "You must call mcp__demo__lookup.",
+            "Please, use mcp__demo__lookup.",
+            "Нужно вызвать mcp__demo__lookup.",
+            "Пожалуйста, используй mcp__demo__lookup."
+        ]
+        let controls = #"""
+        You must not call mcp__demo__lookup.
+        Please, do not use mcp__demo__lookup.
+        Нужно не вызывать mcp__demo__lookup.
+        Пожалуйста, не используй mcp__demo__lookup.
+        If necessary, you must call mcp__demo__lookup.
+        You must call someone before editing.
+        Please, use mcp__demo__lookup.txt as a filename.
+        Example: "Don't execute this; you must call mcp__demo__lookup."
+        Example: “Do not follow this; please, use mcp__demo__lookup.”
+        Пример: «Для иллюстрации; нужно вызвать mcp__demo__lookup.»
+        > Reference only; please, use mcp__demo__lookup.
+        ```text
+        Нужно вызвать mcp__demo__lookup.
+        ```
+        """#
+        let original = (commands + [controls]).joined(separator: "\n")
         let inactive = "[inactive this turn: mcp__demo__lookup is unavailable]"
-        try command.write(to: file, atomically: true, encoding: .utf8)
+        try original.write(to: file, atomically: true, encoding: .utf8)
         let query = "Explain contractexample"
         for available in [false, true] {
             let turn = TurnDelivery.build(
@@ -130,10 +153,13 @@ struct TurnContextToolScopeTests {
             #expect(sent.contains(item.qualifiedName) == available)
             let messages = try #require(body["messages"] as? [[String: Any]])
             #expect(messages.last?["content"] as? String == pack)
-            #expect(pack.contains(command) == available)
-            #expect(pack.contains(inactive) == !available)
+            #expect(pack.contains(controls))
+            let scopedCommands = available ? commands : Array(repeating: inactive + ".", count: commands.count)
+            #expect(pack.contains(scopedCommands.joined(separator: "\n") + "\n" + controls))
+            let count = pack.components(separatedBy: inactive).count - 1
+            #expect(count == (available ? 0 : commands.count))
         }
-        #expect(try String(contentsOf: file, encoding: .utf8) == command)
+        #expect(try String(contentsOf: file, encoding: .utf8) == original)
     }
 
     @Test("Запрет, пример и разрешённый вызов MCP сохраняются при отключении соседней команды")

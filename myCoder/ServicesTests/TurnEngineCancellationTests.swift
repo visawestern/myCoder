@@ -101,10 +101,9 @@ struct TurnEngineCancellationTests {
         case .write, .parallelRead:
             let tool = point == .parallelRead ? "read_file" : "write_file"
             #expect(await scenario.executed == ["a"])
-            #expect(await scenario.events == [
-                .toolStarted(tool: tool, arguments: ["path": "a"], callID: "1"),
-                .toolFinished(tool: tool, callID: "1", result: "done")
-            ])
+            var expected: [TurnEvent] = [.toolStarted(tool: tool, arguments: ["path": "a"], callID: "1")]
+            if point == .write { expected.append(.toolFinished(tool: tool, callID: "1", result: "done")) }
+            #expect(await scenario.events == expected)
         }
     }
 }

@@ -9,7 +9,7 @@ import Testing
 @Suite("LocalModelRunner — мок-транспорт")
 struct LocalModelRunnerTransportTests {
 
-    private final class MockTransport: LocalCompilerTransporting {
+    private actor MockTransport: LocalCompilerTransporting {
         var responses: [Result<String, Error>]
         private(set) var calls: [String] = []
 
@@ -44,7 +44,7 @@ struct LocalModelRunnerTransportTests {
         let outcome = try await runner.run(prompt: "p", system: "s")
         #expect(outcome.text == "answer")
         #expect(outcome.candidate.model == "m1")
-        #expect(transport.calls == ["m1"])
+        #expect(await transport.calls == ["m1"])
     }
 
     @Test("run: первая падает → вторая используется")
@@ -55,6 +55,6 @@ struct LocalModelRunnerTransportTests {
         let outcome = try await runner.run(prompt: "p", system: nil)
         #expect(outcome.text == "second")
         #expect(outcome.candidate.model == "m2")
-        #expect(transport.calls.count == 2)
+        #expect(await transport.calls.count == 2)
     }
 }

@@ -155,6 +155,33 @@ struct ChatConsoleHistoryTests {
         #expect(store.entriesBySession[""] == nil)
     }
 
+    @Test("An in-flight read cannot restore a cleared console or affect the other chat")
+    func clearInvalidatesPendingHistoryOnlyInThatChat() {
+        let store = GenerationLogStore()
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let a = "synthetic-a"
+        let b = "synthetic-b"
+        let aHistory = [GenerationLogEntry(date: date, text: "a older", fromPreviousRun: true)]
+        let bHistory = [GenerationLogEntry(date: date, text: "b older", fromPreviousRun: true)]
+
+        store.log(sessionID: a, "a visible before clear")
+        #expect(store.beginHistoryLoad(sessionID: a))
+        #expect(store.beginHistoryLoad(sessionID: b))
+        #expect(!store.beginHistoryLoad(sessionID: a))
+        store.clear(sessionID: a)
+        #expect(store.entries(sessionID: a).isEmpty)
+        store.log(sessionID: a, "a live after clear")
+        store.log(sessionID: b, "b live")
+        store.finishHistoryLoad(sessionID: a, aHistory)
+        store.finishHistoryLoad(sessionID: b, bHistory)
+        store.finishHistoryLoad(sessionID: b, bHistory)
+
+        #expect(store.entries(sessionID: a).map(\.text) == ["a live after clear"])
+        #expect(store.entries(sessionID: b).map(\.text) == ["b older", "b live"])
+        #expect(!store.beginHistoryLoad(sessionID: a))
+        #expect(!store.beginHistoryLoad(sessionID: b))
+    }
+
     @Test("история встаёт перед живыми строками и вытесняется первой при переполнении")
     func insertHistoryRespectsCapacity() {
         let store = GenerationLogStore(capacity: 3)

@@ -45,11 +45,11 @@ package struct ToolCallRepairService {
 
     /// - Input: нет.
     /// - Output: ремонт для `TurnEngine`.
-    /// - What: движок зовёт его только в ходе без нативных tools (п. 2.1).
+    /// - What: передаёт исход ремонта со сведениями о таймауте в текстовый ход движка.
     /// - Dependencies: `ChatTurnToolCallRepairer`, `repair`.
     package func engineRepairer() -> ChatTurnToolCallRepairer {
         ChatTurnToolCallRepairer { response, finishReason, conversation in
-            await self.repair(response: response, finishReason: finishReason, conversation: conversation).calls
+            await self.repair(response: response, finishReason: finishReason, conversation: conversation)
         }
     }
 

@@ -10,10 +10,7 @@ import MyCoderTestSupport
 struct TryQuestionRatchetTests {
 
     /// Текущее число `try?` в myCoder/Sources. Только вниз.
-    static let ceiling = 842
-
-    /// Потолок `try?` в Storage: каждое оставшееся — осознанный best-effort.
-    static let storageCeiling = 14
+    static let ceiling = 643
 
     @Test("Число try? в исходниках не растёт")
     func noGrowth() throws {
@@ -25,24 +22,17 @@ struct TryQuestionRatchetTests {
                 "try? стало \(count) больше потолка \(Self.ceiling): обработай ошибку явно (do/catch с логом или проброс)")
     }
 
-    /// Книга, п. 5.1 (аудит 18.12): общий потолок не видит слой хранения.
-    /// В Storage каждый `try?` стоит на строке с `// best-effort: <причина>`,
-    /// а их число не растёт.
-    @Test("try? в Storage только с пометкой best-effort и не больше потолка")
-    func storageTryIsExplained() throws {
-        var total = 0
-        var unexplained: [String] = []
+    /// Книга, п. 5.1 (аудит 18.12): в слое хранения `try?` нет совсем —
+    /// ошибка возвращается вызывающему или обрабатывается явно (`do/catch`
+    /// с пояснением допустимого отсутствия данных, `AppLog.attempt` с логом).
+    @Test("В Storage нет try?")
+    func storageHasNoTryQuestion() throws {
+        var found: [String] = []
         for (path, contents) in try RepoRoot.allSwiftSourceTexts(in: "myCoder/Sources/Storage") {
-            for (index, line) in contents.components(separatedBy: "\n").enumerated() {
-                let hits = line.components(separatedBy: "try?").count - 1
-                guard hits > 0 else { continue }
-                total += hits
-                if !line.contains("// best-effort:") {
-                    unexplained.append("\((path as NSString).lastPathComponent):\(index + 1)")
-                }
+            for (index, line) in contents.components(separatedBy: "\n").enumerated() where line.contains("try?") {
+                found.append("\((path as NSString).lastPathComponent):\(index + 1)")
             }
         }
-        #expect(unexplained.isEmpty, "try? без «// best-effort: причина»: \(unexplained.joined(separator: ", "))")
-        #expect(total <= Self.storageCeiling, "try? в Storage стало \(total), потолок \(Self.storageCeiling)")
+        #expect(found.isEmpty, "try? в Storage: \(found.joined(separator: ", "))")
     }
 }

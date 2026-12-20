@@ -421,7 +421,7 @@ extension ChatPanelView {
         ChatScrollBridge.shared.disarmPrependAnchors()
         // Вход в чат — все спойлеры закрыты (owner report 2026-12-06):
         // выбор предыдущего чата не протекает в новый.
-        ChatSpoilerStore.shared.reset()
+        appState.environment.spoilers.reset()
         // Frames belong to the previous chat's content. Keeping them would
         // resolve a highlight against the wrong rows for one layout pass.
         chatRowFrames = [:]

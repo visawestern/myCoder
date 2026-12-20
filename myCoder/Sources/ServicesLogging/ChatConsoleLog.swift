@@ -7,8 +7,9 @@ import MyCoderCore
 /// строкой. Тела запросов и ответов сюда НЕ пишутся: многомегабайтные
 /// повторы контекста забили бы консоль; вместо тела — размеры.
 ///
-/// Строки идут в `GenerationLogStore` (живая консоль в UI) и дописываются в
-/// файл `~/.mycoder/logs/chats/<sessionID>.log`, чтобы лог пережил перезапуск.
+/// Строки пишет `ChatConsole` окружения (книга, п. 3.4): в его
+/// `GenerationLogStore` (живая консоль в UI) и в файл
+/// `~/.mycoder/logs/chats/<sessionID>.log`, чтобы лог пережил перезапуск.
 package enum ChatConsoleLog {
 
     /// Максимум символов одной строки консоли.
@@ -45,25 +46,12 @@ package enum ChatConsoleLog {
         if let error = json["error"] as? String { return error }
         return json["detail"] as? String
     }
-
-    /// - Input: id сессии (nil — событие вне чата, игнорируется) и текст.
-    /// - Output: none.
-    /// - What: строка уходит в живую консоль и в файл чата.
-    /// - Dependencies: `GenerationLogStore`, `ChatConsoleFileSink`.
-    package static func record(_ sessionID: String?, _ text: String) async {
-        guard let sessionID, !sessionID.isEmpty else { return }
-        let line = sanitize(text)
-        await ChatConsoleFileSink.shared.append(sessionID: sessionID, line: line, date: Date())
-        await GenerationLogStore.record(sessionID, line)
-    }
 }
 
 /// Файловый хвост консоли чата: одна строка на событие, дописывание в конец.
 /// Актор сериализует записи: события приходят из параллельных задач, а
 /// изменяемого состояния вне изоляции актора нет (книга, п. 4.2).
 package actor ChatConsoleFileSink {
-    package static let shared = appLogs(homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
-
     /// - Input: домашний каталог для журнала (в тесте — синтетический).
     /// - Output: файловый приёмник с прежним путём и бюджетом.
     /// - What: стандартный путь задаётся в одном месте.

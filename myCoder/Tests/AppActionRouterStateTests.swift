@@ -36,9 +36,8 @@ struct AppActionRouterStateTests {
         return url
     }
 
-    /// Полная очистка wizard-сессии и её БД: кэш, пул подключений, каталог.
+    /// Очистка БД wizard-сессии: пул подключений и каталог (кэш сессий живёт в своём `AppState`).
     func cleanup(projectPath: String, directory: URL?) {
-        SpecWizardSessionStore.shared.evict(projectPath: projectPath)
         ProjectDatabaseManager.evictProject(projectPath: projectPath)
         if let directory {
             try? FileManager.default.removeItem(at: directory)
@@ -202,6 +201,7 @@ struct AppActionRouterStateTests {
         state.beginGeneration(sessionID: "a")
         state.beginGeneration(sessionID: "b")
         state.isLoading = true
+        state.selectedSession = ChatSession(id: "s9", title: "Selected")
         state.loadingChatSessionID = "s9"
         let snapshot = AppActionRouter.shared.snapshot(appState: state)
 
@@ -212,6 +212,48 @@ struct AppActionRouterStateTests {
 
         let ui = snapshot["ui"] as? [String: Any]
         #expect(ui?["isLoadingMessages"] as? Bool == true)
+    }
+
+    @Test("app.state: история загружается только для выбранного чата")
+    func snapshotSelectedChatHistoryLoading() async throws {
+        let state = makeState()
+        let a = ChatSession(id: "history-a", title: "First")
+        let b = ChatSession(id: "history-b", title: "Second")
+        state.sessions = [a, b]
+
+        func localSnapshot() async throws -> [String: Any] {
+            try await AppActionRouter.shared.perform(action: "app.state", params: [:], appState: state, source: .local)
+        }
+        func loadingFlag() async throws -> Bool? {
+            let snapshot = try await localSnapshot()
+            let ui = try #require(snapshot["ui"] as? [String: Any])
+            return ui["isLoadingMessages"] as? Bool
+        }
+
+        state.selectedSession = a
+        #expect(try await loadingFlag() == false)
+        state.loadingChatSessionID = a.id
+        #expect(try await loadingFlag() == true)
+
+        // Selection already changed; SwiftUI has not cleared the old load yet.
+        state.selectedSession = b
+        #expect(try await loadingFlag() == false)
+        state.selectedSession = nil
+        #expect(try await loadingFlag() == false)
+
+        state.selectedSession = b
+        state.loadingChatSessionID = b.id
+        #expect(try await loadingFlag() == true)
+        state.loadingChatSessionID = nil
+        #expect(try await loadingFlag() == false)
+
+        let idle = try await localSnapshot()
+        // A load-only ID must not appear as an additional field in the response.
+        state.loadingChatSessionID = "detached-history-load"
+        let detached = try await localSnapshot()
+        let idleJSON = try JSONSerialization.data(withJSONObject: idle, options: .sortedKeys)
+        let detachedJSON = try JSONSerialization.data(withJSONObject: detached, options: .sortedKeys)
+        #expect(detachedJSON == idleJSON)
     }
 
     // MARK: - projectState
@@ -248,7 +290,7 @@ struct AppActionRouterStateTests {
     func wizardStateFreshSession() throws {
         let state = makeState()
         let project = try makeTempProject("wizard-state")
-        let session = try SpecWizardSessionStore.shared.session(
+        let session = try state.uiServices.specWizard.session(
             projectPath: project.path,
             projectName: "Notes",
             appState: state
@@ -294,7 +336,7 @@ struct AppActionRouterStateTests {
     func wizardStateFilledDraft() throws {
         let state = makeState()
         let project = try makeTempProject("wizard-filled")
-        let session = try SpecWizardSessionStore.shared.session(
+        let session = try state.uiServices.specWizard.session(
             projectPath: project.path,
             projectName: "Notes",
             appState: state

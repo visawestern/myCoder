@@ -46,10 +46,11 @@ extension AppState {
         // The serial queue guarantees the baseline lands before any event
         // batch applies on top of it.
         let autoGraph = settings.indexNewFolders
+        let codeGraph = environment.codeGraph
         projectIndexUpdateQueue.async {
             _ = PointContextIndexLogic.records(projectPath: path)
             // Граф догоняет изменения, сделанные пока проект был закрыт.
-            if autoGraph { CodeGraphAutoUpdater.shared.schedule(projectPath: path) }
+            if autoGraph { codeGraph.schedule(projectPath: path) }
         }
     }
 
@@ -72,6 +73,7 @@ extension AppState {
         // «Индексировать новые папки» (owner 2026-12-13): изменённый файл
         // обновляет и встроенный граф кода проекта.
         let autoGraph = settings.indexNewFolders
+        let codeGraph = environment.codeGraph
         projectIndexUpdateQueue.async {
             let stored = ProjectFileIndexStore.load(projectPath: path)
             let updated = ProjectFileIndexEventUpdater.apply(
@@ -84,7 +86,7 @@ extension AppState {
                 let live = Set(updated.map(\.path))
                 let deleted = stored.map(\.path).filter { !live.contains($0) }
                 PointContextIndexLogic.removeFromGraph(deleted, projectPath: path)
-                if autoGraph { CodeGraphAutoUpdater.shared.schedule(projectPath: path) }
+                if autoGraph { codeGraph.schedule(projectPath: path) }
                 if StreamDiagnostics.isEnabled {
                     StreamDiagnostics.log(
                         "[REINDEX] saved stored=\(stored.count) updated=\(updated.count)",

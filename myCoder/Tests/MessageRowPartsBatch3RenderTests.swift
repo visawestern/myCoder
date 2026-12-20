@@ -56,7 +56,7 @@ struct MessageRowPartsBatch3RenderTests {
 
     @Test("Аргументы и результат тула переносятся по словам, а не уезжают за кадр")
     func toolDetailWrapsInsteadOfHorizontalScroll() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/MessageRowParts.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/SplitToolInspectorView.swift")
         let detail = source.components(separatedBy: "private func detailBlock").dropFirst().first ?? ""
         #expect(!detail.isEmpty)
         // Горизонтальный ScrollView + fixedSize(horizontal: true) печатали

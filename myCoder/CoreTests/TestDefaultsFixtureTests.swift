@@ -123,6 +123,59 @@ struct TestDefaultsFixtureTests {
         }
     }
 
+    @Test("Вновь записанный домен удаляется при освобождении фикстуры")
+    func retainedFixtureRewriteIsRemoved() {
+        func retainPastScopeThenRewrite() -> String {
+            let fixture = withTestDefaults("guard-reopened") { $0 }
+            let name = fixture.suiteName
+            #expect(!TestDefaults.domainHasData(name))
+            #expect(!TestDefaults.liveSuiteNames.contains(name))
+            fixture.set("late", forKey: "com.mycoder.test.reopened")
+            #expect(TestDefaults.domainHasData(name))
+            return name
+        }
+        let name = retainPastScopeThenRewrite()
+        #expect(!TestDefaults.domainHasData(name))
+        #expect(!TestDefaults.liveSuiteNames.contains(name))
+    }
+
+    @Test("Повторная очистка убирает запись через удержанную фикстуру")
+    func repeatedClearRemovesRewrite() {
+        let fixture = TestDefaults("guard-clear-again")
+        fixture.set(1, forKey: "com.mycoder.test.number")
+        fixture.removeDomain()
+        fixture.set(2, forKey: "com.mycoder.test.number")
+        #expect(TestDefaults.domainHasData(fixture.suiteName))
+        fixture.removeDomain()
+        #expect(!TestDefaults.domainHasData(fixture.suiteName))
+        #expect(!TestDefaults.liveSuiteNames.contains(fixture.suiteName))
+    }
+
+    @Test("Отмена асинхронной области освобождает домен")
+    func cancelledAsyncScopeRemovesDomain() async {
+        let (started, start) = AsyncStream<Void>.makeStream()
+        let (waiting, wait) = AsyncStream<Void>.makeStream()
+        defer { wait.finish() }
+
+        let task = Task {
+            await withTestDefaults("guard-cancelled-scope") { fixture in
+                fixture.set("before", forKey: "com.mycoder.test.cancelled")
+                start.yield(())
+                start.finish()
+                for await _ in waiting {}
+                #expect(Task.isCancelled)
+                fixture.set("during cancellation", forKey: "com.mycoder.test.cancelled")
+                #expect(TestDefaults.domainHasData(fixture.suiteName))
+                return fixture.suiteName
+            }
+        }
+        for await _ in started {}
+        task.cancel()
+        let name = await task.value
+        #expect(!TestDefaults.domainHasData(name))
+        #expect(!TestDefaults.liveSuiteNames.contains(name))
+    }
+
     @Test("Повторное удаление безопасно")
     func removeDomainIsIdempotent() {
         let defaults = TestDefaults("guard-twice")

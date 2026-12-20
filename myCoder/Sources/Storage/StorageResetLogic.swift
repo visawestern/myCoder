@@ -27,7 +27,144 @@ package struct StorageResetPlan: Equatable {
     }
 }
 
+/// Fixed order shared by the existing initial and retry removal passes.
+package enum StorageResetDatabaseMember: String, CaseIterable, Sendable {
+    case database = ""
+    case rollbackJournal = "-journal"
+    case wal = "-wal"
+    case sharedMemory = "-shm"
+}
+
+/// Evidence from actual lower-pass attempts only. A skipped existence check
+/// produces neither outcome, and no file paths or errors are retained here.
+package struct StorageResetRetryObservation: Sendable {
+    private var resolved: Set<StorageResetDatabaseMember> = []
+    private var failed: Set<StorageResetDatabaseMember> = []
+
+    package init() {}
+
+    /// - Input: the member removed by the existing retry pass.
+    /// - Output: none.
+    /// - What: marks only that member conclusively resolved.
+    /// - Dependencies: Set.
+    package mutating func recordRemoved(_ member: StorageResetDatabaseMember) {
+        failed.remove(member)
+        resolved.insert(member)
+    }
+
+    /// - Input: the member involved and its existing removal error.
+    /// - Output: none.
+    /// - What: treats exact not-found as resolved without retaining the error.
+    /// - Dependencies: StorageResetLogic.isMissingRemoval.
+    package mutating func recordFailure(_ member: StorageResetDatabaseMember, error: Error) {
+        if StorageResetLogic.isMissingRemoval(error) {
+            recordRemoved(member)
+        } else {
+            resolved.remove(member)
+            failed.insert(member)
+        }
+    }
+
+    /// - Input: failures from the first pass and whether the retry targeted that database.
+    /// - Output: true if any primary removal failure remains.
+    /// - What: only a matching, confirmed retry clears an earlier failure.
+    /// - Dependencies: Set.
+    fileprivate func hasUnresolvedFailure(
+        initial: Set<StorageResetDatabaseMember>, sameDatabase: Bool
+    ) -> Bool {
+        !failed.isEmpty || !(sameDatabase ? initial.subtracting(resolved) : initial).isEmpty
+    }
+}
+
+/// Only failures explicitly observed by this reset scope. An empty value
+/// does not establish that the lower-level cache wipe removed every file.
+package struct StorageResetObservation: Equatable, Sendable {
+    package fileprivate(set) var legacyRemovalFailed = false
+    package fileprivate(set) var databaseRemovalFailed = false
+    package fileprivate(set) var reopenFailed = false
+
+    package init() {}
+
+    package var isIncomplete: Bool { legacyRemovalFailed || databaseRemovalFailed || reopenFailed }
+
+    /// - Input: latest observation and the reset scope that produced it.
+    /// - Output: persistent observation for the Storage panel.
+    /// - What: a cache-only reset does not reevaluate an earlier legacy failure.
+    /// - Dependencies: StorageResetScope.
+    package func applying(_ latest: StorageResetObservation, for scope: StorageResetScope) -> StorageResetObservation {
+        var merged = latest
+        if scope == .appCacheOnly { merged.legacyRemovalFailed = legacyRemovalFailed }
+        return merged
+    }
+}
+
 package enum StorageResetLogic {
+    /// - Input: existing plan, canonical database path, removal and reopen actions.
+    /// - Output: observed failures without paths or underlying errors.
+    /// - What: handles a reopen whose callback does not report retry evidence.
+    /// - Dependencies: executeObservingFailures(_:databasePath:retryDatabasePath:remove:reopen:).
+    package static func executeObservingFailures(
+        _ plan: StorageResetPlan,
+        databasePath: String,
+        remove: (String) throws -> Void,
+        reopen: () throws -> Void
+    ) -> StorageResetObservation {
+        executeObservingFailures(plan, databasePath: databasePath, retryDatabasePath: nil, remove: remove) { _ in
+            try reopen()
+        }
+    }
+
+    /// - Input: existing plan, planned and retry database paths, removal and reopen actions.
+    /// - Output: observed failures without paths or underlying errors.
+    /// - What: executes the original action order and pairs only matching retry evidence.
+    /// - Dependencies: StorageResetRetryObservation, isMissingRemoval.
+    package static func executeObservingFailures(
+        _ plan: StorageResetPlan,
+        databasePath: String,
+        retryDatabasePath: String?,
+        remove: (String) throws -> Void,
+        reopen: (inout StorageResetRetryObservation) throws -> Void
+    ) -> StorageResetObservation {
+        var observation = StorageResetObservation()
+        var initialFailures: Set<StorageResetDatabaseMember> = []
+        for path in plan.deletesPaths {
+            for member in StorageResetDatabaseMember.allCases {
+                do {
+                    try remove(path + member.rawValue)
+                } catch {
+                    guard !isMissingRemoval(error) else { continue }
+                    if path == databasePath {
+                        initialFailures.insert(member)
+                    } else {
+                        observation.legacyRemovalFailed = true
+                    }
+                }
+            }
+        }
+        var retries = StorageResetRetryObservation()
+        do {
+            try reopen(&retries)
+        } catch {
+            observation.reopenFailed = true
+        }
+        observation.databaseRemovalFailed = retries.hasUnresolvedFailure(
+            initial: initialFailures, sameDatabase: retryDatabasePath == databasePath
+        )
+        return observation
+    }
+
+    /// - Input: a removal error that may mean the item was already absent.
+    /// - Output: true only for known missing-file codes in their own domains.
+    /// - What: prevents missing optional files from becoming reset warnings.
+    /// - Dependencies: NSError, POSIXErrorCode.
+    fileprivate static func isMissingRemoval(_ error: Error) -> Bool {
+        let value = error as NSError
+        if value.domain == NSCocoaErrorDomain {
+            return value.code == NSFileNoSuchFileError || value.code == NSFileReadNoSuchFileError
+        }
+        return value.domain == NSPOSIXErrorDomain && value.code == Int(POSIXErrorCode.ENOENT.rawValue)
+    }
+
     /// Build the concrete plan for a given scope. Paths are relative to the
     /// provided home directory.
     /// - Input: `scope` — StorageResetScope, `homeDirectory` — URL, `projectPaths` — [String]

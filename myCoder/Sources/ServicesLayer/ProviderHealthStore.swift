@@ -1,16 +1,17 @@
 import Foundation
-import Combine
+import Observation
 
 import MyCoderCore
 import MyCoderStorage
 /// Живое состояние провайдеров по последним ответам (книга, п. 7.3):
 /// точка в статус-баре и подсказка читают его, а стрим пишет сюда ok/лимит/
-/// ключ/недоступность. Ключ — id провайдера.
+/// ключ/недоступность. Ключ — id провайдера. Одно хранилище на
+/// `AppEnvironment` (книга, п. 3.4); `@Observable`: точка перерисуется при
+/// смене состояния.
 @MainActor
-package final class ProviderHealthStore: ObservableObject {
-    package static let shared = ProviderHealthStore()
-
-    @Published package private(set) var states: [String: ProviderHealthState] = [:]
+@Observable
+package final class ProviderHealthStore {
+    package private(set) var states: [String: ProviderHealthState] = [:]
 
     package init() {}
 

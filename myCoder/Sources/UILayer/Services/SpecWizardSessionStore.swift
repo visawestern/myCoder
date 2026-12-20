@@ -6,11 +6,13 @@ import Foundation
 /// append-only rows while a project is open.
 @MainActor
 package final class SpecWizardSessionStore {
-    package static let shared = SpecWizardSessionStore()
-
     private var sessions: [String: SpecWizardSession] = [:]
 
-    private init() {}
+    /// - Input: нет.
+    /// - Output: пустой кэш сессий окна.
+    /// - What: экземпляр принадлежит `AppUIServices` своего окна.
+    /// - Dependencies: нет.
+    package init() {}
 
     /// - Input: путь, имя проекта, AppState.
     /// - Output: существующая или созданная сессия визарда.

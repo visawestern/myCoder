@@ -36,6 +36,7 @@ package struct ModelSettingsView: View {
             )
             .environmentObject(appState)
             .environment(appState.environment)
+            .environment(appState.uiServices)
         }
     }
 

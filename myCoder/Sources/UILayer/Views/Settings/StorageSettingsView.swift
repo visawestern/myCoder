@@ -94,16 +94,15 @@ package struct StorageSettingsView: View {
                 .padding(4)
             }
 
-            // Бэкапы миграций БД (книга, п. 5.4): самый новый хранится всегда,
-            // старые уходят в Корзину через 30 дней; здесь их видно и можно
-            // убрать вручную.
+            // Резервные копии миграций сохраняются до явного удаления.
+            // Автоматическая очистка ждёт надёжной отметки о первом запуске.
             if !migrationBackups.isEmpty {
                 SettingsCard {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(L.t("Database migration backups"))
                             .interfaceFont(size: 13, weight: .semibold)
                             .foregroundColor(Color.mimo.textPrimary)
-                        Text(L.t("The newest backup is always kept; older ones are moved to the Trash 30 days after a successful update."))
+                        Text(L.t(AppLocalizationKey.locMigrationBackupsKept))
                             .interfaceFont(size: 11)
                             .foregroundColor(Color.mimo.textSecondary)
                         ForEach(migrationBackups, id: \.name) { backup in
@@ -231,13 +230,15 @@ package struct StorageSettingsView: View {
                         .interfaceFont(size: 12, weight: .semibold)
                         .foregroundColor(Color.mimo.textPrimary)
                     Button(AppLocalization.string(.resetAppCache, language: appState.appLanguage)) {
-                        pendingResetScope = .appCacheOnly; showResetConfirmation = true
+                        pendingResetScope = .appCacheOnly
+                        showResetConfirmation = true
                     }
                     .buttonStyle(HandCursorButtonStyle()).foregroundColor(Color.mimo.error).interfaceFont(size: 12)
                     .help(AppLocalization.string(.resetAppCacheWarning, language: appState.appLanguage))
 
                     Button {
-                        pendingResetScope = .fullDatabase; showResetConfirmation = true
+                        pendingResetScope = .fullDatabase
+                        showResetConfirmation = true
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "exclamationmark.triangle.fill")
@@ -248,6 +249,12 @@ package struct StorageSettingsView: View {
                     .tint(Color.mimo.error)
                     .controlSize(.small)
                     .help(AppLocalization.string(.resetFullDatabaseWarning, language: appState.appLanguage))
+                    if appState.presentation.storageResetObservation.isIncomplete {
+                        Label(AppLocalization.string(.resetStorageIncomplete, language: appState.appLanguage),
+                              systemImage: "exclamationmark.triangle")
+                            .interfaceFont(size: 12)
+                            .foregroundColor(Color.mimo.error)
+                    }
                 }
             }
                 }

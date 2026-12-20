@@ -23,7 +23,7 @@ package struct DetectedProviderInfo: Equatable {
 
 /// Injectable HTTP probe so the detector stays unit-testable without a real
 /// server or URLSession (plan Блок 3 п.35). Returns (statusCode, body) or nil.
-package protocol ProviderProbe {
+package protocol ProviderProbe: Sendable {
     /// - Input: URL и заголовки.
     /// - Output: код ответа и данные или nil.
     /// - What: контракт HTTP-пробы провайдера.

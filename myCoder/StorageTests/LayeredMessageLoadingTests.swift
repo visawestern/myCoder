@@ -1,4 +1,5 @@
 import Foundation
+import SQLite
 import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
@@ -62,6 +63,44 @@ struct LayeredMessageLoadingTests {
                 "собранный контекст не читается до открытия деталей")
         // Метаданные результата тула есть, а самого текста нет.
         #expect(lite.toolResultMeta["c1"]?.hasStoredResult == true)
+    }
+
+    @Test("Lite history pages load all visible parts in a bounded number of SQLite statements")
+    func liteHistoryBatchesPartsForPage() throws {
+        let db = DatabaseManager(inMemory: true)
+        let connection = try #require(db.db)
+        for index in 0..<5 {
+            let id = "page-\(index)"
+            try db.insertMessage(id: id, sessionId: "page", role: "assistant",
+                                 content: "message \(index)", isFinished: index != 2)
+            try db.insertMessagePart(id: "\(id)-reasoning", messageId: id, type: "reasoning",
+                                     content: "heavy", sequenceOrder: 1)
+            try db.insertMessagePart(id: "\(id)-text", messageId: id, type: "text",
+                                     content: "visible \(index)", sequenceOrder: 0)
+        }
+        try db.insertMessage(id: "outside", sessionId: "other", role: "assistant", content: "other chat")
+
+        let bridge = DatabaseBridge(db: db)
+        var statements = 0
+        connection.trace { _ in statements += 1 }
+        let page = bridge.loadMessages(sessionId: "page", limit: 3, offset: 1)
+        connection.trace(nil)
+
+        let hasBoundedQueryCount = statements == 1 || statements == 2
+        #expect(hasBoundedQueryCount, "Expected one or two statements, observed \(statements)")
+        #expect(page.map(\.id) == ["page-1", "page-2", "page-3"])
+        #expect(page.map(\.isFinished) == [true, false, true])
+        for (index, message) in page.enumerated() {
+            #expect(message.parts.count == 2)
+            let first = try #require(message.parts.first)
+            let second = try #require(message.parts.dropFirst().first)
+            guard case .text(let visible) = first, case .reasoning(let hidden) = second else {
+                Issue.record("Expected the visible text first, followed by a lazy reasoning placeholder")
+                continue
+            }
+            #expect(visible == "visible \(index + 1)")
+            #expect(hidden.isEmpty)
+        }
     }
 
     @Test("Hydrate возвращает reasoning, аргументы и контекст, не трогая результаты тулов")

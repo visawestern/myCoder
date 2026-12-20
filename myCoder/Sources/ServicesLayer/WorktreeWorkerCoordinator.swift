@@ -35,16 +35,25 @@ package final class WorktreeWorkerCoordinator {
         "run_command", "git_status", "git_diff", "git_log",
     ])
 
-    package var dependencies: Dependencies = WorktreeWorkerCoordinator.productionDependencies()
+    package var dependencies: Dependencies
+
+    /// - Input: хранилище ожидаемых задач приложения (nil — отмена с
+    ///   карточки не видна: тесты подставляют свои зависимости).
+    /// - Output: координатор с боевыми зависимостями.
+    /// - What: один координатор на `AppEnvironment` (книга, п. 3.4).
+    /// - Dependencies: `productionDependencies`.
+    package init(tasks: ExpectedTaskStore? = nil) {
+        dependencies = Self.productionDependencies(tasks: tasks)
+    }
 
     /// Last merge started per repository root; the next one waits for it.
     private var mergeChains: [String: Task<WorktreeMergeResult, Never>] = [:]
 
-    /// - Input: none
+    /// - Input: хранилище ожидаемых задач (отмена с карточки).
     /// - Output: dependencies
     /// - What: real git, sub-agents and the merge service
     /// - Dependencies: WorktreeService, SubagentRunner, WorktreeMergeService, ExpectedTaskStore
-    package static func productionDependencies() -> Dependencies {
+    package static func productionDependencies(tasks: ExpectedTaskStore?) -> Dependencies {
         Dependencies(
             createWorktree: { repoRoot, name in
                 try WorktreeService.create(repoRoot: repoRoot, name: name)
@@ -68,7 +77,7 @@ package final class WorktreeWorkerCoordinator {
                 try WorktreeService.remove(repoRoot: repoRoot, path: worktree, force: true)
             },
             isCancelled: { taskID in
-                ExpectedTaskStore.shared.task(id: taskID)?.status == .cancelled
+                tasks?.task(id: taskID)?.status == .cancelled
             }
         )
     }
