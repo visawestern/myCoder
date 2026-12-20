@@ -338,46 +338,6 @@ package class MessageStore: ObservableObject {
         refreshStreamingSessions()
     }
 
-    /// - Input: id сообщения и замыкание правки.
-    /// - Output: нет; сообщение изменено в своей ленте (или в отложенных стримах после
-    ///   прыжка навигатора), запись в базу поставлена в очередь.
-    /// - What: ищет с конца видимой ленты; видимую панель перерисовывает не чаще
-    ///   кадра во время стрима, фоновые чаты её не трогают.
-    /// - Dependencies: `locateFeedMessage(id:)`, `publishChange(coalescing:)`,
-    ///   `streamingWriter.note`, `refreshStreamingSessions`.
-    package func update(id: String, mutate: (inout Message) -> Void) {
-        // S1: стримящееся сообщение почти всегда последнее в видимой ленте —
-        // ищем с конца и сначала там, а не перебором всех лент на каждый чанк.
-        if let (key, index) = locateFeedMessage(id: id) {
-            let wasStreaming = feeds[key]!.messages[index].isStreaming
-            // S11: чанк чужого (фонового) чата видимую панель не трогает.
-            if key == visibleKey { publishChange(coalescing: wasStreaming) }
-            mutate(&feeds[key]!.messages[index])
-            let message = feeds[key]!.messages[index]
-            if !key.isEmpty {
-                // Раньше здесь был прямой saveMessage на каждый чанк ответа —
-                // десятки тяжёлых SQLite-транзакций в секунду и дёрганье чата.
-                streamingWriter.note(message, sessionID: key)
-            }
-            // Полный обход лент нужен, только когда сменился флаг стрима.
-            if wasStreaming != message.isStreaming {
-                refreshStreamingSessions()
-            }
-            return
-        }
-        // F-R7-2: стрим, вытесненный прыжком навигатора в detachedStash, —
-        // дельты и финал долетают до него здесь, а не теряются молча.
-        guard let key = feeds.first(where: { $0.value.detachedStreaming.contains { $0.id == id } })?.key,
-              let index = feeds[key]?.detachedStreaming.firstIndex(where: { $0.id == id }) else { return }
-        if key == visibleKey { objectWillChange.send() }
-        mutate(&feeds[key]!.detachedStreaming[index])
-        let message = feeds[key]!.detachedStreaming[index]
-        if !key.isEmpty {
-            streamingWriter.note(message, sessionID: key)
-        }
-        refreshStreamingSessions()
-    }
-
     /// Remove a message from the feed AND from the database.
     ///
     /// Used to roll back a compaction: the summary is only an appended
