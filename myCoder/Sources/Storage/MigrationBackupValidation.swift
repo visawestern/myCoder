@@ -1,0 +1,203 @@
+import Foundation
+import Dispatch
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+#if canImport(SQLite3)
+import SQLite3
+#elseif canImport(SQLiteSwiftCSQLite)
+import SQLiteSwiftCSQLite
+#endif
+
+/// Conservative preflight for automatic migration backup cleanup, not a restore.
+package enum MigrationBackupValidation {
+    private static let maxBytes: UInt64 = 64 * 1024 * 1024
+    package static let timeBudget: UInt64 = 250_000_000
+
+    private struct FileStamp: Equatable {
+        let device: UInt64
+        let inode: UInt64
+        let bytes: UInt64
+        let modified: Int64
+        let modifiedNanos: Int64
+        let changed: Int64
+        let changedNanos: Int64
+
+        init(_ info: stat) {
+            device = UInt64(truncatingIfNeeded: info.st_dev)
+            inode = UInt64(truncatingIfNeeded: info.st_ino)
+            bytes = UInt64(info.st_size)
+            #if canImport(Darwin)
+            modified = Int64(info.st_mtimespec.tv_sec)
+            modifiedNanos = Int64(info.st_mtimespec.tv_nsec)
+            changed = Int64(info.st_ctimespec.tv_sec)
+            changedNanos = Int64(info.st_ctimespec.tv_nsec)
+            #else
+            modified = Int64(info.st_mtim.tv_sec)
+            modifiedNanos = Int64(info.st_mtim.tv_nsec)
+            changed = Int64(info.st_ctim.tv_sec)
+            changedNanos = Int64(info.st_ctim.tv_nsec)
+            #endif
+        }
+    }
+
+    /// - Input: a candidate's URL.
+    /// - Output: true only for an existing regular file, never a symlink.
+    /// - What: avoids removing unrecognized file types during automatic cleanup.
+    /// - Dependencies: lstat, regularStamp.
+    package static func isRegularFile(_ url: URL) -> Bool {
+        isCanonicalFilePath(url) && regularStamp(url) != nil
+    }
+
+    /// - Input: retained backup URL and cooperative verification time budget in nanoseconds.
+    /// - Output: structural assurance only; unreadable, busy or over-budget files are unverified.
+    /// - What: checks at most a 64 MiB rollback-mode database, with a 250 ms maximum
+    ///   SQLite operation budget and no lock retries. The deadline cannot preempt blocked OS I/O.
+    /// - Dependencies: readJournalHeader, hasNoSidecars, verifySQLite, regularStamp.
+    package static func canRetain(_ url: URL, timeBudgetNanoseconds: UInt64 = timeBudget) -> Bool {
+        let allowance = min(timeBudgetNanoseconds, timeBudget)
+        guard allowance > 0 else { return false }
+        let deadline = DispatchTime.now().uptimeNanoseconds + allowance
+        guard isCanonicalFilePath(url), let before = regularStamp(url),
+              before.bytes >= 100, before.bytes <= maxBytes,
+              hasNoSidecars(url), readJournalHeader(url, expecting: before),
+              verifySQLite(url, deadline: deadline) else { return false }
+        return isCanonicalFilePath(url) && regularStamp(url) == before && hasNoSidecars(url)
+            && DispatchTime.now().uptimeNanoseconds < deadline
+    }
+
+    /// - Input: a potential database file URL.
+    /// - Output: false for paths that require following a symlink in any component.
+    /// - What: skips redirected roots before attempting to open backup contents.
+    /// - Dependencies: URL.resolvingSymlinksInPath.
+    private static func isCanonicalFilePath(_ url: URL) -> Bool {
+        url.isFileURL && url.standardizedFileURL.path == url.resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
+    /// - Input: a path that will not be dereferenced if it is a symbolic link.
+    /// - Output: identity, size and change timestamps for regular non-negative-size files.
+    /// - What: detects replacement or modification while verifying a candidate.
+    /// - Dependencies: mode_t, lstat.
+    private static func regularStamp(_ url: URL) -> FileStamp? {
+        var info = stat()
+        let result = url.withUnsafeFileSystemRepresentation { path in
+            guard let path else { return Int32(-1) }
+            return lstat(path, &info)
+        }
+        guard result == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
+              info.st_size >= 0 else { return nil }
+        return FileStamp(info)
+    }
+
+    /// - Input: database backup URL.
+    /// - Output: true only when all possible companion files are known absent.
+    /// - What: refuses snapshots that could require uncheckpointed WAL or rollback recovery.
+    /// - Dependencies: lstat, errno.
+    private static func hasNoSidecars(_ url: URL) -> Bool {
+        ["-wal", "-shm", "-journal"].allSatisfy { suffix in
+            var info = stat()
+            return (url.path + suffix).withCString { path in
+                lstat(path, &info) == -1 && errno == ENOENT
+            }
+        }
+    }
+
+    /// - Input: candidate URL and previously observed file identity.
+    /// - Output: true for a SQLite header in rollback mode, on the same regular file.
+    /// - What: reads only the fixed header bytes through a no-follow read-only descriptor.
+    /// - Dependencies: open, fstat, FileHandle.
+    private static func readJournalHeader(_ url: URL, expecting stamp: FileStamp) -> Bool {
+        let fd = url.withUnsafeFileSystemRepresentation { path in
+            guard let path else { return Int32(-1) }
+            return open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        }
+        guard fd >= 0 else { return false }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
+              info.st_size >= 0, FileStamp(info) == stamp else { return false }
+        do {
+            let header = Array(try handle.read(upToCount: 20) ?? Data())
+            let signature = Array("SQLite format 3\u{0}".utf8)
+            return header.count == 20 && header.starts(with: signature) && header[18] == 1 && header[19] == 1
+        } catch {
+            return false
+        }
+    }
+
+    /// - Input: checked rollback-mode database URL and monotonic deadline.
+    /// - Output: true only for a quick-check-clean database with the known pre-v7/v8/v9 chat tables.
+    /// - What: uses a no-follow read-only connection; never checkpoints, repairs or migrates.
+    /// - Dependencies: SQLite C API, DispatchTime, readScalar.
+    private static func verifySQLite(_ url: URL, deadline: UInt64) -> Bool {
+        #if canImport(SQLite3) || canImport(SQLiteSwiftCSQLite)
+        guard DispatchTime.now().uptimeNanoseconds < deadline else { return false }
+        var db: OpaquePointer?
+        let status = url.withUnsafeFileSystemRepresentation { path in
+            guard let path else { return SQLITE_CANTOPEN }
+            return sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOFOLLOW, nil)
+        }
+        defer { if let db { _ = sqlite3_close(db) } }
+        guard status == SQLITE_OK, let db, sqlite3_busy_timeout(db, 0) == SQLITE_OK else { return false }
+        var stop = deadline
+        return withUnsafeMutablePointer(to: &stop) { limit in
+            sqlite3_progress_handler(db, 1_000, { raw in
+                guard let raw else { return 1 }
+                let limit = raw.assumingMemoryBound(to: UInt64.self).pointee
+                return DispatchTime.now().uptimeNanoseconds >= limit ? 1 : 0
+            }, limit)
+            defer { sqlite3_progress_handler(db, 0, nil, nil) }
+            guard sqlite3_exec(db, "PRAGMA temp_store = MEMORY", nil, nil, nil) == SQLITE_OK,
+                  hasLegacyChatSchema(db) else { return false }
+            return readScalar(db, "PRAGMA quick_check(1)") == "ok"
+        }
+        #else
+        return false
+        #endif
+    }
+
+    #if canImport(SQLite3) || canImport(SQLiteSwiftCSQLite)
+    /// - Input: read-only candidate connection.
+    /// - Output: whether the initial chat tables and their stable columns exist.
+    /// - What: checks original names, declared types and primary keys without reading rows;
+    ///   the fields added by migrations v7–v9 are deliberately not required.
+    /// - Dependencies: sqlite_schema, pragma_table_info, readScalar.
+    private static func hasLegacyChatSchema(_ db: OpaquePointer) -> Bool {
+        let tables = """
+            SELECT COUNT(*) FROM sqlite_schema
+            WHERE type = 'table' AND name IN ('sessions', 'messages')
+            """
+        let sessions = """
+            SELECT COUNT(*) FROM pragma_table_info('sessions')
+            WHERE (name = 'id' AND upper(type) = 'TEXT' AND pk = 1)
+               OR (name IN ('project_id', 'title', 'directory') AND upper(type) = 'TEXT')
+               OR (name IN ('created_at', 'updated_at') AND upper(type) = 'INTEGER')
+            """
+        let messages = """
+            SELECT COUNT(*) FROM pragma_table_info('messages')
+            WHERE (name = 'id' AND upper(type) = 'TEXT' AND pk = 1)
+               OR (name IN ('session_id', 'role', 'content') AND upper(type) = 'TEXT')
+               OR (name = 'created_at' AND upper(type) = 'INTEGER')
+            """
+        return readScalar(db, tables) == "2"
+            && readScalar(db, sessions) == "6" && readScalar(db, messages) == "5"
+    }
+
+    /// - Input: read-only SQLite connection and constant query.
+    /// - Output: the only scalar result, or nil on lock, interruption or error.
+    /// - What: fails closed when no complete verified result is returned.
+    /// - Dependencies: sqlite3_prepare_v2, sqlite3_step, sqlite3_finalize.
+    private static func readScalar(_ db: OpaquePointer, _ query: String) -> String? {
+        var statement: OpaquePointer?
+        let status = sqlite3_prepare_v2(db, query, -1, &statement, nil)
+        defer { if let statement { _ = sqlite3_finalize(statement) } }
+        guard status == SQLITE_OK, let statement,
+              sqlite3_step(statement) == SQLITE_ROW,
+              let text = sqlite3_column_text(statement, 0) else { return nil }
+        let result = String(decodingCString: text, as: UTF8.self)
+        return sqlite3_step(statement) == SQLITE_DONE ? result : nil
+    }
+    #endif
+}

@@ -78,15 +78,22 @@ package enum MigrationBackupRetentionLogic {
 
     /// - Input: папка БД, «сейчас», файловый менеджер и удалятель (по умолчанию
     ///   Корзина).
-    /// - Output: устаревшие бэкапы (уже убранные).
-    /// - What: устаревшие уходят в Корзину; ошибка удаления не роняет запуск.
-    /// - Dependencies: `backups`, `plan`.
+    /// - Output: expired backups considered for Trash, or none if verification fails.
+    /// - What: preserves every copy if the newest cannot be checked safely.
+    /// - Dependencies: backups, plan, MigrationBackupValidation.
     @discardableResult
     package static func prune(in directory: URL,
                               now: Date = Date(),
                               fileManager: FileManager = .default,
                               trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) -> [MigrationBackup] {
-        let (_, expired) = plan(backups: backups(in: directory, fileManager: fileManager), now: now)
+        let (keep, expired) = plan(backups: backups(in: directory, fileManager: fileManager), now: now)
+        guard !expired.isEmpty else { return [] }
+        guard let newest = keep.first,
+              expired.allSatisfy({ MigrationBackupValidation.isRegularFile($0.url) }),
+              MigrationBackupValidation.canRetain(newest.url) else {
+            AppLog.append("⚠️ Migration backup cleanup skipped: the retained backup could not be safely verified.")
+            return []
+        }
         for backup in expired {
             AppLog.attempt("Move expired migration backup \(backup.name) to Trash") {
                 try trash(backup.url)

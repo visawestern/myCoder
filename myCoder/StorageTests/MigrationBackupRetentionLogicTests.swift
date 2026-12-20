@@ -55,16 +55,17 @@ struct MigrationBackupRetentionLogicTests {
 
     @Test("Пустая папка и ошибка удаления не роняют запуск")
     func pruneIsBestEffort() throws {
-        let dir = FileManager.default.temporaryDirectory
+        let allocated = FileManager.default.temporaryDirectory
             .appendingPathComponent("backup-retention-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: allocated, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: allocated) }
+        let dir = allocated.resolvingSymlinksInPath()
         #expect(MigrationBackupRetentionLogic.prune(in: dir, now: now).isEmpty)
 
         let old = dir.appendingPathComponent("mycoder.db.pre-v7-backup")
         let new = dir.appendingPathComponent("mycoder.db.pre-v9-backup")
         try "old".write(to: old, atomically: true, encoding: .utf8)
-        try "new".write(to: new, atomically: true, encoding: .utf8)
+        try LegacyMigrationBackupFixture.create(at: new)
         try FileManager.default.setAttributes(
             [.modificationDate: now.addingTimeInterval(-60 * 24 * 60 * 60)], ofItemAtPath: old.path)
         var trashed: [URL] = []
