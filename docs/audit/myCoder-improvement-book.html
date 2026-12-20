@@ -797,7 +797,9 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Строгая конкурентность выключена: пакет в режиме Swift 5</h3>
       </div>
     </header>
-    <div class="audit-proof" data-outcome="open" data-audit-id="4.1"><strong>Текущая сверка:</strong> <span class="audit-status">Открыто</span><p>Package.swift содержит лишь два явных -strict-concurrency=complete. Это не режим Swift 6 на всех целях.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
+    <div class="audit-proof" data-outcome="open" data-audit-id="4.1"><strong>Текущая сверка:</strong> <span class="audit-status">Открыто</span>
+      <p><strong>20.12.2026 · Проверка статуса сборки.</strong> <a href="https://github.com/visawestern/myCoder/commit/4921a4c7de9c651170429ef30c1c6fd0206b41c8"><code>4921a4c7</code></a>. Если цель не собирается, <code>concurrency-audit.sh</code> всё равно проверяет остальные цели, сохраняет диагностическое сообщение, если его выдал компилятор и завершает общий прогон с ошибкой. Четыре теста с подставным компилятором проверяют сбой отдельной цели, ошибку манифеста, отсутствие Swift и успешный прогон с исходным форматом сводки. <code>Package.swift</code> и режим языка не менялись. Проверка всех целей в Swift 6 на Mac не запускалась.</p>
+      <p>Package.swift содержит лишь два явных -strict-concurrency=complete. Это не режим Swift 6 на всех целях.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>В Package.swift строгая проверка включена только для двух целей. Перевести остальные цели на полную проверку и режим языка Swift 6, устранить предупреждения.</p>
@@ -1167,7 +1169,9 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Покрытие изменённых строк не измеряется</h3>
       </div>
     </header>
-    <div class="audit-proof" data-outcome="open" data-audit-id="6.5"><strong>Текущая сверка:</strong> <span class="audit-status">Открыто</span><p>В ci.yml diff-coverage только pull_request; для прямого push 4bb3e47 на GitHub шаг skipped. Отсутствующий отчёт не доказывает нулевое покрытие.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
+    <div class="audit-proof" data-outcome="open" data-audit-id="6.5"><strong>Текущая сверка:</strong> <span class="audit-status">Открыто</span>
+      <p><strong>20.12.2026 · Отчёт по SHA и разбор изменений.</strong> При прямом push <a href="https://github.com/visawestern/myCoder/actions/runs/50607191474/job/156155169664"><code>74aabf47</code></a> загрузился артефакт <code>diff-coverage-74aabf47…</code>, но тестовые цели не скомпилировались: числового результата покрытия этот прогон не подтвердил. В <a href="https://github.com/visawestern/myCoder/commit/937f2004f04266d9597ca2388af6122b8fca90af"><code>937f2004</code></a> исправлен разбор строк и путей в diff. В четырёх тестах с реальным Git и тестовым LCOV учтены строки, похожие на заголовки diff, кавычки, переименования и удаления. Непокрытая строка в контрольном случае теперь даёт 50% и отказ, обе покрытые строки — 100% и успех. Отдельный прогон Swift 6.4.4 и LLVM на том же парсере: при непокрытой строке старый отчёт ошибочно показывал 100% и принимал проверку, новый показывает 66,7% и отклоняет её; покрытие обеих веток даёт 100% и успех. Порог 95% неизменен; успешных отчётов для всех SHA пока не подтверждено.</p>
+      <p>На прежнем снимке: В ci.yml diff-coverage только pull_request; для прямого push 4bb3e47 на GitHub шаг skipped. Отсутствующий отчёт не доказывает нулевое покрытие.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Включить diff-coverage для каждого коммита main. Сейчас шаг CI выполняется только для PR. Указать базу сравнения для прямого push и нескольких коммитов.</p>
