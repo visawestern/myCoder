@@ -214,19 +214,20 @@ package struct TerminalSection: View {
     /// - What: Expanded body: command, captured output with a copy button, and the working directory. Input: task. Output: detail view. Depends on `copyToPasteboard` and `copiedOutputID`.
     /// - Dependencies: `BackgroundCommandTask`, `View`, `VStack`, `Text`, `Color.mimo`, `HStack`
     private func details(for task: BackgroundCommandTask) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(task.command)
+        let output = task.displayOutput
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(task.displayCommand)
                 .interfaceFont(size: 10, design: .monospaced)
                 .foregroundColor(Color.mimo.textSecondary)
                 .lineLimit(2)
             HStack(alignment: .top, spacing: 4) {
-                Text(task.visibleOutput.isEmpty ? L.t("(no output)") : task.visibleOutput)
+                Text(output.isEmpty ? L.t("(no output)") : output)
                     .interfaceFont(size: 10, design: .monospaced)
                     .foregroundColor(Color.mimo.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .lineLimit(12)
                 Button(action: {
-                    guard copyToPasteboard(task.visibleOutput) else { return }
+                    guard copyToPasteboard(output) else { return }
                     markCopied(task.id, isOutput: true)
                 }) {
                     Image(systemName: copiedOutputID == task.id ? "checkmark" : "doc.on.doc")

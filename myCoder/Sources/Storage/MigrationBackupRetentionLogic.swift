@@ -20,7 +20,7 @@ package struct MigrationBackup: Equatable, Sendable {
 /// бэкап хранится всегда, более старые удаляются через 30 дней после успешного
 /// запуска новой версии. Удаление — в Корзину, не безвозвратное.
 package enum MigrationBackupRetentionLogic {
-    /// Сколько дней живёт бэкап старше самого нового.
+    /// Минимальный срок от подтверждённого запуска до рассмотрения старых копий.
     package static let keepAgeDays = 30
 
     // Only these versions shipped a file backup of the canonical global database.
@@ -70,41 +70,41 @@ package enum MigrationBackupRetentionLogic {
         return result.sorted { $0.createdAt > $1.createdAt }
     }
 
-    /// - Input: бэкапы, «сейчас», срок хранения.
-    /// - Output: что оставить и что устарело.
-    /// - What: самый новый остаётся всегда (даже старше срока) — это бэкап
-    ///   последней миграции; остальные уходят после `keepAgeDays`.
-    /// - Dependencies: нет.
+    /// - Input: backups, current time and the verified success date for the latest migration.
+    /// - Output: copies to retain and copies eligible for review; never moves a file.
+    /// - What: starts the 30-day clock at successful launch, not at file creation.
+    ///   Missing evidence, a later copy, or an ambiguous newest copy means preserve all.
+    /// - Dependencies: none.
     package static func plan(backups: [MigrationBackup],
-                             now: Date = Date(),
-                             keepAgeDays: Int = keepAgeDays) -> (keep: [MigrationBackup], expired: [MigrationBackup]) {
-        guard let newest = backups.first else { return ([], []) }
-        let cutoff = now.addingTimeInterval(-Double(max(0, keepAgeDays)) * 24 * 60 * 60)
-        var keep: [MigrationBackup] = [newest]
-        var expired: [MigrationBackup] = []
-        for backup in backups.dropFirst() {
-            if backup.createdAt < cutoff {
-                expired.append(backup)
-            } else {
-                keep.append(backup)
-            }
+                             now: Date,
+                             verifiedLaunchAt: Date?) -> (keep: [MigrationBackup], expired: [MigrationBackup]) {
+        let ordered = backups.sorted {
+            if $0.createdAt != $1.createdAt { return $0.createdAt > $1.createdAt }
+            return $0.name < $1.name
         }
-        return (keep, expired)
+        guard let newest = ordered.first, let verifiedLaunchAt,
+              now.timeIntervalSince(verifiedLaunchAt) >= Double(keepAgeDays) * 86_400,
+              newest.createdAt <= verifiedLaunchAt,
+              ordered.allSatisfy({ $0.createdAt > .distantPast }),
+              ordered.dropFirst().first?.createdAt != newest.createdAt else {
+            return (ordered, [])
+        }
+        return ([newest], Array(ordered.dropFirst()))
     }
 
-    /// - Input: папка БД, «сейчас», файловый менеджер и удалятель (по умолчанию
-    ///   Корзина).
-    /// - Output: expired backups considered for Trash, or none if verification fails.
-    /// - What: considers only known files from the canonical migration writer and preserves
-    ///   every copy if the newest of those cannot be checked safely.
+    /// - Input: directory, current time, verified successful launch, filesystem and explicit callback.
+    /// - Output: expired backups passed to the caller's callback, or none if verification fails.
+    /// - What: refuses copies outside the migration writer's known names. The app does not call
+    ///   this from startup; tests supply a dry-run callback rather than moving anything.
     /// - Dependencies: backups, plan, MigrationBackupValidation.
     @discardableResult
     package static func prune(in directory: URL,
                               now: Date = Date(),
+                              verifiedLaunchAt: Date? = nil,
                               fileManager: FileManager = .default,
-                              trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) -> [MigrationBackup] {
+                              trash: (URL) throws -> Void) -> [MigrationBackup] {
         let owned = backups(in: directory, fileManager: fileManager) { automaticBackupNames.contains($0) }
-        let (keep, expired) = plan(backups: owned, now: now)
+        let (keep, expired) = plan(backups: owned, now: now, verifiedLaunchAt: verifiedLaunchAt)
         guard !expired.isEmpty else { return [] }
         guard let newest = keep.first,
               expired.allSatisfy({ MigrationBackupValidation.isRegularFile($0.url) }),

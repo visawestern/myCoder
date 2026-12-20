@@ -148,6 +148,19 @@ xc = sum(c for c, k, _ in chunks if k == "xctest")
 print(f"{total} тестов ({xc} XCTest) в {len(groups)} группах → {len(chunks)} порций на {shards} процессов")
 PY
 
+# После отбора цели порций может быть меньше, чем запрошено процессов.
+# Не ждём старта и не клонируем .build для процессов без работы.
+chunk_count=0
+for count_file in "$OUT"/chunk-*.count; do
+    if [ -f "$count_file" ]; then chunk_count=$((chunk_count + 1)); fi
+done
+workers="$SHARDS"
+if [ "$workers" -gt "$chunk_count" ]; then workers="$chunk_count"; fi
+if [ "$workers" -gt 0 ] && [ "$workers" -lt "$SHARDS" ]; then
+    echo "━━━ Запуск $workers процессов вместо $SHARDS: порций $chunk_count"
+    SHARDS="$workers"
+fi
+
 mkdir -p "$OUT/claimed"
 echo "━━━ Прогон (логи порций: $OUT/chunk-NNNN.log)"
 start=$(date +%s)
@@ -179,9 +192,14 @@ run_attempt() {
 
 worker() {
     local w="$1" c t0 kind
-    local extra only
-    # Расходимся по старту: одновременные cp -cR .build — шторм метаданных.
-    sleep "$w"
+    local extra only has_work=0
+    # Первый процесс запускается сразу, остальные по-прежнему разнесены
+    # на секунду: одновременные cp -cR .build — шторм метаданных.
+    if [ "$w" -gt 1 ]; then sleep "$((w - 1))"; fi
+    for c in "$OUT"/queue/[0-9]*; do
+        if [ -f "$c" ]; then has_work=1; break; fi
+    done
+    [ "$has_work" -eq 1 ] || return 0
     mkdir -p "$TMPROOT/$w"
     export TMPDIR="$TMPROOT/$w/"
     if [ "$MODE" = "ignore-lock" ]; then
@@ -208,7 +226,7 @@ worker() {
 
 pids=""
 w=1
-while [ "$w" -le "$SHARDS" ]; do
+while [ "$w" -le "$workers" ]; do
     worker "$w" &
     pids="$pids $!"
     w=$((w + 1))

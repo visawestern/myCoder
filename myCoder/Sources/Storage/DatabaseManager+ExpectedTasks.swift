@@ -27,7 +27,7 @@ extension DatabaseManager {
     /// - What: inserts one row with JSON payloads
     /// - Dependencies: expectedTasks columns, encode helpers
     package func insertExpectedTask(_ task: ExpectedTask) throws {
-        guard let db else { return }
+        guard let db else { throw DatabaseError.notInitialized }
         try db.run(expectedTasks.insert(
             expectedTaskId <- task.id.uuidString,
             expectedTaskSessionId <- task.sessionID,

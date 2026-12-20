@@ -36,6 +36,23 @@ struct StorageErrorVisibilityTests {
         #expect(try db.expectedTasks(sessionId: "s1").isEmpty)
     }
 
+    @Test("Нет подключения: ожидаемая задача не пропадает без записи об ошибке")
+    func unavailableDatabaseWriteIsLogged() {
+        let db = DatabaseManager(inMemory: true)
+        db.db = nil
+        let bridge = DatabaseBridge(db: db)
+        let task = ExpectedTask(sessionID: "s1", text: "Новая задача")
+        let lines = SendableBox<[String]>([])
+
+        AppLog.$failureSink.withValue({ line in lines.mutate { $0.append(line) } }) {
+            bridge.insertExpectedTask(task)
+        }
+
+        #expect(lines.value == [
+            AppLog.failureLine(context: "Insert expected task \(task.id)", error: DatabaseError.notInitialized),
+        ])
+    }
+
     @Test("Файл БД занят другим соединением: очистка чеклиста видна в логе, данные целы")
     func busyFileIsLoggedAndDataSurvives() throws {
         let dir = FileManager.default.temporaryDirectory

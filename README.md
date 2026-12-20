@@ -36,7 +36,7 @@ in one native SwiftUI application.
 
 ## Status
 
-<!-- project-facts --> 18 SwiftPM targets · 1,091 Swift source files · 180,017 source lines · 8,569 `@Test` and 1,202 `@Suite` occurrences
+<!-- project-facts --> 18 SwiftPM targets · 1,093 Swift source files · 180,070 source lines · 8,586 `@Test` and 1,206 `@Suite` occurrences
 
 The full product capability set is described by activity in
 [`TECHNICAL_SPECIFICATION.md`](TECHNICAL_SPECIFICATION.md). The canonical user-story/status
@@ -178,9 +178,12 @@ scripts/                сборка, тесты, линт-ратчет, ген�
 TECHNICAL_SPECIFICATION.md   Canonical product specification by activity
   docs/activity-checklists/    Manual code-based checklist for every activity
   docs/FEATURE_SPREADSHEET.csv Canonical user-story/status registry
-  docs/FEATURE_TEST_REPORT.md  Round-by-round verification and error report
-  docs/CONSOLIDATED_PROJECT_REPORT.md  Current project-wide summary
+  docs/archive/              Historical verification reports and plans
 ```
+
+The August 2026 [verification report](docs/archive/FEATURE_TEST_REPORT.md) and
+[consolidated summary](docs/archive/CONSOLIDATED_PROJECT_REPORT.md) are historical
+snapshots. Use the project facts above and the canonical registry for current status.
 
 ## Localization
 

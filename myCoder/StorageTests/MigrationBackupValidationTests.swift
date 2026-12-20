@@ -6,6 +6,7 @@ import Testing
 @Suite("Automatic backup cleanup requires one verified copy")
 struct MigrationBackupValidationTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private var matureLaunch: Date { now.addingTimeInterval(-31 * 86_400) }
 
     @Test("Verified legacy chat tables retain the newest copy and plan normal expiry")
     func verifiedRetentionUnchanged() throws {
@@ -15,7 +16,7 @@ struct MigrationBackupValidationTests {
             let before = try FileManager.default.contentsOfDirectory(atPath: root.path).sorted()
             let originalBytes = try Data(contentsOf: newest)
             var trashCalls: [String] = []
-            let chosen = MigrationBackupRetentionLogic.prune(in: root, now: now, trash: { url in
+            let chosen = MigrationBackupRetentionLogic.prune(in: root, now: now, verifiedLaunchAt: matureLaunch, trash: { url in
                 trashCalls.append(url.lastPathComponent)
             })
             let after = try FileManager.default.contentsOfDirectory(atPath: root.path).sorted()
@@ -53,16 +54,27 @@ struct MigrationBackupValidationTests {
                 try LegacyMigrationBackupFixture.create(at: target)
                 try FileManager.default.createSymbolicLink(at: newest, withDestinationURL: target)
             }
-            if kind != "symlink" { try age(newest, days: 45) }
-            var trashCalls: [String] = []
-            let chosen = MigrationBackupRetentionLogic.prune(in: root, now: now, trash: { url in
-                trashCalls.append(url.lastPathComponent)
-            })
-            #expect(!MigrationBackupValidation.canRetain(newest))
-            #expect(chosen.isEmpty)
-            #expect(trashCalls.isEmpty)
-            #expect(FileManager.default.fileExists(atPath: old.path))
+            if kind == "symlink" {
+                let names = MigrationBackupRetentionLogic.backups(in: root)
+                let newestStamp = try #require(names.first(where: { $0.url == newest })?.createdAt)
+                return assertBlockedCleanup(root: root, old: old, newest: newest,
+                                                now: newestStamp.addingTimeInterval(32 * 86_400),
+                                                launch: newestStamp.addingTimeInterval(86_400))
+            }
+            try age(newest, days: 45)
+            assertBlockedCleanup(root: root, old: old, newest: newest, now: now, launch: matureLaunch)
         }
+    }
+
+    private func assertBlockedCleanup(root: URL, old: URL, newest: URL, now: Date, launch: Date) {
+        var trashCalls: [String] = []
+        let chosen = MigrationBackupRetentionLogic.prune(in: root, now: now, verifiedLaunchAt: launch) { url in
+            trashCalls.append(url.lastPathComponent)
+        }
+        #expect(!MigrationBackupValidation.canRetain(newest))
+        #expect(chosen.isEmpty)
+        #expect(trashCalls.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: old.path))
     }
 
     @Test("A locked otherwise valid backup causes no automatic Trash calls")
@@ -75,7 +87,7 @@ struct MigrationBackupValidationTests {
             defer { try? locker.execute("ROLLBACK") }
             let busy = MigrationBackupValidation.canRetain(newest)
             var trashCalls: [String] = []
-            let chosen = MigrationBackupRetentionLogic.prune(in: root, now: now, trash: { url in
+            let chosen = MigrationBackupRetentionLogic.prune(in: root, now: now, verifiedLaunchAt: matureLaunch, trash: { url in
                 trashCalls.append(url.lastPathComponent)
             })
             #expect(!busy)

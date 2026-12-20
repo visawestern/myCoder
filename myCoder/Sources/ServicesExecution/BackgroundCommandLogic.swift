@@ -38,9 +38,15 @@ package struct BackgroundCommandTask: Identifiable, Equatable, Sendable {
     /// (падение BackgroundToolAsyncTests под параллельной нагрузкой).
     package var outputSettled: Bool = false
 
-    /// Что показывать в панели: итог для завершённой команды, накопленный
-    /// вывод — для идущей.
+    /// Исходный захват: итог для завершённой команды, накопленный вывод — для идущей.
+    /// Панель и копирование вывода используют `displayOutput`.
     package var visibleOutput: String { isCompleted ? output : liveOutput + output }
+
+    /// Команда для отображения. Исходная строка исполнения не меняется.
+    package var displayCommand: String { SecretRedactor.redact(command) }
+
+    /// Захват для отображения и копирования из панели, без известных секретов.
+    package var displayOutput: String { SecretRedactor.redact(visibleOutput) }
 
     package init(id: String = UUID().uuidString,
          command: String,
@@ -56,11 +62,12 @@ package struct BackgroundCommandTask: Identifiable, Equatable, Sendable {
 
     package var isCompleted: Bool { exitCode != nil }
 
-    /// Короткий заголовок для сайдбара (первая строка команды).
+    /// Короткий заголовок для сайдбара и списка задач. Маскируется до сокращения.
     package var displayTitle: String {
-        let firstLine = command
+        let masked = displayCommand
+        let firstLine = masked
             .split(separator: "\n", omittingEmptySubsequences: false)
-            .first.map(String.init) ?? command
+            .first.map(String.init) ?? masked
         return firstLine.count > 44 ? String(firstLine.prefix(44)) + "…" : firstLine
     }
 }
@@ -202,7 +209,7 @@ package enum BackgroundCommandLogic {
     /// - Input: задачи центра и текущий момент.
     /// - Output: тело секции или nil, если работающих нет.
     /// - What: новые сверху, не больше 10, команда в одну строку (≤80 симв.).
-    /// - Dependencies: нет.
+    /// - Dependencies: `BackgroundCommandTask.displayCommand`.
     package static func runningTerminalsSection(tasks: [BackgroundCommandTask],
                                         now: Date = Date()) -> String? {
         let running = tasks
@@ -213,7 +220,7 @@ package enum BackgroundCommandLogic {
         return running.map { task in
             let seconds = max(0, Int(now.timeIntervalSince(task.createdAt)))
             let elapsed = seconds < 60 ? "\(seconds) с" : "\(seconds / 60) мин"
-            let flat = task.command
+            let flat = task.displayCommand
                 .replacingOccurrences(of: "\n", with: " ")
                 .trimmingCharacters(in: .whitespaces)
             let short = flat.count > 80 ? String(flat.prefix(80)) + "…" : flat

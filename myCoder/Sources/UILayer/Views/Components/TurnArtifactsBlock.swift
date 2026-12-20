@@ -40,8 +40,7 @@ package struct TurnArtifactsBlock: View {
     /// - Dependencies: `TurnArtifactsLogic`, `ChatFileOpenLogic`,
     ///   `SheetModalSupport`.
     private func row(_ artifact: TurnArtifact) -> some View {
-        let url = TurnArtifactsLogic.url(for: artifact.path, projectRoot: projectRoot)
-        let exists = TurnArtifactsLogic.exists(path: artifact.path, projectRoot: projectRoot)
+        let exists = TurnArtifactActionLogic.availableURL(for: artifact, projectRoot: projectRoot) != nil
         return HStack(spacing: 6) {
             Image(systemName: exists ? "doc.text" : "doc.questionmark")
                 .interfaceFont(size: 10)
@@ -53,19 +52,19 @@ package struct TurnArtifactsBlock: View {
                 .foregroundColor(exists ? Color.mimo.textPrimary : Color.mimo.textMuted)
             Spacer(minLength: 0)
             if exists {
-                action("folder", L.t("Show in Finder")) {
-                    ChatFileOpenLogic.revealer(url)
+                action("folder", L.t("Show in Finder"), artifact: artifact) { url in
+                    ChatFileOpenLogic.revealInFinder(fileURL: url)
                 }
-                action("square.and.arrow.up", L.t("Save as…")) {
+                action("square.and.arrow.up", L.t("Save as…"), artifact: artifact) { url in
                     Task { await saveAs(url) }
                 }
                 if TurnArtifactsLogic.opensInBrowser(artifact.path) {
-                    action("safari", L.t("Open in browser")) {
-                        ChatFileOpenLogic.fileOpener(url, nil)
+                    action("safari", L.t("Open in browser"), artifact: artifact) { url in
+                        ChatFileOpenLogic.open(fileURL: url, applicationURL: nil)
                     }
                 }
-                action("arrow.up.right.square", L.t("Open")) {
-                    ChatFileOpenLogic.fileOpener(url, nil)
+                action("arrow.up.right.square", L.t("Open"), artifact: artifact) { url in
+                    ChatFileOpenLogic.open(fileURL: url, applicationURL: nil)
                 }
             } else {
                 Text(L.t("file no longer exists"))
@@ -75,14 +74,15 @@ package struct TurnArtifactsBlock: View {
         }
     }
 
-    /// - Input: иконка, подсказка и действие.
-    /// - Output: маленькая кнопка-иконка.
-    /// - What: единый стиль действий блока.
-    /// - Dependencies: `HandCursorButtonStyle`.
-    private func action(_ icon: String,
-                        _ help: String,
-                        perform: @escaping () -> Void) -> some View {
-        Button(action: perform) {
+    /// - Input: иконка, подсказка, результат хода и действие.
+    /// - Output: кнопка, которая проверяет файл при нажатии.
+    /// - What: не передаёт файловому действию исчезнувший или заменённый папкой результат.
+    /// - Dependencies: `HandCursorButtonStyle`, `TurnArtifactActionLogic.perform`.
+    private func action(_ icon: String, _ help: String, artifact: TurnArtifact,
+                        perform: @escaping (URL) -> Void) -> some View {
+        Button {
+            TurnArtifactActionLogic.perform(artifact, projectRoot: projectRoot, action: perform)
+        } label: {
             Image(systemName: icon).interfaceFont(size: 10)
         }
         .buttonStyle(HandCursorButtonStyle())
@@ -91,19 +91,16 @@ package struct TurnArtifactsBlock: View {
 
     /// - Input: URL существующего файла.
     /// - Output: нет; копия в выбранное место через панель сохранения.
-    /// - What: читает данные и пишет их атомарно, поэтому выбранный тот же
-    ///   файл или ошибка записи не уничтожают оригинал; ошибка уходит в лог.
-    /// - Dependencies: `SheetModalSupport.panel`, `NSSavePanel`, `FileManager`.
+    /// - What: сохраняет только выбранную копию; после диалога повторно
+    ///   проверяет исходный файл, ошибка записи уходит в лог.
+    /// - Dependencies: `SheetModalSupport.panel`, `NSSavePanel`, `TurnArtifactActionLogic.saveCopy`.
     private func saveAs(_ url: URL) async {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = url.lastPathComponent
         panel.canCreateDirectories = true
-        guard await SheetModalSupport.panel(panel) == .OK,
-              let destination = panel.url,
-              destination.standardizedFileURL != url.standardizedFileURL else { return }
+        guard await SheetModalSupport.panel(panel) == .OK, let destination = panel.url else { return }
         do {
-            let data = try Data(contentsOf: url)
-            try data.write(to: destination, options: .atomic)
+            try TurnArtifactActionLogic.saveCopy(from: url, to: destination)
         } catch {
             AppLog.append("save as \(url.path) → \(destination.path) failed: \(error)")
         }
