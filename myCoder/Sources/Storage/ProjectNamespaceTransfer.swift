@@ -171,10 +171,8 @@ package enum ProjectNamespaceTransfer {
             prefix: manager.tablePrefix,
             schema: "source"
         )
-        guard !sourceObjects.isEmpty else { return }
-
-        // Состав бэкапа проверяем ДО транзакции (F-R5-3): отсутствующая
-        // ключевая таблица иначе «восстанавливалась» молча и без неё.
+        // Validate before the transaction, including zero matching objects:
+        // an empty file or another project's namespace is not a successful restore.
         let sourceTables = Set(sourceObjects.filter {
             $0.type == "table" && !$0.sql.contains("USING fts5")
         }.map(\.name))

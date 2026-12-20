@@ -57,16 +57,62 @@ struct ProjectNamespaceTransferTests {
         #expect(count == 1)
     }
 
-    @Test("replace rolls back when the backup is broken mid-copy (F-R5-3)")
-    func replaceRollsBackOnCorruptBackup() throws {
+    @Test("replace rejects a valid SQLite file with no matching namespace without beginning a write transaction",
+          arguments: [false, true])
+    func replaceRejectsEmptyOrForeignNamespace(foreign: Bool) throws {
+        let env = try makeEnv(name: "wrong-namespace")
+        let adjacentProject = env.base.appendingPathComponent("other-project", isDirectory: true)
+        defer {
+            ProjectDatabaseManager.evictProject(projectPath: env.projectPath)
+            ProjectDatabaseManager.evictProject(projectPath: adjacentProject.path)
+            try? FileManager.default.removeItem(at: env.base)
+        }
+        try FileManager.default.createDirectory(at: adjacentProject, withIntermediateDirectories: true)
+        let selected = try seed(env)
+        let adjacent = try ProjectDatabaseManager.manager(forProjectPath: adjacentProject.path, homeDirectory: env.home)
+        try adjacent.insertSession(id: "s1", title: "Other project", directory: adjacentProject.path)
+
+        let backupURL = env.base.appendingPathComponent("backup.db")
+        if foreign {
+            try ProjectNamespaceTransfer.export(manager: adjacent, to: backupURL)
+        } else {
+            let blank = try Connection(backupURL.path)
+            try blank.execute("PRAGMA user_version = 1") // Real SQLite header, no namespace tables.
+        }
+
+        var statements: [String] = []
+        var rejection: NSError?
+        do {
+            selected.db.trace { statements.append($0) }
+            defer { selected.db.trace(nil) }
+            do {
+                try ProjectNamespaceTransfer.replace(from: backupURL, into: selected)
+            } catch {
+                rejection = error as NSError
+            }
+        }
+
+        #expect(rejection?.domain == "ProjectNamespaceTransfer")
+        #expect(rejection?.code == 2)
+        #expect(rejection?.localizedDescription == "backup is missing required table sessions")
+        let verbs = statements.compactMap { $0.split(whereSeparator: \.isWhitespace).first?.uppercased() }
+        #expect(verbs.contains("SELECT"))
+        #expect(verbs.contains("DETACH"))
+        #expect(verbs.allSatisfy { ["ATTACH", "SELECT", "DETACH"].contains($0) })
+        #expect(try selected.getAllSessions().map(\.title) == ["T"])
+        #expect(try selected.countMessages(sessionId: "s1") == 1)
+        #expect(try adjacent.getAllSessions().map(\.title) == ["Other project"])
+    }
+
+    @Test("replace rejects a missing required table without changing the project (F-R5-3)")
+    func replaceRejectsMissingRequiredTable() throws {
         let env = try makeEnv(name: "rollback")
         defer { try? FileManager.default.removeItem(at: env.base) }
         let manager = try seed(env)
 
         let backupURL = env.base.appendingPathComponent("backup.db")
         try ProjectNamespaceTransfer.export(manager: manager, to: backupURL)
-        // Портим бэкап: сносим таблицу сообщений внутри файла бэкапа —
-        // копирование обязано упасть ПОСЛЕ dropNamespace живого пространства.
+        // A partial backup fails validation before replacing the live namespace.
         do {
             let backupDB = try Connection(backupURL.path)
             try backupDB.execute("DROP TABLE \(manager.tableName(base: "messages"))")
@@ -75,7 +121,7 @@ struct ProjectNamespaceTransferTests {
         #expect(throws: (any Error).self) {
             try ProjectNamespaceTransfer.replace(from: backupURL, into: manager)
         }
-        // Живой namespace обязан уцелеть: откат транзакции, а не пустота.
+        // The live namespace remains untouched.
         #expect(try manager.countMessages(sessionId: "s1") == 1)
         #expect(try manager.getAllSessions(includeArchived: true).map(\.id) == ["s1"])
     }

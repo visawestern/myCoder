@@ -38,7 +38,7 @@ in one native SwiftUI application.
 
 ## Status
 
-<!-- project-facts --> 18 SwiftPM targets · 1,099 Swift source files · 181,331 source lines · 8,687 `@Test` and 1,236 `@Suite` occurrences
+<!-- project-facts --> 18 SwiftPM targets · 1,099 Swift source files · 181,329 source lines · 8,688 `@Test` and 1,236 `@Suite` occurrences
 
 The full product capability set is described by activity in
 [`TECHNICAL_SPECIFICATION.md`](TECHNICAL_SPECIFICATION.md). The canonical user-story/status
@@ -64,6 +64,7 @@ macOS for compilation and final runtime testing. Linux can run the Python docume
   `xcodebuild`). The manifest is `swift-tools-version: 5.9`, so the package compiles in
   the Swift 5 language mode; Swift 6 language mode is not enabled. Complete strict
   concurrency checking is on for `MyCoderServicesLogging` and `MyCoderServicesExecution` only.
+- Python 3 on `PATH` for the packaging checksum and test helper scripts.
 - A configured direct API provider (or a local STRATA server) for chat generation.
 - GitHub CLI (`gh`) only for GitHub publish/PR workflows.
 
@@ -119,9 +120,14 @@ from this checkout and links the macOS system SQLite. A fresh build does not
 need GitHub to fetch Swift dependencies. Xcode and its macOS SDK must already
 be installed.
 
-SwiftPM reuses release objects and tracks source dependencies. The default
-build is x86_64 and uses 16 jobs. Set `MYCODER_BUILD_JOBS` to limit concurrency. Changing
-architecture, toolchain or optimization flags can invalidate those objects.
+SwiftPM reuses release objects and tracks source dependencies. By default
+the build targets x86_64 and passes `--jobs 16` to SwiftPM. For 12 jobs, run
+`MYCODER_BUILD_JOBS=12 ./build-app.sh` (not `./build-app.sh --jobs 12`).
+The same setting works with `--incremental`. You do not need `--parallel`
+to use multiple jobs: that option also switches optimization from `-Onone`
+to `-O` and defaults to the machine's logical CPU count when no job limit is
+set. Changing architecture, toolchain or optimization can invalidate cached
+objects.
 The packaging step also compares both the current inputs and the installed
 bundle to the last successful build. If both match, it leaves the bundle
 and signature untouched. Set `MYCODER_VERIFY_BUILD=1` to package a separate
@@ -135,7 +141,8 @@ do not run two packaging builds in this checkout at the same time. Use the
 default command if the experimental profile fails on your Xcode toolchain.
 
 `Built` confirms assembly, not signing. Check for `Signature verified` or run
-`codesign --verify --deep --strict myCoder.app` to verify the bundle's signature.
+`codesign --verify --deep --strict myCoder.app`. For a verification build, use
+`codesign --verify --deep --strict .build/myCoder-verify.app` instead.
 
 Run the packaging regression with `python3 -B scripts/test_build_app_preflight.py`.
 This also runs in the Linux CI planner. It uses stub build tools and does not

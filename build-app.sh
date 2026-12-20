@@ -4,7 +4,7 @@
 #
 # Build is build-only: tests never run unless `--with-tests` is passed.
 # `--skip-tests` is accepted as a no-op for backward compatibility.
-# --incremental opts into a separate single-job x86_64 Swift cache.
+# --incremental uses a separate x86_64 Swift cache and the same job setting.
 # A release bump is explicit: ./build-app.sh --bump [patch|minor|major].
 # The selected release operation increments the marketing version once and
 # increments CFBundleVersion once. There is no hidden/double bump.
