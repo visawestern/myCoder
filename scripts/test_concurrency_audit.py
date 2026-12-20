@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Exercise the concurrency audit with a fake compiler in an isolated checkout."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).with_name("concurrency-audit.sh")
+TARGETS = [
+    "MyCoderCore", "MyCoderStorage", "MyCoderServicesLogging",
+    "MyCoderServicesExecution", "MyCoderServices", "MyCoderUI", "myCoder",
+]
+FAKE_SWIFT = r"""#!/bin/bash
+set -eu
+args="$*"
+while [[ "$1" != --target ]]; do shift; done
+target="$2"
+printf '%s: %s\n' "$target" "$args" >> "$AUDIT_TRACE"
+if [[ "$AUDIT_CASE" == missing ]]; then
+    echo "swift: command not found" >&2
+    exit 127
+fi
+if [[ "$AUDIT_CASE" == global && "$target" == MyCoderCore ]]; then
+    echo "error: Invalid manifest (fixture)" >&2
+    exit 1
+fi
+if [[ "$AUDIT_CASE" == target && "$target" == MyCoderStorage ]]; then
+    printf '%s/myCoder/Sources/Storage/Fixture.swift:7:9: error: fixture isolation error\n' "$PWD" >&2
+    exit 1
+fi
+if [[ "$target" == MyCoderUI ]]; then
+    printf '%s/myCoder/Sources/UILayer/Fixture.swift:9:4: warning: fixture warning\n' "$PWD" >&2
+fi
+"""
+
+
+class ConcurrencyAuditTests(unittest.TestCase):
+    def run_audit(self, scenario, *arguments):
+        with tempfile.TemporaryDirectory(prefix="audit [path] ") as name:
+            root = Path(name)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            script = scripts / SCRIPT.name
+            shutil.copyfile(SCRIPT, script)
+            tools = root / "bin"
+            tools.mkdir()
+            swift = tools / "swift"
+            swift.write_text(FAKE_SWIFT, encoding="utf-8")
+            swift.chmod(0o755)
+            git = tools / "git"
+            git.write_text("#!/bin/bash\nprintf 'abcdef0\\n'\n", encoding="utf-8")
+            git.chmod(0o755)
+            trace = root / "trace.txt"
+            env = {
+                **os.environ,
+                "PATH": str(tools) + os.pathsep + os.environ["PATH"],
+                "AUDIT_CASE": scenario,
+                "AUDIT_TRACE": str(trace),
+            }
+            result = subprocess.run(
+                ["bash", str(script), *arguments],
+                cwd=root, env=env, text=True, capture_output=True, timeout=15,
+            )
+            output = root / "docs/fixes/concurrency-audit"
+            reports = {file.name: file.read_text(encoding="utf-8") for file in output.iterdir()}
+            calls = trace.read_text(encoding="utf-8").splitlines()
+            self.assertEqual([call.split(":", 1)[0] for call in calls], TARGETS)
+            self.assertTrue(all("--scratch-path .build-concurrency-audit" in call for call in calls))
+            return result, reports, calls
+
+    def test_a_failed_target_does_not_hide_the_error_or_skip_later_targets(self):
+        result, reports, _ = self.run_audit("target")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("MyCoderStorage: build status 1, warnings 0, errors 1", reports["summary.txt"])
+        self.assertIn("myCoder/Sources/Storage/Fixture.swift:7:9: error: fixture isolation error",
+                      reports["MyCoderStorage.log"])
+        self.assertIn("myCoder: build status 0, warnings 0, errors 0", reports["summary.txt"])
+
+    def test_a_global_build_failure_has_its_diagnostic(self):
+        result, reports, _ = self.run_audit("global")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("MyCoderCore: build status 1, warnings 0, errors 0", reports["summary.txt"])
+        self.assertIn("Invalid manifest (fixture)", reports["MyCoderCore.log"])
+
+    def test_missing_compiler_is_not_reported_as_clean(self):
+        result, reports, _ = self.run_audit("missing")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("MyCoderCore: build status 127, warnings 0, errors 0", reports["summary.txt"])
+        self.assertIn("swift: command not found", reports["MyCoderCore.log"])
+
+    def test_success_preserves_report_and_requested_swift_mode(self):
+        result, reports, calls = self.run_audit("success", "--swift6")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Concurrency audit (strict-concurrency=complete, swift-version 6)", reports["summary.txt"])
+        self.assertIn("Commit: abcdef0", reports["summary.txt"])
+        self.assertIn("MyCoderUI: build status 0, warnings 1, errors 0", reports["summary.txt"])
+        self.assertEqual(reports["MyCoderUI.log"], "myCoder/Sources/UILayer/Fixture.swift:9:4: warning: fixture warning\n")
+        self.assertTrue(all("-Xswiftc -strict-concurrency=complete -Xswiftc -swift-version -Xswiftc 6" in call
+                            for call in calls))
+
+
+if __name__ == "__main__":
+    unittest.main()

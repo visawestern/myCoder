@@ -9,7 +9,7 @@
 # предупреждения и ошибки из исходников этой цели (пути от корня репозитория),
 # плюс summary.txt со счётчиками. Сборка идёт в отдельном кэше
 # (.build-concurrency-audit), основной .build не трогается.
-set -uo pipefail
+set -euo pipefail
 cd "$(dirname "$0")/.."
 
 mode_flags=(-Xswiftc -strict-concurrency=complete)
@@ -23,9 +23,10 @@ out="docs/fixes/concurrency-audit"
 mkdir -p "$out"
 root="$(pwd)/"
 summary="$out/summary.txt"
+revision=$(git rev-parse --short HEAD)
 {
     echo "Concurrency audit ($mode_name)"
-    echo "Commit: $(git rev-parse --short HEAD)"
+    echo "Commit: $revision"
     echo "Date: $(date -u +%Y-%m-%dT%H:%MZ)"
 } > "$summary"
 
@@ -40,21 +41,39 @@ targets=(
     "myCoder:myCoder/Sources/AppEntry"
 )
 
+failed=0
 for entry in "${targets[@]}"; do
     target="${entry%%:*}"
     dir="${entry#*:}"
     log="$out/$target.log"
     echo "== $target"
+    status=0
     raw="$(swift build --scratch-path .build-concurrency-audit --target "$target" \
-        "${mode_flags[@]}" 2>&1)"
-    status=$?
+        "${mode_flags[@]}" 2>&1)" || status=$?
     # Только диагностика из исходников этой цели, без дублей между проходами.
     printf '%s\n' "$raw" \
-        | grep -E "^${root}${dir}/.*: (warning|error): " \
-        | sed "s|^${root}||" \
+        | AUDIT_ROOT="$root" AUDIT_PREFIX="$root$dir/" awk '
+            BEGIN { prefix = ENVIRON["AUDIT_PREFIX"]; rootlen = length(ENVIRON["AUDIT_ROOT"]) }
+            index($0, prefix) == 1 && /: (warning|error): / { print substr($0, rootlen + 1) }
+        ' \
         | sort -u > "$log"
-    warnings=$(grep -c ": warning: " "$log")
-    errors=$(grep -c ": error: " "$log")
+    warnings=$(awk '/: warning: / { n++ } END { print n + 0 }' "$log")
+    errors=$(awk '/: error: / { n++ } END { print n + 0 }' "$log")
+    if (( status != 0 )); then
+        failed=1
+        if (( errors == 0 )); then
+            {
+                echo "Build failed (exit $status); no errors were attributed to $target sources."
+                printf '%s\n' "$raw" | awk '
+                    /^((fatal )?error|warning): / || /: (fatal )?error: / ||
+                    /swift: (command not found|No such file or directory)$/ {
+                        if (++shown <= 20) print
+                    }
+                '
+            } >> "$log"
+        fi
+    fi
     echo "$target: build status $status, warnings $warnings, errors $errors" | tee -a "$summary"
 done
 echo "Logs: $out (commit and push them for the fix pass)."
+exit "$failed"
