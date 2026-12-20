@@ -73,4 +73,64 @@ struct StdioMCPSessionConcurrencyTests {
             Issue.record("ожидался таймаут, получено: \(error)")
         }
     }
+
+    @Test("Terminating stdio wakes a blocked request and rejects new work without waiting for timeout")
+    func terminateWakesPendingRequest() throws {
+        let scratch = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mcp-terminate-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let marker = scratch.appendingPathComponent("request-started")
+        let script = #"""
+        while IFS= read -r line; do
+          case "$line" in
+            *'"tools/call"'*|*'"tools\/call"'*) : > "$MCP_TERMINATE_MARKER" ;;
+          esac
+        done
+        """#
+        let entry = MCPServerEntry(id: "fixture", name: "fixture", command: "/bin/sh", isEnabled: true,
+                                   args: ["-c", script], env: ["MCP_TERMINATE_MARKER": marker.path])
+        let session = try StdioMCPSession(server: entry, timeout: 8)
+        defer { session.terminate() }
+        let completed = DispatchGroup()
+        let results = Mutex<[MCPCallError]>([])
+        completed.enter()
+        DispatchQueue.global().async {
+            defer { completed.leave() }
+            do {
+                _ = try session.callTool(name: "echo", arguments: [:])
+            } catch let error as MCPCallError {
+                results.withLock { $0.append(error) }
+            } catch {
+                Issue.record("Unexpected fixture error: \(error)")
+            }
+        }
+        let startDeadline = ContinuousClock.now + .seconds(3)
+        while !FileManager.default.fileExists(atPath: marker.path), ContinuousClock.now < startDeadline {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        try #require(FileManager.default.fileExists(atPath: marker.path), "Fixture never read the request")
+
+        session.terminate()
+        let returned = completed.wait(timeout: .now() + 2)
+        #expect(returned == .success, "Stopping a session must not keep a tool waiting for its provider timeout")
+        if returned == .timedOut { _ = completed.wait(timeout: .now() + 9) }
+        try #require(results.withLock { answers in
+            guard answers.count == 1, case .notConnected = answers[0] else { return false }
+            return true
+        })
+        #expect(!session.isAlive)
+        let rejected = Mutex(0)
+        DispatchQueue.concurrentPerform(iterations: 32) { _ in
+            do {
+                _ = try session.callTool(name: "echo", arguments: [:])
+            } catch MCPCallError.notConnected {
+                rejected.withLock { $0 += 1 }
+            } catch {
+                Issue.record("Closed-session work should report notConnected: \(error)")
+            }
+        }
+        #expect(rejected.withLock { $0 } == 32)
+        session.terminate() // Repeating Stop is harmless.
+    }
 }

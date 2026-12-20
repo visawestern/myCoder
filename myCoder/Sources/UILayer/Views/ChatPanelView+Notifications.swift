@@ -380,11 +380,11 @@ extension ChatPanelView {
     /// write the file. Dependencies: `ChatExportLogic`, `ChatHTMLBook`,
     /// AppState (title + user-visible notice).
     @MainActor
-    /// - Input: `variant` — ChatExportVariant
+    /// - Input: chosen export variant and the validated window-and-chat scope.
     /// - Output: нет
     /// - What: Copy or save the chat in one of the eight export variants. variants fill the pasteboard, save variants open a real save panel and write the file. Dependencies: `ChatExportLogic`, `ChatHTMLBook`, AppState (title + user-visible notice).
     /// - Dependencies: `ChatExportVariant`, `MessageStore.exportSnapshot`, `AppState.databaseBridge`, `ChatExportLogic.content`.
-    package func exportChat(variant: ChatExportVariant) {
+    package func exportChat(variant: ChatExportVariant, scope: ChatExportScope) {
         let databaseBridge = appState.databaseBridge
         guard let messages = messageStore.exportSnapshot(ownedBy: databaseBridge) else { return }
         let title = appState.selectedSession?.title ?? L.t("Chat")
@@ -398,7 +398,7 @@ extension ChatPanelView {
             messages: hydratedMessages,
             title: title
         ) else {
-            NotificationCenter.default.post(name: .copyEntireChatUnavailable, object: nil)
+            NotificationCenter.default.post(scope.copyOutcome(succeeded: false))
             appState.shellActionNotice = L.t("Nothing to export in this chat yet.")
             appState.shellActionNoticeTone = .warning
             return
@@ -406,10 +406,7 @@ extension ChatPanelView {
         if variant.isCopy {
             NSPasteboard.general.clearContents()
             let didCopy = NSPasteboard.general.setString(content, forType: .string)
-            NotificationCenter.default.post(
-                name: didCopy ? .copyEntireChatCompleted : .copyEntireChatUnavailable,
-                object: nil
-            )
+            NotificationCenter.default.post(scope.copyOutcome(succeeded: didCopy))
             return
         }
         saveExport(content: content, variant: variant, title: title)

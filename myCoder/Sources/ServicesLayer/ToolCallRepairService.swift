@@ -57,16 +57,22 @@ package struct ToolCallRepairService {
 
     /// Оба шага ремонта со строками консоли (книга, п. 2.4).
     ///
-    /// - Input: ответ рабочей модели, его `finish_reason`, переписка хода.
+    /// - Input: ответ рабочей модели, его `finish_reason`, переписка и запрос внутренней модели.
     /// - Output: вызовы, которые дал ремонт (пусто — не дал), и был ли
     ///   таймаут ремонта (тогда ход продолжается с подсказкой модели).
     /// - What: сначала внутренняя модель, затем роль «Tool calls»; ответ,
     ///   оборванный лимитом вывода, не ремонтируется.
     /// - Dependencies: `WebToolCallRepairLogic.tracedRepair`, `roleRepair`.
-    package func repair(response: String, finishReason: String?,
-                        conversation: [DirectChatMessage]) async -> (calls: [WebToolCall], timedOut: Bool) {
+    package func repair(
+        response: String,
+        finishReason: String?,
+        conversation: [DirectChatMessage],
+        completeInternal: ([DirectChatMessage]) async throws -> String = WebToolCallRepairLogic.internalModelCompletion
+    ) async -> (calls: [WebToolCall], timedOut: Bool) {
         let internalOutcome = await WebToolCallRepairLogic.tracedRepair(
-            responseText: response, finishReason: finishReason, context: context)
+            responseText: response, finishReason: finishReason, context: context, completion: completeInternal)
+        // A stopped internal repair must not dispatch a second model.
+        guard !Task.isCancelled else { return ([], false) }
         if !internalOutcome.calls.isEmpty { return (internalOutcome.calls, false) }
         let roleOutcome = await roleRepair(response: response, finishReason: finishReason,
                                            conversation: conversation)
@@ -83,8 +89,8 @@ package struct ToolCallRepairService {
     /// - Dependencies: `ToolCallRoleClient`, `ToolCallRepairTrace`.
     package func roleRepair(response: String, finishReason: String?,
                             conversation: [DirectChatMessage]) async -> ToolCallRepairOutcome {
-        guard ToolCallRoleClient.shouldAsk(response: response),
-              let target = await roleTarget() else { return .notNeeded }
+        guard !Task.isCancelled, ToolCallRoleClient.shouldAsk(response: response),
+              let target = await roleTarget(), !Task.isCancelled else { return .notNeeded }
         let request = conversation.last(where: { $0.role == "user" })?.content ?? ""
         let sessionID = context.sessionID
         let journal = journal
@@ -92,6 +98,8 @@ package struct ToolCallRepairService {
             stage: .toolCallRole, wantsRepair: true, finishReason: finishReason,
             timeout: ToolCallRoleClient.requestTimeout, context: context
         ) {
+            // The trace can suspend before dispatch. Do not journal a request that never started.
+            guard !Task.isCancelled else { return ToolCallRepairTrace.outcome(for: CancellationError()) }
             let startedAt = Date()
             let outcome: ToolCallRepairOutcome
             do {

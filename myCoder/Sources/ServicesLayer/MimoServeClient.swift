@@ -37,22 +37,38 @@ open class MimoServeClient {
             self.session = session
             self.longRunningSession = session
         } else {
-            let config = URLSessionConfiguration.default
-            // Audit 2026-09-11: loading a chat used to hang up to 5 MINUTES on a
-            // dead server (standalone chats looked permanently empty) before the
-            // local-DB fallback kicked in. 10s is plenty for a local server and
-            // fails over fast when none is running. Tests under a fully loaded
-            // runner inject a longer timeout; production default stays 10s.
-            config.timeoutIntervalForRequest = requestTimeout
-            config.timeoutIntervalForResource = requestTimeout + 5
-            self.session = URLSession(configuration: config)
-
-            let longConfig = URLSessionConfiguration.default
-            longConfig.timeoutIntervalForRequest = ChatNetworkTimeouts.noTimeout
-            longConfig.timeoutIntervalForResource = ChatNetworkTimeouts.noTimeout
-            self.longRunningSession = URLSession(configuration: longConfig)
+            (self.session, self.longRunningSession) = Self.makeSessions(requestTimeout: requestTimeout) {
+                URLSession(configuration: $0)
+            }
         }
         self.decoder = JSONDecoder()
+    }
+
+    /// - Input: host, port, fast timeout and a session factory.
+    /// - Output: client with its normal split session policy.
+    /// - What: allows hermetic URLProtocol tests without sharing the two sessions.
+    /// - Dependencies: `makeSessions`.
+    package init(host: String, port: Int, requestTimeout: TimeInterval,
+                 sessionFactory: (URLSessionConfiguration) -> URLSession) {
+        self.host = host
+        self.port = port
+        (self.session, self.longRunningSession) = Self.makeSessions(requestTimeout: requestTimeout, make: sessionFactory)
+        self.decoder = JSONDecoder()
+    }
+
+    /// - Input: fast timeout and a factory.
+    /// - Output: fail-fast session and long-running model session, in that order.
+    /// - What: offline servers must not stall history; model turns wait on the server.
+    /// - Dependencies: `URLSessionConfiguration`, `ChatNetworkTimeouts`.
+    private static func makeSessions(requestTimeout: TimeInterval,
+                                     make: (URLSessionConfiguration) -> URLSession) -> (URLSession, URLSession) {
+        let fast = URLSessionConfiguration.default
+        fast.timeoutIntervalForRequest = requestTimeout
+        fast.timeoutIntervalForResource = requestTimeout + 5
+        let model = URLSessionConfiguration.default
+        model.timeoutIntervalForRequest = ChatNetworkTimeouts.noTimeout
+        model.timeoutIntervalForResource = ChatNetworkTimeouts.noTimeout
+        return (make(fast), make(model))
     }
 
     package var baseURL: URL {

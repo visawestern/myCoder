@@ -3,7 +3,7 @@ import Foundation
 import MyCoderCore
 import MyCoderStorage
 /// Posted by the top bar when the user picks one of the eight copy/save
-/// variants; `userInfo["variant"]` carries `ChatExportVariant.rawValue`.
+/// variants. Only `ChatExportScope` should create or accept the request.
 extension Notification.Name {
     package static let exportChat = Notification.Name("MiMoExportChat")
 }

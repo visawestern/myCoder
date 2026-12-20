@@ -232,9 +232,11 @@ extension ChatPanelView {
                 copyEntireChat()
             }
             .onReceive(NotificationCenter.default.publisher(for: .exportChat)) { notification in
-                guard let raw = notification.userInfo?["variant"] as? String,
-                      let variant = ChatExportVariant(rawValue: raw) else { return }
-                exportChat(variant: variant)
+                let visibleSession = messageStore.currentSessionID
+                guard visibleSession == appState.selectedSession?.id,
+                      let scope = ChatExportScope(windowID: chatExportWindowID, sessionID: visibleSession),
+                      let variant = scope.variant(for: notification) else { return }
+                exportChat(variant: variant, scope: scope)
             }
             .fileImporter(isPresented: $showFilePicker, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
                 handleImportedFiles(result)

@@ -14,7 +14,8 @@ package enum TaskHeaderVisibility {
 
 package struct TopBarView: View {
     @EnvironmentObject package var appState: AppState
-    @State private var chatCopied = false
+    @Environment(\.chatExportWindowID) private var chatExportWindowID
+    @State private var copiedScope: ChatExportScope?
 
     package var body: some View {
         HStack(spacing: 12) {
@@ -126,14 +127,14 @@ package struct TopBarView: View {
 
             // Copy / save the entire chat — eight variants in one dropdown.
             // Only when a session is selected.
-            if appState.selectedSession != nil {
+            if let session = appState.selectedSession {
                 Menu {
                     ForEach(ChatExportVariant.allCases.filter(\.isCopy)) { variant in
-                        Button(variant.menuTitle) { exportChat(variant) }
+                        Button(variant.menuTitle) { exportChat(variant, sessionID: session.id) }
                     }
                     Divider()
                     ForEach(ChatExportVariant.allCases.filter { !$0.isCopy }) { variant in
-                        Button(variant.menuTitle) { exportChat(variant) }
+                        Button(variant.menuTitle) { exportChat(variant, sessionID: session.id) }
                     }
                 } label: {
                     Image(systemName: chatCopied ? "checkmark" : "doc.on.doc")
@@ -196,30 +197,39 @@ package struct TopBarView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(Color.mimo.surface)
-        .onReceive(NotificationCenter.default.publisher(for: .copyEntireChatCompleted)) { _ in
-            withAnimation { chatCopied = true }
+        .onReceive(NotificationCenter.default.publisher(for: .copyEntireChatCompleted)) { note in
+            guard let exportScope, exportScope.matches(note) else { return }
+            withAnimation { copiedScope = exportScope }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                withAnimation { chatCopied = false }
+                guard copiedScope == exportScope else { return }
+                withAnimation { copiedScope = nil }
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .copyEntireChatUnavailable)) { _ in
-            withAnimation { chatCopied = false }
+        .onReceive(NotificationCenter.default.publisher(for: .copyEntireChatUnavailable)) { note in
+            guard exportScope?.matches(note) == true else { return }
+            withAnimation { copiedScope = nil }
         }
     }
 
+    private var chatCopied: Bool {
+        guard let exportScope else { return false }
+        return copiedScope == exportScope
+    }
+
+    private var exportScope: ChatExportScope? {
+        ChatExportScope(windowID: chatExportWindowID, sessionID: appState.selectedSession?.id)
+    }
+
     /// Ask the chat panel to copy or save this chat in the chosen variant.
-    /// Input: menu variant. Output: none (the panel handles pasteboard/file).
+    /// Input: menu variant and the chat the menu was drawn for. Output: none.
     /// Dependencies: the `.exportChat` notification.
-    /// - Input: `variant` — ChatExportVariant
+    /// - Input: `variant` and captured `sessionID`.
     /// - Output: нет
-    /// - What: Ask the chat panel to copy or save this chat in the chosen variant.
-    /// - Dependencies: `ChatExportVariant`, `NotificationCenter.default`
-    private func exportChat(_ variant: ChatExportVariant) {
-        NotificationCenter.default.post(
-            name: .exportChat,
-            object: nil,
-            userInfo: ["variant": variant.rawValue]
-        )
+    /// - What: dispatch a menu choice only to its original window and still-selected chat.
+    /// - Dependencies: `ChatExportScope`, `NotificationCenter.default`.
+    private func exportChat(_ variant: ChatExportVariant, sessionID: String) {
+        guard appState.selectedSession?.id == sessionID, let exportScope else { return }
+        NotificationCenter.default.post(exportScope.request(variant))
     }
 }
 

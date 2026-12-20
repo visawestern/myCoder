@@ -2,6 +2,14 @@ import Foundation
 import SQLite
 import MyCoderCore
 
+/// Evidence for one connection's schema preparation and bounded startup reads.
+/// This is not evidence of UI readiness, migration recovery or backup expiry.
+package struct DatabaseStartupReadReceipt: Equatable, Sendable {
+    private let generation: UUID
+
+    fileprivate init() { generation = UUID() }
+}
+
 /// Централизованный менеджер SQLite базы данных для MiMo
 /// Использует SQLite.swift для type-safe queries
 ///
@@ -26,10 +34,12 @@ package final class DatabaseManager: @unchecked Sendable {
     /// Current schema version — increment when tables change
     package static let schemaVersion: Int = 10
 
-    /// Охраняет `connectionStorage`: без замка чтение `db` в одном потоке и
+    /// Охраняет `connectionStorage` и подтверждение именно этой связи.
+    /// Без замка чтение `db` в одном потоке и
     /// `db = nil` при сбросе кэша в другом — гонка данных за ссылку.
     private let connectionLock = NSLock()
     private var connectionStorage: Connection?
+    private var startupReadReceiptStorage: DatabaseStartupReadReceipt?
     /// Сериализует операции открытия, отсоединения и очистки. Не блокирует
     /// обычные запросы: они читают снимок под коротким `connectionLock`.
     let lifecycleLock = NSLock()
@@ -39,7 +49,17 @@ package final class DatabaseManager: @unchecked Sendable {
     /// снимок ссылки и дальше работает с ним.
     package var db: Connection? {
         get { connectionLock.withLock { connectionStorage } }
-        set { connectionLock.withLock { connectionStorage = newValue } }
+        set {
+            connectionLock.withLock {
+                connectionStorage = newValue
+                startupReadReceiptStorage = nil
+            }
+        }
+    }
+
+    /// Nil for an unavailable, manually supplied, or partially prepared connection.
+    package var startupReadReceipt: DatabaseStartupReadReceipt? {
+        connectionLock.withLock { startupReadReceiptStorage }
     }
     package let dbPath: String
     package let isInMemory: Bool
@@ -258,6 +278,16 @@ package final class DatabaseManager: @unchecked Sendable {
         self.dbPath = ":memory:"
         openPreparedConnection()
     }
+
+    /// - Input: a database URL in an isolated caller-owned directory.
+    /// - Output: a manager that prepares this file instead of the global database.
+    /// - What: applies the ordinary open path to an explicit database fixture.
+    /// - Dependencies: openPreparedConnection.
+    init(preparingAt url: URL) {
+        self.isInMemory = false
+        self.dbPath = url.path
+        openPreparedConnection()
+    }
     
     /// - Input: none (uses `dbPath`).
     /// - Output: none; `db` is open when the file could be opened.
@@ -287,16 +317,36 @@ package final class DatabaseManager: @unchecked Sendable {
             ("indexes", createIndexes(on:)),
             ("search index", createFTS5Index(on:)),
         ]
+        var allStepsSucceeded = true
         for (name, step) in steps {
             do {
                 try step(connection)
             } catch {
-               AppLog.append("❌ DatabaseManager init error (\(name)): \(error)")
+                allStepsSucceeded = false
+                AppLog.append("❌ DatabaseManager init error (\(name)): \(error)")
             }
         }
-        // The lifecycle caller still owns this connection. Publishing before
-        // schema setup lets concurrent queries observe an empty database.
-        db = connection
+        let receipt = allStepsSucceeded ? verifyStartupReads(on: connection) : nil
+        // Keep degraded reads possible as before, but never treat a non-nil
+        // handle alone as evidence. Publish both under the same lock.
+        connectionLock.withLock {
+            connectionStorage = connection
+            startupReadReceiptStorage = receipt
+        }
+    }
+
+    /// - Input: the exact candidate connection, after schema setup.
+    /// - Output: a new receipt only when the bounded SQLite checks succeed.
+    /// - What: reports a failed verification without changing availability.
+    /// - Dependencies: DatabaseStartupReadVerification, AppLog.
+    private func verifyStartupReads(on connection: Connection) -> DatabaseStartupReadReceipt? {
+        do {
+            try DatabaseStartupReadVerification.verify(connection, schemaVersion: Self.schemaVersion)
+            return DatabaseStartupReadReceipt()
+        } catch {
+            AppLog.reportFailure("Verify prepared database reads", error: error)
+            return nil
+        }
     }
     
 }

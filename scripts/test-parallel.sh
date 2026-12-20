@@ -23,7 +23,7 @@
 # Логи: logs/test-parallel/chunk-NNNN.log, итог: logs/test-parallel/summary.txt
 # Код выхода: 0 — всё зелёное, 1 — есть упавшие или зависшие.
 # Если SwiftPM не принимает --ignore-lock, каждый процесс работает со
-# своей APFS-копией .build в /tmp/mycoder-par (удаляется следующим прогоном).
+# своей APFS-копией .build в отдельном /tmp-каталоге этого прогона.
 # ═══════════════════════════════════════════════════════════════
 set -uo pipefail
 
@@ -41,10 +41,26 @@ SHARDS="${SHARDS:-$DEFAULT_SHARDS}"
 STALL="${STALL:-180}"
 TIMEOUT="${TIMEOUT:-1800}"
 OUT="$ROOT/logs/test-parallel"
-TMPROOT="/tmp/mycoder-par"   # коротко: unix-сокеты в TMPDIR ограничены 104 символами
+mkdir -p "$ROOT/logs" || exit 1
+# Keep the lock file beside the reports, not in the directory we replace.
+# Python already runs the planner; its flock works with the open descriptor
+# borrowed from Bash 3.2 on macOS, without requiring the Linux flock utility.
+# Keep that descriptor open until the reports have finished being written.
+exec 9>>"$ROOT/logs/.test-parallel.lock.log" || exit 1
+python3 - 9>&9 <<'PY_LOCK' || exit 1
+import errno
+import fcntl
+import sys
 
-rm -rf "$OUT" "$TMPROOT"
-mkdir -p "$OUT" "$TMPROOT"
+try:
+    fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except OSError as error:
+    if error.errno in (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK):
+        sys.exit("В этой рабочей копии уже выполняется параллельный прогон тестов.")
+    sys.exit(f"Не удалось заблокировать журналы параллельного прогона: {error}")
+PY_LOCK
+rm -rf "$OUT"
+mkdir -p "$OUT"
 
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
     echo "━━━ Сборка тестов"
@@ -82,6 +98,18 @@ swift test list --skip-build >"$OUT/list.txt" 2>"$OUT/list.err" || {
     echo "swift test list упал, см. $OUT/list.err" >&2
     exit 1
 }
+
+# Separate checkouts may run concurrently. Use a short path for Unix sockets,
+# and never clean an older run's directory before starting this one.
+TMPROOT=$(mktemp -d /tmp/mycoder-par.XXXXXXXX) || {
+    echo "Не удалось создать временный каталог для порций." >&2
+    exit 1
+}
+scratch_cleanup_safe=1
+cleanup_shard_scratch() {
+    if [ "$scratch_cleanup_safe" -eq 1 ]; then rm -rf -- "$TMPROOT"; fi
+}
+trap cleanup_shard_scratch EXIT
 
 # Два swift test в одной .build ждут лок друг друга. Проба флага
 # --ignore-lock проходит для `swift test list`, но сам `swift test`
@@ -224,6 +252,9 @@ worker() {
     done
 }
 
+# If the parent is interrupted with workers still alive, leave their private
+# scratch directory alone. Only a completed join makes cleanup safe.
+scratch_cleanup_safe=0
 pids=""
 w=1
 while [ "$w" -le "$workers" ]; do
@@ -234,6 +265,7 @@ done
 for p in $pids; do
     wait "$p"
 done
+scratch_cleanup_safe=1
 wall=$(( $(date +%s) - start ))
 echo "━━━ Готово за $wall с"
 

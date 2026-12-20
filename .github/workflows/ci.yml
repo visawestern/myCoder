@@ -34,6 +34,7 @@ jobs:
           python3 -B scripts/test_ci_commits.py
           python3 -B scripts/test_diff_coverage.py
           python3 -B scripts/test_build_app_preflight.py
+          python3 -B scripts/test_parallel_scratch_isolation.py
           python3 -B scripts/diff_coverage.py --selftest
       # Книга, п. 6.5: отчёт diff-coverage у каждого SHA. push — каждый
       # новый коммит против своего родителя (при force-push без прежней
