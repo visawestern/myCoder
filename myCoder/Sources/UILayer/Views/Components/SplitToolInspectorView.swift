@@ -1,11 +1,14 @@
+import Foundation
 import SwiftUI
 
 package struct SplitToolInspectorView: View {
     /// Выборы пользователя по спойлерам окна (книга, п. 3.4); nil — без памяти
     /// (вью вне окна приложения).
     private let spoilers: ChatSpoilerStore?
-    /// Сервисы окна: RAM-хранилище результатов инструментов.
-    @Environment(AppEnvironment.self) private var environment: AppEnvironment?
+    /// A row supplies its owned history reader; there is no shared fallback.
+    private let resultReader: (@MainActor (ToolResultReadReceipt) -> String?)?
+    private let eligibleResultParts: [String: ToolResultPartIdentity]
+    private let snapshotID: UUID?
     package let steps: [ToolCallInspectorStep]
     package let messageID: String
     /// Жив ли ход сообщения (`!message.isFinished`), а не только текстовый
@@ -20,9 +23,9 @@ package struct SplitToolInspectorView: View {
     @State private var selectedStepID: String?
     /// Подгруженные результаты тулов (память → БД). Загружается только
     /// показанный шаг; остальные шаги не читаются из БД.
-    @State private var loadedResults: [String: String] = [:]
-    @State private var loadingKeys: Set<String> = []
-    @State private var attemptedKeys: Set<String> = []
+    @State private var resultMemo: [ToolResultReadReceipt: String] = [:]
+    @State private var loadingReceipts: Set<ToolResultReadReceipt> = []
+    @State private var attemptedReceipts: Set<ToolResultReadReceipt> = []
     @AppStorage("com.mycoder.toolInspector.sidebarWidth") private var inspectorSidebarWidth: Double = 120
 
     package init(
@@ -31,9 +34,15 @@ package struct SplitToolInspectorView: View {
         isMessageLive: Bool,
         initiallyExpanded: Bool = false,
         spoilerID: String? = nil,
-        spoilers: ChatSpoilerStore? = nil
+        spoilers: ChatSpoilerStore? = nil,
+        eligibleResultParts: [String: ToolResultPartIdentity] = [:],
+        snapshotID: UUID? = nil,
+        resultReader: (@MainActor (ToolResultReadReceipt) -> String?)? = nil
     ) {
         self.spoilers = spoilers
+        self.resultReader = resultReader
+        self.eligibleResultParts = eligibleResultParts
+        self.snapshotID = snapshotID
         self.steps = steps
         self.messageID = messageID
         self.isMessageLive = isMessageLive
@@ -61,9 +70,10 @@ package struct SplitToolInspectorView: View {
         withAnimation(SpoilerExpandLogic.animation) { isExpanded = value }
     }
 
-    /// Шаги с подмешанными подгруженными результатами.
+    /// The detail and Copy consume only individually verified steps.
     private var displayedSteps: [ToolCallInspectorStep] {
-        ToolCallRequestLogic.merge(results: loadedResults, into: steps)
+        ToolResultReadLogic.projectMemo(onto: steps, eligible: eligibleResultParts,
+                                        snapshotID: snapshotID, memo: resultMemo)
     }
 
     private var selectedStep: ToolCallInspectorStep? {
@@ -102,41 +112,41 @@ package struct SplitToolInspectorView: View {
         )
     }
 
-    /// Ленивая загрузка показанного шага (owner report 2026-12-06):
-    /// грузится только выбранный тул, остальные шаги БД не трогают.
-    /// Вызывается из onAppear/onChange: вью, созданное уже раскрытым,
-    /// тоже подгружает результат (раньше висел вечный «Загружаем…»).
-    ///
-    /// - Input: нет (берёт `selectedStep`).
-    /// - Output: нет.
-    /// - What: недостающие ключи выбранного шага — в загрузку; результат
-    ///   кэшируется `ToolResultStore`, промах помечается attempted.
-    /// - Dependencies: `ToolCallRequestLogic`, `ToolResultLoader`.
-    private func ensureLoadedSelected() {
-        guard isExpanded, let step = selectedStep else { return }
-        loadMissingResults(for: [step])
+    /// Only the selected, open step can schedule a read. Use the original
+    /// step, not one already decorated with a memoized result.
+    private var selectedReadReceipt: ToolResultReadReceipt? {
+        guard isExpanded,
+              let step = steps.first(where: { $0.id == selectedStepID }) ?? steps.first else { return nil }
+        return ToolResultReadLogic.receipt(for: step, eligible: eligibleResultParts, snapshotID: snapshotID)
     }
 
-    /// Догрузить результаты переданных шагов, которых ещё нет.
-    ///
-    /// - Input: `stepsToLoad` — шаги (обычно один показанный).
-    /// - Output: нет.
-    /// - What: ключи без результата и без попытки загрузки → один запрос
-    ///   `ToolResultLoader`, слияние в `loadedResults`.
-    /// - Dependencies: `ToolCallRequestLogic`, `ToolResultLoader`.
-    private func loadMissingResults(for stepsToLoad: [ToolCallInspectorStep]) {
-        let merged = ToolCallRequestLogic.merge(results: loadedResults, into: stepsToLoad)
-        let keys = ToolCallRequestLogic.keysToLoad(merged)
-            .filter { !attemptedKeys.contains($0) && !loadingKeys.contains($0) }
-        guard !keys.isEmpty else { return }
-        loadingKeys.formUnion(keys)
-        let store = environment?.toolResults ?? ToolResultStore()
-        Task { @MainActor in
-            let loaded = ToolResultLoader.load(for: stepsToLoad, store: store)
-            loadedResults.merge(loaded) { _, new in new }
-            attemptedKeys.formUnion(keys)
-            loadingKeys.subtract(keys)
-        }
+    /// - Input: identity of a currently selected lite result.
+    /// - Output: updates only the memo slot for that receipt.
+    /// - What: stale completions are cancelled by SwiftUI and ignored by the display projection.
+    /// - Dependencies: `resultReader`, `ToolResultReadReceipt`.
+    @MainActor
+    private func loadSelectedResult(_ receipt: ToolResultReadReceipt?) {
+        guard !Task.isCancelled, let receipt, receipt == selectedReadReceipt,
+              !attemptedReceipts.contains(receipt), !loadingReceipts.contains(receipt) else { return }
+        loadingReceipts.insert(receipt)
+        defer { loadingReceipts.remove(receipt) }
+        let result = resultReader?(receipt)
+        guard !Task.isCancelled, receipt == selectedReadReceipt else { return }
+        if let result { resultMemo[receipt] = result }
+        attemptedReceipts.insert(receipt)
+    }
+
+    /// - Input: current eligible parts or read snapshot changed.
+    /// - Output: discards invalid memo slots without resetting disclosure or selection.
+    /// - What: the memo cannot grow with history reloads and keeps only current owned receipts.
+    /// - Dependencies: `ToolResultReadReceipt`, `eligibleResultParts`, `snapshotID`.
+    @MainActor
+    private func pruneResultMemo() {
+        let current = Set(eligibleResultParts.values)
+        let retained = resultMemo.filter { $0.key.snapshotID == snapshotID && current.contains($0.key.part) }
+        if retained.count != resultMemo.count { resultMemo = retained }
+        let attempted = attemptedReceipts.filter { $0.snapshotID == snapshotID && current.contains($0.part) }
+        if attempted.count != attemptedReceipts.count { attemptedReceipts = attempted }
     }
 
     package var body: some View {
@@ -312,16 +322,12 @@ package struct SplitToolInspectorView: View {
             if selectedStepID == nil {
                 selectedStepID = steps.first?.id
             }
-            // Вью могло создаться уже раскрытым (восстановилось из store):
-            // onChange при этом не срабатывает — грузим из onAppear.
-            ensureLoadedSelected()
         }
-        .onChange(of: isExpanded) { _, expanded in
-            if expanded { ensureLoadedSelected() }
+        .task(id: selectedReadReceipt) { @MainActor [receipt = selectedReadReceipt] in
+            loadSelectedResult(receipt)
         }
-        .onChange(of: selectedStepID) { _, _ in
-            ensureLoadedSelected()
-        }
+        .onChange(of: snapshotID) { _, _ in pruneResultMemo() }
+        .onChange(of: eligibleResultParts) { _, _ in pruneResultMemo() }
         .onChange(of: isActive) { _, active in
             // Нетронутый следует за активностью; тронутый пользователем —
             // не трогаем: он сам не закрывается и не открывается. Присваиваем
@@ -366,7 +372,8 @@ package struct SplitToolInspectorView: View {
     /// - What: результат лениво подгружается из БД при сворачивании.
     /// - Dependencies: `detailBlock`, `resultDetailBlock`, `ToolCallRequestLogic`.
     private func inspectorDetail(for step: ToolCallInspectorStep) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let receipt = selectedReadReceipt
+        return VStack(alignment: .leading, spacing: 12) {
             detailBlock(
                 label: L.t(AppLocalizationKey.locArguments),
                 value: argumentsText(for: step)
@@ -377,19 +384,20 @@ package struct SplitToolInspectorView: View {
             // вечная загрузка (owner report 2026-12-06).
             if let result = ToolCallRequestLogic.displayResult(
                 for: step,
-                results: loadedResults
+                results: [:]
             ), !result.isEmpty {
                 Divider()
                 resultDetailBlock(label: L.t(AppLocalizationKey.locResult), value: result)
-            } else if attemptedKeys.contains(ToolCallRequestLogic.storageKey(for: step)) {
+            } else if (receipt.map(attemptedReceipts.contains) ?? false)
+                || (step.result == nil && step.hasStoredResult && receipt == nil) {
                 Divider()
                 Text(L.t(AppLocalizationKey.locResultUnavailable))
                     .interfaceFont(size: 11)
                     .foregroundColor(Color.mimo.textMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
-            } else if loadingKeys.contains(ToolCallRequestLogic.storageKey(for: step))
-                || ToolCallRequestLogic.isPending(step, results: loadedResults) {
+            } else if (receipt.map(loadingReceipts.contains) ?? false)
+                || ToolCallRequestLogic.isPending(step, results: [:]) {
                 Divider()
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small).scaleEffect(0.7)
@@ -399,7 +407,7 @@ package struct SplitToolInspectorView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
-            } else if ToolCallRequestLogic.isUnavailable(step, results: loadedResults) {
+            } else if ToolCallRequestLogic.isUnavailable(step, results: [:]) {
                 Divider()
                 Text(L.t(AppLocalizationKey.locResultUnavailable))
                     .interfaceFont(size: 11)

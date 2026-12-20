@@ -41,6 +41,39 @@ extension MessageStore {
         feeds.first(where: { $0.value.messages.contains { $0.id == owningMessageID } })?.key
     }
 
+    /// - Input: exact stored-result receipt and presentation ownership.
+    /// - Output: a result only while the same visible tool snapshot is current.
+    /// - What: reads from the injected database and never uses a call-ID cache or a writer.
+    /// - Dependencies: `canReadVisibleToolResult`, `getOwnedToolResult`.
+    @MainActor
+    package func visibleToolResult(messageID: String, receipt: ToolResultReadReceipt,
+                                   sessionID: String, visitID: UUID, ownedBy bridge: DatabaseBridge) -> String? {
+        guard canReadVisibleToolResult(messageID: messageID, receipt: receipt,
+                                       sessionID: sessionID, visitID: visitID, ownedBy: bridge) else { return nil }
+        let part = receipt.part
+        let result = AppLog.attempt("Read visible tool result") {
+            try bridge.db.getOwnedToolResult(partID: part.recordID, callID: part.callID, toolName: part.toolName,
+                                            messageID: messageID, sessionID: sessionID)
+        } ?? nil
+        guard canReadVisibleToolResult(messageID: messageID, receipt: receipt,
+                                       sessionID: sessionID, visitID: visitID, ownedBy: bridge) else { return nil }
+        return result
+    }
+
+    /// - Input: the same receipt/scope as the read.
+    /// - Output: true only for the current owner, visit and exact eligible part.
+    /// - What: checks the source again after the read rather than accepting stale result bytes.
+    /// - Dependencies: `exportSnapshot`, `ToolResultReadLogic`.
+    @MainActor
+    private func canReadVisibleToolResult(messageID: String, receipt: ToolResultReadReceipt,
+                                         sessionID: String, visitID: UUID, ownedBy bridge: DatabaseBridge) -> Bool {
+        guard !Task.isCancelled, !sessionID.isEmpty,
+              currentSessionID == sessionID, partsHydrationVisitID == visitID,
+              let message = exportSnapshot(ownedBy: bridge)?.first(where: { $0.id == messageID }),
+              message.liteToolResultSnapshotID == receipt.snapshotID else { return false }
+        return ToolResultReadLogic.eligibleParts(in: message)[receipt.part.callID] == receipt.part
+    }
+
     /// Whether the session already has a loaded feed (cached, not necessarily
     /// shown). Selecting such a chat must not re-read and replace its history:
     /// a background stream may be ahead of the last database write.

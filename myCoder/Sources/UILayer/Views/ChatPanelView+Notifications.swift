@@ -437,6 +437,10 @@ extension ChatPanelView {
             run: { [weak store] messageID in
                 store?.hydrateVisibleMessageParts(messageID: messageID, sessionID: sessionID,
                                                   visitID: visitID, ownedBy: bridge)
+            },
+            readToolResult: { [weak store] messageID, receipt in
+                store?.visibleToolResult(messageID: messageID, receipt: receipt,
+                                         sessionID: sessionID, visitID: visitID, ownedBy: bridge)
             })
     }
 

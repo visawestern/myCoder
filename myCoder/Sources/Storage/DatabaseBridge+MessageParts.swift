@@ -150,6 +150,9 @@ extension DatabaseBridge {
                     toolResultMeta: toolResultMeta
                 )
                 message.litePartRecordIDs = liteParts.map(\.id)
+                if toolResultMeta.values.contains(where: \.hasStoredResult) {
+                    message.liteToolResultSnapshotID = UUID()
+                }
                 return message
             }
         } catch {

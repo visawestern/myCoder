@@ -9,6 +9,7 @@ package struct MessagePartsHydrationAction: Equatable {
     let sessionID: String
     let visitID: UUID
     let run: @MainActor (String) -> Void
+    let readToolResult: @MainActor (String, ToolResultReadReceipt) -> String?
 
     /// - Input: two row actions.
     /// - Output: true only for the same bound targets.
@@ -33,7 +34,12 @@ extension MessageRow: Equatable {
     ///   массивов с общим буфером (неизменённое сообщение) — O(1).
     /// - Dependencies: `MessageRenderEquality`.
     package static func == (lhs: MessageRow, rhs: MessageRow) -> Bool {
-        lhs.message.id == rhs.message.id
+        // Only owner-bound tool rows observe their lite result revision.
+        // The message render comparator and feed/scroll identities stay unchanged.
+        let leftInspectorSnapshot = lhs.partsHydration == nil ? nil : lhs.message.liteToolResultSnapshotID
+        let rightInspectorSnapshot = rhs.partsHydration == nil ? nil : rhs.message.liteToolResultSnapshotID
+        return lhs.message.id == rhs.message.id
+            && leftInspectorSnapshot == rightInspectorSnapshot
             && lhs.theme == rhs.theme
             && lhs.projectRoot == rhs.projectRoot
             && lhs.sessionID == rhs.sessionID
@@ -65,7 +71,8 @@ package enum MessageRenderEquality {
               lhs.pendingApprovalMessage == rhs.pendingApprovalMessage,
               lhs.contextSummary == rhs.contextSummary,
               lhs.sendInfo == rhs.sendInfo,
-              lhs.toolResultMeta == rhs.toolResultMeta else { return false }
+              lhs.toolResultMeta == rhs.toolResultMeta,
+              lhs.litePartRecordIDs == rhs.litePartRecordIDs else { return false }
         guard sameFilePaths(lhs.files, rhs.files),
               sameApprovals(lhs.pendingApprovals, rhs.pendingApprovals),
               sameImages(lhs.attachedImages, rhs.attachedImages),

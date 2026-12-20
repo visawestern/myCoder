@@ -83,6 +83,25 @@ extension DatabaseManager {
         return results
     }
 
+    /// - Input: exact persisted tool part, expected call/name, message and chat.
+    /// - Output: only that still-owned result; empty text and missing stay distinct.
+    /// - What: a replaced or foreign part does not fall back to a global call ID.
+    /// - Dependencies: `SQLiteSafeQuery`, `message_parts`, `messages`.
+    package func getOwnedToolResult(partID: String, callID: String, toolName: String,
+                                    messageID: String, sessionID: String) throws -> String? {
+        guard let db else { throw DatabaseError.notInitialized }
+        let sql = """
+            SELECT part.tool_result
+            FROM message_parts AS part
+            JOIN messages AS owner ON owner.id = part.message_id
+            WHERE part.id = ? AND part.message_id = ? AND owner.session_id = ?
+              AND part.type = 'tool_call' AND COALESCE(part.tool_name, '') = ?
+              AND COALESCE(NULLIF(part.tool_call_id, ''), part.id) = ?
+            """
+        return try SQLiteSafeQuery.rows(db.prepare(sql, [partID, messageID, sessionID, toolName, callID]))
+            .first?.first as? String
+    }
+
     /// Lite-части сразу многих сообщений — пакетными запросами вместо
     /// одного запроса на сообщение (owner 2026-12-12: «долгая загрузка
     /// чата и сообщений»; открытие окна из 60 сообщений делало 60 запросов).

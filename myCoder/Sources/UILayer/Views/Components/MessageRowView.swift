@@ -374,18 +374,8 @@ package struct MessageRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                SplitToolInspectorView(
-                    steps: calls,
-                    messageID: message.id,
-                    // Живость хода (!isFinished), пока пишется в спойлер;
-                    // текстовый флаг стриминга падает между итерациями.
-                    isMessageLive: !message.isFinished,
-                    // Ключ по первому шагу, не по индексу сегмента: вставка
-                    // одобрения посредине группы делит сегменты и сдвигает
-                    // индексы — выбор остался бы у чужого спойлера.
-                    spoilerID: "\(message.id)#tools-\(calls.first?.id ?? "empty")",
-                    spoilers: environment?.spoilers
-                )
+                // First call, not shifting segment index, owns the disclosure.
+                toolInspector(steps: calls, spoilerID: "\(message.id)#tools-\(calls.first?.id ?? "empty")")
             }
         case .approval(let approval):
             approvalCard(approval)
