@@ -4,7 +4,7 @@ import Foundation
 /// does not make its windows interchangeable export destinations.
 package struct ChatExportScope: Equatable, Sendable {
     private let windowID: UUID
-    private let sessionID: String
+    package let sessionID: String
 
     /// - Input: the originating window token and the selected or visible chat.
     /// - Output: an export scope only when both are present.

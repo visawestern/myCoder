@@ -386,13 +386,12 @@ extension ChatPanelView {
     /// - Dependencies: `ChatExportVariant`, `MessageStore.exportSnapshot`, `AppState.databaseBridge`, `ChatExportLogic.content`.
     package func exportChat(variant: ChatExportVariant, scope: ChatExportScope) {
         let databaseBridge = appState.databaseBridge
-        guard let messages = messageStore.exportSnapshot(ownedBy: databaseBridge) else { return }
+        guard messageStore.currentSessionID == scope.sessionID,
+              let messages = messageStore.exportSnapshot(ownedBy: databaseBridge) else { return }
         let title = appState.selectedSession?.title ?? L.t("Chat")
         // Экспорт должен содержать полные результаты тулов и тяжёлые части
         // (reasoning, контекст): история могла грузиться слоями.
-        let hydratedMessages = databaseBridge.hydrateToolResults(
-            databaseBridge.hydrateMessageParts(messages),
-            store: appState.environment.toolResults)
+        let hydratedMessages = databaseBridge.hydrateExportSnapshot(messages, ownedBySession: scope.sessionID)
         guard let content = ChatExportLogic.content(
             for: variant,
             messages: hydratedMessages,

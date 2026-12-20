@@ -112,7 +112,7 @@ extension DatabaseBridge {
     /// Эта версия загружает «lite»-части: тексты результатов тулов НЕ
     /// читаются из БД (вместо них — метаданные `toolResultMeta`), чтобы
     /// открытие чата не тащило тяжёлые выды. Результаты подгружаются
-    /// лениво через `hydrateToolResults`.
+    /// лениво через чтение точной части; экспорт использует `hydrateExportSnapshot`.
     /// - Input: `sessionId` — String, `limit` — Int?, `offset` — Int
     /// - Output: [Message]
     /// - What: Load messages from the program database. `offset` counts from the oldest row (ASC). The initial history load uses `loadMessageTail` — oldest-first + limit hides new messages as soon as a session outgrows the page size.
@@ -307,7 +307,7 @@ extension DatabaseBridge {
     /// - Output: true if the lite history reader may have left a placeholder.
     /// - What: keeps the heavy-parts request lazy for both exporting and the visible chat.
     /// - Dependencies: `MessagePartContent`.
-    private static func needsHeavyPartHydration(_ part: MessagePartContent) -> Bool {
+    static func needsHeavyPartHydration(_ part: MessagePartContent) -> Bool {
         switch part {
         case .reasoning(let text), .compiledContext(let text), .text(let text),
              .orchestratorNote(let text): return text.isEmpty
@@ -457,7 +457,7 @@ extension DatabaseBridge {
     /// - Output: MessagePartContent
     /// - What: Конвертировать MessagePartRecord (общая БД) в MessagePartContent
     /// - Dependencies: `MessagePartRecord`, `MessagePartContent`
-    private func convertPartRecord(_ record: MessagePartRecord) -> MessagePartContent {
+    func convertPartRecord(_ record: MessagePartRecord) -> MessagePartContent {
         convertPartFields(type: record.type,
                           content: record.content,
                           toolName: record.toolName,
@@ -480,9 +480,8 @@ extension DatabaseBridge {
         case "reasoning":
             return .reasoning(lite.content ?? "")
         case "tool_call":
-            // callID пуст у текстовых тулов: гидрация находит результат
-            // по id строки БД (см. getToolResults OR id), иначе после
-            // переоткрытия карточка показывала «Результат недоступен».
+            // Старые текстовые вызовы используют сохранённый ID части,
+            // если логический ID не записан.
             let effectiveCallID = (lite.toolCallId?.isEmpty == false) ? lite.toolCallId : lite.id
             return .toolCall(
                 name: lite.toolName ?? "",

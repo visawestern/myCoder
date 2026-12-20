@@ -127,17 +127,26 @@ package class SSEClient {
     
     /// - Input: JSON-payload строки.
     /// - Output: нет.
-    /// - What: разбирает JSON и диспатчит событие по type.
-    /// - Dependencies: `JSONValue.decode`.
+    /// - What: разбирает событие; диагностирует сбои без тела кадра и данных декодера.
+    /// - Dependencies: `JSONValue.decode`, `AppLog.reportFailure`.
     private func processDataPayload(_ jsonStr: String) {
-        guard !jsonStr.isEmpty, // пустой data-кадр — не ошибка разбора
-              let json = AppLog.attempt("Parse server event: \(jsonStr.prefix(300))", {
-                  try JSONValue.decode(Data(jsonStr.utf8))
-              }),
-              let payload = json["payload"]?.objectValue,
-              let type = payload["type"]?.stringValue else {
+        guard !jsonStr.isEmpty else { return } // пустой data-кадр — не ошибка разбора
+        let data = Data(jsonStr.utf8)
+        let json: JSONValue
+        do {
+            json = try JSONValue.decode(data)
+        } catch {
+            // A cropped preview may contain part of a registered key, and
+            // decoder diagnostics may repeat arbitrary provider content.
+            AppLog.reportFailure("Parse server event (\(data.count) bytes)", error: EventDecodeFailure.invalidJSON)
             return
         }
+        guard let payload = json["payload"]?.objectValue,
+              let type = payload["type"]?.stringValue else { return }
         onEvent?(type, payload)
+    }
+
+    private enum EventDecodeFailure: Error {
+        case invalidJSON
     }
 }

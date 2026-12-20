@@ -269,10 +269,30 @@ extension DatabaseManager {
     /// - Dependencies: SQLite, `SQLiteSafeQuery`; пачки по 400 id.
     package func getMessagePartsFull(messageIds: [String],
                                      ownedBySession sessionID: String? = nil) throws -> [String: [MessagePartRecord]] {
+        try queryMessageParts(messageIds: messageIds, sessionID: sessionID, includeToolResults: false)
+    }
+
+    /// - Input: exported history message IDs and the exact chat owning the snapshot.
+    /// - Output: ordered full parts with stored results only from that chat.
+    /// - What: includes tool payloads in one owner-filtered query per chunk, not a global call-ID lookup.
+    /// - Dependencies: queryMessageParts.
+    package func getOwnedMessagePartsForExport(messageIds: [String],
+                                               sessionID: String) throws -> [String: [MessagePartRecord]] {
+        guard !sessionID.isEmpty else { return [:] }
+        return try queryMessageParts(messageIds: messageIds, sessionID: sessionID, includeToolResults: true)
+    }
+
+    /// - Input: message IDs, optional owner, and whether to include stored tool result text.
+    /// - Output: full records keyed by message ID and ordered by sequence.
+    /// - What: keeps the standard projection result-free; only an owner-scoped export requests result text.
+    /// - Dependencies: SQLite, SQLiteSafeQuery; batches of 400 IDs.
+    private func queryMessageParts(messageIds: [String], sessionID: String?,
+                                   includeToolResults: Bool) throws -> [String: [MessagePartRecord]] {
         guard let db = db else { throw DatabaseError.notInitialized }
         let unique = Array(Set(messageIds))
         guard !unique.isEmpty else { return [:] }
         var grouped: [String: [MessagePartRecord]] = [:]
+        let toolResultColumn = includeToolResults && sessionID != nil ? "tool_result" : "NULL AS tool_result"
         var start = 0
         while start < unique.count {
             let chunk = Array(unique[start..<min(start + 400, unique.count)])
@@ -284,7 +304,7 @@ extension DatabaseManager {
                 "AND EXISTS (SELECT 1 FROM messages AS owner WHERE owner.id = message_parts.message_id AND owner.session_id = ?)"
             let sql = """
                 SELECT id, message_id, type, content, tool_name, tool_args,
-                       NULL AS tool_result, tool_call_id, sequence_order
+                       \(toolResultColumn), tool_call_id, sequence_order
                 FROM message_parts
                 WHERE message_id IN (\(placeholders)) \(ownerFilter)
                 ORDER BY message_id, sequence_order ASC

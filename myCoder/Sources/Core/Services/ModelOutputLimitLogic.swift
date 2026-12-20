@@ -9,19 +9,14 @@ package enum ModelOutputLimitLogic {
 
     /// - Input: тело ответа `/models` (JSON).
     /// - Output: словарь «имя модели → лимит вывода в токенах».
-    /// - What: читает `data` или `models`; понимает `id`/`name`, числа и
-    ///   числовые строки, вложенный `top_provider`; битый ответ даёт пустой словарь.
-    /// - Dependencies: `limit(in:)`.
+    /// - What: применяет те же идентификаторы, что и обнаружение моделей;
+    ///   валидный лимит прямого id выигрывает у альтернативной записи.
+    /// - Dependencies: `ProviderModelCatalogEntry`, `limit(in:)`.
     package static func outputLimits(fromModelsResponse data: Data) -> [String: Int] {
-        guard let root = JSONValue.parsedIfJSON(data) else { return [:] }
-        let entries = root["data"]?.arrayValue ?? root["models"]?.arrayValue ?? []
         var result: [String: Int] = [:]
-        for entry in entries.compactMap(\.objectValue) {
-            guard let rawName = entry["id"]?.stringValue ?? entry["name"]?.stringValue,
-                  !rawName.isEmpty else { continue }
-            let name = rawName.hasPrefix("models/") ? String(rawName.dropFirst("models/".count)) : rawName
-            guard let limit = limit(in: entry), limit > 0 else { continue }
-            result[name] = limit
+        for entry in ProviderModelCatalogEntry.entries(from: data) {
+            guard let cap = limit(in: entry.fields) else { continue }
+            result[entry.id] = cap
         }
         return result
     }

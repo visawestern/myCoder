@@ -86,6 +86,8 @@ extension ChatPanelView {
                     msg.setStreaming(false)
                 }
                 self.currentAssistantMessageID = nil
+                // Preserve the partial answer without announcing a completed task.
+                guard !reply.wasCutByOutputLimit else { return appliedReply }
                 // No session for ACP — task complete is still useful
                 self.appState.notificationService.taskCompleted(
                     sessionTitle: String(text.prefix(50)),

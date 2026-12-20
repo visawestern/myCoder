@@ -7,15 +7,17 @@ package struct ExternalAgentReply: Sendable, Equatable {
     package let text: String
     package let reasoning: String?
     package let usage: UsageCapture?
+    package let wasCutByOutputLimit: Bool
 
-    /// - Input: текст ответа, reasoning и учёт токенов агента.
+    /// - Input: текст, reasoning, учёт токенов и причина завершения ответа агента.
     /// - Output: ответ.
-    /// - What: хранит итог хода внешнего агента.
-    /// - Dependencies: нет.
-    package init(text: String, reasoning: String? = nil, usage: UsageCapture? = nil) {
+    /// - What: хранит итог хода и нормализует признак обрыва по лимиту вывода.
+    /// - Dependencies: StreamContinuationLogic.
+    package init(text: String, reasoning: String? = nil, usage: UsageCapture? = nil, finishReason: String? = nil) {
         self.text = text
         self.reasoning = reasoning
         self.usage = usage
+        self.wasCutByOutputLimit = StreamContinuationLogic.isCutByOutputLimit(finishReason: finishReason)
     }
 }
 
@@ -38,7 +40,7 @@ package final class ExternalAgentTransport: ChatTransport {
     }
 
     /// - Input: запрос шага движка (история не нужна: её держит агент).
-    /// - Output: поток: текст ответа, учёт токенов, конец ответа `stop`.
+    /// - Output: текст, учёт токенов, уведомление об обрыве (если есть) и нормализованное завершение.
     /// - What: выполняет запрос к агенту и переводит итог в события движка.
     /// - Dependencies: `fetch`.
     package func stream(_ request: TurnRequest) async throws -> AsyncThrowingStream<TransportEvent, Error> {
@@ -48,7 +50,8 @@ package final class ExternalAgentTransport: ChatTransport {
         return AsyncThrowingStream { continuation in
             continuation.yield(.text(reply.text))
             if let usage = reply.usage { continuation.yield(.usage(usage)) }
-            continuation.yield(.finish(reason: "stop"))
+            if reply.wasCutByOutputLimit { continuation.yield(.notice("ACP: " + L.t("cut by the output limit"))) }
+            continuation.yield(.finish(reason: reply.wasCutByOutputLimit ? "length" : "stop"))
             continuation.finish()
         }
     }
