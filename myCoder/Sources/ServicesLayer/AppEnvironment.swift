@@ -51,6 +51,8 @@ package final class AppEnvironment: Observable {
 
     /// Последние ответы провайдеров для точки здоровья в статус-баре.
     nonisolated package let providerHealth: ProviderHealthStore
+    /// Модели для внутренних запросов (список из настроек).
+    package let internalModels: InternalModelStore
     /// Квоты запросов к провайдерам: общие для всех чатов приложения.
     nonisolated package let quotaGate: QuotaGate
     /// Паузы моделей после лимита или сбоя: переживают ход.
@@ -68,16 +70,23 @@ package final class AppEnvironment: Observable {
     package let orchestratorQuestions: OrchestratorQuestionTracker
     /// Волны шагов активной цели.
     package let goalDispatcher: OrchestratorGoalDispatcher
+    /// Ожидаемые задачи чатов (параллельные работники оркестратора).
+    package let expectedTasks: ExpectedTaskStore
+    /// Очередь и лимиты запуска ожидаемых задач.
+    package let expectedTaskDispatcher: ExpectedTaskDispatcher
     /// Задачи в отдельных рабочих копиях git.
     package let worktreeWorkers: WorktreeWorkerCoordinator
     /// Звук завершения хода.
     package let completionSound: CompletionSoundPlayer
 
-    /// - Input: необязательные зависимости, переданные точкой сборки.
+    /// - Input: необязательные зависимости, переданные точкой сборки;
+    ///   `markInterruptedTasks` — пометить задачи прошлого запуска
+    ///   прерванными (только приложение: тест не трогает чужие задачи в базе).
     /// - Output: контейнер со своими экземплярами сервисов.
     /// - What: без явной инъекции журнал нового окружения живёт в памяти.
     /// - Dependencies: конструкторы сервисов.
-    package init(completionSound: CompletionSoundPlayer? = nil, console: ChatConsole? = nil) {
+    package init(completionSound: CompletionSoundPlayer? = nil, console: ChatConsole? = nil,
+                 markInterruptedTasks: Bool = false) {
         self.console = console ?? ChatConsole(store: GenerationLogStore())
         let events = AppEventBus()
         self.events = events
@@ -89,6 +98,7 @@ package final class AppEnvironment: Observable {
         base64Images = ChatBase64ImageCache()
         thumbnails = ChatThumbnailCache()
         providerHealth = ProviderHealthStore()
+        internalModels = InternalModelStore()
         quotaGate = QuotaGate()
         modelCooldowns = ModelCooldownStore()
         toolCallRepairStats = ToolCallRepairStats()
@@ -96,7 +106,10 @@ package final class AppEnvironment: Observable {
         codeGraph = CodeGraphAutoUpdater()
         orchestratorQuestions = OrchestratorQuestionTracker()
         goalDispatcher = OrchestratorGoalDispatcher()
-        worktreeWorkers = WorktreeWorkerCoordinator()
+        let expectedTasks = ExpectedTaskStore(markInterrupted: markInterruptedTasks)
+        self.expectedTasks = expectedTasks
+        expectedTaskDispatcher = ExpectedTaskDispatcher(store: expectedTasks)
+        worktreeWorkers = WorktreeWorkerCoordinator(tasks: expectedTasks)
         self.completionSound = completionSound ?? CompletionSoundPlayer()
     }
 

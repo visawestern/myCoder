@@ -5,7 +5,8 @@ import SwiftUI
 /// second line with small capability badges and its context window.
 package struct ModelPickerDropdown: View {
     @EnvironmentObject package var appState: AppState
-    @ObservedObject private var internalStore = InternalModelStore.shared
+    /// Модели внутренних запросов приложения (`@Observable`).
+    private var internalStore: InternalModelStore { appState.environment.internalModels }
     @State private var isOpen = false
     /// Пустые наборы = все категории и семейства свёрнуты. Это состояние
     /// сбрасывается при каждом открытии: пользователь всегда видит сначала

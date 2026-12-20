@@ -24,9 +24,12 @@ package final class AppActionRouter {
     package static let shared = AppActionRouter()
 
     /// Lazily resolve the saved internal models; fixture stores stay isolated from user settings.
-    package let internalModels: () -> InternalModelStore
+    /// Список приложения (книга, п. 3.4); без окна — сохранённый список.
+    package let internalModels: @MainActor () -> InternalModelStore
 
-    package init(internalModels: @escaping () -> InternalModelStore = { .shared }) {
+    package init(internalModels: @escaping @MainActor () -> InternalModelStore = {
+        __myCoderAppState?.environment.internalModels ?? InternalModelStore()
+    }) {
         self.internalModels = internalModels
     }
 

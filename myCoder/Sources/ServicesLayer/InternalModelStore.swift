@@ -1,9 +1,7 @@
 import Foundation
+import Observation
 import MyCoderCore
 import MyCoderStorage
-#if canImport(Combine)
-import Combine
-#endif
 
 /// One provider/model pair assigned to myCoder's background work.
 package struct InternalModelRef: Codable, Equatable, Hashable, Identifiable {
@@ -21,13 +19,17 @@ package struct InternalModelRef: Codable, Equatable, Hashable, Identifiable {
 /// Ordered list of models used for internal requests. The list is the source
 /// of truth: each model is tried in order, so a failed provider falls through
 /// to the next assigned model instead of silently using a hardcoded default.
-package final class InternalModelStore: ObservableObject {
-    package static let shared = InternalModelStore()
+/// Список хранится в настройках (`UserDefaults`); экземпляр приложения —
+/// в `AppEnvironment` (книга, п. 3.4), вызовы внутренней модели читают
+/// сохранённый список свежим экземпляром. `@Observable`: вью, прочитавшая
+/// список, перерисуется при его смене.
+@Observable
+package final class InternalModelStore {
 
     private static let storageKey = "com.mycoder.internalModels"
     private let defaults: UserDefaults
 
-    @Published package private(set) var models: [InternalModelRef]
+    package private(set) var models: [InternalModelRef]
 
     package init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -250,7 +252,7 @@ package enum InternalModelRunner {
     ///   после всего списка — повторный проход. Отмена вызывающего — стоп.
     /// - Dependencies: `InternalModelResolver`, `LiveSpecCompletionProvider`.
     package static func completeDetailed(messages: [DirectChatMessage],
-                                 store: InternalModelStore = .shared,
+                                 store: InternalModelStore = InternalModelStore(),
                                  timeout: TimeInterval? = 600,
                                  answerTimeout: TimeInterval = noAnswerTimeout,
                                  rounds: Int = defaultRounds,
@@ -314,7 +316,7 @@ package enum InternalModelRunner {
     /// - What: thin wrapper over `completeDetailed`.
     /// - Dependencies: `completeDetailed`.
     package static func complete(messages: [DirectChatMessage],
-                         store: InternalModelStore = .shared,
+                         store: InternalModelStore = InternalModelStore(),
                          timeout: TimeInterval? = 600,
                          rounds: Int = defaultRounds,
                          roundDelay: TimeInterval = 2,

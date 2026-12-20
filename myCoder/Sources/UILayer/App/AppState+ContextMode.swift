@@ -12,7 +12,7 @@ extension AppState {
     package var effectiveContextMode: ContextMode {
         ContextModeLogic.effectiveMode(
             selected: contextMode,
-            hasInternalModel: !InternalModelStore.shared.models.isEmpty)
+            hasInternalModel: !environment.internalModels.models.isEmpty)
     }
 
     /// Сбор точечного контекста перед отправкой. Чтение — из эффективного
@@ -57,7 +57,7 @@ extension AppState {
     @discardableResult
     package func selectContextMode(_ mode: ContextMode) -> Bool {
         guard ContextModeLogic.canSelect(
-            mode, hasInternalModel: !InternalModelStore.shared.models.isEmpty) else { return false }
+            mode, hasInternalModel: !environment.internalModels.models.isEmpty) else { return false }
         contextMode = mode
         return true
     }

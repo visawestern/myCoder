@@ -13,7 +13,8 @@ struct MyCoderApp: App {
     @StateObject private var appState = AppState(environment: AppEnvironment(
         console: ChatConsole(
             store: GenerationLogStore(),
-            fileSink: .appLogs(homeDirectory: FileManager.default.homeDirectoryForCurrentUser))
+            fileSink: .appLogs(homeDirectory: FileManager.default.homeDirectoryForCurrentUser)),
+        markInterruptedTasks: true
     ))
     @NSApplicationDelegateAdaptor(MyCoderAppDelegate.self) private var appDelegate
 

@@ -18,7 +18,7 @@ extension ChatPanelView {
         let openingID = UUID()
         messageStore.openingHistoryID = openingID
         messageStore.loadingSessionID = sessionID
-        ExpectedTaskStore.shared.load(sessionID: sessionID)
+        appState.environment.expectedTasks.load(sessionID: sessionID)
 
         let asksServer = SessionHistorySourceLogic.asksServer(sessionID: sessionID, serverConnected: appState.serverConnected)
         let client = appState.mimoClient

@@ -5,7 +5,8 @@ import SwiftUI
 /// models, taken from configured custom/local/server providers).
 package struct InternalModelsSection: View {
     @EnvironmentObject package var appState: AppState
-    @ObservedObject private var store = InternalModelStore.shared
+    /// Модели внутренних запросов приложения (`@Observable`).
+    private var store: InternalModelStore { appState.environment.internalModels }
     /// Уровни иерархии меню добавления (owner directive 2026-12-03):
     /// провайдер → семейство → модель. Свёрнуты по умолчанию, сбрасываются при
     /// каждом открытии — как в селекте композера. `expandedGroups` здесь

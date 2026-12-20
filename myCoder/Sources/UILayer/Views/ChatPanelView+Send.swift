@@ -245,7 +245,7 @@ extension ChatPanelView {
                     files: files,
                     images: images
                 )
-                ExpectedTaskStore.shared.add(task)
+                appState.environment.expectedTasks.add(task)
                 assessExpectedTask(task)
                 return
             }

@@ -60,7 +60,7 @@ extension ChatPanelView {
                 onStop: stopGeneration,
                 isLoading: visibleSessionIsStreaming,
                 attachmentStore: attachmentStore,
-                expectedTaskStore: ExpectedTaskStore.shared,
+                expectedTaskStore: appState.environment.expectedTasks,
                 onForceSendExpectedTask: { executeDeferredInline($0) },
                 showFilePicker: $showFilePicker,
                 messageQueue: messageQueue,

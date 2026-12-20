@@ -151,7 +151,7 @@ package struct ExpectedTasksSection: View {
                 ExpectedTaskCard(
                     task: task,
                     onOpenChild: { childID in openSubagentChat(childID) },
-                    onCancel: { ExpectedTaskDispatcher.shared.cancel(taskID: task.id, sessionID: task.sessionID) },
+                    onCancel: { appState.environment.expectedTaskDispatcher.cancel(taskID: task.id, sessionID: task.sessionID) },
                     onForceSend: onForceSend.map { handler in { handler(task) } }
                 )
             }

@@ -69,6 +69,6 @@ struct InternalModelOnboardingWiringTests {
     @Test("Баннер реактивный: стор наблюдается")
     func bannerObservesStore() throws {
         let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Settings/AgentSettingsView.swift")
-        #expect(source.contains("@ObservedObject private var internalModelStore = InternalModelStore.shared"))
+        #expect(source.contains("private var internalModelStore: InternalModelStore { appState.environment.internalModels }"))
     }
 }

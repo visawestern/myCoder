@@ -11,7 +11,6 @@ import MyCoderStorage
 /// scripted model.
 @MainActor
 package final class ExpectedTaskDispatcher: ObservableObject {
-    package static let shared = ExpectedTaskDispatcher()
 
     /// One child chat run: description, prompt, context → child id, final
     /// text, failure flag.
@@ -37,12 +36,10 @@ package final class ExpectedTaskDispatcher: ObservableObject {
 
     /// - Input: the task store (tests inject an in-memory one), the cap, and
     ///   an optional worker.
-    package init(store: ExpectedTaskStore? = nil,
+    package init(store: ExpectedTaskStore,
          maxConcurrent: Int = 3,
          worker: Worker? = nil) {
-        // Resolved inside the main-actor init: a default argument would be
-        // evaluated in the caller's (possibly nonisolated) context.
-        self.store = store ?? .shared
+        self.store = store
         self.semaphore = AsyncSemaphore(limit: maxConcurrent)
         self.worker = worker ?? Self.defaultWorker
     }

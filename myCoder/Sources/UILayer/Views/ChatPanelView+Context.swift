@@ -37,7 +37,7 @@ extension ChatPanelView {
             attachmentStore: attachmentStore,
             showFilePicker: $showFilePicker,
             messageQueue: messageQueue,
-            expectedTaskStore: ExpectedTaskStore.shared,
+            expectedTaskStore: appState.environment.expectedTasks,
             onSend: sendMessage,
             onStop: stopGeneration,
             isLoading: visibleSessionIsStreaming,
@@ -162,7 +162,7 @@ extension ChatPanelView {
                 pending, contextSummary: summary,
                 onAttempt: { ref, round in
                     Task { @MainActor in
-                        guard round > 1 || ref != InternalModelStore.shared.models.first else { return }
+                        guard round > 1 || ref != appState.environment.internalModels.models.first else { return }
                         let next = L.t(AppLocalizationKey.locOrchestratorThinkingRetry, ref.modelID, "\(round)")
                         self.updateOrchestratorNote(note, to: next, sessionID: sessionID)
                     }
@@ -383,7 +383,7 @@ extension ChatPanelView {
         let orchestrated = appState.contextMode == .orchestrator
         if !orchestrated,
            !GoalActivationLogic.canSetGoal(
-               hasInternalModel: !InternalModelStore.shared.models.isEmpty) {
+               hasInternalModel: !appState.environment.internalModels.models.isEmpty) {
             messageStore.append(Message(
                 role: .assistant,
                 content: L.t(AppLocalizationKey.locGoalNeedsInternalModel),
