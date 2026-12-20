@@ -56,6 +56,105 @@ struct StreamingToolCardArgumentScopeTests {
         #expect(progress.cards.isEmpty)
     }
 
+    @Test("Text and native cards count only the selected directory arguments",
+          arguments: ["args", "arguments", "parameters", "string", "function", "shorthand"])
+    func ordinaryToolByteParity(shape: String) throws {
+        let selected = #"{"path":"docs/пример","nested":{"label":"same fixture"}}"#
+        let encoded = String(decoding: try JSONEncoder().encode(selected), as: UTF8.self)
+        let name = "list_dir"
+        let unrelated = #","metadata":{"path":"outer","note":"wrapper fixture"}}"#
+        let input: String
+        switch shape {
+        case "string": input = #"{"name":"list_dir","arguments":"# + encoded + unrelated
+        case "function":
+            input = #"{"function":{"name":"list_dir","arguments":"# + encoded + #"}"# + unrelated
+        case "shorthand": input = name + " " + selected
+        default: input = #"{"name":"list_dir",""# + shape + #"":"# + selected + unrelated
+        }
+        let native = try #require(StreamingToolCallCardLogic.card(
+            name: name, arguments: selected, startedAt: began, now: began, truncatedByLimit: false))
+        let text = try #require(StreamingToolCallCardLogic.card(
+            from: "```tool\n" + input, startedAt: began, now: began.addingTimeInterval(3)))
+        #expect(text.target == native.target)
+        #expect(text.bytes == native.bytes)
+        #expect(text.bytes == selected.utf8.count)
+        #expect(text.elapsed == 3)
+        #expect(text.preview.isEmpty)
+        #expect(!native.preview.isEmpty)
+    }
+
+    @Test("Append and edit keep the same UTF-8 body and recognized path",
+          arguments: ["append_file", "edit_file"])
+    func fileBodyProjectionUnchanged(name: String) throws {
+        let selected = name == "edit_file"
+            ? #"{"file_path":"a.txt","new_string":"тест😀","old_string":"previous"}"#
+            : #"{"path":"a.txt","content":"тест😀"}"#
+        let wrapped = #"{"name":""# + name + #"","args":"# + selected + #","metadata":{"content":"wrong"}}"#
+        let native = try #require(StreamingToolCallCardLogic.card(
+            name: name, arguments: selected, startedAt: began, now: began, truncatedByLimit: false))
+        let text = try #require(StreamingToolCallCardLogic.card(
+            from: "```tool\n" + wrapped, startedAt: began, now: began))
+        #expect(native.target == "a.txt")
+        #expect(text.target == native.target)
+        #expect(text.bytes == native.bytes)
+        #expect(text.bytes == "тест😀".utf8.count)
+        #expect(text.preview == native.preview)
+        #expect(text.preview == "тест😀")
+    }
+
+    @Test("Incomplete selected arguments retain bytes without showing raw text")
+    func partialOrdinaryToolHasScopedProgress() throws {
+        let selected = #"{"path":"папка"#
+        let wrapped = #"{"name":"list_dir","args":"# + selected
+        let card = try #require(StreamingToolCallCardLogic.card(
+            from: "```tool\n" + wrapped, startedAt: began, now: began.addingTimeInterval(4),
+            truncatedByLimit: true))
+        #expect(card.target == "папка")
+        #expect(card.bytes == selected.utf8.count)
+        #expect(card.elapsed == 4)
+        #expect(card.preview.isEmpty)
+        #expect(card.truncatedByLimit)
+    }
+
+    @Test("Large selected argument objects retain exact bytes and no raw text")
+    func largeCompletedArgumentProgress() throws {
+        let selected = #"{"path":"a.txt","label":""# + String(repeating: "я😀", count: 20_000) + "\"}"
+        let prefix = "```tool\n" + #"{"name":"list_dir","args":"# + selected
+        for suffix in ["", #","metadata":{"content":"do not count"}}"#] {
+            let card = try #require(StreamingToolCallCardLogic.card(
+                from: prefix + suffix, startedAt: began, now: began))
+            #expect(card.target == "a.txt")
+            #expect(card.bytes == selected.utf8.count)
+            #expect(card.preview.isEmpty)
+        }
+    }
+
+    @Test("An oversized malformed shape only contributes display progress")
+    func largeMalformedArgumentIsNotAValidCall() throws {
+        let selected = #"{"path":"a.txt","label":""# + String(repeating: "я😀", count: 20_000) + #"","broken":}"#
+        let block = #"{"name":"list_dir","args":"# + selected + "}"
+        let card = try #require(StreamingToolCallCardLogic.card(
+            from: "```tool\n" + block, startedAt: began, now: began))
+        #expect(card.bytes == selected.utf8.count)
+        #expect(card.target == "a.txt")
+        #expect(card.preview.isEmpty)
+        #expect(WebToolProtocolEmulator.decodeSingleCall(block) == nil)
+    }
+
+    @Test("Unselected or malformed data is not a text tool preview",
+          arguments: [
+            #"{"name":"list_dir","metadata":{"path":"outer"}}"#,
+            #"{"name":"list_dir","args":"not an argument object","metadata":{"path":"outer"}}"#,
+            #"{"name":"list_dir","args":{"path":},"arguments":{"path":"fallback must not override"}}"#
+          ])
+    func ignoresMetadataAndMalformedArguments(input: String) throws {
+        let card = try #require(StreamingToolCallCardLogic.card(
+            from: "```tool\n" + input, startedAt: began, now: began))
+        #expect(card.bytes == 0)
+        #expect(card.target == nil)
+        #expect(card.preview.isEmpty)
+    }
+
     @Test("Типизированные аргументы не берутся из вложенных одиночных объектов")
     func noBackfillFromNestedValues() throws {
         let card = try #require(StreamingToolCallCardLogic.card(name: "write_file",

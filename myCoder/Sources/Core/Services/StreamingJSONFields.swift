@@ -4,13 +4,55 @@ import Foundation
 enum StreamingJSONFields {
     private enum Value {
         case string(String)
-        case object(Int)
+        case object(Range<Int>, complete: Bool)
         case other
 
         var string: String? {
             if case let .string(value) = self { return value }
             return nil
         }
+    }
+
+    /// The already selected display scope; it is never passed to execution.
+    enum ArgumentScope {
+        case object([UInt8], Range<Int>, complete: Bool)
+        case encoded(String)
+        case unavailable
+
+        var byteCount: Int {
+            switch self {
+            case let .object(source, range, complete):
+                let slice = source[range]
+                // This is a progress estimate, not an execution parse. Limit
+                // secondary validation so a complete large argument is never
+                // deserialized again for every following streamed fragment.
+                guard complete, slice.count <= 16 * 1024 else { return slice.count }
+                do {
+                    guard try JSONSerialization.jsonObject(with: Data(slice)) is [String: Any]
+                    else { return 0 }
+                } catch {
+                    return 0
+                }
+                return slice.count
+            case let .encoded(json):
+                return StreamingJSONFields.argumentByteCount(in: json)
+            case .unavailable:
+                return 0
+            }
+        }
+    }
+
+    /// - Input: shorthand or decoded JSON argument text.
+    /// - Output: byte count of its root argument object, if available.
+    /// - What: counts only the selected prefix; rejects malformed small, complete objects.
+    /// - Dependencies: `skipContainer`, `ArgumentScope.byteCount`.
+    static func argumentByteCount(in input: String) -> Int {
+        let source = Array(input.utf8)
+        guard let start = source.firstIndex(where: { $0 > 32 }), source[start] == 123 else { return 0 }
+        var end = start
+        let complete = skipContainer(source, index: &end)
+        guard !complete || !source[end...].contains(where: { $0 > 32 }) else { return 0 }
+        return ArgumentScope.object(source, start..<end, complete: complete).byteCount
     }
 
     /// - Input: частичный JSON аргументов нативного/сокращённого вызова.
@@ -24,25 +66,27 @@ enum StreamingJSONFields {
     }
 
     /// - Input: частичный JSON текстового вызова, иногда с префиксом перед объектом.
-    /// - Output: имя вызова и строки выбранного объекта аргументов.
+    /// - Output: имя, строки и границы выбранного объекта аргументов.
     /// - What: применяет ту же вложенность и приоритет args/arguments/parameters,
     ///   что decodeSingleCall; принимает объект и JSON, переданный строкой.
     /// - Dependencies: members, strings(in:).
-    static func call(in input: String) -> (name: String, arguments: [String: String])? {
+    static func call(in input: String) -> (name: String, arguments: [String: String], scope: ArgumentScope)? {
         let source = Array(input.utf8)
         guard let start = source.firstIndex(of: 123) else { return nil }
         var envelope = members(source, at: start)
-        if envelope["name"] == nil, case let .object(index)? = envelope["function"] {
-            envelope = members(source, at: index)
+        if envelope["name"] == nil, case let .object(range, _)? = envelope["function"] {
+            envelope = members(source, at: range.lowerBound)
         }
         guard let name = envelope["name"]?.string else { return nil }
-        let arguments: [String: String]
         switch envelope["args"] ?? envelope["arguments"] ?? envelope["parameters"] {
-        case let .object(index)?: arguments = members(source, at: index).compactMapValues(\.string)
-        case let .string(json)?: arguments = strings(in: json)
-        default: arguments = [:]
+        case let .object(range, complete)?:
+            return (name, members(source, at: range.lowerBound).compactMapValues(\.string),
+                    .object(source, range, complete: complete))
+        case let .string(json)?:
+            return (name, strings(in: json), .encoded(json))
+        default:
+            return (name, [:], .unavailable)
         }
-        return (name, arguments)
     }
 
     /// - Input: байты частичного JSON и индекс открывающей фигурной скобки.
@@ -80,10 +124,10 @@ enum StreamingJSONFields {
             return .string(quotedString(source, index: &index))
         case 123:
             let start = index
-            skipContainer(source, index: &index)
-            return .object(start)
+            let complete = skipContainer(source, index: &index)
+            return .object(start..<index, complete: complete)
         case 91:
-            skipContainer(source, index: &index)
+            _ = skipContainer(source, index: &index)
             return .other
         default:
             while index < source.count, ![44, 93, 125].contains(source[index]) { index += 1 }
@@ -92,10 +136,10 @@ enum StreamingJSONFields {
     }
 
     /// - Input: байты и индекс открывающей скобки объекта или массива.
-    /// - Output: позиция после парной скобки или в конце неполного среза.
+    /// - Output: найден ли конец контейнера; индекс стоит после него или в конце среза.
     /// - What: пропускает вложенные значения и не считает разделители внутри строк.
     /// - Dependencies: skipQuotedValue.
-    private static func skipContainer(_ source: [UInt8], index: inout Int) {
+    private static func skipContainer(_ source: [UInt8], index: inout Int) -> Bool {
         var depth = 0
         while index < source.count {
             switch source[index] {
@@ -107,8 +151,9 @@ enum StreamingJSONFields {
             default: break
             }
             index += 1
-            if depth == 0 { return }
+            if depth == 0 { return true }
         }
+        return false
     }
 
     /// - Input: байты и индекс открывающей кавычки.
