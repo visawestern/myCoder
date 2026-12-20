@@ -56,8 +56,10 @@ struct ProjectWebToolExecutorErrorBranchesTests {
     @Test("list_dir нечитаемый → error")
     func listDirError() async throws {
         let (ex, _) = try makeExecutor()
+        // Папка вне проекта — внешний источник (книга, п. 8.2): ошибка
+        // остаётся ошибкой (префикс `error`), исходный текст — в обёртке.
         let result = await ex.execute(call("list_dir", ["path": "/no/such/dir"]))
-        #expect(result.hasPrefix("error: cannot list"))
+        #expect(result.hasPrefix("error:") && result.contains("error: cannot list"))
     }
 
     @Test("web_search без query → error")

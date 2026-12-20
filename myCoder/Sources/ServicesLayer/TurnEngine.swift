@@ -85,6 +85,14 @@ package protocol TurnToolExecuting {
     ///   только независимые чтения.
     /// - Dependencies: нет.
     func canRunInParallel(_ call: WebToolCall) async -> Bool
+
+    /// - Input: вызов инструмента.
+    /// - Output: метка внешнего источника, если вывод вызова — недоверенные
+    ///   данные (книга, п. 8.2); nil — вывод доверенный.
+    /// - What: решает, «заражает» ли вызов ход: после такого чтения
+    ///   мутирующие вызовы идут только через `approveAfterExternalRead`.
+    /// - Dependencies: нет.
+    func externalSource(of call: WebToolCall) async -> String?
 }
 
 extension TurnToolExecuting {
@@ -94,6 +102,16 @@ extension TurnToolExecuting {
     ///   доказал, что вызов независим.
     /// - Dependencies: нет.
     package func canRunInParallel(_ call: WebToolCall) async -> Bool { false }
+
+    /// - Input: вызов.
+    /// - Output: метка сетевого источника или MCP; nil для остальных.
+    /// - What: исполнитель без корня проекта не знает его границу — внешними
+    ///   считает только веб, браузер, поиск и MCP. Исполнитель проекта
+    ///   добавляет чтение файлов вне корня.
+    /// - Dependencies: `UntrustedToolOutput.source`.
+    package func externalSource(of call: WebToolCall) async -> String? {
+        UntrustedToolOutput.source(for: call, projectRoot: "")
+    }
 }
 
 /// Ремонт текстового вызова инструмента (книга, п. 2.1, 2.4): внутренняя
@@ -382,11 +400,19 @@ package actor TurnEngine {
             var decisions: [(call: NativeToolCall, callID: String,
                              toolCall: WebToolCall, verdict: TurnApprovalVerdict)] = []
             let approvalBegin = timeline.begin(.approval)
-            for call in calls {
+            // П. 8.2: внешний источник в этом же ответе гейтит мутации ответа —
+            // чтения исполняются раньше последовательных вызовов, поэтому
+            // порядок вызовов в ответе защитой не считается.
+            let batchSources = await externalSources(of: calls)
+            for (index, call) in calls.enumerated() {
                 let arguments = call.emulatedArguments()
                 let callID = call.id.isEmpty ? UUID().uuidString : call.id
                 let toolCall = WebToolCall(name: call.name, arguments: arguments)
-                let gatedBy = WebToolAccessGate.isMutating(toolCall) ? externalSource : nil
+                let neighbourSource = batchSources.enumerated()
+                    .filter { $0.offset != index }
+                    .compactMap { $0.element }
+                    .first
+                let gatedBy = WebToolAccessGate.isMutating(toolCall) ? (externalSource ?? neighbourSource) : nil
                 let verdict: TurnApprovalVerdict
                 if let gatedBy {
                     verdict = await approvals.approveAfterExternalRead(
@@ -461,18 +487,32 @@ package actor TurnEngine {
 
     /// - Input: исполненный вызов, текущий внешний источник и колбэк событий.
     /// - Output: новый внешний источник (прежний, если ничего не изменилось).
-    /// - What: первый источник, прочитанный ходом, запоминается и сообщается
-    ///   подписчику (книга, п. 8.2).
-    /// - Dependencies: `UntrustedToolOutput`.
+    /// - What: первый источник, прочитанный ходом (веб, MCP, файл вне
+    ///   проекта), запоминается и сообщается подписчику (книга, п. 8.2).
+    /// - Dependencies: `TurnToolExecuting.externalSource(of:)`.
     private func recordExternalSource(
         _ call: WebToolCall,
         current: String?,
         onEvent: @escaping @Sendable (TurnEvent) async -> Void
     ) async -> String? {
-        guard current == nil, UntrustedToolOutput.taintsTurn(call),
-              let source = UntrustedToolOutput.source(for: call, projectRoot: "") else { return current }
+        guard current == nil, let source = await executor.externalSource(of: call) else { return current }
         await onEvent(.externalSourceRead(source: source))
         return source
+    }
+
+    /// - Input: вызовы одного ответа модели.
+    /// - Output: метка внешнего источника для каждого вызова (nil — доверенный),
+    ///   в том же порядке.
+    /// - What: источники известны по аргументам до исполнения, поэтому
+    ///   мутация рядом с внешним чтением гейтится ещё на этапе одобрений.
+    /// - Dependencies: `TurnToolExecuting.externalSource(of:)`.
+    private func externalSources(of calls: [NativeToolCall]) async -> [String?] {
+        var sources: [String?] = []
+        for call in calls {
+            sources.append(await executor.externalSource(of: WebToolCall(
+                name: call.name, arguments: call.emulatedArguments())))
+        }
+        return sources
     }
 }
 

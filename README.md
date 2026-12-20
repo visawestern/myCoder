@@ -149,10 +149,12 @@ myCoder/
   TestSupport/          общие тестовые помощники (Common, Storage)
 scripts/                сборка, тесты, линт-ратчет, генератор фактов
 TECHNICAL_SPECIFICATION.md   Canonical product specification by activity
+docs/README.md               Index of the current documents in docs/
   docs/activity-checklists/    Manual code-based checklist for every activity
   docs/FEATURE_SPREADSHEET.csv Canonical user-story/status registry
-  docs/FEATURE_TEST_REPORT.md  Round-by-round verification and error report
-  docs/CONSOLIDATED_PROJECT_REPORT.md  Current project-wide summary
+  docs/FEATURE_TEST_REPORT.md  Historical error report (2026-08-14), codes E01–E08
+  docs/CONSOLIDATED_PROJECT_REPORT.md  Historical project summary (2026-08-22)
+  docs/archive/                Historical plans and reports (not current requirements)
 ```
 
 ## Privacy And Storage
