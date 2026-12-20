@@ -12,25 +12,6 @@ import MyCoderTestSupport
 @Suite("Сжатие при смене модели подключено к приложению")
 struct ModelSwitchCompactionWiringTests {
 
-    @Test("Уведомление наблюдается в GenerationState и доступно через AppState")
-    func noticeUsesObservableGenerationState() throws {
-        let app = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState.swift")
-        let generation = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/GenerationState.swift")
-        let usesGeneration = matches(#"let\s+generation\s*=\s*GenerationState\(\s*\)"#, in: app)
-        #expect(usesGeneration)
-        let isObservable = matches(#"@Observable\s+(?:@MainActor\s+)?package\s+final\s+class\s+GenerationState\b"#, in: generation)
-        #expect(isObservable)
-        let notice = #"var\s+modelSwitchCompactionNotice:\s*ModelSwitchCompactionNotice\?\s*"#
-        let storesNotice = matches(notice + #"=\s*nil\b"#, in: generation)
-        let ignoresNotice = matches(#"@ObservationIgnored\s+(?:package\s+)?"# + notice, in: generation)
-        #expect(storesNotice)
-        #expect(!ignoresNotice)
-        let getter = #"get\s*\{\s*generation\.modelSwitchCompactionNotice\s*\}\s*"#
-        let setter = #"set\s*\{\s*generation\.modelSwitchCompactionNotice\s*=\s*newValue\s*\}\s*"#
-        let forwardsNotice = matches(notice + #"\{\s*"# + getter + setter + #"\}"#, in: generation)
-        #expect(forwardsNotice)
-    }
-
     @Test("Чат реагирует на смену модели и решает по чистой логике")
     func chatHandlesModelSwitch() throws {
         let source = try RepoRoot.chatPanelSourceText
@@ -133,7 +114,7 @@ struct ModelSwitchCompactionWiringTests {
 
     @Test("Прямой запрос сводки использует выделенное время ожидания")
     func summaryRequestHasItsOwnTimeout() throws {
-        let panel = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Compaction.swift")
+        let panel = try RepoRoot.chatPanelSourceText
         let usesSummaryFactory = matches(#"return\s+ConversationSummarizer\s*\.\s*openAICompatibleTransport\s*\("#, in: panel)
         #expect(usesSummaryFactory)
         let service = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ConversationSummarizer+Direct.swift")

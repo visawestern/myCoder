@@ -88,32 +88,39 @@ struct TurnRulePromptTests {
     }
 
     @Test("Архивные указания вызвать недоступный task отключены без потери запрета", arguments: [
-        "You must use the task tool for review.", "Поручи проверку независимому агенту."
+        ("You must use the task tool for review.", "[inactive this turn: task is unavailable] for review."),
+        ("Поручи проверку независимому агенту.",
+         #"[non-executable archive reference; unavailable: task | "Поручи проверку независимому агенту."]"#)
     ])
-    func archiveDelegation(_ clause: String) {
+    func archiveDelegation(_ clause: String, _ projection: String) {
         let ban = "Never use the task tool on shared drafts"
         let output = archivePrompt(ban + "; " + clause)
-        #expect(output.text.contains(ban + "; [non-executable archive reference; unavailable: task | "
-                                     + String(reflecting: clause) + "]"))
+        #expect(output.text.contains(ban + "; " + projection))
+        #expect(!output.text.contains(ban + "; " + clause))
         #expect(!output.contract.names.contains("task"))
     }
 
+    private static let archiveWrites: [(String, String?)] = [
+        ("You must call write_file to draft", "[inactive this turn: write_file is unavailable] to draft"),
+        ("Обязательно используй write_file для черновика", nil),
+        ("When notes are ready, route the export through write_file", nil)
+    ]
+
     @Test("Архивные обязательства и условия к отсутствующим тулзам не становятся рабочим правилом",
-          arguments: [
-            "You must call write_file to draft",
-            "Обязательно используй write_file для черновика",
-            "When notes are ready, route the export through write_file"
-          ])
-    func archiveFallback(_ clause: String) {
+          arguments: archiveWrites)
+    func archiveFallback(_ clause: String, _ explicitProjection: String?) {
+        let ban = "Never use write_file in shared folders"
+        let readAndStyle = "; use read_file to review; keep the note short."
+        let archivePrefix = "[non-executable archive reference; unavailable: write_file | "
         let standalone = archivePrompt(clause + ".")
-        #expect(standalone.text.contains("[non-executable archive reference; unavailable: write_file | "
-                                         + String(reflecting: clause + ".") + "]"))
-        let output = archivePrompt("Never use write_file in shared folders; " + clause
-                                   + "; use read_file to review; keep the note short.")
-        #expect(output.text.contains("Never use write_file in shared folders; "))
-        #expect(output.text.contains("[non-executable archive reference; unavailable: write_file | " + String(reflecting: clause) + "]"))
-        #expect(!output.text.contains("shared folders; " + clause + ";"))
-        #expect(output.text.contains("; use read_file to review; keep the note short."))
+        let expectedStandalone = explicitProjection.map { $0 + "." }
+            ?? archivePrefix + String(reflecting: clause + ".") + "]"
+        let expectedMixed = explicitProjection ?? archivePrefix + String(reflecting: clause) + "]"
+        #expect(standalone.text.contains(expectedStandalone))
+        #expect(!standalone.text.contains("\n" + clause + "."))
+        let output = archivePrompt(ban + "; " + clause + readAndStyle)
+        #expect(output.text.contains(ban + "; " + expectedMixed + readAndStyle))
+        #expect(!output.text.contains(ban + "; " + clause + ";"))
         #expect(output.contract.tools.contains(.readFile))
         #expect(!output.contract.tools.contains(.writeFile))
     }

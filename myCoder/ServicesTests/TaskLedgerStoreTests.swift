@@ -199,11 +199,22 @@ struct TaskLedgerStoreTests {
         ]
     }
 
-    @Test("Ledger попадает в ContextPack дословно и со ссылкой на задачу")
+    private func createUserStoreFixture(in root: URL) throws -> String {
+        let path = "Sources/UserStore.swift"
+        let file = root.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("struct UserStore {}\n".utf8).write(to: file)
+        return path
+    }
+
+    @Test("Ledger передаёт дословную сводку и существующий артефакт")
     func ledgerReachesPack() throws {
         let root = try makeProjectDir()
         defer { cleanup(root) }
-        let ledger = sampleLedger()
+        let livePath = try createUserStoreFixture(in: root)
+        var ledger = sampleLedger()
+        ledger.projectPath = root.path
+        ledger.artifacts = [livePath]
 
         let preparation = SendContextPreparationLogic.prepare(
             message: "продолжай",
@@ -219,7 +230,45 @@ struct TaskLedgerStoreTests {
         #expect(pack.text.contains("## Состояние задачи"))
         #expect(pack.text.contains("Не трогай UserStore.swift — публичный API должен остаться прежним"))
         #expect(pack.text.contains("decision: используем SQLite FTS5"))
+        #expect(pack.text.contains("- Артефакты: \(livePath)"))
         #expect(preparation.modelText.contains("## Состояние задачи"))
+        #expect(preparation.modelText.contains("- Артефакты: \(livePath)"))
+    }
+
+    @Test("Отсутствующий артефакт не уходит модели, а факты и существующий путь сохраняются")
+    func ledgerOmitsMissingArtifactOnlyFromLiveContext() throws {
+        let root = try makeProjectDir()
+        defer { cleanup(root) }
+        let livePath = try createUserStoreFixture(in: root)
+        let missingPath = "Sources/RetiredLedgerArtifact.swift"
+        var ledger = sampleLedger()
+        ledger.projectPath = root.path
+        ledger.artifacts = [livePath, missingPath]
+
+        let preparation = SendContextPreparationLogic.prepare(
+            message: "продолжай",
+            records: [],
+            projectPath: root.path,
+            isEnabled: true,
+            ledger: ledger,
+            priorTurns: priorTurns()
+        )
+
+        let pack = try #require(preparation.pack)
+        let summary = try #require(pack.ledgerSummary)
+        let constraint = try #require(ledger.constraints.first)
+        let decision = try #require(ledger.decisions.first)
+        let goal = try #require(ledger.goal)
+        for text in [summary, pack.text, preparation.modelText] {
+            #expect(text.contains("- Артефакты: \(livePath)"))
+            #expect(text.contains("Файлов из истории задачи сейчас нет на диске: 1"))
+            #expect(!text.contains(missingPath))
+            #expect(text.contains(goal))
+            #expect(text.contains(constraint))
+            #expect(text.contains(decision))
+        }
+        #expect(summary.contains("- Покрытие: 2 сообщений, 1 файлов"))
+        #expect(ledger.summaryText.contains(missingPath), "Filtering the live pack must not erase ledger history.")
     }
 
     @Test("Ledger заменяет сырую историю только когда она действительно длинная")
