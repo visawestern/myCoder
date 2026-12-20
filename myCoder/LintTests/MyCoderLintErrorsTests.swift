@@ -16,6 +16,7 @@ struct MyCoderLintErrorsTests {
         let result = LintRules.unexplainedTryQuestion(path: "A.swift", lines: lines(text))
         #expect(result.map(\.line) == [1, 2, 2])
         #expect(result.first?.rule == "try-question-unexplained")
+        #expect(LintRules.warningRules.contains("try-question-unexplained"))
     }
 
     @Test func explainedTryQuestionIsAccepted() {

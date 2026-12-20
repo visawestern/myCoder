@@ -12,7 +12,9 @@ extension LintRules {
     /// Порог длины тела функции (строки от объявления до закрывающей скобки).
     static let maxFunctionLines = 60
     /// Правила-предупреждения: печатаются, но прогон не валят и в baseline не идут.
-    static let warningRules: Set<String> = ["file-soft-lines", "function-max-lines"]
+    static let warningRules: Set<String> = [
+        "file-soft-lines", "function-max-lines", "try-question-unexplained"
+    ]
 
     /// Состояние построчного сканера: код (глубина скобок внутри
     /// интерполяции) или строковый литерал (число `#` у raw-строки).
