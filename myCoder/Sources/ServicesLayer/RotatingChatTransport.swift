@@ -13,7 +13,9 @@ package final class RotatingChatTransport: ChatTransport {
     private let targets: [RotationTarget]
     private let currentTargets: (@MainActor () -> [RotationTarget])?
     private let authorizeTarget: (@MainActor @Sendable (RotationTarget) throws -> Void)?
-    private let onProviderHealth: (@MainActor @Sendable (String, ProviderHealthState) -> Void)?
+    /// Здоровье провайдера (книга, п. 7.3): отчёт несёт провайдера цели,
+    /// которой ушёл запрос, и момент отправки — не выбор в UI на момент ответа.
+    private let onProviderHealth: (@MainActor @Sendable (ProviderHealthReport) -> Void)?
     private let session: URLSession?
     private let retryNow: RetryNowSignal?
     /// Часы тишины стрима (книга, п. 1.3): порог карточки и её действия.
@@ -44,7 +46,7 @@ package final class RotatingChatTransport: ChatTransport {
     package init(targets: [RotationTarget],
                  currentTargets: (@MainActor () -> [RotationTarget])? = nil,
                  authorizeTarget: (@MainActor @Sendable (RotationTarget) throws -> Void)? = nil,
-                 onProviderHealth: (@MainActor @Sendable (String, ProviderHealthState) -> Void)? = nil,
+                 onProviderHealth: (@MainActor @Sendable (ProviderHealthReport) -> Void)? = nil,
                  session: URLSession? = nil,
                  retryNow: RetryNowSignal? = nil,
                  consoleSessionID: String? = nil,
@@ -152,13 +154,22 @@ package final class RotatingChatTransport: ChatTransport {
                          continuation: AsyncThrowingStream<TransportEvent, Error>.Continuation) async throws -> DirectChatResult {
         // Only this scope knows which provider actually handled the request,
         // including fallback, a failed primary and the successful backup.
+        // The provider and the dispatch moment are captured here, before the
+        // request leaves: a late answer is filed under its own provider.
+        let dispatchedAt = Date()
         do {
             let result = try await send(target: target, request: request, continuation: continuation)
-            if !Task.isCancelled { await onProviderHealth?(target.providerID, .ok) }
+            if !Task.isCancelled {
+                await onProviderHealth?(ProviderHealthReport(
+                    providerID: target.providerID, state: .ok, dispatchedAt: dispatchedAt))
+            }
             return result
         } catch {
             if !Task.isCancelled, !(error is CancellationError), !(error is DirectRouteInvalidated) {
-                await onProviderHealth?(target.providerID, ProviderHealthLogic.classify(error: error))
+                await onProviderHealth?(ProviderHealthReport(
+                    providerID: target.providerID,
+                    state: ProviderHealthLogic.classify(error: error),
+                    dispatchedAt: dispatchedAt))
             }
             throw error
         }
