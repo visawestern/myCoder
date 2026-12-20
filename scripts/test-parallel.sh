@@ -48,8 +48,30 @@ mkdir -p "$OUT" "$TMPROOT"
 
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
     echo "━━━ Сборка тестов"
-    swift build --build-tests 2>&1 | tee "$OUT/build.log" | grep -E "error:|warning:|Compiling|Build complete" | tail -5
-    if [ "${PIPESTATUS[0]}" -ne 0 ]; then
+    swift build --build-tests 2>&1 | tee "$OUT/build.log" \
+        | grep -E '^\[[0-9]+/[0-9]+\] Compiling |^Build complete|^([^:]+:[0-9]+:[0-9]+: )?warning: ' | tail -5
+    build_status=("${PIPESTATUS[@]}")
+    if [ "${build_status[1]}" -ne 0 ]; then
+        echo "Не удалось сохранить журнал сборки: $OUT/build.log" >&2
+        exit 1
+    fi
+    if [ "${build_status[0]}" -ne 0 ]; then
+        # Progress may follow the first error. Show only bounded source
+        # diagnostics from this checkout, without dumping the full log.
+        diagnostics=$(BUILD_LOG_ROOT="$ROOT/" awk '
+            BEGIN { root = ENVIRON["BUILD_LOG_ROOT"] }
+            {
+                line = $0
+                if (index(line, root) == 1) line = substr(line, length(root) + 1)
+                else if (line !~ /^(myCoder\/|Package\.swift:)/) next
+                if (line !~ /\.swift:[0-9]+:[0-9]+: (fatal )?error: / || seen[line]++) next
+                print "  " substr(line, 1, 320)
+                if (++shown == 8) exit
+            }
+        ' "$OUT/build.log")
+        if [ -n "$diagnostics" ]; then
+            printf 'Ошибки компиляции (до 8 строк):\n%s\n' "$diagnostics" >&2
+        fi
         echo "Сборка упала, см. $OUT/build.log" >&2
         exit 1
     fi
