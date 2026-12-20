@@ -108,12 +108,29 @@ package enum ProviderHealthLogic {
         }
     }
 
+    /// - Input: the current provider state and the first presentation date.
+    /// - Output: finite tooltip refresh dates, ending at the actual cooldown deadline.
+    /// - What: schedules second ticks only for a live limit, without restarting the check
+    ///   or making an expired provider look healthy. Bounds the schedule to the recheck window.
+    /// - Dependencies: recheckInterval.
+    package static func tooltipRefreshDates(for state: ProviderHealthState?, now: Date) -> [Date] {
+        guard case .limited(let until, _) = state else { return [] }
+        let remaining = until.timeIntervalSince(now)
+        guard remaining.isFinite, remaining > 0 else { return [] }
+        let span = min(remaining, recheckInterval)
+        let start = max(now, until.addingTimeInterval(-span))
+        var dates = (0..<Int(span.rounded(.up))).map { start.addingTimeInterval(TimeInterval($0)) }
+        if start > now { dates.insert(now, at: 0) }
+        dates.append(until)
+        return dates
+    }
+
     /// - Input: момент проверки и «сейчас».
     /// - Output: «M:SS» до проверки.
     /// - What: короткий обратный отсчёт для статуса.
     /// - Dependencies: нет.
     package static func countdown(_ until: Date, _ now: Date) -> String {
-        let total = max(0, Int(until.timeIntervalSince(now)))
+        let total = Int(max(0, until.timeIntervalSince(now)).rounded(.up))
         return String(format: "%d:%02d", total / 60, total % 60)
     }
 }
