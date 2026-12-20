@@ -32,7 +32,7 @@ package enum ProviderHealthLogic {
     /// - Output: состояние провайдера.
     /// - What: лимит/квота → limited на 5 минут, 401/403 → ключ, 404 →
     ///   недоступен, 5xx/сеть → недоступен, отмена → ok.
-    /// - Dependencies: `ModelRotationLogic.classify`, `ChatConsoleLog.shortError`.
+    /// - Dependencies: `ModelRotationLogic.classify`, `ChatConsoleLog.shortError`, `diagnosticPreview`.
     package static func classify(error: Error, now: Date = Date()) -> ProviderHealthState {
         if error is CancellationError { return .ok }
         if let chat = error as? DirectChatError {
@@ -55,7 +55,7 @@ package enum ProviderHealthLogic {
                     return .limited(until: now.addingTimeInterval(recheckInterval),
                                     claimedReset: ModelRotationLogic.resetDate(from: text, now: now))
                 }
-                return .unavailable(reason: String(text.prefix(80)))
+                return .unavailable(reason: diagnosticPreview(text, characters: 80))
             case .decode, .emptyResponse:
                 return .unavailable(reason: ChatConsoleLog.shortError(chat))
             }
@@ -88,7 +88,7 @@ package enum ProviderHealthLogic {
     /// - Input: состояние и «сейчас».
     /// - Output: подпись для подсказки точки.
     /// - What: лимит показывает обратный отсчёт и заявленный сброс справкой.
-    /// - Dependencies: `countdown`, `ModelRotationLogic.humanDuration`.
+    /// - Dependencies: `countdown`, `ModelRotationLogic.humanDuration`, `diagnosticPreview`.
     package static func label(for state: ProviderHealthState?, now: Date = Date()) -> String {
         guard let state else { return L.t("no recent answer") }
         switch state {
@@ -104,8 +104,20 @@ package enum ProviderHealthLogic {
         case .keyRejected:
             return L.t("API key rejected")
         case .unavailable(let reason):
-            return L.t("unavailable: %@", reason)
+            return L.t("unavailable: %@", diagnosticPreview(reason, characters: 200))
         }
+    }
+
+    /// - Input: untrusted diagnostic text and its display limit.
+    /// - Output: safe preview, or a fixed marker when the diagnostic is oversized.
+    /// - What: masks before truncation so a partial secret never reaches the tooltip.
+    /// - Dependencies: RawDiagnosticRedaction.
+    private static func diagnosticPreview(_ reason: String, characters: Int) -> String {
+        let maximumInspectionBytes = 512 * 1024
+        guard reason.utf8.prefix(maximumInspectionBytes + 1).count <= maximumInspectionBytes else {
+            return "…[masked]"
+        }
+        return String(RawDiagnosticRedaction.redact(reason).prefix(characters))
     }
 
     /// - Input: the current provider state and the first presentation date.
