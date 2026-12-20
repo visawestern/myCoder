@@ -15,15 +15,6 @@ import MyCoderTestSupport
 @Suite("Бюджет impact-прохода в предпросмотре контекста")
 struct ContextPreviewBudgetTests {
 
-    @Test("Предпросмотр ограничивает impact-проход бюджетом")
-    func previewBoundsImpactPass() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ContextPreviewService.swift")
-        #expect(source.contains("ImpactBudget.runSync("))
-        #expect(source.contains("ImpactAnalyzer.report("))
-        #expect(!source.contains("Task.detached(priority: .utility) { () -> ImpactReport? in"),
-                "неограниченный detached-проход должен быть убран")
-    }
-
     @Test("Проводка отправки тоже под бюджетом — оба пути одинаковы")
     func sendUsesTheSameBudget() throws {
         let source = try RepoRoot.chatPanelSourceText

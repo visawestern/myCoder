@@ -31,21 +31,21 @@ package enum StreamingWritePolicy {
     }
 }
 
-/// Коалесцирует записи стриминговых сообщений: хранит последний снимок по id,
+/// Коалесцирует записи: хранит последний снимок по паре «чат, id сообщения»,
 /// пишет по переднему фронту, а для «хвоста» (если чанки внезапно кончились)
 /// планирует один отложенный сброс. Вся работа происходит на главном потоке.
 package final class StreamingMessageWriter {
 
-    private struct Snapshot {
-        package let message: Message
-        package let sessionID: String
+    private struct WriteKey: Hashable {
+        let sessionID: String
+        let messageID: String
     }
 
     private let write: (Message, String) -> Void
     private let clock: () -> TimeInterval
     private let schedule: (TimeInterval, @escaping () -> Void) -> Void
-    private var pending: [String: Snapshot] = [:]
-    private var lastWrite: [String: TimeInterval] = [:]
+    private var pending: [WriteKey: Message] = [:]
+    private var lastWrite: [WriteKey: TimeInterval] = [:]
     private var timerScheduled = false
 
     package init(write: @escaping (Message, String) -> Void,
@@ -62,18 +62,19 @@ package final class StreamingMessageWriter {
     /// - Input: `message` — Message, `sessionID` — String
     /// - Output: нет
     /// - What: Зарегистрировать новое состояние сообщения.
-    /// - Dependencies: `Message`, `StreamingWritePolicy.shouldWriteNow`, `Snapshot`
+    /// - Dependencies: `Message`, `StreamingWritePolicy.shouldWriteNow`, `WriteKey`
     package func note(_ message: Message, sessionID: String) {
         guard !sessionID.isEmpty else { return }
+        let key = WriteKey(sessionID: sessionID, messageID: message.id)
         let now = clock()
         let immediate = StreamingWritePolicy.shouldWriteNow(
             isStreaming: message.isStreaming,
             isFinished: message.isFinished,
             now: now,
-            lastWrite: lastWrite[message.id]
+            lastWrite: lastWrite[key]
         )
         // Сначала всегда обновляем снимок, чтобы сброс унёс самый свежий текст.
-        pending[message.id] = Snapshot(message: message, sessionID: sessionID)
+        pending[key] = message
         if immediate {
             flush(at: now)
         } else {
@@ -82,13 +83,14 @@ package final class StreamingMessageWriter {
     }
 
     /// Сообщение удалено/заменено — отложенная запись больше не нужна.
-    /// - Input: `id` — String
-    /// - Output: нет
-    /// - What: Сообщение удалено/заменено — отложенная запись больше не нужна.
-    /// - Dependencies: нет
-    package func cancel(id: String) {
-        pending.removeValue(forKey: id)
-        lastWrite.removeValue(forKey: id)
+    /// - Input: id сообщения и его исходный чат.
+    /// - Output: нет.
+    /// - What: отменяет отложенную запись только этого сообщения в этом чате.
+    /// - Dependencies: `WriteKey`.
+    package func cancel(id: String, sessionID: String) {
+        let key = WriteKey(sessionID: sessionID, messageID: id)
+        pending.removeValue(forKey: key)
+        lastWrite.removeValue(forKey: key)
     }
 
     /// Принудительно сбросить всё перед переключением чата, загрузкой истории
@@ -110,9 +112,9 @@ package final class StreamingMessageWriter {
         let batch = pending
         pending.removeAll(keepingCapacity: true)
         timerScheduled = false
-        for (id, snapshot) in batch {
-            write(snapshot.message, snapshot.sessionID)
-            lastWrite[id] = now
+        for (key, message) in batch {
+            write(message, key.sessionID)
+            lastWrite[key] = now
         }
     }
 

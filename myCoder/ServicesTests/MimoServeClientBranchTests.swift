@@ -3,6 +3,7 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 /// Непокрытые ветви `MimoServeClient` через инъецированную `URLSession`
 /// (URLProtocol-фейк, без сети). Уникальный хост на сценарий — parallel
@@ -67,6 +68,24 @@ struct MimoServeClientBranchTests {
             options: MessageSendOptions(agent: "build", modelID: nil, providerID: nil,
                                         variant: nil, messageID: nil, permission: nil)
         )
+    }
+
+    @Test("MiMo request diagnostics record only byte count, never URL, session or body")
+    func sendLogsOnlyByteCount() async throws {
+        let h = host()
+        FakeProtocol.register(host: h, status: 200, body: Data(msgJSON.utf8))
+        let parts: [MessageContentPart] = [.text("fixture private prompt Пример 🐱")]
+        let options = MessageSendOptions(agent: "build", modelID: "fixture-model", providerID: "fixture-provider")
+        let expectedBytes = try options.requestBody(parts: parts).encoded().count
+        let trace = SendableBox<[String]>([])
+
+        let messages = try await client(h).sendMessage(
+            sessionID: "fixture-session-no-log", parts: parts, options: options,
+            recordRequestTrace: { entry in trace.mutate { $0.append(entry) } }
+        )
+
+        #expect(messages.first?.textContent == "hi")
+        #expect(trace.value == ["[MiMo REQ] POST bodyBytes=\(expectedBytes)"])
     }
 
     @Test("sendMessage: ответ true → пустой массив")

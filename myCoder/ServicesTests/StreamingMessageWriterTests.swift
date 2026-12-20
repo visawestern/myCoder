@@ -115,9 +115,41 @@ struct StreamingMessageWriterTests {
         let writer = makeWriter(spy, clock, scheduler)
         writer.note(streaming("a"), sessionID: "s1")
         writer.note(streaming("ab"), sessionID: "s1")
-        writer.cancel(id: "live")
+        writer.cancel(id: "live", sessionID: "s1")
         scheduler.fire()
         #expect(spy.writes.count == 1)
+    }
+
+    @Test("Matching IDs in different chats retain independently queued snapshots")
+    func coalescingKeepsBothChatSnapshots() {
+        let (spy, clock, scheduler) = (Spy(), Clock(), Scheduler())
+        let writer = makeWriter(spy, clock, scheduler)
+        writer.note(streaming("a0"), sessionID: "a")
+        writer.note(streaming("b0"), sessionID: "b")
+        writer.note(streaming("a1"), sessionID: "a")
+        writer.note(streaming("b1"), sessionID: "b")
+        #expect(scheduler.scheduledCount == 1)
+
+        scheduler.fire()
+
+        #expect(spy.writes.filter { $0.sessionID == "a" }.map(\.content) == ["a0", "a1"])
+        #expect(spy.writes.filter { $0.sessionID == "b" }.map(\.content) == ["b0", "b1"])
+    }
+
+    @Test("Cancelling one chat leaves the other chat's same-ID pending snapshot")
+    func cancellationKeepsOtherChatSnapshot() {
+        let (spy, clock, scheduler) = (Spy(), Clock(), Scheduler())
+        let writer = makeWriter(spy, clock, scheduler)
+        writer.note(streaming("a0"), sessionID: "a")
+        writer.note(streaming("b0"), sessionID: "b")
+        writer.note(streaming("a1"), sessionID: "a")
+        writer.note(streaming("b1"), sessionID: "b")
+        writer.cancel(id: "live", sessionID: "a")
+
+        scheduler.fire()
+
+        #expect(spy.writes.filter { $0.sessionID == "a" }.map(\.content) == ["a0"])
+        #expect(spy.writes.filter { $0.sessionID == "b" }.map(\.content) == ["b0", "b1"])
     }
 
     @Test("Политика: финал всегда пишется, стриминг — только по интервалу")

@@ -324,7 +324,11 @@ package struct ModelRotationRunner {
         }
         let reason: ModelCooldownReason
         switch error as? DirectChatError {
-        case .http(401, _), .http(403, _): reason = .credentialsRejected
+        case .http(401, _): reason = .credentialsRejected
+        case .http(403, _):
+            // Some providers use 403 for exhausted quota as well as rejected
+            // permissions. Keep the status aligned with the rotation decision.
+            if case .limit = kind { reason = .rateLimited } else { reason = .credentialsRejected }
         case .http(404, _): reason = .notFound
         default:
             if case .limit = kind { reason = .rateLimited } else { reason = .unavailable }

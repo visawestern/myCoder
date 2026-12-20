@@ -71,7 +71,8 @@ package enum ModelRotationLogic {
                 return .limit(resetAt: resetDate(from: text, now: now))
             case .http(let status, let body):
                 if status >= 400, ![401, 402, 403, 404, 429].contains(status), isOversizedRequest(body) { return .oversizedRequest }
-                if status == 429 || status == 402 || mentionsLimit(body) {
+                // 403 can mean insufficient permissions as well as credits.
+                if status == 429 || status == 402 || mentionsLimit(body, acceptsBareInsufficient: status != 403) {
                     return .limit(resetAt: resetDate(from: body, now: now))
                 }
                 if [401, 403, 404].contains(status) { return .broken }
@@ -115,11 +116,16 @@ package enum ModelRotationLogic {
         return classify(chat) == .broken && ![401, 403, 404].contains(status) && retryHint(body) == nil
     }
 
-    /// - Input: текст ошибки. - Output: true — текст говорит о лимите или квоте.
-    /// - What: распознаёт типичные фразы провайдеров. - Dependencies: нет.
-    package static func mentionsLimit(_ text: String) -> Bool {
+    /// - Input: текст ошибки и разрешение считать голое insufficient признаком лимита.
+    /// - Output: true, если текст указывает на лимит или квоту.
+    /// - What: 403 требует контекста квоты; insufficient scope не доказывает лимит.
+    /// - Dependencies: нет.
+    package static func mentionsLimit(_ text: String, acceptsBareInsufficient: Bool = true) -> Bool {
         let lower = text.lowercased()
-        return ["rate limit", "rate_limit", "ratelimit", "quota", "insufficient", "credits",
+        if acceptsBareInsufficient && lower.contains("insufficient") { return true }
+        return ["rate limit", "rate_limit", "ratelimit", "quota", "credits",
+                "insufficient credit", "insufficient balance", "insufficient funds",
+                "insufficient_credit", "insufficient_balance", "insufficient_funds",
                 "too many requests", "limit exceeded", "usage limit", "resource_exhausted",
                 "free_tier", "free tier"]
             .contains { lower.contains($0) }

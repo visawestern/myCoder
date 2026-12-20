@@ -59,22 +59,13 @@ struct ContextCollectionBudgetTests {
         #expect(budget == 0)
     }
 
-    /// Both collection paths (real send and preview) must spend from the same
-    /// shared budget instead of handing the impact pass the full 300 s after
-    /// the planner has already used its own.
-    @Test("Оба пути сбора тратят общий бюджет, а не каждый свой")
-    func bothPathsSpendTheSharedBudget() throws {
-        let sources: [(String, String)] = [
-            ("ChatPanelView (все модули)", try RepoRoot.chatPanelSourceText),
-            ("myCoder/Sources/ServicesLayer/ContextPreviewService.swift",
-             try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ContextPreviewService.swift")),
-        ]
-        for (path, source) in sources {
-            #expect(source.contains("ContextCollectionBudget.stageBudget("),
-                    "\(path): стадии должны брать бюджет из общего остатка")
-            #expect(!source.contains("budget: .seconds(ImpactBudget.defaultBudget)"),
-                    "\(path): impact-проход не должен получать полные 300 с поверх уже потраченного времени")
-        }
+    /// The preview path has its own behavioral budget tests. Keep the UI
+    /// send-path guard until that entry point has comparable timed coverage.
+    @Test("Отправка тратит общий бюджет, а не полные 300 с на каждую стадию")
+    func sendSpendsTheSharedBudget() throws {
+        let source = try RepoRoot.chatPanelSourceText
+        #expect(source.contains("ContextCollectionBudget.stageBudget("))
+        #expect(!source.contains("budget: .seconds(ImpactBudget.defaultBudget)"))
     }
 
     /// The preview endpoint waits for the whole pipeline plus the response.

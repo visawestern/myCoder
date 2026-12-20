@@ -7,13 +7,13 @@ extension AppState {
     /// - What: пропускает записи на чат, который уже открыт или которого
     ///   больше нет в базе; возвращает первую восстанавливаемую. Если таких
     ///   нет — сообщает об этом и очищает стек от мёртвых записей.
-    /// - Dependencies: `ChatTabStripLogic.inserting`, `DatabaseBridge.sessionExists`,
+    /// - Dependencies: `ChatTabStripLogic.inserting`, the window's `databaseBridge`,
     ///   `selectChatTab`.
     @MainActor
     /// - Input: нет
     /// - Output: нет
     /// - What: Возвращает последнюю закрытую вкладку (меню «Вернуть закрытую вкладку»).
-    /// - Dependencies: `DatabaseBridge.shared`, `ChatTabStripLogic.inserting`, `No`
+    /// - Dependencies: `databaseBridge`, `ChatTabStripLogic.inserting`, `selectChatTab`.
     package func reopenClosedChatTab() {
         var stack = recentlyClosedChatTabs
         while let entry = stack.popLast() {
@@ -25,7 +25,7 @@ extension AppState {
                 return
             }
             let exists = liveSession(forChatTab: entry.id) != nil
-                || DatabaseBridge.shared.sessionExists(id: entry.id)
+                || databaseBridge.sessionExists(id: entry.id)
             // Мёртвая запись: молча выбрасывается, пробуем следующую.
             guard exists else { continue }
             openChatTabs = ChatTabStripLogic.inserting(openChatTabs, entry,
@@ -66,13 +66,13 @@ extension AppState {
     /// - What: вкладка уходит, только если чат не загружен и БД точно
     ///   ответила «нет»; при ошибке БД вкладка остаётся.
     /// - Dependencies: `ChatTabStripLogic.pruningDeleted`, `liveSession`,
-    ///   `DatabaseBridge.sessionExistence`.
+    ///   the window's `databaseBridge`.
     @MainActor
     package func pruneDeletedChatTabs() {
         let pruned = ChatTabStripLogic.pruningDeleted(
             openChatTabs,
             isLive: { self.liveSession(forChatTab: $0) != nil },
-            existsInStore: { DatabaseBridge.shared.sessionExistence(id: $0) })
+            existsInStore: { self.databaseBridge.sessionExistence(id: $0) })
         guard pruned != openChatTabs else { return }
         openChatTabs = pruned
         persistChatTabs()
@@ -84,11 +84,11 @@ extension AppState {
     /// - Input: нет
     /// - Output: нет
     /// - What: То же для стека «недавно закрытых»: мёртвые записи не должны воскреснуть после рестарта.
-    /// - Dependencies: `DatabaseBridge.shared`
+    /// - Dependencies: the window's `databaseBridge`.
     package func pruneRecentlyClosedTabs() {
         let pruned = recentlyClosedChatTabs.filter { tab in
             liveSession(forChatTab: tab.id) != nil
-                || DatabaseBridge.shared.sessionExistence(id: tab.id) != false
+                || databaseBridge.sessionExistence(id: tab.id) != false
         }
         guard pruned != recentlyClosedChatTabs else { return }
         recentlyClosedChatTabs = pruned

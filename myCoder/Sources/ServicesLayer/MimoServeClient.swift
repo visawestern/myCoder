@@ -194,23 +194,19 @@ open class MimoServeClient {
         try await post(.createSession, body: ["title": title])
     }
     
-    /// - Input: сессия, части, опции отправки, параметры модели.
+    /// - Input: сессия, части, опции, параметры модели и приёмник диагностических метаданных.
     /// - Output: сообщения ответа.
-    /// - What: собирает тело и POST-ит сообщение, обрабатывая ошибки.
-    /// - Dependencies: `MimoEndpoint`, `MessageSendOptions`, `ModelCallParameters`.
+    /// - What: отправляет полное тело модели, но в диагностике оставляет только число байт.
+    /// - Dependencies: `MimoEndpoint`, `MessageSendOptions`, `StreamDiagnostics`.
     package func sendMessage(
         sessionID: String,
         parts: [MessageContentPart],
         options: MessageSendOptions,
-        parameters: ModelCallParameters = ModelCallParameters()
+        parameters: ModelCallParameters = ModelCallParameters(),
+        recordRequestTrace: @Sendable (String) -> Void = { StreamDiagnostics.log($0) }
     ) async throws -> [MimoMessageResponse] {
         let data = try options.requestBody(parts: parts, parameters: parameters).encoded()
-        if StreamDiagnostics.isEnabled {
-            StreamDiagnostics.log(
-                "[REQ] \(url(for: .sessionPrompt(sessionID))) body=\(String(data: data, encoding: .utf8) ?? "")",
-                channel: .sse
-            )
-        }
+        recordRequestTrace("[MiMo REQ] POST bodyBytes=\(data.count)")
         let url = url(for: .sessionPrompt(sessionID))
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
