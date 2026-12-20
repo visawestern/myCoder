@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import SQLite
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
@@ -190,6 +191,42 @@ struct TaskLedgerStoreTests {
         #expect(try store.load(sessionID: "s1")?.openQuestions == ["Новый вопрос?"])
     }
 
+    @Test("Ledger хранит одинаковые id сессий в разных пространствах проекта")
+    func ledgerNamespacesShareOnlyTheConnection() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ledger-namespaces-\(UUID().uuidString)", isDirectory: true)
+        let manager = try ProjectDatabaseManager.createInMemory(
+            projectPath: root.appendingPathComponent("a").path)
+        let store = try manager.makeLedgerStore()
+        let usesProjectConnection = store.db === manager.db
+        #expect(usesProjectConnection)
+        let matchingTables = try manager.db.scalar(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?",
+            "\(manager.tablePrefix)_task_ledgers") as? Int64
+        #expect(matchingTables == 1)
+
+        let otherPath = root.appendingPathComponent("b").path
+        let otherPrefix = ProjectTableNamespace.tablePrefix(
+            projectID: IdentifierNormalization.projectID(for: ChatSession.normalizedPath(otherPath)))
+        try #require(otherPrefix != manager.tablePrefix)
+        try TaskLedgerStore.createSchema(manager.db, prefix: otherPrefix)
+        let otherStore = TaskLedgerStore(db: manager.db, prefix: otherPrefix)
+
+        var first = sampleLedger()
+        first.projectPath = manager.projectPath
+        var second = first
+        second.projectPath = otherPath
+        second.goal = "Независимая цель второго проекта"
+        try store.save(first)
+        #expect(try otherStore.load(sessionID: first.sessionID) == nil)
+        try otherStore.save(second)
+
+        #expect(try store.load(sessionID: first.sessionID) == first)
+        #expect(try otherStore.load(sessionID: second.sessionID) == second)
+        #expect(try store.count() == 1)
+        #expect(try otherStore.count() == 1)
+    }
+
     // MARK: - T3: pack and history replacement
 
     private func priorTurns() -> [ChatHistoryBuilder.Turn] {
@@ -338,8 +375,5 @@ struct TaskLedgerStoreTests {
     func schemaWiring() throws {
         let source = try RepoRoot.projectDatabaseSourceText
         #expect(source.contains("func makeLedgerStore()"))
-        let store = try RepoRoot.sourceText("myCoder/Sources/Storage/TaskLedgerStore.swift")
-        #expect(store.contains("task_ledgers"))
-        #expect(store.contains("createSchema"))
     }
 }
