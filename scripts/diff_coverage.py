@@ -13,12 +13,15 @@
 Код выхода 1, если покрытие изменённых строк ниже порога; 2 — если нет достоверного отчёта.
 """
 import argparse
-import re
-import sys
+from functools import lru_cache
 from pathlib import Path
+import re
+import subprocess
+import sys
+from tempfile import TemporaryFile
 
 
-def parse_lcov(text, *, is_measured_path=None):
+def parse_lcov(text, *, is_measured_path=None, verify_measured_path=None):
     """- Input: lcov из `llvm-cov export -format=lcov`, необязательная проверка пути.
     - Output: {файл: {строка: попаданий}}.
     - What: читает DA-записи только из завершённых записей файлов."""
@@ -45,12 +48,13 @@ def parse_lcov(text, *, is_measured_path=None):
                 "LF": len(executable),
                 "LH": sum(hits > 0 for hits in executable.values()),
             }
-            for field, count in totals.items():
-                if actual_totals[field] == count:
-                    continue
-                if (is_measured_path is None or is_measured_path(current)
-                        or not unmeasured_summary_can_overcount(totals, actual_totals)):
-                    raise ValueError(f"строка {position}: итог {field} не совпадает с DA")
+            mismatch = next((field for field, count in totals.items()
+                             if actual_totals[field] != count), None)
+            if mismatch is not None:
+                if (is_measured_path is None or not summary_can_overcount(totals, actual_totals)
+                        or (is_measured_path(current) and
+                            (verify_measured_path is None or not verify_measured_path(current, executable)))):
+                    raise ValueError(f"строка {position}: итог {mismatch} не совпадает с DA")
             files.setdefault(current, {}).update(executable)
             current = None
         elif line.startswith(("DA:", "LF:", "LH:")):
@@ -76,11 +80,11 @@ def parse_lcov(text, *, is_measured_path=None):
     return files
 
 
-def unmeasured_summary_can_overcount(totals, actual):
+def summary_can_overcount(totals, actual):
     """- Input: LLVM file summary and counts from complete per-line records.
-    - Output: whether a nonempty unscored record has a plausible additive summary.
+    - Output: whether a nonempty record has a plausible additive summary.
     - What: LLVM emits DA from merged file coverage and LF/LH from function
-      summaries. Their overcount outside the diff cannot affect its threshold.
+      summaries. A mismatch on the diff still needs independent line evidence.
     - Dependencies: нет.
     """
     if not actual["LF"] or "LF" not in totals or "LH" not in totals:
@@ -88,6 +92,69 @@ def unmeasured_summary_can_overcount(totals, actual):
     extra_lines = totals["LF"] - actual["LF"]
     extra_hits = totals["LH"] - actual["LH"]
     return 0 <= extra_hits <= extra_lines
+
+
+_LLVM_ROW = re.compile(r"^ *([1-9][0-9]*)\| *([^ |]*) *\|(.*)$")
+_LLVM_COUNT = re.compile(r"(?:[0-9]+|[0-9]+(?:\.[0-9]+)?[kKMGTPEZY])")
+_MAX_SWIFT_SOURCE_BYTES = 1024 * 1024
+_MAX_LLVM_VIEW_BYTES = 2 * 1024 * 1024
+
+
+def llvm_view_line_counts(view, source):
+    """Parse a single-file LLVM view only if it shows the exact source, once and in order."""
+    physical = source.splitlines()
+    rendered = view.rstrip("\n").splitlines()
+    if not physical or len(rendered) != len(physical):
+        return None
+    counts = {}
+    for number, (line, original) in enumerate(zip(rendered, physical), 1):
+        fields = _LLVM_ROW.fullmatch(line)
+        if fields is None or fields[1] != str(number) or fields[3] != original:
+            return None
+        raw = fields[2]
+        if raw:
+            if not _LLVM_COUNT.fullmatch(raw):
+                return None
+            # LLVM abbreviates large counts. For those, it is only the
+            # nonzero bit, not its printed magnitude, that is lossless.
+            counts[number] = float(raw[:-1]) > 0 if raw[-1].isalpha() else int(raw)
+    return counts
+
+
+def native_line_verifier(root, binary, profile):
+    """Build a fail-closed secondary check using the export's same binary and profile."""
+    root = Path(root).resolve()
+
+    @lru_cache(maxsize=16)
+    def load(path):
+        try:
+            path = Path(path).resolve(strict=True)
+            path.relative_to(root)
+            with path.open("rb") as original:
+                source = original.read(_MAX_SWIFT_SOURCE_BYTES + 1)
+            if len(source) > _MAX_SWIFT_SOURCE_BYTES:
+                return None
+            args = ["xcrun", "llvm-cov", "show", str(binary), "-instr-profile", str(profile),
+                    "--format=text", "--color=false", "--show-line-counts", "--show-regions=false",
+                    "--show-expansions=false", "--show-instantiations=false", "--sources", str(path)]
+            with TemporaryFile() as output:
+                subprocess.run(args, cwd=root, check=True, timeout=15,
+                               stdout=output, stderr=subprocess.DEVNULL)
+                output.seek(0)
+                view = output.read(_MAX_LLVM_VIEW_BYTES + 1)
+            if len(view) > _MAX_LLVM_VIEW_BYTES:
+                return None
+            return llvm_view_line_counts(view.decode("utf-8"), source.decode("utf-8"))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
+
+    def verify(path, executable):
+        counts = load(path)
+        return (counts is not None and counts.keys() == executable.keys()
+                and all(count == (executable[line] > 0 if type(count) is bool else executable[line])
+                        for line, count in counts.items()))
+
+    return verify
 
 
 _HUNK_HEADER = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?:.*)$")
@@ -298,6 +365,8 @@ def main(argv=None):
     parser.add_argument("--lcov")
     parser.add_argument("--diff")
     parser.add_argument("--root", default=".")
+    parser.add_argument("--llvm-binary", help="тот же бинарник, что использовал llvm-cov export")
+    parser.add_argument("--llvm-profile", help="тот же profdata, что использовал llvm-cov export")
     parser.add_argument("--threshold", type=float, default=95.0)
     parser.add_argument("--selftest", action="store_true")
     args = parser.parse_args(argv)
@@ -312,10 +381,15 @@ def main(argv=None):
     except ValueError as error:
         parser.error(str(error))
     measured = {path for path in changed if path.endswith(".swift")}
+    if (args.llvm_binary is None) != (args.llvm_profile is None):
+        parser.error("--llvm-binary и --llvm-profile требуются вместе")
+    verifier = (native_line_verifier(args.root, args.llvm_binary, args.llvm_profile)
+                if args.llvm_binary is not None else None)
     try:
         coverage = parse_lcov(
             Path(args.lcov).read_text(encoding="utf-8"),
             is_measured_path=lambda source: relative(source, args.root) in measured,
+            verify_measured_path=verifier,
         )
     except (OSError, UnicodeError) as error:
         parser.error(f"не удалось прочитать отчёт LCOV ({type(error).__name__})")

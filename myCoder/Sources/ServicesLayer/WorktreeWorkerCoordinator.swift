@@ -157,7 +157,8 @@ package final class WorktreeWorkerCoordinator {
         case .conflict(let reason):
             return .notMerged("merge conflict: \(reason)")
         case .testsFailed(let output):
-            return .notMerged("tests failed: \(String(output.prefix(300)))")
+            let preview = SecretRedactor.redact(output).prefix(300)
+            return .notMerged("tests failed: \(preview)")
         case .rollbackFailed(let reason):
             return .notMerged("rollback failed: \(reason)")
         }

@@ -7,8 +7,9 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from diff_coverage import changed_lines
+from diff_coverage import changed_lines, llvm_view_line_counts, native_line_verifier, parse_lcov
 
 
 PARSER = Path(__file__).with_name("diff_coverage.py").resolve()
@@ -183,6 +184,45 @@ class DiffCoverageGitTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                 self.assertIn("отчёт LCOV", result.stderr)
                 self.assertEqual(result.stdout, "")
+
+    def test_llvm_view_requires_exact_physical_lines(self):
+        rendered = "    1|      1|one\n    2|       |two\n    3|  12.0k|three\n"
+        self.assertEqual(llvm_view_line_counts(rendered, "one\ntwo\nthree\n"), {1: 1, 3: True})
+        for bad in (rendered.replace("two", "wrong"),
+                    rendered.replace("    2|", "    3|"),
+                    rendered.replace("    2|       |two\n", ""),
+                    rendered.replace("12.0k", "-1")):
+            with self.subTest(view=bad):
+                self.assertIsNone(llvm_view_line_counts(bad, "one\ntwo\nthree\n"))
+
+    def test_measured_overcount_requires_complete_matching_native_lines(self):
+        source = self.write("Tests/Changed.swift", "one\ntwo\nthree\n")
+        binary = "/fixture binary"
+        profile = "/fixture profile"
+        records = f"SF:{source}\nDA:1,1\nDA:3,0\nLF:4\nLH:2\nend_of_record\n"
+        view = b"    1|      1|one\n    2|       |two\n    3|      0|three\n"
+
+        def show(args, *, stdout, **kwargs):
+            self.assertEqual(args[:4], ["xcrun", "llvm-cov", "show", binary])
+            self.assertEqual(args[4:6], ["-instr-profile", profile])
+            self.assertEqual(args[-2:], ["--sources", str(source)])
+            stdout.write(view)
+
+        with patch("diff_coverage.subprocess.run", side_effect=show) as invoked:
+            verifier = native_line_verifier(self.root, binary, profile)
+            opts = {"is_measured_path": lambda _: True, "verify_measured_path": verifier}
+            self.assertEqual(parse_lcov(records, **opts), {str(source): {1: 1, 3: 0}})
+            for bad in (records.replace("DA:3,0\n", ""),
+                        records.replace("DA:3,0", "DA:2,0"),
+                        records.replace("DA:3,0", "DA:3,1"),
+                        records.replace("DA:3,0", "DA:1,0")):
+                with self.subTest(record=bad), self.assertRaises(ValueError):
+                    parse_lcov(bad, **opts)
+            self.assertEqual(invoked.call_count, 1)
+        with patch("diff_coverage.subprocess.run", side_effect=subprocess.TimeoutExpired("llvm-cov", 15)):
+            verifier = native_line_verifier(self.root, binary, profile)
+            with self.assertRaises(ValueError):
+                parse_lcov(records, is_measured_path=lambda _: True, verify_measured_path=verifier)
 
     def test_coverage_path_lookup_failure_does_not_use_existing_products(self):
         source = self.write("Measure.swift", "func measure() -> Int { 0 }\n")

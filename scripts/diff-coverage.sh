@@ -46,4 +46,6 @@ python3 "$ROOT/scripts/diff_coverage.py" \
     --lcov "$CODECOV_DIR/coverage.lcov" \
     --diff "$CODECOV_DIR/change.diff" \
     --root "$ROOT" \
+    --llvm-binary "$BINARY" \
+    --llvm-profile "$PROFDATA" \
     --threshold "$THRESHOLD"
