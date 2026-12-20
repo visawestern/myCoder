@@ -3,6 +3,7 @@ import Foundation
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 /// F71 — the sidebar is one tree: every project is a row with its chats as
 /// children, and every chat without a project is its own top-level row. No
@@ -118,9 +119,8 @@ struct SidebarTreeBuilderTests {
     }
 
     @Test func pinStoreRoundTripsThroughDefaults() {
-        let suite = "SidebarTreeBuilderTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = TestDefaults("SidebarTreeBuilderTests")
+        defer { defaults.removeDomain() }
 
         let ids: Set<String> = [SidebarPinID.project("p1"), SidebarPinID.chat("c1")]
         SidebarPinStore.save(ids, defaults: defaults)

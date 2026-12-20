@@ -3,6 +3,7 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderServices
 @testable import MyCoderServicesLogging
+import MyCoderTestSupport
 
 @Suite("Маскирование до сериализации (8.1)")
 struct SecretExportTests {
@@ -38,9 +39,8 @@ struct SecretExportTests {
 
     @Test("Формы JSON со слешем и без него не оставляют ключ из пула в логе")
     func poolToLog() throws {
-        let domain = "com.mycoder.tests.redaction." + UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: domain))
-        defer { defaults.removePersistentDomain(forName: domain) }
+        let defaults = TestDefaults("redaction")
+        defer { defaults.removeDomain() }
         let key = "token\\\"/uniqueSuffixPool934"
         ProviderAPIKeyPoolStore.save(providerID: "sample", pool: [key], defaults: defaults)
         for options: JSONSerialization.WritingOptions in [[], .withoutEscapingSlashes] {

@@ -22,7 +22,7 @@
 5. **UI**: `WebProvidersSection.swift:593–609` принудительно ставит `transport = .playwrightMCP` и скрывает любую CDP-опцию; `WebTransportRuntimeLogic.effectiveTransport` всегда возвращает `.playwrightMCP`. Тест `Tests/WebTransportRuntimeLogicTests.swift` закрепляет это поведение.
 6. **Пул WKWebView**: `MyCoderApp.webView(for:)` (1761–1826) — единственное место создания web view; `WebBrowserPanel.swift` паркует их в скрытом окне (-2000,0).
 7. **Вход/сессии**: `WebSessionManager` хранит cookies+localStorage в `cookies.json` по провайдеру/сессии; `runWebChatTurn` перед ходом делает `bridge.setCookies(payload.cookies)` + `setLocalStorage`; логин сейчас через `WebProviderLoginView` (свой WKWebView) и «Capture Session» (`httpCookieStore.getAllCookies`). Капча решается в `WebCaptchaSolverView` (та же WKWebView).
-8. **git**: 18 «пользовательских незакоммиченных» файлов теперь закоммичены (ветка опережает `origin/main` на 18 коммитов). Незакоммичены только `compare-x99-vs-mac.html` и `docs/wkwebview-map.md`. Изменения, тем не менее, делаются **поверх** существующих структур, без переписывания пользовательской логики.
+8. **git**: 18 «пользовательских незакоммиченных» файлов теперь закоммичены (ветка опережает `origin/main` на 18 коммитов). Незакоммичены только `compare-x99-vs-mac.html` и `docs/archive/wkwebview-map.md`. Изменения, тем не менее, делаются **поверх** существующих структур, без переписывания пользовательской логики.
 
 ---
 
@@ -221,7 +221,7 @@ WebModelDiscovery, FallbackRouter, SmartSend, каст). Все 23 исполь�
 - A14 (подпись/нотаризация браузера) — отдельно, нужны Apple Developer credentials.
 - A15 (апдейтер браузера) — отдельное решение.
 - Полная визуальная проверка GUI (каст/логин/статус движка) — требует пользователя.
-- Изменения `compare-x99-vs-mac.html`, `docs/wkwebview-map.md` (пользовательские untracked-файлы) — не трогаем.
+- Изменения `compare-x99-vs-mac.html`, `docs/archive/wkwebview-map.md` (пользовательские untracked-файлы) — не трогаем.
 
 ## 10b. Финальная верификация (2026-11-02)
 
@@ -230,7 +230,7 @@ WebModelDiscovery, FallbackRouter, SmartSend, каст). Все 23 исполь�
 - ✅ Полный хелп на неверной команде: `POST /nonsense` → 23 эндпоинта в `hint`.
 - ✅ Сборка `.app` (`build-app.sh --skip-tests`): **v2.119.15 (build 132)**, подпись верифицирована, ресурсы на месте.
 - ⚠️ Осталось для пользователя: визуальная проверка движок-карточки, каста, логина через каст.
-- Подробности — в `docs/checklist-browser-status.md`.
+- Подробности — в `docs/archive/checklist-browser-status.md`.
 
 ## 11. Риски и открытые вопросы
 

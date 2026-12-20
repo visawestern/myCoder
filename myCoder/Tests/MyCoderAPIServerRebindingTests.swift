@@ -12,7 +12,8 @@ import MyCoderTestSupport
 /// `Host: evil.example:8766`. Кросс-сайтовый запрос прямо на 127.0.0.1 несёт
 /// `Origin` чужого сайта. Оба отклоняются до токена и до роутера: 403
 /// (нет/повтор `Host` — 400). Обычные клиенты (curl, URLSession) шлют
-/// `Host: 127.0.0.1:<порт>` без `Origin` и работают как раньше.
+/// `Host: 127.0.0.1:<порт>` без `Origin` и работают как раньше. `Host` без
+/// порта означает :80 и на нестандартном порту отклоняется.
 @Suite("MyCoderAPIServer — защита от DNS-rebinding (Host/Origin)")
 struct MyCoderAPIServerRebindingTests {
 
@@ -30,11 +31,10 @@ struct MyCoderAPIServerRebindingTests {
         (["GET /api/actions HTTP/1.1"] + lines).joined(separator: "\r\n")
     }
 
-    @Test("Host: loopback с портом сервера или без порта — пропускается")
+    @Test("Host: loopback с портом сервера — пропускается")
     func loopbackHostsAllowed() {
         let port = 41234
-        for host in ["127.0.0.1:\(port)", "localhost:\(port)", "LOCALHOST:\(port)", "[::1]:\(port)",
-                     "127.0.0.1", "localhost", "[::1]"] {
+        for host in ["127.0.0.1:\(port)", "localhost:\(port)", "LOCALHOST:\(port)", "[::1]:\(port)"] {
             #expect(MyCoderAPIServer.checkRequestOrigin(header: Self.header("Host: \(host)"), serverPort: port) == .allowed,
                     "Host: \(host)")
         }
@@ -48,7 +48,9 @@ struct MyCoderAPIServerRebindingTests {
         for host in ["evil.example", "evil.example:\(port)", "127.0.0.1:\(port + 1)", "localhost:80",
                      "127.0.0.1:", "127.0.0.1:+\(port)", "127.0.0.1:0\(port)00", "localhost.:\(port)",
                      "127.0.0.1.evil.example:\(port)", "user@127.0.0.1:\(port)", "::1", "[::1]x",
-                     "[::1]:\(port + 1)", "127.0.0.1:\(port)/path", "127.0.0.2:\(port)", "0.0.0.0:\(port)"] {
+                     "[::1]:\(port + 1)", "127.0.0.1:\(port)/path", "127.0.0.2:\(port)", "0.0.0.0:\(port)",
+                     // Без порта — это :80 (RFC 9110 §7.2), то есть не наш слушатель.
+                     "127.0.0.1", "localhost", "[::1]"] {
             #expect(MyCoderAPIServer.checkRequestOrigin(header: Self.header("Host: \(host)"), serverPort: port) == .foreignHost,
                     "Host: \(host)")
         }
@@ -87,6 +89,39 @@ struct MyCoderAPIServerRebindingTests {
         // Сервер на 80: браузер пишет свой origin без порта.
         #expect(MyCoderAPIServer.checkRequestOrigin(
             header: Self.header("Host: 127.0.0.1", "Origin: http://127.0.0.1"), serverPort: 80) == .allowed)
+    }
+
+    @Test("Таблица checkRequestTarget: Host, Origin и порт вместе")
+    func requestTargetTable() {
+        let port = 41234
+        let own = "127.0.0.1:\(port)"
+        let cases: [(hosts: [String], origins: [String], serverPort: Int, expected: APIRequestOriginCheck)] = [
+            ([own], [], port, .allowed),
+            (["localhost:\(port)"], ["http://localhost:\(port)"], port, .allowed),
+            (["[::1]:\(port)"], ["http://127.0.0.1:\(port)"], port, .allowed),
+            (["127.0.0.1"], [], 80, .allowed),
+            (["localhost"], ["http://localhost"], 80, .allowed),
+            ([], [], port, .malformedHost),
+            ([""], [], port, .malformedHost),
+            ([own, own], [], port, .malformedHost),
+            (["evil.example:\(port)"], [], port, .foreignHost),
+            (["evil.example:\(port)"], ["http://evil.example:\(port)"], port, .foreignHost),
+            (["127.0.0.1:\(port + 1)"], [], port, .foreignHost),
+            (["127.0.0.1"], [], port, .foreignHost),
+            (["127.0.0.1:80"], [], 80, .allowed),
+            ([own], ["https://evil.example"], port, .foreignOrigin),
+            ([own], ["null"], port, .foreignOrigin),
+            ([own], ["https://127.0.0.1:\(port)"], port, .foreignOrigin),
+            ([own], ["http://127.0.0.1"], port, .foreignOrigin),
+            ([own], ["http://127.0.0.1:\(port + 1)"], port, .foreignOrigin),
+            ([own], ["http://127.0.0.1:\(port)", "http://127.0.0.1:\(port)"], port, .foreignOrigin),
+        ]
+        for testCase in cases {
+            let actual = MyCoderAPIServer.checkRequestTarget(
+                hosts: testCase.hosts, origins: testCase.origins, serverPort: testCase.serverPort)
+            #expect(actual == testCase.expected,
+                    "Host \(testCase.hosts) Origin \(testCase.origins) порт \(testCase.serverPort) → \(actual)")
+        }
     }
 
     @Test("Ответы отказа: 403 для чужих Host/Origin, 400 для кривого Host, JSON с длиной")

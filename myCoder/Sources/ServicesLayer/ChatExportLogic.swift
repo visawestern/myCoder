@@ -67,11 +67,15 @@ package enum ChatExportLogic {
         package let name: String
         package let arguments: String
         package let result: String?
+        /// `running` — вызов идущего хода ещё без результата, `interrupted` —
+        /// ход закончился, а результата нет; nil — обычный вызов (книга, п. 7.5).
+        package let state: String?
 
-        package init(name: String, arguments: String, result: String? = nil) {
+        package init(name: String, arguments: String, result: String? = nil, state: String? = nil) {
             self.name = name
             self.arguments = arguments
             self.result = result
+            self.state = state
         }
     }
 
@@ -83,14 +87,24 @@ package enum ChatExportLogic {
         package let isStreaming: Bool
         /// Недописанный ```tool блок идущего хода, вынесенный из `text`.
         package let partialToolCall: String?
+        /// Ход закончился с вызовом без результата (остановлен посреди вызова).
+        package let isInterrupted: Bool
 
         package init(role: String, text: String, tools: [ToolActivity],
-                     isStreaming: Bool = false, partialToolCall: String? = nil) {
+                     isStreaming: Bool = false, partialToolCall: String? = nil,
+                     isInterrupted: Bool = false) {
             self.role = role
             self.text = text
             self.tools = tools
             self.isStreaming = isStreaming
             self.partialToolCall = partialToolCall
+            self.isInterrupted = isInterrupted
+        }
+
+        /// Значение поля `state` в JSON: streaming, interrupted или finished.
+        package var state: String {
+            if isStreaming { return ChatExportStreamingLogic.streamingState }
+            return isInterrupted ? ChatExportStreamingLogic.interruptedState : ChatExportStreamingLogic.finishedState
         }
     }
 
@@ -115,7 +129,8 @@ package enum ChatExportLogic {
                 case .toolCall(let name, let args, let result, _):
                     tools.append(ToolActivity(name: SecretRedactor.redact(name),
                                               arguments: SecretRedactor.redact(args),
-                                              result: result.map { SecretRedactor.redact($0) }))
+                                              result: result.map { SecretRedactor.redact($0) },
+                                              state: ChatExportStreamingLogic.callState(of: part, in: message)))
                 default:
                     break
                 }
@@ -132,9 +147,11 @@ package enum ChatExportLogic {
             case .assistant: role = "Assistant"
             case .system: role = "System"
             }
+            let state = ChatExportStreamingLogic.state(of: message)
             return MessageExport(role: role, text: SecretRedactor.redact(text), tools: tools,
-                                 isStreaming: ChatExportStreamingLogic.isInProgress(message),
-                                 partialToolCall: split.partialToolCall.map { SecretRedactor.redact($0) })
+                                 isStreaming: state == ChatExportStreamingLogic.streamingState,
+                                 partialToolCall: split.partialToolCall.map { SecretRedactor.redact($0) },
+                                 isInterrupted: state == ChatExportStreamingLogic.interruptedState)
         }
     }
 
@@ -163,6 +180,7 @@ package enum ChatExportLogic {
             }
             for tool in entry.tools {
                 var block = "Tool call: \(tool.name)\nArguments: \(tool.arguments)"
+                if let state = tool.state { block += "\nStatus: \(state)" }
                 if includeResults, let result = tool.result, !result.isEmpty {
                     block += "\nResult:\n\(result)"
                 }
@@ -195,6 +213,10 @@ package enum ChatExportLogic {
                 lines.append("```json")
                 lines.append(tool.arguments)
                 lines.append("```")
+                if let state = tool.state {
+                    lines.append("")
+                    lines.append("_Status: \(state)_")
+                }
                 if let result = tool.result, !result.isEmpty {
                     lines.append("")
                     lines.append("**Result**")
@@ -232,9 +254,7 @@ package enum ChatExportLogic {
                     var dict: [String: Any] = [
                         "role": entry.role,
                         "text": entry.text,
-                        "state": entry.isStreaming
-                            ? ChatExportStreamingLogic.streamingState
-                            : ChatExportStreamingLogic.finishedState
+                        "state": entry.state
                     ]
                     if let partial = entry.partialToolCall { dict["partialToolCall"] = partial }
                     if !entry.tools.isEmpty {
@@ -246,6 +266,7 @@ package enum ChatExportLogic {
                             if let result = tool.result {
                                 call["result"] = result
                             }
+                            if let state = tool.state { call["state"] = state }
                             return call
                         }
                     }
@@ -342,7 +363,9 @@ package enum ChatExportLogic {
             "state": ChatExportStreamingLogic.state(of: message),
             "reasoning": message.reasoning,
             "reasoningSegments": message.reasoningSegments,
-            "parts": split.parts.map(fullPart)
+            "parts": split.parts.map { part in
+                fullPart(part, callState: ChatExportStreamingLogic.callState(of: part, in: message))
+            }
         ]
         if let partial = split.partialToolCall { dict["partialToolCall"] = partial }
         if let agentName = message.agentName { dict["agentName"] = agentName }
@@ -351,11 +374,12 @@ package enum ChatExportLogic {
         return dict
     }
 
-    /// - Input: `part`.
+    /// - Input: `part` и метка незавершённого вызова (nil — нет метки).
     /// - Output: JSON-словарь части.
-    /// - What: маппит каждый вид части в тип и поля.
+    /// - What: маппит каждый вид части в тип и поля; вызов без результата
+    ///   получает `state` running/interrupted (книга, п. 7.5).
     /// - Dependencies: `MessagePartContent`.
-    private static func fullPart(_ part: MessagePartContent) -> [String: Any] {
+    private static func fullPart(_ part: MessagePartContent, callState: String?) -> [String: Any] {
         switch part {
         case .text(let text):
             return ["type": "text", "text": text]
@@ -365,6 +389,7 @@ package enum ChatExportLogic {
             var dict: [String: Any] = ["type": "tool_call", "name": name, "args": args]
             if let result { dict["result"] = result }
             if let callID { dict["callID"] = callID }
+            if let callState { dict["state"] = callState }
             return dict
         case .stepStart:
             return ["type": "step_start"]

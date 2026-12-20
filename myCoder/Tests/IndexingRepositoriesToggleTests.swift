@@ -72,14 +72,8 @@ struct IndexingRepositoriesToggleTests {
 
     @Test("indexRepositories == false: смена настройки останавливает запущенный watcher")
     func toggleStopsRunningWatcher() throws {
-        // settings сохраняются в `.standard` — восстанавливаем предыдущее
-        // значение, чтобы не загрязнять другие suites в полном прогоне.
-        let defaults = UserDefaults.standard
-        let key = "com.mycoder.settings"
-        let previous = defaults.data(forKey: key)
-        defer {
-            if let previous { defaults.set(previous, forKey: key) } else { defaults.removeObject(forKey: key) }
-        }
+        // Настройки пишутся в собственный домен состояния (TestDefaults),
+        // а не в `.standard`, — восстанавливать ничего не нужно.
         let state = makeState()
         state.settings.indexRepositories = true
         let workspace = try tempProject()

@@ -18,9 +18,8 @@ struct ModelEnablementRefreshTests {
 
     // MARK: - Fixtures
 
-    private func makeState() throws -> (state: AppState, defaults: UserDefaults, suite: String) {
-        let suite = "mimo-enablement-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
+    private func makeState() -> (state: AppState, defaults: TestDefaults) {
+        let defaults = TestDefaults("mimo-enablement")
         let state = AppState(defaults: defaults)
         state.serverProviders = [
             MimoProviderResponse(
@@ -35,7 +34,7 @@ struct ModelEnablementRefreshTests {
         ]
         state.selectedProviderID = "p1"
         state.selectedModel = "m1"
-        return (state, defaults, suite)
+        return (state, defaults)
     }
 
     /// Counts published changes without depending on any particular property.
@@ -47,9 +46,9 @@ struct ModelEnablementRefreshTests {
     // MARK: - T1: a model switch is visible immediately
 
     @Test("T1: выключение невыбранной модели сразу меняет её состояние и список моделей")
-    func disablingModelUpdatesImmediately() throws {
-        let (state, defaults, suite) = try makeState()
-        defer { defaults.removePersistentDomain(forName: suite) }
+    func disablingModelUpdatesImmediately() {
+        let (state, defaults) = makeState()
+        defer { defaults.removeDomain() }
         let counter = ChangeCounter()
         counter.cancellable = state.objectWillChange.sink { _ in counter.count += 1 }
 
@@ -72,9 +71,9 @@ struct ModelEnablementRefreshTests {
     // MARK: - T2: a provider switch is visible immediately
 
     @Test("T2: выключение провайдера сразу меняет карточку, список моделей и композер")
-    func disablingProviderUpdatesImmediately() throws {
-        let (state, defaults, suite) = try makeState()
-        defer { defaults.removePersistentDomain(forName: suite) }
+    func disablingProviderUpdatesImmediately() {
+        let (state, defaults) = makeState()
+        defer { defaults.removeDomain() }
         let counter = ChangeCounter()
         counter.cancellable = state.objectWillChange.sink { _ in counter.count += 1 }
 
@@ -93,10 +92,9 @@ struct ModelEnablementRefreshTests {
     }
 
     @Test("T2: локальный провайдер читается из конфига, а не из снимка карточки")
-    func localProviderReadsLiveConfig() throws {
-        let suite = "mimo-enablement-local-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+    func localProviderReadsLiveConfig() {
+        let defaults = TestDefaults("mimo-enablement-local")
+        defer { defaults.removeDomain() }
 
         var config = LocalProviderConfig(kind: .strata)
         config.isEnabled = true
@@ -116,9 +114,9 @@ struct ModelEnablementRefreshTests {
     // MARK: - T3: the disabled selected model does not hang
 
     @Test("T3: выключение выбранной модели сразу переводит выбор на доступную")
-    func disablingSelectedModelReplacesSelection() throws {
-        let (state, defaults, suite) = try makeState()
-        defer { defaults.removePersistentDomain(forName: suite) }
+    func disablingSelectedModelReplacesSelection() {
+        let (state, defaults) = makeState()
+        defer { defaults.removeDomain() }
 
         state.setModelEnabled(providerID: "p1", modelID: "m1", isEnabled: false)
 
@@ -139,9 +137,9 @@ struct ModelEnablementRefreshTests {
     // MARK: - T4: re-enabling restores the row without moving the selection
 
     @Test("T4: повторное включение возвращает модель в список без смены выбора")
-    func reEnablingRestoresModel() throws {
-        let (state, defaults, suite) = try makeState()
-        defer { defaults.removePersistentDomain(forName: suite) }
+    func reEnablingRestoresModel() {
+        let (state, defaults) = makeState()
+        defer { defaults.removeDomain() }
 
         state.setModelEnabled(providerID: "p1", modelID: "m2", isEnabled: false)
         state.setModelEnabled(providerID: "p1", modelID: "m2", isEnabled: true)
