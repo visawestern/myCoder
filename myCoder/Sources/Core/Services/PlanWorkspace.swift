@@ -47,6 +47,24 @@ package enum PlanWorkspacePath {
         return stack.joined(separator: "/")
     }
 
+    /// - Input: model path and the same captured project root used by the tool executor.
+    /// - Output: relative virtual workspace path, or nil if it cannot be mapped.
+    /// - What: shares Plan redirection between the actual writer and the timeline's display path.
+    /// - Dependencies: `relativePath(from:)`, `WebToolProtocolEmulator.resolvedPath`.
+    package static func redirectedRelativePath(from path: String, projectRoot: String) -> String? {
+        if isVirtual(path) {
+            return relativePath(from: path)
+        }
+        if path.hasPrefix("/") {
+            let root = WebToolProtocolEmulator.resolvedPath(projectRoot)
+            let standardized = (path as NSString).standardizingPath
+            guard standardized == root || standardized.hasPrefix(root + "/") else { return nil }
+            let rel = standardized == root ? "" : String(standardized.dropFirst(root.count + 1))
+            return relativePath(from: scheme + rel)
+        }
+        return relativePath(from: scheme + path)
+    }
+
     /// True для валидного виртуального пути именно к файлу (не к корню).
     /// - Input: path string.
     /// - Output: true for a valid plan:// path naming a file (not the folder root).

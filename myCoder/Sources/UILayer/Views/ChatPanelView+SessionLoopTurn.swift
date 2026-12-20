@@ -49,6 +49,7 @@ extension ChatPanelView {
             assistantID: assistantID, sessionID: sessionID, projectRoot: projectRoot,
             agentMode: agentMode, accessLevel: { self.appState.effectiveAccessLevel },
             phases: appState.environment.turnPhases, turn: turn)
+        let planWorkspaceRedirect = executor.planWorkspaceRedirect
         let (toolExecutor, approvalGate) = tools.engineAdapters()
         let repairer = toolCallRepairService(sessionID: sessionID, model: model, turnID: assistantID).engineRepairer()
         let phases = appState.environment.turnPhases
@@ -69,7 +70,8 @@ extension ChatPanelView {
             }
             await self.reduceEngineEvent(
                 event, assistantID: assistantID, sessionID: sessionID,
-                projectRoot: projectRoot, isProjectless: isProjectless, state: state, turn: turn)
+                projectRoot: projectRoot, isProjectless: isProjectless, state: state, turn: turn,
+                planWorkspaceRedirect: planWorkspaceRedirect)
         }
         return await MainActor.run { (state.finalText, limit.reached) }
     }

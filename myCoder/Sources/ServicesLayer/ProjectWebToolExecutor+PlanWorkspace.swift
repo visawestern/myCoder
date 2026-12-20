@@ -189,19 +189,9 @@ extension ProjectWebToolExecutor {
     /// - Input: model path (relative, absolute-inside-project, or plan://).
     /// - Output: normalized virtual relative path, or nil when unmappable.
     /// - What: maps ordinary model paths onto the chat's virtual workspace for plan-mode redirection; absolute paths outside the project and root escapes are unmappable.
-    /// - Dependencies: `PlanWorkspacePath`, `WebToolProtocolEmulator.resolvedPath`.
+    /// - Dependencies: `PlanWorkspacePath.redirectedRelativePath`.
     package func redirectRelativePath(for path: String) -> String? {
-        if PlanWorkspacePath.isVirtual(path) {
-            return PlanWorkspacePath.relativePath(from: path)
-        }
-        if path.hasPrefix("/") {
-            let root = WebToolProtocolEmulator.resolvedPath(projectRoot)
-            let standardized = (path as NSString).standardizingPath
-            guard standardized == root || standardized.hasPrefix(root + "/") else { return nil }
-            let rel = standardized == root ? "" : String(standardized.dropFirst(root.count + 1))
-            return PlanWorkspacePath.relativePath(from: PlanWorkspacePath.scheme + rel)
-        }
-        return PlanWorkspacePath.relativePath(from: PlanWorkspacePath.scheme + path)
+        PlanWorkspacePath.redirectedRelativePath(from: path, projectRoot: projectRoot)
     }
 
     /// - Input: model path and full content for a redirected plan-mode write.

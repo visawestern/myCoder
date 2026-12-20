@@ -19,19 +19,26 @@ package enum TurnArtifactsLogic {
     /// Инструменты, чьи вызовы дают файл-результат.
     package static let fileTools: Set<String> = ["write_file", "append_file", "edit_file"]
 
-    /// - Input: a tool name, its turn-event arguments, and the captured project root.
-    /// - Output: minimal structured file metadata, or the existing representation for other tools.
-    /// - What: preserves filenames with spaces without copying content or edit text into history.
-    ///   A file outside the captured project does not become a new actionable artifact link.
+    /// - Input: tool name, event arguments, captured project root and the executor's Plan redirect flag.
+    /// - Output: minimal timeline file metadata, or the existing representation for other tools.
+    /// - What: a Plan redirect records its virtual destination, not the unchanged disk file at the same name.
+    ///   Content and edit text stay out of history; paths outside the captured project are not linked.
     /// - Dependencies: NativeToolCall.jsonArguments, PlanWorkspacePath, projectArtifactPath.
-    package static func timelineArguments(tool: String, arguments: [String: String], projectRoot: String) -> String {
+    package static func timelineArguments(tool: String, arguments: [String: String],
+                                          projectRoot: String, planWorkspaceRedirect: Bool = false) -> String {
         guard fileTools.contains(tool) else {
             return arguments.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
         }
         guard let path = arguments["path"], !path.utf8.contains(0),
-              !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              PlanWorkspacePath.isVirtual(path) || projectArtifactPath(path, root: projectRoot)
-        else { return "{}" }
+              !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return "{}" }
+        if !PlanWorkspacePath.isVirtual(path) {
+            if planWorkspaceRedirect {
+                guard let relative = PlanWorkspacePath.redirectedRelativePath(from: path, projectRoot: projectRoot),
+                      !relative.isEmpty else { return "{}" }
+                return NativeToolCall.jsonArguments(["path": PlanWorkspacePath.scheme + relative])
+            }
+            guard projectArtifactPath(path, root: projectRoot) else { return "{}" }
+        }
         return NativeToolCall.jsonArguments(["path": path])
     }
 

@@ -182,6 +182,7 @@ extension ChatPanelView {
             assistantID: assistantID, sessionID: sendSessionID, projectRoot: projectRoot,
             agentMode: agentMode, accessLevel: { self.appState.effectiveAccessLevel },
             phases: appState.environment.turnPhases, turn: turn)
+        let planWorkspaceRedirect = executor.planWorkspaceRedirect
         let (toolExecutor, approvalGate) = tools.engineAdapters()
         // Ремонт битого текстового вызова (п. 2.4) — движок зовёт его только
         // в ходе без нативных tools (п. 2.1).
@@ -221,7 +222,8 @@ extension ChatPanelView {
                     event, assistantID: assistantID, sessionID: sendSessionID,
                     projectRoot: projectRoot,
                     isProjectless: isProjectlessTurn,
-                    state: engineState, turn: turn, waitingText: waitingText)
+                    state: engineState, turn: turn,
+                    planWorkspaceRedirect: planWorkspaceRedirect, waitingText: waitingText)
             }
             // Финальная инъекция: фоновая задача могла завершиться уже
             // после последнего ответа модели.

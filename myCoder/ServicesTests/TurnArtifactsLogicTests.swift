@@ -114,6 +114,69 @@ struct TurnArtifactsLogicTests {
             tool: "read_file", arguments: ["path": "simple.txt"], projectRoot: root.path) == "path=simple.txt")
     }
 
+    @Test("Virtual Plan mutations do not publish the unchanged disk file",
+          arguments: ["write_file", "append_file", "edit_file"], [true, false])
+    func recordsOnlyRealDiskArtifacts(_ name: String, planRedirect: Bool) async throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent("plan-artifacts-\(UUID())", isDirectory: true)
+        let path = "plans/вёрстка.HTML"
+        let file = root.appendingPathComponent(path)
+        try manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        try "disk seed".write(to: file, atomically: true, encoding: .utf8)
+        let arguments = [
+            "write_file": ["path": path, "content": "new"],
+            "append_file": ["path": path, "content": "new"],
+            "edit_file": ["path": path, "old": "disk", "new": "virtual"]
+        ]
+        let args = try #require(arguments[name])
+        var executor = ProjectWebToolExecutor(projectRoot: root.path, sessionId: "fixture",
+                                              accessLevel: .fullAccess, homeDirectory: root)
+        executor.planWorkspaceRedirect = planRedirect
+        let expectedText = try #require(["write_file": "new", "append_file": "disk seednew",
+                                         "edit_file": "virtual seed"][name])
+        let result = await executor.execute(WebToolCall(name: name, arguments: args))
+        let metadata = TurnArtifactsLogic.timelineArguments(
+            tool: name, arguments: args, projectRoot: root.path, planWorkspaceRedirect: executor.planWorkspaceRedirect)
+        let parts: [MessagePartContent] = [.toolCall(name: name, args: metadata, result: result, callID: "fixture")]
+        if planRedirect {
+            let expectedResult = name == "edit_file"
+                ? "ok: edited \(path) (memory only — virtual plan workspace, not on disk)"
+                : "ok: wrote \(path) (\(expectedText.count) chars, memory only — virtual plan workspace, not on disk)"
+            #expect(result == expectedResult)
+            #expect(try String(contentsOf: file, encoding: .utf8) == "disk seed")
+            #expect(try await executor.services.planWorkspaces.read(sessionID: "fixture", relativePath: path) == expectedText)
+            #expect(TurnArtifactsLogic.arguments(metadata) == ["path": "plan://" + path])
+            #expect(TurnArtifactsLogic.artifacts(from: parts).isEmpty)
+        } else {
+            let expectedResult = name == "edit_file" ? "ok: edited \(path)" : "ok: wrote \(expectedText.count) chars to \(path)"
+            #expect(result == expectedResult)
+            #expect(try String(contentsOf: file, encoding: .utf8) == expectedText)
+            #expect(TurnArtifactsLogic.arguments(metadata) == ["path": path])
+            #expect(TurnArtifactsLogic.artifacts(from: parts).map(\.path) == [path])
+        }
+    }
+
+    @Test("Absolute Plan redirect uses the same virtual path as the writer")
+    func mapsAbsoluteRedirectAndKeepsExplicitVirtualName() throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent("plan-presentation-\(UUID())", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let executor = ProjectWebToolExecutor(projectRoot: root.path, homeDirectory: root)
+        let absolute = root.appendingPathComponent("docs/plan.md").path
+        let relative = try #require(executor.redirectRelativePath(for: absolute))
+        let virtual = "plan://" + relative
+        for path in [absolute, virtual] {
+            let metadata = TurnArtifactsLogic.timelineArguments(
+                tool: "write_file", arguments: ["path": path], projectRoot: root.path, planWorkspaceRedirect: true)
+            #expect(TurnArtifactsLogic.arguments(metadata) == ["path": virtual])
+        }
+        let rootMetadata = TurnArtifactsLogic.timelineArguments(
+            tool: "append_file", arguments: ["path": root.path], projectRoot: root.path, planWorkspaceRedirect: true)
+        #expect(TurnArtifactsLogic.arguments(rootMetadata).isEmpty)
+    }
+
     @Test("Путь разрешается от корня проекта, существование проверяется")
     func resolvesAndChecksExistence() throws {
         let root = FileManager.default.temporaryDirectory
