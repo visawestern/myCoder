@@ -18,14 +18,36 @@ package enum ProjectOpenIntegrityResult: Equatable {
 
 /// Presented when a project's database fails its open-time integrity check.
 /// Identifiable so SwiftUI can drive an `.alert(item:)` offer to restore.
-package struct ProjectIntegrityAlert: Identifiable, Equatable {
+package struct ProjectIntegrityAlert: Identifiable, Equatable, Sendable {
     package let id = UUID()
     package let projectPath: String
     package let message: String
-    package init(projectPath: String, message: String) {
+    private let homeDirectory: URL
+    private let selection: UUID
+
+    package init(projectPath: String, homeDirectory: URL, selection: UUID, message: String) {
         self.projectPath = projectPath
+        self.homeDirectory = homeDirectory
+        self.selection = selection
         self.message = message
     }
+
+    /// - Input: current selection token and the caller's explicitly invoked restore operation.
+    /// - Output: result of the scoped operation, or nil for a stale offer.
+    /// - What: a late confirmation cannot use a different owner or replace data after switching projects.
+    /// - Dependencies: the immutable offer's captured paths.
+    package func restoreIfCurrent(
+        _ currentSelection: UUID, using operation: (String, URL) throws -> URL?
+    ) rethrows -> URL? {
+        guard selection == currentSelection else { return nil }
+        return try operation(projectPath, homeDirectory)
+    }
+
+    /// - Input: current window selection token.
+    /// - Output: whether this offer belongs to that selection.
+    /// - What: compares generations, not just paths (A → B → A is a new selection).
+    /// - Dependencies: UUID.
+    package func isCurrent(_ currentSelection: UUID) -> Bool { selection == currentSelection }
 }
 
 /// Project-open readability probe and separately requested restore (E04).

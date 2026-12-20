@@ -57,10 +57,13 @@ package struct ContentViewPresentations: ViewModifier {
                 presenting: appState.projectIntegrityAlert
             ) { alert in
                 Button(L.t(AppLocalizationKey.locRestoreFromBackup)) {
-                    let path = alert.projectPath
-                    Task {
+                    Task { @MainActor in
+                        let selection = appState.git.projectIntegritySelection
+                        guard alert.isCurrent(selection) else { return }
                         do {
-                            let restored = try ProjectOpenIntegrity.restoreLatestBackup(projectPath: path)
+                            let restored = try alert.restoreIfCurrent(
+                                selection, using: ProjectOpenIntegrity.restoreLatestBackup(projectPath:homeDirectory:)
+                            )
                             appState.gitStatusMessage = restored == nil
                                 ? L.t(AppLocalizationKey.locNoBackupFound)
                                 : L.t(AppLocalizationKey.locDatabaseRestored)
@@ -73,7 +76,7 @@ package struct ContentViewPresentations: ViewModifier {
                     appState.projectIntegrityAlert = nil
                 }
             } message: { alert in
-                Text(L.t(AppLocalizationKey.locIntegrityCheckFailed, alert.message))
+                Text(L.t(AppLocalizationKey.locIntegrityCheckFailed, alert.projectPath, alert.message))
             }
     }
 }
