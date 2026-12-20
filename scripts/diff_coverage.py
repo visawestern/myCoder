@@ -34,32 +34,73 @@ def parse_lcov(text):
     return files
 
 
+_HUNK_HEADER = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?:.*)$")
+_QUOTED_PATH = re.compile(r'^"((?:[^"\\]|\\.)*)"(?:\t.*)?$')
+_PATH_ESCAPE = re.compile(r"(\\(?:[0-3][0-7]{2}|.))")
+_PATH_CONTROL = dict(zip('abfnrtv\\"', b'\a\b\f\n\r\t\v\\"'))
+
+
+def diff_target_path(raw):
+    """- Input: Git destination header without the leading +++ marker.
+    - Output: Git path relative to b/, or None for a deleted file.
+    - What: decodes C-quoted byte escapes without stripping filename spaces."""
+    if raw.startswith('"'):
+        match = _QUOTED_PATH.fullmatch(raw)
+        if not match:
+            raise ValueError(f"Invalid Git diff destination: {raw}")
+        decoded = bytearray()
+        for index, part in enumerate(_PATH_ESCAPE.split(match[1])):
+            if index % 2 == 0:
+                decoded.extend(part.encode("utf-8"))
+            elif len(part) == 4:
+                decoded.append(int(part[1:], 8))
+            elif part[1:] in _PATH_CONTROL:
+                decoded.append(_PATH_CONTROL[part[1:]])
+            else:
+                raise ValueError(f"Invalid Git path escape: {part}")
+        path = decoded.decode("utf-8", errors="surrogateescape")
+    else:
+        # Git separates a literal filename containing spaces from any metadata by TAB.
+        path = raw.partition("\t")[0]
+    return path[2:] if path.startswith("b/") else None
+
+
 def changed_lines(diff_text):
-    """- Input: unified diff (`git diff --unified=0`).
-    - Output: {путь: {номера новых строк}}.
-    - What: учитывает только добавленные строки (+), номера считает по @@."""
+    """- Input: unified diff (git diff --unified=0).
+    - Output: {path: {added line numbers}}.
+    - What: tracks both hunk counts; only reads file headers outside hunks."""
     result = {}
     current = None
-    new_line = 0
-    for line in diff_text.splitlines():
-        if line.startswith("+++ b/"):
-            current = line[6:].strip()
-            result.setdefault(current, set())
-        elif line.startswith("+++ ") or line.startswith("--- "):
-            continue
-        elif line.startswith("@@"):
-            match = re.search(r"\+(\d+)(?:,(\d+))?", line)
-            if match:
-                new_line = int(match.group(1))
-        elif current is None:
-            continue
-        elif line.startswith("+"):
-            result[current].add(new_line)
-            new_line += 1
-        elif line.startswith(" "):
-            new_line += 1
-        # удалённые строки не двигают счётчик новых
-    return {path: lines for path, lines in result.items() if lines}
+    new_line = old_left = new_left = 0
+    # Unrelated Unicode line separators inside source text are not diff records.
+    for line in diff_text.split("\n"):
+        if line.startswith("\\ "):
+            continue  # Git's no-newline marker has no source line number.
+        if old_left or new_left:
+            marker = line[:1]
+            if marker in (" ", "-"):
+                old_left -= 1
+            if marker in (" ", "+"):
+                if marker == "+" and current is not None:
+                    result.setdefault(current, set()).add(new_line)
+                new_line += 1
+                new_left -= 1
+            if marker not in (" ", "+", "-") or min(old_left, new_left) < 0:
+                raise ValueError("Unexpected data inside Git diff hunk")
+        elif line.startswith("diff --git "):
+            current = None
+        elif line.startswith("+++ "):
+            current = diff_target_path(line[4:])
+        elif line.startswith("@@ "):
+            match = _HUNK_HEADER.fullmatch(line)
+            if not match:
+                raise ValueError("Invalid Git diff hunk header")
+            old_left = int(match[1] or 1)
+            new_line = int(match[2])
+            new_left = int(match[3] or 1)
+    if old_left or new_left:
+        raise ValueError("Incomplete Git diff hunk")
+    return result
 
 
 def relative(path, root):
@@ -126,11 +167,13 @@ end_of_record
     diff = """diff --git a/a.swift b/a.swift
 --- a/a.swift
 +++ b/a.swift
-@@ -0,0 +1,3 @@
+@@ -1 +1,3 @@
 -old
 +new one
 +new two
 +unchanged
+diff --git a/b.swift b/b.swift
+--- a/b.swift
 +++ b/b.swift
 @@ -9,0 +10 @@
 +changed
@@ -163,7 +206,11 @@ def main():
     if not args.lcov or not args.diff:
         parser.error("нужны --lcov и --diff (или --selftest)")
     coverage = parse_lcov(Path(args.lcov).read_text(errors="ignore"))
-    changed = changed_lines(Path(args.diff).read_text(errors="ignore"))
+    try:
+        with Path(args.diff).open(errors="ignore", newline="") as diff:
+            changed = changed_lines(diff.read())
+    except ValueError as error:
+        parser.error(str(error))
     rows, overall, passed = report(coverage, changed, args.root, args.threshold)
     print(render(rows, overall, args.threshold))
     return 0 if passed else 1

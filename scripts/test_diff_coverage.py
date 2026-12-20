@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Integration regressions for diff-coverage: generate input with actual Git."""
+
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+from diff_coverage import changed_lines
+
+
+PARSER = Path(__file__).with_name("diff_coverage.py").resolve()
+OLD_SWIFT = '''func measured(_ flag: Bool) -> Int {
+    let label = """
+original
+"""
+    if flag { return 10 }
+    return 20
+}
+'''
+NEW_SWIFT = OLD_SWIFT.replace("original", "++ b/not-a-file.swift").replace(
+    "return 10", "return 11").replace("return 20", "return 22")
+
+
+class DiffCoverageGitTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.name", "Fixture")
+        self.git("config", "user.email", "fixture@example.invalid")
+        self.git("config", "commit.gpgsign", "false")
+
+    def git(self, *args):
+        return subprocess.check_output(
+            ["git", *args], cwd=self.root, text=True,
+            env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull},
+        )
+
+    def write(self, path, content):
+        dest = self.root / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(content, encoding="utf-8")
+        return dest
+
+    def commit(self):
+        self.git("add", ".")
+        self.git("commit", "-qm", "base")
+
+    def diff(self, quote=True):
+        return self.git("-c", f"core.quotePath={str(quote).lower()}",
+                        "diff", "--cached", "--unified=0", "--find-renames")
+
+    def report(self, diff, records):
+        diff_path = self.write("diff.txt", diff)
+        lcov_path = self.write("coverage.lcov", records)
+        return subprocess.run(
+            [sys.executable, str(PARSER), "--diff", str(diff_path),
+             "--lcov", str(lcov_path), "--root", str(self.root), "--threshold", "95"],
+            capture_output=True, text=True, check=False,
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+        )
+
+    def test_hunk_payload_does_not_override_the_current_path(self):
+        source = self.write("Measure.swift", OLD_SWIFT)
+        self.commit()
+        self.write("Measure.swift", NEW_SWIFT)
+        self.git("add", ".")
+        diff = self.diff()
+        self.assertIn("\n+++ b/not-a-file.swift\n", diff)
+        report = self.report(diff, f"SF:{source}\nDA:5,1\nDA:6,0\nend_of_record\n")
+        self.assertEqual(report.returncode, 1, report.stdout + report.stderr)
+        self.assertIn("50.0%", report.stdout)
+        self.assertIn("без покрытия: 6", report.stdout)
+        self.assertEqual(changed_lines(diff), {"Measure.swift": {3, 5, 6}})
+        positive = self.report(diff, f"SF:{source}\nDA:5,1\nDA:6,1\nend_of_record\n")
+        self.assertEqual(positive.returncode, 0, positive.stdout + positive.stderr)
+        self.assertIn("100.0%", positive.stdout)
+
+    def test_renamed_unicode_path_is_exact_with_or_without_core_quote_path(self):
+        old = "Sources/old.swift"
+        new = "Sources/Привет мир.swift"
+        before = "let a = 0\nlet b = 0\nlet c = 0\nlet d = 0\nlet e = 0\n"
+        self.write(old, before)
+        self.commit()
+        self.git("mv", old, new)
+        self.write(new, before.replace("let e = 0", "let e = 1"))
+        self.git("add", ".")
+        for quote in True, False:
+            with self.subTest(quote=quote):
+                diff = self.diff(quote=quote)
+                self.assertIn("rename from Sources/old.swift", diff)
+                self.assertEqual(changed_lines(diff), {new: {5}})
+
+    def test_c_quoted_path_decodes_escaped_tab_and_quote(self):
+        path = 'Sources/note\t"one".swift'
+        self.write(path, "let a = 0\n")
+        self.commit()
+        self.write(path, "let a = 1\n")
+        self.git("add", ".")
+        diff = self.diff(quote=False)
+        self.assertIn(r'\t\"one\"', diff)
+        self.assertEqual(changed_lines(diff), {path: {1}})
+
+    def test_deleted_and_rename_only_files_do_not_inflate_line_counts(self):
+        self.write("Gone.swift", "let gone = 1\n")
+        self.write("Move.swift", "let move = 1\n")
+        self.write("NoNL.swift", "let old = 1")
+        self.commit()
+        self.git("rm", "Gone.swift")
+        self.git("mv", "Move.swift", "Moved.swift")
+        self.write("NoNL.swift", "let now = 2")
+        self.write("New.swift", "let new = 4\n")
+        self.git("add", ".")
+        self.assertEqual(changed_lines(self.diff()), {"NoNL.swift": {1}, "New.swift": {1}})
+
+
+if __name__ == "__main__":
+    unittest.main()
