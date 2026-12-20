@@ -91,11 +91,11 @@ package final class CEOModeController: ObservableObject {
     /// - Output: none; состояние переходит в `.awaitingApproval` или `.blocked`.
     /// - What: генерирует ТЗ, раскладывает его на модули, проверяет дерево;
     ///   начинает новое поколение — прежний прогон больше ничего не пишет.
-    /// - Dependencies: порт `generateSpec` или `InternalModelRunner`.
+    /// - Dependencies: порт `generateSpec` или `TurnSupportModels`.
     package func submitTask(_ task: String, projectPath: String) async throws {
         epoch += 1
         let generation = epoch
-        let text = try await (ports.generateSpec ?? Self.generateSpecDefault)(task)
+        let text = try await (ports.generateSpec ?? TurnSupportModels.live.specification)(task)
         guard generation == epoch else { return }
         let plan = CEOSpecDecomposer.decompose(text)
         let issues = CEOPlanValidator.validate(plan)
@@ -477,24 +477,6 @@ package final class CEOModeController: ObservableObject {
     }
 
     // MARK: - Production defaults (nil = real implementation)
-
-    /// Реализация порта generateSpec по умолчанию: просит модель составить ТЗ.
-    ///
-    /// - Input: task — текст задачи заказчика.
-    /// - Output: String — сгенерированное ТЗ в виде модулей; бросает ошибку модели.
-    /// - What: Отправляет во внутренний раннер системный промпт CEO (формат «## MOD-ID: Title», parent/children/source/test, REQ/AC) и задачу как пользовательское сообщение.
-    /// - Dependencies: InternalModelRunner, DirectChatMessage
-    private static func generateSpecDefault(_ task: String) async throws -> String {
-        try await InternalModelRunner.complete(messages: [
-            DirectChatMessage(role: "system", content: """
-            You are the CEO agent. Produce a complete technical specification as standalone
-            modules. Use "## MOD-ID: Title" headings and lines parent:, children:,
-            source:, test:, - REQ:, - AC:. Acceptance criteria must be binary.
-            Never invent source facts; write source-required: true when missing.
-            """),
-            DirectChatMessage(role: "user", content: task)
-        ])
-    }
 
     /// Выбирает проект задачи, если он открыт; иначе чат создаётся в текущем.
     /// - Input: `projectPath` — String

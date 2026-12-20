@@ -126,18 +126,15 @@ extension ChatPanelView {
             undoMarking: RollbackUndoMarker(projectPath: projectPath)
         )
 
-        let chip = await RollbackCoordinator.run(context: context, auditor: internalAuditor)
+        let chip = await RollbackCoordinator.run(context: context, auditor: TurnSupportModels.live.rollbackAuditor)
 
         let deps = RollbackChatApplier.Dependencies(
             messages: messages,
             sessionID: sessionID,
             homeDirectory: home,
             removeMessage: { id in
-                // Когда фид не загружен (API-откат невыбранного чата),
-                // `MessageStore.remove` вернёт false и не тронет БД — поэтому
-                // удаление дублируется напрямую в БД.
-                if !self.messageStore.remove(id: id) {
-                    DatabaseBridge.shared.deleteMessage(id: id)
+                guard self.messageStore.remove(id: id, includingUnloaded: true) else {
+                    throw AppActionError.failed("Could not remove a message during rollback")
                 }
             },
             appendMessage: { msg in
@@ -147,17 +144,10 @@ extension ChatPanelView {
                 self.messageText = text
             }
         )
-        try? RollbackChatApplier.apply(chip: chip, dependencies: deps)
-    }
-
-    /// Аудитор отката: внутренняя модель (если доступна). При недоступности
-    /// координатор честно переходит на детерминированный план.
-    package var internalAuditor: RollbackCoordinator.Auditor {
-        { system, user in
-            try await InternalModelRunner.complete(messages: [
-                DirectChatMessage(role: "system", content: system),
-                DirectChatMessage(role: "user", content: user),
-            ])
+        do {
+            try RollbackChatApplier.apply(chip: chip, dependencies: deps)
+        } catch {
+            AppLog.reportFailure("Apply chat rollback", error: error)
         }
     }
 

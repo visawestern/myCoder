@@ -5,13 +5,11 @@ import MyCoderCore
 import MyCoderServices
 
 extension ChatPanelView {
-    /// Runs one direct OpenAI-compatible turn: history assembly, text tool
-    /// protocol loop, approvals and final persistence. Extracted from
-    /// `performDirectSend` to keep both functions inside the module budget.
+    /// Binds a direct turn to the chat panel and persists its final presentation.
     /// - Input: endpoint/key/model, assistant message id, session, texts, files/images, preparation, system prompt, mode, projectless flag.
     /// - Output: none (streams, executes tools, persists the assistant message).
-    /// - What: runs one direct-provider turn: history assembly, text tool loop with approvals, parallel eligible calls, background-result injection and final persistence.
-    /// - Dependencies: DirectChatStreamer, ProjectWebToolExecutor, messageStore, appState.
+    /// - What: captures the selection, supplies interactive approval and reduces engine events.
+    /// - Dependencies: DirectTurnService, ProjectWebToolExecutor, messageStore, appState.
     package func runOpenAICompatibleDirectTurn(
         primary: RotationTarget,
         assistantID: String,
@@ -111,11 +109,7 @@ extension ChatPanelView {
             DatabaseBridge.shared.allExpectedTasks().filter { $0.sessionID == sendSessionID }
         }
         // Предел и решения цикла — в `DirectTurnLoopLogic`.
-        let maxIterations = DirectTurnLoopLogic.maxIterations
-        let rotationTargets = await MainActor.run { directRotationTargets(primary: primary) }
-        // Один ход через общий TurnEngine (книга, п. 3.1): транспорт оборачивает
-        // ротацию моделей, гейт решает по карточкам, исполнитель исполняет
-        // вызовы; UI только применяет события.
+        let rotationTargets = appState.directRotationTargets(primary: primary)
         let engineState = DirectTurnEngineState()
         guard appState.environment.turnPhases.isActive(turn), !Task.isCancelled else { return }
         // Ротация, повторы и разбор стрима живут в Services; UI только
@@ -123,7 +117,7 @@ extension ChatPanelView {
         let transport = RotatingChatTransport(
             targets: rotationTargets,
             currentTargets: {
-                self.directRotationTargets(primary: primary)
+                appState.directRotationTargets(primary: primary)
             },
             authorizeTarget: { target in
                 guard appState.environment.turnPhases.isActive(turn) else { throw CancellationError() }
@@ -157,7 +151,7 @@ extension ChatPanelView {
                 self.silenceReconnectMessage = message
             },
             advisor: appState.effectiveContextMode == .orchestrator
-                ? { target, error in await Self.orchestratorAdvice(model: target.model, error: error) }
+                ? { target, error in await TurnSupportModels.live.rotationAdvice(model: target.model, error: error) }
                 : nil,
             onSwitch: { from, to, reason in
                 let note = RotatingChatTransport.note(
@@ -178,44 +172,17 @@ extension ChatPanelView {
             assistantID: assistantID, sessionID: sendSessionID, projectRoot: projectRoot,
             agentMode: agentMode, accessLevel: { self.appState.effectiveAccessLevel },
             phases: appState.environment.turnPhases, turn: turn)
-        let (toolExecutor, approvalGate) = tools.engineAdapters()
         // Ремонт битого текстового вызова (п. 2.4) — движок зовёт его только
         // в ходе без нативных tools (п. 2.1).
         let repairer = toolCallRepairService(sessionID: sendSessionID, model: model, turnID: assistantID).engineRepairer()
-        let engine = TurnEngine(transport: transport, executor: toolExecutor, approvals: approvalGate,
-                                repairer: repairer)
         let nativeTools = instruction.contract.nativeTools(supported: ProviderCapabilityGates.canUseTools(
             modelID: model, providerID: primary.providerID,
             providers: appState.serverProviders, customProviders: appState.customProviders))
         do {
-            try await engine.run(
-                TurnRequest(
-                    messages: msgs,
-                    model: model,
-                    parameters: ModelCallParameters(),
-                    tools: nativeTools,
-                    // Без нативных tools провайдер ждёт текстовый протокол.
-                    toolMessageStyle: nativeTools == nil ? .text : .native),
-                maxIterations: maxIterations,
-                beforeIteration: {
-                    guard let bgSessionID = sendSessionID else { return [] }
-                    let finished = await BackgroundCommandCenter.shared.snapshot(sessionID: bgSessionID)
-                    return await MainActor.run {
-                        guard appState.environment.turnPhases.isActive(turn) else { return [] }
-                        var injected: [DirectChatMessage] = []
-                        for task in finished where BackgroundCommandLogic.needsCompletionReport(
-                            task, reported: engineState.reportedBackgroundIDs) {
-                            engineState.reportedBackgroundIDs.insert(task.id)
-                            let rendered = BackgroundCommandLogic.renderResult(
-                                output: task.output, exitCode: task.exitCode ?? -1)
-                            engineState.timelineParts.append(BackgroundCommandLogic.completionPart(for: task))
-                            injected.append(DirectChatMessage(
-                                role: "user",
-                                content: "[background result id=\(task.id)]\n" + rendered))
-                        }
-                        return injected
-                    }
-                }
+            try await DirectTurnService.run(
+                messages: msgs, model: model, nativeTools: nativeTools,
+                transport: transport, tools: tools, repairer: repairer,
+                sessionID: sendSessionID, phases: phases, turn: turn
             ) { event in
                 await self.reduceEngineEvent(
                     event, assistantID: assistantID, sessionID: sendSessionID,
@@ -225,14 +192,6 @@ extension ChatPanelView {
             }
             // Финальная инъекция: фоновая задача могла завершиться уже
             // после последнего ответа модели.
-            if let bgSessionID = sendSessionID {
-                let finished = await BackgroundCommandCenter.shared.snapshot(sessionID: bgSessionID)
-                for task in finished where BackgroundCommandLogic.needsCompletionReport(
-                    task, reported: engineState.reportedBackgroundIDs) {
-                    engineState.reportedBackgroundIDs.insert(task.id)
-                    engineState.timelineParts.append(BackgroundCommandLogic.completionPart(for: task))
-                }
-            }
             await MainActor.run {
                 guard self.appState.environment.turnPhases.isActive(turn), !Task.isCancelled else { return }
                 let reasoning = DirectChatClient.mergedReasoning(engineState.reasoningChunks)

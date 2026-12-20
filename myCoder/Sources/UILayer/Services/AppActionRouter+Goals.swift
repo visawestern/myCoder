@@ -179,7 +179,7 @@ extension AppActionRouter {
     /// - Input: `answer` — String, `appState` — AppState, `params` — [String: Any]
     /// - Output: [String: Any]
     /// - What: `goal.verify`: runs the same devil's-advocate verification the post-turn hook uses, on the active goal, and returns the verdict + continuation.
-    /// - Dependencies: `AppState`, `GoalContextLogic.visibleGoals`, `GoalStore.load`, `AppActionError.notFound`, `GoalVerificationService`, `InternalModelRunner.complete`
+    /// - Dependencies: `AppState`, `GoalContextLogic.visibleGoals`, `GoalStore.load`, `AppActionError.notFound`, `GoalVerificationService`, `TurnSupportModels`
     package func verifyGoal(answer: String,
                     appState: AppState,
                     params: [String: Any] = [:]) async throws -> [String: Any] {
@@ -190,13 +190,7 @@ extension AppActionRouter {
         guard let goal = goals.first(where: { $0.state == .active }) else {
             throw AppActionError.notFound("active goal")
         }
-        let service = GoalVerificationService { system, user in
-            try await InternalModelRunner.complete(messages: [
-                DirectChatMessage(role: "system", content: system),
-                DirectChatMessage(role: "user", content: user),
-            ])
-        }
-        let outcome = await service.verify(
+        let outcome = await TurnSupportModels.live.goalVerifier.verify(
             goal: goal, lastAssistantText: answer, language: appState.appLanguage)
         return [
             "goalId": goal.id.uuidString,

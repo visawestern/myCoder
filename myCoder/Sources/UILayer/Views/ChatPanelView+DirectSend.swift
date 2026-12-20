@@ -382,40 +382,29 @@ extension ChatPanelView {
                 sseClient.connect(url: url)
             }
             
-            var responseMessages = try await appState.mimoClient.sendMessage(
-                sessionID: sessionID,
+            let serverTurn = SessionModelTurn(sessionID: sessionID, options: sendOptions)
+            var responseMessages = try await serverTurn.start(
+                client: appState.mimoClient,
                 parts: parts,
-                options: sendOptions,
                 parameters: ModelParameterResolver.parameters(for: appState.effectiveSelectedModel())
             )
             appState.scheduleGitRefresh(sessionID: sessionID)
 
-            // Локальный агентский цикл для текстовых протоколов вызовов
-            // (DSML / ```tool / Anthropic function_calls и т.п.): если сервер
-            // вернул текст с вызовами без структурированных tool-инвокаций,
-            // выполняем их ПОСЛЕДОВАТЕЛЬНО и отправляем результаты одним
-            // ответом обратно модели.
-            if let firstResponse = SessionSendLogic.assistantResponse(from: responseMessages),
-               !(firstResponse.parts?.contains { part in
-                   if case .toolInvocation = part { return true }
-                   return false
-               } ?? false),
-               !WebToolProtocolEmulator.parseToolCalls(from: firstResponse.textContent).isEmpty {
+            if let firstText = SessionModelTurn.loopInput(from: responseMessages) {
                 // Тот же движок хода, что у прямого пути (книга, п. 2.2): сервер
                 // помнит историю, результаты уходят одним сообщением сессии.
-                let mimoClient = appState.mimoClient
-                let modelParameters = ModelParameterResolver.parameters(for: appState.effectiveSelectedModel())
+                let send = serverTurn.replyTransport(
+                    client: appState.mimoClient,
+                    parameters: ModelParameterResolver.parameters(for: appState.effectiveSelectedModel())
+                )
                 let loopResult = try await runSessionToolLoop(
-                    firstText: firstResponse.textContent, sessionID: sessionID, assistantID: assistantID, turn: turn,
+                    firstText: firstText, sessionID: sessionID, assistantID: assistantID, turn: turn,
                     projectRoot: capturedToolRoot, isProjectless: prepared.capturedProjectRoot.isEmpty,
-                    agentMode: agentMode
-                ) { block in
-                    try await mimoClient.sessionReply(sessionID: sessionID, text: block,
-                                                      options: sendOptions, parameters: modelParameters)
-                }
+                    agentMode: agentMode, send: send
+                )
                 let loopSummary = "limit=\(loopResult.iterationLimitReached) final=\(loopResult.finalText.count) chars"
                 await GenerationLogStore.record(sessionID, "loop done \(loopSummary)")
-                if loopResult.finalText != firstResponse.textContent || loopResult.iterationLimitReached {
+                if loopResult.finalText != firstText || loopResult.iterationLimitReached {
                     let info = MimoMessageInfo(
                         id: nil, role: "assistant", agent: nil,
                         modelID: nil, providerID: nil, variant: nil, model: nil

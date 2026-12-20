@@ -258,13 +258,7 @@ extension ChatPanelView {
             return
         }
 
-        let service = GoalVerificationService { system, user in
-            try await InternalModelRunner.complete(messages: [
-                DirectChatMessage(role: "system", content: system),
-                DirectChatMessage(role: "user", content: user),
-            ])
-        }
-        let outcome = await service.verify(
+        let outcome = await TurnSupportModels.live.goalVerifier.verify(
             goal: goal, lastAssistantText: turn.answer, language: appState.appLanguage)
 
         // Помечаем прогресс: план обновляется по вердикту (done для

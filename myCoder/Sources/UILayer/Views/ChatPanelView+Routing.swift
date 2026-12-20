@@ -94,12 +94,10 @@ extension ChatPanelView {
     /// Зависимости: `RoleJournaledRequest`, `routeJournal`.
     @MainActor
     package func routedCompactionTransport(sessionID: String?) -> ConversationSummarizer.Transport {
-        let request = RoleJournaledRequest(
-            role: .compaction, configuration: appState.modelRoutingConfiguration,
+        RoleJournaledRequest.compactionTransport(
+            configuration: appState.modelRoutingConfiguration,
             primary: appState.primaryModelAssignment(), context: appState.roleTransportContext(),
-            sessionID: sessionID, inputArtifact: "conversation-summary",
-            journal: routeJournal())
-        return { prompt in try await request.send(prompt) }
+            sessionID: sessionID, journal: routeJournal())
     }
 
     /// Planning completion closure for per-role mode: the internal context
@@ -119,17 +117,10 @@ extension ChatPanelView {
         agentMode: AgentMode,
         sessionID: String?
     ) -> (@Sendable ([DirectChatMessage]) async throws -> String)? {
-        guard appState.modelRoutingConfiguration.mode == .perRole else { return nil }
-        let request = RoleJournaledRequest(
-            role: .planning, configuration: appState.modelRoutingConfiguration,
+        RoleJournaledRequest.planningTransport(
+            configuration: appState.modelRoutingConfiguration,
             primary: appState.primaryModelAssignment(), context: appState.roleTransportContext(agentMode: agentMode),
-            sessionID: sessionID, inputArtifact: "context-planner",
-            journal: routeJournal())
-        return { messages in
-            try await request.send(messages
-                .map { "\($0.role.uppercased()): \($0.content)" }
-                .joined(separator: "\n\n"))
-        }
+            sessionID: sessionID, journal: routeJournal())
     }
 
     /// - Input: нет.
