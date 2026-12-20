@@ -94,16 +94,15 @@ package struct StorageSettingsView: View {
                 .padding(4)
             }
 
-            // Бэкапы миграций БД (книга, п. 5.4): самый новый хранится всегда,
-            // старые уходят в Корзину через 30 дней; здесь их видно и можно
-            // убрать вручную.
+            // Резервные копии миграций сохраняются до явного удаления.
+            // Автоматическая очистка ждёт надёжной отметки о первом запуске.
             if !migrationBackups.isEmpty {
                 SettingsCard {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(L.t("Database migration backups"))
                             .interfaceFont(size: 13, weight: .semibold)
                             .foregroundColor(Color.mimo.textPrimary)
-                        Text(L.t("The newest backup is always kept; older ones are moved to the Trash 30 days after a successful update."))
+                        Text(L.t(AppLocalizationKey.locMigrationBackupsKept))
                             .interfaceFont(size: 11)
                             .foregroundColor(Color.mimo.textSecondary)
                         ForEach(migrationBackups, id: \.name) { backup in

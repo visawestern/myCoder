@@ -116,6 +116,7 @@ package enum AppLocalizationKey: String, CaseIterable {
     case locProvidersYet, locRemoteConnection, locRemove, locRetry
     case locRouteModelMcpCommandtoolAndAppRendererEgressTra, locRunModelsLocallyViaOllamaOpencodeMycoderCliserv, locSearch, locSelectProviderFirst
     case locShowLineNumbers, locSkills, locSnapshots, locStorageDatabase
+    case locMigrationBackupsKept
     case locStorageQuotaExceeded, locSwitchPlanAgent, locSystemPrompt, locTaskCompletionsAndSystemAlertsWillAppearHere
     case locTasksYet, locTestConnection, locThemeUsedForCodeBlocksWhileTheInterfaceDarkMode, locThemeUsedForCodeBlocksWhileTheInterfaceLightMod
     case locThinking, locThisWillPermanentlyDeleteAllArchivedChatsAndThe, locTimeRange, locTitle

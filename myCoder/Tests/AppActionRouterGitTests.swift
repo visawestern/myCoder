@@ -32,52 +32,6 @@ struct AppActionRouterGitTests {
         }
     }
 
-    /// Запуск git-команды во временном каталоге; бросает при ненулевом коде.
-    @discardableResult
-    private func git(_ args: [String], in directory: URL) throws -> String {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-        process.arguments = args
-        process.currentDirectoryURL = directory
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = Pipe()
-        try process.run()
-        process.waitUntilExit()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        let output = String(decoding: data, as: UTF8.self)
-        guard process.terminationStatus == 0 else {
-            throw GitTestError.commandFailed(args.joined(separator: " "), output)
-        }
-        return output
-    }
-
-    private enum GitTestError: Error, CustomStringConvertible {
-        case commandFailed(String, String)
-        var description: String { "git failed: \(self)" }
-    }
-
-    /// Настоящий репозиторий с одним коммитом и файлом notes.txt.
-    private func makeRepo(_ label: String) throws -> (root: URL, bare: URL) {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("mycoder-git-\(label)-\(UUID().uuidString)", isDirectory: true)
-        let bare = FileManager.default.temporaryDirectory
-            .appendingPathComponent("mycoder-git-bare-\(label)-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: bare, withIntermediateDirectories: true)
-
-        try git(["init", "--initial-branch=main"], in: root)
-        try git(["config", "user.email", "tests@mycoder.local"], in: root)
-        try git(["config", "user.name", "myCoder Tests"], in: root)
-        try "# First\n".write(to: root.appendingPathComponent("notes.txt"), atomically: true, encoding: .utf8)
-        try git(["add", "."], in: root)
-        try git(["commit", "-m", "first"], in: root)
-
-        try git(["init", "--bare", "--initial-branch=main"], in: bare)
-        try git(["remote", "add", "origin", bare.path], in: root)
-        return (root, bare)
-    }
-
     private func cleanup(_ urls: [URL], state: AppState) {
         for url in urls {
             try? FileManager.default.removeItem(at: url)
@@ -89,8 +43,8 @@ struct AppActionRouterGitTests {
 
     @Test("git.refresh/commit/push/checkout через роутер")
     func gitChainThroughRouter() async throws {
+        let (root, bare) = try await RouterGitFixture.makeRepo("chain")
         let state = makeState()
-        let (root, bare) = try makeRepo("chain")
         defer { cleanup([root, bare], state: state) }
 
         // Сессия указывает на репозиторий — refresh находит корень git.
@@ -113,7 +67,7 @@ struct AppActionRouterGitTests {
         #expect(committed["message"] as? String == "")
 
         // Правка действительно в истории.
-        let log = try git(["log", "--oneline"], in: root)
+        let log = try await RouterGitFixture.run(["log", "--oneline"], in: root)
         #expect(log.contains("second"))
 
         // Push в локальный bare-remote (file://).
@@ -124,13 +78,13 @@ struct AppActionRouterGitTests {
         // о трекинге remote-ветки.
         let pushMessage = pushed["message"] as? String ?? ""
         #expect(pushMessage == "Pushed successfully" || pushMessage.contains("origin/main"))
-        let remoteHead = try git(["rev-parse", "HEAD"], in: bare)
-        let localHead = try git(["rev-parse", "HEAD"], in: root)
+        let remoteHead = try await RouterGitFixture.run(["rev-parse", "HEAD"], in: bare)
+        let localHead = try await RouterGitFixture.run(["rev-parse", "HEAD"], in: root)
         #expect(remoteHead.trimmingCharacters(in: .whitespacesAndNewlines)
                 == localHead.trimmingCharacters(in: .whitespacesAndNewlines))
 
         // Ветка + checkout.
-        try git(["branch", "feature"], in: root)
+        try await RouterGitFixture.run(["branch", "feature"], in: root)
         let checkout = try await AppActionRouter.shared.perform(
             action: "git.branch.checkout", params: ["branch": "feature"], appState: state)
         #expect(checkout["branch"] as? String == "feature")
@@ -194,5 +148,83 @@ struct AppActionRouterGitTests {
             action: "git.commit", params: ["message": "nope"], appState: state)
         #expect(committed["committed"] as? Bool == false)
         #expect(committed["message"] is String)
+    }
+}
+/// Only temporary fixture I/O runs here; no AppState or route work enters this queue.
+private enum RouterGitFixture {
+    private static let worker = DispatchQueue(label: "mycoder.tests.router-git.fixture")
+
+    private static func onWorker<T: Sendable>(_ operation: @escaping @Sendable () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            worker.async { continuation.resume(with: Result(catching: operation)) }
+        }
+    }
+
+    static func makeRepo(_ label: String) async throws -> (root: URL, bare: URL) {
+        try await onWorker { try prepareRepo(label) }
+    }
+
+    static func run(_ args: [String], in directory: URL) async throws -> String {
+        try await onWorker { try runGit(args, in: directory) }
+    }
+
+    private static func prepareRepo(_ label: String) throws -> (root: URL, bare: URL) {
+        let base = FileManager.default.temporaryDirectory
+        let root = base.appendingPathComponent("mycoder-git-\(label)-\(UUID().uuidString)", isDirectory: true)
+        let bare = base.appendingPathComponent("mycoder-git-bare-\(label)-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: bare, withIntermediateDirectories: true)
+            try runGit(["init", "--initial-branch=main"], in: root)
+            try runGit(["config", "--local", "user.email", "tests@mycoder.local"], in: root)
+            try runGit(["config", "--local", "user.name", "myCoder Tests"], in: root)
+            try "# First\n".write(to: root.appendingPathComponent("notes.txt"), atomically: true, encoding: .utf8)
+            try runGit(["add", "."], in: root)
+            try runGit(["commit", "-m", "first"], in: root)
+            try runGit(["init", "--bare", "--initial-branch=main"], in: bare)
+            try runGit(["remote", "add", "origin", bare.path], in: root)
+            return (root, bare)
+        } catch {
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(at: bare)
+            throw error
+        }
+    }
+
+    @discardableResult
+    private static func runGit(_ args: [String], in directory: URL) throws -> String {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.arguments = ["-c", "core.hooksPath=/dev/null"] + args
+        process.currentDirectoryURL = directory
+        // No inherited repository, global config, helpers, hooks or network transports.
+        process.environment = [
+            "PATH": "/usr/bin:/bin", "HOME": directory.path, "LC_ALL": "C",
+            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_ALLOW_PROTOCOL": "file", "GIT_TERMINAL_PROMPT": "0", "GIT_TEMPLATE_DIR": "",
+        ]
+        let pipe = Pipe()
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        // Read before waiting: a full pipe must not prevent the child from exiting.
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        let output = String(decoding: data, as: UTF8.self)
+        guard process.terminationStatus == 0 else {
+            throw FixtureGitError.commandFailed(args.joined(separator: " "), process.terminationStatus, output)
+        }
+        return output
+    }
+
+    private enum FixtureGitError: Error, CustomStringConvertible {
+        case commandFailed(String, Int32, String)
+
+        var description: String {
+            switch self {
+            case let .commandFailed(args, status, output): "git \(args) failed with \(status): \(output)"
+            }
+        }
     }
 }

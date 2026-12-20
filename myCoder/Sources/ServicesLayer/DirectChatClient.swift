@@ -128,11 +128,14 @@ package enum DirectChatClient {
     ///   иначе из `message` (Ollama); размышления из сообщения или верхнего уровня.
     /// - Dependencies: `ChatCompletionChunk`, `ProviderResponseValidationLogic.hasVisibleContent`
     package static func parseResponse(_ data: Data, contextBytes: Int = 0) -> DirectChatResult? {
-        // Не-JSON тело (HTML-страница ошибки шлюза и т. п.) раньше исчезало молча.
-        guard let chunk = AppLog.attempt(
-            "Parse provider response (\(data.count) bytes): \(String(decoding: data.prefix(300), as: UTF8.self))",
-            { try ChatCompletionChunk.decode(data) }
-        ) else { return nil }
+        let chunk: ChatCompletionChunk
+        do {
+            chunk = try ChatCompletionChunk.decode(data)
+        } catch {
+            // A decoder error may contain provider-controlled keys or values.
+            AppLog.reportFailure("Parse provider response (\(data.count) bytes)", error: DirectChatError.decode)
+            return nil
+        }
 
         let choiceMessage = chunk.choices.first?.message
         let finishReason = chunk.choices.first?.finishReason ?? chunk.doneReason

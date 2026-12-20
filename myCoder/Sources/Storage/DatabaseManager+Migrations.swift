@@ -7,8 +7,8 @@ extension DatabaseManager {
     
     /// - Input: нет.
     /// - Output: нет.
-    /// - What: чистит старые бэкапы миграций и прогоняет недостающие версии.
-    /// - Dependencies: `MigrationBackupRetentionLogic`, `db`, `dbPath`.
+    /// - What: прогоняет недостающие миграции на открытом соединении.
+    /// - Dependencies: `db`, `runMigrationsIfNeeded(on:)`.
     package func runMigrationsIfNeeded() throws {
         guard let db else { return }
         try runMigrationsIfNeeded(on: db)
@@ -17,15 +17,12 @@ extension DatabaseManager {
     /// - Input: a single connection owned by the caller during schema setup.
     /// - Output: none; throws on a failed migration.
     /// - What: migrates that connection without consulting the published handle.
-    /// - Dependencies: `MigrationBackupRetentionLogic`.
+    /// - Dependencies: `runMigration`, `ensureLatestSchemaColumns`.
     func runMigrationsIfNeeded(on db: Connection) throws {
-        // Старые бэкапы миграций не лежат вечно (книга, п. 5.4): самый новый
-        // хранится всегда, остальные старше 30 дней уходят в Корзину.
-        if !isInMemory, !dbPath.isEmpty, dbPath != ":memory:" {
-            MigrationBackupRetentionLogic.prune(
-                in: URL(fileURLWithPath: dbPath).deletingLastPathComponent())
-        }
-        
+        // This entry point also runs during reset and before startup is known
+        // to have succeeded. Keep recovery copies here until automatic cleanup
+        // can count its retention period from a verified successful launch.
+
         // Create schema version table
         try db.execute("""
             CREATE TABLE IF NOT EXISTS schema_version (
