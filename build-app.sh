@@ -13,16 +13,6 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
 
-# Enforced Coding Standards: the build fails on any NEW standards violation.
-# Legacy debt is recorded in scripts/lint-baseline.json and may only shrink.
-# The linter is a Swift executable in this package (myCoder/Lint), so the
-# standards live in the same language and test suite as the app itself.
-# See docs/CODING_STANDARDS.md for the rules and the ratchet policy.
-if ! swift run --disable-sandbox mycoder-lint; then
-    echo "━━━ ❌ Coding-standards lint failed — fix the violations above first."
-    exit 1
-fi
-
 APP_NAME="myCoder"
 APP_BUNDLE="myCoder.app"
 BUILD_DIR=".build/release"
@@ -95,6 +85,16 @@ if [ ! -x /usr/libexec/PlistBuddy ] || ! command -v swift >/dev/null 2>&1 || ! c
     echo "━━━ ❌ myCoder build requires Xcode command-line tools and Swift on macOS."
     echo "━━━    Install/select Xcode, then re-run ./build-app.sh."
     exit 3
+fi
+
+# Enforced Coding Standards: the build fails on any NEW standards violation.
+# Legacy debt is recorded in scripts/lint-baseline.json and may only shrink.
+# The linter is a Swift executable in this package (myCoder/Lint), so the
+# standards live in the same language and test suite as the app itself.
+# See docs/CODING_STANDARDS.md for the rules and the ratchet policy.
+if ! swift run --disable-sandbox mycoder-lint; then
+    echo "━━━ ❌ Coding-standards lint failed — fix the violations above first."
+    exit 1
 fi
 
 # ── Version metadata ─────────────────────────────────────────
