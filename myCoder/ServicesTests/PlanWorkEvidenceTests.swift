@@ -12,6 +12,29 @@ struct PlanWorkEvidenceTests {
         return ProjectWebToolExecutor(projectRoot: root.path, sessionId: UUID().uuidString, accessLevel: .fullAccess)
     }
 
+    @Test("Повторное открытие в соседнем чате отменяет старое доказательство только этого пункта")
+    func reopenedInAnotherChat() async throws {
+        let first = try executor()
+        defer { try? FileManager.default.removeItem(atPath: first.projectRoot) }
+        let second = ProjectWebToolExecutor(projectRoot: first.projectRoot, sessionId: UUID().uuidString,
+                                            accessLevel: .fullAccess)
+        let both = #"[{"id":"a","content":"Write Auth.swift","status":"in_progress"},{"id":"b","content":"Write Billing.swift","status":"in_progress"}]"#
+        _ = first.todoWrite(todosJson: both)
+        for file in ["Auth.swift", "Billing.swift"] {
+            let result = await first.execute(WebToolCall(name: "write_file", arguments: ["path": file, "content": "old"]))
+            #expect(result.hasPrefix("ok:"))
+        }
+        #expect(second.taskUpdate(id: "a", content: nil, status: "pending").hasPrefix("ok:"))
+        #expect(second.taskUpdate(id: "a", content: nil, status: "in_progress").hasPrefix("ok:"))
+        let denied = first.taskUpdate(id: "a", content: nil, status: "completed")
+        #expect(denied.contains("no evidence of work"))
+        let kept = first.taskUpdate(id: "b", content: nil, status: "completed")
+        #expect(kept.contains("completed with evidence: todo b"))
+        _ = await first.execute(WebToolCall(name: "write_file", arguments: ["path": "Auth.swift", "content": "new"]))
+        let accepted = first.taskUpdate(id: "a", content: nil, status: "completed")
+        #expect(accepted.contains("completed with evidence: todo a"))
+    }
+
     @Test("Не засчитываются старый вызов, чтение вместо правки, посторонняя запись и ошибка записи")
     func successfulRelatedActionOnly() async throws {
         let exec = try executor()
@@ -38,6 +61,8 @@ struct PlanWorkEvidenceTests {
         let lines = await GenerationLogStore.shared.entries(sessionID: session).map(\.text)
         #expect(lines.contains { $0.contains("todo a") && $0.contains("write_file") })
         #expect(lines.contains { $0.contains("NOT completed") })
+        #expect(lines.filter { $0.contains("completed with evidence: todo a") }.count == 1)
+        #expect(!lines.contains { $0.contains("completed with evidence: todo b") })
     }
 
     @Test("Каждое принятое completed оставляет в консоли строку с подтвердившими инструментами")
@@ -122,5 +147,77 @@ struct PlanWorkEvidenceTests {
             for await result in group { #expect(result.hasPrefix("ok:")) }
         }
         #expect(exec.loadTodoItems().count == 10)
+    }
+
+    @Test("Два todo_write с одним снимком сохраняют независимые изменения и добавления")
+    func concurrentReplacements() async throws {
+        let exec = try executor()
+        defer { try? FileManager.default.removeItem(atPath: exec.projectRoot) }
+        let a = #"{"id":"a","content":"Write a.txt","status":"pending"}"#
+        let b = #"{"id":"b","content":"Write b.txt","status":"pending"}"#
+        let activeA = a.replacingOccurrences(of: "pending", with: "in_progress")
+        let activeB = b.replacingOccurrences(of: "pending", with: "in_progress")
+        let c = #"{"id":"c","content":"Write c.txt","status":"pending"}"#
+        let d = #"{"id":"d","content":"Write d.txt","status":"pending"}"#
+        _ = exec.todoWrite(todosJson: "[\(a),\(b)]")
+        // Оба вызова уже прочитали список. Порядок захвата блокировки произвольный.
+        let baseline = exec.loadTodoItems().map(ProjectWebToolExecutor.evidenceItem(from:))
+        await withTaskGroup(of: String.self) { group in
+            for json in ["[\(activeA),\(b),\(c)]", "[\(a),\(activeB),\(d)]"] {
+                group.addTask { exec.todoWrite(todosJson: json, baseline: baseline) }
+            }
+            for await result in group { #expect(result.hasPrefix("ok:")) }
+        }
+        let rows = exec.loadTodoItems().map(ProjectWebToolExecutor.evidenceItem(from:))
+        #expect(Set(rows.map(\.id)) == ["a", "b", "c", "d"])
+        #expect(Set(rows.filter { $0.status == "in_progress" }.map(\.id)) == ["a", "b"])
+        let conflict = a.replacingOccurrences(of: "a.txt", with: "other.txt")
+        #expect(exec.todoWrite(todosJson: "[\(conflict),\(b)]", baseline: baseline).contains("concurrent changes"))
+        #expect(exec.loadTodoItems().map(ProjectWebToolExecutor.evidenceItem(from:)) == rows)
+    }
+
+    @Test("Только читаемый снимок browser_fetch подтверждает проверку, текст страницы и битый кадр не подходят")
+    func capturedScreenshot() async throws {
+        var exec = try executor()
+        defer { try? FileManager.default.removeItem(atPath: exec.projectRoot) }
+        let item = #"{"id":"web","content":"Browser verification","status":"in_progress"}"#
+        _ = exec.todoWrite(todosJson: "[\(item)]")
+        let close = WebToolCall(name: "task_update", arguments: ["id": "web", "status": "completed"])
+        let fetch = WebToolCall(name: "browser_fetch", arguments: ["url": "http://127.0.0.1/", "screenshot": "true"])
+        let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAC0lEQVR4nGNgwAQAABQAAX3+Hu4AAAAASUVORK5CYII="))
+        exec.bridge = PageCapture(data: png)
+        _ = await exec.execute(WebToolCall(name: "browser_fetch", arguments: ["url": "http://127.0.0.1/"]))
+        let textOnly = await exec.execute(close)
+        #expect(textOnly.contains("no evidence"))
+        exec.bridge = PageCapture(data: Data("not an image".utf8))
+        _ = await exec.execute(fetch)
+        let corrupt = await exec.execute(close)
+        #expect(corrupt.contains("no evidence"))
+        exec.bridge = PageCapture(data: png)
+        _ = await exec.execute(fetch)
+        let accepted = await exec.execute(close)
+        #expect(accepted.contains("completed with evidence: todo web"))
+        #expect(accepted.contains("(browser_fetch)"))
+        #expect(exec.loadTodoItems().first?["status"] as? String == "completed")
+        let session = try #require(exec.sessionId)
+        let lines = await GenerationLogStore.shared.entries(sessionID: session).map(\.text)
+        #expect(lines.filter { $0.contains("todo web · browser_fetch · ok") }.count == 1)
+        #expect(lines.filter { $0.contains("completed with evidence: todo web") }.count == 1)
+    }
+
+    private struct PageCapture: BrowserAutomationBridge {
+        let data: Data
+        func evaluateJS(_ script: String) async throws -> Any? { nil }
+        func readText(selector: String) async throws -> String { "sample" }
+        func exists(selector: String) async throws -> Bool { true }
+        func click(selector: String) async throws {}
+        func navigate(to url: String) async throws {}
+        func typeText(_ text: String, into selector: String, humanized: Bool, pressEnter: Bool) async throws {}
+        func pageText() async throws -> String { "sample" }
+        func currentURL() async throws -> String { "http://127.0.0.1/" }
+        func cookies() async throws -> [BrowserCookie] { [] }
+        func setCookies(_ cookies: [BrowserCookie]) async throws {}
+        func screenshot(selector: String?) async throws -> Data { data }
+        func wait(ms: Int) async {}
     }
 }

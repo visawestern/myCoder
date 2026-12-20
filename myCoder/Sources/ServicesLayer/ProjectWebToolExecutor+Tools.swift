@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 
 import MyCoderCore
 import MyCoderStorage
@@ -72,7 +73,14 @@ extension ProjectWebToolExecutor {
     /// - What: Replace the todo list with the provided JSON array and persist it.
     /// - Dependencies: `JSONSerialization.jsonObject`, `JSON`
     package func todoWrite(todosJson: String) -> String {
-        let baseline = Set(loadTodoItems().compactMap { $0["id"] as? String })
+        todoWrite(todosJson: todosJson, baseline: loadTodoItems().map(Self.evidenceItem(from:)))
+    }
+
+    /// - Input: JSON вызова и снимок чеклиста на момент начала обработки.
+    /// - Output: результат проверки и записи либо описание конфликта.
+    /// - What: разбирает JSON вне блокировки и сверяет снимок перед записью.
+    /// - Dependencies: PlanEvidenceLedger, mergeTodos.
+    func todoWrite(todosJson: String, baseline: [PlanEvidenceItem]) -> String {
         guard let data = todosJson.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) else {
             return "error: invalid JSON — expected a JSON array of todo objects, например:\n"
@@ -95,8 +103,9 @@ extension ProjectWebToolExecutor {
         // `pending`. Model-sent status must not silently corrupt the list.
         var normalized: [[String: Any]] = []
         for item in todos {
-            guard let id = item["id"] as? String, !id.isEmpty,
-                  let content = item["content"] as? String, !content.isEmpty else {
+            guard let id = item["id"] as? String, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !id.contains(where: \.isNewline),
+                  let content = item["content"] as? String, !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 return "error: each todo must have non-empty 'id' and 'content' strings. "
                     + "status is optional (pending|in_progress|completed), e.g.\n" + Self.todoWriteExample
             }
@@ -110,11 +119,10 @@ extension ProjectWebToolExecutor {
             return "error: duplicate todo id"
         }
         return PlanEvidenceLedger.shared.withChecklistWrite {
-            // Полная замена касается снимка на момент вызова. Не теряем
-            // пункты, добавленные конкурирующим писателем во время разбора.
-            let seen = baseline.union(normalized.compactMap { $0["id"] as? String })
-            let additions = loadTodoItems().filter { !seen.contains($0["id"] as? String ?? "") }
-            return saveTodoItems(normalized + additions, operation: "todo_write")
+            guard let merged = Self.mergeTodos(baseline: baseline, current: loadTodoItems(), proposed: normalized) else {
+                return "error: concurrent changes to the same todo. Read the latest list via todo_read and retry."
+            }
+            return saveTodoItems(merged, operation: "todo_write")
         }
     }
 
@@ -146,7 +154,8 @@ extension ProjectWebToolExecutor {
             )
             let completed = completionNotes(key: evidenceKey, previous: previous.map(Self.evidenceItem(from:)),
                                             accepted: decision.accepted)
-            PlanEvidenceLedger.shared.synchronize(sessionID: evidenceKey, items: decision.accepted)
+            PlanEvidenceLedger.shared.synchronize(sessionID: evidenceKey, items: decision.accepted,
+                                                  checklistID: todoTableName())
             if let undoManager, let sessionId {
                 let previousJSON = previous.isEmpty
                     ? nil
@@ -164,7 +173,11 @@ extension ProjectWebToolExecutor {
             }
             var message = "ok: saved \(finalTodos.count) todo\(finalTodos.count == 1 ? "" : "s")"
             if !decision.rejections.isEmpty {
-                message += "\n" + PlanCompletionEvidenceLogic.rejectionMessage(decision.rejections)
+                let rejections = decision.rejections.map {
+                    PlanCompletionRejection(id: $0.id, title: $0.title.split(whereSeparator: \.isNewline).joined(separator: " "),
+                                            reason: $0.reason)
+                }
+                message += "\n" + PlanCompletionEvidenceLogic.rejectionMessage(rejections)
             }
             for line in completed { message += "\n" + line }
             return message
@@ -303,8 +316,13 @@ extension ProjectWebToolExecutor {
                 }
                 var png: Data? = nil
                 if plan.screenshot {
-                    png = try? await bridge.screenshot(selector: nil)
-                    if png?.isEmpty == false { didCaptureImage() }
+                    if let data = try? await bridge.screenshot(selector: nil),
+                       let source = CGImageSourceCreateWithData(data as CFData, nil),
+                       CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete,
+                       CGImageSourceCreateImageAtIndex(source, 0, nil) != nil {
+                        png = data
+                        didCaptureImage()
+                    }
                 }
                 return BrowserFetchRendering.render(
                     text: mainText,

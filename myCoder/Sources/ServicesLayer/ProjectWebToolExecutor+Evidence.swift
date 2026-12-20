@@ -15,6 +15,39 @@ extension ProjectWebToolExecutor {
     /// она же уходит в консоль чата (книга, п. 1.5).
     static let completedEvidencePrefix = "completed with evidence:"
 
+    /// - Input: исходный список, текущее состояние хранилища и новая полная версия.
+    /// - Output: объединённый список либо nil при конфликте в одном пункте.
+    /// - What: сохраняет параллельные добавления, удаления и правки соседних
+    ///   пунктов. Обычный последовательный todo_write заменяет список целиком.
+    /// - Dependencies: PlanEvidenceItem, evidenceItem.
+    static func mergeTodos(baseline: [PlanEvidenceItem], current: [[String: Any]],
+                           proposed: [[String: Any]]) -> [[String: Any]]? {
+        let initial = Dictionary(baseline.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let live = Dictionary(current.map { (evidenceItem(from: $0).id, $0) }, uniquingKeysWith: { first, _ in first })
+        var merged: [[String: Any]] = []
+        var seen = Set<String>()
+        for row in proposed {
+            let item = evidenceItem(from: row)
+            let original = initial[item.id]
+            let latest = live[item.id].map(evidenceItem(from:))
+            seen.insert(item.id)
+            if original == latest || latest == item {
+                merged.append(row)
+            } else if original == item {
+                if let updated = live[item.id] { merged.append(updated) }
+            } else {
+                return nil
+            }
+        }
+        for row in current {
+            let item = evidenceItem(from: row)
+            guard !seen.contains(item.id) else { continue }
+            // Пропущен в полной замене, но был добавлен или обновлён после снимка.
+            if initial[item.id] != item { merged.append(row) }
+        }
+        return merged
+    }
+
     /// - Input: активные до начала вызова пункты, инструмент и его фактический результат.
     /// - Output: нет.
     /// - What: сохраняет подтверждение только после успешного действия и строки
@@ -25,10 +58,13 @@ extension ProjectWebToolExecutor {
     func recordPlanEvidence(windows: [PlanEvidenceLedger.Window], tool: WebEmulatedTool,
                             call: WebToolCall, result: String, screenshot: Bool) async {
         if tool == .todoWrite || tool == .taskCreate || tool == .taskUpdate {
+            let lines = result.split(separator: "\n")
             if result.contains("NOT completed") || result.contains("no evidence") {
-                await recordConsole(result)
+                let refusal = lines.filter { !$0.hasPrefix(Self.completedEvidencePrefix) }
+                await recordConsole(refusal.joined(separator: "\n"))
             }
-            for line in result.split(separator: "\n") where line.hasPrefix(Self.completedEvidencePrefix) {
+            guard result.hasPrefix("ok:"), tool != .taskCreate else { return }
+            for line in lines where line.hasPrefix(Self.completedEvidencePrefix) {
                 await recordConsole(String(line))
             }
             return
@@ -52,7 +88,8 @@ extension ProjectWebToolExecutor {
         let before = Dictionary(previous.map { ($0.id, $0.status) }, uniquingKeysWith: { first, _ in first })
         return accepted.filter { $0.status == "completed" && before[$0.id] != "completed" }.map { item in
             let tools = PlanEvidenceLedger.shared.evidenceTools(sessionID: key, todoID: item.id, title: item.title)
-            return "\(Self.completedEvidencePrefix) todo \(item.id) \"\(item.title)\" (\(tools.joined(separator: ", ")))"
+            let title = item.title.split(whereSeparator: \.isNewline).joined(separator: " ")
+            return "\(Self.completedEvidencePrefix) todo \(item.id) \"\(title)\" (\(tools.joined(separator: ", ")))"
         }
     }
 

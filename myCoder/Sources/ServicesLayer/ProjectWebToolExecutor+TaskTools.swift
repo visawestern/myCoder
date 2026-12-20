@@ -107,7 +107,7 @@ extension ProjectWebToolExecutor {
         guard result.hasPrefix("ok") else { return result }
         let saved = loadTodoItems().first { ($0["id"] as? String) == id } ?? todos[idx]
         let savedStatus = (saved["status"] as? String) ?? "pending"
-        let savedContent = (saved["content"] as? String) ?? ""
+        let savedContent = ((saved["content"] as? String) ?? "").split(whereSeparator: \.isNewline).joined(separator: " ")
         var message = "ok: updated task \(id) [\(savedStatus)]: \(savedContent)"
         if result.contains("NOT completed") {
             // Честно: completed отклонён хостом (п. 1.5), а не сохранён.
@@ -143,7 +143,9 @@ extension ProjectWebToolExecutor {
             guard node.status == "running",
                   ledger.hasEvidence(sessionID: planEvidenceKey, todoID: id, title: node.title,
                                      screenshot: needsImage) else {
-                if node.status == "running" { ledger.synchronize(sessionID: planEvidenceKey, items: [item]) }
+                if node.status == "running" {
+                    ledger.synchronize(sessionID: planEvidenceKey, items: [item], checklistID: projectID + ":spec")
+                }
                 return "error: task \(id) NOT completed: no evidence of work. Start it and perform the matching action."
             }
         }
@@ -166,8 +168,10 @@ extension ProjectWebToolExecutor {
         guard (try? store.updateNodeStatus(nodeID: node.id, status: planStatus, updatedAt: Int64(Date().timeIntervalSince1970))) == true else {
             return "error: could not update plan task \(id)"
         }
-        ledger.synchronize(sessionID: planEvidenceKey, items: planStatus == "running" ? [item] : [])
-        return (["ok: updated plan task \(id) [\(planStatus)]: \(node.title)"] + completed).joined(separator: "\n")
+        ledger.synchronize(sessionID: planEvidenceKey, items: planStatus == "running" ? [item] : [],
+                           checklistID: projectID + ":spec")
+        let title = node.title.split(whereSeparator: \.isNewline).joined(separator: " ")
+        return (["ok: updated plan task \(id) [\(planStatus)]: \(title)"] + completed).joined(separator: "\n")
     }
 
     /// Todo status vocabulary → plan status vocabulary.

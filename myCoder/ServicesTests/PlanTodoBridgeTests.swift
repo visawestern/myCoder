@@ -131,26 +131,32 @@ struct PlanTodoBridgeTests {
         #expect(result.contains("Check logs"), "got: \(result)")
     }
 
-    @Test("todo_update on a plan id moves the plan task")
+    @Test("todo_update rejects a pending task and only closes a running task after matching work")
     func todoUpdateMovesPlanTask() async throws {
         let root = try makeRoot()
         defer { ProjectDatabaseManager.evictProject(projectPath: root.path) }
         let projectID = try seedPlan(root: root)
-
-        let exec = ProjectWebToolExecutor(projectRoot: root.path, accessLevel: .fullAccess)
-        let result = await exec.execute(WebToolCall(name: "todo_update", arguments: [
+        let exec = ProjectWebToolExecutor(projectRoot: root.path, sessionId: UUID().uuidString, accessLevel: .fullAccess)
+        let skipped = await exec.execute(WebToolCall(name: "todo_update", arguments: [
             "id": "T3", "status": "completed"
         ]))
-        #expect(result.contains("ok"), "got: \(result)")
-        #expect(result.contains("T3"), "got: \(result)")
+        #expect(skipped.contains("NOT completed"))
+        let finish = WebToolCall(name: "todo_update", arguments: ["id": "T2", "status": "completed"])
+        let rejected = await exec.execute(finish)
+        #expect(rejected.contains("NOT completed"))
+        let write = await exec.execute(WebToolCall(name: "write_file", arguments: [
+            "path": "Assistant.swift", "content": "struct Assistant {}"
+        ]))
+        #expect(write.hasPrefix("ok:"))
+        let result = await exec.execute(finish)
+        #expect(result.contains("completed with evidence: todo T2"))
+        #expect(result.contains("write_file"))
 
         let store = try TestDatabaseScratch.manager(forProjectPath: root.path).makeSpecStore()
-        let revision = try store.latestRevision(projectID: projectID)
-        #expect(revision != nil)
-        if let revision {
-            let nodes = try store.nodes(revisionID: revision.id)
-            #expect(nodes.first(where: { $0.externalKey == "T3" })?.status == "done")
-        }
+        let revision = try #require(try store.latestRevision(projectID: projectID))
+        let nodes = try store.nodes(revisionID: revision.id)
+        #expect(nodes.first(where: { $0.externalKey == "T2" })?.status == "done")
+        #expect(nodes.first(where: { $0.externalKey == "T3" })?.status == "pending")
     }
 
     @Test("todo_update may not start a task out of order")

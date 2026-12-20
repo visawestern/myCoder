@@ -21,6 +21,7 @@ package final class PlanEvidenceLedger: Sendable {
     }
 
     private struct Session: Sendable {
+        var checklistID: String?
         var active: [String: Window] = [:]
         var calls: [Call] = []
     }
@@ -38,27 +39,37 @@ package final class PlanEvidenceLedger: Sendable {
         writes.withLock { _ in update() }
     }
 
-    /// - Input: ключ чата и действительно сохранённые пункты.
+    /// - Input: ключ чата, сохранённые пункты и общая таблица, если она есть.
     /// - Output: нет.
     /// - What: сохраняет окно при повторе того же in_progress. Смена названия,
-    ///   удаление и любой выход из in_progress аннулируют прежние доказательства.
+    ///   удаление и выход из in_progress аннулируют прежние доказательства
+    ///   во всех чатах этого проекта. Сами вызовы остаются личными для чата.
     /// - Dependencies: Window, PlanEvidenceItem.
-    func synchronize(sessionID: String, items: [PlanEvidenceItem]) {
+    func synchronize(sessionID: String, items: [PlanEvidenceItem], checklistID: String? = nil) {
         guard !sessionID.isEmpty else { return }
         sessions.withLock { sessions in
-            var session = sessions[sessionID] ?? Session()
-            var active: [String: Window] = [:]
-            for item in items where item.status == "in_progress" {
-                if let current = session.active[item.id], current.title == item.title {
-                    active[item.id] = current
-                } else {
-                    active[item.id] = Window(itemID: item.id, title: item.title)
+            var keys = [sessionID]
+            if let checklistID {
+                keys += sessions.compactMap { key, session in
+                    key != sessionID && session.checklistID == checklistID ? key : nil
                 }
             }
-            let live = Set(active.values.map(\.generation))
-            session.active = active
-            session.calls.removeAll { !live.contains($0.generation) }
-            sessions[sessionID] = active.isEmpty ? nil : session
+            for key in keys {
+                var session = sessions[key] ?? Session()
+                session.checklistID = checklistID
+                var active: [String: Window] = [:]
+                for item in items where item.status == "in_progress" {
+                    if let current = session.active[item.id], current.title == item.title {
+                        active[item.id] = current
+                    } else if key == sessionID {
+                        active[item.id] = Window(itemID: item.id, title: item.title)
+                    }
+                }
+                let live = Set(active.values.map(\.generation))
+                session.active = active
+                session.calls.removeAll { !live.contains($0.generation) }
+                sessions[key] = active.isEmpty ? nil : session
+            }
         }
     }
 

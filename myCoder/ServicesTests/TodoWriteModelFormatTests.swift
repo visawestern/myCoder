@@ -60,8 +60,6 @@ struct TodoWriteModelFormatTests {
         [{"content":"Проследить цепочку рекомендаций главной","id":"inspect-frontend","status":"in_progress"},
          {"content":"Проверить backend-контракт","id":"inspect-backend","status":"pending"}]
         """
-        // Книга 1.5: completed принимается только после реальной работы по пункту.
-        _ = await exec.execute(WebToolCall(name: "list_dir", arguments: ["path": "."]))
         let result = await exec.execute(WebToolCall(name: "todo_write", arguments: ["todos": todos]))
         #expect(result.hasPrefix("ok"), "got \(result)")
         let read = await exec.execute(WebToolCall(name: "todo_read", arguments: [:]))
@@ -90,17 +88,19 @@ struct TodoWriteModelFormatTests {
         let exec = ProjectWebToolExecutor(projectRoot: root.path, accessLevel: .fullAccess)
         let todos = """
         [{"id":"1","content":"a","status":"in-progress"},
-         {"id":"2","content":"b","status":"done"},
+         {"id":"2","content":"Write proof.txt","status":"done"},
          {"id":"3","content":"c"},
          {"id":"4","content":"d","status":"weird"}]
         """
-        // Книга 1.5: completed принимается только после реальной работы по пункту.
-        _ = await exec.execute(WebToolCall(name: "list_dir", arguments: ["path": "."]))
-        let result = await exec.execute(WebToolCall(name: "todo_write", arguments: ["todos": todos]))
+        let close = WebToolCall(name: "todo_write", arguments: ["todos": todos])
+        let result = await exec.execute(close)
         #expect(result.hasPrefix("ok"), "got \(result)")
-        let read = await exec.execute(WebToolCall(name: "todo_read", arguments: [:]))
-        #expect(read.contains("in_progress"))
-        #expect(read.contains("completed"))
+        #expect(result.contains("NOT completed without evidence"))
+        #expect(exec.loadTodoItems().compactMap { $0["status"] as? String } == ["in_progress", "in_progress", "pending", "pending"])
+        _ = await exec.execute(WebToolCall(name: "write_file", arguments: ["path": "proof.txt", "content": "proof"]))
+        let accepted = await exec.execute(close)
+        #expect(accepted.contains("completed with evidence: todo 2"))
+        #expect(exec.loadTodoItems().compactMap { $0["status"] as? String } == ["in_progress", "completed", "pending", "pending"])
         // id пустой → честная ошибка с корректным примером
         let bad = await exec.execute(WebToolCall(name: "todo_write", arguments: ["todos": #"[{"content":"x"}]"#]))
         #expect(bad.contains("error") && bad.contains("non-empty 'id'"))
