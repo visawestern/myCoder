@@ -18,6 +18,15 @@ SUMMARY = DRIVER.split(
 
 FIRST = "FixtureTests.First/one()"
 SECOND = "FixtureTests.Second/two(_:)"
+XC_FIRST = "FixtureTests.First/testA"
+XC_SECOND = "FixtureTests.Second/testB"
+
+
+def xctest_case(event, status="passed", start="started."):
+    return (
+        f"Test Case '{event}' {start}\n"
+        f"Test Case '{event}' {status} (0.010 seconds).\n"
+    )
 
 
 def xunit(entries, *, failures="0", errors="0"):
@@ -38,7 +47,7 @@ def xunit(entries, *, failures="0", errors="0"):
 
 class ParallelTestSummaryTests(unittest.TestCase):
     def summarize(self, log, code=0, count=None, *, planned=(FIRST, SECOND),
-                  report=None, kind="swift-testing"):
+                  report=None, kind="swift-testing", first_log=None):
         with tempfile.TemporaryDirectory(prefix="mycoder-parallel-summary-") as directory:
             root = Path(directory)
             (root / "queue").mkdir()
@@ -52,6 +61,8 @@ class ParallelTestSummaryTests(unittest.TestCase):
             (root / "chunk-0001.log").write_text(log, encoding="utf-8")
             if report is not None:
                 (root / "chunk-0001.xml").write_text(report, encoding="utf-8")
+            if first_log is not None:
+                (root / "chunk-0001.first.log").write_text(first_log, encoding="utf-8")
             result = subprocess.run(
                 [sys.executable, "-B", "-c", SUMMARY, directory, "1", "1"],
                 capture_output=True, text=True, timeout=10,
@@ -169,7 +180,8 @@ class ParallelTestSummaryTests(unittest.TestCase):
             self.assertEqual((root / "queue/0002").read_text().splitlines()[0], "xctest")
             self.assertEqual((root / "chunk-0001.ids").read_text().splitlines(),
                              ["FixtureTests.Mixed/swiftTest()"])
-            self.assertFalse((root / "chunk-0002.ids").exists())
+            self.assertEqual((root / "chunk-0002.ids").read_text().splitlines(),
+                             ["FixtureTests.Mixed/testXCTest"])
             self.assertEqual((root / "chunk-0002.count").read_text(), "1")
 
     def test_swift_failure_or_abnormal_exit_is_never_replaced_by_retry(self):
@@ -195,19 +207,118 @@ class ParallelTestSummaryTests(unittest.TestCase):
                 self.assertFalse((root / "chunk-0001.first.log").exists())
 
     def test_xctest_completion_and_timeout_diagnostics_still_use_console(self):
-        complete = (
-            "Test Case '-[FixtureTests testA]' started.\n"
-            "Test Case '-[FixtureTests testA]' passed (0.010 seconds).\n"
-        )
-        self.assertEqual(self.summarize(complete, count=1, kind="xctest").returncode, 0)
-        unfinished = complete + "Test Case '-[FixtureTests testB]' started.\n"
-        ordinary = self.summarize(unfinished, kind="xctest")
+        planned = (XC_FIRST, XC_SECOND)
+        complete = xctest_case("-[FixtureTests.First testA]")
+        self.assertEqual(self.summarize(complete, planned=(XC_FIRST,), kind="xctest").returncode, 0)
+        unfinished = complete + "Test Case '-[FixtureTests.Second testB]' started.\n"
+        ordinary = self.summarize(unfinished, planned=planned, kind="xctest")
         self.assertEqual(ordinary.returncode, 1)
-        self.assertIn("не закончился: -[FixtureTests testB]", ordinary.stdout)
-        watchdog = self.summarize(unfinished, code=124, kind="xctest")
+        self.assertIn("не закончился: -[FixtureTests.Second testB]", ordinary.stdout)
+        watchdog = self.summarize(unfinished, code=124, planned=planned, kind="xctest")
         self.assertEqual(watchdog.returncode, 1)
         self.assertIn("ЗАВИСЛА (снята watchdog)", watchdog.stdout)
-        self.assertIn("не закончился: -[FixtureTests testB]", watchdog.stdout)
+        self.assertIn("не закончился: -[FixtureTests.Second testB]", watchdog.stdout)
+
+    def test_xctest_qualified_nested_skips_and_expected_failure_keep_native_terminal_status(self):
+        start = "Test Case '-[FixtureTests.Outer.First testA]' started.\n"
+        expected_issue = "Expected failure in fixture (allowed by XCTest)\n"
+        end = "Test Case '-[FixtureTests.Outer.First testA]' passed (0.010 seconds).\n"
+        log = start + expected_issue + end + xctest_case("-[FixtureTests.Second testB]", "skipped")
+        result = self.summarize(log, planned=("FixtureTests.Outer/First/testA", XC_SECOND),
+                                kind="xctest")
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_xctest_an_incomplete_foreign_duplicate_or_failed_case_cannot_be_green(self):
+        event_a, event_b = "-[FixtureTests.First testA]", "-[FixtureTests.Second testB]"
+        case_a, case_b = xctest_case(event_a), xctest_case(event_b)
+        planned = (XC_FIRST, XC_SECOND)
+        for log in ("", case_a, case_a + case_a, case_a + xctest_case("-[ForeignTests.Second testB]"),
+                    case_a + xctest_case(event_b, "failed"),
+                    case_a + case_b.splitlines(keepends=True)[-1]):
+            with self.subTest(log=log):
+                self.assertEqual(self.summarize(log, planned=planned, kind="xctest").returncode, 1)
+        for bad_plan in ((), (XC_FIRST, XC_FIRST), (XC_FIRST, "Second/testB")):
+            with self.subTest(plan=bad_plan):
+                self.assertEqual(self.summarize(case_a + case_b, planned=bad_plan,
+                                                kind="xctest").returncode, 1)
+
+    def test_xctest_requires_a_preceding_start_for_each_terminal_without_serializing_all_cases(self):
+        case_a = xctest_case("-[FixtureTests.First testA]").splitlines(keepends=True)
+        case_b = xctest_case("-[FixtureTests.Second testB]").splitlines(keepends=True)
+        ordered = "".join((case_a[0], case_b[0], case_b[1], case_a[1]))
+        reordered = "".join((case_a[1], case_b[0], case_b[1], case_a[0]))
+        self.assertEqual(sorted(ordered.splitlines()), sorted(reordered.splitlines()))
+        self.assertEqual(self.summarize(ordered, planned=(XC_FIRST, XC_SECOND),
+                                        kind="xctest").returncode, 0)
+        blocked = self.summarize(reordered, planned=(XC_FIRST, XC_SECOND), kind="xctest")
+        self.assertEqual(blocked.returncode, 1)
+        self.assertIn("завершение XCTest без одного предшествующего старта", blocked.stdout)
+
+    def test_xctest_unique_linux_alias_is_proof_but_ambiguity_never_is(self):
+        start = "started at 2026-12-20 21:04:00.101"
+        short = xctest_case("First.testA", start=start)
+        self.assertEqual(self.summarize(short, planned=(XC_FIRST,), kind="xctest").returncode, 0)
+        ambiguous = self.summarize(short + short, planned=(XC_FIRST, "ForeignTests.First/testA"),
+                                   kind="xctest")
+        self.assertEqual(ambiguous.returncode, 1)
+        self.assertIn("неоднозначный идентификатор", ambiguous.stdout)
+
+    def test_xctest_legacy_retry_cannot_replace_an_unknown_first_attempt(self):
+        case_a, case_b = (xctest_case("-[FixtureTests.First testA]"),
+                          xctest_case("-[FixtureTests.Second testB]"))
+        for log in (case_a, case_a + case_b):
+            for first_log in ("", "error: executable unavailable",
+                              "Test Case '-[FixtureTests.First testA]' failed (0.010 seconds)."):
+                result = self.summarize(log, planned=(XC_FIRST, XC_SECOND), kind="xctest",
+                                        first_log=first_log)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("исход первой попытки не подтверждён", result.stdout)
+
+    def test_xctest_worker_preserves_original_failure_log_status_and_watchdog(self):
+        mac_failure = "Test Case '-[FixtureTests.First testA]' failed (0.010 seconds)."
+        linux_start = "Test Case 'First.testA' started at 2026-12-20 21:04:00.101"
+        linux_failure = "Test Case 'First.testA' failed (0.010 seconds)"
+        suite_crash = ("Test Suite 'Selected tests' started at 2026-12-20 21:04:00.101\n"
+                       "error: Exited with unexpected signal code 11")
+        normalized_signal = "error: Exited with unexpected signal code 11"
+        prelaunch = "error: exec error: posix_spawn error: No such file or directory (2)"
+        cases = (("1", mac_failure), ("1", linux_start), ("1", linux_failure),
+                 ("1", suite_crash), ("1", normalized_signal), ("1", prelaunch),
+                 ("1", ""), ("124", ""), ("128", ""), ("137", ""), ("139", ""),
+                 ("143", ""), ("255", ""))
+        for code, first_text in cases:
+            with self.subTest(code=code, first_text=first_text), tempfile.TemporaryDirectory(
+                prefix="mycoder-parallel-worker-"
+            ) as directory:
+                root = Path(directory)
+                (root / "queue").mkdir()
+                (root / "claimed").mkdir()
+                (root / "queue/0001").write_text("xctest\nfixture\n", encoding="utf-8")
+                planned = root / "chunk-0001.ids"
+                planned.write_text(XC_FIRST + "\n", encoding="utf-8")
+                command = root / "test-watchdog.sh"
+                command.write_text(
+                    '#!/bin/bash\n'
+                    'if [ -f "$OUT/calls" ]; then printf ".\n" >>"$OUT/calls"; exit 0; fi\n'
+                    'printf ".\n" >>"$OUT/calls"\n'
+                    'printf "%s\n" "$FIRST_TEXT" >"$WATCHDOG_LOG"\n'
+                    'printf "first watchdog result %s\n" "$FIXTURE_CODE"\n'
+                    'exit "$FIXTURE_CODE"\n',
+                    encoding="utf-8",
+                )
+                command.chmod(0o755)
+                env = {**os.environ, "OUT": directory, "TMPROOT": directory, "SCRIPT_DIR": directory,
+                       "MODE": "ignore-lock", "STALL": "180", "TIMEOUT": "1800",
+                       "FIRST_TEXT": first_text, "FIXTURE_CODE": code}
+                subprocess.run(["bash", "-uc", "sleep() { :; }\n" + WORKER + "\nworker 1"],
+                               env=env, check=True, capture_output=True, text=True, timeout=10)
+                self.assertEqual((root / "calls").read_text(), ".\n")
+                self.assertFalse((root / "chunk-0001.first.log").exists())
+                self.assertEqual((root / "chunk-0001.exit").read_text().strip(), code)
+                self.assertEqual((root / "chunk-0001.log").read_text(), first_text + "\n")
+                self.assertEqual((root / "chunk-0001.watchdog").read_text(),
+                                 "first watchdog result " + code + "\n")
+                self.assertEqual(planned.read_text(), XC_FIRST + "\n")
 
 
 if __name__ == "__main__":
