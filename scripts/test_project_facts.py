@@ -1,0 +1,69 @@
+"""Проверка стража фактов README/ТЗ (книга, п. 9.1) без Swift и сети."""
+
+import unittest
+
+from gen_project_facts import (check_document, check_target_count, check_test_runner,
+                               compare_facts, package_facts)
+
+PACKAGE = '''// swift-tools-version: 5.9
+let package = Package(
+    platforms: [.macOS("26.0")],
+    targets: [
+        .target(name: "Core", path: "a",
+                swiftSettings: [.unsafeFlags(["-strict-concurrency=complete"])]),
+        .target(name: "UI", path: "b"),
+        .testTarget(name: "CoreTests", dependencies: ["Core"]),
+        .testTarget(name: "myCoderManualTests", dependencies: ["UI"])
+    ]
+)
+'''
+
+GOOD_DOC = "Требуется macOS 26, манифест `swift-tools-version: 5.9`. Сборка: `./build-app.sh`."
+
+
+class ProjectFactsTests(unittest.TestCase):
+    def setUp(self):
+        self.facts = package_facts(PACKAGE)
+
+    def test_package_facts_read_the_manifest(self):
+        self.assertEqual(self.facts["swiftToolsVersion"], "5.9")
+        self.assertEqual(self.facts["minimumMacOS"], "26.0")
+        self.assertIsNone(self.facts["swiftLanguageMode"])
+        self.assertEqual(self.facts["modules"], ["Core", "CoreTests", "UI", "myCoderManualTests"])
+        self.assertEqual(self.facts["automaticTestTargets"], ["CoreTests"])
+        self.assertEqual(self.facts["strictConcurrencyTargets"], ["Core"])
+
+    def test_current_document_passes(self):
+        self.assertEqual(check_document("README.md", GOOD_DOC, self.facts, lambda _: True), [])
+
+    def test_stale_tools_version_and_platform_fail(self):
+        stale = "Требуется macOS 14, манифест `swift-tools-version: 5.7`."
+        problems = check_document("README.md", stale, self.facts, lambda _: True)
+        self.assertEqual(len(problems), 2)
+
+    def test_claimed_swift6_mode_fails_but_negation_passes(self):
+        claim = GOOD_DOC + " Пакет собирается в режиме Swift 6."
+        self.assertTrue(check_document("ТЗ", claim, self.facts, lambda _: True))
+        for negation in (" Режим Swift 6 не включён.", " Swift 6 language mode is not enabled."):
+            self.assertEqual(check_document("ТЗ", GOOD_DOC + negation, self.facts, lambda _: True), [])
+
+    def test_missing_script_or_doc_fails(self):
+        text = GOOD_DOC + " Запусти `./scripts/gone.sh`, см. docs/OLD.md."
+        problems = check_document("README.md", text, self.facts, lambda path: path == "build-app.sh")
+        self.assertEqual(len(problems), 2)
+
+    def test_target_count_and_test_runner(self):
+        self.assertTrue(check_target_count("(3 таргетов)", self.facts))
+        self.assertEqual(check_target_count("(4 таргетов)", self.facts), [])
+        self.assertEqual(check_test_runner("AUTOMATIC_TARGETS='CoreTests'", self.facts), [])
+        self.assertTrue(check_test_runner("AUTOMATIC_TARGETS='CoreTests|UITests'", self.facts))
+
+    def test_counters_allow_five_percent(self):
+        stored = dict(self.facts, sourceFiles=100, sourceLines=1000, testAttributes=40, testSuites=20)
+        live = dict(stored, sourceFiles=105)
+        self.assertEqual(compare_facts(live, stored), [])
+        self.assertEqual(len(compare_facts(dict(stored, sourceFiles=106), stored)), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
