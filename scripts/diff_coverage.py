@@ -39,6 +39,8 @@ def parse_lcov(text):
                 raise ValueError(f"строка {position}: конец записи без SF")
             # LLVM includes LF/LH. Older reduced reports may omit them; when
             # present, they catch missing lines even after end_of_record.
+            if not executable and "LF" not in totals:
+                raise ValueError(f"строка {position}: нет записей DA или итога LF")
             actual_totals = {
                 "LF": len(executable),
                 "LH": sum(hits > 0 for hits in executable.values()),
@@ -169,8 +171,8 @@ def summarize(rows, threshold):
 def report_with_missing(coverage, changed, root):
     """- Input: покрытие, изменённые строки, корень.
     - Output: (строки отчёта, изменённые Swift-файлы без данных покрытия).
-    - What: файл, которого нет в lcov (исполняемый таргет, линтер), не
-      влияет на процент, но называется в отчёте, а не пропадает молча."""
+    - What: называет отсутствующие в LCOV файлы. Пустая запись SF —
+      отдельный случай: отчёт явно не указывает ни одной исполняемой строки."""
     coverage = {relative(path, root): lines for path, lines in coverage.items()}
     rows = []
     missing = []
@@ -178,7 +180,7 @@ def report_with_missing(coverage, changed, root):
         if not path.endswith(".swift"):
             continue
         covered = coverage.get(path)
-        if not covered:
+        if covered is None:
             missing.append(path)
             continue
         executable = [number for number in sorted(lines) if number in covered]

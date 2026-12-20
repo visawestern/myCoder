@@ -129,7 +129,9 @@ class DiffCoverageGitTests(unittest.TestCase):
         self.git("add", ".")
         diff = self.diff()
         first = f"SF:{source}\n"
-        for lcov in (None, "", first, first + "DA:1,1\n", first + "DA:1,1\nLF:2\nend_of_record\n",
+        for lcov in (None, "", first, first + "end_of_record\n",
+                     first + "LH:0\nend_of_record\n",
+                     first + "DA:1,1\n", first + "DA:1,1\nLF:2\nend_of_record\n",
                      first + "DA:1,1\nLH:0\nend_of_record\n",
                      first + "DA:1,1\nDA:1,0\nend_of_record\n",
                      first + "DA:1,-1\nend_of_record\n",
@@ -202,21 +204,41 @@ class DiffCoverageGitTests(unittest.TestCase):
                     self.assertNotIn("%", report.stdout)
                     self.assertNotIn("llvm-cov export", report.stdout)
 
-    def test_complete_lcov_without_a_changed_executable_line_still_passes(self):
-        changed = self.write("Declarations.swift", "typealias Fixture = Int\n")
+    def test_lcov_reports_missing_file_without_changing_the_gate(self):
         other = self.write("Unchanged.swift", "func number() -> Int { 4 }\n")
+        measured = self.write("Measure.swift", "func measure() -> Int { 0 }\n")
+        self.write("Declarations.swift", "typealias Fixture = Int\n")
         self.commit()
         self.write("Declarations.swift", "typealias Fixture = Int32\n")
+        self.write("Measure.swift", "func measure() -> Int { 1 }\n")
         self.git("add", ".")
         diff = self.diff()
         for lcov in (f"SF:{other}\nDA:1,1\nLF:1\nLH:1\nend_of_record\n",
-                     f"SF:{other}\nDA:1,1,example_checksum\nend_of_record\n",
-                     f"SF:{changed}\nLF:0\nLH:0\nend_of_record\n"):
+                     f"SF:{other}\nDA:1,1,example_checksum\nend_of_record\n"):
             with self.subTest(lcov=lcov):
                 report = self.report(diff, lcov)
                 self.assertEqual(report.returncode, 0, report.stdout + report.stderr)
-                self.assertEqual(len(report.stdout.splitlines()), 1)
-                self.assertIn("100.0%", report.stdout)
+                self.assertIn("100.0% изменённых строк (порог 95%)", report.stdout)
+                self.assertIn("Declarations.swift: нет данных покрытия в LCOV", report.stdout)
+        mixed = self.report(
+            diff, f"SF:{other}\nDA:1,1\nend_of_record\nSF:{measured}\nDA:1,0\nLF:1\nLH:0\nend_of_record\n"
+        )
+        self.assertEqual(mixed.returncode, 1, mixed.stdout + mixed.stderr)
+        self.assertIn("0.0% изменённых строк (порог 95%)", mixed.stdout)
+        self.assertIn("Declarations.swift: нет данных покрытия в LCOV", mixed.stdout)
+        self.assertIn("Measure.swift: 0/1", mixed.stdout)
+        self.assertIn("без покрытия: 1", mixed.stdout)
+
+    def test_complete_empty_record_is_not_a_missing_file(self):
+        changed = self.write("Declarations.swift", "typealias Fixture = Int\n")
+        self.commit()
+        self.write("Declarations.swift", "typealias Fixture = Int32\n")
+        self.git("add", ".")
+        report = self.report(self.diff(), f"SF:{changed}\nLF:0\nLH:0\nend_of_record\n")
+        self.assertEqual(report.returncode, 0, report.stdout + report.stderr)
+        self.assertEqual(report.stdout.splitlines(), [
+            "diff-coverage: 100.0% изменённых строк (порог 95%)",
+        ])
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -21,9 +22,8 @@ case "$1" in
         profile="standard"
         while (($#)); do
             case "$1" in
-                --scratch-path) scratch="$2"; shift ;;
+                --scratch-path) scratch="$2"; profile="incremental"; shift ;;
                 --triple) triple="$2"; shift ;;
-                -incremental) profile="incremental" ;;
             esac
             shift
         done
@@ -112,6 +112,10 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
                 DRIVER.read_text(encoding="utf-8").replace("/usr/libexec/PlistBuddy", plist),
                 encoding="utf-8",
             )
+            # Use the production digest instead of stubbing away cache decisions.
+            scripts = root / "scripts"
+            scripts.mkdir()
+            shutil.copy2(DRIVER.parent / "scripts" / "bundle_digest.py", scripts)
             trace = root / "swift-trace"
             sign_trace = root / "sign-trace"
             plist_set_trace = root / "plist-set-trace"
@@ -138,7 +142,7 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
                 "MOCK_BUILD_STATUS": str(build_status), "SIGN_TRACE": str(sign_trace),
                 "OPEN_TRIPWIRE": str(open_tripwire), "CREDENTIAL_TRIPWIRE": str(credential_tripwire),
                 "CODESIGN_IDENTITY": "Fixture identity",
-                "MYCODER_DISABLE_SPM_SANDBOX": "0",
+                "MYCODER_DISABLE_SPM_SANDBOX": "0", "MYCODER_VERIFY_BUILD": "0",
                 "MOCK_ARCH_OVERRIDE": "0" if arch_probe is None else "1",
                 "MOCK_ARCH_OUTPUT": "" if arch_probe is None else arch_probe[0],
                 "MOCK_ARCH_STATUS": "0" if arch_probe is None else str(arch_probe[1]),
@@ -178,8 +182,18 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
                 self.assertFalse(calls)
 
-    def test_valid_flags_keep_lint_once_before_the_same_release_command(self):
-        for flags, jobs, opt in (((), "1", "-Onone"), (("--parallel",), "7", "-O")):
+    def expected_build(self, triple="x86_64-apple-macosx", opt="-Onone", scratch=None):
+        command = [
+            "build", "-c", "release", "--product", "myCoder", "--triple", triple,
+            "--jobs", "7", "-Xswiftc", "-no-whole-module-optimization", "-Xswiftc", opt,
+            "-Xswiftc", "-incremental", "-Xswiftc", "-enable-batch-mode",
+        ]
+        if scratch is not None:
+            command.extend(["--scratch-path", str(scratch)])
+        return command
+
+    def test_default_and_parallel_keep_lint_once_and_use_configured_jobs(self):
+        for flags, opt in (((), "-Onone"), (("--parallel",), "-O")):
             with self.subTest(flags=flags):
                 result, calls = self.run_script("--no-bump", *flags)
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)  # Mock release failure.
@@ -187,8 +201,7 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
                 self.assertIn("BUILD FAILED for x86_64-apple-macosx", result.stdout)
                 self.assertEqual(calls, [
                     ["run", "--disable-sandbox", "mycoder-lint"],
-                    ["build", "-c", "release", "--product", "myCoder", "--triple", "x86_64-apple-macosx",
-                     "--jobs", jobs, "-Xswiftc", "-no-whole-module-optimization", "-Xswiftc", opt],
+                    self.expected_build(opt=opt),
                 ])
 
     def test_incremental_rejects_other_release_profiles_before_lint(self):
@@ -205,9 +218,7 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
         scratch = result.fixture_root / ".build" / "incremental-release-x86_64"
         self.assertEqual(calls, [
             ["run", "--disable-sandbox", "mycoder-lint"],
-            ["build", "-c", "release", "--product", "myCoder", "--triple", "x86_64-apple-macosx",
-             "--jobs", "1", "-Xswiftc", "-no-whole-module-optimization", "-Xswiftc", "-Onone",
-             "--scratch-path", str(scratch), "-Xswiftc", "-incremental"],
+            self.expected_build(scratch=scratch),
         ])
         self.assertEqual(result.bundle, {
             "MacOS/myCoder": "incremental:x86_64-apple-macosx\n",
@@ -223,8 +234,11 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
         result, calls = self.run_script("--incremental", build_status=91)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("BUILD FAILED for x86_64-apple-macosx", result.stdout)
-        self.assertEqual(len(calls), 2)
-        self.assertIn("-incremental", calls[-1])
+        scratch = result.fixture_root / ".build" / "incremental-release-x86_64"
+        self.assertEqual(calls, [
+            ["run", "--disable-sandbox", "mycoder-lint"],
+            self.expected_build(scratch=scratch),
+        ])
         self.assertFalse(result.bundle)
         self.assertFalse(result.sign_calls)
         self.assertFalse(result.opened)
@@ -247,7 +261,13 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(result.bundle["MacOS/myCoder"], bin_text)
                 self.assertEqual(result.bundle["Resources/Fixture.bundle/probe.txt"], "standard:asset\n")
-                self.assertTrue(all("--scratch-path" not in call and "-incremental" not in call for call in calls))
+                triples = ["x86_64-apple-macosx"]
+                if flags:
+                    triples.append("arm64-apple-macosx")
+                self.assertEqual(calls, [
+                    ["run", "--disable-sandbox", "mycoder-lint"],
+                    *(self.expected_build(triple) for triple in triples),
+                ])
                 self.assert_packaged_without_launching(result)
 
     def test_architecture_failure_preserves_existing_app_and_version(self):
