@@ -120,12 +120,18 @@ TECHNICAL_SPECIFICATION.md   Canonical product specification by activity
   docs/CONSOLIDATED_PROJECT_REPORT.md  Current project-wide summary
 ```
 
+## Localization
+
+The app offers 10 language choices: English, Russian, Spanish, French, German,
+Simplified Chinese, Japanese, Korean, Portuguese, and Arabic.
+
 ## Privacy And Storage
 
 myCoder is designed around local project storage. Project history, indexes, settings, and
 resource registries are stored locally unless a configured provider or remote service is used.
-API keys use the macOS Keychain where available. Review provider terms and privacy policies
-before connecting third-party services.
+Provider API keys are stored in the app's local preferences (UserDefaults), not
+in macOS Keychain. The local app API uses a separate access token. Review provider
+terms and privacy policies before connecting third-party services.
 
 ## Safety
 
