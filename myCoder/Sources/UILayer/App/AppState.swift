@@ -16,7 +16,9 @@ package class AppState: ObservableObject {
         for observer in observers.compactMap({ $0 }) {
             NotificationCenter.default.removeObserver(observer)
         }
-        MyCoderAPIServer.appendLog("💀 AppState.deinit: id=\(instanceID)")
+        if !Self.isRunningTests {
+            MyCoderAPIServer.appendLog("💀 AppState.deinit: id=\(instanceID)")
+        }
     }
     /// The UserDefaults instance used for persistence (tests inject their own).
     package var defaults: UserDefaults = .standard {
@@ -186,7 +188,7 @@ package class AppState: ObservableObject {
     /// the runner process, so the old detector returned false in CI/local
     /// `swift test`. The shared `TestRunDetector` now also probes the
     /// swift-testing runtime classes.
-    private static let isRunningTests: Bool = TestRunDetector.isRunningTests
+    nonisolated private static let isRunningTests: Bool = TestRunDetector.isRunningTests
 
     /// Sandbox root for auxiliary per-person files (audit log, legacy
     /// registry import) when running tests. Project state itself lives in the
@@ -220,7 +222,10 @@ package class AppState: ObservableObject {
         server.serverPort = initialPort
         server.serverConnectionManager = MimoServeConnectionManager(client: mimoClient)
         sidebar.expandedSidebarChatIDs = SidebarChatExpansionStore.load(defaults: defaults)
-        MyCoderAPIServer.appendLog("🆕 AppState.init: id=\(instanceID)")
+        // The shared API log uses the real home, not the test registry home.
+        if !Self.isRunningTests {
+            MyCoderAPIServer.appendLog("🆕 AppState.init: id=\(instanceID)")
+        }
 
         // Браузерная сессия AntiBrowser пошла в работу — сразу показываем
         // миниокно браузера (CHROMECAST), не дожидаясь конца вызова
