@@ -12,15 +12,7 @@ package final class AppActionRouter {
     /// приходят параметром `appState`; меню, API и панели зовут одну точку входа.
     package static let shared = AppActionRouter()
 
-    /// Lazily resolve the saved internal models; fixture stores stay isolated from user settings.
-    /// Список приложения (книга, п. 3.4); без окна — сохранённый список.
-    package let internalModels: @MainActor () -> InternalModelStore
-
-    package init(internalModels: @escaping @MainActor () -> InternalModelStore = {
-        __myCoderAppState?.environment.internalModels ?? InternalModelStore()
-    }) {
-        self.internalModels = internalModels
-    }
+    package init() {}
 
     // MARK: - Dispatch
 
@@ -370,20 +362,22 @@ package final class AppActionRouter {
         case "model.list":
             return ["models": appState.availableModels, "selectedModel": appState.effectiveSelectedModel()]
         case "internalModel.list":
-            return ["models": internalModelRows()]
+            return ["models": internalModelRows(store: appState.environment.internalModels)]
         case "internalModel.add":
             let providerID = try requireString("providerId", params)
             let modelID = try requireString("modelId", params)
             guard !appState.isRetiredProvider(providerID) else {
                 throw AppActionError.invalidParameter("providerId", "This provider is no longer supported.")
             }
-            internalModels().add(InternalModelRef(providerID: providerID, modelID: modelID))
-            return ["models": internalModelRows()]
+            let store = appState.environment.internalModels
+            store.add(InternalModelRef(providerID: providerID, modelID: modelID))
+            return ["models": internalModelRows(store: store)]
         case "internalModel.remove":
             let providerID = try requireString("providerId", params)
             let modelID = try requireString("modelId", params)
-            internalModels().remove(InternalModelRef(providerID: providerID, modelID: modelID))
-            return ["models": internalModelRows()]
+            let store = appState.environment.internalModels
+            store.remove(InternalModelRef(providerID: providerID, modelID: modelID))
+            return ["models": internalModelRows(store: store)]
 
         case "git.refresh", "git.commit", "git.push", "git.branch.checkout", "git.pr.create":
             return try await gitAction(action: action, params: params, appState: appState)

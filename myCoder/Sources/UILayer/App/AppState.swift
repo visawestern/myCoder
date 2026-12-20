@@ -201,7 +201,7 @@ package class AppState: ObservableObject {
          environment: AppEnvironment? = nil,
          uiServices: AppUIServices? = nil) {
         self.databaseBridge = databaseBridge
-        self.environment = environment ?? AppEnvironment()
+        self.environment = environment ?? AppEnvironment(internalModelDefaults: defaults)
         self.uiServices = uiServices ?? AppUIServices()
         self.registryHomeDirectory = Self.isRunningTests
             ? FileManager.default.temporaryDirectory

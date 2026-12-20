@@ -50,7 +50,7 @@ extension AppActionRouter {
                 isLocalQueryPlannerEnabled: appState.isLocalQueryPlannerEnabled,
                 isCompiling: appState.isCompilingContext,
                 stageLine: appState.contextPreparationStage,
-                internalModels: internalModels().models,
+                internalModels: appState.environment.internalModels.models,
                 indexedFileCount: appState.selectedWorkspace
                     .map { ProjectFileIndexStore.load(projectPath: $0.path).count } ?? 0,
                 log: appState.contextAssemblyLog,

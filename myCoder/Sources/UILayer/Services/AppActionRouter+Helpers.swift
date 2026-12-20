@@ -101,12 +101,12 @@ extension AppActionRouter {
 
     // MARK: - Internal models / chat draft rows
 
-    /// - Input: нет.
+    /// - Input: хранилище внутренних моделей текущего окружения.
     /// - Output: строки назначенных внутренних моделей (`providerID/modelID`).
-    /// - What: представление стора `InternalModelStore.shared` для ответов API.
+    /// - What: использует только модели окружения, переданного при вызове API.
     /// - Dependencies: `InternalModelStore`.
-    package func internalModelRows() -> [[String: Any]] {
-        internalModels().models.map {
+    package func internalModelRows(store: InternalModelStore) -> [[String: Any]] {
+        store.models.map {
             ["providerID": $0.providerID, "modelID": $0.modelID]
         }
     }

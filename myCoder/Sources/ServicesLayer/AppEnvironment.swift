@@ -88,14 +88,14 @@ package final class AppEnvironment: Observable {
     /// Звук завершения хода.
     package let completionSound: CompletionSoundPlayer
 
-    /// - Input: необязательные зависимости, переданные точкой сборки;
+    /// - Input: необязательные зависимости и настройки внутренних моделей, переданные точкой сборки;
     ///   `markInterruptedTasks` — пометить задачи прошлого запуска
     ///   прерванными (только приложение: тест не трогает чужие задачи в базе).
     /// - Output: контейнер со своими экземплярами сервисов.
     /// - What: без явной инъекции журнал нового окружения живёт в памяти.
     /// - Dependencies: конструкторы сервисов.
     package init(completionSound: CompletionSoundPlayer? = nil, console: ChatConsole? = nil,
-                 markInterruptedTasks: Bool = false) {
+                 internalModelDefaults: UserDefaults = .standard, markInterruptedTasks: Bool = false) {
         self.console = console ?? ChatConsole(store: GenerationLogStore())
         let events = AppEventBus()
         self.events = events
@@ -109,7 +109,7 @@ package final class AppEnvironment: Observable {
         spoilers = ChatSpoilerStore()
         toolResults = ToolResultStore()
         providerHealth = ProviderHealthStore()
-        internalModels = InternalModelStore()
+        internalModels = InternalModelStore(defaults: internalModelDefaults)
         quotaGate = QuotaGate()
         modelCooldowns = ModelCooldownStore()
         toolCallRepairStats = ToolCallRepairStats()
