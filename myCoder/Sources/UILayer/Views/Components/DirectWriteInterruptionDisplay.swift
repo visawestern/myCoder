@@ -4,6 +4,48 @@ import MyCoderCore
 
 /// Turns a cut file-write card into a compact note in this turn's existing timeline.
 package enum DirectWriteInterruptionDisplay {
+    /// - Input: current cards, this turn's timeline and most recent transport notice.
+    /// - Output: live cards and an optional sanitized console entry.
+    /// - What: the transport emits toolProgress and then the same cut as a
+    ///   notice. Remember its exact key while publishing the safe summary once.
+    /// - Dependencies: retainNotes, interruptionNote, StreamingToolProgress.publish.
+    package static func progress(
+        _ cards: [StreamingToolCard], in timeline: inout [MessagePartContent], lastNotice: inout String?
+    ) -> (live: [StreamingToolCard], console: String?) {
+        let live = retainNotes(from: cards, in: &timeline)
+        guard live.count < cards.count else { return (live, nil) }
+        let cuts = cards.filter(\.truncatedByLimit)
+        let key = cuts.map(\.truncatedHeadline).joined(separator: "\n")
+        guard key != lastNotice else { return (live, nil) }
+        // A single transport notice can cover mixed calls. Preserve any
+        // non-write warnings when consuming the combined notice.
+        let other = live.filter(\.truncatedByLimit).map(\.truncatedHeadline).joined(separator: "\n")
+        if !other.isEmpty { _ = retainNotice(other, in: &timeline, lastNotice: &lastNotice) }
+        lastNotice = key
+        return (live, cuts.map { interruptionNote($0) ?? $0.truncatedHeadline }.joined(separator: "\n"))
+    }
+
+    /// - Input: a transport notice, timeline and previous notice of this turn.
+    /// - Output: whether to publish the new status and console entry.
+    /// - What: collapse repeated notices without replacing permanent file-cut notes.
+    /// - Dependencies: MessagePartContent.
+    package static func retainNotice(
+        _ text: String, in timeline: inout [MessagePartContent], lastNotice: inout String?
+    ) -> Bool {
+        guard lastNotice != text else { return false }
+        lastNotice = text
+        let note = MessagePartContent.orchestratorNote("ℹ️ \(text)")
+        if let index = timeline.lastIndex(where: { part in
+            if case .orchestratorNote(let existing) = part { return existing.hasPrefix("ℹ️") }
+            return false
+        }) {
+            timeline[index] = note
+        } else {
+            timeline.append(note)
+        }
+        return true
+    }
+
     /// - Input: display cards for a Direct event and that assistant turn's timeline.
     /// - Output: the cards that should remain transient.
     /// - What: retains a cut write once, with only filename, size, tool and reason.

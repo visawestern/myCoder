@@ -5,6 +5,45 @@ import Testing
 
 @Suite("7.1 · Direct file-write cut note")
 struct DirectWriteInterruptionDisplayTests {
+    @Test("Direct progress followed by the transport notice logs the cut once and hides its directory")
+    func cutFollowedByNotice() throws {
+        var timeline: [MessagePartContent] = []
+        var last: String?
+        let cut = card(cut: true)
+        let progress = DirectWriteInterruptionDisplay.progress([cut], in: &timeline, lastNotice: &last)
+        #expect(progress.live.isEmpty)
+        let line = try #require(progress.console)
+        #expect(line.contains("sample.md · 8.0 KB"))
+        #expect(!line.contains("PRIVATE-FIXTURE"))
+        let echoed = DirectWriteInterruptionDisplay.retainNotice(
+            cut.truncatedHeadline, in: &timeline, lastNotice: &last)
+        #expect(!echoed)
+        #expect(notes(timeline) == [line])
+        let repeated = DirectWriteInterruptionDisplay.progress([cut], in: &timeline, lastNotice: &last)
+        #expect(repeated.console == nil)
+        for notice in ["Retrying", "Back online"] {
+            let accepted = DirectWriteInterruptionDisplay.retainNotice(notice, in: &timeline, lastNotice: &last)
+            #expect(accepted)
+        }
+        #expect(notes(timeline) == [line, "ℹ️ Back online"])
+    }
+
+    @Test("A combined transport notice keeps warnings for other calls")
+    func mixedCutNotice() {
+        var timeline: [MessagePartContent] = []
+        var last: String?
+        let cut = card(cut: true)
+        let read = card(tool: "read_file", target: "public.txt", cut: true)
+        let result = DirectWriteInterruptionDisplay.progress([cut, read], in: &timeline, lastNotice: &last)
+        #expect(result.live == [read])
+        let accepted = DirectWriteInterruptionDisplay.retainNotice(
+            cut.truncatedHeadline + "\n" + read.truncatedHeadline, in: &timeline, lastNotice: &last)
+        #expect(!accepted)
+        #expect(notes(timeline).count == 2)
+        #expect(notes(timeline).last?.contains("read_file") == true)
+        #expect(notes(timeline).joined().contains("PRIVATE-FIXTURE") == false)
+    }
+
     @Test("A cut notice stays before the successful continued answer")
     func continuationRetainsCut() throws {
         var timeline: [MessagePartContent] = [.text("Preparing a file")]

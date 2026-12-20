@@ -95,10 +95,13 @@ extension ChatPanelView {
                 msg.parts = mergedDisplayParts(existing: msg.parts, into: parts)
             }
         case .toolProgress(let cards):
+            var cutSummary: String?
             messageStore.update(id: assistantID) { msg in
                 let previousPartCount = state.timelineParts.count
-                let liveCards = DirectWriteInterruptionDisplay.retainNotes(from: cards, in: &state.timelineParts)
-                msg.toolProgress = StreamingToolProgress(displaying: liveCards)
+                let progress = DirectWriteInterruptionDisplay.progress(
+                    cards, in: &state.timelineParts, lastNotice: &state.lastNotice)
+                cutSummary = progress.console
+                msg.toolProgress = StreamingToolProgress(displaying: progress.live)
                 if state.timelineParts.count != previousPartCount {
                     // The next iteration clears transient cards. Keep the cut note in
                     // this message's timeline so clearing/finishing can't erase it.
@@ -107,6 +110,7 @@ extension ChatPanelView {
                     msg.parts = mergedDisplayParts(existing: msg.parts, into: parts)
                 }
             }
+            if let cutSummary { await appState.environment.console.record(sessionID, cutSummary) }
         case .reasoning(let chunk):
             state.reasoningChunks.append(chunk)
             if state.reasoningStartedAt == nil { state.reasoningStartedAt = Date() }
@@ -156,19 +160,10 @@ extension ChatPanelView {
             // Служебная строка (повтор, смена модели, обрыв) — в консоли,
             // статусе рядом с «Генерация…» и ОДНОЙ заметкой в таймлайне:
             // повторный текст заменяет прошлую, а не плодит части.
+            guard DirectWriteInterruptionDisplay.retainNotice(
+                text, in: &state.timelineParts, lastNotice: &state.lastNotice) else { break }
             if let sessionID {
                 appState.environment.console.store.setStatus(sessionID: sessionID, text)
-            }
-            guard state.lastNotice != text else { break }
-            state.lastNotice = text
-            let note = "ℹ️ \(text)"
-            if let index = state.timelineParts.lastIndex(where: { part in
-                if case .orchestratorNote(let existing) = part { return existing.hasPrefix("ℹ️") }
-                return false
-            }) {
-                state.timelineParts[index] = .orchestratorNote(note)
-            } else {
-                state.timelineParts.append(.orchestratorNote(note))
             }
             await appState.environment.console.record(sessionID, text)
         case .console(let line):
