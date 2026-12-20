@@ -17,7 +17,7 @@ let package = Package(
         .executable(name: "mycoder-lint", targets: ["MyCoderLint"])
     ],
     dependencies: [
-        .package(url: "https://github.com/stephencelis/SQLite.swift.git", from: "0.15.0")
+        .package(path: "vendor/SQLite.swift")
     ],
     targets: [
         // Модуль 1 (раунд модулизации 2026-12-14): модели и чистая

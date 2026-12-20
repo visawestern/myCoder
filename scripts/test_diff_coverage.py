@@ -2,6 +2,7 @@
 """Integration regressions for diff-coverage: generate input with actual Git."""
 
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -234,6 +235,10 @@ class DiffCoverageGitTests(unittest.TestCase):
             "scripts/diff-coverage.sh", Path(__file__).with_name("diff-coverage.sh").read_text()
         )
         self.write("scripts/diff_coverage.py", PARSER.read_text())
+        vendor = Path(__file__).resolve().parents[1] / "vendor" / "SQLite.swift"
+        shutil.copytree(vendor, self.root / "vendor" / "SQLite.swift")
+        guard = Path(__file__).with_name("verify_vendor_sqlite.py").read_text()
+        self.write("scripts/verify_vendor_sqlite.py", guard)
         profile_dir = ".build/debug/codecov"
         self.write(f"{profile_dir}/default.profdata", "existing profile")
         self.write(

@@ -107,6 +107,11 @@ Build the application bundle with:
 ./build-app.sh --bump patch          # explicit version bump
 ```
 
+The build reads the pinned [local SQLite.swift package](vendor/SQLite.swift/README.md)
+from this checkout and links the macOS system SQLite. A fresh build does not
+need GitHub to fetch Swift dependencies. Xcode and its macOS SDK must already
+be installed.
+
 SwiftPM reuses release objects and tracks source dependencies. The default
 build uses 16 jobs. Set `MYCODER_BUILD_JOBS` to limit concurrency. Changing
 architecture, toolchain or optimization flags can invalidate those objects.

@@ -40,7 +40,13 @@ else
     range=("$BASE...HEAD")
 fi
 echo "━━━ git diff ${range[*]}"
-git -c core.quotePath=false diff --unified=0 "${range[@]}" -- '*.swift' > "$CODECOV_DIR/change.diff" || exit 1
+# Manifests are evaluated by SwiftPM, not instrumented by swift test.
+# Verify the pinned bytes before omitting this third-party library from coverage.
+python3 -B "$ROOT/scripts/verify_vendor_sqlite.py" || exit 1
+git -c core.quotePath=false diff --unified=0 "${range[@]}" -- '*.swift' \
+    ':(top,exclude,literal)Package.swift' \
+    ':(top,exclude,literal)vendor/SQLite.swift/Package.swift' \
+    ':(top,exclude)vendor/SQLite.swift/Sources/SQLite/**' > "$CODECOV_DIR/change.diff" || exit 1
 
 python3 "$ROOT/scripts/diff_coverage.py" \
     --lcov "$CODECOV_DIR/coverage.lcov" \
