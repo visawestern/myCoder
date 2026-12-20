@@ -78,7 +78,7 @@ extension MyCoderAPIServer {
         guard await Self.mainRead({ currentAppState() != nil }) else {
             return ["error": "app not ready"]
         }
-        var providers: [[String: Any]] = []
+        let providers: [[String: Any]] = []
         
         // Web providers
         

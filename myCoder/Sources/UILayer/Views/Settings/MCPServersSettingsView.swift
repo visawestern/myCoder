@@ -9,6 +9,8 @@ package final class MCPHealthSession {
     private let maxConcurrent = 3
     private var running = 0
 
+    package init() {}
+
     /// - Input: `id`.
     /// - Output: закэшированный статус или nil.
     /// - What: читает cache.
