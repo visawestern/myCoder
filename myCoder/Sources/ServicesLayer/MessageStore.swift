@@ -559,6 +559,14 @@ package class MessageStore: ObservableObject {
         unsavedHistoryIDs[visibleKey]?.isEmpty == false
     }
 
+    /// - Input: the owning chat, not necessarily the currently visible one.
+    /// - Output: IDs whose most recent history write was not acknowledged.
+    /// - What: lets the local reload distinguish an old SQLite copy from a retained unsaved row.
+    /// - Dependencies: `unsavedHistoryIDs`.
+    func unacknowledgedHistoryIDs(sessionID: String) -> Set<String> {
+        unsavedHistoryIDs[sessionID] ?? []
+    }
+
     /// - Input: снимок сообщения и его чат.
     /// - Output: состояние видимого предупреждения зависит от исхода записи.
     /// - What: сохраняет один раз; не повторяет запрос модели или транзакцию.

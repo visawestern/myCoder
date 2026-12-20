@@ -26,32 +26,35 @@ extension MessageStore {
         // пересчёт windowStart как для хвоста делал новые строки недостижимыми.
         if feeds[sessionId]?.hasNewerMessages == true { return }
         let rawMessages = dbBridge.loadMessageTail(sessionId: sessionId, take: limit)
-        // Мёртвые ходы (приложение умерло посреди ответа) ремонтируем при
-        // загрузке и пишем ремонт обратно — иначе «Waiting for …» вечно
-        // выглядит живым. Живой стрим в памяти не хороним и не перезаписываем.
+        // Crash recovery must not finish the older disk copy of an answer
+        // whose newer snapshot already failed to save in this process.
+        let unacknowledgedAtRead = unacknowledgedHistoryIDs(sessionID: sessionId)
         let liveStreamingIDs = Set(
             ((feeds[sessionId]?.messages ?? []) + (feeds[sessionId]?.detachedStreaming ?? []))
                 .filter(\.isStreaming).map(\.id)
         )
-        let loadedMessages = InterruptedTurnRepairLogic.repaired(rawMessages)
+        let loadedMessages = rawMessages.map { message in
+            unacknowledgedAtRead.contains(message.id) ? message : InterruptedTurnRepairLogic.repaired(message)
+        }
         dbBridge.persistInterruptedTurns(
-            original: rawMessages, repaired: loadedMessages, excluding: liveStreamingIDs, sessionId: sessionId
+            original: rawMessages, repaired: loadedMessages,
+            excluding: liveStreamingIDs.union(unacknowledgedAtRead), sessionId: sessionId
         )
 
         objectWillChange.send()
+        let retainUnsavedIDs = unacknowledgedAtRead.union(unacknowledgedHistoryIDs(sessionID: sessionId))
         var feed = feeds[sessionId] ?? SessionFeed()
         if feed.messages.isEmpty {
             feed.messages = loadedMessages
         } else {
-            // Refresh of a chat that already has a live feed: keep newer
-            // in-memory rows (a running stream can be ahead of the database)
-            // and only fill in messages this feed does not know yet.
+            // The older disk copy cannot replace a live stream or an
+            // unacknowledged local answer. Other retained rows still refresh.
             var indexByID = Dictionary(
                 uniqueKeysWithValues: feed.messages.enumerated().map { ($1.id, $0) }
             )
             for message in loadedMessages {
                 if let index = indexByID[message.id] {
-                    if !feed.messages[index].isStreaming {
+                    if !feed.messages[index].isStreaming, !retainUnsavedIDs.contains(message.id) {
                         feed.messages[index] = message
                     }
                 } else {
