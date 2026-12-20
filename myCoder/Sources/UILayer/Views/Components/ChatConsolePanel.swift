@@ -9,8 +9,8 @@ package enum ChatConsoleLineKind: Hashable {
 
     /// - Input: текст строки консоли.
     /// - Output: вид строки.
-    /// - What: по первому символу-маркеру (→ ← ⚠︎ ✂︎ ✗ ⚙︎ ✓ ⏸ ⏵); остальное — normal.
-    /// - Dependencies: нет.
+    /// - What: explicit markers take priority over the existing plain host event formats.
+    /// - Dependencies: isWriteByteReport.
     package static func of(_ text: String) -> ChatConsoleLineKind {
         // Маркеры вроде «⚠︎» несут невидимый селектор варианта (U+FE0E):
         // сравнение графем `hasPrefix("⚠")` их не узнаёт — берём первый скаляр.
@@ -21,8 +21,22 @@ package enum ChatConsoleLineKind: Hashable {
         case "⚠", "✂", "⏸": return .warning
         case "✗": return .error
         case "⚙", "✓", "⏵": return .tool
-        default: return head.lowercased().contains("error") ? .error : .normal
+        default:
+            if head == "Incomplete tool JSON. No calls executed." { return .warning }
+            if isWriteByteReport(head) { return .tool }
+            return head.lowercased().contains("error") ? .error : .normal
         }
+    }
+
+    /// - Input: an unmarked console line after whitespace trimming.
+    /// - Output: whether it matches the legacy host write byte-count record.
+    /// - What: recognizes only the exact prefix and an ASCII decimal count, not prose about a write.
+    /// - Dependencies: none.
+    private static func isWriteByteReport(_ line: String) -> Bool {
+        let prefix = "write_file bytes="
+        guard line.hasPrefix(prefix) else { return false }
+        let count = line.dropFirst(prefix.count)
+        return !count.isEmpty && count.utf8.allSatisfy { (48...57).contains($0) }
     }
 }
 
