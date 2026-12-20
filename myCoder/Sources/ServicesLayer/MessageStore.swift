@@ -37,11 +37,15 @@ package class MessageStore: ObservableObject {
         package var detachedStreaming: [Message] = []
     }
 
+    /// A row's history action belongs to one visit, even on A → B → A.
+    package private(set) var partsHydrationVisitID = UUID()
+
     /// Session currently shown by the panel. Changing it swaps the visible
     /// feed and leaves every other feed untouched.
     @Published package var currentSessionID: String? {
         didSet {
             if oldValue != currentSessionID {
+                partsHydrationVisitID = UUID()
                 objectWillChange.send()
                 // W1: ушедший из вида чат больше не на экране — его голову
                 // можно срезать до окна, не двигая ничьих строк.
@@ -161,6 +165,32 @@ package class MessageStore: ObservableObject {
     package func exportSnapshot(ownedBy bridge: DatabaseBridge) -> [Message]? {
         guard injectedBridge === bridge else { return nil }
         return messages
+    }
+
+    /// - Input: row ID, captured visit and session, database bridge of the requesting panel.
+    /// - Output: none; publishes only newly read presentation parts.
+    /// - What: hydrates the exact visible history row, never an active or detached message and never a SQLite write.
+    /// - Dependencies: `injectedBridge`, `loadOwnedHeavyParts`, `fillHeavyPartPlaceholders`.
+    @MainActor
+    package func hydrateVisibleMessageParts(messageID: String, sessionID: String, visitID: UUID,
+                                            ownedBy bridge: DatabaseBridge) {
+        guard !Task.isCancelled, injectedBridge === bridge, !sessionID.isEmpty,
+              currentSessionID == sessionID, partsHydrationVisitID == visitID,
+              let index = feeds[sessionID]?.messages.firstIndex(where: { $0.id == messageID }),
+              let source = feeds[sessionID]?.messages[index],
+              !source.isStreaming, source.role != .assistant || source.isFinished,
+              let stored = bridge.loadOwnedHeavyParts(for: source, sessionID: sessionID),
+              DatabaseBridge.fillHeavyPartPlaceholders(current: source.parts, stored: stored) != nil else { return }
+        objectWillChange.send()
+        // A synchronous observer can replace the visible row even here. Do
+        // not use the former offset or replace parts that it just populated.
+        guard !Task.isCancelled, currentSessionID == sessionID, partsHydrationVisitID == visitID,
+              let currentIndex = feeds[sessionID]?.messages.firstIndex(where: { $0.id == messageID }),
+              let current = feeds[sessionID]?.messages[currentIndex],
+              !current.isStreaming, current.role != .assistant || current.isFinished,
+              current.litePartRecordIDs == source.litePartRecordIDs,
+              let filled = DatabaseBridge.fillHeavyPartPlaceholders(current: current.parts, stored: stored) else { return }
+        feeds[sessionID]!.messages[currentIndex].parts = filled
     }
 
     /// Messages of the chat the panel is showing.

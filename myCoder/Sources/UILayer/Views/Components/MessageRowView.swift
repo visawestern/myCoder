@@ -15,6 +15,7 @@ package struct MessageRow: View {
     /// `.equatable()` строки — текст оставался серым до переоткрытия чата
     /// (owner 2026-12-08). Дефолт захватывает активную палитру при создании.
     package var theme: AppTheme = Color.mimo.appThemeNow
+    package var partsHydration: MessagePartsHydrationAction? = nil
     /// Rows live in a LazyVStack keyed by message id, so their stored inputs
     /// do not change on a theme switch. Reading `colorScheme` directly makes
     /// every visible row re-evaluate its palette (and its cards) instead of
@@ -180,13 +181,7 @@ package struct MessageRow: View {
                             duration: message.reasoningDuration,
                             isThinking: isThinkingInProgress,
                             spoilerID: "\(message.id)#thinking",
-                            onExpand: {
-                                // Первая загрузка чата читает только текст:
-                                // внутренности спойлера приходят по запросу.
-                                NotificationCenter.default.post(
-                                    name: .hydrateMessageParts, object: nil,
-                                    userInfo: ["messageId": message.id])
-                            },
+                            onExpand: { requestPartsHydration() },
                             spoilers: environment?.spoilers
                         )
                     }

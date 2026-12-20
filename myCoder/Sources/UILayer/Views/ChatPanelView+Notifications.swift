@@ -422,21 +422,22 @@ extension ChatPanelView {
         saveExport(content: content, variant: variant, title: title)
     }
 
-    /// - Input: id сообщения.
-    /// - Output: нет.
-    /// - What: догружает тяжёлые части (reasoning, аргументы тулов, контекст,
-    ///   картинки) из БД и заменяет их в сообщении; тексты результатов тулов
-    ///   остаются ленивыми.
-    /// - Dependencies: `DatabaseBridge.hydrateMessageParts`, `messageStore`.
+    /// - Input: current panel and session.
+    /// - Output: a row callback bound to the exact store, bridge and session, or nil.
+    /// - What: requests lazy hydration only in this panel, without a process-wide message-ID event.
+    /// - Dependencies: `MessagePartsHydrationAction`, `MessageStore.hydrateVisibleMessageParts`.
     @MainActor
-    package func hydrateMessageParts(messageID: String) {
-        guard let message = messageStore.messages.first(where: { $0.id == messageID }),
-              let hydrated = DatabaseBridge.shared.hydrateMessageParts([message]).first else {
-            return
-        }
-        messageStore.update(id: messageID) { stored in
-            stored.parts = hydrated.parts
-        }
+    package var visiblePartsHydration: MessagePartsHydrationAction? {
+        let store = messageStore
+        let bridge = appState.databaseBridge
+        guard let sessionID = store.currentSessionID else { return nil }
+        let visitID = store.partsHydrationVisitID
+        return MessagePartsHydrationAction(
+            store: ObjectIdentifier(store), bridge: ObjectIdentifier(bridge), sessionID: sessionID, visitID: visitID,
+            run: { [weak store] messageID in
+                store?.hydrateVisibleMessageParts(messageID: messageID, sessionID: sessionID,
+                                                  visitID: visitID, ownedBy: bridge)
+            })
     }
 
     /// Write one save variant through the system save panel.

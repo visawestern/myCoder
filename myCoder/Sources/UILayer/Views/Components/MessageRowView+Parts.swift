@@ -92,11 +92,10 @@ extension MessageRow {
     /// - Output: нет.
     /// - What: просит ChatPanelView догрузить тяжёлые части сообщения из БД
     ///   (слоистая загрузка чата: спойлеры и контекст открываются по запросу).
-    /// - Dependencies: `Notification.Name.hydrateMessageParts`.
+    /// - Dependencies: `MessagePartsHydrationAction`.
+    @MainActor
     package func requestPartsHydration() {
-        NotificationCenter.default.post(
-            name: .hydrateMessageParts, object: nil,
-            userInfo: ["messageId": message.id])
+        partsHydration?.run(message.id)
     }
 
     /// Честная кнопка «Контекст», когда пакет не собран: показывает причину

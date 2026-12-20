@@ -259,13 +259,14 @@ extension DatabaseManager {
     /// для ленивой догрузки при раскрытии спойлера (книга: слоистая
     /// загрузка чата). Пакетно, чтобы не делать запрос на сообщение.
     ///
-    /// - Input: `messageIds` — id сообщений (пустой массив → пустой словарь).
+    /// - Input: `messageIds` и, для видимого чата, обязательный id его сессии.
     /// - Output: «id сообщения → части в порядке sequence_order».
     /// - What: тот же набор колонок, что у lite, но с полным content и
     ///   tool_args; tool_result остаётся метаданными (его грузит
     ///   `hydrateToolResults`).
     /// - Dependencies: SQLite, `SQLiteSafeQuery`; пачки по 400 id.
-    package func getMessagePartsFull(messageIds: [String]) throws -> [String: [MessagePartRecord]] {
+    package func getMessagePartsFull(messageIds: [String],
+                                     ownedBySession sessionID: String? = nil) throws -> [String: [MessagePartRecord]] {
         guard let db = db else { throw DatabaseError.notInitialized }
         let unique = Array(Set(messageIds))
         guard !unique.isEmpty else { return [:] }
@@ -275,14 +276,19 @@ extension DatabaseManager {
             let chunk = Array(unique[start..<min(start + 400, unique.count)])
             start += chunk.count
             let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
+            // A row retained by a chat after a database change must not
+            // read a message that no longer belongs to that chat.
+            let ownerFilter = sessionID == nil ? "" :
+                "AND EXISTS (SELECT 1 FROM messages AS owner WHERE owner.id = message_parts.message_id AND owner.session_id = ?)"
             let sql = """
                 SELECT id, message_id, type, content, tool_name, tool_args,
                        NULL AS tool_result, tool_call_id, sequence_order
                 FROM message_parts
-                WHERE message_id IN (\(placeholders))
+                WHERE message_id IN (\(placeholders)) \(ownerFilter)
                 ORDER BY message_id, sequence_order ASC
             """
-            for row in try SQLiteSafeQuery.rows(db.prepare(sql, chunk)) {
+            let bindings = chunk + (sessionID.map { [$0] } ?? [])
+            for row in try SQLiteSafeQuery.rows(db.prepare(sql, bindings)) {
                 guard let id = row[0] as? String, let messageId = row[1] as? String else { continue }
                 grouped[messageId, default: []].append(MessagePartRecord(
                     id: id,

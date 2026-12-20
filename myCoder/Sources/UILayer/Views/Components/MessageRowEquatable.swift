@@ -1,4 +1,23 @@
+import Foundation
 import SwiftUI
+
+/// The callback does not itself participate in row equality, but a change of
+/// its store, history bridge or session must replace a retained row's action.
+package struct MessagePartsHydrationAction: Equatable {
+    let store: ObjectIdentifier
+    let bridge: ObjectIdentifier
+    let sessionID: String
+    let visitID: UUID
+    let run: @MainActor (String) -> Void
+
+    /// - Input: two row actions.
+    /// - Output: true only for the same bound targets.
+    /// - What: keeps unchanged visible rows cheap without retaining an old owner on a rebind.
+    /// - Dependencies: none.
+    package static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.store == rhs.store && lhs.bridge == rhs.bridge && lhs.sessionID == rhs.sessionID && lhs.visitID == rhs.visitID
+    }
+}
 
 extension MessageRow: Equatable {
     /// Равенство входа строки для `.equatable()`: стрим-чанк одного
@@ -18,6 +37,7 @@ extension MessageRow: Equatable {
             && lhs.theme == rhs.theme
             && lhs.projectRoot == rhs.projectRoot
             && lhs.sessionID == rhs.sessionID
+            && lhs.partsHydration == rhs.partsHydration
             && lhs.pairIndex == rhs.pairIndex
             && lhs.isHighlighted == rhs.isHighlighted
             && MessageRenderEquality.sameRender(lhs.message, rhs.message)
