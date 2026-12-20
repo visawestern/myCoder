@@ -20,12 +20,7 @@ extension AppState {
             shellActionNoticeTone = .error
             return
         }
-        if let index = sessions.firstIndex(where: { $0.id == id }) {
-            sessions[index].title = trimmed
-        }
-        if selectedSession?.id == id {
-            selectedSession?.title = trimmed
-        }
+        updateSessionRecord(id: id) { $0.title = trimmed }
         // Заголовок виден и вне текущего проекта: сайдбар держит свои кэши,
         // а вкладки в строке заголовка — свои копии заголовка.
         sidebarProjectSessions = SidebarSessionRenameLogic.renaming(

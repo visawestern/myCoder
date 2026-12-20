@@ -154,6 +154,26 @@ package enum MessageResponseMergeLogic {
         return result
     }
 
+    /// - Input: assistant snapshot, streaming sources and optional replacement parts.
+    /// - Output: a terminal message with sanitized text and a durable Stop marker.
+    /// - What: keep visible text, not an unfinished tool draft; never execute it.
+    /// - Dependencies: `stoppedDisplayText`, `Message.finishInterrupted`, `upsertTextPart`.
+    package static func finalizeStoppedResponse(
+        _ message: inout Message,
+        streamingText: String,
+        finalText: String? = nil,
+        placeholder: String,
+        replacementParts: [MessagePartContent]? = nil
+    ) {
+        let kept = stoppedDisplayText(content: message.content, parts: message.parts,
+                                      streamingText: streamingText, finalText: finalText,
+                                      placeholder: placeholder)
+        message.finishInterrupted()
+        message.content = kept
+        if let replacementParts { message.parts = replacementParts }
+        upsertTextPart(&message.parts, text: kept)
+    }
+
     /// Текст для остановленного хода: самый полный из доступных источников,
     /// очищенный от сырого протокола и статус-строк. Заглушка — только когда
     /// пусто везде (P0 2026-12-13: проза терялась, в БД оставалась одна

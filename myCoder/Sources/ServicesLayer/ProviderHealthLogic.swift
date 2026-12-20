@@ -72,6 +72,22 @@ package enum ProviderHealthLogic {
         }
     }
 
+    /// - Input: structured error from a successful HTTP response and the current date.
+    /// - Output: health for the actual provider, even if answer text was retained.
+    /// - What: uses known provider codes as well as the text; never changes retry policy.
+    /// - Dependencies: ModelRotationLogic, classify(error:now:).
+    static func classify(providerError: ProviderError, now: Date = Date()) -> ProviderHealthState {
+        let code = providerError.code?.lowercased() ?? ""
+        if ["401", "403", "invalid_api_key", "authentication_error"].contains(code) {
+            return .keyRejected
+        }
+        if ["402", "429"].contains(code) || ModelRotationLogic.mentionsLimit(code) {
+            return .limited(until: now.addingTimeInterval(recheckInterval),
+                            claimedReset: ModelRotationLogic.resetDate(from: providerError.message, now: now))
+        }
+        return classify(error: DirectChatError.provider(providerError.message), now: now)
+    }
+
     /// - Input: состояние (nil — ответов ещё не было).
     /// - Output: уровень для цвета точки.
     /// - What: лимит — жёлтый, отказ/недоступность — красный, нет данных — unknown.

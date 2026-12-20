@@ -156,6 +156,8 @@ package struct Message: Identifiable, Sendable {
     /// per block instead of one merged blob, and nothing is dropped.
     package var reasoningSegments: [String]
     package var isFinished: Bool
+    /// A stopped turn may retain text without having completed.
+    package private(set) var wasInterrupted: Bool
     package var reasoningStartedAt: Date?
     package var reasoningEndedAt: Date?
     package var attachedImages: [ClipboardImage]?
@@ -220,7 +222,17 @@ package struct Message: Identifiable, Sendable {
         }
     }
 
-    package init(id: String = UUID().uuidString, serverID: String? = nil, role: MessageRole, content: String, agentName: String? = nil, toolCalls: [ToolCall]? = nil, isStreaming: Bool = false, action: MessageAction? = nil, files: [FileInfo]? = nil, command: String? = nil, tokensAdded: Int? = nil, tokensRemoved: Int? = nil, parts: [MessagePartContent] = [], reasoning: String = "", reasoningSegments: [String] = [], isFinished: Bool = false, reasoningStartedAt: Date? = nil, reasoningEndedAt: Date? = nil, attachedImages: [ClipboardImage]? = nil, usage: UsageCapture? = nil, pendingApprovalID: String? = nil, pendingApprovalTool: String? = nil, pendingApprovalMessage: String? = nil, pendingApprovalIsDestructive: Bool = false, pendingApprovals: [PendingToolApproval] = [], sendInfo: MessageSendInfo? = nil, rawResponses: [String]? = nil, contextSummary: String? = nil, toolResultMeta: [String: ToolResultMeta] = [:], timestamp: Date = Date()) {
+    /// - Input: no parameters; the receiver is the assistant message being stopped.
+    /// - Output: a terminal message carrying the interruption marker.
+    /// - What: distinguish a stopped turn from success without retaining a live preview.
+    /// - Dependencies: `setStreaming`.
+    package mutating func finishInterrupted() {
+        isFinished = true
+        wasInterrupted = true
+        setStreaming(false)
+    }
+
+    package init(id: String = UUID().uuidString, serverID: String? = nil, role: MessageRole, content: String, agentName: String? = nil, toolCalls: [ToolCall]? = nil, isStreaming: Bool = false, action: MessageAction? = nil, files: [FileInfo]? = nil, command: String? = nil, tokensAdded: Int? = nil, tokensRemoved: Int? = nil, parts: [MessagePartContent] = [], reasoning: String = "", reasoningSegments: [String] = [], isFinished: Bool = false, wasInterrupted: Bool = false, reasoningStartedAt: Date? = nil, reasoningEndedAt: Date? = nil, attachedImages: [ClipboardImage]? = nil, usage: UsageCapture? = nil, pendingApprovalID: String? = nil, pendingApprovalTool: String? = nil, pendingApprovalMessage: String? = nil, pendingApprovalIsDestructive: Bool = false, pendingApprovals: [PendingToolApproval] = [], sendInfo: MessageSendInfo? = nil, rawResponses: [String]? = nil, contextSummary: String? = nil, toolResultMeta: [String: ToolResultMeta] = [:], timestamp: Date = Date()) {
         self.id = id
         self.serverID = serverID
         self.role = role
@@ -238,6 +250,7 @@ package struct Message: Identifiable, Sendable {
         self.reasoning = reasoning
         self.reasoningSegments = reasoningSegments
         self.isFinished = isFinished
+        self.wasInterrupted = wasInterrupted
         self.reasoningStartedAt = reasoningStartedAt
         self.reasoningEndedAt = reasoningEndedAt
         self.attachedImages = attachedImages

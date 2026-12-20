@@ -26,7 +26,8 @@ package struct DirectChatStreamAccumulator: Sendable {
     package private(set) var sawDone = false
     /// Error message a provider sent INSIDE the SSE stream
     /// (`data: {"error":{"message":…}}`) instead of an HTTP status.
-    package private(set) var streamError: String?
+    package var streamError: String? { reportedProviderError?.message }
+    private var reportedProviderError: ProviderError?
     private var sawUndecodablePayload = false
     /// Presentation proof only; later answer bytes need their own terminal, while usage can follow it.
     private var terminalFollowsAnswer = false
@@ -81,7 +82,7 @@ package struct DirectChatStreamAccumulator: Sendable {
         var changed = false
         var terminalInThisFrame = false
         if let error = chunk.error {
-            streamError = error.message
+            reportedProviderError = error
         }
         if let choice = chunk.choices.first {
             if let reason = choice.finishReason, !reason.isEmpty {
@@ -131,7 +132,8 @@ package struct DirectChatStreamAccumulator: Sendable {
             finishReason: finishReason,
             toolCalls: nativeToolCalls.completeCalls(),
             wireEvidence: terminalFollowsAnswer && streamError == nil && !sawUndecodablePayload
-                ? .cleanTerminal : .unverified
+                ? .cleanTerminal : .unverified,
+            reportedProviderError: reportedProviderError
         )
     }
 

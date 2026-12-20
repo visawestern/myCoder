@@ -8,7 +8,7 @@ import Foundation
 @Suite("Транспорт ротации (книга 2.2/3.1)")
 struct RotatingChatTransportTests {
 
-    private final class FakeProvider: URLProtocol {
+    final class FakeProvider: URLProtocol {
         private static let lock = NSLock()
         private static var sequences: [String: [(status: Int, body: Data)]] = [:]
         private static var counts: [String: Int] = [:]
@@ -46,17 +46,17 @@ struct RotatingChatTransportTests {
         override func stopLoading() {}
     }
 
-    private func session() -> URLSession {
+    func session() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [FakeProvider.self]
         return URLSession(configuration: config)
     }
 
-    private func host() -> String {
+    func host() -> String {
         "\(UUID().uuidString.replacingOccurrences(of: "-", with: "")).mycoder.test"
     }
 
-    private func sse(_ text: String, finish: String = "stop") -> Data {
+    func sse(_ text: String, finish: String = "stop") -> Data {
         Data("""
         data: {"choices":[{"delta":{"content":"\(text)"}}]}
 
@@ -67,7 +67,7 @@ struct RotatingChatTransportTests {
         """.utf8)
     }
 
-    private func collect(_ stream: AsyncThrowingStream<TransportEvent, Error>) async throws -> [TransportEvent] {
+    func collect(_ stream: AsyncThrowingStream<TransportEvent, Error>) async throws -> [TransportEvent] {
         var events: [TransportEvent] = []
         for try await event in stream { events.append(event) }
         return events

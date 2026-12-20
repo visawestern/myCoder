@@ -177,8 +177,9 @@ package final class RotatingChatTransport: ChatTransport {
             attempt.reportDispatch = { date in dispatch.withLock { $0 = date } }
             let result = try await attempt.send(request, to: continuation)
             if !Task.isCancelled, let dispatchedAt = dispatch.withLock({ $0 }) {
+                let state = result.reportedProviderError.map { ProviderHealthLogic.classify(providerError: $0) } ?? .ok
                 await onProviderHealth?(ProviderHealthReport(
-                    providerID: target.providerID, state: .ok, dispatchedAt: dispatchedAt))
+                    providerID: target.providerID, state: state, dispatchedAt: dispatchedAt))
             }
             return result
         } catch {

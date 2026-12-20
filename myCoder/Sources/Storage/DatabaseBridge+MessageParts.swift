@@ -148,6 +148,7 @@ extension DatabaseBridge {
                     parts: parts,
                     reasoning: record.reasoning ?? "",
                     isFinished: record.isFinished,
+                    wasInterrupted: metadata.wasInterrupted,
                     sendInfo: metadata.sendInfo,
                     contextSummary: metadata.contextSummary,
                     toolResultMeta: toolResultMeta
@@ -187,6 +188,7 @@ extension DatabaseBridge {
                     parts: parts.map { convertPartRecord($0) },
                     reasoning: record.reasoning ?? "",
                     isFinished: record.isFinished,
+                    wasInterrupted: metadata.wasInterrupted,
                     sendInfo: metadata.sendInfo,
                     contextSummary: metadata.contextSummary
                 )

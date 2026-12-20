@@ -1,130 +1,6 @@
 import Foundation
 
 import MyCoderCore
-/// Событие одного хода для подписчика (UI, API-сервер, CLI) — книга, п. 3.1.
-package enum TurnEvent: Equatable, Sendable {
-    case requestStarted
-    case retryWaiting(attempt: Int?, until: Date)
-    /// Накопленный видимый текст итерации.
-    case text(String)
-    /// Временное представление аргументов. Событие не запускает инструмент.
-    case toolProgress([StreamingToolCard])
-    /// Порция reasoning.
-    case reasoning(String)
-    /// Вызов инструмента одобрен и пошёл на исполнение.
-    case toolStarted(tool: String, arguments: [String: String], callID: String)
-    /// Результат вызова (или отказ пользователя). Имя инструмента нужно
-    /// подписчику (UI) для синхронизации панелей, консоли и статуса.
-    case toolFinished(tool: String, callID: String, result: String)
-    /// Учёт токенов от провайдера.
-    case usage(UsageCapture)
-    /// Ход впервые прочитал внешний источник (книга, п. 8.2): дальше
-    /// мутирующие вызовы — только с одобрения пользователя.
-    case externalSourceRead(source: String)
-    /// Служебная строка транспорта (повтор, смена модели, обрыв).
-    case notice(String)
-    /// Строка только в консоль (диагностика стрима).
-    case console(String)
-    /// Сырые ответы провайдера (кнопка «Сырой ответ»).
-    case rawEvents([String])
-    /// Ответ много раз оборван лимитом вывода: пора показать карточку
-    /// «поднять лимит?» (книга, п. 1.1).
-    case outputLimitWarning
-    /// Ход закончен. `nil` — модель не назвала причину.
-    case finished(finishReason: String?)
-}
-
-/// Решение по вызову инструмента: разрешить или отказать с причиной,
-/// которую увидит модель (книга, п. 3.1).
-package enum TurnApprovalVerdict: Equatable, Sendable {
-    case allow
-    case deny(reason: String)
-}
-
-/// Одобрение вызовов инструментов (книга, п. 3.1): UI-реализация (карточка в
-/// чате) или авто-одобрение в тестах/API.
-package protocol TurnApprovalGate {
-    /// - Input: имя инструмента и нормализованные аргументы.
-    /// - Output: разрешение или отказ с причиной для модели.
-    /// - What: единственная точка решения об одобрении.
-    /// - Dependencies: нет.
-    func approve(tool: String, arguments: [String: String]) async -> TurnApprovalVerdict
-
-    /// - Input: имя мутирующего инструмента, аргументы и первый внешний
-    ///   источник, прочитанный ходом (книга, п. 8.2).
-    /// - Output: разрешение или отказ с причиной.
-    /// - What: одобрение после внешнего чтения; авто-одобрение политикой
-    ///   (роль, подагент) здесь не действует.
-    /// - Dependencies: нет.
-    func approveAfterExternalRead(tool: String, arguments: [String: String], source: String) async -> TurnApprovalVerdict
-}
-
-extension TurnApprovalGate {
-    /// - Input: инструмент, аргументы, внешний источник.
-    /// - Output: отказ.
-    /// - What: шлюз без пользователя (авто-одобрение) мутацию после
-    ///   внешнего чтения не пропускает — спросить некого (книга, п. 8.2).
-    /// - Dependencies: нет.
-    package func approveAfterExternalRead(tool: String, arguments: [String: String], source: String) async -> TurnApprovalVerdict {
-        .deny(reason: "user approval required: \(tool) was not executed — this turn read an external source (\(source)), so changes need the user's explicit approval. Report the intended change instead.")
-    }
-}
-
-/// Исполнение инструментов (книга, п. 3.1): настоящий
-/// `ProjectWebToolExecutor` или фейк в тестах.
-package protocol TurnToolExecuting {
-    /// - Input: вызов инструмента.
-    /// - Output: текст результата (ошибка — тоже результат).
-    /// - What: единая точка исполнения для движка.
-    /// - Dependencies: `WebToolCall`.
-    func execute(_ call: WebToolCall) async -> String
-
-    /// - Input: вызов инструмента.
-    /// - Output: true, если его можно исполнять одновременно с соседними.
-    /// - What: по умолчанию нет (безопасно); прямой исполнитель разрешает
-    ///   только независимые чтения.
-    /// - Dependencies: нет.
-    func canRunInParallel(_ call: WebToolCall) async -> Bool
-
-    /// - Input: вызов инструмента.
-    /// - Output: метка внешнего источника, если вывод вызова — недоверенные
-    ///   данные (книга, п. 8.2); nil — вывод доверенный.
-    /// - What: решает, «заражает» ли вызов ход: после такого чтения
-    ///   мутирующие вызовы идут только через `approveAfterExternalRead`.
-    /// - Dependencies: нет.
-    func externalSource(of call: WebToolCall) async -> String?
-}
-
-extension TurnToolExecuting {
-    /// - Input: вызов.
-    /// - Output: false по умолчанию.
-    /// - What: консервативно исполняем последовательно, если исполнитель не
-    ///   доказал, что вызов независим.
-    /// - Dependencies: нет.
-    package func canRunInParallel(_ call: WebToolCall) async -> Bool { false }
-
-    /// - Input: вызов.
-    /// - Output: метка сетевого источника или MCP; nil для остальных.
-    /// - What: исполнитель без корня проекта не знает его границу — внешними
-    ///   считает только веб, браузер, поиск и MCP. Исполнитель проекта
-    ///   добавляет чтение файлов вне корня.
-    /// - Dependencies: `UntrustedToolOutput.source`.
-    package func externalSource(of call: WebToolCall) async -> String? {
-        UntrustedToolOutput.source(for: call, projectRoot: "")
-    }
-}
-
-/// Ремонт текстового вызова инструмента (книга, п. 2.1, 2.4): внутренняя
-/// модель или роль «Tool calls» превращает битый блок или объявленное
-/// действие в настоящий вызов. Только для текстового протокола.
-package protocol TurnToolCallRepairing {
-    /// - Input: текст ответа модели, причина конца и переписка хода.
-    /// - Output: вызовы ремонта и признак таймаута, если результата нет.
-    /// - What: единственная точка ремонта для движка.
-    /// - Dependencies: нет.
-    func repair(response: String, finishReason: String?,
-                conversation: [DirectChatMessage]) async -> (calls: [WebToolCall], timedOut: Bool)
-}
 
 /// Единственный движок хода (книга, п. 3.1): контекст → стрим → разбор →
 /// одобрения → исполнение → результат. Транспорт, исполнитель и одобрения
@@ -152,7 +28,7 @@ package actor TurnEngine {
                  executor: TurnToolExecuting,
                  approvals: TurnApprovalGate,
                  repairer: TurnToolCallRepairing? = nil,
-                 now: @escaping @Sendable () -> Date = { Date() }) {
+                 now: @escaping @Sendable () -> Date = { TurnTimeline.monotonicNow() }) {
         self.transport = transport
         self.executor = executor
         self.approvals = approvals
@@ -163,7 +39,7 @@ package actor TurnEngine {
     /// Провести один ход до финального ответа.
     ///
     /// - Input: запрос, потолок итераций, необязательный поставщик
-    ///   дополнительных сообщений перед итерацией (фоновые результаты) и
+    ///   дополнительных сообщений перед итерацией, таймлайн владельца хода и
     ///   подписчик событий.
     /// - Output: факт финального ответа; события идут в `onEvent`, ошибка пробрасывается.
     /// - What: на каждой итерации сначала вставляет дополнительные сообщения
@@ -176,15 +52,14 @@ package actor TurnEngine {
     package func run(_ request: TurnRequest,
                      maxIterations: Int = 8,
                      beforeIteration: (@Sendable () async -> [DirectChatMessage])? = nil,
+                     userTimeline: TurnTimeline? = nil,
                      onEvent: @escaping @Sendable (TurnEvent) async -> Void) async throws -> Completion {
-        // Время хода по этапам (п. 2.4): строка на каждый этап и итог, в
-        // том числе когда ход прерван ошибкой или «Стоп».
-        // Итог идёт прямо перед `.finished`, чтобы конец хода оставался
-        // последним событием для подписчика.
-        let timeline = TurnTimeline(now: clock)
+        // A caller-owned timeline includes context and committing the result.
+        let timeline = userTimeline ?? TurnTimeline(now: clock)
+        if let line = timeline.finishPreparation() { await onEvent(.console(line)) }
         let relay: @Sendable (TurnEvent) async -> Void = { event in
-            if case .finished = event {
-                await onEvent(.console(timeline.summary(outcome: "завершён")))
+            if case .finished = event, userTimeline == nil, let line = timeline.summary(completed: true) {
+                await onEvent(.console(line))
             }
             await onEvent(event)
         }
@@ -192,7 +67,8 @@ package actor TurnEngine {
             return try await runLoop(request, maxIterations: maxIterations, beforeIteration: beforeIteration,
                                      timeline: timeline, onEvent: relay)
         } catch {
-            await onEvent(.console(timeline.summary(outcome: "прерван")))
+            timeline.markInterruption()
+            if userTimeline == nil, let line = timeline.summary(completed: false) { await onEvent(.console(line)) }
             throw error
         }
     }

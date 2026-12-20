@@ -4,58 +4,116 @@ import Synchronization
 /// Время хода по этапам (книга, п. 2.4): каждая секунда хода объясняется
 /// строкой консоли. Этапы последовательны, поэтому параллельные инструменты
 /// одного ответа считаются одним интервалом, а не суммой.
-final class TurnTimeline: Sendable {
+package final class TurnTimeline: Sendable {
     /// Этап хода. Порядок — порядок в итоговой строке.
     enum Stage: CaseIterable, Sendable {
-        case background, model, repair, approval, tools
+        case preparation, background, model, repair, approval, tools, delivery
 
         /// Подпись этапа в консоли.
         var label: String {
             switch self {
+            case .preparation: return "контекст и подготовка"
             case .background: return "фон"
             case .model: return "модель"
             case .repair: return "ремонт"
             case .approval: return "одобрение"
             case .tools: return "инструменты"
+            case .delivery: return "запись результата"
             }
         }
     }
 
     private let now: @Sendable () -> Date
     private let start: Date
-    private let totals = Mutex<[Stage: TimeInterval]>([:])
-    /// Начатый, но ещё не закрытый этап: при обрыве хода его время
-    /// засчитывается ему же, а не уходит «вне этапов».
-    private let open = Mutex<(stage: Stage, begin: Date)?>(nil)
+    private struct State {
+        var totals: [Stage: TimeInterval] = [:]
+        var open: (stage: Stage, begin: Date)?
+        var interrupted: Stage?
+        var ended = false
+    }
+    private let state = Mutex(State())
 
     /// - Input: источник времени (в тестах — виртуальные часы).
     /// - Output: таймлайн, отсчёт хода начат.
     /// - What: запоминает момент старта.
     /// - Dependencies: нет.
-    init(now: @escaping @Sendable () -> Date) {
+    package init(now: @escaping @Sendable () -> Date = { TurnTimeline.monotonicNow() }) {
         self.now = now
         self.start = now()
     }
+
+    /// - Input: none. Output: uptime in the date representation used by tests.
+    /// - What: keeps elapsed durations independent of calendar clock adjustments.
+    /// - Dependencies: ProcessInfo.systemUptime.
+    package static func monotonicNow() -> Date {
+        Date(timeIntervalSinceReferenceDate: ProcessInfo.processInfo.systemUptime)
+    }
+
+    /// - Input: none. Output: none.
+    /// - What: starts timing before the first asynchronous context operation.
+    /// - Dependencies: begin.
+    package func beginPreparation() { _ = begin(.preparation) }
+
+    /// - Input: none. Output: none.
+    /// - What: starts elapsed time for committing the result or handling the failure.
+    /// - Dependencies: begin.
+    package func beginDelivery() { _ = begin(.delivery) }
 
     /// - Input: этап, который начинается.
     /// - Output: момент начала по часам хода.
     /// - What: запоминает открытый этап до `finish`.
     /// - Dependencies: `now`.
     func begin(_ stage: Stage) -> Date {
-        let moment = now()
-        open.withLock { $0 = (stage, moment) }
-        return moment
+        state.withLock { state in
+            let moment = now()
+            if !state.ended { state.open = (stage, moment) }
+            return moment
+        }
     }
 
     /// - Input: этап, момент его начала и номер шага хода.
     /// - Output: строка консоли с длительностью этапа.
     /// - What: прибавляет длительность к итогу этапа.
     /// - Dependencies: `now`, `format`.
-    func finish(_ stage: Stage, since begin: Date, step: Int) -> String {
-        let seconds = max(0, now().timeIntervalSince(begin))
-        totals.withLock { $0[stage, default: 0] += seconds }
-        open.withLock { $0 = nil }
-        return "⏱ \(stage.label) (шаг \(step)): \(Self.format(seconds)) с"
+    func finish(_ stage: Stage, since begin: Date, step: Int? = nil) -> String {
+        let seconds = state.withLock { state in
+            guard let open = state.open, open.stage == stage, open.begin == begin else { return 0.0 }
+            return Self.close(&state, at: now()) ?? 0
+        }
+        let suffix = step.map { " (шаг \($0))" } ?? ""
+        return "⏱ \(stage.label)\(suffix): \(Self.format(seconds)) с"
+    }
+
+    /// - Input: none. Output: a preparation line if the caller started that stage.
+    /// - What: ends the context interval at the same engine dispatch boundary.
+    /// - Dependencies: close, format.
+    func finishPreparation() -> String? {
+        state.withLock { state in
+            guard state.open?.stage == .preparation,
+                  let seconds = Self.close(&state, at: now()) else { return nil }
+            return "⏱ \(Stage.preparation.label): \(Self.format(seconds)) с"
+        }
+    }
+
+    /// - Input: none. Output: none.
+    /// - What: saves the interrupted stage before the caller starts final cleanup.
+    /// - Dependencies: close.
+    func markInterruption() {
+        state.withLock { state in
+            state.interrupted = state.open?.stage ?? state.interrupted
+            _ = Self.close(&state, at: now())
+        }
+    }
+
+    /// - Input: current state and interval end. Output: elapsed seconds or nil.
+    /// - What: closes and aggregates an interval under the same lock.
+    /// - Dependencies: Date.timeIntervalSince.
+    private static func close(_ state: inout State, at end: Date) -> TimeInterval? {
+        guard let open = state.open else { return nil }
+        let seconds = max(0, end.timeIntervalSince(open.begin))
+        state.totals[open.stage, default: 0] += seconds
+        state.open = nil
+        return seconds
     }
 
     /// - Input: как закончился ход (завершён или прерван).
@@ -64,23 +122,27 @@ final class TurnTimeline: Sendable {
     /// - What: остаток не отрицательный; при последовательных этапах он
     ///   равен накладным расходам движка. Этап, на котором ход оборвался,
     ///   получает время до обрыва и называется в строке.
-    /// - Dependencies: `totals`, `open`, `format`.
-    func summary(outcome: String) -> String {
-        let moment = now()
-        let total = max(0, moment.timeIntervalSince(start))
-        var snapshot = totals.withLock { $0 }
-        let interrupted = open.withLock { slot -> Stage? in
-            defer { slot = nil }
-            guard let current = slot else { return nil }
-            snapshot[current.stage, default: 0] += max(0, moment.timeIntervalSince(current.begin))
-            return current.stage
+    /// - Dependencies: state, close, format.
+    package func summary(completed: Bool) -> String? {
+        state.withLock { state in
+            guard !state.ended else { return nil }
+            let moment = now()
+            let openStage = state.open?.stage
+            _ = Self.close(&state, at: moment)
+            state.ended = true
+            let total = max(0, moment.timeIntervalSince(start))
+            let parts = Stage.allCases.compactMap { stage -> String? in
+                if stage == .preparation || stage == .delivery, state.totals[stage] == nil { return nil }
+                return "\(stage.label) \(Self.format(state.totals[stage, default: 0]))"
+            }
+            let explained = state.totals.values.reduce(0, +)
+            let rest = Self.format(max(0, total - explained))
+            let outcome = completed ? "завершён" : "прерван"
+            let cutStage = completed ? nil : (state.interrupted ?? openStage)
+            let cut = cutStage.map { " · оборван на этапе «\($0.label)»" } ?? ""
+            return "⏱ ход \(outcome) за \(Self.format(total)) с: " + parts.joined(separator: " · ")
+                + " · вне этапов \(rest)" + cut
         }
-        let parts = Stage.allCases.map { "\($0.label) \(Self.format(snapshot[$0, default: 0]))" }
-        let explained = snapshot.values.reduce(0, +)
-        let rest = max(0, total - explained)
-        let cut = interrupted.map { " · оборван на этапе «\($0.label)»" } ?? ""
-        return "⏱ ход \(outcome) за \(Self.format(total)) с: " + parts.joined(separator: " · ")
-            + " · вне этапов \(Self.format(rest))" + cut
     }
 
     /// - Input: секунды.

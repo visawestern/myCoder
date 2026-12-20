@@ -22,7 +22,8 @@ extension ChatPanelView {
         preparation: SendContextPreparation,
         instruction: TurnDelivery.Instruction,
         agentMode: AgentMode,
-        isProjectlessTurn: Bool
+        isProjectlessTurn: Bool,
+        userTimeline: TurnTimeline? = nil
     ) async {
         let baseURL = primary.baseURL
         let apiKey = primary.apiKey
@@ -186,7 +187,8 @@ extension ChatPanelView {
             let completion = try await DirectTurnService.run(
                 messages: msgs, model: model, nativeTools: nativeTools,
                 transport: transport, tools: tools, repairer: repairer,
-                sessionID: sendSessionID, phases: phases, turn: turn, backgroundCommands: backgroundCommands
+                sessionID: sendSessionID, phases: phases, turn: turn, backgroundCommands: backgroundCommands,
+                userTimeline: userTimeline
             ) { event in
                 await self.reduceEngineEvent(
                     event, assistantID: assistantID, sessionID: sendSessionID,
@@ -197,8 +199,9 @@ extension ChatPanelView {
             }
             // Финальная инъекция: фоновая задача могла завершиться уже
             // после последнего ответа модели.
-            await MainActor.run {
-                guard self.appState.environment.turnPhases.isActive(turn), !Task.isCancelled else { return }
+            userTimeline?.beginDelivery()
+            let settled = await MainActor.run {
+                guard self.appState.environment.turnPhases.isActive(turn), !Task.isCancelled else { return false }
                 let reasoning = DirectChatClient.mergedReasoning(engineState.reasoningChunks)
                 // This presentation receipt must match the feed chosen by update.
                 // A detached or missing row can still take the old write path below.
@@ -235,8 +238,11 @@ extension ChatPanelView {
                 // Успешный ответ прямой модели — звук завершения, если нет
                 // работающей цели (запрос 2026-11-13).
                 self.playCompletionSoundIfIdle()
+                return true
             }
+            if let userTimeline { await recordDirectTiming(userTimeline, sessionID: sendSessionID, completed: settled) }
         } catch {
+            userTimeline?.beginDelivery()
             let cancelled = Task.isCancelled || error is CancellationError
             let terminal: TurnPhase = cancelled ? .cancelled : .failed(reason: error.localizedDescription)
             await MainActor.run {
@@ -256,21 +262,10 @@ extension ChatPanelView {
                             callID: callID)
                     }
                     self.messageStore.update(id: assistantID) { msg in
-                        msg.isFinished = true
-                        msg.setStreaming(false)
-                        // Самый полный текст из content/частей/стрима/finalText,
-                        // очищенный от сырого протокола (P0).
-                        let kept = MessageResponseMergeLogic.stoppedDisplayText(
-                            content: msg.content,
-                            parts: msg.parts,
-                            streamingText: self.streamingText,
-                            finalText: engineState.finalText,
-                            placeholder: L.t(AppLocalizationKey.locGenerationStopped)
-                        )
-                        msg.content = kept
-                        msg.parts = self.mergedDisplayParts(
-                            existing: msg.parts, into: engineState.timelineParts)
-                        MessageResponseMergeLogic.upsertTextPart(&msg.parts, text: kept)
+                        let parts = self.mergedDisplayParts(existing: msg.parts, into: engineState.timelineParts)
+                        MessageResponseMergeLogic.finalizeStoppedResponse(
+                            &msg, streamingText: self.streamingText, finalText: engineState.finalText,
+                            placeholder: L.t(AppLocalizationKey.locGenerationStopped), replacementParts: parts)
                     }
                 } else {
                     self.messageStore.update(id: assistantID) { msg in
@@ -285,6 +280,18 @@ extension ChatPanelView {
                     self.currentAssistantMessageID = nil
                 }
             }
+            if let userTimeline { await recordDirectTiming(userTimeline, sessionID: sendSessionID, completed: false) }
         }
-}
+    }
+
+    /// - Input: one turn's timer, its captured session, and commit outcome.
+    /// - Output: none; appends the timing receipt once.
+    /// - What: Stop may invalidate the phase reducer before teardown; logging
+    ///   still goes only to the original session and never updates its phase.
+    /// - Dependencies: TurnTimeline.summary, ChatConsole.record.
+    package func recordDirectTiming(_ timeline: TurnTimeline, sessionID: String?, completed: Bool) async {
+        if let line = timeline.summary(completed: completed) {
+            await appState.environment.console.record(sessionID, line)
+        }
+    }
 }

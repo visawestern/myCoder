@@ -36,7 +36,7 @@ in one native SwiftUI application.
 
 ## Status
 
-<!-- project-facts --> 18 SwiftPM targets · 1,081 Swift source files · 178,545 source lines · 8,508 `@Test` and 1,196 `@Suite` occurrences
+<!-- project-facts --> 18 SwiftPM targets · 1,091 Swift source files · 180,017 source lines · 8,569 `@Test` and 1,202 `@Suite` occurrences
 
 The full product capability set is described by activity in
 [`TECHNICAL_SPECIFICATION.md`](TECHNICAL_SPECIFICATION.md). The canonical user-story/status
@@ -51,8 +51,8 @@ registry is `docs/FEATURE_SPREADSHEET.csv`; per-activity checks live in `docs/ac
 - Provider scope: OpenCode, Ollama-specific adapters, and browser-driven model chats have been retired. Select a direct API to send new messages. Existing history and legacy settings are not deleted. General web tools remain separate.
 
 Incomplete behavior is intentionally marked `PARTIAL`/`MISSING`/`FUTURE` in the canonical
-spreadsheet and is never presented as complete functionality. The macOS UI/WebKit target requires
-macOS for the final runtime regression; a Linux-only sandbox cannot compile SwiftUI/AppKit/WebKit.
+spreadsheet and is never presented as complete functionality. The SwiftUI/AppKit application requires
+macOS for compilation and final runtime testing. Linux can run the Python documentation checks.
 
 ## Requirements
 

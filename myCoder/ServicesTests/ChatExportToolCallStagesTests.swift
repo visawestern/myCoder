@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import MyCoderCore
 @testable import MyCoderServices
+@testable import MyCoderStorage
 
 /// Книга, п. 7.5: экспорт одного чата на каждом этапе вызова инструмента —
 /// пока пишется текстовый ```tool блок, пока исполняется текстовый или
@@ -78,17 +79,12 @@ struct ChatExportToolCallStagesTests {
 
     /// - Input: идущий ход и накопленный текст стрима.
     /// - Output: тот же ход после «Стоп».
-    /// - What: повторяет правку сообщения в `ChatPanelView.stopGeneration`.
+    /// - What: вызывает ту же финализацию снимка, что и `ChatPanelView.stopGeneration`.
     /// - Dependencies: `MessageResponseMergeLogic`.
     private func stopped(_ message: Message, streamingText: String = "") -> Message {
         var msg = message
-        msg.isFinished = true
-        msg.setStreaming(false)
-        let kept = MessageResponseMergeLogic.stoppedDisplayText(
-            content: msg.content, parts: msg.parts, streamingText: streamingText,
-            finalText: nil, placeholder: "Generation stopped")
-        msg.content = kept
-        MessageResponseMergeLogic.upsertTextPart(&msg.parts, text: kept)
+        MessageResponseMergeLogic.finalizeStoppedResponse(&msg, streamingText: streamingText,
+                                                          placeholder: "Generation stopped")
         return msg
     }
 
@@ -191,23 +187,52 @@ struct ChatExportToolCallStagesTests {
         #expect(calls.contains("Status: interrupted"))
     }
 
-    @Test("«Стоп» во время записи текстового вызова: ход закончен, недописанный блок отброшен")
+    @Test("«Стоп» во время записи текстового вызова: interrupted, недописанный блок отброшен")
     func stopDuringTextCallDropsUnwrittenBlock() throws {
-        // «Стоп» сам вычищает незакрытый ```tool блок из текста и частей
-        // (`ToolProtocolStripping.removeUnclosedToolFence`), как и чат:
-        // вызов не начинал исполняться, в экспорте остаётся только проза.
+        // Вызов не начал исполняться; остаётся проза и только метка остановки.
         let streaming = writingTextCall()
         let message = stopped(streaming, streamingText: streaming.content)
         let full = try export(.copyFullJSON, [user, message])
-        #expect(full.messages[1]["state"] as? String == "finished")
+        #expect(full.messages[1]["state"] as? String == "interrupted")
+        #expect(toolParts(full.messages[1]).isEmpty)
         #expect(full.messages[1]["isFinished"] as? Bool == true)
         #expect(full.messages[1]["content"] as? String == prose)
         #expect(full.messages[1]["partialToolCall"] == nil)
         #expect(!full.raw.contains("```tool") && !full.raw.contains("streaming"))
 
         let compact = try export(.saveJSON, [user, message])
-        #expect(compact.messages[1]["state"] as? String == "finished")
+        #expect(compact.messages[1]["state"] as? String == "interrupted")
         #expect(compact.messages[1]["text"] as? String == prose)
+        #expect(compact.messages[1]["partialToolCall"] == nil)
+        #expect(compact.messages[1]["toolCalls"] == nil)
+    }
+
+    @Test("После чтения из SQLite текстовый Stop не выдаётся за успешный ответ")
+    func textStopRemainsInterruptedAfterLoading() throws {
+        let database = DatabaseManager(inMemory: true)
+        let bridge = DatabaseBridge(db: database)
+        let sessionID = "interrupted-export"
+        try database.insertSession(id: sessionID, projectId: ChatSession.standaloneProjectKey,
+                                   title: "Export fixture", directory: "")
+        let streaming = Message(role: .assistant, content: "", isStreaming: true)
+        let response = stopped(streaming, streamingText: prose + "\n\n" + openBlock)
+        try #require(bridge.saveMessageReportingFailure(response, sessionId: sessionID))
+
+        let loaded = [bridge.loadMessages(sessionId: sessionID), bridge.loadMessagesFull(sessionId: sessionID)]
+        for history in loaded {
+            let snapshot = try #require(history.first)
+            #expect(snapshot.id == response.id)
+            #expect(snapshot.isFinished && !snapshot.isStreaming)
+            #expect(snapshot.wasInterrupted)
+            for variant in [ChatExportVariant.copyFullJSON, .saveJSON] {
+                let exported = try export(variant, [user, snapshot])
+                let assistant = exported.messages[1]
+                #expect(assistant["state"] as? String == "interrupted")
+                #expect(assistant["partialToolCall"] == nil)
+                #expect((assistant["content"] as? String ?? assistant["text"] as? String) == prose)
+                #expect(!exported.raw.contains("a.html"))
+            }
+        }
     }
 
     @Test("вызов из истории с метаданными результата не считается оборванным")

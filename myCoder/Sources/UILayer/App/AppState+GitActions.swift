@@ -190,12 +190,8 @@ extension AppState {
         if let index = workspaces.firstIndex(where: { $0.id == workspace.id }) {
             workspaces[index].branch = branch
         }
-        if var session = selectedSession {
-            session.branch = branch
-            selectedSession = session
-            if let index = sessions.firstIndex(where: { $0.id == session.id }) {
-                sessions[index].branch = branch
-            }
+        if let sessionID = sessionRecords.selectedID {
+            updateSessionRecord(id: sessionID) { $0.branch = branch }
         }
     }
 }

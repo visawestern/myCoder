@@ -13,29 +13,33 @@ package enum MessageMetadataCodec {
     package struct Decoded: Equatable {
         package let sendInfo: MessageSendInfo?
         package let contextSummary: String?
+        package let wasInterrupted: Bool
 
-        package init(sendInfo: MessageSendInfo? = nil, contextSummary: String? = nil) {
+        package init(sendInfo: MessageSendInfo? = nil, contextSummary: String? = nil, wasInterrupted: Bool = false) {
             self.sendInfo = sendInfo
             self.contextSummary = contextSummary
+            self.wasInterrupted = wasInterrupted
         }
     }
 
     private struct Envelope: Codable {
         package var sendInfo: MessageSendInfo?
         package var contextSummary: String?
+        package var wasInterrupted: Bool?
     }
 
-    /// - Input: sendInfo и summary.
+    /// - Input: sendInfo, summary и флаг остановленного хода.
     /// - Output: JSON-строка конверта или nil.
     /// - What: тримит summary, пустое делает nil и кодирует Envelope.
     /// - Dependencies: `Envelope`, `JSONEncoder`.
-    package static func encode(sendInfo: MessageSendInfo?, contextSummary: String?) -> String? {
+    package static func encode(sendInfo: MessageSendInfo?, contextSummary: String?, wasInterrupted: Bool = false) -> String? {
         let summary = contextSummary?.trimmingCharacters(in: .whitespacesAndNewlines)
         let envelope = Envelope(
             sendInfo: sendInfo,
-            contextSummary: (summary?.isEmpty ?? true) ? nil : summary
+            contextSummary: (summary?.isEmpty ?? true) ? nil : summary,
+            wasInterrupted: wasInterrupted ? true : nil
         )
-        guard envelope.sendInfo != nil || envelope.contextSummary != nil else { return nil }
+        guard envelope.sendInfo != nil || envelope.contextSummary != nil || wasInterrupted else { return nil }
         guard let data = AppLog.attempt("Encode message metadata", { try JSONEncoder().encode(envelope) }) else {
             return nil
         }
@@ -54,15 +58,14 @@ package enum MessageMetadataCodec {
     }
 
     /// - Input: JSON-строка или nil.
-    /// - Output: sendInfo и contextSummary.
+    /// - Output: sendInfo, contextSummary и флаг остановки (false у старых строк).
     /// - What: сначала пробует новый конверт, затем legacy-формат.
     /// - Dependencies: `Envelope`, `JSONDecoder`, `Decoded`.
     package static func decode(_ json: String?) -> Decoded {
         guard let json, !json.isEmpty, let data = json.data(using: .utf8) else {
             return Decoded(sendInfo: nil, contextSummary: nil)
         }
-        // New envelope first. The check on `Envelope` is unambiguous: a bare
-        // MessageSendInfo has no `sendInfo` key.
+        // A bare MessageSendInfo never has keys from this optional envelope.
         let envelope: Envelope?
         do {
             envelope = try JSONDecoder().decode(Envelope.self, from: data)
@@ -70,8 +73,9 @@ package enum MessageMetadataCodec {
             // Not an envelope: the legacy decode below reports a damaged row.
             envelope = nil
         }
-        if let envelope, envelope.sendInfo != nil || envelope.contextSummary != nil {
-            return Decoded(sendInfo: envelope.sendInfo, contextSummary: envelope.contextSummary)
+        if let envelope, envelope.sendInfo != nil || envelope.contextSummary != nil || envelope.wasInterrupted != nil {
+            return Decoded(sendInfo: envelope.sendInfo, contextSummary: envelope.contextSummary,
+                           wasInterrupted: envelope.wasInterrupted == true)
         }
         // Legacy row: the whole JSON is MessageSendInfo.
         let info = AppLog.attempt("Decode message metadata") {

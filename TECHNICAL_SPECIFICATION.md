@@ -43,7 +43,7 @@
 |---|---|
 | Платформа | macOS 26+, нативный SwiftUI/AppKit |
 | Сборка | `swift build` или `./build-app.sh` для упаковки приложения. Ключи `--incremental` (экспериментальный профиль x86_64), `--with-tests`, `--universal` и `--bump` описаны в [README](README.md). Подпись проверяется отдельно командой `codesign --verify --deep --strict myCoder.app`. |
-| Тесты | `./scripts/run-tests-only.sh` (автоматические цели), `./scripts/test-parallel.sh` (параллельные шарды, CI), `./scripts/run-manual-tests.sh` (системные/живые, только вручную) |
+| Тесты | `./scripts/run-tests-only.sh` (изменённые тестовые модули; `--all` — весь автоматический набор), `./scripts/test-parallel.sh` (параллельные шарды, CI), `./scripts/run-manual-tests.sh` (системные/живые, только вручную) |
 | Стандарты | `swift run mycoder-lint` без новых нарушений, `python3 scripts/lint_ratchet.py --check`; правила — `docs/CODING_STANDARDS.md`; CI — `.github/workflows/ci.yml` |
 | Хранилище | Одна база SQLite с WAL — `~/.mycoder/mycoder.db` (решение владельца 14.11.2026 «база одна»). Таблицы каждого проекта (история, история запросов, undo, память) — в ней же под префиксом пространства имён (`ProjectTableNamespace`); файлы `<project>/.mycoder/project.db` больше не создаются и не читаются |
 | Безопасность | Гейты AccessLevel; `run_command` ограничен; экранирование shell-аргументов; катастрофические команды блокирует `DestructiveCommandGuard`, рискованные — смысловая проверка внутренней моделью с отказом при недоступности модели. Ключи провайдеров хранятся в настройках приложения (UserDefaults). Локальный API требует отдельный токен доступа и проверяет его до обработки запроса. |
@@ -73,13 +73,15 @@ myCoder/
   TestSupport/          общие тестовые помощники (Common, Storage)
 ```
 
-Структура модулей задаётся `Package.swift` (18 таргетов): библиотеки
-`MyCoderCore` → `MyCoderStorage` → `MyCoderServicesExecution` /
-`MyCoderServicesLogging` → `MyCoderServices` → `MyCoderUI`, приложение `myCoder`,
-линтер `MyCoderLint`, помощники `MyCoderTestSupport` и `MyCoderStorageTestSupport`,
-семь автоматических тестовых целей и `myCoderManualTests`. Карту проверяют тест
-`ProjectFactsTests` и `scripts/gen_project_facts.py --check` против
-`docs/project-facts.json`, поэтому она не устаревает вручную.
+Источник списка целей и зависимостей — [`Package.swift`](Package.swift) (18 таргетов).
+`MyCoderCore` не зависит от других целей пакета; `MyCoderStorage` зависит от него и SQLite.
+`MyCoderServicesExecution` и `MyCoderServicesLogging` зависят от Core и Storage, но не друг от друга.
+`MyCoderServices` подключает все четыре цели, `MyCoderUI` добавляет зависимость от Services,
+а приложение `myCoder` — от UI и нижних слоёв. Отдельные цели: линтер `MyCoderLint`,
+помощники `MyCoderTestSupport` и `MyCoderStorageTestSupport`, семь автоматических тестовых
+целей и `myCoderManualTests`. Генератор извлекает список целей и версии из манифеста,
+а `scripts/gen_project_facts.py --check` сверяет их с `docs/project-facts.json` и проверяет
+заявленное здесь число целей. Граф зависимостей см. в самом манифесте.
 
 Ключевые сервисы:
 - `TurnEngine` ведёт ход прямого API, включая вызовы инструментов, ожидание
@@ -244,5 +246,5 @@ myCoder/
 
 Каждый новый раунд проверяется как минимум на: сборка без предупреждений (`swift build`),
 линт без новых нарушений (`swift run mycoder-lint`), зелёные автоматические тесты
-(`./scripts/run-tests-only.sh`), актуальные факты (`python3 scripts/gen_project_facts.py --check`),
+(`./scripts/run-tests-only.sh --all`), актуальные факты (`python3 scripts/gen_project_facts.py --check`),
 актуализация реестра (`FEATURE_SPREADSHEET.csv`) и обновление данного ТЗ.

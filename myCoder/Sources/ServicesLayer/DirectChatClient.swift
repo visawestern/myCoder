@@ -6,65 +6,6 @@ import MyCoderStorage
 import FoundationNetworking
 #endif
 
-/// Result of a direct (OpenAI-compatible) chat call. `usage` is nil when the
-/// provider did not return token accounting (e.g. local Ollama without usage).
-/// `reasoning` carries the provider's thinking channel when it sends one
-/// separately from the answer (`reasoning_content`, `reasoning`, `thinking`);
-/// without it the UI had nothing to render and the spoiler stayed empty.
-package struct DirectChatResult: Equatable {
-    /// Private presentation evidence; does not affect the response payload, comparison, or retry policy.
-    enum WireEvidence: Equatable, Sendable {
-        case unverified
-        case cleanTerminal
-    }
-
-    package let content: String
-    package let reasoning: String?
-    package let usage: UsageCapture?
-    /// Raw SSE data payloads (or the raw JSON body for non-streaming) in
-    /// server arrival order. Debug aid surfaced by the "Сырой ответ" button.
-    package let rawEvents: [String]
-    /// Why the provider stopped (`stop`, `length`, `tool_calls`…); nil when
-    /// the provider did not say. `length` means the output limit cut the
-    /// answer (live 2026-12-15: kitani defaults to 1024 tokens).
-    package let finishReason: String?
-    /// Нативные вызовы инструментов (книга, п. 2.1), уже склеенные по index.
-    package let toolCalls: [NativeToolCall]
-    /// Сколько автоматических продолжений было запрошено для этого ответа
-    /// (книга, п. 1.1). 0 — ответ не обрывался лимитом вывода.
-    package let continuationsUsed: Int
-    let wireEvidence: WireEvidence
-
-    package init(content: String, reasoning: String? = nil, usage: UsageCapture? = nil,
-         rawEvents: [String] = [], finishReason: String? = nil,
-         toolCalls: [NativeToolCall] = [], continuationsUsed: Int = 0) {
-        self.init(content: content, reasoning: reasoning, usage: usage, rawEvents: rawEvents,
-                  finishReason: finishReason, toolCalls: toolCalls, continuationsUsed: continuationsUsed,
-                  wireEvidence: .unverified)
-    }
-
-    init(content: String, reasoning: String? = nil, usage: UsageCapture? = nil,
-         rawEvents: [String] = [], finishReason: String? = nil,
-         toolCalls: [NativeToolCall] = [], continuationsUsed: Int = 0, wireEvidence: WireEvidence) {
-        self.content = content
-        self.reasoning = reasoning
-        self.usage = usage
-        self.rawEvents = rawEvents
-        self.finishReason = finishReason
-        self.toolCalls = toolCalls
-        self.continuationsUsed = continuationsUsed
-        self.wireEvidence = wireEvidence
-    }
-
-    // Keep existing response equality independent of the new presentation-only signal.
-    package static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.content == rhs.content && lhs.reasoning == rhs.reasoning && lhs.usage == rhs.usage
-            && lhs.rawEvents == rhs.rawEvents && lhs.finishReason == rhs.finishReason
-            && lhs.toolCalls == rhs.toolCalls && lhs.continuationsUsed == rhs.continuationsUsed
-    }
-}
-
-
 package protocol DirectChatTransport {
     /// POST JSON to url, return (status, body) or nil on failure.
     /// - Input: `url` — String, `headers` — [String: String], `body` — Data
@@ -187,7 +128,8 @@ package enum DirectChatClient {
             usage: usage(from: chunk, contextBytes: contextBytes),
             finishReason: finishReason,
             toolCalls: nativeCalls,
-            wireEvidence: chunk.error == nil ? .cleanTerminal : .unverified
+            wireEvidence: chunk.error == nil ? .cleanTerminal : .unverified,
+            reportedProviderError: chunk.error
         )
     }
 
@@ -378,7 +320,8 @@ package enum DirectChatClient {
                                 rawEvents: rawBody.isEmpty ? [] : [rawBody],
                                 finishReason: result.finishReason,
                                 toolCalls: result.toolCalls,
-                                wireEvidence: result.wireEvidence)
+                                wireEvidence: result.wireEvidence,
+                                reportedProviderError: result.reportedProviderError)
     }
 }
 

@@ -38,25 +38,24 @@ struct ContextAssemblyLogWiringTests {
         #expect(!source.contains("compiledContextFallback"))
     }
 
-    @Test("Причина отсутствия пакета переживает перезагрузку чата")
-    func contextSummaryIsPersisted() throws {
-        // The save path spans the bridge and its message-parts extension,
-        // so the contract is checked across both files.
-        let source = try RepoRoot.sourceText("myCoder/Sources/Storage/DatabaseBridge.swift")
-            + "\n"
-            + RepoRoot.sourceText("myCoder/Sources/Storage/DatabaseBridge+MessageParts.swift")
-        #expect(source.contains("MessageMetadataCodec.encode("))
-        #expect(source.contains("contextSummary: metadata.contextSummary"))
-    }
-
-    @Test("Новые подписи журнала переведены на все языки")
-    func journalLabelsAreLocalized() throws {
-        let source = try RepoRoot.localizationSourceText
-        for key in ["locContextAssemblyLog", "locContextActionsCount", "locContextRequestLabel",
-                    "locContextProcessingLabel", "locContextResultLabel", "locContextStatusRunning",
-                    "locContextStatusDone", "locContextStatusWarning", "locContextStatusFailed",
-                    "locContextStatusSkipped"] {
-            #expect(source.contains("\"\(key)\""))
+    @Test("Новые подписи журнала переведены на все языки",
+          arguments: AppLanguage.allCases)
+    func journalLabelsAreLocalized(language: AppLanguage) throws {
+        let keys: [AppLocalizationKey] = [
+            .locContextAssemblyLog, .locContextActionsCount, .locContextRequestLabel,
+            .locContextProcessingLabel, .locContextResultLabel, .locContextStatusRunning,
+            .locContextStatusDone, .locContextStatusWarning, .locContextStatusFailed,
+            .locContextStatusSkipped
+        ]
+        let languageCode = String(language.localeIdentifier.prefix(2))
+        for key in keys {
+            // English fallback is valid at runtime but would mask a missing translation here.
+            let translation = try #require(AppLocalization.translations[key.rawValue]?[languageCode],
+                                           "Missing \(key.rawValue) in \(language.rawValue)")
+            let rendered = LocalizationRuntime.t(key.rawValue, language: language)
+            #expect(!translation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            #expect(rendered == translation)
+            #expect(rendered != key.rawValue)
         }
     }
 }

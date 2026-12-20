@@ -1,0 +1,113 @@
+"""Offline tests of the 6.3 guard; no real preferences or Swift test execution."""
+
+import contextlib
+from io import StringIO
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import verify_test_defaults as guard
+
+
+class TestDefaultsGuardTests(unittest.TestCase):
+    def test_domain_and_plist_probes_only_include_exact_test_prefix(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            preferences = home / "Library" / "Preferences"
+            by_host = preferences / "ByHost"
+            by_host.mkdir(parents=True)
+            (preferences / "com.mycoder.tests.file.plist").touch()
+            (by_host / "com.mycoder.tests.host.plist").touch()
+            (preferences / "com.mycoder.tests-original.plist").touch()
+            (preferences / "com.mycoder.tests.non-pref.tmp").touch()
+            completed = SimpleNamespace(
+                stdout="normal.domain, com.mycoder.tests, com.mycoder.tests.live, com.mycoder.testserver"
+            )
+            with patch.object(guard.subprocess, "run", return_value=completed) as command:
+                self.assertEqual(guard.preference_residues(home), {
+                    "com.mycoder.tests", "com.mycoder.tests.live",
+                    "com.mycoder.tests.file", "com.mycoder.tests.host",
+                })
+            command.assert_called_once_with(
+                ["/usr/bin/defaults", "domains"], check=True, capture_output=True,
+                text=True, timeout=10,
+            )
+
+    def test_a_failing_defaults_probe_cannot_be_seen_as_empty(self):
+        with patch.object(guard.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "defaults")):
+            with self.assertRaises(subprocess.CalledProcessError):
+                guard.preference_residues(Path("/synthetic"))
+
+    def run_verified(self, observations, exit_codes=(0, 0)):
+        output = StringIO()
+        root = Path("/synthetic-checkout")
+        env = dict.fromkeys(guard.OPT_INS, "1")
+        with contextlib.redirect_stdout(output), patch.dict(os.environ, env), \
+                patch.object(guard, "preference_residues", side_effect=observations), \
+                patch.object(guard.subprocess, "run", side_effect=[
+                    SimpleNamespace(returncode=code) for code in exit_codes
+                ]) as command, patch.object(guard.time, "sleep"):
+            try:
+                guard.verify(Path("/synthetic-home"), root)
+            except ValueError as error:
+                return command, output.getvalue(), str(error)
+        return command, output.getvalue(), None
+
+    def test_clean_both_runs_use_full_entry_points_and_disable_opt_ins(self):
+        command, output, error = self.run_verified([set()] * 12)
+        self.assertIsNone(error)
+        self.assertEqual([call.args[0] for call in command.call_args_list], [
+            ["/synthetic-checkout/scripts/run-tests-only.sh", "--all"],
+            ["/synthetic-checkout/scripts/test-parallel.sh"],
+        ])
+        for call in command.call_args_list:
+            self.assertEqual(call.kwargs["cwd"], Path("/synthetic-checkout"))
+            self.assertTrue(set(guard.OPT_INS).isdisjoint(call.kwargs["env"]))
+        self.assertEqual(output.count("0 тестовых доменов"), 4)
+
+    def test_prefilled_profile_refuses_to_run_any_suite(self):
+        command, _, error = self.run_verified([{"com.mycoder.tests.old"}])
+        command.assert_not_called()
+        self.assertIn("com.mycoder.tests.old", error)
+
+    def test_late_residue_stops_before_second_run_even_if_first_passed(self):
+        samples = [set(), set(), set(), {"com.mycoder.tests.late"}, set(), set()]
+        command, _, error = self.run_verified(samples)
+        command.assert_called_once()
+        self.assertIn("com.mycoder.tests.late", error)
+
+    def test_residue_from_parallel_run_fails_guard(self):
+        command, _, error = self.run_verified([set()] * 11 + [{"com.mycoder.tests.parallel"}])
+        self.assertEqual(command.call_count, 2)
+        self.assertIn("com.mycoder.tests.parallel", error)
+
+    def test_failed_test_process_cannot_pass_when_no_domains_are_left(self):
+        command, output, error = self.run_verified([set()] * 6, exit_codes=(124,))
+        command.assert_called_once()
+        self.assertIn("После прогона (обычный): 0", output)
+        self.assertIn("124", error)
+
+    def test_platform_and_user_guards(self):
+        with patch.object(guard.platform, "system", return_value="Linux"):
+            with self.assertRaisesRegex(ValueError, "macOS"):
+                guard.validated_home("testing")
+        account = SimpleNamespace(pw_dir="/Users/testing", pw_name="testing")
+        with patch.object(guard.platform, "system", return_value="Darwin"), \
+                patch.object(guard.os, "getuid", return_value=501), \
+                patch.object(guard.os, "geteuid", return_value=501), \
+                patch.object(guard.pwd, "getpwuid", return_value=account):
+            with patch.dict(os.environ, {"HOME": "/Users/testing"}):
+                self.assertEqual(guard.validated_home("testing"), Path("/Users/testing"))
+                with self.assertRaisesRegex(ValueError, "имя"):
+                    guard.validated_home("different")
+            with patch.dict(os.environ, {"HOME": "/tmp/looks-isolated"}):
+                with self.assertRaisesRegex(ValueError, "HOME"):
+                    guard.validated_home("testing")
+
+
+if __name__ == "__main__":
+    unittest.main()

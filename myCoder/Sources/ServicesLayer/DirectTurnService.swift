@@ -14,6 +14,7 @@ package enum DirectTurnService {
         repairer: (any TurnToolCallRepairing)? = nil, sessionID: String?,
         phases: TurnPhaseCenter, turn: TurnPhaseCenter.Turn,
         backgroundCommands: BackgroundCommandCenter? = nil,
+        userTimeline: TurnTimeline? = nil,
         onEvent: @escaping @Sendable (TurnEvent) async -> Void
     ) async throws -> TurnEngine.Completion {
         let engine: TurnEngine
@@ -47,8 +48,12 @@ package enum DirectTurnService {
             }
         }
         let completion = try await engine.run(request, maxIterations: DirectTurnLoopLogic.maxIterations,
-                             beforeIteration: background, onEvent: onEvent)
+                             beforeIteration: background, userTimeline: userTimeline, onEvent: onEvent)
+        let backgroundStart = userTimeline?.begin(.background)
         _ = await background()
+        if let userTimeline, let backgroundStart {
+            await onEvent(.console(userTimeline.finish(.background, since: backgroundStart)))
+        }
         return completion
     }
 
