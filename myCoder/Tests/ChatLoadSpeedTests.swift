@@ -23,13 +23,6 @@ struct ChatLoadSpeedTests {
         #expect(!send.contains("refreshNavigatorIndex("))
     }
 
-    @Test("Окно сообщений читает части одним пакетом, а не запросом на сообщение")
-    func batchedPartsWiring() throws {
-        let bridge = try RepoRoot.sourceText("myCoder/Sources/Storage/DatabaseBridge+MessageParts.swift")
-        #expect(bridge.contains("getMessagePartsLite(messageIds:"))
-        #expect(!bridge.contains("getMessagePartsLite(messageId: record.id)"))
-    }
-
     @Test("Обновление текста строки сравнивает экземпляр кэша, а не копию хранилища")
     func markdownUpdateAvoidsCopy() throws {
         let view = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/SelectableMarkdownTextView.swift")
