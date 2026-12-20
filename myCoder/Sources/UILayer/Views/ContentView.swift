@@ -43,7 +43,7 @@ package struct ContentView: View {
                             // уходили бы в чужой проект.
                             .id(wizardPath)
                     } else {
-                        ChatPanelView()
+                        ChatPanelView(databaseBridge: appState.databaseBridge)
                     }
                 }
                 // Консоль справа — оверлей поверх чата, а не колонка: открытие

@@ -39,6 +39,32 @@ struct MessageStoreBridgeProtocolTests {
         Message(id: id, role: .user, content: id, isStreaming: streaming, isFinished: true)
     }
 
+    @Test("Экспорт доступен только для явно привязанного владельца ленты")
+    func exportSnapshotRequiresTheExactInjectedOwner() {
+        let a = DatabaseBridge(db: DatabaseManager(inMemory: true))
+        let b = DatabaseBridge(db: DatabaseManager(inMemory: true))
+        let storeA = MessageStore(bridge: a)
+        let storeB = MessageStore(bridge: b)
+        let unbound = MessageStore()
+        let sameDatabaseButDifferentBridge = DatabaseBridge(db: a.db)
+
+        var aFeed = MessageStore.SessionFeed()
+        aFeed.messages = [Message(id: "same", role: .user, content: "ALPHA", isFinished: true)]
+        var bFeed = MessageStore.SessionFeed()
+        bFeed.messages = [Message(id: "same", role: .user, content: "BETA", isFinished: true)]
+        for store in [storeA, storeB, unbound] { store.currentSessionID = "same-session" }
+        storeA.feeds["same-session"] = aFeed
+        storeB.feeds["same-session"] = bFeed
+        unbound.feeds["same-session"] = bFeed
+
+        #expect(storeA.exportSnapshot(ownedBy: a)?.map(\.content) == ["ALPHA"])
+        #expect(storeB.exportSnapshot(ownedBy: b)?.map(\.content) == ["BETA"])
+        #expect(storeA.exportSnapshot(ownedBy: b) == nil, "Retained StateObject under a changed AppState")
+        #expect(storeB.exportSnapshot(ownedBy: a) == nil)
+        #expect(unbound.exportSnapshot(ownedBy: a) == nil)
+        #expect(storeA.exportSnapshot(ownedBy: sameDatabaseButDifferentBridge) == nil)
+    }
+
     @Test("append в пустой фид: индекс первой строки 0 → старых сообщений нет")
     func appendSeedsWindowStartForNewChat() {
         let bridge = FakeBridge()

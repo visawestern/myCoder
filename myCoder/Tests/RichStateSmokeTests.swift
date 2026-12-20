@@ -164,7 +164,7 @@ struct RichStateSmokeTests {
     @Test("ChatPanelView напрямую: выбранный чат")
     func chatPanelRich() {
         let state = richState("rich-chat-panel")
-        ViewSmokeHarness.render(ChatPanelView(), state: state,
+        ViewSmokeHarness.render(ChatPanelView(databaseBridge: state.databaseBridge), state: state,
                                 sizes: [CGSize(width: 1000, height: 800)])
     }
 }

@@ -154,6 +154,15 @@ package class MessageStore: ObservableObject {
         currentSessionID ?? ""
     }
 
+    /// - Input: the DB bridge owned by the window requesting the export.
+    /// - Output: visible messages only if this feed has the exact same owner.
+    /// - What: rejects a retained or unbound feed without resolving a shared DB.
+    /// - Dependencies: injectedBridge, messages.
+    package func exportSnapshot(ownedBy bridge: DatabaseBridge) -> [Message]? {
+        guard injectedBridge === bridge else { return nil }
+        return messages
+    }
+
     /// Messages of the chat the panel is showing.
     package var messages: [Message] {
         feeds[visibleKey]?.messages ?? []

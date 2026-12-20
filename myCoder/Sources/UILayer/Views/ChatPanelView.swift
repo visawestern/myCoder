@@ -34,7 +34,7 @@ package struct ComposerDraftSnapshot {
 
 package struct ChatPanelView: View {
     @EnvironmentObject package var appState: AppState
-    @StateObject package var messageStore = MessageStore()
+    @StateObject package var messageStore: MessageStore
     @StateObject package var messageQueue = MessageQueue()
     @StateObject package var attachmentStore = MessageAttachmentStore()
     @State package var messageText = ""
@@ -121,6 +121,11 @@ package struct ChatPanelView: View {
     @AppStorage("mycoder.webBrowserPanelExpanded") package var webBrowserPanelExpanded = false
     package let sseClient = SSEClient()
     package let db = DatabaseManager.shared
+
+    @MainActor
+    package init(databaseBridge: DatabaseBridge) {
+        _messageStore = StateObject(wrappedValue: MessageStore(bridge: databaseBridge))
+    }
 
     /// Раскрытый браузер — отдельная вкладка на весь чат. Вынесено в helper,
     /// чтобы не перегружать type checker телом `ChatPanelView`.

@@ -390,13 +390,15 @@ extension ChatPanelView {
     /// - Input: `variant` — ChatExportVariant
     /// - Output: нет
     /// - What: Copy or save the chat in one of the eight export variants. variants fill the pasteboard, save variants open a real save panel and write the file. Dependencies: `ChatExportLogic`, `ChatHTMLBook`, AppState (title + user-visible notice).
-    /// - Dependencies: `ChatExportVariant`, `Chat`, `DatabaseBridge.shared`, `ChatExportLogic.content`, `NotificationCenter.default`, `Nothing`
+    /// - Dependencies: `ChatExportVariant`, `MessageStore.exportSnapshot`, `AppState.databaseBridge`, `ChatExportLogic.content`.
     package func exportChat(variant: ChatExportVariant) {
+        let databaseBridge = appState.databaseBridge
+        guard let messages = messageStore.exportSnapshot(ownedBy: databaseBridge) else { return }
         let title = appState.selectedSession?.title ?? L.t("Chat")
         // Экспорт должен содержать полные результаты тулов и тяжёлые части
         // (reasoning, контекст): история могла грузиться слоями.
-        let hydratedMessages = DatabaseBridge.shared.hydrateToolResults(
-            DatabaseBridge.shared.hydrateMessageParts(messageStore.messages),
+        let hydratedMessages = databaseBridge.hydrateToolResults(
+            databaseBridge.hydrateMessageParts(messages),
             store: appState.environment.toolResults)
         guard let content = ChatExportLogic.content(
             for: variant,
