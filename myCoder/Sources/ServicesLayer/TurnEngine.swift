@@ -452,7 +452,8 @@ package actor TurnEngine {
             try await withThrowingTaskGroup(of: (String, String).self) { group in
                 for item in decisions where item.verdict == .allow {
                     try Task.checkCancellation()
-                    guard await executor.canRunInParallel(item.toolCall) else { continue }
+                    guard !WebToolAccessGate.isMutating(item.toolCall),
+                          await executor.canRunInParallel(item.toolCall) else { continue }
                     try Task.checkCancellation()
                     await onEvent(.toolStarted(
                         tool: item.call.name, arguments: item.toolCall.arguments, callID: item.callID))
@@ -470,6 +471,7 @@ package actor TurnEngine {
             for item in decisions {
                 try Task.checkCancellation()
                 let result: String
+                let mutation = item.verdict == .allow && WebToolAccessGate.isMutating(item.toolCall)
                 if let parallel = parallelResults[item.callID] {
                     result = parallel
                     externalSource = await recordExternalSource(
@@ -481,14 +483,13 @@ package actor TurnEngine {
                             tool: item.call.name, arguments: item.toolCall.arguments, callID: item.callID))
                         try Task.checkCancellation()
                         result = await executor.execute(item.toolCall)
-                        // A committed mutation cannot be undone by dropping its receipt.
-                        // Drain that one result, then stop before any more work.
-                        if Task.isCancelled, WebToolAccessGate.isMutating(item.toolCall) {
+                        // Publish a write receipt before any cancellable logging or provenance lookup.
+                        if mutation {
                             await onEvent(.toolFinished(tool: item.call.name, callID: item.callID, result: result))
                         }
                         try Task.checkCancellation()
                         externalSource = await recordExternalSource(
-                        item.toolCall, current: externalSource, onEvent: onEvent)
+                            item.toolCall, current: externalSource, onEvent: onEvent)
                     case .deny(let reason):
                         result = reason
                     }
@@ -499,7 +500,9 @@ package actor TurnEngine {
                     await onEvent(.console("write_file bytes=\(content.utf8.count)"))
                 }
                 try Task.checkCancellation()
-                await onEvent(.toolFinished(tool: item.call.name, callID: item.callID, result: result))
+                if !mutation {
+                    await onEvent(.toolFinished(tool: item.call.name, callID: item.callID, result: result))
+                }
             }
             try Task.checkCancellation()
             // Параллельные чтения и последовательные вызовы — один интервал:

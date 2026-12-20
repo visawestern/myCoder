@@ -5,7 +5,7 @@ import Testing
 @Suite("2.2 · Остановка хода на границах исполнения")
 struct TurnEngineCancellationTests {
     enum StopPoint: CaseIterable, Sendable {
-        case stream, approval, write, parallelRead
+        case stream, approval, write, parallelRead, writeLog
     }
 
     /// Остановка приходит из другой задачи. Исполнитель может успеть записать
@@ -39,6 +39,7 @@ struct TurnEngineCancellationTests {
         func stream(_ request: TurnRequest) async throws -> AsyncThrowingStream<TransportEvent, Error> {
             requests += 1
             let first = point == .parallelRead ? "read_file" : "write_file"
+            let arguments = point == .writeLog ? #"{"path":"a","content":"A"}"# : #"{"path":"a"}"#
             let textOnly = point == .stream || requests > 1
             return AsyncThrowingStream { output in
                 if textOnly {
@@ -46,7 +47,7 @@ struct TurnEngineCancellationTests {
                     output.yield(.finish(reason: "stop"))
                 } else {
                     output.yield(.toolCall(NativeToolCall(
-                        id: "1", name: first, arguments: #"{"path":"a"}"#)))
+                        id: "1", name: first, arguments: arguments)))
                     output.yield(.toolCall(NativeToolCall(
                         id: "2", name: "write_file", arguments: #"{"path":"b"}"#)))
                     output.yield(.finish(reason: "tool_calls"))
@@ -66,12 +67,13 @@ struct TurnEngineCancellationTests {
         func execute(_ call: WebToolCall) async -> String {
             executed.append(call.arguments["path"] ?? "?")
             if (point == .write || point == .parallelRead) && executed.count == 1 { await pause() }
-            return "done"
+            return point == .writeLog ? "ok: wrote a" : "done"
         }
 
         func observe(_ event: TurnEvent) async {
             switch event {
             case .text where point == .stream: await pause()
+            case .console("write_file bytes=1") where point == .writeLog: await pause()
             case .toolStarted, .toolFinished, .finished: events.append(event)
             default: break
             }
@@ -98,11 +100,13 @@ struct TurnEngineCancellationTests {
             #expect(await scenario.approvals == (point == .stream ? [] : ["a"]))
             #expect(await scenario.executed.isEmpty)
             #expect(await scenario.events.isEmpty)
-        case .write, .parallelRead:
+        case .write, .parallelRead, .writeLog:
             let tool = point == .parallelRead ? "read_file" : "write_file"
             #expect(await scenario.executed == ["a"])
-            var expected: [TurnEvent] = [.toolStarted(tool: tool, arguments: ["path": "a"], callID: "1")]
+            let arguments = point == .writeLog ? ["path": "a", "content": "A"] : ["path": "a"]
+            var expected: [TurnEvent] = [.toolStarted(tool: tool, arguments: arguments, callID: "1")]
             if point == .write { expected.append(.toolFinished(tool: tool, callID: "1", result: "done")) }
+            if point == .writeLog { expected.append(.toolFinished(tool: tool, callID: "1", result: "ok: wrote a")) }
             #expect(await scenario.events == expected)
         }
     }
