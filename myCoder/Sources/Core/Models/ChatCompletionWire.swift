@@ -135,26 +135,40 @@ package struct ToolCallDelta: Equatable, Sendable {
     /// Кусок аргументов (JSON-текст). Аргументы-объект приводятся к тексту JSON.
     package var arguments: String?
     package var extra: [String: JSONValue]
+    /// Незнакомые поля `function` для инспекции разобранного ответа, не аргументы вызова.
+    package let functionExtra: [String: JSONValue]
 
     private static let knownKeys: Set<String> = ["index", "id", "type", "function"]
+    private static let knownFunctionKeys: Set<String> = ["name", "arguments"]
 
-    /// - Input: поля вызова.
+    /// - Input: поля вызова, внешние и вложенные расширения отдельно.
     /// - Output: кусок вызова.
     /// - What: прямое построение для полного ответа и тестов.
     /// - Dependencies: нет.
     package init(index: Int? = nil, id: String? = nil, type: String? = nil,
-                 name: String? = nil, arguments: String? = nil, extra: [String: JSONValue] = [:]) {
+                 name: String? = nil, arguments: String? = nil, extra: [String: JSONValue] = [:],
+                 functionExtra: [String: JSONValue] = [:]) {
         self.index = index
         self.id = id
         self.type = type
         self.name = name
         self.arguments = arguments
         self.extra = extra
+        self.functionExtra = functionExtra
+    }
+
+    /// - Input: два куска вызова.
+    /// - Output: прежнее равенство до добавления диагностических расширений `function`.
+    /// - What: дополнительные сведения доступны отдельно и не меняют сравнение чанков.
+    /// - Dependencies: нет.
+    package static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.index == rhs.index && lhs.id == rhs.id && lhs.type == rhs.type
+            && lhs.name == rhs.name && lhs.arguments == rhs.arguments && lhs.extra == rhs.extra
     }
 
     /// - Input: JSON одного вызова.
     /// - Output: кусок вызова или nil для не-объекта.
-    /// - What: читает index, id и `function.name/arguments`.
+    /// - What: читает index, id и `function.name/arguments`, сохраняя незнакомые поля `function` отдельно.
     /// - Dependencies: `JSONValue.jsonText`.
     package init?(json: JSONValue) {
         guard let object = json.objectValue else { return nil }
@@ -170,7 +184,8 @@ package struct ToolCallDelta: Equatable, Sendable {
                   type: object["type"]?.stringValue,
                   name: function["name"]?.stringValue,
                   arguments: arguments,
-                  extra: JSONValue.unknownFields(of: object, known: Self.knownKeys))
+                  extra: JSONValue.unknownFields(of: object, known: Self.knownKeys),
+                  functionExtra: JSONValue.unknownFields(of: function, known: Self.knownFunctionKeys))
     }
 }
 
