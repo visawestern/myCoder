@@ -67,6 +67,19 @@ struct AppActionRouterModeDraftTests {
         #expect((read["files"] as? [[String: Any]])?.isEmpty == true)
     }
 
+    @Test("session.draft отклоняет запись в отсутствующую сессию")
+    func sessionDraftRefusesMissingSession() async throws {
+        let state = makeState()
+        let id = "missing-draft-\(UUID().uuidString)"
+        do {
+            _ = try await AppActionRouter.shared.perform(
+                action: "session.draft", params: ["id": id, "text": "rejected"], appState: state)
+            Issue.record("session.draft falsely confirmed a zero-row write")
+        } catch AppActionError.failed {
+            // Ожидаемый отказ, когда UPDATE не нашёл сессию.
+        }
+    }
+
     @Test("каталог содержит новые действия управления")
     func catalogCoversNewActions() {
         let names = Set(AppActionRouter.catalog.compactMap { $0["name"] as? String })

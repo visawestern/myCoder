@@ -38,7 +38,7 @@ struct ChatWindowTests {
         func loadNewerPage(sessionId: String, afterIndex: Int, pageSize: Int) -> (messages: [Message], hasMore: Bool) { ([], false) }
         func loadMessageWindow(sessionId: String, messageID: String, before: Int, after: Int) -> MessageWindow? { nil }
         func saveMessage(_ message: Message, sessionId: String) {}
-        func deleteMessage(id: String) {}
+        func deleteMessage(id: String) -> Bool { true }
     }
 
     @Test("Подгрузка вверх: только вне следования и у верха")
@@ -300,9 +300,12 @@ struct ChatWindowTests {
 
     @Test("Чат открывается хвостом, навигатор и фокус ищут цель страницами")
     func wiringUsesWindow() throws {
-        let send = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Send.swift")
-        #expect(send.contains("limit: ChatWindowLogic.initialTail"))
-        #expect(!send.contains("limit: nil"))
+        let bridge = PagedBridge(total: ChatWindowLogic.initialTail + 19)
+        let history = try #require(CachedOpeningHistory.read(for: "s1", bridge: bridge))
+        #expect(bridge.requestedTakes == [ChatWindowLogic.initialTail])
+        #expect(history.start == 19)
+        #expect(history.messages.first?.id == "m19")
+        #expect(history.messages.count == ChatWindowLogic.initialTail)
         let paging = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Paging.swift")
         #expect(paging.contains("await seekMessage(messageID, sessionID: sessionID)"))
         let scroll = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Scroll.swift")

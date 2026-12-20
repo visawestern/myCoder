@@ -25,6 +25,23 @@ struct RollbackChatApplierTests {
                      visibilityCutMessageID: cut, stopReason: nil, promptRestore: prompt)
     }
 
+    @Test("Отказ удаления не подтверждает откат и не меняет поле ввода")
+    func failedDeleteAbortsRollback() {
+        let action = plan(full: true, target: "q2", cut: "q2", prompt: "previous")
+        var published = false
+        let deps = RollbackChatApplier.Dependencies(
+            messages: [message("q2")], sessionID: "s1",
+            homeDirectory: FileManager.default.temporaryDirectory,
+            removeMessage: { _ in throw AppActionError.failed("refused") },
+            appendMessage: { _ in published = true },
+            restorePrompt: { _ in published = true }
+        )
+        #expect(throws: AppActionError.self) {
+            try RollbackChatApplier.apply(chip: chip(plan: action), dependencies: deps)
+        }
+        #expect(!published)
+    }
+
     @Test("Частичный откат: удаляются сообщения после границы, чип добавляется")
     func trimsAfterCutAndAppendsChip() throws {
         let messages = [message("q1"), message("a1", role: .assistant),

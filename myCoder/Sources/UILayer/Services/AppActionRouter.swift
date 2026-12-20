@@ -311,7 +311,7 @@ package final class AppActionRouter {
             NotificationCenter.default.post(name: .stopGeneration, object: nil)
             return ["status": "stopping"]
         case "session.draft":
-            return try sessionDraft(params: params, appState: appState)
+            return try await sessionDraft(params: params, appState: appState)
         case "composer.input":
             return try composerInput(params: params, appState: appState)
         case "terminal.run":

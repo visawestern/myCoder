@@ -393,15 +393,18 @@ package class MessageStore: ObservableObject {
     /// message, so removing it restores the full model-bound history. The
     /// original turns were never dropped from the feed — only from the
     /// model's view — which is what makes the rollback exact.
-    /// - Input: id сообщения.
-    /// - Output: true, если сообщение нашлось и удалено из ленты и базы.
+    /// - Input: id сообщения, includingUnloaded для отката незагруженной истории.
+    /// - Output: true, если удаление подтверждено и строка убрана из ленты.
     /// - What: отменяет его отложенную запись, чтобы она не вернула удалённое.
     /// - Dependencies: `UserMessageIndexLogic.removing`, `streamingWriter.cancel`,
     ///   `dbBridge.deleteMessage`, `refreshStreamingSessions`.
     @discardableResult
-    package func remove(id: String) -> Bool {
+    package func remove(id: String, includingUnloaded: Bool = false) -> Bool {
         guard let key = feeds.first(where: { $0.value.messages.contains { $0.id == id } })?.key,
-              let index = feeds[key]?.messages.firstIndex(where: { $0.id == id }) else { return false }
+              let index = feeds[key]?.messages.firstIndex(where: { $0.id == id }) else {
+            return includingUnloaded && dbBridge.deleteMessage(id: id)
+        }
+        guard key.isEmpty || dbBridge.deleteMessage(id: id) else { return false }
         objectWillChange.send()
         // Read-modify-write through a local feed: evaluating the RHS while a
         // mutating subscript access to `feeds` is open is an exclusivity
@@ -417,7 +420,6 @@ package class MessageStore: ObservableObject {
         // Не даём отложенной записи воскресить удалённое сообщение.
         streamingWriter.cancel(id: id)
         if !key.isEmpty {
-            dbBridge.deleteMessage(id: id)
             updateHistoryFailure(id: id, sessionID: key, failed: false)
         }
         refreshStreamingSessions()
@@ -562,7 +564,7 @@ package class MessageStore: ObservableObject {
 
     // MARK: - Durable history status
 
-    private var unsavedHistoryIDs: [String: Set<String>] = [:]
+    private(set) var unsavedHistoryIDs: [String: Set<String>] = [:]
 
     package var hasUnsavedHistoryChanges: Bool {
         unsavedHistoryIDs[visibleKey]?.isEmpty == false

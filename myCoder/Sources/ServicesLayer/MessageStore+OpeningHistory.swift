@@ -141,7 +141,8 @@ extension MessageStore {
     @MainActor
     package func refreshCachedOpeningHistory(from remote: [MimoMessageResponse], original: [Message],
                                              sessionID: String) -> Bool {
-        guard sessionID == currentSessionID, var feed = feeds[sessionID], feed.detachedStreaming.isEmpty,
+        guard sessionID == currentSessionID, unsavedHistoryIDs[sessionID] == nil,
+              var feed = feeds[sessionID], feed.detachedStreaming.isEmpty,
               !feed.hasNewerMessages, !feed.messages.contains(where: \.isStreaming),
               CachedOpeningHistorySync.isUnedited(original: original, current: feed.messages) else { return false }
         let remoteIDs = remote.compactMap { $0.info?.id }

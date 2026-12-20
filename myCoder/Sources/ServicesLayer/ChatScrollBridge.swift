@@ -72,7 +72,9 @@ package final class ChatScrollBridge {
     package var userScrollOrigin: Snapshot?
     package var userScrollTowardTail: Bool?
     package var userScrollInputVersion: UInt64 = 0
-    package var userScrollArrivalVersion: UInt64?
+    /// Native bounds notifications precede the deferred sample. A new SSE
+    /// chunk can grow the document between them, moving the bottom.
+    package var userScrollArrival: (version: UInt64, offsetY: CGFloat)?
     package var userScrollGeometryChanged = false
 
     /// - Input: нет.

@@ -27,7 +27,7 @@ extension MessageStore {
     /// - Output: none; the feed keeps its newest `maxVisible` rows.
     /// - What: dropped history stays reachable through upward paging
     ///   (`hasMoreMessages`, `windowStart`). A middle window (navigator jump)
-    ///   and a head that still holds a running stream are left alone.
+    ///   and a head with streaming or unsaved rows are left alone.
     /// - Dependencies: `UserMessageNavigatorLogic.userMessageCount`.
     package func prune(_ key: String) {
         guard var feed = feeds[key], !feed.hasNewerMessages else { return }
@@ -36,7 +36,8 @@ extension MessageStore {
 
         let dropCount = feed.messages.count - maxVisible
         let dropped = feed.messages.prefix(dropCount)
-        guard !dropped.contains(where: \.isStreaming) else { return }
+        let unsaved = unsavedHistoryIDs[key] ?? []
+        guard !dropped.contains(where: { $0.isStreaming || unsaved.contains($0.id) }) else { return }
         if let start = feed.windowStart {
             // A windowed feed remembers its global position, so dropping rows
             // from the top just moves the window forward.

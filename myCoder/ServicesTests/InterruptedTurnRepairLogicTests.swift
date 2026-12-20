@@ -223,7 +223,7 @@ struct InterruptedTurnStoreTests {
             savedMessages.append((message, sessionId))
             return true
         }
-        func deleteMessage(id: String) {}
+        func deleteMessage(id: String) -> Bool { true }
     }
 
     @Test("loadFromDatabase ремонтирует и сохраняет мёртвый ход")

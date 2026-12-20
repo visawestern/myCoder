@@ -32,6 +32,8 @@ package final class ChatDraftWriter: Sendable {
         var revision: UInt64 = 0
         var saved: Snapshot?
         var pending: Pending?
+        // A rejected API edit must not replace a failed local edit awaiting retry.
+        var failedComposerEdit: Snapshot?
         var failed = false
     }
 
@@ -162,7 +164,8 @@ package final class ChatDraftWriter: Sendable {
     /// - What: publishes pending input and schedules work without waiting on SQLite.
     /// - Dependencies: `sessions`, `persist`.
     private func enqueue(sessionID: String, snapshot: Snapshot, onStatusChange: StatusChange?,
-                         state: inout [String: SessionState]) {
+                         state: inout [String: SessionState],
+                         completion: (@Sendable (Result<Snapshot, Error>) -> Void)? = nil) {
         var current = state[sessionID] ?? SessionState()
         current.revision &+= 1
         current.pending = Pending(snapshot: snapshot, inFlight: true)
@@ -171,16 +174,20 @@ package final class ChatDraftWriter: Sendable {
         let failureSink = AppLog.failureSink
         queue.async {
             AppLog.$failureSink.withValue(failureSink) {
-                self.persist(sessionID: sessionID, snapshot: snapshot, revision: revision, onStatusChange: onStatusChange)
+                let result = self.persist(sessionID: sessionID, snapshot: snapshot,
+                                          revision: revision, keepForRetry: completion == nil,
+                                          onStatusChange: onStatusChange)
+                completion?(result)
             }
         }
     }
 
     /// - Input: a specific queued revision and its immutable data.
-    /// - Output: none; updates durable and pending state from the SQLite result.
+    /// - Output: committed snapshot or the sanitized error for this specific write.
     /// - What: old writes cannot clear a newer pending snapshot or its warning.
     /// - Dependencies: `DatabaseManager.setSessionDraft`, `AppLog`.
-    private func persist(sessionID: String, snapshot: Snapshot, revision: UInt64, onStatusChange: StatusChange?) {
+    private func persist(sessionID: String, snapshot: Snapshot, revision: UInt64,
+                         keepForRetry: Bool, onStatusChange: StatusChange?) -> Result<Snapshot, Error> {
         let failure: PersistenceFailure?
         do {
             let updated = try database().setSessionDraft(
@@ -191,17 +198,44 @@ package final class ChatDraftWriter: Sendable {
         }
         let statusChanged = sessions.withLock { state in
             guard var current = state[sessionID] else { return false }
-            if failure == nil { current.saved = snapshot }
+            if failure == nil {
+                current.saved = snapshot
+                current.failedComposerEdit = nil
+            } else if keepForRetry {
+                current.failedComposerEdit = snapshot
+            }
             defer { state[sessionID] = current }
             guard current.revision == revision else { return false }
             let wasFailed = current.failed
-            current.failed = failure != nil
-            current.pending = current.failed ? Pending(snapshot: snapshot, inFlight: false) : nil
+            current.failed = current.failedComposerEdit != nil
+            current.pending = current.failedComposerEdit.map { Pending(snapshot: $0, inFlight: false) }
             return wasFailed != current.failed
         }
-        if let failure, statusChanged { AppLog.reportFailure("Write composer draft", error: failure) }
+        if let failure, statusChanged || !keepForRetry { AppLog.reportFailure("Write composer draft", error: failure) }
         if statusChanged, let onStatusChange {
             Task { @MainActor in onStatusChange() }
+        }
+        if let failure { return .failure(failure) }
+        return .success(snapshot)
+    }
+
+    /// - Input: session id and replacement text from session.draft.
+    /// - Output: the committed draft, or an error when reading or writing failed.
+    /// - What: preserve the newest attachments and serialize the edit with composer writes.
+    /// - Dependencies: load, sessions, enqueue.
+    package func replaceText(sessionID: String, text: String) async throws -> Snapshot {
+        guard let loaded = load(sessionID: sessionID) else {
+            throw PersistenceFailure.databaseError("draft read failed")
+        }
+        return try await withCheckedThrowingContinuation { continuation in
+            sessions.withLock { state in
+                let current = state[sessionID]
+                let latest = current?.pending?.snapshot ?? current?.saved ?? loaded
+                let snapshot = Snapshot(text: text.isEmpty ? nil : text, attachmentsJSON: latest.attachmentsJSON)
+                enqueue(sessionID: sessionID, snapshot: snapshot, onStatusChange: nil, state: &state) { result in
+                    continuation.resume(with: result)
+                }
+            }
         }
     }
 

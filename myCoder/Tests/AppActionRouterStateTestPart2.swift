@@ -57,7 +57,8 @@ extension AppActionRouterStateTests {
         let providers = try await AppActionRouter.shared.perform(
             action: "provider.list", params: [:], appState: state)
         let providerRows = providers["providers"] as? [[String: Any]]
-        #expect(providerRows?.count == 5)
+        // The two web accounts in richState are archived and must stay out of the API list.
+        #expect(providerRows?.compactMap { $0["id"] as? String }.sorted() == ["custom", "empty", "srv"])
 
         let models = try await AppActionRouter.shared.perform(
             action: "model.list", params: [:], appState: state)

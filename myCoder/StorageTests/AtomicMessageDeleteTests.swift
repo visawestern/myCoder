@@ -42,11 +42,11 @@ struct AtomicMessageDeleteTests {
         #expect(try db.query("SELECT content FROM messages WHERE id = 'tested'").first?.first as? String == "prior tested body")
         #expect(try db.getMessageParts(messageId: "tested").map(\.content) == ["prior tested part"])
 
-        // The legacy wrapper remains Void, but the failed write is recorded.
+        // The bridge reports the refusal both to its caller and the log.
         let log = Mutex<[String]>([])
         let bridge = DatabaseBridge(db: db, projectHomeDirectory: home)
         AppLog.$failureSink.withValue({ text in log.withLock { $0.append(text) } }) {
-            bridge.deleteMessage(id: "tested")
+            #expect(!bridge.deleteMessage(id: "tested"))
         }
         #expect(log.withLock { $0 }.count == 1)
         #expect(log.withLock { $0 }.first?.contains("synthetic body delete refusal") == true)

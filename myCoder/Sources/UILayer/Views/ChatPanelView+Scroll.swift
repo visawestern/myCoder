@@ -53,8 +53,7 @@ extension ChatPanelView {
             scrollTracking.followAnchorOffsetY = snapshot.maxOffsetY
         }
         let wasFollowing = isChatBottomVisible && !scrollTracking.releasedByLiveOffset
-        let userReturn = atPhysicalBottom && !wasFollowing
-            ? bridge.consumeUserScrollOrigin(at: snapshot) : nil
+        let userReturn = bridge.consumeUserScrollOrigin(at: snapshot)
         if userReturn != nil { scrollTracking.releasedByLiveOffset = false }
         let followingByRule = userReturn != nil || ChatScrollLogic.followingTail(
             previousOffsetY: scrollTracking.lastOffsetY,
@@ -84,7 +83,7 @@ extension ChatPanelView {
         scrollTracking.lastMaxOffsetY = snapshot.maxOffsetY
         // Якорь обновляется только у самого низа: кумулятивный уход вверх
         // от него ловит мелкие шаги трекпада/колеса (owner 15.12).
-        if following, atPhysicalBottom {
+        if following, atPhysicalBottom || userReturn != nil {
             scrollTracking.followAnchorOffsetY = snapshot.offsetY
         }
         if isChatBottomVisible != following {
@@ -95,7 +94,11 @@ extension ChatPanelView {
         // (как в мессенджере: низ ленты стоит на месте, C2). Рост документа
         // (раскрытый спойлер, новые строки) репин не триггерит: чтение
         // не должно прыгать вниз (owner 14.12).
-        if ChatScrollLogic.shouldRepinAfterLayoutDrift(
+        if following, userReturn != nil, !atPhysicalBottom {
+            // The gesture reached the native bottom before the latest chunk.
+            // Re-check the live offset in case the reader already moved up.
+            pinLiveTail()
+        } else if ChatScrollLogic.shouldRepinAfterLayoutDrift(
             isFollowing: following,
             isUserScrolling: userScrolling,
             isAtBottom: atPhysicalBottom,
@@ -292,6 +295,15 @@ extension ChatPanelView {
         let bridge = ChatScrollBridge.shared
         guard scrollTracking.pendingOpeningTail == nil, scrollTracking.pendingTailJump == nil,
               !bridge.isUserScrolling(), !scrollTracking.isFollowSuppressed() else { return }
+        pinLiveTail()
+    }
+
+    /// - Input: current scroll bridge and follow latch.
+    /// - Output: none.
+    /// - What: checks the clip at the moment of pinning, including delayed arrivals.
+    /// - Dependencies: ChatScrollTracking.followLiveTailIfAllowed.
+    private func pinLiveTail() {
+        let bridge = ChatScrollBridge.shared
         scrollTracking.followLiveTailIfAllowed(
             bridge.currentSnapshot(), wasFollowing: isChatBottomVisible, backingScale: bridge.scrollBackingScale
         ) {

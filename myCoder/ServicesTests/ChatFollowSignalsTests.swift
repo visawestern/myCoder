@@ -39,13 +39,58 @@ struct ChatFollowSignalsTests {
         #expect(!ChatScrollLogic.followingTail(
             previousOffsetY: 1000, currentOffsetY: 700, isAtBottom: false,
             wasFollowing: true, isUserScrolling: true))
-        // Выключенное следование раскладка не включает, низ — включает.
+        // Выключенное следование не возвращается из-за сжатия раскладки.
         #expect(!ChatScrollLogic.followingTail(
             previousOffsetY: 1000, currentOffsetY: 700, isAtBottom: false,
             wasFollowing: false, isUserScrolling: false))
-        #expect(ChatScrollLogic.followingTail(
+        #expect(!ChatScrollLogic.followingTail(
             previousOffsetY: 1000, currentOffsetY: 700, isAtBottom: true,
             wasFollowing: false, isUserScrolling: false))
+        #expect(ChatScrollLogic.followingTail(
+            previousOffsetY: 650, currentOffsetY: 700, isAtBottom: true,
+            wasFollowing: false, isUserScrolling: true))
+    }
+
+    @Test("Нативный возврат к низу сохраняется до отложенного снимка, пока читатель не двинулся вверх",
+          arguments: [false, true])
+    func nativeArrivalBeforeNextChunk(_ movedUp: Bool) throws {
+        reset()
+        defer { reset() }
+        let bridge = ChatScrollBridge.shared
+        let scroll = makeScrollView()
+        let document = try #require(scroll.documentView)
+        bridge.attach(from: document)
+        let bottom = bridge.snapshot().maxOffsetY
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: bottom - 80))
+        bridge.noteUserScrollIntent(towardTail: true)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: bottom))
+        #expect(bridge.snapshot().offsetY == bottom)
+        if movedUp {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: bottom - 1))
+        }
+        // recordSample() is queued on MainActor. Grow the document first.
+        document.setFrameSize(NSSize(width: 400, height: 3400))
+        let live = bridge.snapshot()
+        #expect(live.maxOffsetY > bottom)
+        let returned = bridge.consumeUserScrollOrigin(at: live)
+        #expect((returned != nil) == !movedUp)
+        #expect(bridge.consumeUserScrollOrigin(at: live) == nil)
+    }
+
+    @Test("Сжатие документа до текущей позиции без достижения низа жестом не включает follow")
+    func clampDoesNotConfirmNativeArrival() throws {
+        reset()
+        defer { reset() }
+        let bridge = ChatScrollBridge.shared
+        let scroll = makeScrollView()
+        let document = try #require(scroll.documentView)
+        bridge.attach(from: document)
+        bridge.noteUserScrollIntent(towardTail: true)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 700))
+        document.setFrameSize(NSSize(width: 400, height: 700 + bridge.snapshot().viewportHeight))
+        let live = bridge.snapshot()
+        #expect(live.offsetY == live.maxOffsetY)
+        #expect(bridge.consumeUserScrollOrigin(at: live) == nil)
     }
 
     @Test("Возврат к низу после сдвига раскладки — только без жеста пользователя (C2)")

@@ -49,6 +49,14 @@ struct E13E21StorageRobustnessTests {
             let realHome = FileManager.default.homeDirectoryForCurrentUser
             let url = ProjectDatabaseManager.currentDatabaseURL(homeDirectory: realHome)
             #expect(url.path.contains("mycoder-test-global.db"))
+            if let path = ProcessInfo.processInfo.environment["MYCODER_TEST_TMP"] {
+                let sandbox = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL.path + "/"
+                #expect(url.standardizedFileURL.path.hasPrefix(sandbox))
+                let isolatedHome = ProjectDatabaseManager.defaultHomeDirectory
+                #expect(isolatedHome.standardizedFileURL.path.hasPrefix(sandbox))
+                #expect(ProjectDatabaseManager.currentDatabaseURL(homeDirectory: isolatedHome)
+                    .standardizedFileURL.path.hasPrefix(sandbox))
+            }
         }
     }
 

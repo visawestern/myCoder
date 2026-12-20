@@ -77,15 +77,14 @@ extension ChatScrollBridge {
             userScrollOrigin = scrollView.map { snapshot(for: $0) }
             userScrollTowardTail = towardTail
             userScrollGeometryChanged = false
-            userScrollArrivalVersion = nil
+            userScrollArrival = nil
             if towardTail == true, let origin = userScrollOrigin, isAtInputTail(origin) {
                 let version = userScrollInputVersion
-                userScrollArrivalVersion = version
+                userScrollArrival = (version, origin.offsetY)
                 Task { @MainActor [weak self] in
                     guard let self, self.userScrollInputVersion == version,
-                          self.userScrollArrivalVersion == version, let view = self.scrollView else { return }
-                    let live = self.snapshot(for: view)
-                    if self.isAtInputTail(live) { self.onScroll?(live) }
+                          self.userScrollArrival?.version == version, let view = self.scrollView else { return }
+                    self.onScroll?(self.snapshot(for: view))
                 }
             }
         }
@@ -111,13 +110,13 @@ extension ChatScrollBridge {
         let current = snapshot(for: scrollView)
         guard current.offsetY > origin.offsetY, current.viewportHeight == origin.viewportHeight,
               current.documentHeight == origin.documentHeight, isAtInputTail(current) else { return }
-        userScrollArrivalVersion = userScrollInputVersion
+        userScrollArrival = (userScrollInputVersion, current.offsetY)
     }
 
     /// - Input: версия, запрошенный offset и два снимка той же команды.
     /// - Output: нет; зафиксировано явное достижение нового реального низа.
     /// - What: сама команда уже дошла до низа, даже если LazyVStack уточнил высоту.
-    /// - Dependencies: `userScrollArrivalVersion`, `ChatScrollLogic.isAtPhysicalBottom`.
+    /// - Dependencies: `userScrollArrival`, `ChatScrollLogic.isAtPhysicalBottom`.
     package func confirmBottomCommand(
         _ version: UInt64, requestedOffset: CGFloat, before: Snapshot, after: Snapshot,
         in view: NSScrollView
@@ -128,21 +127,26 @@ extension ChatScrollBridge {
                 offsetY: requestedOffset, maxOffsetY: before.maxOffsetY, backingScale: scrollBackingScale
               ), isAtInputTail(after) else { return }
         userScrollOrigin = before
-        userScrollArrivalVersion = version
+        userScrollArrival = (version, after.offsetY)
     }
 
-    /// - Input: текущий снимок у физической нижней границы.
+    /// - Input: снимок после нативного события, возможно уже с новым текстом.
     /// - Output: одноразовый подтверждённый снимок до намеренного движения вниз.
     /// - What: использует подтверждение текущего жеста, а не совпадение геометрии.
-    /// - Dependencies: `userScrollOrigin`, `userScrollArrivalVersion`.
+    /// - Dependencies: `userScrollOrigin`, `userScrollArrival`.
     package func consumeUserScrollOrigin(at snapshot: Snapshot) -> Snapshot? {
-        guard let origin = userScrollOrigin else { return nil }
+        guard let origin = userScrollOrigin, let arrival = userScrollArrival else { return nil }
         defer {
             userScrollOrigin = nil
-            userScrollArrivalVersion = nil
+            userScrollArrival = nil
         }
-        guard isUserScrolling(), userScrollArrivalVersion == userScrollInputVersion,
-              origin.viewportHeight == snapshot.viewportHeight, isAtInputTail(snapshot) else { return nil }
+        guard isUserScrolling(), arrival.version == userScrollInputVersion,
+              origin.viewportHeight == snapshot.viewportHeight else { return nil }
+        // A delayed snapshot may find the clip still at the exact bottom
+        // the reader reached, with one more chunk already below it.
+        let grewAfterArrival = snapshot.maxOffsetY > arrival.offsetY && ChatScrollLogic.isAtPhysicalBottom(
+            offsetY: snapshot.offsetY, maxOffsetY: arrival.offsetY, backingScale: scrollBackingScale)
+        guard isAtInputTail(snapshot) || grewAfterArrival else { return nil }
         return origin
     }
 
@@ -252,7 +256,7 @@ extension ChatScrollBridge {
         userScrollOrigin = nil
         userScrollTowardTail = nil
         userScrollInputVersion &+= 1
-        userScrollArrivalVersion = nil
+        userScrollArrival = nil
         userScrollGeometryChanged = false
     }
 

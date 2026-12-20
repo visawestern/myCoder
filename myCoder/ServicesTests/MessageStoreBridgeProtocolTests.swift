@@ -32,7 +32,7 @@ struct MessageStoreBridgeProtocolTests {
         func loadNewerPage(sessionId: String, afterIndex: Int, pageSize: Int) -> (messages: [Message], hasMore: Bool) { newer }
         func loadMessageWindow(sessionId: String, messageID: String, before: Int, after: Int) -> MessageWindow? { window }
         func saveMessage(_ message: Message, sessionId: String) { saved.append(message.id) }
-        func deleteMessage(id: String) { deleted.append(id) }
+        func deleteMessage(id: String) -> Bool { deleted.append(id); return true }
     }
 
     private func msg(_ id: String, streaming: Bool = false) -> Message {

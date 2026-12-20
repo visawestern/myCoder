@@ -66,10 +66,10 @@ package protocol MessageHistoryBridging: AnyObject, Sendable {
     /// - Dependencies: `Message`.
     func saveMessage(_ message: Message, sessionId: String)
     /// - Input: id сообщения.
-    /// - Output: нет.
+    /// - Output: true, если удаление подтверждено базой.
     /// - What: контракт удаления сообщения из истории.
     /// - Dependencies: нет.
-    func deleteMessage(id: String)
+    func deleteMessage(id: String) -> Bool
 }
 
 extension DatabaseBridge: MessageHistoryBridging {}

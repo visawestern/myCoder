@@ -90,14 +90,17 @@ extension DatabaseBridge {
     /// roll back a compaction summary: the summary is a real message, so the
     /// rollback has to remove it from the store as well.
     /// - Input: `id` — String
-    /// - Output: нет
+    /// - Output: true only after the transaction commits.
     /// - What: Delete one message (with its parts) from the program database. Used to roll back a compaction summary: the summary is a real message, so the rollback has to remove it from the store as well.
     /// - Dependencies: `DatabaseManager.deleteMessage`, `AppLog.reportFailure`.
-    package func deleteMessage(id: String) {
+    @discardableResult
+    package func deleteMessage(id: String) -> Bool {
         do {
             try db.deleteMessage(id: id)
+            return true
         } catch {
             AppLog.reportFailure("Delete message from chat history", error: error)
+            return false
         }
     }
 

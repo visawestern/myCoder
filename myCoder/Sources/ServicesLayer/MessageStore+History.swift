@@ -29,13 +29,13 @@ extension MessageStore {
         // Мёртвые ходы (приложение умерло посреди ответа) ремонтируем при
         // загрузке и пишем ремонт обратно — иначе «Waiting for …» вечно
         // выглядит живым. Живой стрим в памяти не хороним и не перезаписываем.
-        let liveStreamingIDs = Set(
+        let protectedIDs = Set(
             ((feeds[sessionId]?.messages ?? []) + (feeds[sessionId]?.detachedStreaming ?? []))
                 .filter(\.isStreaming).map(\.id)
-        )
+        ).union(unsavedHistoryIDs[sessionId] ?? [])
         let loadedMessages = InterruptedTurnRepairLogic.repaired(rawMessages)
         dbBridge.persistInterruptedTurns(
-            original: rawMessages, repaired: loadedMessages, excluding: liveStreamingIDs, sessionId: sessionId
+            original: rawMessages, repaired: loadedMessages, excluding: protectedIDs, sessionId: sessionId
         )
 
         objectWillChange.send()
@@ -51,7 +51,7 @@ extension MessageStore {
             )
             for message in loadedMessages {
                 if let index = indexByID[message.id] {
-                    if !feed.messages[index].isStreaming {
+                    if !protectedIDs.contains(message.id) {
                         feed.messages[index] = message
                     }
                 } else {
@@ -95,7 +95,7 @@ extension MessageStore {
         )
         feeds[sessionId] = feed
         refreshStreamingSessions()
-        scheduleMarkdownPrewarm(for: loadedMessages)
+        scheduleMarkdownPrewarm(for: feed.messages)
     }
 
     /// Догрузить одну страницу более старых сообщений из локальной БД
@@ -255,7 +255,8 @@ extension MessageStore {
         var feed = feeds[visibleKey] ?? SessionFeed()
         for message in incoming {
             if let index = feed.messages.firstIndex(where: { $0.id == message.id }) {
-                if Self.hasDisplayChanges(existing: feed.messages[index], incoming: message) {
+                if unsavedHistoryIDs[visibleKey]?.contains(message.id) != true,
+                   Self.hasDisplayChanges(existing: feed.messages[index], incoming: message) {
                     feed.messages[index] = message
                 }
             } else {
@@ -424,6 +425,10 @@ extension MessageStore {
         if feeds[sessionId]?.messages.contains(where: { $0.id == messageID }) == true {
             return true
         }
+        // При несохранённых правках расширяем окно, чтобы не вытеснить их копиями из БД.
+        if unsavedHistoryIDs[sessionId] != nil {
+            return loadOlderUntilContains(sessionId: sessionId, messageID: messageID)
+        }
         guard let window = dbBridge.loadMessageWindow(
             sessionId: sessionId,
             messageID: messageID,
@@ -535,31 +540,27 @@ extension MessageStore {
         streamingWriter.flushAll()
         guard currentSessionID == sessionId else { return }
         let rawMessages = dbBridge.loadMessageTail(sessionId: sessionId, take: limit)
-        let detachedRows = feeds[sessionId]?.detachedStreaming ?? []
-        let liveStreamingIDs = Set(
-            ((feeds[sessionId]?.messages ?? []) + detachedRows)
-                .filter(\.isStreaming).map(\.id)
-        )
+        let unsaved = unsavedHistoryIDs[sessionId] ?? []
+        let rows = (feeds[sessionId]?.messages ?? []) + (feeds[sessionId]?.detachedStreaming ?? [])
+        let protectedRows = rows.filter { $0.isStreaming || unsaved.contains($0.id) }
+        let protectedIDs = Set(protectedRows.map(\.id))
         let repairedMessages = InterruptedTurnRepairLogic.repaired(rawMessages)
         dbBridge.persistInterruptedTurns(
-            original: rawMessages, repaired: repairedMessages, excluding: liveStreamingIDs, sessionId: sessionId
+            original: rawMessages, repaired: repairedMessages, excluding: protectedIDs, sessionId: sessionId
         )
         // Живой стрим не хороним DB-копией: in-memory стримящие строки
         // поверх отремонтированного хвоста, как в loadFromDatabase.
-        let liveByID = Dictionary(
-            uniqueKeysWithValues: ((feeds[sessionId]?.messages ?? []) + detachedRows)
-                .filter(\.isStreaming).map { ($0.id, $0) }
-        )
+        let liveByID = Dictionary(protectedRows.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
         var mergedMessages = repairedMessages
         for index in mergedMessages.indices {
             if let live = liveByID[mergedMessages[index].id] {
                 mergedMessages[index] = live
             }
         }
-        // F-R7-2: вытесненные стримы, которых нет в хвосте, — в конец feed.
-        let mergedIDs = Set(mergedMessages.map(\.id))
-        for message in detachedRows where message.isStreaming && !mergedIDs.contains(message.id) {
-            mergedMessages.append(message)
+        // F-R7-2: сохраняем и те локальные строки, которых нет в хвосте базы.
+        var mergedIDs = Set(mergedMessages.map(\.id))
+        for message in protectedRows where mergedIDs.insert(message.id).inserted {
+            mergedMessages.append(liveByID[message.id] ?? message)
         }
         objectWillChange.send()
         var feed = feeds[sessionId] ?? SessionFeed()

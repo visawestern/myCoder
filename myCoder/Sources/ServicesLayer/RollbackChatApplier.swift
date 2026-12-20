@@ -12,11 +12,11 @@ package enum RollbackChatApplier {
         package let messages: [Message]
         package let sessionID: String
         package let homeDirectory: URL
-        package let removeMessage: (String) -> Void
+        package let removeMessage: (String) throws -> Void
         package let appendMessage: (Message) -> Void
         package let restorePrompt: (String) -> Void
 
-        package init(messages: [Message], sessionID: String, homeDirectory: URL, removeMessage: @escaping (String) -> Void, appendMessage: @escaping (Message) -> Void, restorePrompt: @escaping (String) -> Void) {
+        package init(messages: [Message], sessionID: String, homeDirectory: URL, removeMessage: @escaping (String) throws -> Void, appendMessage: @escaping (Message) -> Void, restorePrompt: @escaping (String) -> Void) {
             self.messages = messages
             self.sessionID = sessionID
             self.homeDirectory = homeDirectory
@@ -38,11 +38,12 @@ package enum RollbackChatApplier {
 
         // При полном откате последнего запроса сам запрос исчезает из чата:
         // его текст возвращается в поле ввода.
+        var promptToRestore: String?
         if let prompt = plan.promptRestore,
            let target = dependencies.messages.first(where: { $0.id == plan.targetMessageID }),
            !removed.contains(where: { $0.id == target.id }) {
             removed.append(target)
-            dependencies.restorePrompt(prompt)
+            promptToRestore = prompt
         }
 
         if !removed.isEmpty {
@@ -52,10 +53,11 @@ package enum RollbackChatApplier {
                 homeDirectory: dependencies.homeDirectory
             )
             for message in removed.reversed() {
-                dependencies.removeMessage(message.id)
+                try dependencies.removeMessage(message.id)
             }
         }
 
+        if let promptToRestore { dependencies.restorePrompt(promptToRestore) }
         if let content = RollbackChipCodec.encode(chip) {
             dependencies.appendMessage(Message(role: .system, content: content, isFinished: true))
         }

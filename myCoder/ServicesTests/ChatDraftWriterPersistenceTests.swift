@@ -8,6 +8,39 @@ import MyCoderStorage
 
 @Suite("Composer draft persistence", .timeLimit(.minutes(1)))
 struct ChatDraftWriterPersistenceTests {
+    @Test("session.draft keeps pending attachments and acknowledges only SQLite commits")
+    func actionEditUsesLatestAttachmentsAndReportsRefusal() async throws {
+        let fixture = try Fixture()
+        let db = fixture.database
+        let writer = fixture.writer
+        try db.exec("""
+            CREATE TRIGGER refuse_action BEFORE UPDATE OF draft_text ON sessions
+            BEGIN SELECT RAISE(ABORT, 'refused draft'); END
+            """)
+        writer.save(sessionID: "tested", snapshot: .init(text: "typed", attachmentsJSON: "new attachments"))
+        fixture.waitForWrites()
+        #expect(writer.hasFailedWrite(sessionID: "tested"))
+        await #expect(throws: (any Error).self) {
+            try await writer.replaceText(sessionID: "tested", text: "blocked")
+        }
+        #expect(try db.getSessionDraft(sessionId: "tested").text == nil)
+        #expect(writer.load(sessionID: "tested")?.text == "typed")
+        try db.exec("DROP TRIGGER refuse_action")
+        let committed = try await writer.replaceText(sessionID: "tested", text: "action text")
+        #expect(committed.text == "action text")
+        #expect(committed.attachmentsJSON == "new attachments")
+        #expect(!writer.hasFailedWrite(sessionID: "tested"))
+        writer.retryFailedWrite(sessionID: "tested")
+        fixture.waitForWrites()
+        let durable = try db.getSessionDraft(sessionId: "tested")
+        #expect(durable.text == committed.text)
+        #expect(durable.attachmentsJSON == committed.attachmentsJSON)
+        await #expect(throws: (any Error).self) {
+            try await writer.replaceText(sessionID: "missing", text: "must fail")
+        }
+        #expect(writer.load(sessionID: "missing")?.text == nil)
+    }
+
     @Test("Reopening keeps a refused edit, and a later identical save actually writes it")
     func refusedEditCanBeSavedAgain() throws {
         let fixture = try Fixture()

@@ -111,14 +111,11 @@ extension AppActionRouter {
         }
     }
 
-    /// - Input: `sessionID` — чат.
-    /// - Output: словарь черновика: `sessionId`, `text`, `images`, `files`.
-    /// - What: читает черновик из БД и декодирует вложения; картинки отдаются
-    ///   метаданными (mimeType+bytes), без base64 в ответе.
-    /// - Dependencies: `DatabaseManager.getSessionDraft`, `ChatDraftPayload.decode`.
-    package func draftInfo(sessionID: String) -> [String: Any] {
-        let persisted = (try? DatabaseManager.shared.getSessionDraft(sessionId: sessionID))
-            ?? (text: nil, attachmentsJSON: nil)
+    /// - Input: sessionID и снимок черновика.
+    /// - Output: словарь черновика для session.draft.
+    /// - What: декодирует вложения, оставляя только метаданные картинок.
+    /// - Dependencies: ChatDraftPayload.decode.
+    private func draftInfo(sessionID: String, persisted: ChatDraftWriter.Snapshot) -> [String: Any] {
         let decoded = ChatDraftPayload.decode(persisted.attachmentsJSON)
         return [
             "sessionId": sessionID,
@@ -137,21 +134,25 @@ extension AppActionRouter {
     /// - Output: словарь черновика после (необязательной) записи текста.
     /// - What: `id` из params или выбранный чат; если пришёл `text` — заменяет
     ///   текст черновика, сохраняя вложения как есть.
-    /// - Dependencies: `DatabaseManager.setSessionDraft`, `draftInfo`.
-    package func sessionDraft(params: [String: Any], appState: AppState) throws -> [String: Any] {
+    /// - Dependencies: ChatDraftWriter, draftInfo.
+    package func sessionDraft(params: [String: Any], appState: AppState) async throws -> [String: Any] {
         let sessionID = (params["id"] as? String)
             ?? appState.selectedSession?.id
             ?? ""
         guard !sessionID.isEmpty else { throw AppActionError.missingParameter("id") }
+        let writer = ChatDraftWriter.shared
         if let text = params["text"] as? String {
-            let current = (try? DatabaseManager.shared.getSessionDraft(sessionId: sessionID))
-                ?? (text: nil, attachmentsJSON: nil)
-            try DatabaseManager.shared.setSessionDraft(
-                sessionId: sessionID,
-                text: text.isEmpty ? nil : text,
-                attachmentsJSON: current.attachmentsJSON)
+            do {
+                let committed = try await writer.replaceText(sessionID: sessionID, text: text)
+                return draftInfo(sessionID: sessionID, persisted: committed)
+            } catch {
+                throw AppActionError.failed("Could not save the session draft")
+            }
         }
-        return draftInfo(sessionID: sessionID)
+        guard let current = writer.load(sessionID: sessionID) else {
+            throw AppActionError.failed("Could not read the session draft")
+        }
+        return draftInfo(sessionID: sessionID, persisted: current)
     }
 
     /// - Input: `params` действия `composer.input`; `appState`.

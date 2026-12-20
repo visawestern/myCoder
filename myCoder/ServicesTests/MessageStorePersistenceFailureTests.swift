@@ -73,6 +73,19 @@ struct MessageStorePersistenceFailureTests {
         feed.append(Message(id: "unrelated", role: .user, content: "other successful message"), to: session)
         #expect(feed.hasUnsavedHistoryChanges, "A different successful write must not clear the failed message.")
 
+        feed.loadFromDatabase(sessionId: session)
+        #expect(feed.message(id: id)?.content == "new unsaved body")
+        #expect(feed.hasUnsavedHistoryChanges)
+        feed.resetToTail(sessionId: session)
+        #expect(feed.message(id: id)?.content == "new unsaved body")
+        let extra = (0..<(feed.maxVisible + feed.pruneBuffer)).map {
+            Message(id: "extra-\($0)", role: .user, content: "later")
+        }
+        feed.feeds[session]?.messages.append(contentsOf: extra)
+        feed.pruneIfNeeded()
+        #expect(feed.message(id: id)?.content == "new unsaved body")
+        #expect(feed.hasUnsavedHistoryChanges)
+
         // Explicitly update the same message after removing the test fault.
         // The production warning does not schedule a retry.
         try fixture.db.exec("DROP TRIGGER fixture_reject_part")
@@ -83,6 +96,35 @@ struct MessageStorePersistenceFailureTests {
         #expect(!feed.hasUnsavedHistoryChanges)
         #expect(try fixture.db.query("SELECT content FROM messages WHERE id = 'fixture-assistant'").first?.first as? String == "edited and saved")
         #expect(try fixture.db.query("SELECT content FROM message_parts WHERE message_id = 'fixture-assistant'").first?.first as? String == "saved part")
+    }
+
+    @Test("A refused delete neither hides the message nor clears its unsaved warning")
+    func failedDeleteRetainsUnsavedMessageUntilCommit() throws {
+        let fixture = try makeFixture()
+        defer { cleanup(fixture.home) }
+        let store = fixture.store
+        store.currentSessionID = "chat-a"
+        let id = "delete-target"
+        store.append(Message(id: id, role: .user, content: "original"), to: "chat-a")
+        try fixture.db.exec("""
+            CREATE TRIGGER refuse_change BEFORE UPDATE ON messages WHEN NEW.id = 'delete-target'
+            BEGIN SELECT RAISE(ABORT, 'refused edit'); END
+            """)
+        try fixture.db.exec("""
+            CREATE TRIGGER refuse_delete BEFORE DELETE ON messages WHEN OLD.id = 'delete-target'
+            BEGIN SELECT RAISE(ABORT, 'refused delete'); END
+            """)
+        store.update(id: id) { $0.content = "local edit" }
+        #expect(store.hasUnsavedHistoryChanges)
+        #expect(!store.remove(id: id))
+        #expect(store.hasUnsavedHistoryChanges)
+        #expect(store.message(id: id)?.content == "local edit")
+        #expect(try fixture.db.query("SELECT content FROM messages WHERE id = 'delete-target'").first?.first as? String == "original")
+        try fixture.db.exec("DROP TRIGGER refuse_delete")
+        #expect(store.remove(id: id))
+        #expect(!store.hasUnsavedHistoryChanges)
+        #expect(store.message(id: id) == nil)
+        #expect(try fixture.db.query("SELECT id FROM messages WHERE id = 'delete-target'").isEmpty)
     }
 
     private func makeFixture() throws -> (store: MessageStore, db: DatabaseManager, home: URL, path: String) {

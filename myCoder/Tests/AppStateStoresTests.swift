@@ -58,7 +58,9 @@ struct AppStateStoresTests {
         let counter = ChangeCounter()
         counter.cancellable = state.objectWillChange.sink { _ in counter.count += 1 }
         state.isLoading = true
-        state.streamingSessionIDs.insert("s1")
+        _ = state.environment.turnPhases.begin(sessionID: "s1", assistantID: nil)
+        defer { state.environment.turnPhases.remove(sessionID: "s1") }
+        #expect(state.streamingSessionIDs.contains("s1"))
         state.gitBranch = "feature"
         state.workspaceFilterQuery = "app"
         state.showSettings = true

@@ -406,7 +406,7 @@ extension ChatPanelView {
             noticeMessageID: notice.noticeMessageID
         )
         for target in targets {
-            messageStore.remove(id: target)
+            guard messageStore.remove(id: target, includingUnloaded: true) else { return }
         }
         notice.phase = .rolledBack
         notice.summaryMessageID = nil
