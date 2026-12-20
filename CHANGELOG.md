@@ -34,6 +34,7 @@
 - 3.4 шаг 7: ChatSpoilerStore, ToolResultStore, PromptArchiveService и ChatDraftWriter — в AppEnvironment; ProviderAPIKeyStore без общего экземпляра (состояние живёт в UserDefaults); архив промптов передаётся в сборку хода явно (`.automatic(service)`), по умолчанию выключен.
 - 3.4 шаг 8: UI-синглтоны (пул текстовых view, проверки MCP, мастер ТЗ, вставка, режим CEO, удалённый клиент и его дисплей) — в новом контейнере окна `AppUIServices`, который создаёт `AppState`; глобальные швы `CEORouterRuntime`/`RemoteActionRuntime` и `nonisolated(unsafe)`-дисплей удалены, тесты передают свои экземпляры; мёртвый `AppDelegate` вставки удалён. Осталось 10 `static let shared`.
 - 3.4 шаг 9: у каждого из 10 оставшихся `static let shared` — обоснование «Общий экземпляр процесса …»; линтер получил правила `process-singleton` (без обоснования — нарушение) и `process-singleton-budget` (больше 10 — нарушение), с тестами.
+- 3.4 шаг 10: тест «два движка независимы» (`ServicesTests/AppEnvironmentIndependenceTests`): журнал, очередь подтверждений, квоты, паузы моделей и состояние спойлеров первого окружения не влияют на второе.
 
 #### Книга улучшений (2026-12-19)
 
