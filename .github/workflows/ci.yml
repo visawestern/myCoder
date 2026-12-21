@@ -104,7 +104,87 @@ jobs:
       - name: Lint ratchet (debt never grows)
         run: python3 scripts/lint_ratchet.py --check
 
+      - name: Build test bundle once
+        id: test-build
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p logs/native-acceptance
+          swift build --disable-sandbox --build-tests 2>&1 | tee logs/native-acceptance/build.log
+
+      - name: Native acceptance (3.2 / 7.3)
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$PWD/logs/native-acceptance"
+          suites=()
+          for suite in ChatFeedBodyIsolationTests ProviderHealthDotNativeTests; do
+            if [[ -f "myCoder/Tests/$suite.swift" ]]; then
+              suites+=("$suite")
+            elif [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]; then
+              echo "::error::Current revision is missing required native suite $suite"
+              exit 1
+            else
+              echo "Not applicable to older matrix revision: $suite"
+            fi
+          done
+          [[ -n "${suites[*]:-}" ]] || exit 0
+          scratch="$(mktemp -d /tmp/mycoder-native.XXXXXXXX)"
+          cleanup_native() {
+            local primary=$? cleanup=0
+            trap - EXIT
+            if compgen -G "$scratch/com.mycoder.tests.*" >/dev/null; then
+              python3 scripts/finish_test_defaults.py "$scratch" || cleanup=$?
+            fi
+            rm -rf -- "$scratch" || cleanup=$?
+            if [[ "$primary" -ne 0 ]]; then exit "$primary"; fi
+            exit "$cleanup"
+          }
+          trap cleanup_native EXIT
+          export MIMO_TEST_MODE=1 TMPDIR="$scratch/" MYCODER_TEST_TMP="$scratch"
+          export MYCODER_DEFAULTS_MANIFEST="$scratch"
+          swift test list --disable-sandbox --skip-build >"$out/discovered.txt" 2>"$out/discovery.log"
+          for suite in "${suites[@]}"; do
+            if ! grep -Eq "^myCoderTests[.]$suite/" "$out/discovered.txt"; then
+              echo "::error::Checked-in native suite did not register in the built bundle: $suite"
+              exit 1
+            fi
+          done
+          alternation="$(printf '%s|' "${suites[@]}")"
+          swift test --disable-sandbox --skip-build --disable-xctest --no-parallel \
+            --filter "^myCoderTests[.](${alternation%|})/" \
+            --xunit-output "$out/focused.xml" 2>&1 | tee "$out/focused.log"
+          python3 - "$out/discovered.txt" "$out/focused.xml" "${suites[@]}" <<'PY'
+          import sys
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+
+          discovery, report, *suites = sys.argv[1:]
+          root = ET.parse(report).getroot()
+          discovered = Path(discovery).read_text().splitlines()
+          for suite in suites:
+              qualified = f"myCoderTests.{suite}"
+              expected = {
+                  item.split("/", 1)[1].split("(", 1)[0]
+                  for item in discovered if item.startswith(qualified + "/")
+              }
+              cases = [case for case in root.iter("testcase") if case.get("classname") == qualified]
+              ran = {
+                  case.get("name", "").split("(", 1)[0]
+                  for case in cases if not any(child.tag in {"error", "failure", "skipped"} for child in case)
+              }
+              bad = [case.get("name") for case in cases
+                     if any(child.tag in {"error", "failure", "skipped"} for child in case)]
+              if not expected or expected != ran or bad:
+                  sys.exit(f"{suite}: incomplete native evidence, missing={sorted(expected - ran)}, invalid={bad}")
+              print(f"{suite}: {len(ran)} discovered test method(s) passed")
+          PY
+
       - name: Tests (parallel shards)
+        if: ${{ !cancelled() && steps.test-build.outcome == 'success' }}
+        env:
+          SKIP_BUILD: '1'
         run: ./scripts/test-parallel.sh
 
       - name: Upload test logs
@@ -112,7 +192,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-logs-${{ matrix.sha }}
-          path: logs/test-parallel/
+          path: |
+            logs/native-acceptance/
+            logs/test-parallel/
           if-no-files-found: ignore
 
   diff-coverage:

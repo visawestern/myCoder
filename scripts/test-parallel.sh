@@ -200,6 +200,23 @@ fi
 
 mkdir -p "$OUT/claimed"
 echo "━━━ Прогон (логи порций: $OUT/chunk-NNNN.log)"
+swift_testing_width=""
+# The public ARM macOS runner has three logical CPUs and 7 GB. Swift Testing
+# enqueues all cases by default. Swift 6.3.3 admits at most this many cases
+# before starting each case's time limit; --num-workers is XCTest-only.
+# Gate the experimental Swift Testing setting to the verified toolchain.
+if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ "${RUNNER_OS:-}" = "macOS" ] &&
+   [ "${RUNNER_ARCH:-}" = "ARM64" ] && [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then
+    case "$(swift --version 2>/dev/null)" in
+        "Apple Swift version 6.3.3 ("*)
+            swift_testing_width=2
+            echo "━━━ macOS CI: Swift Testing 6.3.3, не более $swift_testing_width активных тест-кейсов на процесс"
+            ;;
+        *)
+            echo "━━━ macOS CI: предел Swift Testing не проверен для этой версии; действуют настройки инструментария"
+            ;;
+    esac
+fi
 start=$(date +%s)
 
 # Прогон одной порции под watchdog; код выхода — в chunk-N.exit.
@@ -213,8 +230,13 @@ run_chunk() {
     fi
     # Fresh test processes on the same build worker must not share SQLite
     # fixtures. Match ProjectDatabaseManager's explicit temp override too.
-    TMPDIR="$chunk_tmp/" MYCODER_TEST_TMP="$chunk_tmp" \
-        WATCHDOG_LOG="$OUT/chunk-$chunk.log" WATCHDOG_STALL="$STALL" WATCHDOG_TIMEOUT="$TIMEOUT" \
+    local -a scoped_env
+    scoped_env=("TMPDIR=$chunk_tmp/" "MYCODER_TEST_TMP=$chunk_tmp"
+        "WATCHDOG_LOG=$OUT/chunk-$chunk.log" "WATCHDOG_STALL=$STALL" "WATCHDOG_TIMEOUT=$TIMEOUT")
+    if [ "$only" = "--disable-xctest" ] && [ -n "${swift_testing_width:-}" ]; then
+        scoped_env+=("SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=$swift_testing_width")
+    fi
+    env "${scoped_env[@]}" \
         "$SCRIPT_DIR/test-watchdog.sh" swift test --skip-build "$extra" "$only" \
         --disable-sandbox --filter "$(sed -n 2p "$OUT/claimed/$chunk")" "$@" >"$OUT/chunk-$chunk.watchdog" 2>&1
     echo $? >"$OUT/chunk-$chunk.exit"

@@ -12,6 +12,10 @@ from xml.etree import ElementTree
 DRIVER = Path(__file__).with_name("test-parallel.sh").read_text(encoding="utf-8")
 PLANNER = DRIVER.split("<<'PY' || exit 1\n", 1)[1].split("\nPY\n", 1)[0]
 WORKER = "run_chunk() {" + DRIVER.split("run_chunk() {", 1)[1].split("\npids=", 1)[0]
+
+WIDTH_POLICY = 'swift_testing_width=""' + DRIVER.split(
+    'swift_testing_width=""', 1
+)[1].split('\nstart=$(date', 1)[0]
 SUMMARY = DRIVER.split(
     "python3 - \"$OUT\" \"$SHARDS\" \"$wall\" <<'PY'\n", 1
 )[1].split("\nPY\n", 1)[0]
@@ -221,6 +225,61 @@ class ParallelTestSummaryTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("строка 2", result.stderr)
                 self.assertFalse(list(root.glob("chunk-*.ids")))
+
+    def test_width_policy_only_applies_on_verified_hosted_macos(self):
+        profiles = (
+            ("true", "macOS", "ARM64", "github-hosted", "6.3.3", "2"),
+            ("true", "macOS", "ARM64", "github-hosted", "6.3.4", ""),
+            ("true", "macOS", "ARM64", "self-hosted", "6.3.3", ""),
+            ("true", "macOS", "X64", "github-hosted", "6.3.3", ""),
+            ("true", "Linux", "ARM64", "github-hosted", "6.3.3", ""),
+            ("", "macOS", "ARM64", "github-hosted", "6.3.3", ""),
+        )
+        for actions, runner, arch, hosted, version, expected in profiles:
+            with self.subTest(actions=actions, runner=runner, arch=arch,
+                              hosted=hosted, version=version):
+                env = {**os.environ, "GITHUB_ACTIONS": actions, "RUNNER_OS": runner,
+                       "RUNNER_ARCH": arch, "RUNNER_ENVIRONMENT": hosted, "TEST_SWIFT_VERSION": version}
+                result = subprocess.run(
+                    ["bash", "-uc", 'swift() { printf "Apple Swift version %s (fixture)\\n" '
+                     '"$TEST_SWIFT_VERSION"; }\n' + WIDTH_POLICY +
+                     '\nprintf "width=%s\\n" "$swift_testing_width"'],
+                    check=True, env=env, capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.stdout.splitlines()[-1], "width=" + expected)
+
+    def test_verified_width_reaches_the_swift_worker_without_changing_reports(self):
+        for kind, expected in (("swift-testing", "2"), ("xctest", "")):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory(
+                    prefix="mycoder-worker-policy-") as directory:
+                root = Path(directory)
+                (root / "claimed").mkdir()
+                (root / "claimed/0001").write_text(kind + "\nfixture\n", encoding="utf-8")
+                command = root / "test-watchdog.sh"
+                command.write_text(
+                    '#!/bin/bash\nprintf "%s\\n" "$@" >"$OUT/args"\n'
+                    'printf "%s %s\\n" "$WATCHDOG_STALL" "$WATCHDOG_TIMEOUT" >"$OUT/timeouts"\n'
+                    'printf "%s\\n" "${SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH:-}" >"$OUT/width"\n'
+                    'printf "first attempt\\n" >"$WATCHDOG_LOG"\nexit 124\n',
+                    encoding="utf-8",
+                )
+                command.chmod(0o755)
+                env = {**os.environ, "OUT": directory, "TMPROOT": directory, "SCRIPT_DIR": directory,
+                       "STALL": "180", "TIMEOUT": "1800"}
+                env.pop("SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH", None)
+                only = "--disable-xctest" if kind == "swift-testing" else "--disable-swift-testing"
+                subprocess.run(
+                    ["bash", "-uc", WORKER + f'\nswift_testing_width=2; extra=--ignore-lock; '
+                     f'only={only}; run_attempt 0001 {kind} "$TMPROOT/chunk"'],
+                    env=env, check=True, capture_output=True, text=True, timeout=10)
+                args = ["swift", "test", "--skip-build", "--ignore-lock", only, "--disable-sandbox",
+                        "--filter", "fixture"]
+                if kind == "swift-testing":
+                    args += ["--xunit-output", str(root / "chunk-0001.xml")]
+                self.assertEqual((root / "args").read_text().splitlines(), args)
+                self.assertEqual((root / "timeouts").read_text().strip(), "180 1800")
+                self.assertEqual((root / "chunk-0001.exit").read_text().strip(), "124")
+                self.assertEqual((root / "chunk-0001.log").read_text(), "first attempt\n")
+                self.assertEqual((root / "width").read_text().strip(), expected)
 
     def test_swift_failure_or_abnormal_exit_is_never_replaced_by_retry(self):
         for code in ("1", "124", "137"):
