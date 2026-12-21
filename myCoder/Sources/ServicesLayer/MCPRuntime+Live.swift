@@ -31,39 +31,36 @@ package protocol MCPSession: AnyObject, Sendable {
 }
 
 /// Stdio MCP: JSON-RPC по строкам на stdin/stdout процесса сервера.
-/// Читатель в отдельном хендлере раскладывает ответы по `id`; одна
-/// outstanding-запросная пара за раз (сериализация локом) — серверы
-/// однопоточны по протоколу на практике, а порядок не теряется.
-///
-/// Книга, п. 4.2 — одно из трёх оставшихся исключений `@unchecked Sendable`.
-/// Вызов синхронный и блокирует поток до ответа сервера или таймаута; для
-/// этого нужно ожидание с сигналом (`NSCondition.wait(until:)`), которого у
-/// Mutex нет. Condition защищает ответы, отмену и закрытие stdout;
-/// requestLock защищает порядок и счётчик запросов, буфер stdout — под Mutex.
-/// Конфигурация Process после init неизменна; Condition выбирает одного владельца остановки,
-/// а последовательный источник чтения владеет закрытием stdout.
-/// Тест: `ServicesTests/StdioMCPSessionConcurrencyTests`.
-package final class StdioMCPSession: MCPSession, @unchecked Sendable {
+/// Синхронные запросы сериализуются; ответ может получить только текущий запрос.
+/// Состояние ответа и очередь чтения изолированы проверяемыми Mutex.
+/// Ожидание происходит отдельно, на собственном семафоре с монотонным сроком.
+/// Обработка EOF сохраняет последнюю полную строку; явная остановка её отменяет.
+package final class StdioMCPSession: MCPSession {
+    private struct AwaitedReply {
+        let id: Int
+        let wakeup: DispatchSemaphore
+        var line: String?
+    }
+
+    private struct ReplyChannel {
+        enum Status { case open, ended, stopped }
+        var status = Status.open
+        var nextID = 1
+        var active: AwaitedReply?
+    }
+
     package let serverID: String
     package var isAlive: Bool { !isClosed && process.isRunning }
     private let initialized = Mutex(false)
     private let process = Process()
     private let inputHandle: FileHandle
-    private let outputReader: DispatchSourceRead
-    private let requestLock = NSLock()
-    private let condition = NSCondition()
-    private var pending: [Int: String] = [:]
-    private var closed = false
-    private var replyStreamEnded = false
+    private let outputReader: Mutex<any DispatchSourceRead>
+    private let requestLock = Mutex(())
+    private let replies = Mutex(ReplyChannel())
     private let buffer = Mutex(Data())
-    private var nextID = 1
     private let timeout: TimeInterval
 
-    private var isClosed: Bool {
-        condition.lock()
-        defer { condition.unlock() }
-        return closed || replyStreamEnded
-    }
+    private var isClosed: Bool { replies.withLock { $0.status != .open } }
 
     private var closedError: MCPCallError {
         .notConnected("канал к \(serverID) закрыт")
@@ -104,18 +101,20 @@ package final class StdioMCPSession: MCPSession, @unchecked Sendable {
         try process.run()
         self.inputHandle = inputPipe.fileHandleForWriting
         let outputQueue = DispatchQueue(label: "com.mycoder.mcp-stdout")
-        self.outputReader = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: outputQueue)
-        outputReader.setCancelHandler {
-            try? output.close() // best-effort: the reply channel has already been retired.
+        self.outputReader = Mutex(DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: outputQueue))
+        outputReader.withLock { reader in
+            reader.setCancelHandler {
+                try? output.close() // best-effort: the reply channel has already been retired.
+            }
+            reader.setEventHandler { [weak self] in self?.readStdout(descriptor) }
+            reader.resume()
         }
-        outputReader.setEventHandler { [weak self] in self?.readStdout(descriptor) }
-        outputReader.resume()
         errorPipe.fileHandleForReading.readabilityHandler = { handle in
             _ = handle.availableData
         }
     }
 
-    deinit { outputReader.cancel() }
+    deinit { outputReader.withLock { $0.cancel() } }
 
     /// - Input: stdout's nonblocking descriptor, owned by the serial read source.
     /// - Output: none; delivers all available bytes in order, then the EOF signal.
@@ -123,7 +122,7 @@ package final class StdioMCPSession: MCPSession, @unchecked Sendable {
     /// - Dependencies: read, errno, ingest, receiveEOF.
     private func readStdout(_ descriptor: Int32) {
         var bytes = [UInt8](repeating: 0, count: 16 * 1024)
-        while !outputReader.isCancelled {
+        while !outputReader.withLock({ $0.isCancelled }) {
             let count = bytes.withUnsafeMutableBytes { read(descriptor, $0.baseAddress, $0.count) }
             if count > 0 {
                 ingest(Data(bytes.prefix(count)))
@@ -154,7 +153,7 @@ package final class StdioMCPSession: MCPSession, @unchecked Sendable {
     /// - Input: `ingest` — прочитанные данные stdout.
     /// - Output: нет.
     /// - What: накапливает буфер, режет по строкам и раскладывает ответы по id.
-    /// - Dependencies: `Mutex` буфера, `condition`.
+    /// - Dependencies: `Mutex` буфера и канала ответа.
     private func ingest(_ data: Data) {
         guard !data.isEmpty else { return }
         let lines: [String] = buffer.withLock { buffer in
@@ -171,29 +170,38 @@ package final class StdioMCPSession: MCPSession, @unchecked Sendable {
         }
         for line in lines {
             guard let id = Self.responseID(of: line) else { continue }
-            condition.lock()
-            if !closed, !replyStreamEnded {
-                pending[id] = line
-                condition.signal()
+            replies.withLock { channel in
+                guard channel.status == .open, let reply = channel.active,
+                      reply.id == id, reply.line == nil else { return }
+                channel.active?.line = line
+                reply.wakeup.signal()
             }
-            condition.unlock()
         }
     }
 
-    /// - Input: none; the stdout reader reached EOF after draining its bytes.
-    /// - Output: none; wakes the outstanding request without losing its last full reply.
-    /// - What: ends the response channel and retires the unusable child, without discarding a reply.
-    /// - Dependencies: condition, replyStreamEnded, Process.
-    private func receiveEOF() {
-        condition.lock()
-        let shouldStop = !closed && !replyStreamEnded
-        replyStreamEnded = true
-        condition.broadcast()
-        condition.unlock()
-        // A server may close stdout and leave its child running indefinitely.
-        // Whichever closure wins the condition sends at most one stop signal.
+    /// - Input: none; stdout was drained before EOF.
+    /// - Output: none; the last complete line remains available to its request.
+    /// - What: ends the response channel without invalidating a complete reply.
+    /// - Dependencies: closeReplyChannel.
+    private func receiveEOF() { closeReplyChannel(explicitStop: false) }
+
+    /// - Input: whether the caller explicitly cancelled, rather than observing EOF.
+    /// - Output: none; wakes the current request and retires the child once.
+    /// - What: explicit cancellation wins even after EOF; no wait under the reply lock.
+    /// - Dependencies: replies, outputReader, Process.
+    private func closeReplyChannel(explicitStop: Bool) {
+        let shouldStop = replies.withLock { channel in
+            let wasOpen = channel.status == .open
+            guard wasOpen || explicitStop && channel.status == .ended else { return false }
+            channel.status = explicitStop ? .stopped : .ended
+            if explicitStop { channel.active?.line = nil }
+            channel.active?.wakeup.signal()
+            return wasOpen
+        }
+        // A server can close stdout and keep running; only the open → closed
+        // transition may stop it, outside the lock and the request wait.
         if shouldStop {
-            outputReader.cancel()
+            outputReader.withLock { $0.cancel() }
             if process.isRunning { process.terminate() }
         }
     }
@@ -218,27 +226,28 @@ package final class StdioMCPSession: MCPSession, @unchecked Sendable {
 
     /// - Input: `request` — метод и параметры.
     /// - Output: строка JSON-RPC ответа по id.
-    /// - What: сериализованный запрос/ответ с таймаутом на NSCondition.
-    /// - Dependencies: нет.
+    /// - What: регистрирует ровно одного получателя до записи; ждёт отдельно от состояния канала.
+    /// - Dependencies: replies, requestLock, DispatchSemaphore.
     private func request(method: String, params: [String: JSONValue]) throws -> String {
-        requestLock.lock()
-        defer { requestLock.unlock() }
-        let id = nextID
-        nextID += 1
-        try writeLine(MCPJSONRPC.requestObject(id: id, method: method, params: params))
-        let deadline = Date().addingTimeInterval(timeout)
-        condition.lock()
-        defer { condition.unlock() }
-        while !closed, !replyStreamEnded, pending[id] == nil {
-            // Prefer a complete reply or an observed closure over timeout.
-            if !condition.wait(until: deadline), !closed, !replyStreamEnded, pending[id] == nil {
+        try requestLock.withLock { _ in
+            let wakeup = DispatchSemaphore(value: 0)
+            let id = try replies.withLock { channel in
+                guard channel.status == .open else { throw closedError }
+                let id = channel.nextID
+                channel.nextID += 1
+                channel.active = AwaitedReply(id: id, wakeup: wakeup)
+                return id
+            }
+            defer { replies.withLock { $0.active = nil } }
+            try writeLine(MCPJSONRPC.requestObject(id: id, method: method, params: params))
+            _ = wakeup.wait(timeout: .now() + timeout)
+            return try replies.withLock { channel in
+                guard channel.status != .stopped else { throw closedError }
+                if let response = channel.active?.line { return response }
+                guard channel.status == .open else { throw closedError }
                 throw MCPCallError.timeout("\(serverID): нет ответа на \(method) за \(Int(timeout)) с")
             }
         }
-        // A final complete reply can arrive just before peer EOF.
-        // An explicit terminate still cancels it.
-        guard !closed, let response = pending.removeValue(forKey: id) else { throw closedError }
-        return response
     }
 
     /// - Input: `notify` — метод уведомления.
@@ -292,22 +301,8 @@ package final class StdioMCPSession: MCPSession, @unchecked Sendable {
     /// - Input: `terminate` — нет входов.
     /// - Output: нет.
     /// - What: closes the session and wakes the request before terminating the process.
-    /// - Dependencies: NSCondition, Process.
-    package func terminate() {
-        condition.lock()
-        let shouldStop = !closed && !replyStreamEnded
-        if !closed {
-            closed = true
-            pending.removeAll()
-            condition.broadcast()
-        }
-        condition.unlock()
-        // Do not take requestLock: the pending request holds it during wait.
-        if shouldStop {
-            outputReader.cancel()
-            if process.isRunning { process.terminate() }
-        }
-    }
+    /// - Dependencies: closeReplyChannel.
+    package func terminate() { closeReplyChannel(explicitStop: true) }
 }
 
 /// HTTP MCP (streamable HTTP, напр. context7): POST JSON-RPC, ответ —

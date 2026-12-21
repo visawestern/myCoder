@@ -25,6 +25,13 @@ struct HeadlessDirectTurnsTests {
         }
     }
 
+    private struct CancelledTransport: ChatTransport {
+        func stream(_ request: TurnRequest) async throws -> AsyncThrowingStream<TransportEvent, Error> {
+            Issue.record("Stop during transport construction must prevent a provider request")
+            return AsyncThrowingStream { $0.finish() }
+        }
+    }
+
     private func database() -> DatabaseBridge {
         let db = DatabaseBridge(db: .createInMemory())
         for id in ["A", "B"] {
@@ -100,6 +107,84 @@ struct HeadlessDirectTurnsTests {
         #expect(db.loadMessages(sessionId: "A").map(\.content).isEmpty)
         #expect(!turns.isRunning("A"))
         #expect(phases.phase(for: "A") == (cancelDuringPhasePublication ? .cancelled : nil))
+    }
+
+    @Test func stopFromPreparingObserverCancelsBeforeFirstWriteWithoutBlockingNextTurn() async throws {
+        let turns = HeadlessDirectTurns()
+        let db = database()
+        let phases = TurnPhaseCenter()
+        withObservationTracking { _ = phases.phase(for: "A") } onChange: {
+            MainActor.assumeIsolated {
+                #expect(turns.isRunning("A"))
+                #expect(turns.stop("A"))
+            }
+        }
+        let refused = turns.start(sessionID: "A", model: "m", message: "question-A",
+                                  systemPrompt: nil, bridge: db, phases: phases) { _ in
+            Issue.record("A cancelled reservation must not create a transport")
+            return Stub(reply: "A", wait: false)
+        }
+        #expect(refused == nil)
+        #expect(!turns.isRunning("A"))
+        #expect(phases.phase(for: "A") == .cancelled)
+        #expect(db.loadMessages(sessionId: "A").isEmpty)
+
+        let retry = try #require(turns.start(sessionID: "A", model: "m", message: "question-A",
+                                           systemPrompt: nil, bridge: db, phases: phases) { _ in
+            Stub(reply: "A", wait: false)
+        })
+        try await drain(turns, id: "A")
+        let rows = db.loadMessages(sessionId: "A")
+        #expect(rows.map(\.content) == ["question-A", "A"])
+        #expect(rows.last?.id == retry.assistantID)
+    }
+
+    @Test func reentrantReplacementAfterPhaseRemovalCannotTakeReservedChat() async throws {
+        let turns = HeadlessDirectTurns()
+        let db = database()
+        let phases = TurnPhaseCenter()
+        withObservationTracking { _ = phases.phase(for: "A") } onChange: {
+            MainActor.assumeIsolated {
+                phases.remove(sessionID: "A")
+                let replacement = turns.start(sessionID: "A", model: "m", message: "question-unexpected",
+                                              systemPrompt: nil, bridge: db, phases: phases) { _ in
+                    Stub(reply: "unexpected", wait: false)
+                }
+                #expect(replacement == nil)
+            }
+        }
+        let displaced = turns.start(sessionID: "A", model: "m", message: "question-A",
+                                    systemPrompt: nil, bridge: db, phases: phases) { _ in
+            Issue.record("A removed phase must not create a transport")
+            return Stub(reply: "A", wait: false)
+        }
+        #expect(displaced == nil)
+        #expect(!turns.isRunning("A"))
+        #expect(phases.phase(for: "A") == nil)
+        #expect(db.loadMessages(sessionId: "A").isEmpty)
+        try await drain(turns, id: "A")
+    }
+
+    @Test func stopDuringSynchronousTransportConstructionKeepsNormalTerminalReceipt() async throws {
+        let turns = HeadlessDirectTurns()
+        let db = database()
+        let phases = TurnPhaseCenter()
+        var factoryCalls = 0
+        let received = try #require(turns.start(sessionID: "A", model: "m", message: "question-A",
+                                               systemPrompt: nil, bridge: db, phases: phases) { _ in
+            factoryCalls += 1
+            #expect(db.loadMessages(sessionId: "A").map(\.content) == ["question-A"])
+            #expect(turns.stop("A"))
+            return CancelledTransport()
+        })
+        #expect(factoryCalls == 1)
+        try await drain(turns, id: "A")
+        let rows = db.loadMessages(sessionId: "A")
+        #expect(rows.map(\.content) == ["question-A", "Turn cancelled"])
+        #expect(rows.last?.id == received.assistantID)
+        #expect(rows.last?.isFinished == true)
+        #expect(received.error == "Turn cancelled")
+        #expect(phases.phase(for: "A") == .cancelled)
     }
 
     @Test func stopIsScopedAndDoesNotCompleteAsAnswer() async throws {

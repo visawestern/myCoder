@@ -3,15 +3,14 @@ import Testing
 import MyCoderTestSupport
 
 /// Книга улучшений, п. 4.2: в production-коде остаётся не больше пяти
-/// `@unchecked Sendable`, каждое обосновано и покрыто тестом. Сейчас их два;
+/// `@unchecked Sendable`, каждое обосновано и покрыто тестом. Сейчас одно;
 /// список закрытый — новое исключение не появится незамеченным.
 @Suite("Исключения @unchecked Sendable (книга, п. 4.2)")
 struct UncheckedSendableRatchetTests {
 
     /// Разрешённые исключения: тип → файл его теста (от корня репозитория).
     static let allowed: [String: String] = [
-        "DatabaseManager": "myCoder/StorageTests/DatabaseManagerConcurrencyTests.swift",
-        "StdioMCPSession": "myCoder/ServicesTests/StdioMCPSessionConcurrencyTests.swift"
+        "DatabaseManager": "myCoder/StorageTests/DatabaseManagerConcurrencyTests.swift"
     ]
 
     /// Объявления `@unchecked Sendable` в исходниках: имя типа → текст doc-комментария над ним.

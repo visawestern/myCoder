@@ -13,7 +13,12 @@ package final class HeadlessDirectTurns {
         fileprivate var usage: UsageCapture?
     }
 
-    private var jobs: [String: Task<Void, Never>] = [:]
+    private enum Job {
+        case preparing(stopRequested: Bool)
+        case running(Task<Void, Never>)
+    }
+
+    private var jobs: [String: Job] = [:]
 
     /// - Input: Session identifier.
     /// - Output: Whether this session has an outstanding API request.
@@ -28,7 +33,10 @@ package final class HeadlessDirectTurns {
     @discardableResult
     package func stop(_ sessionID: String) -> Bool {
         guard let job = jobs[sessionID] else { return false }
-        job.cancel()
+        switch job {
+        case .preparing: jobs[sessionID] = .preparing(stopRequested: true)
+        case .running(let task): task.cancel()
+        }
         return true
     }
 
@@ -45,11 +53,16 @@ package final class HeadlessDirectTurns {
         let history = bridge.loadMessages(sessionId: sessionID)
         guard !Task.isCancelled, !isRunning(sessionID),
               phases.phase(for: sessionID)?.isActive != true else { return nil }
+        // Phase observers run synchronously. Reserve this chat first so Stop
+        // can reach it and a reentrant start cannot take it before the Task exists.
+        jobs[sessionID] = .preparing(stopRequested: false)
+        defer {
+            if case .preparing = jobs[sessionID] { jobs[sessionID] = nil }
+        }
         let receipt = Receipt()
         let turn = phases.begin(sessionID: sessionID, assistantID: receipt.assistantID)
-        // Publishing the phase is synchronous: a subscriber can retire the
-        // attempt or cancel this request before its first history write.
-        guard phases.isActive(turn), !Task.isCancelled else {
+        guard case .preparing(stopRequested: false) = jobs[sessionID],
+              phases.isActive(turn), !Task.isCancelled else {
             phases.move(to: .cancelled, for: turn)
             return nil
         }
@@ -65,7 +78,7 @@ package final class HeadlessDirectTurns {
                                         content: $0.content, isFinished: $0.isFinished)
             }, userText: message)
         let stream = transport(turn)
-        jobs[sessionID] = Task {
+        let task = Task {
             defer { jobs[sessionID] = nil }
             var terminal = TurnPhase.finished
             do {
@@ -107,6 +120,10 @@ package final class HeadlessDirectTurns {
             }
             phases.move(to: terminal, for: turn)
         }
+        // The synchronous transport factory can also observe Stop. Preserve
+        // the already-written user row and settle via the usual cancellation path.
+        if case .preparing(stopRequested: true) = jobs[sessionID] { task.cancel() }
+        jobs[sessionID] = .running(task)
         return receipt
     }
 }

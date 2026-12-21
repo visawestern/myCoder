@@ -3,11 +3,9 @@ import Synchronization
 import Testing
 @testable import MyCoderServices
 
-/// Книга, п. 4.2: `StdioMCPSession` — одно из трёх оставшихся исключений
-/// `@unchecked Sendable` (блокирующее ожидание ответа на `NSCondition`).
-/// Тесты гоняют сессию против настоящего stdio-процесса: крошечного
-/// sh-сервера, который отвечает на JSON-RPC по `id`.
-@Suite("StdioMCPSession — исключение @unchecked (book 4.2)", .serialized, .timeLimit(.minutes(1)))
+/// Книга, п. 4.2: проверяемый Sendable и передача ответа только своему запросу.
+/// Тесты используют настоящие локальные stdio-процессы и JSON-RPC.
+@Suite("StdioMCPSession — потоки и закрытие канала (книга 4.2)", .serialized, .timeLimit(.minutes(1)))
 struct StdioMCPSessionConcurrencyTests {
 
     /// sh-сервер: на каждую строку с `id` — ответ с тем же `id`;
@@ -178,6 +176,55 @@ struct StdioMCPSessionConcurrencyTests {
         } catch {
             Issue.record("Expected notConnected after EOF, got \(error)")
         }
+    }
+
+    @Test("A reply received before its request cannot satisfy that future request")
+    func prematureReplyDoesNotReachFutureRequest() throws {
+        let script = #"""
+        import json, sys, time
+        def reply(identifier, text):
+            return {"jsonrpc":"2.0","id":identifier,"result":{"content":[{"type":"text","text":text}]}}
+        first = json.loads(sys.stdin.readline())["id"]
+        # Publish the premature reply before the first request is allowed to complete.
+        print(json.dumps(reply(first + 1, "premature")), flush=True)
+        print(json.dumps(reply(first, "first")), flush=True)
+        second = json.loads(sys.stdin.readline())["id"]
+        time.sleep(0.2)
+        print(json.dumps(reply(second, "actual second")), flush=True)
+        """#
+        let entry = MCPServerEntry(id: "ordered-fixture", name: "ordered-fixture",
+                                   command: "/usr/bin/python3", isEnabled: true, args: ["-c", script])
+        let session = try StdioMCPSession(server: entry, timeout: 4)
+        defer { session.terminate() }
+        #expect(try session.callTool(name: "first", arguments: [:]) == "first")
+        #expect(try session.callTool(name: "second", arguments: [:]) == "actual second")
+    }
+
+    @Test("1,000 concurrent tool calls each receive their exact response without loss")
+    func exactResponseUnderContention() throws {
+        let script = #"""
+        import json, sys
+        for line in sys.stdin:
+            request = json.loads(line)
+            text = request["params"]["arguments"]["token"]
+            print(json.dumps({"jsonrpc":"2.0","id":request["id"],
+                              "result":{"content":[{"type":"text","text":text}]}}), flush=True)
+        """#
+        let entry = MCPServerEntry(id: "stress-fixture", name: "stress-fixture",
+                                   command: "/usr/bin/python3", isEnabled: true, args: ["-c", script])
+        let session = try StdioMCPSession(server: entry, timeout: 4)
+        defer { session.terminate() }
+        let mismatches = Mutex<[Int]>([])
+        DispatchQueue.concurrentPerform(iterations: 1_000) { index in
+            do {
+                let answer = try session.callTool(name: "echo", arguments: ["token": .string(String(index))])
+                if answer == String(index) { return }
+            } catch {
+                // The index records both transport failures and wrong replies.
+            }
+            mismatches.withLock { $0.append(index) }
+        }
+        #expect(mismatches.withLock { $0 }.isEmpty)
     }
 
     private static func makeClosingSession(mode: String, stopMarker: URL? = nil) throws -> StdioMCPSession {
