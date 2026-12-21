@@ -1,7 +1,7 @@
 import AppKit
 import Darwin
 import Foundation
-import SQLite
+import class SQLite.Connection
 import SwiftUI
 import MyCoderCore
 import MyCoderServices

@@ -4,7 +4,9 @@ import SwiftUI
 
 /// The palette is process-wide, so all workspace windows share this owner.
 @MainActor
-package final class AppThemeController: ObservableObject {
+package final class AppThemeController {
+    // SwiftUI observes AppState, which forwards this actor-owned signal.
+    // The controller itself does not need a nonisolated protocol witness.
     package let objectWillChange = ObservableObjectPublisher()
     private(set) var theme: AppTheme
     private(set) var mode: AppThemeMode
