@@ -1,12 +1,12 @@
 // swift-tools-version: 5.9
 import PackageDescription
 
-// PackageDescription 5.9 has no .swiftLanguageMode. Opt in only the
-// standalone linter and its tests, retaining the old manifest default.
+// PackageDescription 5.9 has no .swiftLanguageMode. Opt in independently
+// verified targets while retaining Swift 5 for other modules.
 #if compiler(>=6.0)
-let lintSwiftSettings: [SwiftSetting] = [.unsafeFlags(["-swift-version", "6"])]
+let swift6OptInSettings: [SwiftSetting] = [.unsafeFlags(["-swift-version", "6"])]
 #else
-let lintSwiftSettings: [SwiftSetting] = []
+let swift6OptInSettings: [SwiftSetting] = []
 #endif
 
 let package = Package(
@@ -117,14 +117,15 @@ let package = Package(
         .executableTarget(
             name: "MyCoderLint",
             path: "myCoder/Lint",
-            swiftSettings: lintSwiftSettings
+            swiftSettings: swift6OptInSettings
         ),
         // Общие помощники тестов без зависимостей (поиск корня репозитория,
         // потокобезопасная коробка). Обычная библиотека, а не тестовая цель:
         // тестовые цели не могут зависеть друг от друга.
         .target(
             name: "MyCoderTestSupport",
-            path: "myCoder/TestSupport/Common"
+            path: "myCoder/TestSupport/Common",
+            swiftSettings: swift6OptInSettings
         ),
         // Изолированная тестовая база (scratch-home), нужна тестам Storage и выше.
         .target(
@@ -194,7 +195,7 @@ let package = Package(
             name: "MyCoderLintTests",
             dependencies: ["MyCoderLint"],
             path: "myCoder/LintTests",
-            swiftSettings: lintSwiftSettings
+            swiftSettings: swift6OptInSettings
         ),
         // UI, AppState, вьюхи и приложение целиком.
         .testTarget(
