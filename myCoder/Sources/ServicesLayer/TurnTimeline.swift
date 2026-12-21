@@ -14,7 +14,7 @@ package final class TurnTimeline: Sendable {
 
     /// Этап хода. Порядок — порядок в итоговой строке.
     enum Stage: CaseIterable, Sendable {
-        case queue, preparation, background, model, repair, approval, tools, delivery
+        case queue, preparation, background, serverWait, routedWork, model, repair, approval, tools, delivery
 
         /// Подпись этапа в консоли.
         var label: String {
@@ -22,6 +22,8 @@ package final class TurnTimeline: Sendable {
             case .queue: return "ожидание в очереди"
             case .preparation: return "контекст и подготовка"
             case .background: return "фон"
+            case .serverWait: return "ответ и ожидание MiMo"
+            case .routedWork: return "выполнение по ролям"
             case .model: return "модель"
             case .repair: return "ремонт"
             case .approval: return "одобрение"
@@ -68,6 +70,16 @@ package final class TurnTimeline: Sendable {
     package func beginPreparation() { _ = begin(.preparation) }
 
     /// - Input: none. Output: none.
+    /// - What: times the existing server response or SSE wait before, between or after local rounds.
+    /// - Dependencies: begin.
+    package func beginServerWait() { _ = begin(.serverWait) }
+
+    /// - Input: none. Output: none.
+    /// - What: measures role-graph wall duration separately from individual node intervals.
+    /// - Dependencies: begin.
+    package func beginRoutedWork() { _ = begin(.routedWork) }
+
+    /// - Input: none. Output: none.
     /// - What: starts elapsed time for committing the result or handling the failure.
     /// - Dependencies: begin.
     package func beginDelivery() { _ = begin(.delivery) }
@@ -79,8 +91,11 @@ package final class TurnTimeline: Sendable {
     func begin(_ stage: Stage) -> Date {
         state.withLock { state in
             let moment = now()
-            if !state.ended { state.open = (stage, moment) }
-            return moment
+            if !state.ended, state.open?.stage != stage {
+                _ = Self.close(&state, at: moment)
+                state.open = (stage, moment)
+            }
+            return state.open?.begin ?? moment
         }
     }
 
@@ -111,7 +126,7 @@ package final class TurnTimeline: Sendable {
     /// - Input: none. Output: none.
     /// - What: saves the interrupted stage before the caller starts final cleanup.
     /// - Dependencies: close.
-    func markInterruption() {
+    package func markInterruption() {
         state.withLock { state in
             state.interrupted = state.open?.stage ?? state.interrupted
             _ = Self.close(&state, at: now())
@@ -145,8 +160,8 @@ package final class TurnTimeline: Sendable {
             state.ended = true
             let total = max(0, moment.timeIntervalSince(start))
             let parts = Stage.allCases.compactMap { stage -> String? in
-                if stage == .queue || stage == .preparation || stage == .delivery,
-                   state.totals[stage] == nil { return nil }
+                let optionalStages: Set<Stage> = [.queue, .preparation, .serverWait, .routedWork, .delivery]
+                if optionalStages.contains(stage), state.totals[stage] == nil { return nil }
                 return "\(stage.label) \(Self.format(state.totals[stage, default: 0]))"
             }
             let explained = state.totals.values.reduce(0, +)

@@ -73,9 +73,9 @@ struct ModelProxyRotationTests {
     func transportsUseRotation() throws {
         let client = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/DirectChatClient.swift")
         let streamer = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/DirectChatStreamer.swift")
-        let state = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState.swift")
+        let state = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState+Settings.swift")
         #expect(client.contains("ModelProxyRotation.shared.session("))
         #expect(streamer.contains("ModelProxyRotation.shared.session("))
-        #expect(state.contains("ModelProxyRotation.shared.update(text: settings.httpProxy)"))
+        #expect(state.contains("ModelProxyRotation.shared.update(text: newValue.httpProxy)"))
     }
 }

@@ -54,6 +54,8 @@ package enum TransportEvent: Equatable, Sendable {
     case usage(UsageCapture)
     /// Конец ответа: причина провайдера (`stop`, `length`, `tool_calls`…).
     case finish(reason: String?)
+    /// Confirmed origin for repair statistics only; never used to route a request.
+    case repairResponseOrigin(ToolCallRepairSource)
     /// Служебная строка (повтор, смена модели, обрыв) для чата.
     case notice(String)
     /// Строка только в консоль (диагностика стрима), без заметки в сообщении.

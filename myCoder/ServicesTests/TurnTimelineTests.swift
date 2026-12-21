@@ -189,4 +189,65 @@ struct TurnTimelineTests {
             + "одобрение 0.00 · инструменты 0.00 · запись результата 0.50 · вне этапов 0.00 · оборван на этапе «модель»")
         #expect(streaming.summary(completed: false) == nil)
     }
+
+    @Test("One ordinary Direct ledger covers the composer queue, timed repair and Stop",
+          arguments: [false, true])
+    func directFromQueueThroughRepair(stops: Bool) async throws {
+        let clock = VirtualClock()
+        let enqueued = TurnTimeline.QueueStart(now: clock.now)
+        clock.spend(6)
+        let timing = TurnTimeline(queuedSince: enqueued, now: { clock.now })
+        timing.beginPreparation()
+        clock.spend(4)
+        let stats = ToolCallRepairStats()
+        let repairCount = Mutex(0)
+        let transport = SlowTransport(clock: clock)
+        let recorder = Recorder()
+        let context = ToolCallRepairContext(
+            sessionID: nil, model: "fixture", turnID: "reply", language: .english,
+            stats: stats, now: { clock.now }, log: { line in await recorder.add(.console(line)) })
+        let repairer = ChatTurnToolCallRepairer { _, _, _ in
+            let first = repairCount.withLock { count in count += 1; return count == 1 }
+            guard first else { return ([], false) }
+            let outcome = await ToolCallRepairTrace.run(
+                stage: .internalModel, wantsRepair: true, finishReason: "stop", timeout: 45, context: context
+            ) {
+                clock.spend(7)
+                if stops {
+                    withUnsafeCurrentTask { $0?.cancel() }
+                    return ToolCallRepairTrace.outcome(for: CancellationError())
+                }
+                return .timedOut
+            }
+            return (outcome.calls, outcome == .timedOut)
+        }
+        let engine = TurnEngine(
+            transport: transport, executor: SlowExecutor(clock: clock),
+            approvals: SlowApproval(clock: clock), repairer: repairer, now: { clock.now })
+        let child = Task {
+            try await engine.run(TurnRequest(messages: [], model: "fixture", toolMessageStyle: .text),
+                                 userTimeline: timing) { await recorder.add($0) }
+        }
+        switch await child.result {
+        case .success(let completion):
+            #expect(!stops && completion == .finalAnswer)
+        case .failure(let error):
+            #expect(stops && error is CancellationError)
+        }
+        let events = await recorder.events
+        #expect(events.last == (stops ? .console("🛠 repair failed: internal model in 7.0 s: cancelled · "
+            + "turns with repair by requested model fixture: 1/1") : .finished(finishReason: "stop")))
+        #expect(repairCount.withLock { $0 } == (stops ? 1 : 2))
+        timing.beginDelivery()
+        clock.spend(stops ? 0.5 : 1)
+        let summary = try #require(timing.summary(completed: !stops))
+        #expect(summary.contains(stops ? "ход прерван за 19.50" : "ход завершён за 22.00"))
+        #expect(summary.contains("ожидание в очереди 6.00 · контекст и подготовка 4.00"))
+        #expect(summary.contains(stops ? "модель 2.00 · ремонт 7.00" : "модель 4.00 · ремонт 7.00"))
+        #expect(summary.contains(stops ? "запись результата 0.50" : "запись результата 1.00"))
+        #expect(summary.contains("вне этапов 0.00"))
+        #expect(summary.contains("оборван на этапе «ремонт»") == stops)
+        #expect(timing.summary(completed: true) == nil)
+    }
+
 }

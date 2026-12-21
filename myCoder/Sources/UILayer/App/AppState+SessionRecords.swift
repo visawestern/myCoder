@@ -66,13 +66,7 @@ struct SessionRecordsState {
 extension AppState {
     package var sessions: [ChatSession] {
         get { sessionRecords.rows }
-        set {
-            let oldMode = sessionRecords.selected?.contextModeRaw
-            sessionRecords.replaceRows(newValue)
-            if oldMode != sessionRecords.selected?.contextModeRaw {
-                applyContextModeForSelectedSession()
-            }
-        }
+        set { sessionRecords.replaceRows(newValue) }
     }
 
     /// Assigning a row selects its identity; edits go through updateSessionRecord.
@@ -85,7 +79,6 @@ extension AppState {
                 presentation.projectlessBindingSelectionGeneration = UUID()
                 hideSpecWizardIfHostLeft()
             }
-            applyContextModeForSelectedSession()
         }
     }
 

@@ -2,10 +2,23 @@ import Foundation
 
 /// Режим контекста в состоянии приложения (директива 2026-12-05).
 ///
-/// Хранимые свойства режима живут в `AppState.swift`; здесь — проекции режима
-/// и выбор режима: гейт на внутреннюю модель, чтобы нерабочий режим нельзя
-/// было выбрать.
+/// В чате режим принадлежит его записи, без чата читается сохранённый дефолт.
 extension AppState {
+    package var contextMode: ContextMode {
+        get {
+            if let raw = sessionRecords.selected?.contextModeRaw, let mode = ContextMode(rawValue: raw) {
+                return mode
+            }
+            return preferences.inheritedContextMode(defaults: defaults)
+        }
+        set {
+            preferences.rememberContextMode(newValue, defaults: defaults)
+            guard let sessionID = sessionRecords.selectedID else { return }
+            updateSessionRecord(id: sessionID) { $0.contextModeRaw = newValue.rawValue }
+            databaseBridge.setSessionContextMode(sessionId: sessionID, modeRaw: newValue.rawValue)
+        }
+    }
+
     /// Режим, который реально применяется к ходу. Без назначенной внутренней
     /// модели точечный и оркестратор не работают (собирать контекст некому),
     /// поэтому ход идёт как обычный, а UI требует назначить модель.
@@ -62,33 +75,4 @@ extension AppState {
         return true
     }
 
-    /// - Input: нет — читает `selectedSession` и сохранённый глобальный дефолт.
-    /// - Output: нет — `contextMode` выставлен в режим сессии или дефолт.
-    /// - What: каждый чат помнит свой режим контекста (директива
-    ///   2026-12-05): при выборе чата применяется его сохранённый режим;
-    ///   без него — глобальный дефолт из UserDefaults (миграция легаси).
-    ///   Запись глобального дефолта при этом подавляется флагом.
-    /// - Dependencies: `ContextModeLogic.migrated`.
-    package func applyContextModeForSelectedSession() {
-        let target = ContextModeLogic.resolved(
-            sessionRaw: selectedSession?.contextModeRaw,
-            loadedRaw: nil,
-            stored: defaults.string(forKey: ContextMode.storageKey),
-            legacyPointContext: defaults.object(forKey: "com.mycoder.pointContextEnabled") as? Bool ?? true)
-        applyingContextModeFromSession = true
-        contextMode = target
-        applyingContextModeFromSession = false
-    }
-
-    /// - Input: нет — выбранная сессия и текущий `contextMode`.
-    /// - Output: нет — режим записан в запись сессии и БД.
-    /// - What: вызывается из didSet `contextMode` при пользовательском
-    ///   изменении; зеркалит `setCurrentSessionGoal`.
-    /// - Dependencies: `DatabaseBridge.setSessionContextMode`.
-    package func persistContextModeToSelectedSession() {
-        guard let sessionID = sessionRecords.selectedID else { return }
-        let raw = contextMode.rawValue
-        updateSessionRecord(id: sessionID) { $0.contextModeRaw = raw }
-        databaseBridge.setSessionContextMode(sessionId: sessionID, modeRaw: raw)
-    }
 }

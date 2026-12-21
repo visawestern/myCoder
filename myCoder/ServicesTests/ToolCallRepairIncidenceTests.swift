@@ -138,4 +138,66 @@ struct ToolCallRepairIncidenceTests {
         #expect(other.started == 1 && other.repaired == 0)
         #expect(tools.attempts.withLock { $0 } == 0)
     }
+
+    private actor ResponseScript: ChatTransport {
+        private var script: [[TransportEvent]]
+        private(set) var requests: [TurnRequest] = []
+
+        init(_ script: [[TransportEvent]]) { self.script = script }
+
+        func stream(_ request: TurnRequest) async throws -> AsyncThrowingStream<TransportEvent, Error> {
+            requests.append(request)
+            let events = script.isEmpty ? [] : script.removeFirst()
+            return AsyncThrowingStream { stream in
+                for event in events { stream.yield(event) }
+                stream.finish()
+            }
+        }
+    }
+
+    @Test("The actual responder owns the ratio; identical model names are distinct across providers",
+          arguments: [false, true])
+    func responseOriginCohorts(missingNextOrigin: Bool) async throws {
+        let stats = ToolCallRepairStats()
+        let log = Mutex<[String]>([])
+        let primary = ToolCallRepairSource(providerID: "primary", modelID: "same-model")
+        let backup = ToolCallRepairSource(providerID: "backup", modelID: "same-model")
+        let broken = String(repeating: "\u{0060}", count: 3) + "tool\n"
+            + #"{"input":"list_dir","params":{"path":"."}}"# + "\n" + String(repeating: "\u{0060}", count: 3)
+        let next: [TransportEvent] = missingNextOrigin
+            ? [.text(broken), .finish(reason: "stop")]
+            : [.text("Final answer"), .repairResponseOrigin(primary), .finish(reason: "stop")]
+        let script = ResponseScript([
+            [.notice("primary temporarily unavailable"), .text(broken),
+             .repairResponseOrigin(backup), .finish(reason: "stop")],
+            next,
+            [.text("Final answer"), .repairResponseOrigin(backup), .finish(reason: "stop")]
+        ])
+        let context = ToolCallRepairContext(
+            sessionID: nil, model: "same-model", turnID: "fixture", language: .english,
+            stats: stats, log: { line in log.withLock { $0.append(line) } })
+        let service = ToolCallRepairService(roleTarget: { nil }, journal: { _ in }, context: context)
+        let tools = NoTools()
+        let repairs = Mutex(0)
+        let engine = TurnEngine(transport: script, executor: tools, approvals: tools,
+                                repairer: service.engineRepairer { _ in
+                                    repairs.withLock { $0 += 1 }
+                                    throw URLError(.timedOut)
+                                })
+        _ = try await engine.run(TurnRequest(messages: [], model: "same-model", toolMessageStyle: .text)) { _ in }
+        let actual = await stats.incidence(model: "same-model", source: backup)
+        let other = await stats.incidence(model: "same-model", source: primary)
+        let requested = await stats.incidence(model: "same-model")
+        let requests = await script.requests
+        let trace = log.withLock { $0 }
+        #expect(actual.started == 1 && actual.repaired == 1)
+        #expect(other.started == (missingNextOrigin ? 0 : 1) && other.repaired == 0)
+        #expect(requested.started == 1 && requested.repaired == 1)
+        #expect(repairs.withLock { $0 } == (missingNextOrigin ? 2 : 1))
+        #expect(trace.filter { $0.contains("responding provider/model backup/same-model: 1/1") }.count == 1)
+        #expect(trace.filter { $0.contains("requested model same-model: 1/1") }.count == (missingNextOrigin ? 1 : 0))
+        #expect(requests.count >= 2 && requests.allSatisfy { $0.model == "same-model" })
+        #expect(tools.attempts.withLock { $0 } == 0)
+    }
+
 }

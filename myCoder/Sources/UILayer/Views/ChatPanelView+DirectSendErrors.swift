@@ -23,7 +23,8 @@ extension ChatPanelView {
         files: [FileInfo],
         images: [ClipboardImage],
         agentModeOverride: AgentMode?,
-        route: SendRoute
+        route: SendRoute,
+        userTimeline: TurnTimeline? = nil
     ) async {
             if case MimoServeError.sessionBusy = error {
                 let continuing = await MainActor.run {
@@ -67,7 +68,8 @@ extension ChatPanelView {
                             agentModeOverride: agentModeOverride,
                             retryCount: nextPlan.retryCount,
                             retryPlan: nextPlan,
-                            retryTurn: turn
+                            retryTurn: turn,
+                            retryTimeline: userTimeline
                         )
                         return
                     }

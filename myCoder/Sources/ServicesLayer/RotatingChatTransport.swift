@@ -151,9 +151,12 @@ package final class RotatingChatTransport: ChatTransport {
             try await self.attempt(target: target, request: request, continuation: continuation)
         })
         lastTarget.withLock { $0 = outcome.target }
-        lastVerifiedAnswer.withLock {
-            $0 = outcome.value.wireEvidence == .cleanTerminal
-                ? ModelAssignment(providerID: outcome.target.providerID, modelID: outcome.target.model) : nil
+        let verified = outcome.value.wireEvidence == .cleanTerminal
+            ? ModelAssignment(providerID: outcome.target.providerID, modelID: outcome.target.model) : nil
+        lastVerifiedAnswer.withLock { $0 = verified }
+        if let verified {
+            continuation.yield(.repairResponseOrigin(
+                ToolCallRepairSource(providerID: verified.providerID, modelID: verified.modelID)))
         }
         return outcome.value
     }

@@ -38,15 +38,6 @@ struct SendContextWiringTests {
         #expect(source.contains("ContextMode.allCases"))
     }
 
-    @Test("Режим контекста сохраняется между запусками")
-    func flagDefaultsOnAndPersists() throws {
-        let source = try RepoRoot.appStateSourceText
-        #expect(source.contains("var contextMode: ContextMode = .normal"))
-        #expect(source.contains("ContextMode.storageKey"))
-        #expect(source.contains("var isPointContextEnabled: Bool"))
-        #expect(source.contains("com.mycoder.pointContextEnabled"))
-    }
-
     @Test("Память проекта загружается перед компиляцией и передаётся в пакет")
     func sendPassesMemories() throws {
         let source = try RepoRoot.chatPanelSourceText

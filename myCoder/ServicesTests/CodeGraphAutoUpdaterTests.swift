@@ -50,7 +50,7 @@ struct CodeGraphAutoUpdaterTests {
         let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState+FileIndex.swift")
         #expect(source.components(separatedBy: "codeGraph.schedule(").count == 3)
         #expect(source.contains("let autoGraph = settings.indexNewFolders"))
-        let state = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState.swift")
-        #expect(state.contains("oldValue.indexNewFolders != settings.indexNewFolders"))
+        let state = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState+Settings.swift")
+        #expect(state.contains("previous.indexNewFolders != newValue.indexNewFolders"))
     }
 }

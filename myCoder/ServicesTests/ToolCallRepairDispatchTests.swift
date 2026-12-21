@@ -63,6 +63,8 @@ struct ToolCallRepairDispatchTests {
         #expect(russian.hasSuffix(" · ходов с ремонтом по исходной модели fixture: 1/2"))
         #expect(english.contains("repair timeout 45 s (spent 90.0 s)"))
         #expect(russian.contains("таймаут ремонта 45 с (прошло 90.0 с)"))
+        #expect(english.contains("limit per internal request"))
+        #expect(russian.contains("лимит на один внутренний запрос"))
     }
 
     @Test("Stop after dispatch remains an attempted repair")

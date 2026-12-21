@@ -113,14 +113,14 @@ package enum ChatExportLogic {
     /// - Output: display messages with text + tool calls, empty entries dropped.
     /// - What: a turn still being generated keeps its unfinished ```tool block
     ///   out of the text (`partialToolCall`, book 7.5).
-    /// - Dependencies: entries(from:redactToolField:), SecretRedactor.
+    /// - Dependencies: entries(from:redactToolField:), RawDiagnosticRedaction.
     package static func entries(from messages: [Message]) -> [MessageExport] {
-        entries(from: messages) { SecretRedactor.redact($0) }
+        entries(from: messages, redactToolField: RawDiagnosticRedaction.redact)
     }
 
     /// - Input: messages, a JSON-only progress flag and a redactor for typed tool fields.
     /// - Output: the existing display entries with redacted tool fields.
-    /// - What: enables structured redaction for JSON while leaving text formats unchanged.
+    /// - What: covers escaped tool values in every rich format; only JSON includes hidden progress status.
     /// - Dependencies: MessageDisplayLogic, MessageContentSanitizerLogic, ChatExportStreamingLogic.
     private static func entries(from messages: [Message], includeProgressStatus: Bool = false,
                                 redactToolField: (String) -> String) -> [MessageExport] {

@@ -4,13 +4,29 @@ import AppKit
 
 /// Язык и обновление настроек.
 extension AppState {
+    package var settings: AppSettings {
+        get { preferences.values }
+        set {
+            let previous = preferences.values
+            preferences.values = newValue
+            newValue.save(to: defaults)
+            // The process proxy belongs to the production settings domain.
+            if !Self.isRunningTests && defaults === UserDefaults.standard {
+                ModelProxyRotation.shared.update(text: newValue.httpProxy)
+            }
+            if previous.indexRepositories != newValue.indexRepositories || previous.indexNewFolders != newValue.indexNewFolders {
+                updateProjectFileIndexWatcher(for: selectedWorkspace)
+            }
+        }
+    }
+
     package var appLanguage: AppLanguage {
         AppLanguage.from(stored: settings.language)
     }
 
     /// - Input: `mutate` — мутатор копии настроек.
     /// - Output: нет.
-    /// - What: применяет мутатор к копии и публикует новый settings.
+    /// - What: применяет мутатор к копии и записывает настройки через владельца.
     /// - Dependencies: `AppSettings`.
     package func updateSettings(_ mutate: (inout AppSettings) -> Void) {
         var copy = settings

@@ -21,7 +21,8 @@ extension ChatPanelView {
         sessionID explicitSessionID: String? = nil,
         qualityGateDepth: Int = 0,
         goalVerifyDepth: Int = 0,
-        queuedSince: TurnTimeline.QueueStart? = nil
+        queuedSince: TurnTimeline.QueueStart? = nil,
+        retryTimeline: TurnTimeline? = nil
     ) async {
         let gateSessionID = explicitSessionID
             ?? retryPlan?.sessionID
@@ -39,7 +40,8 @@ extension ChatPanelView {
             retryTurn: retryTurn,
             existingUserMessageID: existingUserMessageID,
             sessionID: explicitSessionID,
-            queuedSince: queuedSince
+            queuedSince: queuedSince,
+            retryTimeline: retryTimeline
         )
         // Цель в оркестраторе создаётся только по явному запросу в задаче
         // (owner report 2026-12-07): обычное задание цель не плодит. План

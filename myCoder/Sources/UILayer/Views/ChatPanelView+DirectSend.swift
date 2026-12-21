@@ -16,9 +16,10 @@ extension ChatPanelView {
         retryTurn: TurnPhaseCenter.Turn? = nil,
         existingUserMessageID: String? = nil,
         sessionID explicitSessionID: String? = nil,
-        queuedSince: TurnTimeline.QueueStart? = nil
+        queuedSince: TurnTimeline.QueueStart? = nil,
+        retryTimeline: TurnTimeline? = nil
     ) async {
-        let directTimeline = TurnTimeline(queuedSince: queuedSince)
+        let directTimeline = retryTimeline ?? TurnTimeline(queuedSince: queuedSince)
         directTimeline.beginPreparation()
         guard let prepared = await prepareDirectSendTurn(
             text: text,
@@ -297,8 +298,9 @@ extension ChatPanelView {
                       case .retrying = center.phase(for: sendSessionID) else { return nil }
             }
             let awaitingDispatch = prepared.capturedRoute.primary != nil && appState.modelRoutingConfiguration.mode != .perRole
-            let turn = appState.beginGeneration(sessionID: sendSessionID, assistantID: assistantID,
-                                                awaitingDispatch: awaitingDispatch)
+            let turn = appState.beginGeneration(
+                sessionID: sendSessionID, assistantID: assistantID, awaitingDispatch: awaitingDispatch,
+                continuing: retryTimeline == nil ? nil : retryTurn)
             beginAssistantMessage(assistantID: assistantID, sessionID: sendSessionID,
                 retry: retryPlan != nil, phase: center.phase(for: sendSessionID) ?? .preparing,
                 contextAssemblyReport: contextAssemblyReport)
@@ -316,6 +318,8 @@ extension ChatPanelView {
         // BEFORE the route guard: a routed send never uses the composer's
         // nominal provider branch, and each node fails honestly on its own.
         if appState.modelRoutingConfiguration.mode == .perRole {
+            await MainActor.run { self.observeUserTurnTiming(directTimeline, for: turn) }
+            directTimeline.beginRoutedWork()
             // 2026-12-13: readers read the project, writers keep files and commands.
             await runPerRoleTurn(RoutedToolTurnInput(
                 assistantID: assistantID, sendSessionID: sendSessionID,
@@ -387,6 +391,7 @@ extension ChatPanelView {
 
             // ── Standard MiMo Serve branch ───────────────────────
             await MainActor.run {
+                self.observeUserTurnTiming(directTimeline, for: turn)
                 self.messageStore.update(id: assistantID) { msg in
                     msg.content = SendStatusText.thinkingPlaceholder(modelID: self.appState.effectiveSelectedModel())
                 }
@@ -405,7 +410,7 @@ extension ChatPanelView {
             await MainActor.run {
                 sseClient.onEvent = { type, payload in
                     Task { @MainActor in
-                        self.handleSSEEvent(type: type, payload: payload, turn: turn)
+                        self.handleSSEEvent(type: type, payload: payload, turn: turn, userTimeline: directTimeline)
                     }
                 }
             }
@@ -415,6 +420,7 @@ extension ChatPanelView {
             }
             
             let serverTurn = SessionModelTurn(sessionID: sessionID, options: sendOptions)
+            directTimeline.beginServerWait()
             var responseMessages = try await serverTurn.start(
                 client: appState.mimoClient,
                 parts: parts,
@@ -432,8 +438,9 @@ extension ChatPanelView {
                 let loopResult = try await runSessionToolLoop(
                     firstText: firstText, sessionID: sessionID, assistantID: assistantID, turn: turn,
                     projectRoot: capturedToolRoot, isProjectless: prepared.capturedProjectRoot.isEmpty,
-                    agentMode: agentMode, send: send
+                    agentMode: agentMode, userTimeline: directTimeline, send: send
                 )
+                directTimeline.beginDelivery()
                 let loopSummary = "limit=\(loopResult.iterationLimitReached) final=\(loopResult.finalText.count) chars"
                 await appState.environment.console.record(sessionID, "loop done \(loopSummary)")
                 if loopResult.finalText != firstText || loopResult.iterationLimitReached {
@@ -473,9 +480,11 @@ extension ChatPanelView {
                     responseMessages: responseMessages,
                     hasPendingQuestion: waitingForQuestion
                 ) {
+                    directTimeline.beginServerWait()
                     return
                 }
 
+                directTimeline.beginDelivery()
                 if !waitingForQuestion, self.currentAssistantMessageID == assistantID {
                     self.sseClient.disconnect()
                 }
@@ -503,6 +512,7 @@ extension ChatPanelView {
 
                 if self.currentAssistantMessageID == assistantID { self.appState.isLoading = false }
                 if waitingForQuestion {
+                    directTimeline.beginServerWait()
                     appState.environment.turnPhases.move(to: .awaitingApproval(tool: "question"), for: turn)
                 } else {
                     self.appState.endGeneration(turn)
@@ -524,6 +534,12 @@ extension ChatPanelView {
                 }
             }
         } catch {
+            let retryTiming: TurnTimeline?
+            if case .mimoServe = route {
+                retryTiming = directTimeline
+            } else {
+                retryTiming = nil
+            }
             await handleDirectSendError(
                 error,
                 assistantID: assistantID,
@@ -536,7 +552,8 @@ extension ChatPanelView {
                 files: files,
                 images: images,
                 agentModeOverride: agentModeOverride,
-                route: route
+                route: route,
+                userTimeline: retryTiming
             )
         }
     }

@@ -43,15 +43,56 @@ package struct ToolCallRepairService {
         self.context = context
     }
 
-    /// - Input: нет.
+    /// - Input: internal completion; tests supply a synthetic result or timeout.
     /// - Output: ремонт для `TurnEngine`.
     /// - What: передаёт исход ремонта со сведениями о таймауте в текстовый ход движка.
     /// - Dependencies: `ChatTurnToolCallRepairer`, `repair`.
-    package func engineRepairer() -> ChatTurnToolCallRepairer {
-        ChatTurnToolCallRepairer(onTurnStarted: {
+    package func engineRepairer(
+        completeInternal: @escaping ([DirectChatMessage]) async throws -> String = WebToolCallRepairLogic.internalModelCompletion
+    ) -> some TurnToolCallRepairing {
+        EngineRepairer(service: self, completeInternal: completeInternal)
+    }
+
+    private struct EngineRepairer: TurnToolCallRepairing {
+        let service: ToolCallRepairService
+        let completeInternal: ([DirectChatMessage]) async throws -> String
+
+        /// - Input: first stream receipt for this turn.
+        /// - Output: none.
+        /// - What: retains the existing requested-model cohort.
+        /// - Dependencies: ToolCallRepairStats.
+        func turnStarted() async {
+            let context = service.context
             await context.stats.recordStartedTurn(model: context.model, turnID: context.turnID)
-        }) { response, finishReason, conversation in
-            await self.repair(response: response, finishReason: finishReason, conversation: conversation)
+        }
+
+        /// - Input: verified responding provider and model.
+        /// - Output: none.
+        /// - What: counts actual responders independently of repair.
+        /// - Dependencies: ToolCallRepairStats.
+        func observedResponse(from source: ToolCallRepairSource) async {
+            let context = service.context
+            await context.stats.recordObservedResponse(from: source, turnID: context.turnID)
+        }
+
+        /// - Input: reply and context without a verified origin.
+        /// - Output: existing repair result.
+        /// - What: preserves the original route and fallback.
+        /// - Dependencies: ToolCallRepairService.
+        func repair(response: String, finishReason: String?, conversation: [DirectChatMessage])
+            async -> (calls: [WebToolCall], timedOut: Bool) {
+            await service.repair(response: response, finishReason: finishReason,
+                                 conversation: conversation, completeInternal: completeInternal)
+        }
+
+        /// - Input: reply, context and verified origin for this response.
+        /// - Output: existing repair result.
+        /// - What: attaches only diagnostic attribution.
+        /// - Dependencies: ToolCallRepairService.
+        func repair(response: String, finishReason: String?, conversation: [DirectChatMessage],
+                    source: ToolCallRepairSource?) async -> (calls: [WebToolCall], timedOut: Bool) {
+            await service.repair(response: response, finishReason: finishReason,
+                                 conversation: conversation, source: source, completeInternal: completeInternal)
         }
     }
 
@@ -67,15 +108,17 @@ package struct ToolCallRepairService {
         response: String,
         finishReason: String?,
         conversation: [DirectChatMessage],
+        source: ToolCallRepairSource? = nil,
         completeInternal: ([DirectChatMessage]) async throws -> String = WebToolCallRepairLogic.internalModelCompletion
     ) async -> (calls: [WebToolCall], timedOut: Bool) {
+        let context = self.context.attributed(to: source)
         let internalOutcome = await WebToolCallRepairLogic.tracedRepair(
             responseText: response, finishReason: finishReason, context: context, completion: completeInternal)
         // A stopped internal repair must not dispatch a second model.
         guard !Task.isCancelled else { return ([], false) }
         if !internalOutcome.calls.isEmpty { return (internalOutcome.calls, false) }
         let roleOutcome = await roleRepair(response: response, finishReason: finishReason,
-                                           conversation: conversation)
+                                           conversation: conversation, source: source)
         return (roleOutcome.calls, [internalOutcome, roleOutcome].contains(.timedOut))
     }
 
@@ -87,8 +130,9 @@ package struct ToolCallRepairService {
     ///   любой; старт, итог и длительность — строками консоли, узел роли —
     ///   в журнале маршрута.
     /// - Dependencies: `ToolCallRoleClient`, `ToolCallRepairTrace`.
-    package func roleRepair(response: String, finishReason: String?,
-                            conversation: [DirectChatMessage]) async -> ToolCallRepairOutcome {
+    package func roleRepair(response: String, finishReason: String?, conversation: [DirectChatMessage],
+                            source: ToolCallRepairSource? = nil) async -> ToolCallRepairOutcome {
+        let context = self.context.attributed(to: source)
         guard !Task.isCancelled, ToolCallRoleClient.shouldAsk(response: response),
               let target = await roleTarget(), !Task.isCancelled else { return .notNeeded }
         let request = conversation.last(where: { $0.role == "user" })?.content ?? ""

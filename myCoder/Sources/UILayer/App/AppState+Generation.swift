@@ -11,9 +11,10 @@ extension AppState {
     @MainActor
     @discardableResult
     package func beginGeneration(sessionID: String?, assistantID: String? = nil,
-                                 awaitingDispatch: Bool = false) -> TurnPhaseCenter.Turn {
+                                 awaitingDispatch: Bool = false,
+                                 continuing previousTurn: TurnPhaseCenter.Turn? = nil) -> TurnPhaseCenter.Turn {
         let center = environment.turnPhases
-        let turn = center.begin(sessionID: sessionID, assistantID: assistantID)
+        let turn = center.begin(sessionID: sessionID, assistantID: assistantID, continuing: previousTurn)
         // Direct may still be denied, or wait on quota before its first POST.
         if !awaitingDispatch { center.move(to: .requesting, for: turn) }
         if let sessionID { environment.console.store.setStatus(sessionID: sessionID, nil) }

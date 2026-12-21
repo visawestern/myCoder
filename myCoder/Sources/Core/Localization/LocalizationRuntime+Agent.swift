@@ -16,7 +16,10 @@ extension LocalizationRuntime {
         "🛠 repair done: %@ → no calls in %@ s": "🛠 ремонт готов: %@ → вызовов нет, %@ с",
         "🛠 %@: repair timeout %@ s (spent %@ s) — the turn continues with a hint to the model":
             "🛠 %@: таймаут ремонта %@ с (прошло %@ с) — ход продолжается с подсказкой модели",
+        " · limit per internal request": " · лимит на один внутренний запрос",
         "🛠 repair failed: %@ in %@ s: %@": "🛠 ремонт не удался: %@ за %@ с: %@",
         " · turns with repair by requested model %@: %@": " · ходов с ремонтом по исходной модели %@: %@",
+        " · turns with repair by responding provider/model %@: %@":
+            " · ходов с ремонтом по ответившим провайдеру/модели %@: %@",
     ]
 }

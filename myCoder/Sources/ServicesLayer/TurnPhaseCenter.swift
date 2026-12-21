@@ -24,6 +24,7 @@ package final class TurnPhaseCenter {
         let turn: Turn
         var machine: TurnPhaseMachine
         let observation: PhaseObservation
+        var onTerminal: (@MainActor (TurnPhase) -> Void)?
     }
 
     @ObservationIgnored private var entries: [String: Entry] = [:]
@@ -36,14 +37,30 @@ package final class TurnPhaseCenter {
     /// - Output: unique identity of the preparing attempt.
     /// - What: starts a fresh machine, replacing any previous attempt in this scope.
     /// - Dependencies: `TurnPhaseMachine`.
-    package func begin(sessionID: String?, assistantID: String?) -> Turn {
+    package func begin(sessionID: String?, assistantID: String?, continuing previousTurn: Turn? = nil) -> Turn {
         let turn = Turn(sessionID: sessionID, assistantID: assistantID, nonce: UUID())
         var machine = TurnPhaseMachine()
         machine.move(to: .preparing)
         let scope = sessionID ?? ""
-        let observation = entries[scope]?.observation ?? PhaseObservation()
-        store(Entry(turn: turn, machine: machine, observation: observation), for: scope)
+        let previous = entries[scope]
+        let observation = previous?.observation ?? PhaseObservation()
+        let carriesReceipt = previousTurn != nil && previous?.turn == previousTurn
+        store(Entry(turn: turn, machine: machine, observation: observation,
+                    onTerminal: carriesReceipt ? previous?.onTerminal : nil), for: scope)
+        if !carriesReceipt { previous?.onTerminal?(.cancelled) }
         return turn
+    }
+
+    /// - Input: captured attempt and private diagnostic observer.
+    /// - Output: whether the observer is bound to this exact live attempt.
+    /// - What: does not change phases or notify view observers.
+    /// - Dependencies: isActive.
+    @discardableResult
+    package func observeTerminal(for turn: Turn, _ observer: @escaping @MainActor (TurnPhase) -> Void) -> Bool {
+        let scope = turn.sessionID ?? ""
+        guard isActive(turn), entries[scope]?.onTerminal == nil else { return false }
+        entries[scope]?.onTerminal = observer
+        return true
     }
 
     /// - Input: captured scope and optionally its assistant message id.
@@ -73,7 +90,7 @@ package final class TurnPhaseCenter {
     package func move(to phase: TurnPhase, for turn: Turn) -> Bool {
         guard isActive(turn), var entry = entries[turn.sessionID ?? ""],
               entry.machine.move(to: phase) else { return false }
-        store(entry, for: turn.sessionID ?? "")
+        storeAndNotifyTerminal(entry, for: turn.sessionID ?? "")
         return true
     }
 
@@ -86,7 +103,7 @@ package final class TurnPhaseCenter {
         guard isActive(turn), var entry = entries[turn.sessionID ?? ""] else { return false }
         let previous = entry.machine.phase
         DirectTurnPhaseLogic.apply(&entry.machine, event: event, now: now)
-        if entry.machine.phase != previous { store(entry, for: turn.sessionID ?? "") }
+        if entry.machine.phase != previous { storeAndNotifyTerminal(entry, for: turn.sessionID ?? "") }
         return true
     }
 
@@ -130,6 +147,7 @@ package final class TurnPhaseCenter {
     /// - What: forgets a deleted chat and invalidates its queued callbacks.
     /// - Dependencies: none.
     package func remove(sessionID: String) {
+        // Deletion discards its diagnostic observer; do not recreate a deleted chat's log.
         store(nil, for: sessionID)
     }
 
@@ -143,6 +161,18 @@ package final class TurnPhaseCenter {
         entries.removeAll()
         for observation in observed { observation.revision &+= 1 }
         if hadActivity { activityRevision &+= 1 }
+    }
+
+    /// - Input: newly accepted phase and scope.
+    /// - Output: none.
+    /// - What: consumes the passive observer once, after updating ownership.
+    /// - Dependencies: store.
+    private func storeAndNotifyTerminal(_ value: Entry, for scope: String) {
+        var entry = value
+        let terminal = value.machine.phase.isActive ? nil : value.onTerminal
+        if terminal != nil { entry.onTerminal = nil }
+        store(entry, for: scope)
+        terminal?(entry.machine.phase)
     }
 
     /// - Input: replacement entry and its scope.

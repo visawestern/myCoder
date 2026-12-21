@@ -28,6 +28,7 @@ package class AppState: ObservableObject {
     package let layout = LayoutState()
     /// Связь с провайдерами — свой владелец (книга, п. 3.2).
     package let providerStatus = ProviderStatusState()
+    let preferences: AppPreferencesState
     package let generation = GenerationState()
     package let git = GitPanelState()
     package let sidebar = SidebarState()
@@ -52,18 +53,6 @@ package class AppState: ObservableObject {
     /// Paths the user explicitly left this session. Restarting the app forgets
     /// this, so an unfinished draft still gates chat after a relaunch.
     package var dismissedSpecWizardPaths: Set<String> = []
-    /// Режим контекста текущего чата (директива 2026-12-05): обычный/точечный/
-    /// оркестратор; прежние переключатели — проекции (см. AppState+ContextMode).
-    @Published package var contextMode: ContextMode = .normal {
-        didSet {
-            guard !applyingContextModeFromSession else { return } // применение из сессии не персистится
-            defaults.set(contextMode.rawValue, forKey: ContextMode.storageKey)
-            persistContextModeToSelectedSession()
-        }
-    }
-
-    package var applyingContextModeFromSession = false
-
     @Published package var selectedModel = ""
     @Published package var selectedProviderID = ""
     @Published package var maxTokens = true
@@ -100,21 +89,6 @@ package class AppState: ObservableObject {
                 presentation.projectlessBindingSelectionGeneration = UUID()
             }
             selectedWorkspaceDidChange(from: oldValue)
-        }
-    }
-    @Published package var settings: AppSettings {
-        didSet {
-            settings.save(to: defaults)
-            // The process proxy belongs to the production settings domain.
-            if !Self.isRunningTests && defaults === UserDefaults.standard {
-                ModelProxyRotation.shared.update(text: settings.httpProxy)
-            }
-            // «Index repositories for instant grep» переключает реальный
-            // FSEvents-watcher: выключение останавливает индексацию, включение
-            // запускает её для текущего проекта.
-            if oldValue.indexRepositories != settings.indexRepositories || oldValue.indexNewFolders != settings.indexNewFolders {
-                updateProjectFileIndexWatcher(for: selectedWorkspace)
-            }
         }
     }
     @Published package var accessLevel: AccessLevel = .askBeforeChanges {
@@ -186,7 +160,7 @@ package class AppState: ObservableObject {
     /// the runner process, so the old detector returned false in CI/local
     /// `swift test`. The shared `TestRunDetector` now also probes the
     /// swift-testing runtime classes.
-    nonisolated private static let isRunningTests: Bool = TestRunDetector.isRunningTests
+    nonisolated static let isRunningTests: Bool = TestRunDetector.isRunningTests
 
     /// Sandbox root for auxiliary per-person files (audit log, legacy
     /// registry import) when running tests. Project state itself lives in the
@@ -219,7 +193,7 @@ package class AppState: ObservableObject {
             : (defaults.object(forKey: ServerProviderCatalogStore.portKey) as? Int ?? port)
         self.mimoClient = MimoServeClient(host: initialHost, port: initialPort)
         self.defaults = defaults
-        self._settings = Published(wrappedValue: AppSettings.load(from: defaults))
+        self.preferences = AppPreferencesState(defaults: defaults)
         server.serverHost = initialHost
         server.serverPort = initialPort
         server.serverConnectionManager = MimoServeConnectionManager(client: mimoClient)
@@ -237,10 +211,7 @@ package class AppState: ObservableObject {
         if let saved = launch.customCatalog, let decoded = CustomProvider.decodeList(saved) {
             customProviders = decoded.providers.filter { !$0.type.supportsDirectAPI }
         }
-        // Миграция двух старых переключателей в один режим контекста.
-        contextMode = ContextModeLogic.migrated(
-            stored: defaults.string(forKey: ContextMode.storageKey),
-            legacyPointContext: defaults.object(forKey: "com.mycoder.pointContextEnabled") as? Bool ?? true)
+        preferences.migrateInheritedContextMode(defaults: defaults)
         layout.defaults = defaults
         layout.restore()
         inputDropdownEnabled = defaults.object(forKey: "com.mycoder.inputDropdownEnabled") as? Bool ?? true

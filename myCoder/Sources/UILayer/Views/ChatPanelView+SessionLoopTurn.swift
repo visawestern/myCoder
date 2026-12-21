@@ -27,6 +27,7 @@ extension ChatPanelView {
                                     projectRoot: String,
                                     isProjectless: Bool,
                                     agentMode: AgentMode,
+                                    userTimeline: TurnTimeline? = nil,
                                     send: @escaping (String) async throws -> String)
         async throws -> (finalText: String, iterationLimitReached: Bool) {
         var executor = ProjectWebToolExecutor.bridged(
@@ -63,7 +64,7 @@ extension ChatPanelView {
         let limit = SessionLoopOutcome()
         try await engine.run(
             TurnRequest(messages: [], model: model, toolMessageStyle: .text),
-            maxIterations: DirectTurnLoopLogic.maxIterations
+            maxIterations: DirectTurnLoopLogic.maxIterations, userTimeline: userTimeline
         ) { event in
             if case .finished(let reason) = event, reason == "iteration limit" {
                 await MainActor.run { limit.reached = true }

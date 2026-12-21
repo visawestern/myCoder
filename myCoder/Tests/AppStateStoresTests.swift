@@ -74,6 +74,29 @@ struct AppStateStoresTests {
         #expect(counter.count == 0)
     }
 
+    @Test("Сохранённые настройки наблюдает их владелец, а не всё окно")
+    func settingsNotifyOnlyTheirReadersAndPersist() {
+        let defaults = TestDefaults("settings-owner")
+        defaults.set(Data(#"{"codeFontSize":17,"wrapLongLines":false}"#.utf8), forKey: "com.mycoder.settings")
+        let state = AppState(defaults: defaults)
+        let window = ChangeCounter()
+        window.cancellable = state.objectWillChange.sink { _ in window.count += 1 }
+        let settings = Fired()
+        let previous = withObservationTracking {
+            state.settings.codeFontSize
+        } onChange: {
+            settings.count.withLock { $0 += 1 }
+        }
+        #expect(previous == 17)
+        state.updateSettings { $0.codeFontSize = 19 }
+        #expect(window.count == 0)
+        #expect(settings.value == 1)
+
+        let reopened = AppState(defaults: defaults)
+        #expect(reopened.settings.codeFontSize == 19)
+        #expect(!reopened.settings.wrapLongLines)
+    }
+
     @Test("Остальные поля AppState по-прежнему публикуют изменения")
     func publishedFieldsStillPublish() {
         let state = makeState()

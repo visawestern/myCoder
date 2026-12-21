@@ -188,6 +188,12 @@ struct RotatingChatTransportTests {
         let events = try await collect(transport.stream(TurnRequest(
             messages: [DirectChatMessage(role: "user", content: "hi")], model: "model-one")))
         #expect(events.contains(.text("second answer")))
+        let confirmedOrigins = events.compactMap { event -> ToolCallRepairSource? in
+            if case .repairResponseOrigin(let source) = event { return source }
+            return nil
+        }
+        #expect(confirmedOrigins == [ToolCallRepairSource(providerID: "p2", modelID: "model-two")])
+        #expect(events.last == .finish(reason: "stop"))
         #expect(events.contains {
             if case .notice(let text) = $0 {
                 return text.contains("model-one") && text.contains("model-two")

@@ -123,9 +123,22 @@ package struct ChatPanelView: View {
     package let sseClient = SSEClient()
     package let db = DatabaseManager.shared
 
+    private let didEvaluateFeedBody: ((String?) -> Void)?
+
     @MainActor
     package init(databaseBridge: DatabaseBridge) {
         _messageStore = StateObject(wrappedValue: MessageStore(bridge: databaseBridge))
+        didEvaluateFeedBody = nil
+    }
+
+    @MainActor
+    /// - Input: isolated store and a non-observable body probe for native acceptance.
+    /// - Output: the same chat panel and feed as the application initializer.
+    /// - What: lets a mounted native test append a message and count real feed evaluations.
+    /// - Dependencies: MessageStore, StateObject.
+    package init(messageStore: MessageStore, didEvaluateFeedBody: @escaping (String?) -> Void) {
+        _messageStore = StateObject(wrappedValue: messageStore)
+        self.didEvaluateFeedBody = didEvaluateFeedBody
     }
 
     /// Раскрытый браузер — отдельная вкладка на весь чат. Вынесено в helper,
@@ -142,6 +155,7 @@ package struct ChatPanelView: View {
         // Внутри `ForEach` эти значения обязаны быть готовыми — иначе
         // каждая строка заново пересобирает весь фид (фриз 2026-12-07).
         let feed = ChatFeedRenderLogic.snapshot(from: messageStore.messages)
+        let _ = didEvaluateFeedBody?(feed.lastMessageID)
         // Тело разбито на отдельные функции с явными типами (owner
         // 2026-12-12): одна длинная цепочка модификаторов вызывала
         // type-check timeout компилятора (`.alert`, затем `.sheet`).

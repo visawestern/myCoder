@@ -136,6 +136,7 @@ package actor TurnEngine {
             var calls: [NativeToolCall] = []
             var sawTransportFinish = false
             var finishReason: String?
+            var repairSource: ToolCallRepairSource?
             if hasLiveCards {
                 await onEvent(.toolProgress([]))
                 hasLiveCards = false
@@ -166,6 +167,8 @@ package actor TurnEngine {
                 case .finish(let reason):
                     sawTransportFinish = true
                     finishReason = reason
+                case .repairResponseOrigin(let source):
+                    repairSource = source
                 case .notice(let text):
                     await onEvent(.notice(text))
                 case .console(let line):
@@ -179,6 +182,12 @@ package actor TurnEngine {
             try Task.checkCancellation()
             let hasUnresolvedToolProgress = hasLiveCards
             await onEvent(.console(timeline.finish(.model, since: modelBegin, step: iterations)))
+            let verifiedRepairSource = sawTransportFinish ? repairSource : nil
+            if let verifiedRepairSource, let repairer {
+                try Task.checkCancellation()
+                await repairer.observedResponse(from: verifiedRepairSource)
+                try Task.checkCancellation()
+            }
             if hasLiveCards && !StreamContinuationLogic.isCutByOutputLimit(finishReason: finishReason) {
                 await onEvent(.toolProgress([]))
                 hasLiveCards = false
@@ -211,7 +220,7 @@ package actor TurnEngine {
                !StreamContinuationLogic.isCutByOutputLimit(finishReason: finishReason) {
                 let begin = timeline.begin(.repair)
                 let repair = await repairer.repair(response: text, finishReason: finishReason,
-                                                   conversation: conversation)
+                                                   conversation: conversation, source: verifiedRepairSource)
                 // Stop can arrive while either repair request is suspended.
                 // Keep that time in repair, and never present a late result as complete.
                 try Task.checkCancellation()

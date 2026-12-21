@@ -323,7 +323,6 @@ struct LocalQueryPlannerTests {
     func switchIsWired() throws {
         #expect(LocalPlannerSettings.storageKey == "com.mycoder.localQueryPlannerEnabled")
         let appSource = try RepoRoot.appStateSourceText
-        #expect(appSource.contains("ContextModeLogic.migrated"))
         #expect(appSource.contains("var isLocalQueryPlannerEnabled: Bool"))
 
         let settingsSource = try RepoRoot.sourceText(

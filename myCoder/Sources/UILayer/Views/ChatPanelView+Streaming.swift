@@ -143,7 +143,8 @@ extension ChatPanelView {
     /// - Output: нет.
     /// - What: маршрутизирует SSE-события в состояние своего чата.
     /// - Dependencies: `appState`, `messageStore`.
-    package func handleSSEEvent(type: String, payload: [String: JSONValue], turn: TurnPhaseCenter.Turn) {
+    package func handleSSEEvent(type: String, payload: [String: JSONValue], turn: TurnPhaseCenter.Turn,
+                                userTimeline: TurnTimeline? = nil) {
         guard let props = payload["properties"]?.objectValue else { return }
         let sessionID = props["sessionID"]?.stringValue ?? ""
         
@@ -276,11 +277,11 @@ extension ChatPanelView {
             
         case "session.status":
             if props["status"]?["type"] == "idle" {
-                finishStreaming(turn)
+                finishStreaming(turn, userTimeline: userTimeline)
             }
             
         case "session.idle":
-            finishStreaming(turn)
+            finishStreaming(turn, userTimeline: userTimeline)
             
             case "message.updated":
                 if let info = props["info"]?.objectValue,
@@ -346,13 +347,14 @@ extension ChatPanelView {
     /// - Output: нет.
     /// - What: завершает стриминг своего чата, не реагируя на вопрос другого.
     /// - Dependencies: `messageStore`, `appState.selectedSession`, `currentAssistantMessageID`.
-    package func finishStreaming(_ turn: TurnPhaseCenter.Turn) {
+    package func finishStreaming(_ turn: TurnPhaseCenter.Turn, userTimeline: TurnTimeline? = nil) {
         guard let assistantID = turn.assistantID,
               appState.environment.turnPhases.isActive(turn) else { return }
         let turnSessionID = turn.sessionID
         // A question pauses only its own chat. Another chat's question must not
         // keep this turn marked as streaming forever.
         guard appState.pendingQuestionRequest?.sessionID != turnSessionID else { return }
+        userTimeline?.beginDelivery()
         let ownsBuffers = currentAssistantMessageID == assistantID
         if ownsBuffers {
             appState.isLoading = false

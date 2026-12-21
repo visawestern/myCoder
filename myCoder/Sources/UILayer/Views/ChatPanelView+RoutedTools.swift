@@ -105,7 +105,7 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
             return turn.assistantID ?? ""
         }
         let id = UUID().uuidString
-        turn = view.appState.beginGeneration(sessionID: sessionID, assistantID: id)
+        turn = view.appState.beginGeneration(sessionID: sessionID, assistantID: id, continuing: turn)
         view.messageStore.append(Message(id: id, role: .assistant, content: "", isStreaming: true), to: sessionID)
         view.currentAssistantMessageID = id
         view.appState.isLoading = true

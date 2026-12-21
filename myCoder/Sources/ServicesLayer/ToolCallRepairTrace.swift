@@ -73,6 +73,17 @@ package enum ToolCallRepairDecision: Equatable {
     case attempt
 }
 
+/// Host-confirmed identifiers for diagnostics, with no endpoint, key or routing parameters.
+package struct ToolCallRepairSource: Hashable, Sendable {
+    package let providerID: String
+    package let modelID: String
+
+    package init(providerID: String, modelID: String) {
+        self.providerID = providerID
+        self.modelID = modelID
+    }
+}
+
 /// Окружение одного ремонта: куда писать строки, чей ход, какие часы.
 package struct ToolCallRepairContext {
     /// Чат, в консоль которого идут строки (nil — только `log`, если задан).
@@ -81,6 +92,7 @@ package struct ToolCallRepairContext {
     package let model: String
     /// Идентификатор хода: несколько ремонтов одного хода считаются одним ходом.
     package let turnID: String
+    package let source: ToolCallRepairSource?
     /// Язык строк консоли (nil — текущий язык интерфейса).
     package let language: AppLanguage?
     /// Счётчик ходов с ремонтом по модели.
@@ -93,6 +105,7 @@ package struct ToolCallRepairContext {
     package init(sessionID: String?,
                  model: String,
                  turnID: String,
+                 source: ToolCallRepairSource? = nil,
                  language: AppLanguage? = nil,
                  stats: ToolCallRepairStats,
                  now: @escaping () -> Date = { TurnTimeline.monotonicNow() },
@@ -100,10 +113,20 @@ package struct ToolCallRepairContext {
         self.sessionID = sessionID
         self.model = model
         self.turnID = turnID
+        self.source = source
         self.language = language
         self.stats = stats
         self.now = now
         self.log = log
+    }
+
+    /// - Input: origin observed on the current response only.
+    /// - Output: isolated repair context for that response.
+    /// - What: never reuses a previous response's attribution.
+    /// - Dependencies: ToolCallRepairContext.
+    func attributed(to source: ToolCallRepairSource?) -> Self {
+        Self(sessionID: sessionID, model: model, turnID: turnID, source: source,
+             language: language, stats: stats, now: now, log: log)
     }
 }
 
@@ -116,8 +139,12 @@ package actor ToolCallRepairStats {
         package let repaired: Int
     }
 
-    private var startedTurns: [String: Set<String>] = [:]
-    private var repairedTurns: [String: Set<String>] = [:]
+    private enum Cohort: Hashable {
+        case requested(String)
+        case responding(ToolCallRepairSource)
+    }
+    private var startedTurns: [Cohort: Set<String>] = [:]
+    private var repairedTurns: [Cohort: Set<String>] = [:]
 
     package init() {}
 
@@ -126,7 +153,15 @@ package actor ToolCallRepairStats {
     /// - What: registers one turn regardless of transport attempts.
     /// - Dependencies: startedTurns.
     package func recordStartedTurn(model: String, turnID: String) {
-        startedTurns[model, default: []].insert(turnID)
+        startedTurns[.requested(model), default: []].insert(turnID)
+    }
+
+    /// - Input: verified response origin and stable turn identifier.
+    /// - Output: none.
+    /// - What: counts independent responding providers even when their model names match.
+    /// - Dependencies: startedTurns.
+    package func recordObservedResponse(from source: ToolCallRepairSource, turnID: String) {
+        startedTurns[.responding(source), default: []].insert(turnID)
     }
 
     /// - Input: модель и идентификатор хода.
@@ -134,24 +169,30 @@ package actor ToolCallRepairStats {
     /// - What: repeated repairs count once; direct trace callers also register their turn.
     /// - Dependencies: recordStartedTurn.
     @discardableResult
-    package func recordRepair(model: String, turnID: String) -> Int {
+    package func recordRepair(model: String, turnID: String, source: ToolCallRepairSource? = nil) -> Int {
+        let requested = Cohort.requested(model)
         recordStartedTurn(model: model, turnID: turnID)
-        repairedTurns[model, default: []].insert(turnID)
-        return repairedTurns[model]?.count ?? 0
+        repairedTurns[requested, default: []].insert(turnID)
+        guard let source else { return repairedTurns[requested]?.count ?? 0 }
+        let responding = Cohort.responding(source)
+        recordObservedResponse(from: source, turnID: turnID)
+        repairedTurns[responding, default: []].insert(turnID)
+        return repairedTurns[responding]?.count ?? 0
     }
 
     /// - Input: модель.
     /// - Output: число ходов с ремонтом (0 — не было).
     /// - What: чтение счётчика без изменения.
     /// - Dependencies: repairedTurns.
-    package func turnsWithRepair(model: String) -> Int { repairedTurns[model]?.count ?? 0 }
+    package func turnsWithRepair(model: String) -> Int { repairedTurns[.requested(model)]?.count ?? 0 }
 
     /// - Input: requested model.
     /// - Output: consistent numerator and denominator under actor isolation.
     /// - What: reads one snapshot without mixing models or environments.
     /// - Dependencies: startedTurns, repairedTurns.
-    package func incidence(model: String) -> Incidence {
-        Incidence(started: startedTurns[model]?.count ?? 0, repaired: turnsWithRepair(model: model))
+    package func incidence(model: String, source: ToolCallRepairSource? = nil) -> Incidence {
+        let cohort = source.map(Cohort.responding) ?? .requested(model)
+        return Incidence(started: startedTurns[cohort]?.count ?? 0, repaired: repairedTurns[cohort]?.count ?? 0)
     }
 }
 
@@ -236,6 +277,7 @@ package enum ToolCallRepairTrace {
                                    model: String,
                                    turnsWithRepair: Int,
                                    startedTurns: Int? = nil,
+                                   source: ToolCallRepairSource? = nil,
                                    language: AppLanguage) -> String {
         let name = label(stage, language)
         let spent = seconds(duration)
@@ -246,12 +288,17 @@ package enum ToolCallRepairTrace {
         case .timedOut:
             head = format("🛠 %@: repair timeout %@ s (spent %@ s) — the turn continues with a hint to the model",
                           language, [name, String(Int(timeout.rounded())), spent])
+                + (stage == .internalModel ? format(" · limit per internal request", language, []) : "")
         case .failed(let message):
             head = format("🛠 repair failed: %@ in %@ s: %@", language, [name, spent, message])
         case .notNeeded, .skippedCutByOutputLimit, .noCalls, .repaired:
             head = format("🛠 repair done: %@ → no calls in %@ s", language, [name, spent])
         }
         let counts = startedTurns.map { "\(turnsWithRepair)/\($0)" } ?? String(turnsWithRepair)
+        if let source {
+            return head + format(" · turns with repair by responding provider/model %@: %@",
+                                 language, ["\(source.providerID)/\(source.modelID)", counts])
+        }
         return head + format(" · turns with repair by requested model %@: %@", language, [model, counts])
     }
 
@@ -286,13 +333,13 @@ package enum ToolCallRepairTrace {
             let outcome = stoppedBeforeAttempt ? Self.outcome(for: CancellationError()) : await operation()
             let duration = max(0, context.now().timeIntervalSince(startedAt))
             if !stoppedBeforeAttempt {
-                await context.stats.recordRepair(model: context.model, turnID: context.turnID)
+                await context.stats.recordRepair(model: context.model, turnID: context.turnID, source: context.source)
             }
-            let counts = await context.stats.incidence(model: context.model)
+            let counts = await context.stats.incidence(model: context.model, source: context.source)
             await context.log(resultLine(
                 stage: stage, outcome: outcome, duration: duration, timeout: timeout,
                 model: context.model, turnsWithRepair: counts.repaired, startedTurns: counts.started,
-                language: language))
+                source: context.source, language: language))
             return outcome
         }
     }

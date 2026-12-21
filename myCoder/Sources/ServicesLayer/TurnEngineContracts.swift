@@ -165,6 +165,19 @@ package protocol TurnToolCallRepairing {
     /// - Dependencies: none.
     func turnStarted() async
 
+    /// - Input: verified response origin for this round.
+    /// - Output: none.
+    /// - What: counts one observed turn for the actual responding provider and model.
+    /// - Dependencies: none.
+    func observedResponse(from source: ToolCallRepairSource) async
+
+    /// - Input: text, status, history and optional verified response origin.
+    /// - Output: the existing repair result.
+    /// - What: adds attribution only; an unknown origin uses the existing requested-model diagnostic.
+    /// - Dependencies: none.
+    func repair(response: String, finishReason: String?, conversation: [DirectChatMessage],
+                source: ToolCallRepairSource?) async -> (calls: [WebToolCall], timedOut: Bool)
+
     /// - Input: текст ответа модели, причина конца и переписка хода.
     /// - Output: вызовы ремонта и признак таймаута, если результата нет.
     /// - What: единственная точка ремонта для движка.
@@ -179,4 +192,19 @@ extension TurnToolCallRepairing {
     /// - What: ordinary repair adapters need not collect incidence statistics.
     /// - Dependencies: none.
     package func turnStarted() async {}
+
+    /// - Input: verified response origin.
+    /// - Output: none.
+    /// - What: ordinary repair adapters need not collect actual-source statistics.
+    /// - Dependencies: none.
+    package func observedResponse(from source: ToolCallRepairSource) async {}
+
+    /// - Input: text, status, history and optional verified response origin.
+    /// - Output: the existing repair result.
+    /// - What: does not change ordinary repair adapters or their behavior.
+    /// - Dependencies: repair.
+    package func repair(response: String, finishReason: String?, conversation: [DirectChatMessage],
+                        source: ToolCallRepairSource?) async -> (calls: [WebToolCall], timedOut: Bool) {
+        await repair(response: response, finishReason: finishReason, conversation: conversation)
+    }
 }
