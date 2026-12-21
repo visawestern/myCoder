@@ -1,6 +1,7 @@
 #!/bin/bash
 # Покрытие изменённых строк (книга улучшений, п. 6.5): прогон тестов с
 # покрытием, llvm-cov export в lcov и сверка с git diff против базовой ветки.
+# Измеряем коммит, поэтому исходники и тесты Swift в дереве должны совпадать с HEAD.
 #
 # Использование:
 #   ./scripts/diff-coverage.sh                 # база origin/main
@@ -12,6 +13,35 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 BASE="${1:-origin/main}"
 THRESHOLD="${THRESHOLD:-95}"
+
+if ! TARGET="$(git rev-parse --verify 'HEAD^{commit}')"; then
+    echo "Не удалось определить коммит для проверки покрытия" >&2
+    exit 1
+fi
+
+# SwiftPM компилирует рабочее дерево (включая локальные тесты), а diff
+# сравнивает коммиты. Нельзя засчитать покрытие от правки вне проверяемого SHA.
+verify_coverage_checkout() {
+    local head untracked
+    if ! head="$(git rev-parse --verify 'HEAD^{commit}')" || [ "$head" != "$TARGET" ]; then
+        echo "HEAD изменился при проверке покрытия; запусти её заново" >&2
+        return 1
+    fi
+    if ! git diff --quiet --no-ext-diff --no-textconv --no-renames "$TARGET" -- '*.swift'; then
+        echo "Файлы Swift не совпадают с коммитом $TARGET или Git не смог их сверить" >&2
+        return 1
+    fi
+    if ! untracked="$(git ls-files --others --exclude-standard -- '*.swift')"; then
+        echo "Не удалось проверить неотслеживаемые файлы Swift" >&2
+        return 1
+    fi
+    if [ -n "$untracked" ]; then
+        echo "В рабочем дереве есть неотслеживаемые файлы Swift; отчёт по $TARGET недостоверен" >&2
+        return 1
+    fi
+}
+
+verify_coverage_checkout || exit 1
 
 # Swift may leave empty macOS preference files after clearing a test suite.
 # Reuse the registered-fixture sweep, without changing coverage flags or scope.
@@ -47,6 +77,8 @@ if ! CODECOV_JSON="$(swift test --show-codecov-path 2>/dev/null)" || [ -z "$CODE
     echo "Не удалось определить путь к данным покрытия" >&2
     exit 1
 fi
+verify_coverage_checkout || exit 1
+
 CODECOV_DIR="$(dirname "$CODECOV_JSON")"
 PROFDATA="$CODECOV_DIR/default.profdata"
 BINARY="$(dirname "$CODECOV_DIR")/myCoderPackageTests.xctest/Contents/MacOS/myCoderPackageTests"
@@ -60,9 +92,9 @@ xcrun llvm-cov export -instr-profile "$PROFDATA" "$BINARY" -format=lcov > "$CODE
 
 if [ "$BASE" = "4b825dc642cb6eb9a060e54bf8d69288fbee4904" ]; then
     # Пустое дерево при первой публикации не имеет общего коммита с HEAD.
-    range=("$BASE" HEAD)
+    range=("$BASE" "$TARGET")
 else
-    range=("$BASE...HEAD")
+    range=("$BASE...$TARGET")
 fi
 echo "━━━ git diff ${range[*]}"
 # Manifests are evaluated by SwiftPM, not instrumented by swift test.
@@ -76,6 +108,8 @@ git -c core.quotePath=false diff --unified=0 --inter-hunk-context=0 \
     ':(top,exclude,literal)Package.swift' \
     ':(top,exclude,literal)vendor/SQLite.swift/Package.swift' \
     ':(top,exclude)vendor/SQLite.swift/Sources/SQLite/**' > "$CODECOV_DIR/change.diff" || exit 1
+
+verify_coverage_checkout || exit 1
 
 python3 "$ROOT/scripts/diff_coverage.py" \
     --lcov "$CODECOV_DIR/coverage.lcov" \

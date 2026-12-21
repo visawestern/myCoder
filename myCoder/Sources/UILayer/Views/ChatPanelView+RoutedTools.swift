@@ -74,20 +74,29 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
     /// - Output: нет.
     /// - What: строка «⚙️ роль → провайдер/модель…» в пузыре, пока роль
     ///   думает; ревью не затирает уже готовый ответ исполнителя.
-    /// - Dependencies: `messageStore`, `streamingText`, `GenerationLogStore`.
+    /// - Dependencies: `TurnPhaseCenter`, `MessageStore.updateLiveAssistantReply`, `GenerationLogStore`.
     package func showRouteProgress(role: ModelRole, assignment: ModelAssignment, messageID: String?) {
-        guard view.appState.environment.turnPhases.isActive(turn) else { return }
-        let sessionID = turn.sessionID
-        view.appState.environment.turnPhases.move(to: .requesting, for: turn)
-        if let sessionID {
+        let progressTurn = turn
+        let phases = view.appState.environment.turnPhases
+        guard messageID == nil || messageID == progressTurn.assistantID,
+              phases.move(to: .requesting, for: progressTurn) else { return }
+        let model = "\(assignment.providerID)/\(assignment.modelID)"
+        if let sessionID = progressTurn.sessionID {
             view.appState.environment.console.store.log(
-                sessionID: sessionID, "role \(role.displayName) → \(assignment.providerID)/\(assignment.modelID)")
+                sessionID: sessionID, "role \(role.displayName) → \(model)")
         }
+        let line = "⚙️ \(role.displayName) → \(model)…"
+        if messageID != nil {
+            let applied = view.messageStore.updateLiveAssistantReply(for: progressTurn, phases: phases) {
+                $0.content = line
+            }
+            guard applied else { return }
+        }
+        // Review does not replace the answer. Only the same panel attempt
+        // can change the label/busy status after synchronous observation.
+        guard view.currentAssistantTurn == progressTurn, phases.isActive(progressTurn) else { return }
+        if messageID != nil { view.streamingText = line }
         view.appState.isLoading = true
-        let line = "⚙️ \(role.displayName) → \(assignment.providerID)/\(assignment.modelID)…"
-        guard let messageID else { return }
-        view.streamingText = line
-        view.messageStore.update(id: messageID) { $0.content = line }
     }
 
     /// - Input: текст, id чата. - Output: нет.
@@ -116,13 +125,14 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
 
     /// - Input: id ответа. - Output: нет.
     /// - What: писатель без цикла инструментов — честная заметка в ответе.
-    /// - Dependencies: `RoutedToolTurnLogic.textOnlyNote`.
+    /// - Dependencies: `RoutedToolTurnLogic.textOnlyNote`, `MessageStore.updateLiveAssistantReply`.
     package func markWriterTextOnly(messageID: String) {
-        guard view.appState.environment.turnPhases.isActive(turn) else { return }
-        view.messageStore.update(id: messageID) { msg in
-            msg.content = L.t(RoutedToolTurnLogic.textOnlyNote)
-            msg.isFinished = true
-            msg.setStreaming(false)
+        let writerTurn = turn
+        guard messageID == writerTurn.assistantID else { return }
+        _ = view.messageStore.updateLiveAssistantReply(for: writerTurn, phases: view.appState.environment.turnPhases) {
+            $0.content = L.t(RoutedToolTurnLogic.textOnlyNote)
+            $0.isFinished = true
+            $0.setStreaming(false)
         }
     }
 

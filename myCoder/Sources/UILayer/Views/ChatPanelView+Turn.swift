@@ -482,17 +482,16 @@ extension ChatPanelView {
         // cancellation before and after each role.
         let outcome = await RoutedTurnExecutor.run(snapshot: snapshot) { role, assignment in
             Task { @MainActor in
-                guard self.currentAssistantMessageID == assistantID,
-                      self.appState.environment.turnPhases.isActive(turn) else { return }
+                let phases = self.appState.environment.turnPhases
+                guard turn.assistantID == assistantID, phases.isActive(turn) else { return }
                 let line = "⚙️ \(role.displayName) → \(assignment.providerID)/\(assignment.modelID)…"
-                if let sid = self.messageStore.sessionID(owningMessageID: assistantID)
-                    ?? self.messageStore.currentSessionID {
+                if let sid = turn.sessionID {
                     appState.environment.console.store.log(sessionID: sid, "node \(line)")
                 }
-                self.streamingText = line
-                self.messageStore.update(id: assistantID) { msg in
-                    msg.content = line
+                let applied = self.messageStore.updateLiveAssistantReply(for: turn, phases: phases) {
+                    $0.content = line
                 }
+                if applied, self.currentAssistantTurn == turn { self.streamingText = line }
             }
         }
         await MainActor.run {

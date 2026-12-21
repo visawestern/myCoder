@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import MyCoderTestSupport
 @testable import MyCoderCore
 
 /// Покрытие `ProviderAPIKeyStore` (фактически UserDefaults-стор, несмотря на имя):
@@ -7,30 +8,15 @@ import Testing
 /// ProviderAPIKeyError.notFound, удаление), getAllProviderIDs (только
 /// api_key_*-ключи), saveSecret/getSecret/deleteSecret (roundtrip + notFound).
 ///
-/// UserDefaults.standard — единственное хранилище; все ключи с префиксом
-/// тестового UUID и cleanup в defer (как SendRoutingTests с UserDefaults).
+/// Каждый тест владеет зарегистрированным TestDefaults. Синтетические ключи
+/// никогда не записываются в стандартный домен настроек приложения.
 @MainActor
 @Suite("ProviderAPIKeyStore — стор API-ключей", .serialized)
 struct ProviderAPIKeyStoreTests {
 
-    private let manager = ProviderAPIKeyStore()
-    private let tag = UUID().uuidString.prefix(8)
-    private let tracker = KeyTracker()
-
-    /// Класс-коллектор: мутации через ссылку — suite-структ неизменяема.
-    private final class KeyTracker {
-        private(set) var keys: [String] = []
-        func track(_ key: String) { keys.append(key) }
-        func cleanup() {
-            for key in keys { UserDefaults.standard.removeObject(forKey: key) }
-            keys.removeAll()
-        }
-    }
-
-    @discardableResult
-    private func track(_ key: String) -> String {
-        tracker.track(key)
-        return key
+    private let defaults = TestDefaults("provider-key-store")
+    private var manager: ProviderAPIKeyStore {
+        ProviderAPIKeyStore(defaultsSuiteName: defaults.suiteName)
     }
 
     /// ProviderAPIKeyError не Equatable — паттерн do/catch вместо #expect(throws:).
@@ -48,19 +34,15 @@ struct ProviderAPIKeyStoreTests {
         }
     }
 
-    private func cleanup() { tracker.cleanup() }
-
     // MARK: - API keys
 
     @Test("saveAPIKey/getAPIKey/hasAPIKey/deleteAPIKey: roundtrip")
     func apiKeyRoundTrip() throws {
-        defer { cleanup() }
-        let providerID = "kc-\(tag)"
-        try manager.saveAPIKey("secret-\(tag)", for: providerID)
-        track("api_key_\(providerID)")
+        let providerID = "roundtrip-provider"
+        try manager.saveAPIKey("synthetic-provider-value", for: providerID)
 
         #expect(manager.hasAPIKey(for: providerID))
-        #expect(try manager.getAPIKey(for: providerID) == "secret-\(tag)")
+        #expect(try manager.getAPIKey(for: providerID) == "synthetic-provider-value")
 
         try manager.deleteAPIKey(for: providerID)
         #expect(!manager.hasAPIKey(for: providerID))
@@ -69,44 +51,58 @@ struct ProviderAPIKeyStoreTests {
 
     @Test("getAPIKey: несуществующий провайдер — notFound")
     func apiKeyNotFound() {
-        defer { cleanup() }
-        expectNotFound { _ = try manager.getAPIKey(for: "nope-\(tag)") }
+        expectNotFound { _ = try manager.getAPIKey(for: "missing-provider") }
     }
 
     @Test("getAllProviderIDs: только api_key_* и наши провайдеры")
     func getAllProviderIDs() throws {
-        defer { cleanup() }
-        let providerID = "all-\(tag)"
+        let providerID = "listed-provider"
         try manager.saveAPIKey("k", for: providerID)
-        track("api_key_\(providerID)")
-        try manager.saveSecret("s", identifier: "sec-\(tag)")
-        track("secret_sec-\(tag)")
+        try manager.saveSecret("s", identifier: "local-password")
 
         let ids = manager.getAllProviderIDs()
         #expect(ids.contains(providerID), "api_key_* ключ даёт provider id")
-        #expect(!ids.contains("sec-\(tag)"), "secret_* не провайдер")
-        // Сторонний ключ standard-defaults не выдумывается.
-        #expect(ids.allSatisfy { !$0.isEmpty })
+        #expect(!ids.contains("local-password"), "secret_* не провайдер")
+        #expect(ids == [providerID])
     }
 
     // MARK: - Local provider passwords
 
     @Test("saveSecret/getSecret/deleteSecret: roundtrip + notFound")
     func secretRoundTrip() throws {
-        defer { cleanup() }
-        let id = "sec-\(tag)"
-        try manager.saveSecret("token-\(tag)", identifier: id)
-        track("secret_\(id)")
-        #expect(try manager.getSecret(identifier: id) == "token-\(tag)")
+        let id = "local-provider-password"
+        try manager.saveSecret("synthetic-local-password", identifier: id)
+        #expect(try manager.getSecret(identifier: id) == "synthetic-local-password")
         try manager.deleteSecret(identifier: id)
         expectNotFound { _ = try manager.getSecret(identifier: id) }
+    }
+
+    @Test("Одинаковый идентификатор провайдера не связывает два тестовых домена")
+    func sameIdentifierRemainsIsolated() throws {
+        let id = "fixture-owner"
+        try manager.saveAPIKey("synthetic-a", for: id)
+        try manager.saveSecret("synthetic-a-secret", identifier: id)
+        try withTestDefaults("provider-other-owner") { otherDefaults in
+            let other = ProviderAPIKeyStore(defaultsSuiteName: otherDefaults.suiteName)
+            #expect(!other.hasAPIKey(for: id))
+            expectNotFound { _ = try other.getSecret(identifier: id) }
+            try other.saveAPIKey("synthetic-b", for: id)
+            try other.saveSecret("synthetic-b-secret", identifier: id)
+
+            #expect(try manager.getAPIKey(for: id) == "synthetic-a")
+            #expect(try manager.getSecret(identifier: id) == "synthetic-a-secret")
+            try manager.deleteAPIKey(for: id)
+            try manager.deleteSecret(identifier: id)
+            #expect(try other.getAPIKey(for: id) == "synthetic-b")
+            #expect(try other.getSecret(identifier: id) == "synthetic-b-secret")
+        }
+        #expect(!manager.hasAPIKey(for: id))
     }
 
     // MARK: - ProviderAPIKeyError
 
     @Test("ProviderAPIKeyError: описания случаев")
     func errorDescriptions() {
-        defer { cleanup() }
         #expect(ProviderAPIKeyError.notFound.errorDescription != nil)
         #expect(ProviderAPIKeyError.decodingError.errorDescription != nil)
         #expect(ProviderAPIKeyError.encodingError.errorDescription != nil)

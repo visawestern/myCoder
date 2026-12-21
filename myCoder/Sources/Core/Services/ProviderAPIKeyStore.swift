@@ -9,17 +9,44 @@ import Foundation
 /// запущенные под тем же пользователем, и резервные копии этого каталога.
 /// Переход на Keychain — отдельное решение владельца, не молчаливая правка.
 ///
-/// Своего состояния нет (книга, п. 3.4): ключи живут в `UserDefaults`,
-/// поэтому экземпляр создаётся по месту, без общего синглтона.
+/// Ключи живут в `UserDefaults`, поэтому экземпляр создаётся по месту,
+/// без общего синглтона. По умолчанию используется штатный домен приложения.
 package final class ProviderAPIKeyStore: Sendable {
-    private var defaults: UserDefaults { .standard }
+    private let defaultsSuiteName: String?
+
+    private var defaults: UserDefaults {
+        guard let defaultsSuiteName else { return .standard }
+        guard let suite = UserDefaults(suiteName: defaultsSuiteName) else {
+            preconditionFailure("Could not open the specified defaults suite")
+        }
+        return suite
+    }
 
     /// - Input: нет.
-    /// - Output: доступ к ключам в настройках пользователя.
-    /// - What: состояния не держит.
-    /// - Dependencies: нет.
-    package init() {}
+    /// - Output: доступ к ключам в штатных настройках приложения.
+    /// - What: сохраняет стандартный домен для обычного вызова.
+    /// - Dependencies: UserDefaults.standard.
+    package init() {
+        defaultsSuiteName = nil
+    }
+
+    /// - Input: имя изолированного домена.
+    /// - Output: доступ к ключам только в выбранных настройках.
+    /// - What: не даёт тестовой записи попасть в стандартный домен.
+    /// - Dependencies: UserDefaults.
+    package init(defaultsSuiteName: String) {
+        self.defaultsSuiteName = defaultsSuiteName
+    }
     
+    /// - Input: имя поля.
+    /// - Output: строка из выбранного домена или nil.
+    /// - What: явный домен не наследует значения аргументов и общих настроек.
+    /// - Dependencies: defaults, UserDefaults.persistentDomain(forName:).
+    private func storedString(forKey key: String) -> String? {
+        guard let defaultsSuiteName else { return defaults.string(forKey: key) }
+        return defaults.persistentDomain(forName: defaultsSuiteName)?[key] as? String
+    }
+
     /// - Input: ключ и id провайдера.
     /// - Output: нет.
     /// - What: пишет ключ в defaults по `api_key_<id>`.
@@ -34,7 +61,7 @@ package final class ProviderAPIKeyStore: Sendable {
     /// - What: бросает notFound, если ключа нет.
     /// - Dependencies: `defaults`, `ProviderAPIKeyError`.
     package func getAPIKey(for providerId: String) throws -> String {
-        guard let key = defaults.string(forKey: "api_key_\(providerId)") else {
+        guard let key = storedString(forKey: "api_key_\(providerId)") else {
             throw ProviderAPIKeyError.notFound
         }
         SecretRedactor.register(key)
@@ -54,7 +81,7 @@ package final class ProviderAPIKeyStore: Sendable {
     /// - What: проверяет наличие в defaults.
     /// - Dependencies: `defaults`.
     package func hasAPIKey(for providerId: String) -> Bool {
-        defaults.string(forKey: "api_key_\(providerId)") != nil
+        storedString(forKey: "api_key_\(providerId)") != nil
     }
     
     /// - Input: нет.
@@ -62,7 +89,8 @@ package final class ProviderAPIKeyStore: Sendable {
     /// - What: фильтрует ключи `api_key_` и срезает префикс.
     /// - Dependencies: `defaults.dictionaryRepresentation`.
     package func getAllProviderIDs() -> [String] {
-        let dict = defaults.dictionaryRepresentation()
+        let dict = defaultsSuiteName.map { defaults.persistentDomain(forName: $0) ?? [:] }
+            ?? defaults.dictionaryRepresentation()
         return dict.keys.compactMap { key in
             guard key.hasPrefix("api_key_") else { return nil }
             return String(key.dropFirst("api_key_".count))
@@ -84,7 +112,7 @@ package final class ProviderAPIKeyStore: Sendable {
     /// - What: бросает notFound, если секрета нет.
     /// - Dependencies: `defaults`, `ProviderAPIKeyError`.
     package func getSecret(identifier: String) throws -> String {
-        guard let secret = defaults.string(forKey: "secret_\(identifier)") else {
+        guard let secret = storedString(forKey: "secret_\(identifier)") else {
             throw ProviderAPIKeyError.notFound
         }
         SecretRedactor.register(secret)

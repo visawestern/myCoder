@@ -258,6 +258,8 @@ class DiffCoverageGitTests(unittest.TestCase):
         self.write("scripts/diff_coverage.py", PARSER.read_text())
         vendor = Path(__file__).resolve().parents[1] / "vendor" / "SQLite.swift"
         shutil.copytree(vendor, self.root / "vendor" / "SQLite.swift")
+        # Test fixture only: the real repository tracks its pinned vendor tree.
+        self.write(".git/info/exclude", "/vendor/SQLite.swift/\n")
         guard = Path(__file__).with_name("verify_vendor_sqlite.py").read_text()
         self.write("scripts/verify_vendor_sqlite.py", guard)
         profile_dir = ".build/debug/codecov"
@@ -370,6 +372,7 @@ class DiffCoverageGitTests(unittest.TestCase):
                 self.assertEqual(foreign.read_bytes(), plistlib.dumps({}))
 
     def test_coverage_width_is_limited_only_on_verified_hosted_swift(self):
+        self.git("commit", "--allow-empty", "-qm", "base")
         wrapper, env = self.wrapper_fixture("unused\n")
         self.write("scripts/finish_test_defaults.py", "# Cleaner is covered by the adjacent fixture.\n")
         probe = self.root / "fixtures/swift"
@@ -413,6 +416,69 @@ class DiffCoverageGitTests(unittest.TestCase):
                 self.assertEqual(observed.read_text(), "test --enable-code-coverage\n")
                 self.assertIn(f"exact coverage command; width={width}", result.stdout)
                 self.assertNotIn("llvm-cov export", result.stdout)
+
+    def test_coverage_rejects_swift_not_in_the_reported_commit(self):
+        measured = self.write("Sources/Measured.swift", OLD_SWIFT)
+        original_tests = "let checksNegativeBranch = false\n"
+        changed_tests = "let checksNegativeBranch = true\n"
+        self.write("Tests/TrackedTests.swift", original_tests)
+        self.commit()
+        base = self.git("rev-parse", "HEAD").strip()
+        self.write("Sources/Measured.swift", NEW_SWIFT)
+        self.commit()
+        # The deliberately all-covered fixture must not be used to certify
+        # the commit when SwiftPM could have compiled unrelated local code.
+        lcov = f"SF:{measured}\nDA:5,1\nDA:6,1\nLF:2\nLH:2\nend_of_record\n"
+        wrapper, env = self.wrapper_fixture(lcov)
+
+        def run():
+            return subprocess.run(
+                ["bash", str(wrapper), base], check=False, capture_output=True, text=True, env=env,
+            )
+
+        self.write("notes.md", "Local non-Swift edit does not change the Swift build.\n")
+        self.assertIn("100.0% изменённых строк (порог 95%)", run().stdout)
+        self.write("Tests/TrackedTests.swift", changed_tests)
+        for stage in (False, True):
+            with self.subTest(staged=stage):
+                if stage:
+                    self.git("add", "--", "Tests/TrackedTests.swift")
+                result = run()
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("не совпадают с коммитом", result.stderr)
+                self.assertNotIn("изменённых строк (порог", result.stdout)
+                self.assertNotIn("llvm-cov export", result.stdout)
+        self.write("Tests/TrackedTests.swift", original_tests)
+        self.git("add", "--", "Tests/TrackedTests.swift")
+        self.write("Tests/UntrackedTests.swift", changed_tests)
+        untracked = run()
+        self.assertEqual(untracked.returncode, 1, untracked.stdout + untracked.stderr)
+        self.assertIn("неотслеживаемые файлы Swift", untracked.stderr)
+        self.assertNotIn("изменённых строк (порог", untracked.stdout)
+        self.assertNotIn("llvm-cov export", untracked.stdout)
+
+    def test_coverage_rejects_a_commit_switch_during_profile_lookup(self):
+        source = self.write("Measure.swift", "func measure() -> Int { 0 }\n")
+        self.commit()
+        base = self.git("rev-parse", "HEAD").strip()
+        self.write("Measure.swift", "func measure() -> Int { 1 }\n")
+        self.commit()
+        wrapper, env = self.wrapper_fixture(f"SF:{source}\nDA:1,1\nLF:1\nLH:1\nend_of_record\n")
+        self.write(
+            "fixtures/swift",
+            '#!/bin/bash\n'
+            'set -e\n'
+            '[[ "$*" == "test --show-codecov-path" ]] || exit 98\n'
+            'git commit --allow-empty -qm switch-revision\n'
+            'printf "%s\\n" "$FIXTURE_JSON"\n',
+        )
+        result = subprocess.run(
+            ["bash", str(wrapper), base], check=False, capture_output=True, text=True, env=env,
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("HEAD изменился", result.stderr)
+        self.assertNotIn("llvm-cov export", result.stdout)
+        self.assertNotIn("изменённых строк (порог", result.stdout)
 
     def test_coverage_path_lookup_failure_does_not_use_existing_products(self):
         source = self.write("Measure.swift", "func measure() -> Int { 0 }\n")
