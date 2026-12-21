@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
 import MyCoderTestSupport
 
 /// Событийная шина приложения: порядок seq, пробуждение long-poll,
