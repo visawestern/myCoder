@@ -30,7 +30,8 @@ package enum ProviderHealthLogic {
 
     /// - Input: ошибка хода и «сейчас».
     /// - Output: состояние провайдера.
-    /// - What: лимит/квота → limited на 5 минут, 401/403 → ключ, 404 →
+    /// - What: лимит/квота (включая явную квоту в 403) → limited на 5 минут,
+    ///   отказ 401/403 → ключ, 404 →
     ///   недоступен, 5xx/сеть → недоступен, отмена → ok.
     /// - Dependencies: `ModelRotationLogic.classify`, `ChatConsoleLog.shortError`, `diagnosticPreview`.
     package static func classify(error: Error, now: Date = Date()) -> ProviderHealthState {
@@ -38,6 +39,11 @@ package enum ProviderHealthLogic {
         if let chat = error as? DirectChatError {
             switch chat {
             case .http(let status, let body):
+                // Keep the dot aligned with rotation for providers that use
+                // 403 for quota. A bare "insufficient scope" is a denial.
+                if status == 403, case .limit(let claimed) = ModelRotationLogic.classify(chat, now: now) {
+                    return .limited(until: now.addingTimeInterval(recheckInterval), claimedReset: claimed)
+                }
                 if status == 401 || status == 403 { return .keyRejected }
                 if status == 404 { return .unavailable(reason: "HTTP 404 (model)") }
                 if status == 429 || status == 402 || ModelRotationLogic.mentionsLimit(body) {

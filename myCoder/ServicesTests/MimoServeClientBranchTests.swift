@@ -78,14 +78,41 @@ struct MimoServeClientBranchTests {
         let options = MessageSendOptions(agent: "build", modelID: "fixture-model", providerID: "fixture-provider")
         let expectedBytes = try options.requestBody(parts: parts).encoded().count
         let trace = SendableBox<[String]>([])
+        let warnings = SendableBox<[String]>([])
 
-        let messages = try await client(h).sendMessage(
-            sessionID: "fixture-session-no-log", parts: parts, options: options,
-            recordRequestTrace: { entry in trace.mutate { $0.append(entry) } }
-        )
+        let messages = try await AppLog.$failureSink.withValue({ entry in warnings.mutate { $0.append(entry) } }) {
+            try await client(h).sendMessage(
+                sessionID: "fixture-session-no-log", parts: parts, options: options,
+                recordRequestTrace: { entry in trace.mutate { $0.append(entry) } }
+            )
+        }
 
         #expect(messages.first?.textContent == "hi")
         #expect(trace.value == ["[MiMo REQ] POST bodyBytes=\(expectedBytes)"])
+        #expect(warnings.value.isEmpty)
+    }
+
+    @Test("Unrecognized MiMo response logs its byte count, not its body", arguments: [
+        "Пример 🐱 synthetic-response-value",
+        #"{"parts":"unexpected","note":"synthetic-response-value with \u2699 and slash\/"}"#,
+        String(repeating: "a", count: 285) + "synthetic-response-value",
+    ])
+    func sendUnrecognizedResponseLogsOnlyByteCount(_ body: String) async throws {
+        let h = host()
+        let data = Data(body.utf8)
+        FakeProtocol.register(host: h, status: 200, body: data)
+        let warnings = SendableBox<[String]>([])
+
+        let messages = try await AppLog.$failureSink.withValue({ entry in warnings.mutate { $0.append(entry) } }) {
+            try await client(h).sendMessage(
+                sessionID: "fixture-session", parts: [.text("fixture prompt")],
+                options: MessageSendOptions(agent: "build"),
+                recordRequestTrace: { _ in }
+            )
+        }
+
+        #expect(messages.isEmpty)
+        #expect(warnings.value == ["⚠️ Decode MiMo response (\(data.count) bytes) failed: emptyResponse"])
     }
 
     @Test("sendMessage: ответ true → пустой массив")

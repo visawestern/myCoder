@@ -41,6 +41,38 @@ struct ProviderHealthLogicTests {
         #expect(ProviderHealthLogic.classify(error: CancellationError(), now: now) == .ok)
     }
 
+    @MainActor
+    @Test("An explicit 403 quota stays yellow until a fresh success for that provider")
+    func forbiddenQuotaHealthProjection() {
+        let store = ProviderHealthStore()
+        let status = DirectChatError.http(status: 403, body: "free_tier_limit [retry-after: 40000]")
+        let state = ProviderHealthLogic.classify(error: status, now: now)
+        let until = now.addingTimeInterval(300)
+        let claimed = now.addingTimeInterval(40_000)
+        #expect(state == .limited(until: until, claimedReset: claimed))
+        store.record(ProviderHealthReport(providerID: "B", state: .ok, dispatchedAt: now.addingTimeInterval(1)))
+        store.record(ProviderHealthReport(providerID: "A", state: state, dispatchedAt: now))
+        let a = store.state(for: "A")
+        #expect(ProviderHealthLogic.level(for: a) == .warning)
+        #expect(ProviderHealthLogic.level(for: store.state(for: "B")) == .ok)
+        #expect(ProviderHealthLogic.label(for: a, now: now.addingTimeInterval(1)).contains("4:59"))
+        #expect(ProviderHealthLogic.tooltipRefreshDates(for: a, now: now).last == until)
+        #expect(ProviderHealthLogic.label(for: a, now: until).contains(
+            L.t("Limit reached; awaiting a fresh provider response")))
+        store.record(ProviderHealthReport(providerID: "A", state: .ok, dispatchedAt: until))
+        #expect(ProviderHealthLogic.level(for: store.state(for: "A")) == .ok)
+    }
+
+    @Test("403 insufficient scope does not look like quota; 401 stays a credential error")
+    func credentialRejectionRemainsDistinct() {
+        for body in ["", "insufficient_scope", "insufficient permissions [retry-after: 300]"] {
+            let error = DirectChatError.http(status: 403, body: body)
+            #expect(ProviderHealthLogic.classify(error: error, now: now) == .keyRejected)
+        }
+        let unauthorized = DirectChatError.http(status: 401, body: "free_tier_limit")
+        #expect(ProviderHealthLogic.classify(error: unauthorized, now: now) == .keyRejected)
+    }
+
     @Test("Точка: серым без данных, зелёная после успеха, красная после отказа")
     func levels() {
         #expect(ProviderHealthLogic.level(for: nil) == .unknown)

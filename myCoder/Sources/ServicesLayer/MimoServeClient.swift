@@ -264,7 +264,8 @@ open class MimoServeClient {
                 return [MimoMessageResponse(info: info, parts: [.text(answer)])]
             }
         }
-        AppLog.append("⚠️ Mimo serve response has no recognizable messages (\(responseData.count) bytes): \(text.prefix(300))")
+        // Never include a body preview: truncation can split a sensitive value.
+        AppLog.reportFailure("Decode MiMo response (\(responseData.count) bytes)", error: MimoServeError.emptyResponse)
         return []
     }
 

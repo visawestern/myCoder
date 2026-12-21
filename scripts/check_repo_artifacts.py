@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only guard against committing local tool state or generated SQLite."""
+"""Read-only guard against committing local tool state, builds, or SQLite."""
 
 import argparse
 import json
@@ -10,6 +10,9 @@ import sys
 
 
 CACHE_PARTS = {b".repowise", b".codegraph", b".mycoder", b"__pycache__"}
+# Generated directories listed in .gitignore can still be force-added.
+BUILD_OUTPUT_DIRS = {b".build", b".build-concurrency-audit", b".swiftpm",
+                     b"DerivedData", b"myCoder.app"}
 SQLITE_SIDECARS = tuple(
     extension + suffix
     for extension in (b".db", b".sqlite", b".sqlite3")
@@ -67,6 +70,8 @@ def inspect(revisions):
                     continue
                 if CACHE_PARTS.intersection(parts) or path.lower().endswith(SQLITE_SIDECARS):
                     reason = "локальный кэш или журнал SQLite"
+                elif BUILD_OUTPUT_DIRS.intersection(parts[:-1]):
+                    reason = "локальный результат сборки"
                 elif mode in (b"100644", b"100755") and size >= len(SQLITE_HEADER):
                     if oid not in checked:
                         checked[oid] = has_sqlite_header(process, oid, size)
@@ -107,7 +112,7 @@ def main(argv=None):
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Не удалось проверить артефакты: {error}", file=sys.stderr)
         return 2
-    print(f"Проверено деревьев Git: {len(revisions)}. Локальные базы и кэши не найдены.")
+    print(f"Проверено деревьев Git: {len(revisions)}. Локальные базы, кэши и результаты сборки не найдены.")
     return 0
 
 

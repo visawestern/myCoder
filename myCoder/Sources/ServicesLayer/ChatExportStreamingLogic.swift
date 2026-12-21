@@ -90,14 +90,14 @@ package enum ChatExportStreamingLogic {
     /// - Output: true — это вызов инструмента с callID, у которого нет
     ///   результата ни в памяти, ни в хранилище.
     /// - What: вызов, записанный при старте (`result == nil`) и не получивший
-    ///   результата. Вызов из истории с метаданными `toolResultMeta` уже
-    ///   сохранён целиком (его результат мог быть пустым) и незаконченным не
-    ///   считается; вызов без callID не сопоставить с результатом — тоже.
+    ///   результата. Метаданные lite-истории есть даже у вызова без
+    /// результата; только hasStoredResult подтверждает сохранённый
+    /// результат (включая пустую строку). Вызов без callID не сопоставить.
     /// - Dependencies: `MessagePartContent`, `Message.toolResultMeta`.
     package static func isUnfinishedCall(_ part: MessagePartContent, in message: Message) -> Bool {
         guard case .toolCall(_, _, let result, let callID) = part, result == nil,
               let callID, !callID.isEmpty else { return false }
-        return message.toolResultMeta[callID] == nil
+        return message.toolResultMeta[callID]?.hasStoredResult != true
     }
 
     /// - Input: часть сообщения и само сообщение.

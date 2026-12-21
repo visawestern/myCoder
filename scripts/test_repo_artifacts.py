@@ -95,6 +95,30 @@ class RepoArtifactTests(unittest.TestCase):
         self.assertIn(f"локальный кэш или журнал SQLite: {name!r}", result.stderr)
         self.assertNotIn("fixture payload", result.stderr)
 
+    def test_forced_build_outputs_are_rejected_without_rejecting_similar_sources(self):
+        names = (
+            ".build/debug/myCoder",
+            "example/.build-concurrency-audit/output",
+            "example/.swiftpm/cache/index",
+            "example/DerivedData/Build/Products/myCoder",
+            "myCoder.app/Contents/MacOS/myCoder",
+        )
+        allowed = "docs/myCoder.application.md"
+        with (self.root / ".gitignore").open("a") as rules:
+            rules.write(".build/\n.build-concurrency-audit/\n.swiftpm/\nDerivedData/\nmyCoder.app/\n")
+        self.put(allowed, "Notes about the packaged app")
+        for name in names:
+            self.put(name, bytes(range(32)))
+            self.assertEqual(self.git("check-ignore", name).strip(), name)
+        self.commit("Allowed source name", ".gitignore", allowed)
+        self.assertEqual(self.check().returncode, 0)
+        self.commit("Force-added ignored build outputs", *names)
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        for name in names:
+            self.assertIn(f"локальный результат сборки: {name!r}", result.stderr)
+        self.assertNotIn(allowed, result.stderr)
+
     def test_add_then_remove_in_one_push_still_checks_the_introducing_commit(self):
         path = self.database("runtime")
         introduced = self.commit("Unintended temporary data", "runtime")

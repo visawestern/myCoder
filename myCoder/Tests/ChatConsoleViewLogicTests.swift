@@ -77,6 +77,32 @@ struct ChatConsoleViewLogicTests {
         #expect(result.map(\.text) == ["⚙︎ call write_file path=a.html", "✓ write_file → 20 B"])
     }
 
+    @Test("A reused console never applies the previous chat's filters to restored entries")
+    func filtersBelongToChat() {
+        var selected = ChatConsoleFilters(sessionID: "chat-a")
+        selected.query = "needle"
+        selected.kinds = [.warning]
+
+        let a = selected.scoped(to: "chat-a")
+        let current = entries(["⚠︎ needle", "⚠︎ unrelated", "← reply needle"])
+        #expect(ChatConsoleViewLogic.filtered(current, query: a.query, kinds: a.kinds).map(\.text)
+                == ["⚠︎ needle"])
+
+        // The first render of a new chat may precede the panel's onChange.
+        let b = selected.scoped(to: "chat-b")
+        #expect(b.query.isEmpty)
+        #expect(b.kinds.isEmpty)
+        let restored = entries(["→ restored request", "← restored reply"], previous: 2)
+        let visible = ChatConsoleViewLogic.filtered(restored, query: b.query, kinds: b.kinds)
+        #expect(visible.map(\.text) == restored.map(\.text))
+        #expect(ChatConsoleViewLogic.rows(visible).first == .marker(.previousRun))
+
+        selected = b
+        selected.kinds = [.reply]
+        #expect(selected.scoped(to: "chat-b").kinds == [.reply])
+        #expect(selected.scoped(to: "chat-a").kinds.isEmpty)
+    }
+
     @Test("у каждого чипа своя подпись, обычные строки чипа не имеют")
     func chipTitles() {
         let kinds = ChatConsoleViewLogic.filterKinds

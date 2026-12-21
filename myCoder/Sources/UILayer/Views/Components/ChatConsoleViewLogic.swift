@@ -34,6 +34,25 @@ package enum ChatConsoleRow: Identifiable, Equatable {
     }
 }
 
+/// The console view can outlive a selected chat. Its filters cannot.
+package struct ChatConsoleFilters {
+    private let sessionID: String
+    package var query = ""
+    package var kinds: Set<ChatConsoleLineKind> = []
+
+    package init(sessionID: String) {
+        self.sessionID = sessionID
+    }
+
+    /// - Input: the session whose console is being rendered or edited.
+    /// - Output: a selection owned by that session.
+    /// - What: resets grep and chips together before displaying another chat.
+    /// - Dependencies: none.
+    package func scoped(to sessionID: String) -> Self {
+        self.sessionID == sessionID ? self : Self(sessionID: sessionID)
+    }
+}
+
 /// Чистая логика консоли чата: чипы-фильтры по виду строки и разметка
 /// истории прошлых запусков. Вынесена из вью ради тестов без UI.
 package enum ChatConsoleViewLogic {

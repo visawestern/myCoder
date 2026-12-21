@@ -55,14 +55,13 @@ package struct ChatConsolePanel: View {
     /// Единое состояние хода (книга, п. 4.3): фаза рядом со статусом.
     /// Фазы хода приложения (`@Observable`: смена фазы перерисует панель).
     private var phases: TurnPhaseCenter { appState.environment.turnPhases }
-    @State private var filterText = ""
-    /// Выбранные чипы-фильтры; пусто — показываются все виды строк.
-    @State private var kindFilter: Set<ChatConsoleLineKind> = []
+    @State private var filters: ChatConsoleFilters
 
     package init(console: ChatConsole, sessionID: String) {
         self.console = console
         self.sessionID = sessionID
         self._store = ObservedObject(wrappedValue: console.store)
+        self._filters = State(initialValue: ChatConsoleFilters(sessionID: sessionID))
     }
 
     private static let background = Color(red: 0.02, green: 0.04, blue: 0.02)
@@ -86,8 +85,10 @@ package struct ChatConsolePanel: View {
     /// Подпись фазы хода (nil у терминальных фаз и без данных).
     private var phaseLabel: String? { phases.label(for: sessionID) }
     package var allEntries: [GenerationLogEntry] { store.entries(sessionID: sessionID) }
+    private var activeFilters: ChatConsoleFilters { filters.scoped(to: sessionID) }
     private var visibleEntries: [GenerationLogEntry] {
-        ChatConsoleViewLogic.filtered(allEntries, query: filterText, kinds: kindFilter)
+        let current = activeFilters
+        return ChatConsoleViewLogic.filtered(allEntries, query: current.query, kinds: current.kinds)
     }
 
     package var body: some View {
@@ -102,7 +103,7 @@ package struct ChatConsolePanel: View {
         }
         .background(Self.background)
         .accessibilityIdentifier("chatConsolePanel")
-        .onChange(of: sessionID) { _, _ in filterText = "" }
+        .onChange(of: sessionID) { _, _ in filters = activeFilters }
         .task(id: sessionID) { [sessionID] in await console.loadPreviousRun(sessionID: sessionID) }
     }
 
@@ -138,7 +139,14 @@ package struct ChatConsolePanel: View {
             Text(verbatim: "grep>")
                 .interfaceFont(size: 11, design: .monospaced)
                 .foregroundColor(Self.dim)
-            TextField("", text: $filterText)
+            TextField("", text: Binding(
+                get: { activeFilters.query },
+                set: {
+                    var current = activeFilters
+                    current.query = $0
+                    filters = current
+                }
+            ))
                 .textFieldStyle(.plain)
                 .interfaceFont(size: 11, design: .monospaced)
                 .foregroundColor(Self.green)
@@ -164,10 +172,12 @@ package struct ChatConsolePanel: View {
     /// - What: выбранный чип залит цветом вида; нажатие добавляет/убирает вид.
     /// - Dependencies: `ChatConsoleViewLogic.chipTitle`, `HandCursorButtonStyle`.
     private func chip(_ kind: ChatConsoleLineKind) -> some View {
-        let selected = kindFilter.contains(kind)
+        let selected = activeFilters.kinds.contains(kind)
         let title = ChatConsoleViewLogic.chipTitle(kind)
         return Button {
-            kindFilter.formSymmetricDifference([kind])
+            var current = activeFilters
+            current.kinds.formSymmetricDifference([kind])
+            filters = current
         } label: {
             Text(title)
                 .interfaceFont(size: 10, design: .monospaced)

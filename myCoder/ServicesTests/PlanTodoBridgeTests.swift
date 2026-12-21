@@ -12,14 +12,16 @@ struct PlanTodoBridgeTests {
     private let now: Int64 = 1_700_000_000
 
     private func makeRoot() throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("mimo-plantodo-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
+        // The executor uses its default DB owner; never let this fixture select
+        // a real home when the process was not recognized as a test runner.
+        try #require(TestRunDetector.isRunningTests)
+        return try TestDatabaseScratch.directory("mimo-plantodo")
     }
 
     private func seedPlan(root: URL) throws -> String {
-        let manager = try TestDatabaseScratch.manager(forProjectPath: root.path)
+        // The tool's implicit reader and writer are both bound to the
+        // runner-isolated default DB, not TestDatabaseScratch's per-project home.
+        let manager = try ProjectDatabaseManager.manager(forProjectPath: root.path)
         let store = manager.makeSpecStore()
         let projectID = ProjectIdentityLogic.projectID(for: root.path)
         let revision = try store.appendRevision(
@@ -101,10 +103,24 @@ struct PlanTodoBridgeTests {
         #expect(PlanTodoBridge.mergedText(sessionTodos: [], planItems: []) == "[]")
     }
 
+    @Test("The seeded plan is visible to the default DB reader only in its own project")
+    func seededPlanIsScopedToProject() throws {
+        let root = try makeRoot()
+        defer { TestDatabaseScratch.cleanup(root) }
+        let other = try makeRoot()
+        defer { TestDatabaseScratch.cleanup(other) }
+        _ = try seedPlan(root: root)
+
+        let result = PlanTodoBridge.planItems(projectPath: root.path)
+        #expect(result.map(\.id) == ["T1", "T2", "T3"])
+        #expect(result.first(where: { $0.id == "T2" })?.dependsOn == ["T1"])
+        #expect(PlanTodoBridge.planItems(projectPath: other.path).isEmpty)
+    }
+
     @Test("todo_read exposes the active plan of the project")
     func todoReadShowsPlan() async throws {
         let root = try makeRoot()
-        defer { ProjectDatabaseManager.evictProject(projectPath: root.path) }
+        defer { TestDatabaseScratch.cleanup(root) }
         _ = try seedPlan(root: root)
 
         let exec = ProjectWebToolExecutor(projectRoot: root.path, accessLevel: .fullAccess)
@@ -118,7 +134,7 @@ struct PlanTodoBridgeTests {
     @Test("todo_read lists the session checklist next to the plan")
     func todoReadShowsChecklist() async throws {
         let root = try makeRoot()
-        defer { ProjectDatabaseManager.evictProject(projectPath: root.path) }
+        defer { TestDatabaseScratch.cleanup(root) }
         _ = try seedPlan(root: root)
 
         let exec = ProjectWebToolExecutor(projectRoot: root.path, accessLevel: .fullAccess)
@@ -134,7 +150,7 @@ struct PlanTodoBridgeTests {
     @Test("todo_update rejects a pending task and only closes a running task after matching work")
     func todoUpdateMovesPlanTask() async throws {
         let root = try makeRoot()
-        defer { ProjectDatabaseManager.evictProject(projectPath: root.path) }
+        defer { TestDatabaseScratch.cleanup(root) }
         let projectID = try seedPlan(root: root)
         let exec = ProjectWebToolExecutor(projectRoot: root.path, sessionId: UUID().uuidString, accessLevel: .fullAccess)
         let skipped = await exec.execute(WebToolCall(name: "todo_update", arguments: [
@@ -152,7 +168,7 @@ struct PlanTodoBridgeTests {
         #expect(result.contains("completed with evidence: todo T2"))
         #expect(result.contains("write_file"))
 
-        let store = try TestDatabaseScratch.manager(forProjectPath: root.path).makeSpecStore()
+        let store = try ProjectDatabaseManager.manager(forProjectPath: root.path).makeSpecStore()
         let revision = try #require(try store.latestRevision(projectID: projectID))
         let nodes = try store.nodes(revisionID: revision.id)
         #expect(nodes.first(where: { $0.externalKey == "T2" })?.status == "done")
@@ -162,7 +178,7 @@ struct PlanTodoBridgeTests {
     @Test("todo_update may not start a task out of order")
     func todoUpdateRespectsPlanOrder() async throws {
         let root = try makeRoot()
-        defer { ProjectDatabaseManager.evictProject(projectPath: root.path) }
+        defer { TestDatabaseScratch.cleanup(root) }
         _ = try seedPlan(root: root)
 
         let exec = ProjectWebToolExecutor(projectRoot: root.path, accessLevel: .fullAccess)
