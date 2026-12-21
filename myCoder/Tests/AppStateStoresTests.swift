@@ -4,6 +4,7 @@ import Combine
 import Observation
 import Synchronization
 @testable import myCoder
+@testable import MyCoderUI
 import MyCoderTestSupport
 
 /// Книга, п. 3.2: у раскладки окна и связи с провайдерами свои владельцы
@@ -128,10 +129,10 @@ struct AppStateStoresTests {
         #expect(counter.count > 0)
     }
 
-    @Test("Выбор того же чата не обновляет всё окно")
-    func selectingSameChatIsSilent() throws {
+    @Test("Selection updates only its readers and a saved goal is not navigation")
+    func selectingAndEditingHaveSeparateOwners() throws {
         let db = DatabaseManager.createInMemory()
-        let state = AppState(defaults: TestDefaults("same-selection-owner"), databaseBridge: DatabaseBridge(db: db))
+        let state = AppState(defaults: TestDefaults("chat-selection-owner"), databaseBridge: DatabaseBridge(db: db))
         let current = ChatSession(id: "a", title: "Current title")
         let stale = ChatSession(id: current.id, title: "Stale title")
         let other = ChatSession(id: "b")
@@ -143,30 +144,147 @@ struct AppStateStoresTests {
 
         let counter = ChangeCounter()
         counter.cancellable = state.objectWillChange.sink { _ in counter.count += 1 }
+        let goal = observe { state.currentSessionGoal }
+        let rows = observe { state.sessions.map(\.id) }
+        let navigation = observe { state.selectedSessionID }
         state.selectedSession = stale
         #expect(state.selectedSession?.title == current.title)
-        #expect(counter.count == 0)
+        #expect(goal.value == 0 && rows.value == 0 && navigation.value == 0)
 
         state.setCurrentSessionGoal("Persisted goal")
         #expect(state.currentSessionGoal == "Persisted goal")
         #expect(state.sessions.first?.sessionGoal == "Persisted goal")
         #expect(try db.getSessionGoal(sessionId: current.id) == "Persisted goal")
-        #expect(counter.count > 0)
+        #expect(goal.value == 1 && rows.value == 1 && navigation.value == 0)
 
-        let afterGoal = counter.count
-        state.selectedSession = stale
-        #expect(counter.count == afterGoal)
-        #expect(state.currentSessionGoal == "Persisted goal")
-
+        let newSelection = observe { state.selectedSession }
+        let stableRows = observe { state.sessions }
         state.selectedSession = other
         #expect(state.selectedSession?.id == other.id)
-        #expect(counter.count > afterGoal)
+        #expect(newSelection.value == 1 && stableRows.value == 0 && navigation.value == 1)
 
         state.selectedSession = nil
-        #expect(state.selectedSession == nil)
-        let afterDeselect = counter.count
+        #expect(state.selectedSession == nil && state.selectedSessionID == nil)
         state.selectedSession = nil
-        #expect(counter.count == afterDeselect)
+        #expect(counter.count == 0)
+    }
+
+    @Test("Editing another chat wakes its list but not the selected record or a different window")
+    func editingBackgroundChatKeepsCurrentSelectionQuiet() {
+        let bridge = DatabaseBridge(db: .createInMemory())
+        let state = AppState(defaults: TestDefaults("background-chat-owner"), databaseBridge: bridge)
+        let otherWindow = AppState(defaults: TestDefaults("background-chat-foreign"), databaseBridge: bridge)
+        let active = ChatSession(id: "active", title: "Visible")
+        let background = ChatSession(id: "background", title: "Before")
+        state.sessions = [active, background]
+        state.selectedSession = active
+        otherWindow.sessions = [background]
+        otherWindow.selectedSession = background
+
+        let rows = observe { state.sessions }
+        let title = observe { state.selectedSession?.title }
+        let navigation = observe { state.selectedSessionID }
+        let foreign = observe { otherWindow.selectedSession?.title }
+        let counter = ChangeCounter()
+        counter.cancellable = state.objectWillChange.sink { _ in counter.count += 1 }
+        state.updateSessionRecord(id: background.id) { $0.title = "After" }
+
+        #expect(state.sessions.last?.title == "After")
+        #expect(state.selectedSession?.title == "Visible")
+        #expect(otherWindow.selectedSession?.title == "Before")
+        #expect(rows.value == 1 && title.value == 0 && navigation.value == 0 && foreign.value == 0)
+        #expect(counter.count == 0)
+    }
+
+    @Test("Reentrant list edits can reorder or remove the updated target without retargeting", arguments: [false, true])
+    func observationDoesNotRetargetChatEdits(removeTarget: Bool) {
+        let state = AppState(defaults: TestDefaults("session-reentrant-edit"), databaseBridge: DatabaseBridge(db: .createInMemory()))
+        let a = ChatSession(id: "a", title: "Other")
+        let b = ChatSession(id: "b", title: "Before")
+        state.sessions = [a, b]
+        state.selectedSession = a
+        let callbacks = Fired()
+        withObservationTracking {
+            _ = state.sessions
+        } onChange: {
+            let first = callbacks.count.withLock { count in
+                count += 1
+                return count == 1
+            }
+            guard first else { return } // Bound a broken implementation's recursive callback.
+            MainActor.assumeIsolated {
+                // Rebuild from live values; the target is no longer at its earlier offset.
+                let live = state.sessions
+                state.sessions = removeTarget ? Array(live.prefix(1)) : Array(live.reversed())
+            }
+        }
+
+        state.updateSessionRecord(id: b.id) { $0.title = "After" }
+        #expect(state.sessions.map(\.id) == (removeTarget ? ["a"] : ["b", "a"]))
+        #expect(state.sessions.first(where: { $0.id == a.id })?.title == "Other")
+        #expect(state.sessions.first(where: { $0.id == b.id })?.title == (removeTarget ? nil : "After"))
+        #expect(state.selectedSessionID == a.id)
+        #expect(callbacks.value == 1)
+    }
+
+    @Test("Reentrant navigation observation preserves the chosen chat identity after reorder")
+    func selectionKeepsChosenIdentityAfterReentrantReorder() {
+        let state = AppState(defaults: TestDefaults("session-reentrant-select"), databaseBridge: DatabaseBridge(db: .createInMemory()))
+        let a = ChatSession(id: "a", title: "Other")
+        let b = ChatSession(id: "b", title: "Chosen")
+        state.sessions = [a, b]
+        state.selectedSession = a
+        withObservationTracking {
+            _ = state.selectedSessionID
+        } onChange: {
+            MainActor.assumeIsolated { state.sessions.reverse() }
+        }
+
+        state.selectedSession = b
+        #expect(state.sessions.map(\.id) == ["b", "a"])
+        #expect(state.selectedSessionID == b.id)
+        #expect(state.selectedSession?.title == "Chosen")
+    }
+
+    @Test("A nested edit reads committed text and wins without another registrar callback")
+    func nestedWriteSeesCommittedRecord() {
+        let state = AppState(defaults: TestDefaults("session-nested-edit"), databaseBridge: DatabaseBridge(db: .createInMemory()))
+        let chat = ChatSession(id: "same", title: "Before")
+        state.sessions = [chat]
+        state.selectedSession = chat
+        let callbacks = Fired()
+        withObservationTracking {
+            _ = state.sessions
+        } onChange: {
+            let first = callbacks.count.withLock { count in
+                count += 1
+                return count == 1
+            }
+            guard first else { return } // Bound a broken implementation's recursive callback.
+            MainActor.assumeIsolated {
+                #expect(state.sessions.first?.title == "Outer")
+                state.updateSessionRecord(id: "same") { $0.title = "Nested" }
+            }
+        }
+
+        state.updateSessionRecord(id: chat.id) { $0.title = "Outer" }
+        #expect(state.sessions.first?.title == "Nested")
+        #expect(state.selectedSession?.title == "Nested")
+        #expect(callbacks.value == 1)
+    }
+
+    /// - Input: an exact projection read by the caller.
+    /// - Output: one-shot Observation counter.
+    /// - What: separates notification targets, independently of the mutation result.
+    /// - Dependencies: withObservationTracking.
+    private func observe<Value>(_ read: () -> Value) -> Fired {
+        let fired = Fired()
+        withObservationTracking {
+            _ = read()
+        } onChange: {
+            fired.count.withLock { $0 += 1 }
+        }
+        return fired
     }
 
     @Test("Представление, прочитавшее связь, получает её изменение, а раскладка его не трогает")

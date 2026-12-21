@@ -133,4 +133,76 @@ struct StdioMCPSessionConcurrencyTests {
         #expect(rejected.withLock { $0 } == 32)
         session.terminate() // Repeating Stop is harmless.
     }
+
+    @Test("Reply-channel EOF wakes the waiting request without accepting incomplete output",
+          arguments: ["absent", "partial"])
+    func peerClosesWithoutCompleteReply(mode: String) throws {
+        let session = try Self.makeClosingSession(mode: mode)
+        defer { session.terminate() }
+        let start = ContinuousClock.now
+        do {
+            _ = try session.callTool(name: "echo", arguments: [:])
+            Issue.record("EOF without a complete reply must not return success")
+        } catch MCPCallError.notConnected {
+            // The channel cannot deliver a response, even if the child is alive.
+        } catch {
+            Issue.record("Expected notConnected on EOF, got \(error)")
+        }
+        let elapsed = ContinuousClock.now - start
+        #expect(elapsed < .seconds(2), "EOF must not wait for the configured 4-second response timeout")
+        #expect(!session.isAlive)
+    }
+
+    @Test("The final complete reply survives EOF, then the session refuses new work")
+    func lastCompleteReplyWinsOverPeerEOF() throws {
+        let stopped = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mcp-eof-stopped-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: stopped) }
+        let session = try Self.makeClosingSession(mode: "complete", stopMarker: stopped)
+        defer { session.terminate() }
+        #expect(try session.callTool(name: "echo", arguments: [:]) == "last")
+        let deadline = ContinuousClock.now + .seconds(2)
+        while session.isAlive, ContinuousClock.now < deadline {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        try #require(!session.isAlive, "The closed reply channel must not be reusable")
+        while !FileManager.default.fileExists(atPath: stopped.path), ContinuousClock.now < deadline {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        #expect(FileManager.default.fileExists(atPath: stopped.path), "The unusable child must be stopped")
+        do {
+            _ = try session.callTool(name: "next", arguments: [:])
+            Issue.record("The session must refuse requests after its reply channel closes")
+        } catch MCPCallError.notConnected {
+            // Expected.
+        } catch {
+            Issue.record("Expected notConnected after EOF, got \(error)")
+        }
+    }
+
+    private static func makeClosingSession(mode: String, stopMarker: URL? = nil) throws -> StdioMCPSession {
+        let script = #"""
+        import json, os, pathlib, select, signal, sys
+        def stopped(*_):
+            if sys.argv[2]:
+                pathlib.Path(sys.argv[2]).touch()
+            sys.exit(0)
+        signal.signal(signal.SIGTERM, stopped)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
+        request = json.loads(sys.stdin.readline())
+        mode = sys.argv[1]
+        if mode != "absent":
+            response = json.dumps({"jsonrpc": "2.0", "id": request["id"],
+                                  "result": {"content": [{"type": "text", "text": "last"}]}})
+            os.write(1, (response + ("\n" if mode == "complete" else "")).encode())
+        os.close(1)
+        # Closing stdout is not process exit. Stay alive, but bound the fixture
+        # lifetime even if the test fails before it can shut the session down.
+        select.select([], [], [], 7)
+        """#
+        let entry = MCPServerEntry(id: "eof-fixture", name: "eof-fixture",
+                                   command: "/usr/bin/python3", isEnabled: true,
+                                   args: ["-c", script, mode, stopMarker?.path ?? ""])
+        return try StdioMCPSession(server: entry, timeout: 4)
+    }
 }

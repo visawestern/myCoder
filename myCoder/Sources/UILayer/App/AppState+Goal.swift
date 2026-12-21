@@ -107,7 +107,9 @@ extension AppState {
     package func setCurrentSessionGoal(_ goal: String) {
         guard let sessionID = sessionRecords.selectedID else { return }
         let value = SessionGoalPersistenceLogic.normalizedGoal(goal)
-        updateSessionRecord(id: sessionID) { $0.sessionGoal = value }
+        // Observation readers can synchronously edit this goal again.
+        // Persist this revision first so an inner edit remains the last write.
         databaseBridge.setSessionGoal(sessionId: sessionID, goal: value)
+        updateSessionRecord(id: sessionID) { $0.sessionGoal = value }
     }
 }

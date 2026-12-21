@@ -1,66 +1,156 @@
 import Foundation
+import Observation
 import MyCoderCore
 
-/// The active list owns each loaded chat. The selection stores a reference and
-/// holds a record solely while the chat is outside the currently loaded list.
-struct SessionRecordsState {
-    private(set) var rows: [ChatSession] = []
-    private var selectedIndex: Int?
-    private var unloadedSelection: ChatSession?
+/// Each window owns one record per loaded chat. A selection stores an index
+/// into those rows, or the record itself only while it is outside the list.
+@MainActor
+@Observable
+final class SessionRecordsState {
+    @ObservationIgnored private var loadedRows: [ChatSession] = []
+    @ObservationIgnored private var selectedIndex: Int?
+    @ObservationIgnored private var unloadedSelection: ChatSession?
 
-    var selectedID: String? { selected?.id }
+    private enum Projection: CaseIterable, Hashable {
+        case rows, selected, identity
+    }
+
+    struct SelectionReceipt: Sendable {
+        fileprivate let revision: UInt64
+        let changed: Bool
+    }
+
+    @ObservationIgnored private var pending: Set<Projection> = []
+    @ObservationIgnored private var isNotifying = false
+    @ObservationIgnored private var deferredDrain = false
+    @ObservationIgnored private var selectionRevision: UInt64 = 0
+
+    // Independent projections: a background row edit updates the list but
+    // must not wake the selected chat, and a goal edit must not look like navigation.
+    var rows: [ChatSession] {
+        access(keyPath: \.rows)
+        return loadedRows
+    }
+
+    var selectedID: String? {
+        access(keyPath: \.selectedID)
+        return selectedValue?.id
+    }
+
     var selected: ChatSession? {
-        selectedIndex.map { rows[$0] } ?? unloadedSelection
+        access(keyPath: \.selected)
+        return selectedValue
+    }
+
+    private var selectedValue: ChatSession? {
+        selectedIndex.map { loadedRows[$0] } ?? unloadedSelection
     }
 
     /// - Input: chat id.
     /// - Output: stored row, or the selected off-list chat.
     /// - What: resolves the single in-memory record.
-    /// - Dependencies: rows.
+    /// - Dependencies: loadedRows, selectedValue.
     func record(for id: String) -> ChatSession? {
-        if let selected, selected.id == id { return selected }
-        return rows.first(where: { $0.id == id })
+        if let selectedValue, selectedValue.id == id { return selectedValue }
+        return loadedRows.first(where: { $0.id == id })
     }
 
     /// - Input: the new list for this window.
     /// - Output: updated rows.
     /// - What: promotes a newly loaded selection, retains an off-list selection.
-    /// - Dependencies: selected.
-    mutating func replaceRows(_ replacement: [ChatSession]) {
-        let previous = selected
+    /// - Dependencies: selectedValue, notify.
+    func replaceRows(_ replacement: [ChatSession]) {
+        let previous = selectedValue
         let index = previous.flatMap { old in
             replacement.firstIndex(where: { $0.id == old.id })
         }
-        rows = replacement
+        loadedRows = replacement
         selectedIndex = index
         unloadedSelection = index == nil ? previous : nil
+        // The replacement can supply fresher fields, but never a new selected ID.
+        notify(index == nil ? [.rows] : [.rows, .selected])
     }
 
     /// - Input: a list/sidebar row or nil.
-    /// - Output: updated selection.
+    /// - Output: the exact selection revision, even for a same-ID repeat.
     /// - What: selecting a cached row cannot overwrite a loaded record.
-    /// - Dependencies: rows.
-    mutating func select(_ session: ChatSession?) {
-        guard session?.id != selectedID else { return }
+    /// - Dependencies: loadedRows, selectedValue, notify.
+    func select(_ session: ChatSession?) -> SelectionReceipt {
+        guard session?.id != selectedValue?.id else {
+            return SelectionReceipt(revision: selectionRevision, changed: false)
+        }
         let index = session.flatMap { chosen in
-            rows.firstIndex(where: { $0.id == chosen.id })
+            loadedRows.firstIndex(where: { $0.id == chosen.id })
         }
         selectedIndex = index
         unloadedSelection = index == nil ? session : nil
+        selectionRevision &+= 1
+        let receipt = SelectionReceipt(revision: selectionRevision, changed: true)
+        notify([.identity, .selected])
+        return receipt
+    }
+
+    /// - Input: the receipt from the selection being completed.
+    /// - Output: true unless another selection superseded this exact revision.
+    /// - What: catches even a switch away and back to the same chat.
+    /// - Dependencies: selectionRevision.
+    func isCurrent(_ receipt: SelectionReceipt) -> Bool {
+        selectionRevision == receipt.revision
     }
 
     /// - Input: chat id and field mutation.
     /// - Output: updated row.
     /// - What: edits either the loaded record or its off-list counterpart, never both.
-    /// - Dependencies: rows, unloadedSelection.
-    mutating func update(id: String, _ mutate: (inout ChatSession) -> Void) {
-        if let index = rows.firstIndex(where: { $0.id == id }) {
-            mutate(&rows[index])
+    /// - Dependencies: loadedRows, unloadedSelection, notify.
+    func update(id: String, _ mutate: (inout ChatSession) -> Void) {
+        if let index = loadedRows.firstIndex(where: { $0.id == id }) {
+            mutate(&loadedRows[index])
+            notify(index == selectedIndex ? [.rows, .selected] : [.rows])
         } else if var unloaded = unloadedSelection, unloaded.id == id {
             mutate(&unloaded)
             unloadedSelection = unloaded
+            notify([.selected])
         }
     }
+
+    /// - Input: projections affected by the already committed state.
+    /// - Output: queued invalidations to deliver outside any active registrar callback.
+    /// - What: nested writes never recurse into Observation, and new observers
+    ///   still receive changes that occurred after they subscribed.
+    /// - Dependencies: drainNotifications.
+    private func notify(_ changed: Set<Projection>) {
+        pending.formUnion(changed)
+        guard !isNotifying, !deferredDrain else { return }
+        drainNotifications()
+    }
+
+    /// - Input: projections awaiting notification.
+    /// - Output: an empty queue or a follow-up main-actor drain.
+    /// - What: bounds synchronous delivery if a reader continuously re-subscribes
+    ///   and writes; no invalidation is discarded when that work yields.
+    /// - Dependencies: Observation.withMutation, Task.
+    private func drainNotifications() {
+        isNotifying = true
+        for _ in 0..<8 {
+            if pending.isEmpty { break }
+            for next in Projection.allCases where pending.remove(next) != nil {
+                switch next {
+                case .rows: withMutation(keyPath: \.rows) {}
+                case .selected: withMutation(keyPath: \.selected) {}
+                case .identity: withMutation(keyPath: \.selectedID) {}
+                }
+            }
+        }
+        isNotifying = false
+        guard !pending.isEmpty else { return }
+        deferredDrain = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.deferredDrain = false
+            self.drainNotifications()
+        }
+    }
+
 }
 
 extension AppState {
@@ -69,19 +159,27 @@ extension AppState {
         set { sessionRecords.replaceRows(newValue) }
     }
 
+    /// Navigation readers need only identity, not the selected chat's mutable fields.
+    package var selectedSessionID: String? { sessionRecords.selectedID }
+
     /// Assigning a row selects its identity; edits go through updateSessionRecord.
     package var selectedSession: ChatSession? {
         get { sessionRecords.selected }
-        set {
-            let previousID = sessionRecords.selectedID
-            // Even a no-op mutating call writes the struct back through @Published.
-            guard previousID != newValue?.id else { return }
-            sessionRecords.select(newValue)
-            if previousID != sessionRecords.selectedID {
-                presentation.projectlessBindingSelectionGeneration = UUID()
-                hideSpecWizardIfHostLeft()
-            }
+        set { _ = selectSessionRecord(newValue) }
+    }
+
+    /// - Input: requested row or nil.
+    /// - Output: the live revision after synchronous observers have run, or nil if superseded.
+    /// - What: carries selection ownership to navigation effects without treating same-ID repeats as changes.
+    /// - Dependencies: SessionRecordsState, hideSpecWizardIfHostLeft.
+    func selectSessionRecord(_ session: ChatSession?) -> SessionRecordsState.SelectionReceipt? {
+        let receipt = sessionRecords.select(session)
+        guard sessionRecords.isCurrent(receipt) else { return nil }
+        if receipt.changed {
+            presentation.projectlessBindingSelectionGeneration = UUID()
+            hideSpecWizardIfHostLeft()
         }
+        return sessionRecords.isCurrent(receipt) ? receipt : nil
     }
 
     /// - Input: chat id and field mutation.
@@ -89,7 +187,6 @@ extension AppState {
     /// - What: updates a session once; selecting a chat is a separate action.
     /// - Dependencies: SessionRecordsState.
     func updateSessionRecord(id: String, _ mutate: (inout ChatSession) -> Void) {
-        guard sessionRecords.record(for: id) != nil else { return }
         sessionRecords.update(id: id, mutate)
     }
 }

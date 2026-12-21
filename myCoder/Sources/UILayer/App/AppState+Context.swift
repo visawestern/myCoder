@@ -9,7 +9,7 @@ extension AppState {
     package var isCompilingContext: Bool {
         ContextSessionStatusLogic.isCompiling(
             compiling: contextCompilingSessionIDs,
-            selectedSessionID: selectedSession?.id
+            selectedSessionID: selectedSessionID
         )
     }
 
@@ -17,7 +17,7 @@ extension AppState {
     package var contextPreparationStage: String {
         ContextSessionStatusLogic.stage(
             stages: contextPreparationStages,
-            selectedSessionID: selectedSession?.id
+            selectedSessionID: selectedSessionID
         )
     }
 
@@ -25,7 +25,7 @@ extension AppState {
     package var contextAssemblyLog: ContextAssemblyLogLogic.Log {
         ContextSessionStatusLogic.log(
             logs: contextAssemblyLogs,
-            selectedSessionID: selectedSession?.id
+            selectedSessionID: selectedSessionID
         )
     }
 

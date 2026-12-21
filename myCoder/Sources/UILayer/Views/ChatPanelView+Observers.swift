@@ -121,7 +121,7 @@ extension ChatPanelView {
     /// - Dependencies: `AppState`, `messageQueue`.
     package func chatSessionObserversA<Content: View>(_ content: Content) -> some View {
         content
-            .onChange(of: appState.selectedSession?.id) { _, newSessionID in
+            .onChange(of: appState.selectedSessionID) { _, newSessionID in
                 handleSelectedSessionChange(newSessionID)
             }
             .onChange(of: appState.selectedWorkspace?.path) { _, _ in

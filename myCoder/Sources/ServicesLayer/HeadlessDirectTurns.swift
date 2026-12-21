@@ -66,7 +66,7 @@ package final class HeadlessDirectTurns {
                     await MainActor.run {
                         guard phases.isActive(turn), !Task.isCancelled else { return }
                         if case .finished = event { return }
-                        phases.receive(event, for: turn)
+                        guard phases.receive(event, for: turn) else { return }
                         switch event {
                         case .text(let text): receipt.text = text
                         case .usage(let usage): receipt.usage = usage

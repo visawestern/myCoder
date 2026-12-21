@@ -120,24 +120,35 @@ extension AppState {
             // любом пути выбора — сайдбар, вкладка, REST, уведомление.
             selectNoProject()
         }
-        selectedSession = current
-        let selected = selectedSession ?? current
+        // A synchronous Observation reader can navigate while the selection
+        // signal is delivered. Only this exact revision may continue restoring
+        // display and persistence for the selected chat.
+        guard let receipt = selectSessionRecord(current), let selected = selectedSession else { return }
         // Чат визарда показывает свой незаконченный визард.
         presentSpecWizardIfWizardChat(selected)
+        guard sessionRecords.isCurrent(receipt) else { return }
         restoreSelection(for: selected)
+        guard sessionRecords.isCurrent(receipt) else { return }
         // Restore the chat's plan from the program database instead of
         // clearing it: a relaunch used to show "Нет шагов" for a chat whose
         // checklist was already built (user directive 2026-11-13).
-        let restoredSteps = steps(for: session.id)
-        stepsBySessionID[ContextSessionStatusLogic.key(session.id)] = restoredSteps
+        let restoredSteps = steps(for: selected.id)
+        guard sessionRecords.isCurrent(receipt) else { return }
+        stepsBySessionID[ContextSessionStatusLogic.key(selected.id)] = restoredSteps
+        guard sessionRecords.isCurrent(receipt) else { return }
         vcsChanges = []
+        guard sessionRecords.isCurrent(receipt) else { return }
         sessionGitTotals = SessionGitTotals(additions: 0, deletions: 0)
+        guard sessionRecords.isCurrent(receipt) else { return }
         refreshSubagentSessions()
-        scheduleGitRefresh(sessionID: session.id)
-        
-        // Unarchive session if it was archived (so user can resume chatting)
-        Task {
-            try? databaseBridge.db.unarchiveSession(id: session.id)
+        guard sessionRecords.isCurrent(receipt) else { return }
+        let selectedID = selected.id
+        scheduleGitRefresh(sessionID: selectedID)
+
+        // Recheck when queued: never unarchive a superseded selection.
+        Task { @MainActor [weak self] in
+            guard let self, self.sessionRecords.isCurrent(receipt) else { return }
+            try? self.databaseBridge.db.unarchiveSession(id: selectedID) // best-effort: it may have been deleted after selection.
         }
     }
 

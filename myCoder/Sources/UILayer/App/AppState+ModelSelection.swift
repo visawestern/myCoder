@@ -106,15 +106,17 @@ extension AppState {
         guard let sessionID = sessionRecords.selectedID else { return }
         let modelID = selectedModel
         let providerID = selectedProviderID
-        updateSessionRecord(id: sessionID) {
-            $0.modelID = modelID
-            $0.providerID = providerID
-        }
         databaseBridge.setSessionModel(
             sessionId: sessionID,
             modelID: modelID,
             providerID: providerID
         )
+        // A nested model choice can run when the row publishes. Do not save
+        // the outer revision again after publishing it.
+        updateSessionRecord(id: sessionID) {
+            $0.modelID = modelID
+            $0.providerID = providerID
+        }
     }
 
     /// Restore the provider/model a chat used last. Chats without their own

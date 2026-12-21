@@ -6,6 +6,8 @@ import Foundation
 /// a different scene cannot switch their owning AppState.
 final class MyCoderAppProcess: ObservableObject {
     let appState: AppState
+    /// Same-account scenes and the primary API owner must use this scope.
+    let providerAccount: AppProviderAccountScope
     let objectWillChange: ObservableObjectPublisher
     private let launch: AppLaunchCoordinator
 
@@ -16,10 +18,13 @@ final class MyCoderAppProcess: ObservableObject {
         let fileConsole = isTesting ? nil : ChatConsole(
             store: GenerationLogStore(),
             fileSink: .appLogs(homeDirectory: FileManager.default.homeDirectoryForCurrentUser))
+        let providerAccount = AppProviderAccountScope()
         let state = AppState(environment: AppEnvironment(
             console: fileConsole,
-            markInterruptedTasks: !isTesting
+            markInterruptedTasks: !isTesting,
+            providerAccount: providerAccount
         ))
+        self.providerAccount = providerAccount
         self.appState = state
         // The App's menus still observe the exact publisher they did before
         // the wrapper; no copy or notification relay changes their updates.

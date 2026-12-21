@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 import MyCoderCore
 import MyCoderServicesLogging
@@ -63,7 +64,7 @@ package final class AppEnvironment: Observable {
     nonisolated package let providerHealth: ProviderHealthStore
     /// Модели для внутренних запросов (список из настроек).
     package let internalModels: InternalModelStore
-    /// Квоты запросов к провайдерам: общие для всех чатов приложения.
+    /// Квоты запросов: общие для окон одного аккаунта, не для всех окружений.
     nonisolated package let quotaGate: QuotaGate
     /// Паузы моделей после лимита или сбоя: переживают ход.
     nonisolated package let modelCooldowns: ModelCooldownStore
@@ -92,13 +93,16 @@ package final class AppEnvironment: Observable {
     /// - Input: необязательные зависимости и настройки внутренних моделей, переданные точкой сборки;
     ///   `expectedTaskDatabase` — база хранения очереди этого окружения;
     ///   `markInterruptedTasks` — пометить задачи прошлого запуска
-    ///   прерванными (только приложение: тест не трогает чужие задачи в базе).
+    ///   прерванными (только приложение: тест не трогает чужие задачи в базе);
+    ///   `providerAccount` — явный общий аккаунт окон, иначе новый и изолированный.
     /// - Output: контейнер со своими экземплярами сервисов.
     /// - What: без явной инъекции журнал нового окружения живёт в памяти.
     /// - Dependencies: конструкторы сервисов.
     package init(completionSound: CompletionSoundPlayer? = nil, console: ChatConsole? = nil,
                  internalModelDefaults: UserDefaults = .standard, expectedTaskDatabase: DatabaseBridge = .shared,
-                 markInterruptedTasks: Bool = false, codeGraph: CodeGraphAutoUpdater? = nil) {
+                 markInterruptedTasks: Bool = false, codeGraph: CodeGraphAutoUpdater? = nil,
+                 providerAccount: AppProviderAccountScope? = nil) {
+        let account = providerAccount ?? AppProviderAccountScope(defaults: internalModelDefaults)
         self.console = console ?? ChatConsole(store: GenerationLogStore())
         let events = AppEventBus()
         self.events = events
@@ -111,10 +115,10 @@ package final class AppEnvironment: Observable {
         thumbnails = ChatThumbnailCache()
         spoilers = ChatSpoilerStore()
         toolResults = ToolResultStore()
-        providerHealth = ProviderHealthStore()
-        internalModels = InternalModelStore(defaults: internalModelDefaults)
-        quotaGate = QuotaGate()
-        modelCooldowns = ModelCooldownStore()
+        providerHealth = account.health
+        internalModels = account.internalModels
+        quotaGate = account.quota
+        modelCooldowns = account.cooldowns
         toolCallRepairStats = ToolCallRepairStats()
         toolServices = ToolRuntimeServices()
         self.codeGraph = codeGraph ?? CodeGraphAutoUpdater()

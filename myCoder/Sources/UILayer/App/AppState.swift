@@ -48,7 +48,7 @@ package class AppState: ObservableObject {
     @Published package var selectedProject: Project?
     @Published package var selectedTask: TaskItem?
     @Published package var projects: [Project] = []
-    @Published var sessionRecords = SessionRecordsState()
+    let sessionRecords = SessionRecordsState()
     /// Enable the in-input command palette dropdown (plan Раздел 6 Блок 3 п.30); saved across launches (M11).
     @Published package var inputDropdownEnabled = true { didSet { defaults.set(inputDropdownEnabled, forKey: "com.mycoder.inputDropdownEnabled") } }
     /// Paths the user explicitly left this session. Restarting the app forgets

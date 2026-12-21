@@ -19,10 +19,14 @@ extension AppState {
             return preferences.inheritedContextMode(defaults: defaults)
         }
         set {
-            preferences.rememberContextMode(newValue, defaults: defaults)
-            guard let sessionID = sessionRecords.selectedID else { return }
-            updateSessionRecord(id: sessionID) { $0.contextModeRaw = newValue.rawValue }
-            databaseBridge.setSessionContextMode(sessionId: sessionID, modeRaw: newValue.rawValue)
+            let sessionID = sessionRecords.selectedID
+            if let sessionID {
+                databaseBridge.setSessionContextMode(sessionId: sessionID, modeRaw: newValue.rawValue)
+            }
+            preferences.rememberContextMode(newValue, defaults: defaults) {
+                guard let sessionID else { return }
+                updateSessionRecord(id: sessionID) { $0.contextModeRaw = newValue.rawValue }
+            }
         }
     }
 

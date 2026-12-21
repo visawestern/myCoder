@@ -27,7 +27,9 @@ struct AppGenerationRetryCleanupTests {
             #expect(observing)
         }
 
-        #expect(app.endGeneration(old))
+        // The terminal phase was observed, but a replaced attempt no longer
+        // authorizes the caller to write to the shared assistant row.
+        #expect(app.endGeneration(old) == !replaceDuringFinish)
         #expect(status.status(sessionID: chat) == (replaceDuringFinish ? "new retry" : nil))
         #expect(!phases.isActive(old))
         if let successor {

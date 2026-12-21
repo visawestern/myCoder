@@ -27,6 +27,17 @@ package final class TurnPhaseCenter {
         var onTerminal: (@MainActor (TurnPhase) -> Void)?
     }
 
+    private struct PhaseInvalidation {
+        var scopes: [ObjectIdentifier: PhaseObservation] = [:]
+        var addedScope = false
+        var activityChanged = false
+
+        var isEmpty: Bool { scopes.isEmpty && !addedScope && !activityChanged }
+    }
+
+    @ObservationIgnored private var pendingInvalidation = PhaseInvalidation()
+    @ObservationIgnored private var notifyingObservers = false
+
     @ObservationIgnored private var entries: [String: Entry] = [:]
     private var addedScopeRevision: UInt = 0
     private var activityRevision: UInt = 0
@@ -83,28 +94,42 @@ package final class TurnPhaseCenter {
     }
 
     /// - Input: next phase and attempt.
-    /// - Output: whether the active attempt accepted the transition.
+    /// - Output: whether the attempt still owns delivery of this transition.
     /// - What: terminal and superseded attempts cannot be reanimated by callbacks.
     /// - Dependencies: `TurnPhaseMachine.move(to:)`.
     @discardableResult
     package func move(to phase: TurnPhase, for turn: Turn) -> Bool {
-        guard isActive(turn), var entry = entries[turn.sessionID ?? ""],
-              entry.machine.move(to: phase) else { return false }
-        storeAndNotifyTerminal(entry, for: turn.sessionID ?? "")
-        return true
+        let scope = turn.sessionID ?? ""
+        guard isActive(turn), var entry = entries[scope] else { return false }
+        let previous = entry.machine.phase
+        guard entry.machine.move(to: phase) else { return false }
+        if entry.machine.phase != previous { storeAndNotifyTerminal(entry, for: scope) }
+        return ownsReceipt(for: turn, resultingPhase: entry.machine.phase)
     }
 
     /// - Input: engine event, attempt and receipt time.
-    /// - Output: whether the event still belongs to an active attempt.
-    /// - What: changes the phase and authorizes reduction of that same event together.
-    /// - Dependencies: `DirectTurnPhaseLogic`.
+    /// - Output: whether the exact attempt still owns delivery of this event.
+    /// - What: rechecks the nonce after synchronous observation, which may
+    ///   stop, delete or replace a turn before its consumer writes anything.
+    /// - Dependencies: `DirectTurnPhaseLogic`, `TurnPhase.isActive`.
     @discardableResult
     package func receive(_ event: TurnEvent, for turn: Turn, now: Date = Date()) -> Bool {
-        guard isActive(turn), var entry = entries[turn.sessionID ?? ""] else { return false }
+        let scope = turn.sessionID ?? ""
+        guard isActive(turn), var entry = entries[scope] else { return false }
         let previous = entry.machine.phase
         DirectTurnPhaseLogic.apply(&entry.machine, event: event, now: now)
-        if entry.machine.phase != previous { storeAndNotifyTerminal(entry, for: turn.sessionID ?? "") }
-        return true
+        if entry.machine.phase != previous { storeAndNotifyTerminal(entry, for: scope) }
+        return ownsReceipt(for: turn, resultingPhase: entry.machine.phase)
+    }
+
+    /// - Input: the originating turn and the result captured before observation.
+    /// - Output: true only while the same nonce may deliver the result.
+    /// - What: a normal terminal phase is allowed to retire its own turn,
+    ///   but an observer cannot transfer the old receipt to a successor.
+    /// - Dependencies: `TurnPhase.isActive`.
+    private func ownsReceipt(for turn: Turn, resultingPhase: TurnPhase) -> Bool {
+        guard let current = entries[turn.sessionID ?? ""], current.turn == turn else { return false }
+        return resultingPhase.isActive ? current.machine.phase.isActive : current.machine.phase == resultingPhase
     }
 
     /// - Input: chat id (nil is the work before a chat id is assigned).
@@ -159,8 +184,7 @@ package final class TurnPhaseCenter {
         let hadActivity = hasActiveTurn
         let observed = entries.values.map(\.observation)
         entries.removeAll()
-        for observation in observed { observation.revision &+= 1 }
-        if hadActivity { activityRevision &+= 1 }
+        notify(resetScopes: observed, addedScope: false, activityChanged: hadActivity)
     }
 
     /// - Input: newly accepted phase and scope.
@@ -184,12 +208,44 @@ package final class TurnPhaseCenter {
         let previous = entries[scope]
         let wasActive = previous?.machine.phase.isActive == true
         entries[scope] = entry
-        if let previous {
-            previous.observation.revision &+= 1
-        } else if entry != nil {
-            addedScopeRevision &+= 1
+        notify(scope: previous?.observation,
+               addedScope: previous == nil && entry != nil,
+               activityChanged: wasActive != (entry?.machine.phase.isActive == true))
+    }
+
+    /// - Input: changed per-scope observations and shared projection flags.
+    /// - Output: none.
+    /// - What: commits changes before notifying, and queues the invalidations
+    ///   of synchronous observer actions until the current delivery returns.
+    ///   Rewriting an observed revision from its own will-change callback
+    ///   otherwise reenters the registrar instead of finishing that callback.
+    /// - Dependencies: `PhaseInvalidation`.
+    private func notify(scope: PhaseObservation? = nil, resetScopes: [PhaseObservation] = [],
+                        addedScope: Bool, activityChanged: Bool) {
+        guard scope != nil || !resetScopes.isEmpty || addedScope || activityChanged else { return }
+        if notifyingObservers {
+            if let scope { pendingInvalidation.scopes[ObjectIdentifier(scope)] = scope }
+            for observation in resetScopes {
+                pendingInvalidation.scopes[ObjectIdentifier(observation)] = observation
+            }
+            pendingInvalidation.addedScope = pendingInvalidation.addedScope || addedScope
+            pendingInvalidation.activityChanged = pendingInvalidation.activityChanged || activityChanged
+            return
         }
-        if wasActive != (entry?.machine.phase.isActive == true) { activityRevision &+= 1 }
+        notifyingObservers = true
+        defer { notifyingObservers = false }
+        // Normal stream events need no pending collection.
+        if let scope { scope.revision &+= 1 }
+        for observation in resetScopes { observation.revision &+= 1 }
+        if addedScope { addedScopeRevision &+= 1 }
+        if activityChanged { activityRevision &+= 1 }
+        while !pendingInvalidation.isEmpty {
+            let batch = pendingInvalidation
+            pendingInvalidation = PhaseInvalidation()
+            for observation in batch.scopes.values { observation.revision &+= 1 }
+            if batch.addedScope { addedScopeRevision &+= 1 }
+            if batch.activityChanged { activityRevision &+= 1 }
+        }
     }
 
     /// - Input: chat id.

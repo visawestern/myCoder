@@ -10,6 +10,7 @@ import MyCoderCore
 final class AppPreferencesState {
     var values: AppSettings
     private var contextPreferenceRevision = 0
+    @ObservationIgnored private var contextNotificationPending = false
 
     /// - Input: saved preferences in this window's defaults domain.
     /// - Output: scoped preferences.
@@ -39,12 +40,21 @@ final class AppPreferencesState {
         defaults.set(mode.rawValue, forKey: ContextMode.storageKey)
     }
 
-    /// - Input: selected mode and the defaults to write.
+    /// - Input: selected mode, defaults, and the matching chat update (if any).
     /// - Output: updated preference and scoped Observation signal.
-    /// - What: explicit mode choices update the global fallback; switching chats never writes.
+    /// - What: commits the fallback before a chat publishes; an inner edit may then supersede it.
     /// - Dependencies: ContextMode.storageKey.
-    func rememberContextMode(_ mode: ContextMode, defaults: UserDefaults) {
+    func rememberContextMode(_ mode: ContextMode, defaults: UserDefaults, publishChat: () -> Void) {
         defaults.set(mode.rawValue, forKey: ContextMode.storageKey)
-        contextPreferenceRevision &+= 1
+        publishChat()
+        guard !contextNotificationPending else { return }
+        contextNotificationPending = true
+        // An inherited-context reader can observe both the selected row and
+        // this fallback. Signal it outside the row's synchronous delivery.
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.contextNotificationPending = false
+            self.contextPreferenceRevision &+= 1
+        }
     }
 }

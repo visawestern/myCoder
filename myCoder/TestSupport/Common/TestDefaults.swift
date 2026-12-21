@@ -104,12 +104,14 @@ package func withTestDefaults<Value>(
 
 /// Async variant of `withTestDefaults(_:_:)`.
 ///
-/// - Input: `label` — short test name; `body` — the async test code.
+/// - Input: `label` — short test name; `isolation` — the caller's actor; `body` — the async test code.
 /// - Output: whatever `body` returns.
-/// - What: same scoped cleanup for tests that await inside the scope.
+/// - What: keeps the scope and its non-Sendable test values on the caller's actor across suspension,
+///   then clears the domain on return, throw or cancellation.
 /// - Dependencies: `TestDefaults`.
 package func withTestDefaults<Value>(
     _ label: String,
+    isolation: isolated (any Actor)? = #isolation,
     _ body: (TestDefaults) async throws -> Value
 ) async rethrows -> Value {
     let defaults = TestDefaults(label)

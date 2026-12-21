@@ -4,6 +4,7 @@ import Testing
 @testable import MyCoderServicesLogging
 @testable import MyCoderCore
 @testable import MyCoderStorage
+import MyCoderTestSupport
 
 /// Книга улучшений, п. 3.4, «Как проверить»: два движка в одном процессе с
 /// разными журналами, очередями подтверждений и квотами. Отмена, лимит и
@@ -90,6 +91,51 @@ struct AppEnvironmentIndependenceTests {
         #expect(first.toolResults !== second.toolResults)
         #expect(first.drafts !== second.drafts)
         #expect(first.promptArchive !== second.promptArchive)
+    }
+
+    @Test("Same-account windows share provider limits but never share live approvals")
+    func sameAccountSharesProviderPolicyOnly() async throws {
+        let defaults = TestDefaults("shared-provider-account")
+        defer { defaults.removeDomain() }
+        let account = AppProviderAccountScope(defaults: defaults)
+        let primary = AppEnvironment(providerAccount: account)
+        var openingScene: AppEnvironment? = AppEnvironment(providerAccount: account)
+        let limits = QuotaGate.Limits(provider: .init(requestLimit: 1, tokenQuota: 0))
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let model = InternalModelRef(providerID: "fixture-provider", modelID: "model")
+        let key = "fixture-provider/model"
+        try await primary.quotaGate.acquire(
+            providerID: model.providerID, model: model.modelID, apiKey: nil,
+            limits: limits, tokenEstimate: 1, now: now)
+        primary.modelCooldowns.setCooldown(key, until: now.addingTimeInterval(60))
+        primary.providerHealth.record(.init(providerID: model.providerID, state: .ok, dispatchedAt: now))
+        primary.internalModels.add(model)
+
+        let current = try #require(openingScene?.quotaGate)
+        await #expect(throws: QuotaGate.Error.self) {
+            try await current.acquire(
+                providerID: model.providerID, model: model.modelID, apiKey: nil,
+                limits: limits, tokenEstimate: 1, now: now)
+        }
+        #expect(openingScene?.modelCooldowns.cooldown(for: key, now: now) != nil)
+        #expect(openingScene?.providerHealth.state(for: model.providerID) == .ok)
+        #expect(openingScene?.internalModels.contains(model) == true)
+        primary.approvals.register(Self.approval("primary"), sessionID: "chat", assistantID: "answer")
+        openingScene?.approvals.register(Self.approval("secondary"), sessionID: "chat", assistantID: "answer")
+        openingScene?.approvals.cancelPending(in: "chat")
+        #expect(primary.approvals.pendingApprovals(in: "chat").map(\.id) == ["primary"])
+        #expect(openingScene?.approvals.pendingApprovals(in: "chat").isEmpty == true)
+
+        openingScene = nil
+        let reopened = AppEnvironment(providerAccount: account)
+        let separateEngine = AppEnvironment()
+        #expect(reopened.quotaGate === current)
+        #expect(reopened.modelCooldowns.cooldown(for: key, now: now) != nil)
+        #expect(reopened.approvals.pendingApprovals(in: "chat").isEmpty)
+        #expect(separateEngine.quotaGate !== current)
+        #expect(separateEngine.modelCooldowns.cooldown(for: key, now: now) == nil)
+        #expect(separateEngine.providerHealth.state(for: model.providerID) == nil)
+        primary.approvals.cancelPending(in: "chat")
     }
 
     /// - Input: id подтверждения.
