@@ -28,8 +28,8 @@ extension ProjectDatabaseManager {
         // FTS-копию. UPDATE сохраняет rowid и created_at (явный createdAt
         // импорта применяется только при вставке новой строки);
         // FTS ведёт messages_au.
+        // A history import may update an existing message only in its chat.
         let setters: [SQLite.Setter] = [
-            messageSessionId <- sessionIdValue,
             messageRole <- role,
             messageContent <- content,
             messageModelId <- modelId ?? usage?.modelID,
@@ -40,7 +40,8 @@ extension ProjectDatabaseManager {
             messageReasoning <- reasoning,
             messageIsFinished <- isFinished,
         ]
-        let updatedCount = try db.run(messages.filter(messageId == id).update(setters))
+        let ownedMessage = messages.filter(messageId == id && messageSessionId == sessionIdValue)
+        let updatedCount = try db.run(ownedMessage.update(setters))
         if updatedCount == 0 {
             try db.run(messages.insert(
                 messageId <- id,
@@ -174,10 +175,7 @@ extension ProjectDatabaseManager {
         sequenceOrder: Int
     ) throws {
         touch()
-        try db.run(messageParts.insert(
-            or: .replace,
-            partId <- id,
-            partMessageId <- messageIdValue,
+        let setters: [SQLite.Setter] = [
             partType <- type,
             partContent <- content,
             partToolName <- toolName,
@@ -185,7 +183,13 @@ extension ProjectDatabaseManager {
             partToolResult <- toolResult,
             partToolCallId <- toolCallId,
             partSequenceOrder <- Int64(sequenceOrder)
-        ))
+        ]
+        let ownedPart = messageParts.filter(partId == id && partMessageId == messageIdValue)
+        if try db.run(ownedPart.update(setters)) == 0 {
+            // The primary key rejects unrelated physical ID collisions.
+            // Compatible legacy call ID reuse is resolved before this write.
+            try db.run(messageParts.insert([partId <- id, partMessageId <- messageIdValue] + setters))
+        }
     }
 
     /// Delete all stored parts of a message: a message is re-saved on every

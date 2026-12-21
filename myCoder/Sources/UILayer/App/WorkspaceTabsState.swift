@@ -22,6 +22,8 @@ package final class WorkspaceTabsState {
     /// Стек недавно закрытых вкладок для меню «Вернуть закрытую вкладку»
     /// (не больше ChatTabStripLogic.maxRecentlyClosed записей).
     package var recentlyClosedChatTabs: [ChatTab] = []
+    /// A queued project load can publish only for the selection that scheduled it.
+    @ObservationIgnored package var workspaceSelectionGeneration = UUID()
     package var navigationHistory: [Workspace] = []
     package var navigationIndex: Int = -1
     /// Sub-agent chats of the selected session, shown in the right panel

@@ -20,11 +20,7 @@ extension DatabaseBridge {
         switch part {
         case .toolCall(_, _, _, let callId):
             if let callId {
-                // Base64 segments are lossless and never contain the delimiter.
-                // Explicitly retain the raw ID below for model and reader parity.
-                let owner = Data(messageId.utf8).base64EncodedString()
-                let call = Data(callId.utf8).base64EncodedString()
-                partId = "tool-part:v1:\(owner):\(sequenceOrder):\(call)"
+                partId = StoredToolPartIdentity.scoped(messageID: messageId, callID: callId, slot: sequenceOrder)
             } else {
                 partId = "\(messageId)-tool-\(sequenceOrder)"
             }

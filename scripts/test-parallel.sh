@@ -325,13 +325,17 @@ for p in $pids; do
     wait "$p"
 done
 scratch_cleanup_safe=1
+defaults_cleanup_failed=0
 if compgen -G "$TMPROOT/com.mycoder.tests.*" >/dev/null; then
-    python3 "$SCRIPT_DIR/finish_test_defaults.py" "$TMPROOT" || exit 1
+    # Keep the original shard results even when cleanup rejects a domain.
+    if ! python3 "$SCRIPT_DIR/finish_test_defaults.py" "$TMPROOT" 2>&1 | tee "$OUT/defaults-cleanup.log"; then
+        defaults_cleanup_failed=1
+    fi
 fi
 wall=$(( $(date +%s) - start ))
 echo "━━━ Готово за $wall с"
 
-python3 - "$OUT" "$SHARDS" "$wall" <<'PY'
+MYCODER_SHARD_DEFAULTS_CLEANUP_FAILED="$defaults_cleanup_failed" python3 - "$OUT" "$SHARDS" "$wall" <<'PY'
 import glob, math, os, re, sys
 from collections import Counter
 from xml.etree import ElementTree
@@ -463,6 +467,9 @@ st_issue = re.compile(r'^✘ Test (.+?) recorded an issue at (.+)$')
 st_run = re.compile(r'^run with \d+ tests?')   # итог прогона, не тест
 err_line = re.compile(r'error|fatal|crash|signal|could not|cannot|unable', re.I)
 res, bad, slow, chunk_times, busy = [], False, [], [], {}
+if os.environ.get("MYCODER_SHARD_DEFAULTS_CLEANUP_FAILED") == "1":
+    bad = True
+    res.append("Сбой очистки зарегистрированных тестовых настроек: см. defaults-cleanup.log")
 for log in sorted(glob.glob(f"{out}/chunk-[0-9][0-9][0-9][0-9].log")):
     c = re.findall(r"chunk-(\d+)\.log", log)[0]
     code = read(f"{out}/chunk-{c}.exit", "?")

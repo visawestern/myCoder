@@ -90,6 +90,7 @@ package class AppState: ObservableObject {
         didSet {
             if oldValue?.id != selectedWorkspace?.id || oldValue?.path != selectedWorkspace?.path {
                 presentation.projectlessBindingSelectionGeneration = UUID()
+                tabs.workspaceSelectionGeneration = UUID()
             }
             selectedWorkspaceDidChange(from: oldValue)
         }
@@ -111,7 +112,6 @@ package class AppState: ObservableObject {
             defaults.set(agentMode.rawValue, forKey: "com.mycoder.agentMode")
         }
     }
-    @Published package var pendingQuestionRequest: PendingQuestionRequest?
     @Published package var notificationService = NotificationService()
     var providersObserver: NSObjectProtocol? = nil
     var subagentObserver: NSObjectProtocol? = nil

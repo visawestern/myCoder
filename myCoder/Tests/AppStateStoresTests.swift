@@ -74,6 +74,28 @@ struct AppStateStoresTests {
         #expect(counter.count == 0)
     }
 
+    @Test("A pending question only updates its own readers, not the whole AppState")
+    func pendingQuestionDoesNotWakeWholeWindow() {
+        let state = makeState("pending-question")
+        let broad = ChangeCounter()
+        broad.cancellable = state.objectWillChange.sink { _ in broad.count += 1 }
+        let reader = Fired()
+        withObservationTracking {
+            _ = state.pendingQuestionRequest
+        } onChange: {
+            reader.count.withLock { $0 += 1 }
+        }
+
+        let request = PendingQuestionRequest(requestID: "question", sessionID: "chat", questions: [])
+        state.pendingQuestionRequest = request
+        #expect(state.generation.pendingQuestionRequest == request)
+        #expect(reader.value == 1)
+        #expect(broad.count == 0)
+        state.pendingQuestionRequest = nil
+        #expect(state.generation.pendingQuestionRequest == nil)
+        #expect(broad.count == 0)
+    }
+
     @Test("Сохранённые настройки наблюдает их владелец, а не всё окно")
     func settingsNotifyOnlyTheirReadersAndPersist() {
         let defaults = TestDefaults("settings-owner")

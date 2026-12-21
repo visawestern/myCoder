@@ -13,25 +13,21 @@ extension AppEventBus {
     /// - Dependencies: Combine, `GoalStore`, NotificationCenter.
     @MainActor
     package func install(appState: AppState) {
-        install(generation: appState.generation,
-                initialQuestion: appState.pendingQuestionRequest,
-                questions: appState.$pendingQuestionRequest.eraseToAnyPublisher())
+        install(generation: appState.generation)
     }
 
-    /// - Input: владельцы генерации и вопросов, источник уведомлений.
+    /// - Input: владелец генерации и вопросов, источник уведомлений.
     /// - Output: нет — шина удерживает подписки.
     /// - What: задаёт начальную точку без события и слушает оба источника.
     /// - Dependencies: Combine, NotificationCenter.
     @MainActor
     func install(generation: GenerationState,
-                 initialQuestion: PendingQuestionRequest?,
-                 questions: AnyPublisher<PendingQuestionRequest?, Never>,
                  notifications: NotificationCenter = .default) {
         guard !isInstalled else { return }
-        seedWatch(question: initialQuestion, loading: generation.isLoading)
+        seedWatch(question: generation.pendingQuestionRequest, loading: generation.isLoading)
 
         var subscriptions: [AnyCancellable] = []
-        questions
+        generation.questionChanges
             .receive(on: DispatchQueue.main)
             .sink { [weak self] request in self?.questionChanged(request) }
             .store(in: &subscriptions)

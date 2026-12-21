@@ -162,6 +162,76 @@ struct AppStateDatabaseTests {
                 "список чужого проекта не затирает текущий выбор")
     }
 
+    @Test("Background standalone and unknown loads do not replace the project's visible chats",
+          arguments: [ChatSession.standaloneProjectKey, "removed-project"])
+    func backgroundStandaloneRefreshKeepsProjectRows(projectID: String) async throws {
+        let scratch = try tempProjectRoot()
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let bridgeA = DatabaseBridge(db: .createInMemory(), projectHomeDirectory: scratch.appendingPathComponent("a"))
+        let bridgeB = DatabaseBridge(db: .createInMemory(), projectHomeDirectory: scratch.appendingPathComponent("b"))
+        let a = AppState(defaults: TestDefaults("navigation-a"), databaseBridge: bridgeA)
+        let b = AppState(defaults: TestDefaults("navigation-b"), databaseBridge: bridgeB)
+        let project = Workspace(id: "project-a", name: "A", path: scratch.appendingPathComponent("navigation-a").path)
+        let first = ChatSession(id: "same-id", title: "A project chat", directory: project.path)
+        let second = ChatSession(id: "same-id", title: "B standalone chat",
+                                 directory: ChatSession.standaloneProjectKey)
+        bridgeA.createSession(id: "standalone", projectId: ChatSession.standaloneProjectKey,
+                              title: "A standalone", directory: ChatSession.standaloneProjectKey)
+        bridgeB.createSession(id: second.id, projectId: ChatSession.standaloneProjectKey,
+                              title: second.title, directory: second.directory)
+        a.workspaces = [project]
+        a.selectWorkspace(project, reloadSessions: false)
+        a.sessions = [first]
+        a.selectedSession = first
+        b.sessions = [second]
+        b.selectedSession = second
+
+        await a.loadSessionsFromDatabase(projectId: projectID)
+
+        #expect(a.sessions.map(\.title) == [first.title])
+        #expect(a.selectedSession?.title == first.title)
+        #expect(a.sidebarProjectlessSessions.map(\.title) == ["A standalone"])
+        #expect(b.sessions.map(\.title) == [second.title])
+        #expect(b.selectedSession?.title == second.title)
+
+        await b.loadSessionsFromDatabase(projectId: projectID)
+        #expect(b.sessions.map(\.title) == [second.title])
+        #expect(b.sidebarProjectlessSessions.map(\.title) == [second.title])
+    }
+
+    @Test("Returning to a project rejects a load queued by an earlier selection")
+    func queuedWorkspaceLoadRequiresItsOriginalSelection() async throws {
+        let scratch = try tempProjectRoot()
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let bridge = DatabaseBridge(db: .createInMemory(), projectHomeDirectory: scratch)
+        let state = AppState(defaults: TestDefaults("navigation-return"), databaseBridge: bridge)
+        let a = Workspace(id: "same-project", name: "A", path: scratch.appendingPathComponent("navigation-original").path)
+        let b = Workspace(id: "other-project", name: "B", path: scratch.appendingPathComponent("navigation-other").path)
+        let relinked = Workspace(id: a.id, name: a.name, path: scratch.appendingPathComponent("navigation-relinked").path)
+        bridge.upsertProject(id: a.path, name: a.name, path: a.path)
+        bridge.createSession(id: "stored", projectId: a.path, title: "Stored", directory: a.path)
+        state.workspaces = [a, b]
+        state.selectWorkspace(a, reloadSessions: false)
+        let firstSelection = state.tabs.workspaceSelectionGeneration
+        state.selectWorkspace(b, reloadSessions: false)
+        state.selectWorkspace(a, reloadSessions: false)
+        state.sessions = [ChatSession(id: "live", title: "Current UI", directory: a.path)]
+
+        await state.loadSessionsFromDatabase(projectId: a.id, selectionGeneration: firstSelection)
+        #expect(state.sessions.map(\.id) == ["live"])
+        #expect(state.sidebarProjectSessions[a.id] == nil)
+
+        let currentSelection = state.tabs.workspaceSelectionGeneration
+        await state.loadSessionsFromDatabase(projectId: a.id, selectionGeneration: currentSelection)
+        #expect(state.sessions.map(\.id) == ["stored"])
+        #expect(state.sidebarProjectSessions[a.id]?.map(\.id) == ["stored"])
+
+        state.selectWorkspace(relinked, reloadSessions: false)
+        state.sessions = [ChatSession(id: "new-path", title: "Relinked UI", directory: relinked.path)]
+        await state.loadSessionsFromDatabase(projectId: a.id)
+        #expect(state.sessions.map(\.id) == ["new-path"])
+    }
+
     @Test("createSessionInDatabase: проект резолвится — сессия в БД")
     func createSessionResolved() async throws {
         let state = makeState()

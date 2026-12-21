@@ -47,7 +47,7 @@ extension AppState {
     /// - What: запоминает выбор, сохраняет его в defaults, восстанавливает визард и грузит сессии.
     /// - Dependencies: `restoreSpecWizardGate`, `defaults`, `sessions(for:)`.
     package func selectWorkspace(_ workspace: Workspace, reloadSessions: Bool = true) {
-        let previousID = selectedWorkspace?.id
+        let previous = selectedWorkspace
         selectedWorkspace = workspace
         // User directive 2026-09-08: reopen the last project on app launch.
         defaults.set(workspace.id, forKey: windowPersistence.key(.lastWorkspaceID))
@@ -61,8 +61,10 @@ extension AppState {
             sessions = databaseBridge.loadStandaloneSessions()
             return
         }
-        guard reloadSessions,
-              WorkspaceSelectionLogic.shouldReloadSessions(previousID: previousID, newID: workspace.id) else {
+        let changed = previous?.path != workspace.path || WorkspaceSelectionLogic.shouldReloadSessions(
+            previousID: previous?.id, newID: workspace.id
+        )
+        guard reloadSessions, !workspace.id.isEmpty, changed else {
             return
         }
 
@@ -74,9 +76,9 @@ extension AppState {
         currentSteps = []
         vcsChanges = []
         sessionGitTotals = SessionGitTotals(additions: 0, deletions: 0)
+        let selectionGeneration = tabs.workspaceSelectionGeneration
         Task { @MainActor [weak self] in
-            guard let self else { return }
-            await self.loadSessionsFromDatabase(projectId: workspace.id)
+            await self?.loadSessionsFromDatabase(projectId: workspace.id, selectionGeneration: selectionGeneration)
         }
     }
 

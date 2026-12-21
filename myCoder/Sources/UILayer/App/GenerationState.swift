@@ -26,6 +26,29 @@ package final class GenerationState {
     package var loadingChanges: AnyPublisher<Bool, Never> {
         loadingSubject.eraseToAnyPublisher()
     }
+    // One value for both Observation readers and Combine listeners. Unlike
+    // @Published's willSet, the subject commits its value before notifying the
+    // sidebar, which recomputes attention from the current request.
+    @ObservationIgnored private let questionSubject = CurrentValueSubject<PendingQuestionRequest?, Never>(nil)
+
+    package var pendingQuestionRequest: PendingQuestionRequest? {
+        get {
+            access(keyPath: \.pendingQuestionRequest)
+            return questionSubject.value
+        }
+        set {
+            guard questionSubject.value != newValue else { return }
+            withMutation(keyPath: \.pendingQuestionRequest) {
+                questionSubject.send(newValue)
+            }
+        }
+    }
+
+    /// Replays the current question for a new sidebar/API subscriber.
+    package var questionChanges: AnyPublisher<PendingQuestionRequest?, Never> {
+        questionSubject.eraseToAnyPublisher()
+    }
+
     /// Session whose chat history load is currently in flight. The composer
     /// shows the loading line while this is non-nil (mirrors
     /// `MessageStore.loadingSessionID`).
@@ -64,6 +87,10 @@ extension AppState {
     package var isLoading: Bool {
         get { generation.isLoading }
         set { generation.isLoading = newValue }
+    }
+    package var pendingQuestionRequest: PendingQuestionRequest? {
+        get { generation.pendingQuestionRequest }
+        set { generation.pendingQuestionRequest = newValue }
     }
     package var streamingSessionIDs: Set<String> { environment.turnPhases.activeSessionIDs }
     package var loadingChatSessionID: String? {

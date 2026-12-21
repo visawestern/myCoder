@@ -12,9 +12,10 @@
 
 - Дата: 2026-12-20
 - Платформа: macOS 26+ (SwiftUI / AppKit), Xcode с SDK macOS 26 и его toolchain Swift 6.x;
-  манифест `swift-tools-version: 5.9`, поэтому пакет компилируется в языковом режиме Swift 5 —
-  режим Swift 6 не включён. Полная строгая проверка конкурентности
-  (`-strict-concurrency=complete`) включена только в `MyCoderServicesLogging` и
+  манифест `swift-tools-version: 5.9`, языковой режим пакета по умолчанию — Swift 5.
+  Линтер и его тесты отдельно включают `-swift-version 6` на компиляторах Swift 6.
+  Из целей Swift 5 полную строгую проверку конкурентности
+  (`-strict-concurrency=complete`) включают `MyCoderServicesLogging` и
   `MyCoderServicesExecution` (книга, п. 4.1).
 - Лицензия: MIT
 - Версия сборки: `CFBundleShortVersionString`/`CFBundleVersion` в `myCoder/Resources/Info.plist`

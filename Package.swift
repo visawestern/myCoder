@@ -1,6 +1,14 @@
 // swift-tools-version: 5.9
 import PackageDescription
 
+// PackageDescription 5.9 has no .swiftLanguageMode. Opt in only the
+// standalone linter and its tests, retaining the old manifest default.
+#if compiler(>=6.0)
+let lintSwiftSettings: [SwiftSetting] = [.unsafeFlags(["-swift-version", "6"])]
+#else
+let lintSwiftSettings: [SwiftSetting] = []
+#endif
+
 let package = Package(
     name: "myCoder",
     platforms: [
@@ -108,7 +116,8 @@ let package = Package(
         ),
         .executableTarget(
             name: "MyCoderLint",
-            path: "myCoder/Lint"
+            path: "myCoder/Lint",
+            swiftSettings: lintSwiftSettings
         ),
         // Общие помощники тестов без зависимостей (поиск корня репозитория,
         // потокобезопасная коробка). Обычная библиотека, а не тестовая цель:
@@ -184,7 +193,8 @@ let package = Package(
         .testTarget(
             name: "MyCoderLintTests",
             dependencies: ["MyCoderLint"],
-            path: "myCoder/LintTests"
+            path: "myCoder/LintTests",
+            swiftSettings: lintSwiftSettings
         ),
         // UI, AppState, вьюхи и приложение целиком.
         .testTarget(

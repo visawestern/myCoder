@@ -205,6 +205,23 @@ extension ChatPanelView {
             guard let part = props["part"]?.objectValue,
                   let partType = part["type"]?.stringValue else { break }
 
+            if partType == "text" || partType == "reasoning" {
+                let isReasoning = partType == "reasoning"
+                guard let text = part["text"]?.stringValue,
+                      let snapshot = messageStore.applyServeTextSnapshot(
+                        text, reasoning: isReasoning, for: turn, phases: center),
+                      center.isActive(turn) else { break }
+                guard center.receive(isReasoning ? .reasoning(text) : .text(text), for: turn),
+                      center.isActive(turn) else { break }
+                if !isReasoning {
+                    genLog("part text \(text.count) chars", "part-text")
+                    if currentAssistantMessageID == assistantID, currentAssistantTurn == turn { streamingText = text }
+                }
+                for line in snapshot.progress { genLog(line, nil) }
+                syncExecutionSteps(from: snapshot.parts, sessionID: sessionID)
+                break
+            }
+
             messageStore.update(id: assistantID) { msg in
                 if let parsed = PlanQuestionLogic.parseOpenCodeToolPart(part) {
                     msg.toolProgress = StreamingToolProgress()
@@ -225,21 +242,6 @@ extension ChatPanelView {
                 }
 
                 switch partType {
-                case "text":
-                    if let text = part["text"]?.stringValue, !text.isEmpty {
-                        genLog("part text \(text.count) chars", "part-text")
-                        center.receive(.text(text), for: turn)
-                        if currentAssistantMessageID == assistantID { streamingText = text }
-                        msg.content = text
-                        for line in msg.toolProgress.update(text: text) { genLog(line, nil) }
-                        MessageResponseMergeLogic.upsertTextPart(&msg.parts, text: text)
-                    }
-                case "reasoning":
-                    if let text = part["text"]?.stringValue, !text.isEmpty {
-                        center.receive(.reasoning(text), for: turn)
-                        msg.reasoning = text
-                        MessageResponseMergeLogic.upsertReasoningPart(&msg.parts, text: text)
-                    }
                 case "tool-invocation", "tool-call":
                     let toolName = part["toolName"]?.stringValue ?? part["name"]?.stringValue ?? "tool"
                     let input = part["input"]?.stringValue ?? part["args"]?.stringValue ?? part["arguments"]?.stringValue ?? "{}"
@@ -285,31 +287,16 @@ extension ChatPanelView {
         case "session.idle":
             finishStreaming(turn, userTimeline: userTimeline)
             
-            case "message.updated":
-                if let info = props["info"]?.objectValue,
-                   let role = info["role"]?.stringValue,
-                   role == "assistant",
-                   let messageID = info["id"]?.stringValue {
-                    let updateID = SessionSendLogic.assistantUpdateID(
-                        localID: assistantID,
-                        serverID: messageID
-                    )
-                    if assistantID != messageID {
-                        // Keep the local placeholder as the live update key and
-                        // remember the server ID for DB reconciliation.
-                        messageStore.update(id: assistantID) { msg in
-                            msg.serverID = messageID
-                            if msg.content.isEmpty, currentAssistantMessageID == assistantID {
-                                msg.content = streamingText
-                            }
-                        }
-                    }
-                    if let finish = info["finish"]?.stringValue, finish == "stop" {
-                        genLog("message.updated finish=stop", nil)
-                        messageStore.setFinished(id: updateID)
-                    }
-                }
-            
+        case "message.updated":
+            guard let info = props["info"]?.objectValue,
+                  info["role"]?.stringValue == "assistant",
+                  let messageID = info["id"]?.stringValue else { break }
+            let finished = info["finish"]?.stringValue == "stop"
+            if messageStore.applyServeMessageMetadata(
+                serverID: messageID, finished: finished, for: turn, phases: center), finished {
+                genLog("message.updated finish=stop", nil)
+            }
+
         default:
             break
         }

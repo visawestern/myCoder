@@ -170,7 +170,7 @@ package struct ProjectlessChatRow: View {
         .onReceive(NotificationCenter.default.publisher(for: SidebarAttentionNotification.changed)) { _ in
             refreshAttention()
         }
-        .onReceive(appState.$pendingQuestionRequest) { _ in
+        .onReceive(appState.generation.questionChanges) { _ in
             refreshAttention()
         }
         .onHover { hovering in isHovered = hovering }
@@ -354,7 +354,7 @@ package struct SessionTaskRow: View {
         .onReceive(NotificationCenter.default.publisher(for: SidebarAttentionNotification.changed)) { _ in
             refreshAttention()
         }
-        .onReceive(appState.$pendingQuestionRequest) { _ in
+        .onReceive(appState.generation.questionChanges) { _ in
             refreshAttention()
         }
     }

@@ -55,15 +55,74 @@ extension MessageStore {
     @MainActor
     package func appendServeTextDelta(_ delta: String, for turn: TurnPhaseCenter.Turn,
                                       phases: TurnPhaseCenter) -> [String]? {
-        guard !delta.isEmpty, phases.isActive(turn), let id = turn.assistantID,
-              let origin = uniqueMessageUpdate(id: id, in: turn.sessionID ?? ""),
-              origin.role == .assistant else { return nil }
+        guard !delta.isEmpty, let id = turn.assistantID else { return nil }
         var progressLines: [String]?
-        applyUpdate(origin, stillAllowed: { phases.isActive(turn) }) { message in
+        applyLiveServeUpdate(id: id, turn: turn, phases: phases) { message in
             message.content = message.content.hasPrefix("Thinking…") ? delta : message.content + delta
             progressLines = message.toolProgress.update(text: message.content)
         }
         return progressLines
+    }
+
+    /// - Input: a text/reasoning snapshot and its captured reader turn.
+    /// - Output: accepted row parts for existing display synchronization, or nil for a stale/unowned row.
+    /// - What: replaces only the relevant display part without borrowing a row from the visible chat.
+    /// - Dependencies: `applyLiveServeUpdate`, `MessageResponseMergeLogic`.
+    @MainActor
+    package func applyServeTextSnapshot(_ text: String, reasoning: Bool, for turn: TurnPhaseCenter.Turn,
+                                        phases: TurnPhaseCenter) -> (parts: [MessagePartContent], progress: [String])? {
+        guard !text.isEmpty, let id = turn.assistantID else { return nil }
+        var receipt: (parts: [MessagePartContent], progress: [String])?
+        applyLiveServeUpdate(id: id, turn: turn, phases: phases) { row in
+            var progress: [String] = []
+            if reasoning {
+                row.reasoning = text
+                MessageResponseMergeLogic.upsertReasoningPart(&row.parts, text: text)
+            } else {
+                row.content = text
+                progress = row.toolProgress.update(text: text)
+                MessageResponseMergeLogic.upsertTextPart(&row.parts, text: text)
+            }
+            receipt = (row.parts, progress)
+        }
+        return receipt
+    }
+
+    /// - Input: the server's message ID, finish marker, captured turn and its phase owner.
+    /// - Output: whether the exact owning assistant row accepted the metadata.
+    /// - What: retains the local row key and writes the server alias and final flags together.
+    /// - Dependencies: `applyLiveServeUpdate`, `SessionSendLogic.assistantUpdateID`.
+    @MainActor
+    @discardableResult
+    package func applyServeMessageMetadata(serverID: String, finished: Bool, for turn: TurnPhaseCenter.Turn,
+                                           phases: TurnPhaseCenter) -> Bool {
+        guard !serverID.isEmpty, let localID = turn.assistantID, !localID.isEmpty,
+              localID != serverID || finished else { return false }
+        let hasAlias = localID != serverID
+        let rowID = SessionSendLogic.assistantUpdateID(localID: localID, serverID: serverID)
+        var applied = false
+        applyLiveServeUpdate(id: rowID, turn: turn, phases: phases) { row in
+            if hasAlias { row.serverID = serverID }
+            if finished {
+                row.isFinished = true
+                row.setStreaming(false)
+            }
+            applied = true
+        }
+        return applied
+    }
+
+    /// - Input: the destination row ID, its originating turn, phase owner, and mutation.
+    /// - Output: no result; an absent, ambiguous, stale or non-assistant row is not written.
+    /// - What: requires the identical turn both before and after synchronous publication.
+    /// - Dependencies: `uniqueMessageUpdate`, `applyUpdate`, `TurnPhaseCenter.isActive`.
+    @MainActor
+    private func applyLiveServeUpdate(id: String, turn: TurnPhaseCenter.Turn, phases: TurnPhaseCenter,
+                                      mutate: (inout Message) -> Void) {
+        guard phases.isActive(turn),
+              let origin = uniqueMessageUpdate(id: id, in: turn.sessionID ?? ""),
+              origin.role == .assistant else { return }
+        applyUpdate(origin, stillAllowed: { phases.isActive(turn) }, mutate: mutate)
     }
 
     /// - Input: captured row identity, time-sensitive permit, and mutation.

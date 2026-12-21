@@ -69,36 +69,32 @@ extension AppState {
     
     /// Загрузить сессии проекта из БД
     @MainActor
-    /// - Input: `projectId` — String
-    /// - Output: нет
-    /// - What: Загрузить сессии проекта из БД
-    /// - Dependencies: `ChatSession.standaloneProjectKey`, `WorkspaceSelectionLogic.shouldApplyLoadedSessions`, `WorkspaceTask`
-    package func loadSessionsFromDatabase(projectId: String) async {
-        // The synthetic "Chats" group (and any unknown id) has no project
-        // database: fall back to the standalone rows instead of leaving a
-        // wiped list behind. Belt and suspenders with the selectWorkspace
-        // early-merge above — whichever path runs, chats stay visible.
-        guard projectId != ChatSession.standaloneProjectKey else {
-            self.sessions = db.loadStandaloneSessions()
-            self.updateSidebarProjectlessSessions(self.sessions)
-            return
-        }
-        guard let targetWorkspace = workspaces.first(where: { $0.id == projectId || $0.path == projectId }) else {
-            self.sessions = db.loadStandaloneSessions()
-            self.updateSidebarProjectlessSessions(self.sessions)
-            return
-        }
-        let projectPath = targetWorkspace.path
-        let loadedSessions = db.loadSessions(projectId: projectPath)
+    /// - Input: project ID or path, plus the optional selection that scheduled the load.
+    /// - Output: none.
+    /// - What: refreshes the current workspace without overwriting it with a stale projection.
+    /// - Dependencies: DatabaseBridge, WorkspaceSelectionLogic, WorkspaceTask.
+    package func loadSessionsFromDatabase(projectId: String, selectionGeneration: UUID? = nil) async {
+        if let selectionGeneration, selectionGeneration != tabs.workspaceSelectionGeneration { return }
 
-        // A project switch can happen while another load is in flight. Never
-        // let the old project's rows overwrite the newly selected project's UI.
-        guard WorkspaceSelectionLogic.shouldApplyLoadedSessions(
-            selectedID: selectedWorkspace?.id,
-            loadedID: targetWorkspace.id
-        ) else {
+        guard projectId != ChatSession.standaloneProjectKey,
+              let targetWorkspace = workspaces.first(where: { $0.id == projectId || $0.path == projectId }) else {
+            // Keep the independent sidebar list fresh, but only show the
+            // standalone fallback in the main list when no project owns it.
+            let standalone = db.loadStandaloneSessions()
+            if selectedWorkspace == nil || selectedWorkspace?.id == ChatSession.standaloneProjectKey {
+                sessions = standalone
+            }
+            updateSidebarProjectlessSessions(standalone)
             return
         }
+
+        // Match both the selected ID and location: a project may be relinked
+        // to a different directory without changing its ID.
+        guard selectedWorkspace?.path == targetWorkspace.path,
+              WorkspaceSelectionLogic.shouldApplyLoadedSessions(
+                  selectedID: selectedWorkspace?.id, loadedID: targetWorkspace.id
+              ) else { return }
+        let loadedSessions = db.loadSessions(projectId: targetWorkspace.path)
 
         // Audit 2026-09-09: this used to REPLACE the whole list, wiping the
         // standalone (workspace-less) chats loaded at init — after every

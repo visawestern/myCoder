@@ -218,7 +218,18 @@ package enum ProjectHistoryExporter {
         }
 
         var summary = ImportSummary()
+        try db.db.transaction {
+            summary = try restore(bundle, into: db)
+        }
+        return summary
+    }
 
+    /// - Input: version-checked bundle and the destination project's transaction.
+    /// - Output: restore counts, returned to the caller only after commit.
+    /// - What: imports compatible legacy and scoped parts without transferring owners.
+    /// - Dependencies: ProjectDatabaseManager, importedPartID.
+    private static func restore(_ bundle: ExportBundle, into db: ProjectDatabaseManager) throws -> ImportSummary {
+        var summary = ImportSummary()
         for session in bundle.sessions {
             try db.insertSession(
                 id: session.id,
@@ -245,7 +256,7 @@ package enum ProjectHistoryExporter {
 
                 for part in message.parts {
                     try db.insertMessagePart(
-                        id: part.id,
+                        id: try db.importedPartID(part, messageID: message.id),
                         messageId: message.id,
                         type: part.type,
                         content: part.content,

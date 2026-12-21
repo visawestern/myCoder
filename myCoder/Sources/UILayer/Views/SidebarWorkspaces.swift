@@ -416,7 +416,7 @@ package struct WorkspaceSidebarSection: View {
             .onReceive(NotificationCenter.default.publisher(for: SidebarAttentionNotification.changed)) { _ in
                 refreshAttention()
             }
-            .onReceive(appState.$pendingQuestionRequest) { _ in
+            .onReceive(appState.generation.questionChanges) { _ in
                 refreshAttention()
             }
             

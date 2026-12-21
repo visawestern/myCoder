@@ -102,6 +102,66 @@ chunk_log.write_text(
 
 
 class ParallelScratchIsolationTests(unittest.TestCase):
+    def test_shard_outcome_is_preserved_when_registered_defaults_cleanup_fails(self):
+        with tempfile.TemporaryDirectory(prefix="mc-shard-cleanup-") as directory:
+            root = Path(directory)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            (root / ".build").mkdir()
+            (root / "Package.swift").touch()
+            script = scripts / DRIVER.name
+            script.write_text(DRIVER.read_text(encoding="utf-8").replace(
+                "/tmp/mycoder-par", str(root / "parallel")), encoding="utf-8")
+            swift = root / "swift"
+            swift.write_text(SWIFT, encoding="utf-8")
+            swift.chmod(0o755)
+            watchdog = scripts / "test-watchdog.sh"
+            watchdog.write_text(
+                "#!/usr/bin/env python3\n"
+                "import os\n"
+                "from pathlib import Path\n"
+                "code = int(os.environ['FIXTURE_SHARD_EXIT'])\n"
+                "manifest = Path(os.environ['MYCODER_DEFAULTS_MANIFEST'])\n"
+                "(manifest / 'com.mycoder.tests.fixture.00000000-0000-0000-0000-000000000001').touch()\n"
+                "text = \"Test Case 'Demo.testOne' started.\\n\"\n"
+                "if not code:\n"
+                "    text += \"Test Case 'Demo.testOne' passed (0.001 seconds).\\n\"\n"
+                "Path(os.environ['WATCHDOG_LOG']).write_text(text, encoding='utf-8')\n"
+                "raise SystemExit(code)\n",
+                encoding="utf-8",
+            )
+            watchdog.chmod(0o755)
+            (scripts / "finish_test_defaults.py").write_text(
+                "import os, sys\n"
+                "from pathlib import Path\n"
+                "assert len(list(Path(sys.argv[1]).glob('com.mycoder.tests.*'))) == 1\n"
+                "print('fixture registered cleanup invoked', file=sys.stderr)\n"
+                "raise SystemExit(int(os.environ['FIXTURE_CLEANUP_EXIT']))\n",
+                encoding="utf-8",
+            )
+
+            reports = root / "logs" / "test-parallel"
+            for shard_exit, cleanup_exit in ((0, 0), (0, 3), (124, 0), (124, 3)):
+                with self.subTest(shard_exit=shard_exit, cleanup_exit=cleanup_exit):
+                    env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "SKIP_BUILD": "1",
+                           "SHARDS": "1", "PAR_IGNORE_LOCK": "0", "FIXTURE_SHARD_EXIT": str(shard_exit),
+                           "FIXTURE_CLEANUP_EXIT": str(cleanup_exit)}
+                    result = subprocess.run(
+                        ["bash", str(script)], cwd=root, env=env, encoding="utf-8",
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=10,
+                    )
+                    self.assertEqual(result.returncode, int(bool(shard_exit or cleanup_exit)), result.stdout)
+                    self.assertTrue((reports / "summary.txt").is_file(), result.stdout)
+                    summary = (reports / "summary.txt").read_text(encoding="utf-8")
+                    self.assertIn("fixture registered cleanup invoked", result.stdout)
+                    self.assertIn("fixture registered cleanup invoked",
+                                  (reports / "defaults-cleanup.log").read_text(encoding="utf-8"))
+                    self.assertEqual("ЗАВИСЛА (снята watchdog)" in summary, bool(shard_exit))
+                    self.assertEqual("Сбой очистки зарегистрированных тестовых настроек" in summary,
+                                     bool(cleanup_exit))
+                    self.assertEqual("Упавших и зависших нет." in summary, not (shard_exit or cleanup_exit))
+                    self.assertFalse(list(root.glob("parallel.*")))
+
     def test_one_worker_does_not_reuse_database_temp_between_shards(self):
         for override in (False, True):
             with self.subTest(inherited_test_tmp=override), \
