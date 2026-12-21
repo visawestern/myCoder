@@ -6,8 +6,11 @@ import MyCoderStorage
 /// mounted view to consult after dispatch, even when another chat opens.
 @MainActor
 package final class HeadlessDirectTurns {
+    /// Polling can match the immutable row ID off-main; the mutable result
+    /// stays on the same actor as event delivery and the database write.
+    @MainActor
     package final class Receipt {
-        package let assistantID = UUID().uuidString
+        package nonisolated let assistantID = UUID().uuidString
         package fileprivate(set) var error: String?
         fileprivate var text = ""
         fileprivate var usage: UsageCapture?

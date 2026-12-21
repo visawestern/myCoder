@@ -214,15 +214,11 @@ extension DatabaseManager {
     
     /// - Input: `id`.
     /// - Output: нет.
-    /// - What: переключает is_pinned у проекта.
+    /// - What: атомарно переключает is_pinned в самой БД, без предварительного чтения.
     /// - Dependencies: `db`, `projects`.
     package func toggleProjectPin(id: String) throws {
         guard let db = db else { throw DatabaseError.notInitialized }
-        
         let project = projects.filter(projectId == id)
-        if let row = try db.pluck(project) {
-            let currentValue = row[projectIsPinned]
-            try db.run(project.update(projectIsPinned <- !currentValue))
-        }
+        try db.run(project.update(projectIsPinned <- !projectIsPinned))
     }
 }

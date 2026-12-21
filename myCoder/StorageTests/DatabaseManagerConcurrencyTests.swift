@@ -102,4 +102,59 @@ struct DatabaseManagerConcurrencyTests {
         #expect(try manager.getAllProjects().contains { $0.id == "after" })
         #expect(answered.withLock { $0 } > 0)
     }
+
+    @Test("Two concurrent project pin toggles do not lose either write")
+    func concurrentProjectPinTogglesPreserveParity() throws {
+        let scratch = FileManager.default.temporaryDirectory
+            .appendingPathComponent("database-pin-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let url = scratch.appendingPathComponent("registry.sqlite")
+        let first = DatabaseManager(preparingAt: url)
+        let second = DatabaseManager(preparingAt: url)
+        try first.insertProject(id: "target", name: "Target", path: "/fixture/target")
+        try first.insertProject(id: "neighbor", name: "Neighbor", path: "/fixture/neighbor")
+        try first.toggleProjectPin(id: "neighbor")
+
+        let waiting = DispatchSemaphore(value: 0)
+        let retryDeadline = DispatchTime.now() + 8
+        for manager in [first, second] {
+            let connection = try #require(manager.db)
+            connection.busyHandler { attempt in
+                if attempt == 0 { waiting.signal() }
+                Thread.sleep(forTimeInterval: 0.005)
+                return DispatchTime.now() < retryDeadline
+            }
+        }
+
+        let blocker = try Connection(url.path)
+        try blocker.execute("BEGIN IMMEDIATE")
+        let finished = DispatchGroup()
+        let failures = Mutex<[String]>([])
+        for manager in [first, second] {
+            DispatchQueue.global().async(group: finished) {
+                do {
+                    try manager.toggleProjectPin(id: "target")
+                } catch {
+                    failures.withLock { $0.append(error.localizedDescription) }
+                }
+            }
+        }
+        // Both writers must reach SQLite's busy boundary before either can
+        // commit. A separate SELECT + UPDATE has already captured the old flag.
+        let arrivalDeadline = DispatchTime.now() + 4
+        let firstArrival = waiting.wait(timeout: arrivalDeadline)
+        let secondArrival = waiting.wait(timeout: arrivalDeadline)
+        try blocker.execute("COMMIT")
+        try #require(finished.wait(timeout: retryDeadline + 2) == .success)
+        try #require(firstArrival == .success && secondArrival == .success)
+        try #require(failures.withLock { $0 }.isEmpty)
+
+        let projects = try first.getAllProjects()
+        #expect(projects.first { $0.id == "target" }?.isPinned == false)
+        #expect(projects.first { $0.id == "neighbor" }?.isPinned == true)
+        try first.toggleProjectPin(id: "missing")
+        #expect(try first.getAllProjects().count == 2)
+    }
+
 }
