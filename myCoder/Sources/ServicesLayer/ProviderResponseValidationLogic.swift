@@ -15,6 +15,16 @@ package enum ProviderResponseValidationLogic {
         return !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// - Input: the owning Serve row and the captured stream text when available.
+    /// - Output: provider text, excluding only a proven app-written placeholder.
+    /// - What: a real completed answer may literally begin with the same text as the provisional status.
+    /// - Dependencies: `Message.isServeThinkingPlaceholder`.
+    package static func serveCompletionText(message: Message?, streamingText: String) -> String? {
+        if !streamingText.isEmpty { return streamingText }
+        guard let message, !message.isServeThinkingPlaceholder else { return nil }
+        return message.content
+    }
+
     /// - Input: текст, reasoning, была ли активность инструментов.
     /// - Output: true, если ход пустой и надо сообщить об этом.
     /// - What: требует отсутствия видимого текста, reasoning и tool-активности.

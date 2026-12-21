@@ -133,11 +133,16 @@ package struct Message: Identifiable, Sendable {
     package let id: String
     package var serverID: String?  // Server-assigned ID for DB reconciliation
     package let role: MessageRole
-    package var content: String
+    package var content: String {
+        // Any replacement, even byte-identical provider prose from the tool loop, ends this status.
+        didSet { isServeThinkingPlaceholder = false }
+    }
     package let timestamp: Date
     package var agentName: String?
     package var toolCalls: [ToolCall]?
     package private(set) var isStreaming: Bool
+    /// In-memory provenance of the app-written Serve status, not provider text or storage metadata.
+    package private(set) var isServeThinkingPlaceholder = false
     /// Временный предпросмотр не входит в историю, экспорт или контекст модели.
     package var toolProgress = StreamingToolProgress()
     package var action: MessageAction?
@@ -209,6 +214,15 @@ package struct Message: Identifiable, Sendable {
         guard let startedAt = reasoningStartedAt else { return nil }
         let end = reasoningEndedAt ?? Date()
         return end.timeIntervalSince(startedAt)
+    }
+
+    /// - Input: app-written waiting text; not a result received from Serve.
+    /// - Output: none.
+    /// - What: installs the only marked status; the next content write always invalidates it.
+    /// - Dependencies: `content`, `isServeThinkingPlaceholder`.
+    package mutating func setServeThinkingPlaceholder(_ text: String) {
+        content = text
+        isServeThinkingPlaceholder = true
     }
 
     /// - Input: новое значение флага стрима.

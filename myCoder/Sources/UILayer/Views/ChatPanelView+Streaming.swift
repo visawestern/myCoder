@@ -359,12 +359,9 @@ extension ChatPanelView {
                 return false
             }
         } ?? false
-        let storedContent = currentMessage?.content
-        let isThinkingPlaceholder = storedContent?.hasPrefix("Thinking…") == true
         let lastStream = ownsBuffers ? streamingText : ""
-        let completedText: String? = lastStream.isEmpty
-            ? (isThinkingPlaceholder ? nil : storedContent)
-            : lastStream
+        let completedText = ProviderResponseValidationLogic.serveCompletionText(
+            message: currentMessage, streamingText: lastStream)
         let isEmptyCompletion = ProviderResponseValidationLogic.shouldReportEmptyCompletion(
             text: completedText,
             reasoning: currentMessage?.reasoning,

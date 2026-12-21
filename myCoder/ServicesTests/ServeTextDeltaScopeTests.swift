@@ -21,7 +21,8 @@ struct ServeTextDeltaScopeTests {
         let turn = phases.begin(sessionID: "a", assistantID: "same")
         let other = phases.begin(sessionID: "b", assistantID: "same")
         store.currentSessionID = "b"
-        let draft = row("Thinking…")
+        var draft = row("")
+        draft.setServeThinkingPlaceholder(SendStatusText.thinkingPlaceholder(modelID: "fixture"))
         store.feeds["a"] = detached ? .init(detachedStreaming: [draft]) : .init(messages: [draft])
         store.feeds["b"] = .init(messages: [row("other stream")])
 

@@ -392,9 +392,9 @@ extension ChatPanelView {
             // ── Standard MiMo Serve branch ───────────────────────
             await MainActor.run {
                 self.observeUserTurnTiming(directTimeline, for: turn)
-                self.messageStore.update(id: assistantID) { msg in
-                    msg.content = SendStatusText.thinkingPlaceholder(modelID: self.appState.effectiveSelectedModel())
-                }
+                self.messageStore.setServeThinkingPlaceholder(
+                    modelID: self.appState.effectiveSelectedModel(), for: turn,
+                    phases: self.appState.environment.turnPhases)
             }
             guard let sessionID = sendSessionID
                     ?? messageStore.currentSessionID
@@ -492,24 +492,18 @@ extension ChatPanelView {
                 }
 
                 if let firstResponse {
-                    let merged = MessageResponseMergeLogic.mergedAssistantMessage(
-                        existing: messageStore.message(id: assistantID) ?? Message(role: .assistant, content: ""),
-                        serverParts: firstResponse.parts,
-                        serverText: firstResponse.textContent,
-                        streamingText: self.streamingText
-                    )
-                    if self.currentAssistantMessageID == assistantID { self.streamingText = merged.content }
-                    self.messageStore.update(id: assistantID) { msg in
-                        msg.content = merged.content
-                        msg.reasoning = merged.reasoning
-                        msg.parts = MessageResponseMergeLogic.preservingContextAssemblyParts(
-                            from: msg.parts,
-                            into: merged.parts
-                        )
-                        msg.isFinished = !waitingForQuestion
-                        msg.setStreaming(waitingForQuestion)
+                    let phases = appState.environment.turnPhases
+                    let ownsBuffer = self.currentAssistantMessageID == assistantID && self.currentAssistantTurn == turn
+                    if let merged = self.messageStore.applyServeHTTPResponse(
+                        firstResponse, streamingText: ownsBuffer ? self.streamingText : "",
+                        waitingForQuestion: waitingForQuestion, for: turn, phases: phases
+                    ) {
+                        if self.currentAssistantMessageID == assistantID, self.currentAssistantTurn == turn {
+                            self.streamingText = merged.content
+                        }
+                        self.syncExecutionSteps(from: merged.parts, sessionID: sessionID)
                     }
-                    self.syncExecutionSteps(from: merged.parts, sessionID: sessionID)
+                    guard phases.isActive(turn) else { return }
                 }
 
                 if self.currentAssistantMessageID == assistantID { self.appState.isLoading = false }

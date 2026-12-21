@@ -48,6 +48,52 @@ extension MessageStore {
         applyUpdate(origin, mutate: mutate)
     }
 
+    /// - Input: the model label and the captured Serve turn.
+    /// - Output: whether the owning assistant accepted the app's temporary status.
+    /// - What: labels the app's placeholder explicitly instead of guessing where later text originated.
+    /// - Dependencies: `applyLiveAssistantUpdate`, `SendStatusText`.
+    @MainActor
+    @discardableResult
+    package func setServeThinkingPlaceholder(modelID: String, for turn: TurnPhaseCenter.Turn,
+                                              phases: TurnPhaseCenter) -> Bool {
+        guard let id = turn.assistantID else { return false }
+        var applied = false
+        applyLiveAssistantUpdate(id: id, turn: turn, phases: phases) { row in
+            row.setServeThinkingPlaceholder(SendStatusText.thinkingPlaceholder(modelID: modelID))
+            applied = true
+        }
+        return applied
+    }
+
+    /// - Input: the Serve HTTP reply, its exact turn, and that turn's optional panel buffer.
+    /// - Output: persisted body/parts to synchronize, or nil if the reply lost ownership.
+    /// - What: reconciles HTTP and SSE text without letting the app's placeholder become an answer.
+    /// - Dependencies: `applyLiveAssistantUpdate`, `MessageResponseMergeLogic`.
+    @MainActor
+    package func applyServeHTTPResponse(
+        _ response: MimoMessageResponse, streamingText: String, waitingForQuestion: Bool,
+        for turn: TurnPhaseCenter.Turn, phases: TurnPhaseCenter
+    ) -> (content: String, parts: [MessagePartContent])? {
+        guard let id = turn.assistantID else { return nil }
+        var receipt: (content: String, parts: [MessagePartContent])?
+        applyLiveAssistantUpdate(id: id, turn: turn, phases: phases) { row in
+            var existing = row
+            // Neither fallback is provider content while this row displays the temporary status.
+            if row.isServeThinkingPlaceholder { existing.content = "" }
+            let merged = MessageResponseMergeLogic.mergedAssistantMessage(
+                existing: existing, serverParts: response.parts, serverText: response.textContent,
+                streamingText: row.isServeThinkingPlaceholder ? "" : streamingText
+            )
+            row.content = merged.content
+            row.reasoning = merged.reasoning
+            row.parts = MessageResponseMergeLogic.preservingContextAssemblyParts(from: row.parts, into: merged.parts)
+            row.isFinished = !waitingForQuestion
+            row.setStreaming(waitingForQuestion)
+            receipt = (merged.content, merged.parts)
+        }
+        return phases.isActive(turn) ? receipt : nil
+    }
+
     /// - Input: a valid plain-text delta and the exact turn captured at connection time.
     /// - Output: progress lines when the delta was applied, otherwise nil.
     /// - What: touches only the live assistant row in its owning chat, even during a panel switch.
@@ -58,7 +104,7 @@ extension MessageStore {
         guard !delta.isEmpty, let id = turn.assistantID else { return nil }
         var progressLines: [String]?
         applyLiveAssistantUpdate(id: id, turn: turn, phases: phases) { message in
-            message.content = message.content.hasPrefix("Thinking…") ? delta : message.content + delta
+            message.content = message.isServeThinkingPlaceholder ? delta : message.content + delta
             progressLines = message.toolProgress.update(text: message.content)
         }
         return progressLines
