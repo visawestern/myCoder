@@ -31,12 +31,39 @@ pub struct PriceTier {
     /// USD per 1M tokens written to cache.
     #[serde(default)]
     pub cached_write: Option<f64>,
+    /// Upstream rate this bracket was derived from, USD per 1M input tokens.
+    /// The request-time price guard uses it to rescale the bracket when the
+    /// upstream rate moves between catalog refreshes. Absent in old files.
+    #[serde(default)]
+    pub upstream_input: Option<f64>,
+    /// Upstream output rate this bracket was derived from.
+    #[serde(default)]
+    pub upstream_output: Option<f64>,
 }
 
 impl PriceTier {
     pub fn covers(&self, context_tokens: u64) -> bool {
         context_tokens >= self.min_context
-            && self.max_context.map_or(true, |max| context_tokens <= max)
+            && self.max_context.is_none_or(|max| context_tokens <= max)
+    }
+
+    /// Exact cost in micro-USD (1 USD = 1_000_000) for one request at this
+    /// bracket.
+    ///
+    /// Every rate is charged per 1M tokens. Numeric token buckets are summed
+    /// as integers and the single division happens at the end, so no floating
+    /// point drift can enter a balance.
+    pub fn cost_micro_usd(&self, usage: &TokenUsage) -> i64 {
+        let per_million = |usd: f64| -> i128 { (usd * 1_000_000.0).round() as i128 };
+        let mut numerator: i128 = 0;
+        numerator += usage.prompt_tokens as i128 * per_million(self.input);
+        numerator += usage.completion_tokens as i128 * per_million(self.output);
+        numerator += usage.cached_read_tokens as i128
+            * per_million(self.cached_read.unwrap_or(self.input));
+        numerator += usage.cached_write_tokens as i128
+            * per_million(self.cached_write.unwrap_or(self.input));
+        let micro = (numerator + 500_000) / 1_000_000;
+        i64::try_from(micro).unwrap_or(i64::MAX)
     }
 }
 
@@ -95,23 +122,10 @@ impl Model {
         self.output.unwrap_or(0) == 0 && self.tiers.iter().all(|t| t.output == 0.0)
     }
 
-    /// Exact cost in micro-USD (1 USD = 1_000_000) for one request.
-    ///
-    /// Every rate is charged per 1M tokens. Numeric token buckets are summed
-    /// as integers and the single division happens at the end, so no floating
-    /// point drift can enter a balance.
+    /// Exact cost in micro-USD (1 USD = 1_000_000) for one request, at the
+    /// bracket that covers the prompt.
     pub fn cost_micro_usd(&self, usage: &TokenUsage) -> i64 {
-        let tier = self.tier_for(usage.prompt_tokens);
-        let per_million = |usd: f64| -> i128 { (usd * 1_000_000.0).round() as i128 };
-
-        let mut numerator: i128 = 0;
-        numerator += usage.prompt_tokens as i128 * per_million(tier.input);
-        numerator += usage.completion_tokens as i128 * per_million(tier.output);
-        numerator += usage.cached_read_tokens as i128 * per_million(tier.cached_read.unwrap_or(tier.input));
-        numerator += usage.cached_write_tokens as i128 * per_million(tier.cached_write.unwrap_or(tier.input));
-
-        let micro = (numerator + 500_000) / 1_000_000;
-        i64::try_from(micro).unwrap_or(i64::MAX)
+        self.tier_for(usage.prompt_tokens).cost_micro_usd(usage)
     }
 }
 
@@ -286,7 +300,7 @@ pub fn format_micro_usd(micro: i64) -> String {
     let usd = micro as f64 / 1_000_000.0;
     if micro == 0 {
         "$0.00".to_string()
-    } else if micro.unsigned_abs() % 10_000 == 0 {
+    } else if micro.unsigned_abs().is_multiple_of(10_000) {
         format!("${usd:.2}")
     } else {
         format!("${usd:.4}")
@@ -348,6 +362,8 @@ mod tests {
             output,
             cached_read: None,
             cached_write: None,
+            upstream_input: None,
+            upstream_output: None,
         }
     }
 
@@ -393,6 +409,13 @@ mod tests {
     }
 
     #[test]
+    fn a_tier_costs_the_same_as_the_model_at_that_tier() {
+        let m = model(vec![tier(5.0, 25.0)]);
+        let usage = TokenUsage { prompt_tokens: 123_456, completion_tokens: 7_890, ..Default::default() };
+        assert_eq!(m.headline().cost_micro_usd(&usage), m.cost_micro_usd(&usage));
+    }
+
+    #[test]
     fn context_tiers_select_by_prompt_size() {
         let m = model(vec![
             PriceTier {
@@ -403,6 +426,8 @@ mod tests {
                 output: 40.0,
                 cached_read: None,
                 cached_write: None,
+                upstream_input: None,
+                upstream_output: None,
             },
             PriceTier {
                 label: Some("> 272K tokens".into()),
@@ -412,6 +437,8 @@ mod tests {
                 output: 60.0,
                 cached_read: None,
                 cached_write: None,
+                upstream_input: None,
+                upstream_output: None,
             },
         ]);
         assert_eq!(m.tier_for(100_000).input, 8.0);

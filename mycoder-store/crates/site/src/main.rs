@@ -52,6 +52,7 @@ fn build_app(state: SharedState) -> Router {
     Router::new()
         .route("/", get(pages::home::home))
         .route("/models", get(pages::models::models))
+        .route("/api/prices.json", get(pages::models::prices_json))
         .route("/pricing", get(pages::pricing::pricing))
         .route("/api", get(pages::api::api))
         .route("/docs", get(pages::docs::docs))
@@ -278,6 +279,35 @@ mod tests {
             !body.contains(r#"<details class="nv-vgroup" open>"#),
             "no family group should start expanded on the default catalog view"
         );
+    }
+
+    #[tokio::test]
+    async fn prices_endpoint_returns_the_catalog_rates() {
+        let app = build_app(test_state());
+        let response = app
+            .oneshot(Request::builder().uri("/api/prices.json").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let value: serde_json::Value = serde_json::from_str(&body_of(response).await).unwrap();
+        let first = &mycoder_catalog::models()[0];
+        assert_eq!(
+            value["models"][&first.id]["input"].as_f64().unwrap(),
+            first.headline().input
+        );
+    }
+
+    #[tokio::test]
+    async fn the_models_page_carries_live_price_hooks() {
+        let app = build_app(test_state());
+        let response = app
+            .oneshot(Request::builder().uri("/models").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let body = body_of(response).await;
+        assert!(body.contains("data-model="), "model items must be addressable");
+        assert!(body.contains(r#"data-spec="input""#), "the input rate must be addressable");
+        assert!(body.contains("data-price-status"), "the loader status must be in the markup");
     }
 
     #[tokio::test]

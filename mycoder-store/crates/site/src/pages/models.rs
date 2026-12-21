@@ -1,8 +1,9 @@
 //! Model catalog page: every model, every price bracket.
 
 use axum::extract::{Extension, Query, State};
-use axum::response::Html;
+use axum::response::{Html, Json};
 use serde::Deserialize;
+use serde_json::json;
 
 use mycoder_catalog::{format_context, format_rate, Catalog, Model, PriceTier};
 
@@ -101,6 +102,16 @@ fn spec_raw(label: &str, html: &str) -> String {
         esc(label)
     )
 }
+/// A money spec the live price script can rewrite in place.
+fn spec_priced(label: &str, key: &str, value: Option<f64>) -> String {
+    let text = value
+        .map(|v| format!("{} / 1M", format_rate(v)))
+        .unwrap_or_else(|| "—".into());
+    format!(
+        r#"<div class="nv-vitem__spec"><dt><span>{}</span></dt><dd data-spec="{key}">{text}</dd></div>"#,
+        esc(label)
+    )
+}
 
 fn model_item(model: &Model) -> String {
     let tier = model.headline();
@@ -121,13 +132,10 @@ fn model_item(model: &Model) -> String {
     let specs = [
         spec("Context window", &context),
         spec("Max output", &output),
-        spec("Input price", &format!("{} / 1M", format_rate(tier.input))),
-        spec(
-            "Output price",
-            &if tier.output > 0.0 { format!("{} / 1M", format_rate(tier.output)) } else { "—".into() },
-        ),
-        spec("Cached read", tier.cached_read.map(|r| format!("{} / 1M", format_rate(r))).as_deref().unwrap_or("—")),
-        spec("Cached write", tier.cached_write.map(|r| format!("{} / 1M", format_rate(r))).as_deref().unwrap_or("—")),
+        spec_priced("Input price", "input", Some(tier.input)),
+        spec_priced("Output price", "output", (tier.output > 0.0).then_some(tier.output)),
+        spec_priced("Cached read", "cached_read", tier.cached_read),
+        spec_priced("Cached write", "cached_write", tier.cached_write),
         spec("Modalities", &model.modalities.join(" · ")),
         spec("Tier", &model.tier),
         spec_raw("Capabilities", &caps),
@@ -135,7 +143,7 @@ fn model_item(model: &Model) -> String {
     .join("");
 
     format!(
-        r#"<details class="nv-vitem">
+        r#"<details class="nv-vitem" data-model="{}">
   <summary class="nv-vitem__head">
     {}
     <span class="nv-vitem__main">
@@ -143,7 +151,7 @@ fn model_item(model: &Model) -> String {
       <span class="nv-vitem__subtitle">{} · {} context</span>
     </span>
     <span class="nv-vitem__append">
-      <span class="nv-vitem__price">{}<small>per 1M</small></span>
+      <span class="nv-vitem__price"><span data-price-pair>{}</span><small>per 1M</small></span>
       <span class="nv-vitem__chev">{CHEVRON}</span>
     </span>
   </summary>
@@ -157,6 +165,7 @@ fn model_item(model: &Model) -> String {
     </div>
   </div>
 </details>"#,
+        esc(&model.id),
         families::family_tile(&model.family),
         esc(&model.name),
         esc(families::family_label(&model.family)),
@@ -239,6 +248,7 @@ pub async fn models(
       <div class="nv-chips" role="group" aria-label="Filter models by capability">{chips}</div>
       <p class="nv-models__count">Showing <b>{}</b> of <b>{}</b> models</p>
     </div>
+    <p class="nv-price-status" data-price-status role="status" aria-live="polite">Цены на момент открытия страницы</p>
     <div class="nv-vlist" role="list" aria-label="All models">{groups}</div>
   </div>
 </section>"#,
@@ -259,6 +269,28 @@ pub async fn models(
         route: "models",
     };
     page(&meta, theme, lang, "/models", content)
+}
+
+/// `GET /api/prices.json` - the live rates the catalog page refreshes from.
+pub async fn prices_json(State(state): State<SharedState>) -> Json<serde_json::Value> {
+    let catalog = state.catalog.snapshot();
+    let models = catalog
+        .models
+        .iter()
+        .map(|model| {
+            let tier = model.headline();
+            (
+                model.id.clone(),
+                json!({
+                    "input": tier.input,
+                    "output": tier.output,
+                    "cached_read": tier.cached_read,
+                    "cached_write": tier.cached_write,
+                }),
+            )
+        })
+        .collect::<serde_json::Map<String, serde_json::Value>>();
+    Json(json!({ "generated_at": catalog.generated_at, "models": models }))
 }
 
 #[cfg(test)]

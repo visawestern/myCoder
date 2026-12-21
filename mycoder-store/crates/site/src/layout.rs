@@ -233,6 +233,7 @@ const SHELL: &str = r##"<!doctype html>
     </div>
   </footer>
   <script src="/assets/scripts/motion.js" defer></script>
+  <script src="/assets/scripts/prices.js" defer></script>
 </body>
 </html>"##;
 

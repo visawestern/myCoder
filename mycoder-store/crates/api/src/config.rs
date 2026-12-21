@@ -13,6 +13,10 @@ pub struct Config {
     /// OpenAI-compatible base of the inference gateway. Anthropic-shaped
     /// requests use the same base with the `/messages` path.
     pub upstream_base: String,
+    /// Public pricing-changes feed for the request-time price guard.
+    pub fresh_price_url: String,
+    /// How long one feed fetch is reused, in seconds.
+    pub price_ttl_secs: u64,
     /// Model used by the steering sampler. Empty means "keep the requested model".
     pub steering_model: Option<String>,
     pub public_base: String,
@@ -49,6 +53,13 @@ impl Config {
             upstream_key: non_empty(std::env::var("UPSTREAM_API_KEY").ok()),
             upstream_base: std::env::var("UPSTREAM_BASE")
                 .unwrap_or_else(|_| "https://api.livellmapi.com/v1".to_string()),
+            fresh_price_url: std::env::var("FRESH_PRICE_URL").unwrap_or_else(|_| {
+                "https://api.livellmapi.com/v1/pricing/changes".to_string()
+            }),
+            price_ttl_secs: std::env::var("PRICE_TTL_SECS")
+                .ok()
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(60),
             steering_model,
             public_base: std::env::var("PUBLIC_BASE_URL")
                 .unwrap_or_else(|_| "https://mycoder.store".to_string()),

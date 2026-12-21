@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use mycoder_catalog::LiveCatalog;
 
 use crate::payments::Payments;
+use crate::pricing::FreshPrices;
 use crate::steering::Steering;
 use crate::store::Store;
 use crate::upstream::Upstream;
@@ -16,6 +17,7 @@ pub struct AppState {
     pub upstream: Upstream,
     pub payments: Payments,
     pub catalog: LiveCatalog,
+    pub prices: FreshPrices,
     pub public_base: String,
     pub key_issuance: KeyIssuanceLimiter,
 }

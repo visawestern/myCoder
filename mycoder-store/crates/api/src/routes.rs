@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio_stream::wrappers::ReceiverStream;
 
-use mycoder_catalog::Model;
+use mycoder_catalog::PriceTier;
 
 use crate::error::ApiError;
 use crate::payments::{credit_from_airwallex, credit_from_stripe, Provider};
@@ -212,32 +212,48 @@ pub async fn airwallex_webhook(
 /// about 4 bytes per token (rounded up) plus the largest output cap the
 /// request names (`max_tokens`, `max_completion_tokens` or
 /// `max_output_tokens`). Without a cap only the prompt is counted.
-fn worst_case_cost_micro_usd(model: &Model, payload: &Value, body_bytes: usize) -> i64 {
+fn bracket_for(tiers: &[PriceTier], context: u64) -> &PriceTier {
+    tiers
+        .iter()
+        .find(|tier| tier.covers(context))
+        .unwrap_or_else(|| tiers.last().expect("a model has at least one price bracket"))
+}
+
+fn worst_case_cost_micro_usd(tiers: &[PriceTier], payload: &Value, body_bytes: usize) -> i64 {
     let output_cap = ["max_tokens", "max_completion_tokens", "max_output_tokens"]
         .iter()
         .filter_map(|field| payload.get(*field).and_then(Value::as_u64))
         .max()
         .unwrap_or(0);
+    let prompt_tokens = (body_bytes as u64).div_ceil(4);
     let usage = mycoder_catalog::TokenUsage {
-        prompt_tokens: (body_bytes as u64).div_ceil(4),
+        prompt_tokens,
         completion_tokens: output_cap,
         cached_read_tokens: 0,
         cached_write_tokens: 0,
     };
-    model.cost_micro_usd(&usage)
+    bracket_for(tiers, prompt_tokens).cost_micro_usd(&usage)
 }
 
-fn charge(store: &Store, key_id: &str, model: &Model, usage: Usage, request_id: &str) {
+fn charge(
+    store: &Store,
+    key_id: &str,
+    model_id: &str,
+    tiers: &[PriceTier],
+    usage: Usage,
+    request_id: &str,
+) {
     if usage.is_empty() {
         eprintln!("request {request_id}: upstream returned no usage; nothing charged");
         return;
     }
-    let cost = model.cost_micro_usd(&usage.to_token_usage());
+    let token_usage = usage.to_token_usage();
+    let cost = bracket_for(tiers, token_usage.prompt_tokens).cost_micro_usd(&token_usage);
     if cost <= 0 {
         return;
     }
     let meta = json!({
-        "model": model.id,
+        "model": model_id,
         "usage": usage,
         "request_id": request_id,
     });
@@ -310,7 +326,16 @@ async fn proxy(
      * balance cannot cover the worst case this request asks for: its
      * prompt (estimated from the body size) plus its output cap. The ledger
      * still records the real usage afterwards. */
-    let worst_case = worst_case_cost_micro_usd(billed, &payload, body.len());
+    /* Request-time price guard: the catalog is rebuilt every few minutes,
+     * but upstream rates move inside that window. Just before the request is
+     * sent the brackets are rescaled onto the live feed, so a rise is billed
+     * and a drop is passed on. When the feed is unavailable the catalog price
+     * stays, and `max_price` below still caps what upstream may charge. */
+    let tiers = match state.prices.tiers_for(&catalog, billed).await {
+        Some(fresh) => fresh,
+        None => billed.tiers.clone(),
+    };
+    let worst_case = worst_case_cost_micro_usd(&tiers, &payload, body.len());
     if state.store.balance(&key.id) < worst_case {
         return Err(ApiError::PaymentRequired(format!(
             "Balance too low for this request (it may cost up to ${:.4}). \
@@ -324,15 +349,16 @@ async fn proxy(
         kind,
         UpstreamKind::OpenAiChat | UpstreamKind::OpenAiResponses | UpstreamKind::AnthropicMessages
     ) {
-        let headline = model.headline();
+        let cap_input = tiers.iter().map(|tier| tier.input).fold(0.0_f64, f64::max);
+        let cap_output = tiers.iter().map(|tier| tier.output).fold(0.0_f64, f64::max);
         let requested_input = payload
             .pointer("/max_price/input")
             .and_then(Value::as_f64)
-            .map_or(headline.input, |cap| cap.min(headline.input));
+            .map_or(cap_input, |cap| cap.min(cap_input));
         let requested_output = payload
             .pointer("/max_price/output")
             .and_then(Value::as_f64)
-            .map_or(headline.output, |cap| cap.min(headline.output));
+            .map_or(cap_output, |cap| cap.min(cap_output));
         payload["max_price"] = json!({ "input": requested_input, "output": requested_output });
     }
 
@@ -349,6 +375,7 @@ async fn proxy(
         let key_id = key.id.clone();
         let served_label = served.clone();
         let model_id = billed.id.clone();
+        let tiers = tiers.clone();
         tokio::spawn(async move {
             let mut relay = SseRelay::new(served_label);
             let mut upstream = response.bytes_stream();
@@ -371,9 +398,7 @@ async fn proxy(
             if !client_gone && !tail.is_empty() {
                 let _ = tx.send(Ok(bytes::Bytes::from(tail))).await;
             }
-            if let Some(model) = catalog.find(&model_id) {
-                charge(&store, &key_id, model, usage, &request_id);
-            }
+            charge(&store, &key_id, &model_id, &tiers, usage, &request_id);
         });
 
         let body = axum::body::Body::from_stream(ReceiverStream::new(rx));
@@ -398,7 +423,7 @@ async fn proxy(
     if let Ok(value) = serde_json::from_str::<Value>(&text) {
         builder.observe(&value);
     }
-    charge(&state.store, &key.id, billed, builder.finish(), &request_id);
+    charge(&state.store, &key.id, &billed.id, &tiers, builder.finish(), &request_id);
 
     let mut value: Value = serde_json::from_str(&text).unwrap_or(Value::String(text));
     rewrite_model(&mut value, &served);

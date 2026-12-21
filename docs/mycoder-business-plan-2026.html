@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>myCoder · Минимальный план запуска · $10K · 6 месяцев</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Sora:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+:root {
+  color-scheme: light;
+  --nv-void:#f5faff; --nv-abyss:#eaf1fa; --nv-graphite-900:#e6eef7; --nv-graphite-800:#d9e4f2;
+  --nv-graphite-700:#c7d8ec; --nv-graphite-600:#a9bedd; --nv-graphite-500:#8fa6c6;
+  --nv-cyan:#0e7490; --nv-cyan-bright:#0b7a99; --nv-cyan-deep:#155e75; --nv-cyan-glow:rgba(8,145,178,.14);
+  --nv-amber:#b45309; --nv-amber-bright:#d97706; --nv-amber-glow:rgba(217,119,6,.14);
+  --nv-violet:#7c3aed; --nv-on-accent:#fff;
+  --nv-text:#0f1a2e; --nv-text-soft:#2e476b; --nv-text-dim:#476185; --nv-text-faint:#546a84;
+  --nv-line:rgba(15,42,78,.16); --nv-line-strong:rgba(15,42,78,.3); --nv-line-bright:rgba(8,145,178,.5);
+  --nv-glass:rgba(252,254,255,.72); --nv-glass-strong:rgba(252,254,255,.9);
+  --nv-nav-bg:rgba(245,250,255,.85); --nv-card-bg:rgba(255,255,255,.72);
+  --nv-shadow:0 8px 30px rgba(15,42,78,.16); --nv-shadow-strong:0 40px 100px -40px rgba(15,42,78,.35);
+  --nv-code-bg:#e0e8f5; --nv-success:#15803d; --nv-success-bg:rgba(21,128,61,.1);
+  --nv-error:#db2777; --nv-error-bg:rgba(219,39,119,.08);
+  --nv-font-display:"Chakra Petch","Avenir Next Condensed","Helvetica Neue",sans-serif;
+  --nv-font-body:"Sora","Avenir Next","Segoe UI",sans-serif;
+  --nv-font-mono:"JetBrains Mono","SF Mono",ui-monospace,monospace;
+  --nv-ease:cubic-bezier(.22,1,.36,1);
+  --sidebar-w:300px;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --nv-void:#04060a; --nv-abyss:#070a10; --nv-graphite-900:#0b0f16; --nv-graphite-800:#11161f;
+  --nv-graphite-700:#171d28; --nv-graphite-600:#1f2632; --nv-graphite-500:#2a323f;
+  --nv-cyan:#5ce1e6; --nv-cyan-bright:#8ff4f7; --nv-cyan-deep:#1d7f8c; --nv-cyan-glow:rgba(92,225,230,.14);
+  --nv-amber:#f0a44a; --nv-amber-bright:#ffc887; --nv-amber-glow:rgba(240,164,74,.14);
+  --nv-violet:#8b7bd8; --nv-on-accent:#04060a;
+  --nv-text:#eef2f7; --nv-text-soft:#a9b4c4; --nv-text-dim:#6c7789; --nv-text-faint:#47505f;
+  --nv-line:rgba(180,205,225,.11); --nv-line-strong:rgba(180,205,225,.2); --nv-line-bright:rgba(92,225,230,.34);
+  --nv-glass:rgba(12,16,23,.62); --nv-glass-strong:rgba(9,12,18,.86);
+  --nv-nav-bg:rgba(5,7,11,.82); --nv-card-bg:rgba(6,9,14,.72);
+  --nv-shadow:0 8px 30px rgba(0,0,0,.5); --nv-shadow-strong:0 40px 100px -40px rgba(0,0,0,.95);
+  --nv-code-bg:#0a0f16; --nv-success:#4ade80; --nv-success-bg:rgba(74,222,128,.1);
+  --nv-error:#f472b6; --nv-error-bg:rgba(244,114,182,.08);
+}
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-behavior:smooth; -webkit-text-size-adjust:100%; text-size-adjust:100%}
+body{
+  margin:0; background:var(--nv-void); color:var(--nv-text);
+  font-family:var(--nv-font-body); font-size:16px; line-height:1.7;
+  -webkit-font-smoothing:antialiased; overflow-x:hidden;
+  background-image:
+    radial-gradient(120% 70% at 8% 0%, var(--nv-cyan-glow), transparent 55%),
+    radial-gradient(90% 60% at 100% 100%, var(--nv-amber-glow), transparent 60%);
+  background-attachment:fixed;
+}
+::selection{background:var(--nv-cyan-glow); color:var(--nv-text)}
+.shell{display:flex; min-height:100vh}
+.toc{
+  width:var(--sidebar-w); flex:0 0 var(--sidebar-w); position:sticky; top:0; align-self:flex-start;
+  height:100vh; height:100dvh; overflow-y:auto; -webkit-overflow-scrolling:touch;
+  padding:1.6rem 1.2rem 3rem 1.6rem;
+  border-right:1px solid var(--nv-line); background:var(--nv-nav-bg); backdrop-filter:blur(18px);
+}
+.toc__brand{display:flex; align-items:center; gap:.6rem; margin-bottom:2rem; text-decoration:none; color:var(--nv-text)}
+.toc__mark{width:34px;height:34px;border:1px solid var(--nv-line-bright);border-radius:2px;display:grid;place-items:center;font-family:var(--nv-font-display);font-weight:700;font-size:.95rem;color:var(--nv-cyan);background:var(--nv-cyan-glow);letter-spacing:.04em;flex:0 0 auto}
+.toc__name{font-family:var(--nv-font-display); font-weight:700; font-size:1.05rem; letter-spacing:.08em; text-transform:uppercase}
+.toc__sub{display:block;font-family:var(--nv-font-mono); font-size:.6rem; letter-spacing:.22em; text-transform:uppercase; color:var(--nv-text-dim); margin-top:.15rem}
+.toc__label{font-family:var(--nv-font-mono); font-size:.62rem; letter-spacing:.24em; text-transform:uppercase; color:var(--nv-text-faint); margin:1.4rem 0 .5rem}
+.toc nav ol{list-style:none; margin:0; padding:0; counter-reset:sec}
+.toc nav > ol > li{counter-increment:sec}
+.toc nav a{display:block; padding:.5rem .55rem; border-left:2px solid transparent; border-radius:0 3px 3px 0; color:var(--nv-text-soft); text-decoration:none; font-size:.84rem; line-height:1.35; transition:all .25s var(--nv-ease)}
+.toc nav > ol > li > a::before{content:counter(sec,decimal-leading-zero) " · "; font-family:var(--nv-font-mono); color:var(--nv-text-faint); font-size:.72rem}
+.toc nav a:hover{color:var(--nv-text); background:var(--nv-cyan-glow)}
+.toc nav a.is-active{color:var(--nv-cyan); border-left-color:var(--nv-cyan); background:var(--nv-cyan-glow); font-weight:600}
+.toc__foot{margin-top:2rem; font-family:var(--nv-font-mono); font-size:.6rem; letter-spacing:.12em; color:var(--nv-text-faint); text-transform:uppercase; line-height:1.8}
+.book{flex:1; min-width:0; padding:0 clamp(1.1rem,4vw,4rem) 6rem; max-width:1060px; margin:0 auto; width:100%}
+.topbar{position:sticky; top:0; z-index:20; display:flex; align-items:center; justify-content:space-between; gap:.8rem; padding:.7rem 0; margin-bottom:1rem; background:linear-gradient(var(--nv-void) 70%, transparent); border-bottom:1px solid var(--nv-line)}
+.topbar__where{font-family:var(--nv-font-mono); font-size:.66rem; letter-spacing:.18em; text-transform:uppercase; color:var(--nv-text-dim); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.topbar__right{display:flex; align-items:center; gap:.6rem; flex:0 0 auto}
+.btn-ghost{font-family:var(--nv-font-mono); font-size:.64rem; letter-spacing:.14em; text-transform:uppercase; color:var(--nv-text-soft); background:transparent; border:1px solid var(--nv-line-strong); padding:.55rem .8rem; border-radius:2px; cursor:pointer; transition:all .25s var(--nv-ease); min-height:40px; touch-action:manipulation}
+.btn-ghost:hover{color:var(--nv-cyan); border-color:var(--nv-line-bright); background:var(--nv-cyan-glow)}
+.toc-toggle{display:none}
+@media (max-width:980px){
+  .toc{position:fixed; z-index:40; left:0; top:0; width:min(300px,86vw); flex-basis:auto; transform:translateX(-102%); transition:transform .4s var(--nv-ease); box-shadow:var(--nv-shadow-strong)}
+  body.toc-open .toc{transform:none}
+  body.toc-open{overflow:hidden}
+  body.toc-open::before{content:""; position:fixed; inset:0; z-index:35; background:rgba(4,8,16,.45); backdrop-filter:blur(2px)}
+  .toc-toggle{display:inline-flex; align-items:center; gap:.4rem; position:fixed; left:1rem; bottom:calc(1rem + env(safe-area-inset-bottom)); z-index:50; box-shadow:var(--nv-shadow); background:var(--nv-glass-strong)}
+  .book{max-width:none; padding-left:max(1rem, env(safe-area-inset-left)); padding-right:max(1rem, env(safe-area-inset-right))}
+  section.chapter{padding-top:3rem}
+}
+@media (max-width:560px){
+  body{font-size:15px; line-height:1.62}
+  .topbar{padding:.5rem 0}
+  .topbar__where{font-size:.58rem; letter-spacing:.12em}
+  .btn-ghost{font-size:.58rem; padding:.5rem .6rem; letter-spacing:.1em}
+  .cover{padding-top:2.6rem}
+  .chapter__head{gap:.6rem; margin-bottom:1.2rem}
+  .chapter h2{font-size:1.45rem}
+  h3{font-size:1rem; margin-top:1.8rem}
+  .lead{font-size:.96rem}
+  p,ul,ol{font-size:.94rem}
+}
+h1,h2,h3,h4{font-family:var(--nv-font-display); font-weight:600; line-height:1.18; margin:0 0 .6em; overflow-wrap:break-word}
+p{margin:0 0 1em; color:var(--nv-text-soft)}
+a{color:var(--nv-cyan)}
+strong{color:var(--nv-text); font-weight:600}
+.mono{font-family:var(--nv-font-mono)}
+section.chapter{padding-top:4.2rem; scroll-margin-top:1rem}
+.chapter__head{display:flex; align-items:baseline; gap:1rem; margin-bottom:1.6rem; border-bottom:1px solid var(--nv-line); padding-bottom:1rem}
+.chapter__num{font-family:var(--nv-font-mono); font-size:.78rem; letter-spacing:.2em; color:var(--nv-cyan); flex:0 0 auto}
+.chapter h2{font-size:clamp(1.5rem,3.4vw,2.4rem); margin:0; letter-spacing:-.01em}
+h4{font-size:.92rem; font-family:var(--nv-font-mono); letter-spacing:.12em; text-transform:uppercase; color:var(--nv-text-dim); margin:1.6rem 0 .6rem}
+ul,ol{padding-left:1.3rem; color:var(--nv-text-soft); margin:0 0 1.2em}
+li{margin:.28em 0}
+.lead{font-size:1.06rem; color:var(--nv-text-soft)}
+.cover{padding:4.5rem 0 2.5rem; border-bottom:1px solid var(--nv-line)}
+.cover__eyebrow{font-family:var(--nv-font-mono); font-size:.68rem; letter-spacing:.3em; text-transform:uppercase; color:var(--nv-cyan); margin-bottom:1.4rem}
+.cover h1{font-size:clamp(1.9rem,5.4vw,4rem); line-height:1.04; margin:0 0 1.2rem; max-width:18ch}
+.cover h1 em{font-style:normal; color:var(--nv-cyan)}
+.cover__meta{display:flex; flex-wrap:wrap; gap:.6rem; margin-top:1.6rem}
+.chip{font-family:var(--nv-font-mono); font-size:.62rem; letter-spacing:.14em; text-transform:uppercase; border:1px solid var(--nv-line-strong); padding:.35rem .65rem; border-radius:2px; color:var(--nv-text-dim)}
+.chip--accent{border-color:var(--nv-line-bright); color:var(--nv-cyan); background:var(--nv-cyan-glow)}
+.cover__foot{margin-top:2rem; font-family:var(--nv-font-mono); font-size:.62rem; letter-spacing:.18em; text-transform:uppercase; color:var(--nv-text-faint)}
+.grid{display:grid; gap:.9rem; margin:1.4rem 0 1.8rem}
+.grid--3{grid-template-columns:repeat(3,1fr)}
+.grid--4{grid-template-columns:repeat(4,1fr)}
+@media (max-width:900px){.grid--4{grid-template-columns:repeat(2,1fr)}.grid--3{grid-template-columns:1fr}}
+@media (max-width:520px){.grid--4{grid-template-columns:1fr}}
+.stat{border:1px solid var(--nv-line); background:var(--nv-card-bg); border-radius:3px; padding:1rem 1.05rem; position:relative; overflow:hidden; backdrop-filter:blur(8px); min-width:0}
+.stat::before{content:""; position:absolute; left:0; top:0; bottom:0; width:2px; background:var(--nv-cyan); opacity:.7}
+.stat__k{font-family:var(--nv-font-mono); font-size:.6rem; letter-spacing:.2em; text-transform:uppercase; color:var(--nv-text-faint); margin-bottom:.4rem}
+.stat__v{font-family:var(--nv-font-display); font-size:clamp(1.25rem,4vw,1.5rem); font-weight:700; color:var(--nv-text); line-height:1.1}
+.stat__d{font-size:.72rem; color:var(--nv-text-dim); margin-top:.35rem; line-height:1.45}
+.stat--amber::before{background:var(--nv-amber)}
+.stat--amber .stat__v{color:var(--nv-amber)}
+.stat--cyan .stat__v{color:var(--nv-cyan)}
+/* vlist (Vuexy v-list / v-list-item pattern) */
+.vlist{display:flex; flex-direction:column; gap:.7rem; margin:1.1rem 0 1.8rem; padding:0}
+.vlist__caption{font-family:var(--nv-font-mono); font-size:.64rem; letter-spacing:.18em; text-transform:uppercase; color:var(--nv-text-faint); margin:0 0 .1rem}
+.vlist-item{position:relative; border:1px solid var(--nv-line); background:var(--nv-card-bg); border-radius:3px; padding:.8rem .95rem .85rem 1.05rem; min-width:0; backdrop-filter:blur(6px)}
+.vlist-item::before{content:""; position:absolute; left:0; top:0; bottom:0; width:2px; background:var(--nv-cyan); opacity:.55}
+.vlist-item--amber::before{background:var(--nv-amber)}
+.vlist-item--flat::before{display:none}
+.vlist-item__head{display:flex; align-items:center; justify-content:space-between; gap:.7rem; margin-bottom:.45rem; flex-wrap:wrap}
+.vlist-item__title{margin:0; font-family:var(--nv-font-display); font-size:.98rem; font-weight:600; color:var(--nv-text); line-height:1.25; overflow-wrap:anywhere}
+.vlist-item__sub{display:block; font-family:var(--nv-font-mono); font-size:.62rem; letter-spacing:.08em; color:var(--nv-text-faint); margin-top:.1rem; font-weight:400}
+.vlist-item__fields{display:grid; grid-template-columns:repeat(auto-fit,minmax(12.5rem,1fr)); gap:0 1.5rem; margin:0; padding:0}
+.vlist-field{display:flex; flex-direction:column; align-items:flex-start; gap:.08rem; padding:.45rem 0; border-bottom:1px dashed var(--nv-line); min-width:0}
+.vlist-field:last-child, .vlist-field:nth-last-child(2):nth-child(odd){border-bottom-color:transparent}
+.vlist-field dt{margin:0; font-family:var(--nv-font-mono); font-size:.6rem; letter-spacing:.1em; text-transform:uppercase; color:var(--nv-text-faint); flex:0 0 auto}
+.vlist-field dd{margin:0; font-size:.82rem; color:var(--nv-text); text-align:left; padding-left:.1rem; overflow-wrap:anywhere; max-width:100%}
+.vlist-field dd.num{font-family:var(--nv-font-mono)}
+.vlist-item__note{margin:.45rem 0 0; font-size:.76rem; color:var(--nv-text-dim); line-height:1.5}
+@media (max-width:560px){
+  .vlist-item{padding:.75rem .8rem .8rem .9rem}
+}
+.callout{border:1px solid var(--nv-line-strong); border-left:3px solid var(--nv-cyan); background:var(--nv-card-bg); padding:1rem 1.2rem; margin:1.4rem 0; border-radius:0 3px 3px 0; font-size:.9rem}
+.callout p:last-child{margin-bottom:0}
+.callout__t{font-family:var(--nv-font-mono); font-size:.62rem; letter-spacing:.2em; text-transform:uppercase; color:var(--nv-cyan); margin-bottom:.4rem}
+.callout--amber{border-left-color:var(--nv-amber)} .callout--amber .callout__t{color:var(--nv-amber)}
+.callout--danger{border-left-color:var(--nv-error)} .callout--danger .callout__t{color:var(--nv-error)}
+.bar{display:flex; align-items:center; gap:.7rem; margin:.4rem 0}
+.bar__label{flex:0 0 11rem; font-size:.75rem; color:var(--nv-text-soft)}
+.bar__track{flex:1; height:9px; background:var(--nv-graphite-800); border-radius:2px; overflow:hidden; min-width:4rem}
+.bar__fill{display:block; height:100%; background:linear-gradient(90deg, var(--nv-cyan), var(--nv-cyan-bright)); border-radius:2px}
+.bar__val{font-family:var(--nv-font-mono); font-size:.7rem; color:var(--nv-text-dim); flex:0 0 4.8rem; text-align:right}
+@media (max-width:560px){
+  .bar{flex-wrap:wrap; gap:.25rem .7rem}
+  .bar__label{flex:1 1 100%}
+  .bar__track{flex:1 1 auto}
+  .bar__val{flex:0 0 auto}
+}
+.tag{display:inline-block; font-family:var(--nv-font-mono); font-size:.58rem; letter-spacing:.12em; text-transform:uppercase; padding:.16rem .4rem; border:1px solid var(--nv-line-strong); border-radius:2px; color:var(--nv-text-dim); white-space:nowrap}
+.tag--ok{color:var(--nv-success); border-color:var(--nv-success); background:var(--nv-success-bg)}
+.tag--warn{color:var(--nv-amber); border-color:var(--nv-amber); background:var(--nv-amber-glow)}
+.tag--bad{color:var(--nv-error); border-color:var(--nv-error); background:var(--nv-error-bg)}
+.formula{font-family:var(--nv-font-mono); font-size:.8rem; background:var(--nv-code-bg); color:var(--nv-text); padding:.9rem 1.1rem; border-radius:3px; overflow-x:auto; margin:1rem 0 1.4rem; white-space:pre}
+@media (max-width:560px){ .formula{font-size:.68rem; white-space:pre-wrap; word-break:break-word} }
+.src{font-family:var(--nv-font-mono); font-size:.62rem; color:var(--nv-text-faint)}
+.src a{color:var(--nv-text-dim)}
+.footnote{font-size:.72rem; color:var(--nv-text-faint); line-height:1.6}
+.pos{color:var(--nv-success)} .neg{color:var(--nv-error)}
+.footer-end{margin-top:5rem; padding-top:1.4rem; border-top:1px solid var(--nv-line); font-family:var(--nv-font-mono); font-size:.6rem; letter-spacing:.2em; text-transform:uppercase; color:var(--nv-text-faint); display:flex; justify-content:space-between; flex-wrap:wrap; gap:.6rem}
+@media print{
+  .toc,.topbar,.btn-ghost{display:none}
+  .book{max-width:none; padding:0}
+  body{background:#fff}
+  section.chapter{break-before:page}
+  .stat,.vlist-item,.callout{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<button class="btn-ghost toc-toggle" id="tocToggle" aria-controls="toc" aria-expanded="false">☰ Оглавление</button>
+<div class="shell">
+<aside class="toc" id="toc">
+  <a class="toc__brand" href="#cover">
+    <span class="toc__mark">mC</span>
+    <span>
+      <span class="toc__name">myCoder</span>
+      <span class="toc__sub">Launch Plan · $10K</span>
+    </span>
+  </a>
+  <div class="toc__label">Книга плана</div>
+  <nav aria-label="Оглавление">
+    <ol>
+      <li><a href="#summary">Резюме: старт на $10K</a></li>
+      <li><a href="#state">Что уже готово</a></li>
+      <li><a href="#market">Рынок и ориентиры</a></li>
+      <li><a href="#free">Бесплатный тариф: Qwen4</a></li>
+      <li><a href="#model">Экономика: токены и видеокарта</a></li>
+      <li><a href="#gtm">Привлечение и каналы</a></li>
+      <li><a href="#finance">$10K на 6 месяцев</a></li>
+      <li><a href="#risks">Риски и что должно быть правдой</a></li>
+      <li><a href="#sources">Источники</a></li>
+    </ol>
+  </nav>
+  <div class="toc__foot">v6 · 21 дек 2026<br/>Минимальный запуск<br/>Все суммы в USD</div>
+</aside>
+
+<main class="book">
+  <div class="topbar">
+    <div class="topbar__where" id="whereNow">Обложка</div>
+    <div class="topbar__right"><button class="btn-ghost" id="themeToggle">Тема: светлая</button></div>
+  </div>
+
+  <!-- ============ COVER ============ -->
+  <header class="cover" id="cover">
+    <div class="cover__eyebrow">Конфиденциально · Версия для частного инвестора · Декабрь 2026</div>
+    <h1>myCoder:<br/>старт на <em>$10K</em>,<br/>возврат через 6 месяцев</h1>
+    <p class="lead" style="max-width:62ch">Чёткий минимальный запуск: бесплатный AI-воркспейс (нативный macOS-клиент и готовящийся мультиплатформенный порт на Rust) с почти безлимитной qwen4-35b-a3b на арендованной видеокарте (с лимитом одновременных запросов), платный каталог премиум-моделей через собственный шлюз и витрину. Цель инвестора — прибыль и возврат вложений на шестом месяце.</p>
+    <div class="cover__meta">
+      <span class="chip chip--accent">Цифры проверены</span>
+      <span class="chip">Бюджет: $10K</span>
+      <span class="chip">Возврат: 7–13 мес</span>
+      <span class="chip">Бесплатный тариф: Qwen4 на GPU</span>
+      <span class="chip">Апстрим платных: LiveLLM</span>
+    </div>
+    <div class="cover__foot">myCoder · mycoder.store · MIT-приложение · Rust-шлюз · данные на 21.12.2026</div>
+  </header>
+
+  <!-- ============ 1. SUMMARY ============ -->
+  <section class="chapter" id="summary">
+    <div class="chapter__head"><span class="chapter__num">01</span><h2>Резюме: старт на $10K</h2></div>
+
+    <div class="grid grid--4">
+      <div class="stat stat--cyan"><div class="stat__k">Бюджет старта</div><div class="stat__v">$10 000</div><div class="stat__d">видеокарта, бесплатные доступы, инфраструктура, резерв</div></div>
+      <div class="stat"><div class="stat__k">Возврат (оптимистично)</div><div class="stat__v">7 мес</div><div class="stat__d">при 5% конверсии, $22 выручке на платящего и 45% марже</div></div>
+      <div class="stat stat--amber"><div class="stat__k">Возврат (базовый)</div><div class="stat__v">~13 мес</div><div class="stat__d">к шестому месяцу чистый результат −$2.1K: вложения ещё не вернулись</div></div>
+      <div class="stat"><div class="stat__k">Бесплатный тариф</div><div class="stat__v">Qwen4 + 600K</div><div class="stat__d">qwen4-35b-a3b на нашем сервере без лимита токенов + DeepSeek с лимитом 600K токенов в день</div></div>
+    </div>
+
+    <h3>Формула запуска</h3>
+    <p><strong>Бесплатное наше, платное их</strong>: бесплатный тариф крутится на нашей арендованной видеокарте (фиксированная стоимость в месяц, а не за каждый токен), а платные пользователи ходят в каталог LiveLLM через наш шлюз с наценкой. Чем больше бесплатных пользователей, тем больше установок и конверсий — при жёстком потолке расходов в $310/мес за видеокарту.</p>
+
+    <h3>Почему это может быстро расти</h3>
+    <ul>
+      <li><strong>«Бесплатно и почти безлимитно»</strong> — сильнее любого рекламного сообщения, а лимит одновременных запросов честно виден пользователю.</li>
+      <li><strong>Модель открытая</strong> (Apache 2.0): можно показывать, что работает локально у нас, без вендор-лока.</li>
+      <li><strong>Контент креаторов</strong> (YouTube, Instagram, TikTok) на тему «бесплатный кодинг-агент для macOS» — по проверенной тактике OpenCode.</li>
+      <li>Приложение уже написано и тестировано: деньги идут не на разработку с нуля, а на запуск и привлечение.</li>
+    </ul>
+
+    <p><strong>Где деньги.</strong> $4 100, которые планировались на рекламу, идут не в Google, а в бесплатные доступы: $1.5 на пользователя в месяц на DeepSeek с дневным лимитом. Это 2 733 юзеро-месяца реального доступа вместо показов, по которым человек может ничего не купить.</p>
+
+    <div class="callout callout--amber">
+      <div class="callout__t">Честно про 6 месяцев</div>
+      <p>Строгая арифметика: базовый сценарий возвращает вложения на 13-м месяце, оптимистичный на 7-м, пессимистичный — не за 18. Шесть месяцев требуют роста лучше оптимистичного (что именно — в разделе 08). Мы показываем это честно, а не обещаем.</p>
+    </div>
+  </section>
+
+  <!-- ============ 2. STATE ============ -->
+  <section class="chapter" id="state">
+    <div class="chapter__head"><span class="chapter__num">02</span><h2>Что уже готово</h2></div>
+    <p class="lead">Три поверхности уже в коде и покрыты тестами: приложение, витрина, шлюз.</p>
+
+    <div class="grid grid--3">
+      <div class="stat"><div class="stat__k">myCoder.app</div><div class="stat__v">181 356</div><div class="stat__d">строк Swift · 1 099 файлов · 18 targets · 8 691 тест · 1 236 наборов · 10 языков интерфейса · MIT</div></div>
+      <div class="stat"><div class="stat__k">mycoder.store</div><div class="stat__v">Rust</div><div class="stat__d">SSR-сайт на Axum + API: ключи, балансы, чат/эмбеддинги, Stripe + Airwallex, леджер в микро-долларах</div></div>
+      <div class="stat"><div class="stat__k">Апстрим</div><div class="stat__v">693</div><div class="stat__d">модели LiveLLM · кеш-чтение входа 0.1× · OpenAI / Anthropic / Responses протоколы</div></div>
+    </div>
+
+    <div class="vlist">
+      <p class="vlist__caption">Что это значит для запуска</p>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Продукт есть</h3><span class="tag tag--ok">готово</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Значит</dt><dd>не нужно платить за разработку с нуля — бюджет идёт в запуск</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Касса есть</h3><span class="tag tag--ok">готово</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Значит</dt><dd>первые деньги можно принимать с первого месяца</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Цены пересчитываются сами</h3><span class="tag tag--ok">готово</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Значит</dt><dd>изменение цен апстрима не ломает маржу: каталог обновляется раз в 300 с, а перед каждым платным запросом цена сверяется с живым прайсом апстрима</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Мультиплатформенный порт</h3><span class="tag tag--warn">в подготовке</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Что</dt><dd>приложение сегодня — нативный macOS-клиент на Swift (1 099 файлов); готовится порт на Rust для работы на нескольких платформах</dd></div>
+          <div class="vlist-field"><dt>Почему важно</dt><dd>снимает потолок «только macOS» и открывает Windows/Linux без переписывания продукта заново</dd></div>
+          <div class="vlist-field"><dt>Учтено в модели</dt><dd>нет: сроки не заявлены, план возвращает вложения и без порта</dd></div>
+        </dl>
+      </article>
+    </div>
+  </section>
+
+  <!-- ============ 3. MARKET ============ -->
+  <section class="chapter" id="market">
+    <div class="chapter__head"><span class="chapter__num">03</span><h2>Рынок и ориентиры</h2></div>
+
+    <div class="vlist">
+      <p class="vlist__caption">Проверенные цифры рынка (публичные источники)</p>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Cursor (Anysphere)</h3><span class="tag">ориентир масштаба</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Выручка</dt><dd class="num">$3B годовой к апр 2026, $4B+ позже</dd></div>
+          <div class="vlist-field"><dt>Оценка</dt><dd class="num">$29.3B (ноя 2025) → $60B (покупка SpaceX, авг 2026)</dd></div>
+          <div class="vlist-field"><dt>Урок</dt><dd>на старте валовая маржа была −23% (платили за токены дороже, чем брали), плюс появился только со своей моделью и дешёвым роутингом</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">OpenCode (Anomaly)</h3><span class="tag">ориентир тактики</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Выручка</dt><dd class="num">~$40M инференс + ~$18M подписки ≈ $58M (по данным компании)</dd></div>
+          <div class="vlist-field"><dt>Привлечено</dt><dd class="num">~$1M (YC 2021)</dd></div>
+          <div class="vlist-field"><dt>Урок</dt><dd>рост через бесплатный тариф, сообщество и креаторов, а не через платную рекламу; 4.6M активных в неделю, 13M в месяц</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item vlist-item--amber">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">myCoder</h3><span class="tag tag--warn">минимальный старт</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Выручка</dt><dd>—</dd></div>
+          <div class="vlist-field"><dt>Стратегия</dt><dd>не догонять Cursor по масштабу, а вернуть $10K на своей нише: открытый код + свой шлюз + нативный клиент, который становится мультиплатформенным (Rust-порт в подготовке)</dd></div>
+        </dl>
+      </article>
+    </div>
+
+    <p>Мы не претендуем на долю этого рынка в первые полгода. Задача минимального плана — доказать, что модель привлечения работает и возвращает вложенное.</p>
+  </section>
+
+  <!-- ============ 4. FREE TIER ============ -->
+  <section class="chapter" id="free">
+    <div class="chapter__head"><span class="chapter__num">04</span><h2>Бесплатный тариф: qwen4-35b-a3b на нашем сервере</h2></div>
+
+    <p>Бесплатная модель крутится на арендованной видеокарте. Пользователь получает её <strong>практически безлимитно по токенам</strong>, но с лимитом <strong>одновременных запросов</strong> (сколько запросов сервер обрабатывает в минуту и сколько потоков одновременно держит один пользователь). Это честный и понятный лимит: «сейчас занято, подождите 30 секунд» вместо «закончились токены».</p>
+
+    <div class="vlist">
+      <p class="vlist__caption">Что такое Qwen4-35B-A3B (проверено)</p>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Модель</h3><span class="tag tag--ok">Apache 2.0</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Параметры</dt><dd class="num">35B всего · ~3B активных на токен</dd></div>
+          <div class="vlist-field"><dt>Архитектура</dt><dd>смесь экспертов (256 экспертов, 8 маршрутизируются + 1 общий), 20B n-gram эмбеддингов, 2B голова MTP</dd></div>
+          <div class="vlist-field"><dt>Контекст</dt><dd class="num">1 048 576 токенов</dd></div>
+          <div class="vlist-field"><dt>Модальности</dt><dd>текст, изображения, видео</dd></div>
+          <div class="vlist-field"><dt>Релиз</dt><dd class="num">4 декабря 2026</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Аренда видеокарты</h3><span class="tag">цены рынка</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>RTX 4090 24 ГБ</dt><dd class="num">медиана $0.43/ч · минимум $0.30/ч</dd></div>
+          <div class="vlist-field"><dt>В месяц круглосуточно</dt><dd class="num">$310 (медиана) · $216 (минимум)</dd></div>
+          <div class="vlist-field"><dt>L40S 48 ГБ</dt><dd class="num">$0.97/ч ≈ $699/мес</dd></div>
+          <div class="vlist-field"><dt>A100 80 ГБ</dt><dd class="num">$1.09/ч ≈ $785/мес</dd></div>
+          <div class="vlist-field"><dt>Помещается ли модель</dt><dd>в 4-битном кванте ~17–18 ГБ весов: влезает в 4090 (24 ГБ), свободно на L40S/A100</dd></div>
+        </dl>
+      </article>
+    </div>
+
+    <h3>Сколько бесплатных пользователей держит одна карта</h3>
+    <div class="vlist">
+      <p class="vlist__caption">Оценка на 1×RTX 4090: ~1000 токенов/с суммарно, 70% утилизации → ~1.8 млрд токенов/мес</p>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">При 100 тыс. токенов/день на пользователя</h3></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Хватает на</dt><dd class="num">~600 активных пользователей</dd></div>
+          <div class="vlist-field"><dt>Стоимость / пользователь / мес</dt><dd class="num">~$0.52</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">При 300 тыс. токенов/день на пользователя</h3></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Хватает на</dt><dd class="num">~200 активных пользователей</dd></div>
+          <div class="vlist-field"><dt>Стоимость / пользователь / мес</dt><dd class="num">~$1.55</dd></div>
+        </dl>
+      </article>
+    </div>
+    <p class="footnote">Ёмкость растёт линейно с числом карт: вторая карта ≈ +600 пользователей и +$310/мес. Лимит одновременных запросов защищает от перегрузки: при 1.8 млрд токенов/мес одна карта спокойно держит десятки одновременных потоков с очередью.</p>
+
+    <div class="callout">
+      <div class="callout__t">Преимущество перед покупкой токенов</div>
+      <p>Фиксированная стоимость: $310/мес независимо от того, сколько пользователи жгут токенов. Это позволяет обещать «безлимит» и не бояться, что один активный пользователь съест весь бюджет. Минус — стоимость не падает при низкой нагрузке.</p>
+    </div>
+    <h3>Дневной лимит DeepSeek за $1.5 на пользователя в месяц</h3>
+    <p>Часть бюджета вместо рекламы идёт на бесплатный доступ к DeepSeek V4.1 Flash с дневным лимитом, который обновляется каждый день: «постоянный новый доступ». Расчёт по цене $0.0579 вход / $0.232 выход за миллион, сплит 80% вход / 20% выход:</p>
+    <div class="vlist">
+      <p class="vlist__caption">Сколько токенов в сутки даёт $1.5/мес</p>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Кеш 0%</h3></header>
+        <dl class="vlist-item__fields"><div class="vlist-field"><dt>Лимит в сутки</dt><dd class="num">539 000 токенов</dd></div><div class="vlist-field"><dt>В месяц</dt><dd class="num">16.2M</dd></div></dl>
+      </article>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Кеш 50%</h3></header>
+        <dl class="vlist-item__fields"><div class="vlist-field"><dt>Лимит в сутки</dt><dd class="num">696 000 токенов</dd></div><div class="vlist-field"><dt>В месяц</dt><dd class="num">20.9M</dd></div></dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Кеш 80% (базовый)</h3></header>
+        <dl class="vlist-item__fields"><div class="vlist-field"><dt>Лимит в сутки</dt><dd class="num">842 000 токенов</dd></div><div class="vlist-field"><dt>В месяц</dt><dd class="num">25.3M</dd></div></dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Кеш 95% (факт OpenCode)</h3></header>
+        <dl class="vlist-item__fields"><div class="vlist-field"><dt>Лимит в сутки</dt><dd class="num">941 000 токенов</dd></div><div class="vlist-field"><dt>В месяц</dt><dd class="num">28.2M</dd></div></dl>
+      </article>
+    </div>
+    <div class="vlist">
+      <p class="vlist__caption">Рекомендуемый лимит: 600K токенов в сутки (480K вход + 120K выход) с запасом</p>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Кеш 0%</h3></header>
+        <dl class="vlist-item__fields"><div class="vlist-field"><dt>Стоимость</dt><dd class="num">$1.67/мес</dd></div></dl>
+      </article>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Кеш 50%</h3></header>
+        <dl class="vlist-item__fields"><div class="vlist-field"><dt>Стоимость</dt><dd class="num">$1.29/мес</dd></div></dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Кеш 80%</h3></header>
+        <dl class="vlist-item__fields"><div class="vlist-field"><dt>Стоимость</dt><dd class="num">$1.07/мес</dd></div></dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Кеш 95%</h3></header>
+        <dl class="vlist-item__fields"><div class="vlist-field"><dt>Стоимость</dt><dd class="num">$0.96/мес</dd></div></dl>
+      </article>
+    </div>
+    <p class="footnote">600K в сутки ≈ 18M токенов в месяц — больше среднего платного пользователя (12M/мес), так что лимит реально полезен, но не бездонен. $4 100 покрывают 2 733 юзеро-месяца: ~911 пользователей на 3 месяца или ~456 на 6.</p>
+  </section>
+
+  <!-- ============ 5. MODEL ============ -->
+  <section class="chapter" id="model">
+    <div class="chapter__head"><span class="chapter__num">05</span><h2>Экономика: токены и видеокарта</h2></div>
+
+    <h3>Два способа дать бесплатный тариф</h3>
+    <div class="vlist">
+      <p class="vlist__caption">Сравнение на 100 тыс. токенов/день × 600 пользователей, 80% вход / 20% выход</p>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Аренда видеокарты (план A)</h3><span class="tag tag--ok">фиксированная цена</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Стоимость</dt><dd class="num">$310/мес за 1×4090</dd></div>
+          <div class="vlist-field"><dt>Себестоимость 1M токенов</dt><dd class="num">~$0.17 (медиана аренды)</dd></div>
+          <div class="vlist-field"><dt>Потолок расходов</dt><dd class="num">жёсткий: $310/мес</dd></div>
+          <div class="vlist-field"><dt>Приватность</dt><dd>данные не покидают наш сервер</dd></div>
+          <div class="vlist-field"><dt>Когда выгодно</dt><dd>высокая нагрузка, обещание «безлимита», приватность как продажа</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Покупка токенов Qwen4 у LiveLLM (план B)</h3><span class="tag tag--warn">дешевле на старте</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Цена LiveLLM</dt><dd class="num">$0.026 вход / $0.195 выход за 1M</dd></div>
+          <div class="vlist-field"><dt>С кешем 95% (80/20)</dt><dd class="num">~$0.042 за 1M</dd></div>
+          <div class="vlist-field"><dt>Для 600 пользователей</dt><dd class="num">~$75/мес</dd></div>
+          <div class="vlist-field"><dt>Потолок расходов</dt><dd>нет — растёт с нагрузкой</dd></div>
+          <div class="vlist-field"><dt>Когда выгодно</dt><dd>старт, низкая нагрузка</dd></div>
+        </dl>
+      </article>
+    </div>
+    <p class="footnote">Честный вывод: при 600 пользователях покупка токенов дешевле аренды карты ($75 против $310). Аренда окупается, когда нагрузка выходит на полную ёмкость карты, когда нужен жёсткий потолок расходов или когда приватность становится аргументом продажи. В плане оставлена аренда как основной вариант (по запросу владельца), а покупка токенов — как план B на первые недели.</p>
+
+    <h3>Платная часть: маржа на премиум-моделях</h3>
+    <div class="vlist">
+      <p class="vlist__caption">Линейка LiveLLM, основной тариф, $/млн вход / выход [S1]</p>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">DeepSeek V4.1 Flash</h3><span class="tag tag--ok">рабочая лошадка</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Вход</dt><dd class="num">$0.058 – $0.123</dd></div>
+          <div class="vlist-field"><dt>Выход</dt><dd class="num">$0.232 – $0.75</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Qwen4 35B A3B</h3><span class="tag">бесплатная тоже продаётся</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Вход</dt><dd class="num">$0.026 – $0.075</dd></div>
+          <div class="vlist-field"><dt>Выход</dt><dd class="num">$0.195 – $0.45</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Claude Opus 5.5</h3><span class="tag tag--warn">премиум</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Вход</dt><dd class="num">$5.06</dd></div>
+          <div class="vlist-field"><dt>Выход</dt><dd class="num">$25.20</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">GPT-6.3 Astra</h3><span class="tag tag--warn">премиум</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Вход</dt><dd class="num">$6.69 – $10</dd></div>
+          <div class="vlist-field"><dt>Выход</dt><dd class="num">$33.41 – $50</dd></div>
+        </dl>
+      </article>
+    </div>
+
+    <div class="formula">валовая маржа = 1 − (себестоимость_входа × k + себестоимость_выхода) / (розница_входа + розница_выхода)
+k = (1 − h) + h × 0.1        // h = доля входа, попавшая в кеш
+платёжные комиссии (~3.5%) вычитаются отдельно</div>
+
+    <div class="vlist">
+      <p class="vlist__caption">Маржа платного тарифа при среднем миксе (80% вход / 20% выход, наценка 12%)</p>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Без кеша</h3></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Валовая маржа</dt><dd class="num">10.7%</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Кеш 50%</h3></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Валовая маржа</dt><dd class="num">30.8%</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Кеш 80% (базовый)</h3></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Валовая маржа</dt><dd class="num">42.8% → 36% после комиссий</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Кеш 95% (факт OpenCode)</h3></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Валовая маржа</dt><dd class="num">48.9%</dd></div>
+        </dl>
+      </article>
+    </div>
+    <p class="footnote">Доля кеша 97% подтверждена публичной статистикой OpenCode (2.9T закэшированных токенов против 96B) [S4]; в базовый расчёт заложены консервативные 80%.</p>
+
+    <h3>Подписка: главная ловушка</h3>
+    <div class="vlist">
+      <p class="vlist__caption">До какого объёма подписка без лимита не убыточна (микс B, кеш 80%)</p>
+      <article class="vlist-item vlist-item--amber">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">$10/мес</h3><span class="tag tag--warn">как у OpenCode Go</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Безубыточно до</dt><dd class="num">10.9M токенов/мес</dd></div>
+          <div class="vlist-field"><dt>Вывод</dt><dd>тяжёлый пользователь убыточен — нужны лимиты или доплата сверх лимита</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">$15/мес</h3></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Безубыточно до</dt><dd class="num">16.3M токенов/мес</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">$25/мес</h3></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Безубыточно до</dt><dd class="num">27.2M токенов/мес</dd></div>
+        </dl>
+      </article>
+    </div>
+    <p>Именно на этом обожгся Cursor: плоская подписка против тяжёлых пользователей дала −23% валовой маржи в январе 2026 [S5b]. Наш ответ: <strong>квота + доплата сверх лимита</strong>, а не безлимит.</p>
+  </section>
+
+  <!-- ============ 6. GTM + CHANNELS ============ -->
+  <section class="chapter" id="gtm">
+    <div class="chapter__head"><span class="chapter__num">06</span><h2>Привлечение и каналы</h2></div>
+
+    <h3>Тактика «как у OpenCode»</h3>
+    <ol>
+      <li><strong>Бесплатный тариф только в нашем приложении</strong> — одновременно реклама, демо и удержание.</li>
+      <li><strong>Сообщество вместо рекламного отдела</strong>: контрибьюторы и пользователи распространяют продукт сами.</li>
+      <li><strong>Креаторы</strong>: YouTube-обзоры, Instagram/TikTok-клипы, треды «бесплатный агент для macOS».</li>
+      <li><strong>Простая лестница</strong>: бесплатно на Qwen4 → платно по факту → премиум-каталог.</li>
+    </ol>
+
+    <h3>Сравнение каналов по стоимости и качеству</h3>
+    <div class="vlist">
+      <p class="vlist__caption">Цена привлечения платящего пользователя (диапазоны 2026)</p>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Бесплатный тариф в приложении</h3><span class="tag tag--ok">★★★★★</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Стоимость</dt><dd class="num">$0.52–1.55 / юзер / мес (GPU)</dd></div>
+          <div class="vlist-field"><dt>Цена платящего</dt><dd class="num">$26–210</dd></div>
+          <div class="vlist-field"><dt>Скорость</dt><dd>растёт медленно, конверсия из привычки</dd></div>
+          <div class="vlist-field"><dt>Качество</dt><dd>лучшее удержание: продукт-опыт</dd></div>
+          <div class="vlist-field"><dt>Масштаб</dt><dd>ограничен числом карт</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">YouTube у dev-авторов</h3><span class="tag tag--ok">★★★★</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Стоимость</dt><dd class="num">$40–80 за 1000 просмотров · $850–5 900 за интеграцию</dd></div>
+          <div class="vlist-field"><dt>Цена платящего</dt><dd class="num">$125–400</dd></div>
+          <div class="vlist-field"><dt>Скорость</dt><dd>быстро (2–6 недель)</dd></div>
+          <div class="vlist-field"><dt>Качество</dt><dd>высокое доверие, средний интент</dd></div>
+          <div class="vlist-field"><dt>Масштаб</dt><dd>высокий</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Короткие видео (Shorts / Reels / TikTok)</h3><span class="tag tag--ok">★★★</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Стоимость</dt><dd class="num">$15–35 за 1000 просмотров</dd></div>
+          <div class="vlist-field"><dt>Цена платящего</dt><dd class="num">$150–500</dd></div>
+          <div class="vlist-field"><dt>Качество</dt><dd>охват есть, интент ниже</dd></div>
+          <div class="vlist-field"><dt>Масштаб</dt><dd>вирусный потенциал</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">SEO / контент</h3><span class="tag tag--ok">★★★★</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Цена платящего</dt><dd class="num">$200–290 (ориентир)</dd></div>
+          <div class="vlist-field"><dt>Скорость</dt><dd>медленно (6–12 мес)</dd></div>
+          <div class="vlist-field"><dt>Качество</dt><dd>высокий интент, копится годами</dd></div>
+          <div class="vlist-field"><dt>Масштаб</dt><dd>высокий</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Сообщество открытого кода / сарафан</h3><span class="tag tag--ok">★★★★★</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Цена платящего</dt><dd class="num">$100–150 (ориентир)</dd></div>
+          <div class="vlist-field"><dt>Скорость</dt><dd>самый быстрый возврат (1–3 мес)</dd></div>
+          <div class="vlist-field"><dt>Качество</dt><dd>лучшее удержание</dd></div>
+          <div class="vlist-field"><dt>Масштаб</dt><dd>органический, непредсказуемый</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Платный поиск (Google Ads)</h3><span class="tag tag--ok">★★★★</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Стоимость</dt><dd class="num">$8–25 за клик</dd></div>
+          <div class="vlist-field"><dt>Цена платящего</dt><dd class="num">~$800</dd></div>
+          <div class="vlist-field"><dt>Скорость</dt><dd>мгновенно</dd></div>
+          <div class="vlist-field"><dt>Качество</dt><dd>высокий интент</dd></div>
+          <div class="vlist-field"><dt>Масштаб</dt><dd>расширяется деньгами</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Платная реклама в соцсетях (Meta / X)</h3><span class="tag tag--ok">★★★</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Цена платящего</dt><dd class="num">$150–230</dd></div>
+          <div class="vlist-field"><dt>Скорость</dt><dd>быстро</dd></div>
+          <div class="vlist-field"><dt>Масштаб</dt><dd>расширяется деньгами</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">LinkedIn Ads</h3><span class="tag tag--warn">★★</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Цена платящего</dt><dd class="num">$900–2 500</dd></div>
+          <div class="vlist-field"><dt>Качество</dt><dd>нишевая аудитория, дорого для старта</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Партнёрская программа / рефералы</h3><span class="tag tag--ok">★★★</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Стоимость</dt><dd class="num">20–30% доли от выручки</dd></div>
+          <div class="vlist-field"><dt>Масштаб</dt><dd>зависит от партнёров</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Конференции и митапы</h3><span class="tag tag--ok">★★★★</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Стоимость</dt><dd class="num">$5–15 тыс. за событие</dd></div>
+          <div class="vlist-field"><dt>Цена платящего</dt><dd class="num">$300–900</dd></div>
+          <div class="vlist-field"><dt>Качество</dt><dd>живое доверие, высокая конверсия</dd></div>
+        </dl>
+      </article>
+    </div>
+
+    <h3>Визуальное сравнение цены привлечения (меньше — лучше)</h3>
+    <div class="bar"><span class="bar__label">Бесплатный тариф</span><span class="bar__track"><span class="bar__fill" style="width:6%"></span></span><span class="bar__val">$26–210</span></div>
+    <div class="bar"><span class="bar__label">Сообщество / сарафан</span><span class="bar__track"><span class="bar__fill" style="width:5%"></span></span><span class="bar__val">$100–150</span></div>
+    <div class="bar"><span class="bar__label">YouTube dev</span><span class="bar__track"><span class="bar__fill" style="width:12%"></span></span><span class="bar__val">$125–400</span></div>
+    <div class="bar"><span class="bar__label">SEO / контент</span><span class="bar__track"><span class="bar__fill" style="width:9%"></span></span><span class="bar__val">$200–290</span></div>
+    <div class="bar"><span class="bar__label">Платный поиск</span><span class="bar__track"><span class="bar__fill" style="width:27%"></span></span><span class="bar__val">~$800</span></div>
+    <div class="bar"><span class="bar__label">LinkedIn Ads</span><span class="bar__track"><span class="bar__fill" style="width:57%"></span></span><span class="bar__val">$900–2 500</span></div>
+
+    <h3>Что куплено вместо рекламы</h3>
+    <p>По решению владельца $4 100 маркетинга перераспределены в бесплатные доступы к моделям с дневным лимитом: пользователь получает постоянно обновляемый бесплатный доступ и сам рассказывает, где его взять, вместо оплаты показов, по которым может не быть покупки.</p>
+    <div class="vlist">
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">DeepSeek с дневным лимитом (600K токенов)</h3><span class="tag">$4 100</span></header>
+        <p class="vlist-item__note">$1.5 на пользователя в месяц → 2 733 юзеро-месяца бесплатного доступа.</p>
+      </article>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Google / Meta / LinkedIn</h3><span class="tag">$0</span></header>
+        <p class="vlist-item__note">Ни доллара в рекламу, где платят за показы и клики, а не за покупку.</p>
+      </article>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Резерв</h3><span class="tag tag--ok">$3 862</span></header>
+        <p class="vlist-item__note">Не тратится без необходимости: вторая карта, продление, непредвиденное.</p>
+      </article>
+    </div>
+    <div class="callout">
+      <div class="callout__t">Честный вывод</div>
+      <p>На $4 100: YouTube дал бы ~51–102 тыс. просмотров и ~20–41 платящего; бесплатные доступы дают ~36 платящих (4% конверсии за 3 месяца) <strong>плюс</strong> живую базу пользователей, которая остаётся и растёт дальше, пока видео затухает. По цене за платящего они примерно равны, но бесплатный доступ выигрывает на удержании и сарафане. Обратная сторона: без креаторов охват медленнее, поэтому рост в базовой модели снижен с 15% до 10% в месяц.</p>
+    </div>
+  </section>
+
+  <!-- ============ 7. FINANCE ============ -->
+  <section class="chapter" id="finance">
+    <div class="chapter__head"><span class="chapter__num">07</span><h2>$10K на 6 месяцев</h2></div>
+
+    <h3>Бюджет</h3>
+    <div class="vlist">
+      <p class="vlist__caption">Распределение $10 000</p>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Видеокарта 1×RTX 4090, 6 месяцев</h3><span class="tag">$1 858</span></header>
+        <dl class="vlist-item__fields"><div class="vlist-field"><dt>Расчёт</dt><dd class="num">$310/мес × 6</dd></div></dl>
+      </article>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Бесплатные доступы (DeepSeek, дневной лимит)</h3><span class="tag">$4 100</span></header>
+        <dl class="vlist-item__fields"><div class="vlist-field"><dt>Расчёт</dt><dd class="num">$1.5 на пользователя в месяц · 2 733 юзеро-месяца</dd></div></dl>
+      </article>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Инфраструктура, домен, платёжные комиссии</h3><span class="tag">$180</span></header>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Резерв</h3><span class="tag tag--ok">$3 862</span></header>
+        <dl class="vlist-item__fields"><div class="vlist-field"><dt>Зачем</dt><dd>вторая карта, продление, непредвиденное; не тратится без необходимости</dd></div></dl>
+      </article>
+    </div>
+
+    <h3>Допущения</h3>
+    <div class="vlist">
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Цена привлечения</h3></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Пессим.</dt><dd class="num">3% конверсии</dd></div>
+          <div class="vlist-field"><dt>Базовый</dt><dd class="num">4%</dd></div>
+          <div class="vlist-field"><dt>Оптим.</dt><dd class="num">5%</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Средняя выручка на платящего, $/мес</h3></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Пессим.</dt><dd class="num">12</dd></div>
+          <div class="vlist-field"><dt>Базовый</dt><dd class="num">18</dd></div>
+          <div class="vlist-field"><dt>Оптим.</dt><dd class="num">22</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Валовая маржа после комиссий</h3></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Пессим.</dt><dd class="num">25%</dd></div>
+          <div class="vlist-field"><dt>Базовый</dt><dd class="num">36%</dd></div>
+          <div class="vlist-field"><dt>Оптим.</dt><dd class="num">45%</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Отток платящих</h3></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Пессим.</dt><dd class="num">6%</dd></div>
+          <div class="vlist-field"><dt>Базовый</dt><dd class="num">5%</dd></div>
+          <div class="vlist-field"><dt>Оптим.</dt><dd class="num">4%</dd></div>
+        </dl>
+      </article>
+    </div>
+
+    <h3>Итоги по сценариям за 6 месяцев</h3>
+    <div class="grid grid--3">
+      <div class="stat stat--amber"><div class="stat__k">Пессимистичный</div><div class="stat__v">&gt;18 мес</div><div class="stat__d">к шестому месяцу −$5.6K · выручка $0.6K/мес</div></div>
+      <div class="stat stat--cyan"><div class="stat__k">Базовый</div><div class="stat__v">13 мес</div><div class="stat__d">к шестому месяцу −$2.1K · выручка $3.4K/мес · 187 платящих</div></div>
+      <div class="stat"><div class="stat__k">Оптимистичный</div><div class="stat__v">7 мес</div><div class="stat__d">к шестому месяцу +$7.2K · выручка $9.6K/мес · 436 платящих</div></div>
+    </div>
+
+    <div class="vlist">
+      <p class="vlist__caption">Базовый сценарий по месяцам (чистый результат после всех расходов против вложенных $10K)</p>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Месяц 1</h3></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Установки</dt><dd class="num">600</dd></div>
+          <div class="vlist-field"><dt>Платящие</dt><dd class="num">27</dd></div>
+          <div class="vlist-field"><dt>Выручка</dt><dd class="num">$486</dd></div>
+          <div class="vlist-field"><dt>Расходы</dt><dd class="num">$1 023</dd></div>
+          <div class="vlist-field"><dt>Итог с начала</dt><dd class="num neg">$-848</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Месяц 6</h3></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Установки</dt><dd class="num">966</dd></div>
+          <div class="vlist-field"><dt>Платящие</dt><dd class="num">187</dd></div>
+          <div class="vlist-field"><dt>Выручка</dt><dd class="num">$3 358</dd></div>
+          <div class="vlist-field"><dt>Расходы</dt><dd class="num">$1 023</dd></div>
+          <div class="vlist-field"><dt>Итог с начала</dt><dd class="num neg">$-2 109</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Месяц 12</h3></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Установки</dt><dd class="num">1,712</dd></div>
+          <div class="vlist-field"><dt>Платящие</dt><dd class="num">468</dd></div>
+          <div class="vlist-field"><dt>Выручка</dt><dd class="num">$8 418</dd></div>
+          <div class="vlist-field"><dt>Расходы</dt><dd class="num">$340</dd></div>
+          <div class="vlist-field"><dt>Итог с начала</dt><dd class="num pos">$9 073</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item vlist-item--flat">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Месяц 13 · возврат вложений</h3></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Установки</dt><dd class="num">1,883</dd></div>
+          <div class="vlist-field"><dt>Платящие</dt><dd class="num">529</dd></div>
+          <div class="vlist-field"><dt>Выручка</dt><dd class="num">$9 522</dd></div>
+          <div class="vlist-field"><dt>Расходы</dt><dd class="num">$340</dd></div>
+          <div class="vlist-field"><dt>Итог с начала</dt><dd class="num pos">$12 161</dd></div>
+        </dl>
+      </article>
+
+    </div>
+
+    <h3>Выход на окупаемость</h3>
+    <ul>
+      <li><strong>Базовый</strong>: возврат $10K на 13-м месяце; к шестому месяцу вложено ещё −$2.1K.</li>
+      <li><strong>Оптимистичный</strong>: возврат на 7-м месяце, к шестому +$7.2K.</li>
+      <li><strong>Пессимистичный</strong>: не возвращается за 18 месяцев; резерв $3.8K покупает ещё 2–3 месяца.</li>
+      <li>Для сравнения: те же $4 100 в YouTube дают возврат на 12-м месяце при более быстром росте.</li>
+    </ul>
+    <p class="footnote">Возврат = накопленный чистый результат (валовая прибыль минус все расходы, включая аренду видеокарты и бесплатные доступы) ≥ $10 000. Деньги инвестора возвращаются из прибыли, а не из продажи доли.</p>
+  </section>
+
+  <!-- ============ 8. RISKS ============ -->
+  <section class="chapter" id="risks">
+    <div class="chapter__head"><span class="chapter__num">08</span><h2>Риски и что должно быть правдой</h2></div>
+
+    <h3>Что должно быть правдой для возврата за 6 месяцев</h3>
+    <div class="vlist">
+      <article class="vlist-item vlist-item--amber">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Конверсия ≥6% и средняя выручка ≥$25/мес</h3><span class="tag tag--warn">обязательно</span></header>
+        <p class="vlist-item__note">Шесть месяцев требуют ~$16K валовой прибыли (≈$36K выручки при марже 45%) — выше оптимистичного сценария.</p>
+      </article>
+      <article class="vlist-item vlist-item--amber">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">≥15 000 установок к шестому месяцу</h3><span class="tag tag--warn">обязательно</span></header>
+        <p class="vlist-item__note">Нужен вирусный взлёт: бесплатный доступ должен разойтись сам, без платного охвата.</p>
+      </article>
+      <article class="vlist-item vlist-item--amber">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Маржа ≥45%</h3><span class="tag tag--warn">обязательно</span></header>
+        <p class="vlist-item__note">То есть кеш ≥95% и премиум-микс: в основном за счёт платных токенов, а не бесплатной карты.</p>
+      </article>
+    </div>
+
+    <h3>Риски</h3>
+    <div class="vlist">
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Без платного маркетинга охват медленнее</h3><span class="tag tag--warn">ключевое</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Риск</dt><dd>«сами будут рекламить» — это допущение, а не гарантия: бесплатному доступу нужен начальный толчок</dd></div>
+          <div class="vlist-field"><dt>Снижение</dt><dd>если рост застрянет на 5% в месяц, $1K из резерва уходит на 2–3 интеграции у dev-каналов; лимиты регулируются по конверсии</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Одна видеокарта перегружена</h3><span class="tag tag--ok">среднее</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Снижение</dt><dd>лимит одновременных запросов с очередью; вторая карта за $310/мес из резерва</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Зависимость от LiveLLM</h3><span class="tag tag--bad">высокое</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Снижение</dt><dd>шлюз провайдер-агностичен (адрес задаётся переменной); второй апстрим в резерве</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Конкуренция</h3><span class="tag tag--ok">среднее</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Снижение</dt><dd>нативный воркспейс (macOS сейчас, мультиплатформенный Rust-порт в подготовке), открытый код, свой шлюз и приватность бесплатной модели</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Отток платящих</h3><span class="tag tag--ok">среднее</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Снижение</dt><dd>бесплатный тариф удерживает в продукте; подписка только с квотой</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Сегодня работает только на macOS</h3><span class="tag tag--warn">низкое</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Снижение</dt><dd>готовится мультиплатформенный порт приложения на Rust (Windows/Linux). Сроки владельцем не заявлены, поэтому в модели они не учтены: даже без порта план возвращает вложения на macOS.</dd></div>
+        </dl>
+      </article>
+      <article class="vlist-item">
+        <header class="vlist-item__head"><h3 class="vlist-item__title">Аренда GPU простаивает</h3><span class="tag tag--warn">низкое</span></header>
+        <dl class="vlist-item__fields">
+          <div class="vlist-field"><dt>Снижение</dt><dd>на первые недели план B: покупать токены Qwen4 у LiveLLM (~$75/мес) и включать карту по нагрузке</dd></div>
+        </dl>
+      </article>
+    </div>
+  </section>
+
+  <!-- ============ 9. SOURCES ============ -->
+  <section class="chapter" id="sources">
+    <div class="chapter__head"><span class="chapter__num">09</span><h2>Источники</h2></div>
+    <p>Каждая цифра либо из источника ниже, либо посчитана по формуле из разделов 05 и 07. Перепроверено 21.12.2026: факты проекта сверены с кодом, цены моделей и аренды GPU заново выгружены с первоисточников.</p>
+    <ol class="footnote" style="font-size:.8rem; line-height:1.9">
+      <li id="S1">LiveLLMAPI · прайс-лист, 21.12.2026: <a href="https://livellmapi.com/pricing">livellmapi.com/pricing</a>. DeepSeek V4.1 Flash $0.058–0.123 / $0.232–0.75; Qwen4 35B A3B $0.026–0.075 / $0.195–0.45 (лист $0.06/$0.36); Claude Opus 5.5 $5.06/$25.2; GPT-6.3 Astra $6.69–10 / $33.41–50; кеш 0.1×; 693 модели.</li>
+      <li id="S2">Аренда GPU, декабрь 2026: <a href="https://runpeek.app/guides/cloud-gpu-pricing">RunPeek</a>, <a href="https://openpromt.com/en/tracker/gpu">openpromt</a>, <a href="https://rentgpu.org/articles/gpu-rental-price-index-2026-11">RentGPU Index</a>: RTX 4090 24 ГБ медиана $0.43–0.48/ч, минимум $0.26–0.30/ч; L40S $0.97/ч; A100 80 ГБ $1.09–1.21/ч.</li>
+      <li id="S3">Бенчмарки цены привлечения B2B SaaS 2026: Sotros Infotech, SaaSTweaks, The Zulu Method (сарафан $100–150; соцсети $150–230; SEO $200–290; поиск ~$800; LinkedIn $900–2500).</li>
+      <li id="S4">OpenCode Data: доля кеша 97% (2.9T закэшированных против 96B), вход $0.14 / выход $0.28 / кеш $0.0028: <a href="https://opencode.ai/data">opencode.ai/data</a> (16.12.2026).</li>
+      <li id="S5">Cursor / Anysphere: $3B годовой выручки (апр 2026), оценка $29.3B (ноя 2025) — Wikipedia; $4B+ позже — Dealroom; покупка SpaceX $60B (авг 2026) — CNBC / mean.ceo; валовая маржа −23% (янв 2026) и слегка положительная (апр 2026) — betterthanrandom.substack.com, Sacra.</li>
+      <li id="S6">OpenCode / Anomaly: ~$40M инференс + ~$18M подписки, 160K подписчиков × $10 (Go, март 2026), 4.6M активных в неделю, 13M в месяц, ~$1M из YC 2021 — Dealroom, YC Root Access, EnterpriseDNA, Mojo Studio.</li>
+      <li id="S7">Qwen4-35B-A3B: открытые веса Apache 2.0, 35B всего / 3B активных, смесь экспертов 256 экспертов (8 + 1 общий), 20B n-gram эмбеддингов, 2B голова MTP, контекст 1M, мультимодальная, релиз 4.12.2026 — MarkTechPost, vLLM, Hugging Face.</li>
+      <li id="S8">YouTube-спонсорство 2026: $40–80 за 1000 просмотров у dev-каналов (OutlierKit / InfoishAI), $28–55 у AI-каналов (Channeltics), интеграции $850–5 900 (Meetkiko).</li>
+      <li id="S9">Внутренние данные проекта: README, TECHNICAL_SPECIFICATION.md, docs/project-facts.json (1 099 файлов Swift, 181 356 строк, 8 691 тест, 1 236 наборов, 18 targets), mycoder-store/README.md, catalog.json.</li>
+    </ol>
+    <div class="callout callout--amber">
+      <div class="callout__t">Что важно понимать инвестору</div>
+      <p>Рыночные цифры конкурентов в значительной мере <strong>по данным компаний</strong> и помечены так. Финансовые сценарии — модель с явными допущениями, а не обещание: в разделе 08 показано, при каких условиях план перестаёт работать.</p>
+    </div>
+  </section>
+
+  <div class="footer-end">
+    <span>myCoder · Минимальный план запуска 2026</span>
+    <span>Подготовлено SubQ Savant 1.4 · 21.12.2026</span>
+  </div>
+</main>
+</div>
+
+<script>
+(function(){
+  var root=document.documentElement, themeBtn=document.getElementById('themeToggle');
+  themeBtn.addEventListener('click',function(){
+    var dark=root.getAttribute('data-theme')==='dark';
+    root.setAttribute('data-theme',dark?'light':'dark');
+    themeBtn.textContent=dark?'Тема: светлая':'Тема: тёмная';
+  });
+  var tocToggle=document.getElementById('tocToggle');
+  function setToc(open){
+    document.body.classList.toggle('toc-open',open);
+    tocToggle.setAttribute('aria-expanded',open?'true':'false');
+  }
+  tocToggle.addEventListener('click',function(){setToc(!document.body.classList.contains('toc-open'))});
+  document.addEventListener('click',function(e){
+    if(!document.body.classList.contains('toc-open')) return;
+    if(e.target.closest('.toc')) return;
+    if(e.target.closest('#tocToggle')) return;
+    setToc(false);
+  });
+  var links=Array.prototype.slice.call(document.querySelectorAll('.toc nav a'));
+  var secs=links.map(function(a){return document.querySelector(a.getAttribute('href'))});
+  var where=document.getElementById('whereNow');
+  links.forEach(function(a){a.addEventListener('click',function(){setToc(false)})});
+  function spy(){
+    var y=window.scrollY+120, idx=0;
+    secs.forEach(function(s,i){ if(s && s.offsetTop<=y) idx=i; });
+    links.forEach(function(a,i){ a.classList.toggle('is-active',i===idx); });
+    if(links[idx]) where.textContent=links[idx].textContent;
+  }
+  window.addEventListener('scroll',spy,{passive:true}); spy();
+})();
+</script>
+</body>
+</html>

@@ -3,6 +3,7 @@
 mod config;
 mod error;
 mod payments;
+mod pricing;
 mod routes;
 mod state;
 mod steering;
@@ -52,6 +53,10 @@ fn state_from_config(config: &Config) -> SharedState {
         ),
         payments: Payments::from_config(config),
         catalog: mycoder_catalog::LiveCatalog::from_path(config.data_dir.join("catalog.json")),
+        prices: pricing::FreshPrices::new(
+            config.fresh_price_url.clone(),
+            std::time::Duration::from_secs(config.price_ttl_secs),
+        ),
         public_base: config.public_base.clone(),
         key_issuance: Default::default(),
     })
@@ -157,6 +162,8 @@ mod tests {
             data_dir: "unused".into(),
             upstream_key: None,
             upstream_base: "http://127.0.0.1:9/v1".into(),
+            fresh_price_url: String::new(),
+            price_ttl_secs: 60,
             steering_model: None,
             public_base: "http://localhost".into(),
             stripe_secret: None,
@@ -185,6 +192,7 @@ mod tests {
             ),
             payments: Payments::from_config(&test_config()),
             catalog: mycoder_catalog::LiveCatalog::embedded(),
+            prices: pricing::FreshPrices::new(String::new(), std::time::Duration::ZERO),
             public_base: "http://localhost".to_string(),
             key_issuance: Default::default(),
         });
@@ -461,6 +469,7 @@ mod tests {
             upstream: Upstream::new(Some("upstream-key".into()), base.clone()),
             payments: Payments::from_config(&test_config()),
             catalog: mycoder_catalog::LiveCatalog::embedded(),
+            prices: pricing::FreshPrices::new(String::new(), std::time::Duration::ZERO),
             public_base: plain.public_base.clone(),
             key_issuance: Default::default(),
         });

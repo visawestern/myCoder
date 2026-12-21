@@ -32,7 +32,7 @@ const CACHED_READ_FACTOR: f64 = 0.1;
 /// Popularity-aware resale margin. The explorer is ranked, so the top of the
 /// list is what people actually reach for: keep those sharp. The long tail is
 /// not worth discounting, so it carries a higher margin.
-fn markup_percent(rank: usize) -> f64 {
+pub fn markup_percent(rank: usize) -> f64 {
     if rank < 40 {
         8.0
     } else if rank < 150 {
@@ -618,6 +618,8 @@ fn build_catalog(
                 output,
                 cached_read,
                 cached_write: None,
+                upstream_input: Some(input_raw),
+                upstream_output: Some(output_raw),
             }],
         });
     }
@@ -809,7 +811,7 @@ mod tests {
         let mut prices = CompetitorPrices::default();
         collect_openrouter(&json, &mut prices);
         assert_eq!(prices.openrouter_in.get("amodel"), Some(&vec![1.0]));
-        assert!(prices.openrouter_in.get("free").is_none());
+        assert!(!prices.openrouter_in.contains_key("free"));
     }
 
     #[test]

@@ -21,7 +21,7 @@ impl Usage {
         *self == Usage::default()
     }
 
-    pub fn to_token_usage(&self) -> TokenUsage {
+    pub fn to_token_usage(self) -> TokenUsage {
         TokenUsage {
             prompt_tokens: self.prompt_tokens,
             completion_tokens: self.completion_tokens,
