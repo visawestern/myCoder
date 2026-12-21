@@ -56,17 +56,21 @@ struct ChatFileOpenLogicTests {
     }
 
     @Test("Relative paths resolve against the project root")
-    func relativeResolution() {
+    func relativeResolution() throws {
+        let id = UUID().uuidString
         let root = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("chat-open-root-\(UUID().uuidString)")
-        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let file = root.appendingPathComponent("docs/readme.md")
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? Data("x".utf8).write(to: file)
-        defer { try? FileManager.default.removeItem(at: root) }
+            .appendingPathComponent("chat-open-root-\(id)")
+        let relativePath = "docs/relative-fixture-\(id).md"
+        let file = root.appendingPathComponent(relativePath)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        defer {
+            do { try FileManager.default.removeItem(at: root) }
+            catch { Issue.record("Could not remove the isolated path fixture") }
+        }
+        try Data("x".utf8).write(to: file)
 
-        #expect(ChatFileOpenLogic.resolveFilePath("docs/readme.md", projectRoot: root.path) == file.path)
-        #expect(ChatFileOpenLogic.resolveFilePath("docs/readme.md", projectRoot: nil) == nil)
+        #expect(ChatFileOpenLogic.resolveFilePath(relativePath, projectRoot: root.path) == file.path)
+        #expect(ChatFileOpenLogic.resolveFilePath(relativePath, projectRoot: nil) == nil)
         #expect(ChatFileOpenLogic.resolveFilePath("missing.md", projectRoot: root.path) == nil)
     }
 

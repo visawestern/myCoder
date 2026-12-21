@@ -7,12 +7,14 @@ import Testing
 extension RotatingChatTransportTests {
     private enum InBandFailure: String, CaseIterable, Sendable {
         case limit = "free_tier_limit"
+        case forbiddenQuota = "403"
         case key = "invalid_api_key"
         case unavailable = "upstream_error"
 
         var message: String {
             switch self {
             case .limit: return "try again in 9 minutes"
+            case .forbiddenQuota: return "free_tier_limit: try again in 9 minutes"
             case .key: return "credentials refused"
             case .unavailable: return "synthetic outage"
             }
@@ -68,7 +70,7 @@ extension RotatingChatTransportTests {
         #expect(recorder.store.state(for: b) == .ok)
         let state = try #require(recorder.store.state(for: a))
         switch failure {
-        case .limit:
+        case .limit, .forbiddenQuota:
             guard case .limited(let until, let reset) = state else {
                 Issue.record("Expected quota warning for the structured code")
                 return

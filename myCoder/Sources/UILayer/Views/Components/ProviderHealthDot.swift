@@ -26,11 +26,13 @@ package struct ProviderHealthDot: View {
     package let providerID: String
     /// Прежний индикатор, пока по провайдеру нет ответа (nil — не показывать).
     package let fallbackConnected: Bool?
+    private let language: AppLanguage
     package var size: CGFloat = 8
 
-    package init(providerID: String, fallbackConnected: Bool?, size: CGFloat = 8) {
+    package init(providerID: String, fallbackConnected: Bool?, language: AppLanguage, size: CGFloat = 8) {
         self.providerID = providerID
         self.fallbackConnected = fallbackConnected
+        self.language = language
         self.size = size
     }
 
@@ -62,7 +64,8 @@ package struct ProviderHealthDot: View {
                 : level.color)
             .frame(width: size, height: size)
             .help(label)
-            .accessibilityLabel(Text(label))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: label))
     }
 
     /// - Input: состояние провайдера и момент обновления точки.
@@ -70,7 +73,8 @@ package struct ProviderHealthDot: View {
     /// - What: состояние по ответу, иначе соединение.
     /// - Dependencies: `ProviderHealthLogic.label`.
     private func helpText(state: ProviderHealthState?, now: Date) -> String {
-        if let state { return ProviderHealthLogic.label(for: state, now: now) }
-        return fallbackConnected == true ? L.t(AppLocalizationKey.locConnected) : L.t(AppLocalizationKey.locDisconnected)
+        if let state { return ProviderHealthLogic.label(for: state, now: now, language: language) }
+        let key: AppLocalizationKey = fallbackConnected == true ? .locConnected : .locDisconnected
+        return AppLocalization.string(key, language: language)
     }
 }

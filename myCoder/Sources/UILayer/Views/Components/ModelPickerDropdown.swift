@@ -235,7 +235,7 @@ package struct ModelPickerDropdown: View {
                             // Здоровье провайдера рядом с моделью (книга, п. 7.3).
                             ProviderHealthDot(
                                 providerID: appState.selectedProviderID,
-                                fallbackConnected: nil, size: 6)
+                                fallbackConnected: nil, language: appState.appLanguage, size: 6)
                         }
                         if meta.isInternal || !meta.badges.isEmpty || meta.context != nil {
                             HStack(spacing: 4) {

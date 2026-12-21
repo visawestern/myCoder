@@ -84,7 +84,10 @@ package enum ProviderHealthLogic {
     /// - Dependencies: ModelRotationLogic, classify(error:now:).
     static func classify(providerError: ProviderError, now: Date = Date()) -> ProviderHealthState {
         let code = providerError.code?.lowercased() ?? ""
-        if ["401", "403", "invalid_api_key", "authentication_error"].contains(code) {
+        if code == "403" {
+            return classify(error: DirectChatError.http(status: 403, body: providerError.message), now: now)
+        }
+        if ["401", "invalid_api_key", "authentication_error"].contains(code) {
             return .keyRejected
         }
         if ["402", "429"].contains(code) || ModelRotationLogic.mentionsLimit(code) {
@@ -107,31 +110,41 @@ package enum ProviderHealthLogic {
         }
     }
 
-    /// - Input: состояние и «сейчас».
-    /// - Output: подпись для подсказки точки.
+    /// - Input: состояние, «сейчас» и язык окна.
+    /// - Output: подпись для подсказки и доступности точки.
     /// - What: лимит показывает обратный отсчёт и заявленный сброс справкой.
-    /// - Dependencies: `countdown`, `ModelRotationLogic.humanDuration`, `diagnosticPreview`.
-    package static func label(for state: ProviderHealthState?, now: Date = Date()) -> String {
-        guard let state else { return L.t("no recent answer") }
+    /// - Dependencies: `countdown`, `LocalizationRuntime`, `diagnosticPreview`.
+    package static func label(for state: ProviderHealthState?, now: Date = Date(),
+                              language: AppLanguage = LocalizationRuntime.currentLanguage) -> String {
+        /// - Input: translation key and optional display values.
+        /// - Output: text in the language of the owning view.
+        /// - What: resolves the format before substituting display values.
+        /// - Dependencies: LocalizationRuntime.
+        func label(_ key: String, arguments: String...) -> String {
+            let template = LocalizationRuntime.t(key, language: language)
+            return arguments.isEmpty ? template : String(format: template, arguments: arguments)
+        }
+        guard let state else { return label("no recent answer") }
         switch state {
         case .ok:
-            return L.t("working")
+            return label("working")
         case .limited(let until, let claimed):
             let remaining = until.timeIntervalSince(now)
             var text = remaining.isFinite && remaining > 0
-                ? L.t("limit, check in %@", countdown(until, now))
-                : L.t("Limit reached; awaiting a fresh provider response")
+                ? label("limit, check in %@", arguments: countdown(until, now))
+                : label("Limit reached; awaiting a fresh provider response")
             if let claimed, claimed.timeIntervalSinceReferenceDate.isFinite {
                 // The tooltip stops refreshing at the local deadline. A fixed
                 // reported time cannot freeze as a misleading countdown.
-                text += " · " + L.t("provider reported reset at %@ (not used)",
-                                    claimed.formatted(date: .abbreviated, time: .shortened))
+                let format = Date.FormatStyle(date: .abbreviated, time: .shortened,
+                                              locale: Locale(identifier: language.localeIdentifier))
+                text += " · " + label("provider reported reset at %@ (not used)", arguments: claimed.formatted(format))
             }
             return text
         case .keyRejected:
-            return L.t("API key rejected")
+            return label("API key rejected")
         case .unavailable(let reason):
-            return L.t("unavailable: %@", diagnosticPreview(reason, characters: 200))
+            return label("unavailable: %@", arguments: diagnosticPreview(reason, characters: 200))
         }
     }
 

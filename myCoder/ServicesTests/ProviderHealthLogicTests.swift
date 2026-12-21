@@ -21,7 +21,7 @@ struct ProviderHealthLogicTests {
         #expect(until == now.addingTimeInterval(5 * 60))
         #expect(claimed != nil, "заявленный сброс сохраняется справкой")
         #expect(ProviderHealthLogic.level(for: state) == .warning)
-        let label = ProviderHealthLogic.label(for: state, now: now)
+        let label = ProviderHealthLogic.label(for: state, now: now, language: .english)
         #expect(label.contains("5:00"))
         #expect(label.contains("not used"))
     }
@@ -73,6 +73,34 @@ struct ProviderHealthLogicTests {
         #expect(ProviderHealthLogic.classify(error: unauthorized, now: now) == .keyRejected)
     }
 
+    @Test("Structured 403 quota is the same health warning as an HTTP 403 quota")
+    func structuredForbiddenQuota() throws {
+        let text = "free_tier_limit [retry-after: 40000]"
+        for code: JSONValue in [.string("403"), .number(403)] {
+            let response = try #require(ProviderError(json: .object(["code": code, "message": .string(text)])))
+            let state = ProviderHealthLogic.classify(providerError: response, now: now)
+            #expect(state == .limited(until: now.addingTimeInterval(300),
+                                      claimedReset: now.addingTimeInterval(40_000)))
+            #expect(ProviderHealthLogic.level(for: state) == .warning)
+        }
+    }
+
+    @Test("Structured credential errors do not become quota warnings")
+    func structuredCredentialRejection() throws {
+        let responses = [
+            ("403", "insufficient_scope [retry-after: 30]"),
+            ("401", "free_tier_limit"),
+            ("invalid_api_key", "free_tier_limit"),
+            ("authentication_error", "free_tier_limit")
+        ]
+        for (code, text) in responses {
+            let response = try #require(ProviderError(json: .object([
+                "code": .string(code), "message": .string(text)
+            ])))
+            #expect(ProviderHealthLogic.classify(providerError: response, now: now) == .keyRejected)
+        }
+    }
+
     @Test("Точка: серым без данных, зелёная после успеха, красная после отказа")
     func levels() {
         #expect(ProviderHealthLogic.level(for: nil) == .unknown)
@@ -101,13 +129,14 @@ struct ProviderHealthLogicTests {
         let until = now.addingTimeInterval(300)
         let claimed = until.addingTimeInterval(8_100)
         let state = ProviderHealthState.limited(until: until, claimedReset: claimed)
-        let report = L.t("provider reported reset at %@ (not used)",
-                         claimed.formatted(date: .abbreviated, time: .shortened))
-        let running = ProviderHealthLogic.label(for: state, now: now)
-        let due = ProviderHealthLogic.label(for: state, now: until)
-        let afterProviderClaim = ProviderHealthLogic.label(for: state, now: claimed.addingTimeInterval(1))
-        let waiting = L.t("Limit reached; awaiting a fresh provider response")
-        #expect(running == L.t("limit, check in %@", "5:00") + " · " + report)
+        let format = Date.FormatStyle(date: .abbreviated, time: .shortened,
+                                      locale: Locale(identifier: AppLanguage.english.localeIdentifier))
+        let report = "provider reported reset at " + claimed.formatted(format) + " (not used)"
+        let running = ProviderHealthLogic.label(for: state, now: now, language: .english)
+        let due = ProviderHealthLogic.label(for: state, now: until, language: .english)
+        let afterProviderClaim = ProviderHealthLogic.label(for: state, now: claimed.addingTimeInterval(1), language: .english)
+        let waiting = "Limit reached; awaiting a fresh provider response"
+        #expect(running == "limit, check in 5:00 · " + report)
         #expect(due == waiting + " · " + report)
         #expect(afterProviderClaim == due)
         #expect(ProviderHealthLogic.level(for: state) == .warning)
@@ -115,7 +144,27 @@ struct ProviderHealthLogicTests {
         #expect(ProviderHealthLogic.tooltipRefreshDates(for: state, now: until).isEmpty)
 
         let withoutClaim = ProviderHealthState.limited(until: until, claimedReset: nil)
-        #expect(ProviderHealthLogic.label(for: withoutClaim, now: until) == waiting)
+        #expect(ProviderHealthLogic.label(for: withoutClaim, now: until, language: .english) == waiting)
+    }
+
+    @Test("The badge uses its own localization for quota, the reported reset, and recovery")
+    func badgeLanguageControlsAllVisibleText() {
+        let until = now.addingTimeInterval(300)
+        let state = ProviderHealthState.limited(until: until, claimedReset: now.addingTimeInterval(40_000))
+        let russian = ProviderHealthLogic.label(for: state, now: now.addingTimeInterval(1), language: .russian)
+        let english = ProviderHealthLogic.label(for: state, now: now.addingTimeInterval(1), language: .english)
+        #expect(russian.hasPrefix("Лимит, проверка через 4:59 · провайдер указал время сброса: "))
+        #expect(russian.hasSuffix(" (не используется)"))
+        #expect(english.hasPrefix("limit, check in 4:59 · provider reported reset at "))
+        #expect(english.hasSuffix(" (not used)"))
+        #expect(ProviderHealthLogic.label(for: state, now: until, language: .russian)
+            .hasPrefix("Лимит, ждём нового ответа провайдера"))
+        #expect(ProviderHealthLogic.label(for: .ok, language: .russian) == "Работает")
+        #expect(ProviderHealthLogic.label(for: .keyRejected, language: .russian) == "Ключ API не принят")
+        #expect(ProviderHealthLogic.label(for: .unavailable(reason: "HTTP 503"), language: .russian)
+            == "Недоступен: HTTP 503")
+        #expect(ProviderHealthLogic.label(for: nil, language: .russian)
+            == LocalizationRuntime.t("no recent answer", language: .russian))
     }
 
     @Test("Provider response labels have Russian translations for normal, limited and unavailable states")

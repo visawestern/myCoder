@@ -4,22 +4,61 @@ import Testing
 @testable import MyCoderServices
 import MyCoderTestSupport
 
-/// Книга улучшений, п. 5.1: ответ провайдера, который не разобрался, больше
-/// не исчезает молча — в логе видно, что пришло. Строки ловятся task-local
-/// `AppLog.failureSink`, без сети и без файла лога.
-@Suite("Транспорты: ошибки разбора ответа видны в логе (книга, п. 5.1)")
+/// Пункты 5.1 и 8.1: сбой виден в обычном логе без фрагментов ответа.
+/// Проверяется task-local шов и отдельный синтетический журнал, без сети.
+@Suite("Транспорты: диагностика разбора без содержимого ответа")
 struct TransportErrorVisibilityTests {
 
-    @Test("HTML-страница шлюза вместо JSON: nil, как раньше, а начало тела в логе")
-    func htmlBodyIsLogged() {
-        let body = Data("<html><body>502 Bad Gateway</body></html>".utf8)
+    @Test("Нечитаемый HTML: в диагностике только размер и категория", arguments: [false, true])
+    func htmlFailureLogsMetadataOnly(registered: Bool) throws {
+        let tail = UUID().uuidString
+        let fixture = "fixture-\"\\/\n🐾\(tail)"
+        if registered { SecretRedactor.register(fixture) }
+        let body = Data("<html><body>502 Bad Gateway \(fixture)</body></html>".utf8)
         let lines = SendableBox<[String]>([])
         let result = AppLog.$failureSink.withValue({ line in lines.mutate { $0.append(line) } }) {
             DirectChatClient.parseResponse(body)
         }
         #expect(result == nil)
-        #expect(lines.value.count == 1)
-        #expect(lines.value.first?.contains("502 Bad Gateway") == true)
+        #expect(DirectChatClient.failure(forUnparsedBody: body) == .decode)
+        let recorded = lines.value
+        #expect(recorded.count == 1)
+        let line = try #require(recorded.first)
+        #expect(line == "⚠️ Parse provider response (\(body.count) bytes) failed: decode")
+        #expect(!line.contains("502 Bad Gateway") && !line.contains(tail))
+    }
+
+    @Test("Файл общего журнала маскирует исходное и обе JSON-формы тестового значения")
+    func applicationLogMasksRegisteredSyntheticValuesOnDisk() throws {
+        let tail = UUID().uuidString
+        let fixture = "fixture-\"\\/\n🐾\(tail)"
+        SecretRedactor.register(fixture)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("mycoder-log-fixture-\(UUID())")
+        let file = folder.appendingPathComponent("diagnostics.log")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let date = Date(timeIntervalSince1970: 0)
+
+        AppLog.append("plain check: \(fixture)", to: file, maxBytes: 8192, now: date)
+        for options: JSONSerialization.WritingOptions in [[], .withoutEscapingSlashes] {
+            let data = try JSONSerialization.data(withJSONObject: ["detail": fixture, "context": "Пример"],
+                                                  options: options)
+            AppLog.append("json check: " + String(decoding: data, as: UTF8.self),
+                          to: file, maxBytes: 8192, now: date)
+        }
+
+        let written = try String(contentsOf: file, encoding: .utf8)
+        let lines = written.split(separator: "\n")
+        #expect(lines.count == 3)
+        #expect(!written.contains(tail))
+        #expect(lines.first?.contains("plain check: ") == true)
+        #expect(lines.first?.contains("[masked]") == true)
+        for line in lines.dropFirst() {
+            let prefix = try #require(line.range(of: "json check: "))
+            let data = Data(line[prefix.upperBound...].utf8)
+            let object = try JSONDecoder().decode([String: String].self, from: data)
+            #expect(object["context"] == "Пример")
+            #expect(object["detail"]?.contains("[masked]") == true)
+        }
     }
 
     @Test("Нормальный ответ разбирается без строк в логе")
@@ -32,6 +71,4 @@ struct TransportErrorVisibilityTests {
         #expect(result?.content == "hi")
         #expect(lines.value.isEmpty)
     }
-
-
 }

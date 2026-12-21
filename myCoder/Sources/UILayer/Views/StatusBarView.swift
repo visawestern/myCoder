@@ -35,7 +35,8 @@ package struct StatusBarView: View {
             // Состояние провайдера: точка, слово — в подсказке (книга, п. 7.3).
             ProviderHealthDot(
                 providerID: appState.selectedProviderID,
-                fallbackConnected: appState.selectedProviderConnected
+                fallbackConnected: appState.selectedProviderConnected,
+                language: appState.appLanguage
             )
             
             Rectangle()
