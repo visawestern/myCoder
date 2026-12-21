@@ -4,19 +4,19 @@ import Foundation
 ///
 /// `providerID` — провайдер, которому физически ушёл запрос (цель ротации,
 /// захваченная при отправке), а не провайдер, выбранный в UI на момент
-/// ответа. `dispatchedAt` — когда ушёл запрос, на который пришёл ответ:
-/// по нему запоздалый ответ на старый запрос не затирает более свежий.
+/// ответа. `dispatchedAt` — монотонная отметка отправки запроса. Перевод системных
+/// часов не меняет порядок ответов и их привязку к провайдеру.
 package struct ProviderHealthReport: Equatable, Sendable {
     package let providerID: String
     package let state: ProviderHealthState
-    package let dispatchedAt: Date
+    package let dispatchedAt: ContinuousClock.Instant
 
     /// - Input: id провайдера, получившего запрос; состояние по его ответу;
     ///   момент отправки этого запроса.
     /// - Output: отчёт.
     /// - What: значение, которое транспорт передаёт в хранилище здоровья.
     /// - Dependencies: нет.
-    package init(providerID: String, state: ProviderHealthState, dispatchedAt: Date) {
+    package init(providerID: String, state: ProviderHealthState, dispatchedAt: ContinuousClock.Instant) {
         self.providerID = providerID
         self.state = state
         self.dispatchedAt = dispatchedAt

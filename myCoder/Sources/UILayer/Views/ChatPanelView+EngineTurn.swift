@@ -178,6 +178,8 @@ extension ChatPanelView {
         case .rawEvents(let events):
             state.allRawEvents.append(contentsOf: events)
         case .outputLimitWarning:
+            outputLimitModelParametersScope = sessionID == appState.selectedSessionID
+                ? appState.modelParametersOpenScope(windowID: chatExportWindowID) : nil
             outputLimitWarningMessage = OutputLimitWarningLogic.cardMessage(
                 limit: state.finalUsage?.completionTokens)
         case .finished(let reason):

@@ -173,7 +173,7 @@ package final class RotatingChatTransport: ChatTransport {
         // including fallback, a failed primary and the successful backup.
         // A quota wait, a retry or a late route change can reorder actual POSTs.
         // Only successful dispatch authorization supplies a timestamp.
-        let dispatch = Mutex<Date?>(nil)
+        let dispatch = Mutex<ContinuousClock.Instant?>(nil)
         do {
             var attempt = DirectTransportAttempt(
                 baseURL: target.baseURL, apiKey: target.apiKey, providerID: target.providerID,
@@ -186,7 +186,7 @@ package final class RotatingChatTransport: ChatTransport {
             if let authorizeTarget {
                 attempt.authorizeDispatch = { try authorizeTarget(target) }
             }
-            attempt.reportDispatch = { date in dispatch.withLock { $0 = date } }
+            attempt.reportDispatch = { instant in dispatch.withLock { $0 = instant } }
             let result = try await attempt.send(request, to: continuation)
             if !Task.isCancelled, let dispatchedAt = dispatch.withLock({ $0 }) {
                 let state = result.reportedProviderError.map {

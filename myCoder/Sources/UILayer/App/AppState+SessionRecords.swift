@@ -32,6 +32,9 @@ final class SessionRecordsState {
         return loadedRows
     }
 
+    /// Exact visit for an already issued UI request. Even A → B → A moves it forward.
+    var selectionEpoch: UInt64 { selectionRevision }
+
     var selectedID: String? {
         access(keyPath: \.selectedID)
         return selectedValue?.id

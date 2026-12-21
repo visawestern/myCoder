@@ -84,6 +84,7 @@ package struct ChatPanelView: View {
     @State package var retryConfirmation: RetryConfirmation?
     /// Текст карточки «провайдер режет ответы» (п. 1.1).
     @State package var outputLimitWarningMessage: String?
+    @State package var outputLimitModelParametersScope: ModelParametersOpenScope?
     /// Сигнал «переподключить сейчас» для стрима и текст карточки тишины (п. 1.3).
     @State package var streamReconnectSignal = StreamReconnectSignal()
     @State package var silenceReconnectMessage: String?

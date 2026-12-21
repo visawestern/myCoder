@@ -162,6 +162,17 @@ package enum LocalQueryPlanParser {
     /// - Dependencies: `LocalQueryPlan`, `LocalPlannerContext`
     package static func resolve(_ plan: LocalQueryPlan,
                         context: LocalPlannerContext) -> (plan: LocalQueryPlan, dropped: [String]) {
+        resolve(plan, context: context) { safeMiss in
+            logger.debug("planner dropped unknown entity: \(safeMiss, privacy: .public)")
+        }
+    }
+
+    /// - Input: requested pointers, known context and the sink for redacted misses.
+    /// - Output: unchanged resolution and original misses for its caller.
+    /// - What: only diagnostic output is scrubbed; matching still uses original names.
+    /// - Dependencies: SecretRedactor.
+    static func resolve(_ plan: LocalQueryPlan, context: LocalPlannerContext,
+                        reportDropped: (String) -> Void) -> (plan: LocalQueryPlan, dropped: [String]) {
         var dropped: [String] = []
 
         let knownPaths = context.knownPaths
@@ -209,7 +220,7 @@ package enum LocalQueryPlanParser {
             acceptance: plan.acceptance
         )
         for miss in dropped {
-            logger.debug("planner dropped unknown entity: \(miss, privacy: .public)")
+            reportDropped(SecretRedactor.redact(miss))
         }
         return (resolved, dropped)
     }

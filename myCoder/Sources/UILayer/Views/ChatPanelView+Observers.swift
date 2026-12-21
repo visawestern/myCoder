@@ -79,6 +79,7 @@ extension ChatPanelView {
                 if !newValue { outputLimitWarningMessage = nil }
             }
         )
+        let parametersScope = outputLimitModelParametersScope
         let silenceAlertBinding = Binding<Bool>(
             get: { silenceReconnectMessage != nil },
             set: { newValue in
@@ -94,9 +95,11 @@ extension ChatPanelView {
             }
             .alert(L.t("Provider cuts replies"), isPresented: limitAlertBinding) {
                 Button(L.t("Later"), role: .cancel) { outputLimitWarningMessage = nil }
-                Button(L.t("Open model parameters")) {
-                    outputLimitWarningMessage = nil
-                    NotificationCenter.default.post(name: .openModelParameters, object: nil)
+                if let parametersScope {
+                    Button(L.t("Open model parameters")) {
+                        outputLimitWarningMessage = nil
+                        NotificationCenter.default.post(parametersScope.request())
+                    }
                 }
             } message: {
                 Text(outputLimitWarningMessage ?? "")

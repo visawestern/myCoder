@@ -1,15 +1,28 @@
 import SwiftUI
 import AppKit
 
-/// Уведомление открыть поповер параметров модели (карточка лимита, п. 1.1).
-extension Notification.Name {
-    package static let openModelParameters = Notification.Name("myCoder.openModelParameters")
+extension AppState {
+    /// - Input: the exact token shared by the warning card and model button in its ContentView.
+    /// - Output: a scope for the currently selected chat and parameter model.
+    /// - What: derives the delivery target from live state, never from current native focus.
+    /// - Dependencies: ModelSelectionPresentationLogic, ModelParametersOpenScope.
+    @MainActor
+    func modelParametersOpenScope(windowID: UUID?) -> ModelParametersOpenScope? {
+        let modelID = ModelSelectionPresentationLogic.parameterModelID(
+            selectedModel: selectedModel, effectiveModel: effectiveSelectedModel()
+        )
+        return ModelParametersOpenScope(
+            windowID: windowID, sessionID: selectedSessionID,
+            selectionEpoch: sessionRecords.selectionEpoch, modelID: modelID
+        )
+    }
 }
 
 /// Gear button opening a popover to edit per-model call parameters
 /// (plan Раздел 13 п.14) — the model menu previously opened nothing.
 package struct ModelParametersButton: View {
     @EnvironmentObject package var appState: AppState
+    @Environment(\.chatExportWindowID) private var chatExportWindowID
     @State private var isOpen = false
     @State private var params = ModelCallParameters()
     @State private var temperatureText = ""
@@ -31,7 +44,8 @@ package struct ModelParametersButton: View {
         }
         .buttonStyle(HandCursorButtonStyle())
         .help(L.t(AppLocalizationKey.locModelParameters))
-        .onReceive(NotificationCenter.default.publisher(for: .openModelParameters)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: .openModelParameters)) { notice in
+            guard appState.modelParametersOpenScope(windowID: chatExportWindowID)?.matches(notice) == true else { return }
             load()
             isOpen = true
         }
