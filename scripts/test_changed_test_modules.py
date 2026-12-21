@@ -20,7 +20,7 @@ class ModuleSelectionTests(unittest.TestCase):
         self.root = Path(temp.name, "work tree")
         scripts = self.root / "scripts"
         scripts.mkdir(parents=True)
-        for name in ("run-tests-only.sh", "test-module.sh", "changed_test_modules.py"):
+        for name in ("run-tests-only.sh", "test-module.sh", "changed_test_modules.py", "finish_test_defaults.py"):
             shutil.copy2(Path(__file__).with_name(name), scripts / name)
         recorder = self.root / "swift"
         recorder.write_text(

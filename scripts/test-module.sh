@@ -40,4 +40,7 @@ fi
 # Keep the SwiftPM cache warm, but never share a database with another run.
 test_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mc.XXXXXXXX")
 trap 'rm -rf -- "$test_tmp"' EXIT
-MYCODER_TEST_TMP="$test_tmp" TMPDIR="$test_tmp/" "${command[@]}" "$@"
+status=0
+MYCODER_DEFAULTS_MANIFEST="$test_tmp" MYCODER_TEST_TMP="$test_tmp" TMPDIR="$test_tmp/" "${command[@]}" "$@" || status=$?
+python3 "$PWD/scripts/finish_test_defaults.py" "$test_tmp"
+exit "$status"

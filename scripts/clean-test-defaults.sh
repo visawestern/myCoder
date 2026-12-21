@@ -259,7 +259,13 @@ fi
 all_domains() {
     defaults domains 2>/dev/null | tr ',' '\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
     if [[ -d "$PREFS_DIR" ]]; then
-        find "$PREFS_DIR" -maxdepth 1 -type f -name '*.plist' -exec basename {} .plist \;
+        # Keep file names intact and avoid spawning one basename process per plist.
+        local file
+        while IFS= read -r -d '' file; do
+            file=${file##*/}
+            [[ "$file" != *$'\n'* ]] || continue
+            printf '%s\n' "${file%.plist}"
+        done < <(find "$PREFS_DIR" -maxdepth 1 -type f -name '*.plist' -print0)
     fi
 }
 

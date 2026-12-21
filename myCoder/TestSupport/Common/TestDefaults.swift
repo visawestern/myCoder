@@ -149,6 +149,14 @@ enum TestDefaultsRegistry {
     ///   is installed.
     /// - Dependencies: `atexit`.
     static func register(_ name: String) {
+        // The runner removes empty cfprefsd files after this process exits.
+        if let directory = ProcessInfo.processInfo.environment["MYCODER_DEFAULTS_MANIFEST"],
+           !directory.isEmpty {
+            let path = URL(fileURLWithPath: directory).appendingPathComponent(name).path
+            guard FileManager.default.createFile(atPath: path, contents: nil) else {
+                fatalError("Could not register test defaults for cleanup")
+            }
+        }
         precondition(exitSweepInstalled, "atexit refused the test-defaults sweep")
         phases.mutate { $0[name] = .live }
     }
@@ -179,6 +187,9 @@ enum TestDefaultsRegistry {
         let wasOwned = phases.update { $0.removeValue(forKey: name) != nil }
         if wasOwned {
             UserDefaults.standard.removePersistentDomain(forName: name)
+            #if os(macOS)
+            CFPreferencesAppSynchronize(name as CFString)
+            #endif
         }
     }
 

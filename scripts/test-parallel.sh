@@ -264,6 +264,7 @@ worker() {
 # If the parent is interrupted with workers still alive, leave their private
 # scratch directory alone. Only a completed join makes cleanup safe.
 scratch_cleanup_safe=0
+export MYCODER_DEFAULTS_MANIFEST="$TMPROOT"
 pids=""
 w=1
 while [ "$w" -le "$workers" ]; do
@@ -275,6 +276,9 @@ for p in $pids; do
     wait "$p"
 done
 scratch_cleanup_safe=1
+if compgen -G "$TMPROOT/com.mycoder.tests.*" >/dev/null; then
+    python3 "$SCRIPT_DIR/finish_test_defaults.py" "$TMPROOT" || exit 1
+fi
 wall=$(( $(date +%s) - start ))
 echo "━━━ Готово за $wall с"
 

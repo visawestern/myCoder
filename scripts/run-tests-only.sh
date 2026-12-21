@@ -37,4 +37,9 @@ esac
 unset MYCODER_SCOPED_TEST_TARGET
 # Multiple --filter patterns are joined with OR. Exclude manual tests separately
 # so an explicit suite filter never expands to all automatic tests.
-exec swift test --jobs 8 --disable-sandbox --skip '^myCoderManualTests\.' "$@"
+manifest=$(mktemp -d "${TMPDIR:-/tmp}/mc-defaults.XXXXXXXX")
+trap 'rm -rf -- "$manifest"' EXIT
+status=0
+MYCODER_DEFAULTS_MANIFEST="$manifest" swift test --jobs 8 --disable-sandbox --skip '^myCoderManualTests\.' "$@" || status=$?
+python3 "$SCRIPT_DIR/finish_test_defaults.py" "$manifest"
+exit "$status"
