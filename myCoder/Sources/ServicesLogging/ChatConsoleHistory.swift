@@ -95,14 +95,16 @@ package enum ChatConsoleHistory {
 
     /// - Input: id чата, хранилище консоли, файловый хвост, лимит строк, «сейчас».
     /// - Output: none.
-    /// - What: если история сессии ещё не запрошена — читает её вне главного
-    ///   потока и ставит перед строками текущего запуска; ошибка чтения
-    ///   показывается одной строкой ✗, а не роняет консоль.
+    /// - What: отменённое открытие не захватывает загрузку. Первый живой запрос
+    ///   загружает историю вне главного потока; ошибка чтения показывается одной
+    ///   строкой ✗, а не роняет консоль.
     /// - Dependencies: `GenerationLogStore`, `readPreviousRun`, `L`.
     @MainActor
     package static func loadPreviousRun(sessionID: String, store: GenerationLogStore,
                                         sink: ChatConsoleFileSink, maxLines: Int, now: Date) async {
-        guard store.beginHistoryLoad(sessionID: sessionID) else { return }
+        guard !Task.isCancelled, store.beginHistoryLoad(sessionID: sessionID) else { return }
+        // An admitted load belongs to the session's shared cache. If the
+        // initiating panel closes in flight, a quick reopen still reuses it.
         let history: [GenerationLogEntry]
         do {
             history = try await readPreviousRun(sessionID: sessionID, sink: sink, maxLines: maxLines, now: now)

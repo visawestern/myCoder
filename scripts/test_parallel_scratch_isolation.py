@@ -2,6 +2,7 @@
 """Run the real parallel driver against concurrent fake Swift invocations."""
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import time
@@ -102,6 +103,94 @@ chunk_log.write_text(
 
 
 class ParallelScratchIsolationTests(unittest.TestCase):
+    def test_partial_clone_is_replaced_and_failed_worker_setup_is_reported(self):
+        copying = r"""#!/usr/bin/env python3
+import os
+from pathlib import Path
+import sys
+
+option, source, destination = sys.argv[1:]
+if option == "-c":
+    # Keep the tiny APFS probe successful; the actual worker clone fails later.
+    raise SystemExit(0)
+if option == "-cR":
+    partial = Path(destination)
+    partial.mkdir()
+    (partial / "partial-clone").touch()
+    print("fixture: clone failed after creating its destination", file=sys.stderr)
+    raise SystemExit(5)
+if option != "-R":
+    raise SystemExit(60)
+mode = os.environ["FIXTURE_COPY_RESULT"]
+if mode == "fail" or (mode == "fail-first" and Path(destination).parent.name == "1"):
+    print("fixture: full copy failed", file=sys.stderr)
+    raise SystemExit(6)
+real_cp = os.environ["FIXTURE_SYSTEM_CP"]
+os.execv(real_cp, [real_cp, option, source, destination])
+"""
+        watchdog = r"""#!/usr/bin/env python3
+import os
+from pathlib import Path
+import sys
+
+Path("fixture-watchdog-started").touch()
+scratch = next(Path(arg.split("=", 1)[1]) for arg in sys.argv if arg.startswith("--scratch-path="))
+log = Path(os.environ["WATCHDOG_LOG"])
+if not (scratch / "fixture-build").is_file() or (scratch / "partial-clone").exists():
+    log.write_text("error: passed an incomplete build to the shard\n", encoding="utf-8")
+    raise SystemExit(72)
+suite = "Peer" if "Peer" in sys.argv[sys.argv.index("--filter") + 1] else "Demo"
+log.write_text(
+    f"Test Case '{suite}.testOne' started.\nTest Case '{suite}.testOne' passed (0.001 seconds).\n",
+    encoding="utf-8",
+)
+"""
+        system_cp = shutil.which("cp")
+        self.assertIsNotNone(system_cp)
+        for result in ("success", "fail", "fail-first"):
+            with self.subTest(result=result), tempfile.TemporaryDirectory(prefix="mc-clone-fallback-") as directory:
+                root = Path(directory)
+                scripts = root / "scripts"
+                scripts.mkdir()
+                (root / ".build").mkdir()
+                (root / ".build" / "fixture-build").touch()
+                (root / "Package.swift").touch()
+                driver = scripts / DRIVER.name
+                driver.write_text(DRIVER.read_text(encoding="utf-8").replace(
+                    "/tmp/mycoder-par", str(root / "parallel")), encoding="utf-8")
+                swift = SWIFT + ("printf 'FixtureTests.Peer/testOne\\n'\n" if result == "fail-first" else "")
+                for path, script in ((root / "cp", copying), (root / "swift", swift),
+                                     (scripts / "test-watchdog.sh", watchdog)):
+                    path.write_text(script, encoding="utf-8")
+                    path.chmod(0o755)
+                environment = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}",
+                               "SKIP_BUILD": "1", "SHARDS": "2" if result == "fail-first" else "1",
+                               "PAR_IGNORE_LOCK": "0", "FIXTURE_COPY_RESULT": result,
+                               "FIXTURE_SYSTEM_CP": system_cp}
+                run = subprocess.run(
+                    ["bash", str(driver)], cwd=root, env=environment, encoding="utf-8",
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=10,
+                )
+                self.assertEqual(run.returncode, int(result != "success"), run.stdout)
+                reports = root / "logs" / "test-parallel"
+                summary = (reports / "summary.txt").read_text(encoding="utf-8")
+                if result == "success":
+                    self.assertTrue((root / "fixture-watchdog-started").exists())
+                    self.assertIn("Упавших и зависших нет.", summary)
+                else:
+                    self.assertIn("Процесс 1 остановился до завершения: код 1", summary)
+                    self.assertIn("fixture: full copy failed", summary)
+                    if result == "fail":
+                        self.assertFalse((root / "fixture-watchdog-started").exists(), run.stdout)
+                        self.assertIn("не взято 1", summary)
+                    else:
+                        self.assertTrue((root / "fixture-watchdog-started").exists(), run.stdout)
+                        self.assertIn("Порций: 2, не взято: 0", summary)
+                        self.assertEqual(len(list(reports.glob("chunk-*.exit"))), 2)
+                        self.assertTrue(all(path.read_text().strip() == "0"
+                                            for path in reports.glob("chunk-*.exit")))
+                self.assertFalse(list(root.glob("parallel.*")))
+
     def test_shard_outcome_is_preserved_when_registered_defaults_cleanup_fails(self):
         with tempfile.TemporaryDirectory(prefix="mc-shard-cleanup-") as directory:
             root = Path(directory)

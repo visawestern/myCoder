@@ -286,14 +286,21 @@ worker() {
         if [ -f "$c" ]; then has_work=1; break; fi
     done
     [ "$has_work" -eq 1 ] || return 0
-    mkdir -p "$TMPROOT/$w"
+    local setup_log="$OUT/worker-$w.setup.log" build="$TMPROOT/$w/build"
+    if ! mkdir -p "$TMPROOT/$w" >"$setup_log" 2>&1; then return 1; fi
     export TMPDIR="$TMPROOT/$w/"
     if [ "$MODE" = "ignore-lock" ]; then
         extra="--ignore-lock"
     else
-        cp -cR "$ROOT/.build" "$TMPROOT/$w/build" 2>/dev/null \
-            || cp -R "$ROOT/.build" "$TMPROOT/$w/build"
-        extra="--scratch-path=$TMPROOT/$w/build"
+        if ! cp -cR "$ROOT/.build" "$build" >>"$setup_log" 2>&1; then
+            # A failed clone can leave a partial directory. Copying onto it
+            # nests .build instead of creating a usable shard scratch path.
+            if ! rm -rf -- "$build" >>"$setup_log" 2>&1 \
+                || ! cp -R "$ROOT/.build" "$build" >>"$setup_log" 2>&1; then
+                return 1
+            fi
+        fi
+        extra="--scratch-path=$build"
     fi
     for c in $(ls "$OUT/queue"); do
         # mv атомарен: порцию получает ровно один процесс.
@@ -321,8 +328,11 @@ while [ "$w" -le "$workers" ]; do
     pids="$pids $!"
     w=$((w + 1))
 done
+worker_errors=""
+w=0
 for p in $pids; do
-    wait "$p"
+    w=$((w + 1))
+    wait "$p" || worker_errors="$worker_errors $w:$?"
 done
 scratch_cleanup_safe=1
 defaults_cleanup_failed=0
@@ -335,7 +345,8 @@ fi
 wall=$(( $(date +%s) - start ))
 echo "━━━ Готово за $wall с"
 
-MYCODER_SHARD_DEFAULTS_CLEANUP_FAILED="$defaults_cleanup_failed" python3 - "$OUT" "$SHARDS" "$wall" <<'PY'
+MYCODER_SHARD_DEFAULTS_CLEANUP_FAILED="$defaults_cleanup_failed" \
+MYCODER_SHARD_WORKER_ERRORS="$worker_errors" python3 - "$OUT" "$SHARDS" "$wall" <<'PY'
 import glob, math, os, re, sys
 from collections import Counter
 from xml.etree import ElementTree
@@ -470,6 +481,16 @@ res, bad, slow, chunk_times, busy = [], False, [], [], {}
 if os.environ.get("MYCODER_SHARD_DEFAULTS_CLEANUP_FAILED") == "1":
     bad = True
     res.append("Сбой очистки зарегистрированных тестовых настроек: см. defaults-cleanup.log")
+for failure in os.environ.get("MYCODER_SHARD_WORKER_ERRORS", "").split():
+    worker, _, code = failure.partition(":")
+    bad = True
+    res.append(f"Процесс {worker} остановился до завершения: код {code}")
+    try:
+        with open(f"{out}/worker-{worker}.setup.log", encoding="utf-8", errors="replace") as diagnostics:
+            setup = diagnostics.read().splitlines()[-4:]
+    except OSError:
+        setup = []
+    res.extend(f"    подготовка: {line[:300]}" for line in setup)
 for log in sorted(glob.glob(f"{out}/chunk-[0-9][0-9][0-9][0-9].log")):
     c = re.findall(r"chunk-(\d+)\.log", log)[0]
     code = read(f"{out}/chunk-{c}.exit", "?")

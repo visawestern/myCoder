@@ -206,6 +206,39 @@ struct ChatConsoleHistoryTests {
         #expect(store.entriesBySession[""] == nil)
     }
 
+    @Test("Отменённое открытие консоли не читает журнал и не лишает повторное открытие истории")
+    func abandonedOpeningDoesNotConsumeHistory() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let a = "synthetic-a"
+        let b = "synthetic-b"
+        try write(["old A"], to: directory, name: "\(a).log")
+        try write(["old B"], to: directory, name: "\(b).log")
+        let console = ChatConsole(store: GenerationLogStore(), fileSink: ChatConsoleFileSink(directory: directory))
+        console.store.log(sessionID: a, "A live")
+
+        // The SwiftUI .task can be cancelled before its actor hop is serviced
+        // when Projects replaces Console. Keep the test independent of wall time.
+        let abandoned = Task { @MainActor in
+            await console.loadPreviousRun(sessionID: a)
+        }
+        abandoned.cancel()
+        await abandoned.value
+
+        #expect(console.store.entries(sessionID: a).map(\.text) == ["A live"])
+        await console.loadPreviousRun(sessionID: b)
+        #expect(console.store.entries(sessionID: b).map(\.text) == ["old B"])
+
+        // A real reopen must still read (not reuse a snapshot from the
+        // abandoned task); repeat it to verify the existing deduplication.
+        try write(["updated A"], to: directory, name: "\(a).log")
+        await console.loadPreviousRun(sessionID: a)
+        await console.loadPreviousRun(sessionID: a)
+        #expect(console.store.entries(sessionID: a).map(\.text) == ["updated A", "A live"])
+        #expect(console.store.entries(sessionID: a).map(\.fromPreviousRun) == [true, false])
+        #expect(console.store.entries(sessionID: b).map(\.text) == ["old B"])
+    }
+
     @Test("An in-flight read cannot restore a cleared console or affect the other chat")
     func clearInvalidatesPendingHistoryOnlyInThatChat() {
         let store = GenerationLogStore()
