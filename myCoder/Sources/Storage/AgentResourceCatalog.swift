@@ -102,30 +102,9 @@ package struct AgentResourceCatalogDocument: Codable, Equatable {
 }
 
 package enum AgentResourceCatalog {
-    /// The bundle used to locate resource files.
-    ///
-    /// `Bundle.module` crashes on executable targets.  Defaults to
-    /// `Bundle.main` (correct for the production .app).  Test suites
-    /// inject `Bundle.module` before exercising catalog loading.
-    ///
-    /// `storedCatalogBundle` is `nonisolated(unsafe)` только потому, что ВСЁ
-    /// обращение к нему идёт через `catalogBundle` под замком: тесты
-    /// подменяют bundle параллельно с чтением, без замка была гонка.
-    private static let catalogBundleLock = NSLock()
-    nonisolated(unsafe) private static var storedCatalogBundle: Bundle = .module
-
-    package static var catalogBundle: Bundle {
-        get {
-            catalogBundleLock.lock()
-            defer { catalogBundleLock.unlock() }
-            return storedCatalogBundle
-        }
-        set {
-            catalogBundleLock.lock()
-            storedCatalogBundle = newValue
-            catalogBundleLock.unlock()
-        }
-    }
+    /// The Storage resource bundle is fixed for the process. Tests that
+    /// exercise another bundle can pass it to the resource lookup explicitly.
+    package static var catalogBundle: Bundle { .module }
 
     /// - Input: `bundle`.
     /// - Output: документ каталога.

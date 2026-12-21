@@ -15,13 +15,19 @@ package final class TurnPhaseCenter {
         fileprivate let nonce: UUID
     }
 
+    @Observable
+    fileprivate final class PhaseObservation {
+        var revision: UInt = 0
+    }
+
     private struct Entry {
         let turn: Turn
         var machine: TurnPhaseMachine
+        let observation: PhaseObservation
     }
 
     @ObservationIgnored private var entries: [String: Entry] = [:]
-    private var phaseRevision: UInt = 0
+    private var addedScopeRevision: UInt = 0
     private var activityRevision: UInt = 0
 
     package init() {}
@@ -34,7 +40,9 @@ package final class TurnPhaseCenter {
         let turn = Turn(sessionID: sessionID, assistantID: assistantID, nonce: UUID())
         var machine = TurnPhaseMachine()
         machine.move(to: .preparing)
-        store(Entry(turn: turn, machine: machine), for: sessionID ?? "")
+        let scope = sessionID ?? ""
+        let observation = entries[scope]?.observation ?? PhaseObservation()
+        store(Entry(turn: turn, machine: machine, observation: observation), for: scope)
         return turn
     }
 
@@ -87,8 +95,14 @@ package final class TurnPhaseCenter {
     /// - What: reads the same state for every presentation.
     /// - Dependencies: none.
     package func phase(for sessionID: String?) -> TurnPhase? {
-        _ = phaseRevision
-        return entries[sessionID ?? ""]?.machine.phase
+        guard let entry = entries[sessionID ?? ""] else {
+            // An absent scope has no per-chat observation yet. Observe first
+            // appearances, not subsequent phases or stream bytes in other chats.
+            _ = addedScopeRevision
+            return nil
+        }
+        _ = entry.observation.revision
+        return entry.machine.phase
     }
 
     /// - Input: none.
@@ -125,20 +139,26 @@ package final class TurnPhaseCenter {
     /// - Dependencies: none.
     package func reset() {
         let hadActivity = hasActiveTurn
+        let observed = entries.values.map(\.observation)
         entries.removeAll()
-        phaseRevision &+= 1
+        for observation in observed { observation.revision &+= 1 }
         if hadActivity { activityRevision &+= 1 }
     }
 
     /// - Input: replacement entry and its scope.
     /// - Output: none.
-    /// - What: changes activity observers only when active membership changes;
-    ///   a stream byte must not invalidate every composer and sidebar row.
+    /// - What: notifies only the changed phase scope; activity observers
+    ///   update only when active membership changes.
     /// - Dependencies: `TurnPhase.isActive`.
     private func store(_ entry: Entry?, for scope: String) {
-        let wasActive = entries[scope]?.machine.phase.isActive == true
+        let previous = entries[scope]
+        let wasActive = previous?.machine.phase.isActive == true
         entries[scope] = entry
-        phaseRevision &+= 1
+        if let previous {
+            previous.observation.revision &+= 1
+        } else if entry != nil {
+            addedScopeRevision &+= 1
+        }
         if wasActive != (entry?.machine.phase.isActive == true) { activityRevision &+= 1 }
     }
 

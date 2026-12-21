@@ -82,6 +82,81 @@ struct TurnPhaseCenterTests {
         #expect(changed.withLock { $0 } == 1)
     }
 
+    @Test("Байты другого чата не обновляют наблюдателей его соседей")
+    func streamBytesInvalidateOnlyTheirPhase() {
+        let center = TurnPhaseCenter()
+        let a = center.begin(sessionID: "a", assistantID: "same")
+        let b = center.begin(sessionID: "b", assistantID: "same")
+        #expect(center.move(to: .requesting, for: a))
+        #expect(center.move(to: .requesting, for: b))
+        let aChanges = Mutex(0)
+        let bChanges = Mutex(0)
+        withObservationTracking {
+            _ = center.phase(for: "a")
+            _ = center.label(for: "a")
+        } onChange: {
+            aChanges.withLock { $0 += 1 }
+        }
+        withObservationTracking {
+            _ = center.phase(for: "b")
+        } onChange: {
+            bChanges.withLock { $0 += 1 }
+        }
+
+        let date = Date(timeIntervalSince1970: 42)
+        #expect(center.receive(.text("b1"), for: b, now: date))
+        #expect(center.receive(.text("b2"), for: b, now: date.addingTimeInterval(1)))
+        #expect(center.phase(for: "b") == .streaming(lastByteAt: date.addingTimeInterval(1)))
+        #expect(bChanges.withLock { $0 } == 1)
+        #expect(aChanges.withLock { $0 } == 0)
+        #expect(center.phase(for: "a") == .requesting)
+        #expect(center.receive(.text("a1"), for: a, now: date))
+        #expect(aChanges.withLock { $0 } == 1)
+    }
+
+    @Test("Подписчик видит появление, замену, удаление и сброс своей фазы")
+    func phaseObserversFollowScopeLifecycle() {
+        let center = TurnPhaseCenter()
+        let added = observePhase(in: center, sessionID: "a")
+        let initial = center.begin(sessionID: "a", assistantID: "same")
+        #expect(added.count.withLock { $0 } == 1)
+
+        let replaced = observePhase(in: center, sessionID: "a")
+        let replacement = center.begin(sessionID: "a", assistantID: "same")
+        #expect(replaced.count.withLock { $0 } == 1)
+        #expect(!center.receive(.text("late"), for: initial))
+
+        let b = center.begin(sessionID: "b", assistantID: "same")
+        let bChanges = observePhase(in: center, sessionID: "b")
+        let removed = observePhase(in: center, sessionID: "a")
+        center.remove(sessionID: "a")
+        #expect(removed.count.withLock { $0 } == 1)
+        #expect(bChanges.count.withLock { $0 } == 0)
+        #expect(center.phase(for: "a") == nil)
+        #expect(!center.receive(.text("late"), for: replacement))
+
+        let readded = observePhase(in: center, sessionID: "a")
+        let fresh = center.begin(sessionID: "a", assistantID: "same")
+        #expect(readded.count.withLock { $0 } == 1)
+        let reset = observePhase(in: center, sessionID: "a")
+        center.reset()
+        #expect(reset.count.withLock { $0 } == 1)
+        #expect(bChanges.count.withLock { $0 } == 1)
+        #expect(center.phase(for: "a") == nil && center.phase(for: "b") == nil)
+        #expect(!center.receive(.text("late"), for: fresh))
+        #expect(!center.receive(.text("late"), for: b))
+    }
+
+    private func observePhase(in center: TurnPhaseCenter, sessionID: String) -> PhaseChanges {
+        let changes = PhaseChanges()
+        withObservationTracking {
+            _ = center.phase(for: sessionID)
+        } onChange: {
+            changes.count.withLock { $0 += 1 }
+        }
+        return changes
+    }
+
     @Test("Ожидание вопроса, отказ без запуска, повтор и остановка")
     func approvalAndRetry() {
         let center = TurnPhaseCenter()
@@ -102,4 +177,8 @@ struct TurnPhaseCenterTests {
         #expect(!center.receive(.requestStarted, for: turn))
         #expect(center.phase(for: nil) == .cancelled && !center.hasActiveTurn)
     }
+}
+
+private final class PhaseChanges: Sendable {
+    let count = Mutex(0)
 }

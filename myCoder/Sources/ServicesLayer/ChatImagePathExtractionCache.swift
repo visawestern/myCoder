@@ -1,9 +1,10 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
 /// Live counters of the extraction cache (tests assert no repeated work).
-package struct ChatImagePathExtractionStats {
+package struct ChatImagePathExtractionStats: Sendable {
     package var hits = 0
     package var misses = 0
     package var resolves = 0
@@ -22,9 +23,9 @@ package struct ChatImagePathExtractionStats {
 /// on every row evaluation. Repeated evaluations of the same text are now a
 /// dictionary hit for a short TTL.
 /// Dependencies: injectable `resolve` (production: `ChatFileOpenLogic.resolveFilePath`).
-package final class ChatImagePathExtractionCache {
+package final class ChatImagePathExtractionCache: Sendable {
 
-    package struct Key: Hashable {
+    package struct Key: Hashable, Sendable {
         package let text: String
         package let projectRoot: String?
         package let limit: Int
@@ -41,25 +42,37 @@ package final class ChatImagePathExtractionCache {
         package let createdAt: Date
     }
 
-    /// How long a cached result is trusted without re-resolution.
-    package var ttl: TimeInterval = 3.0
-    /// Maximum cached entries before LRU eviction.
-    package var maxEntries = 64
-    /// Injectable clock (tests advance it to exercise TTL expiry).
-    package var now: () -> Date = { Date() }
-    /// Injectable token resolver — production uses the real filesystem.
-    package var resolve: (String, String?) -> String? = {
-        ChatFileOpenLogic.resolveFilePath($0, projectRoot: $1)
+    private struct State {
+        var entries: [Key: Entry] = [:]
+        var order: [Key] = []
+        var stats = ChatImagePathExtractionStats()
     }
 
-    private(set) var stats = ChatImagePathExtractionStats()
+    private let ttl: TimeInterval
+    private let maxEntries: Int
+    private let now: @Sendable () -> Date
+    private let resolve: @Sendable (String, String?) -> String?
+    private let state = Mutex(State())
 
-    private var cache: [Key: Entry] = [:]
-    private var order: [Key] = []
-    private let lock = NSLock()
+    package var stats: ChatImagePathExtractionStats {
+        state.withLock { $0.stats }
+    }
 
     /// Свой экземпляр у каждого `AppEnvironment` и у каждого теста.
-    package init() {}
+    /// Настройки и зависимости после инициализации не меняются.
+    package init(
+        ttl: TimeInterval = 3.0,
+        maxEntries: Int = 64,
+        now: @escaping @Sendable () -> Date = { Date() },
+        resolve: @escaping @Sendable (String, String?) -> String? = {
+            ChatFileOpenLogic.resolveFilePath($0, projectRoot: $1)
+        }
+    ) {
+        self.ttl = ttl
+        self.maxEntries = max(0, maxEntries)
+        self.now = now
+        self.resolve = resolve
+    }
 
     /// Extracted image paths for `text`, cached by (text, project root, limit).
     /// - Input: `text` — String, `projectRoot` — String?, `limit` — Int
@@ -68,15 +81,22 @@ package final class ChatImagePathExtractionCache {
     /// - Dependencies: `Key`, `ChatImagePathLogic.resolvedPaths`, `Entry`
     package func extractedPaths(from text: String, projectRoot: String?, limit: Int) -> [String] {
         let key = Key(text: text, projectRoot: projectRoot, limit: limit)
-        lock.lock()
-        stats.expired += pruneExpiredLocked()
-        if let entry = cache[key], now().timeIntervalSince(entry.createdAt) <= ttl {
-            stats.hits += 1
-            lock.unlock()
+        let cutoff = now().addingTimeInterval(-ttl)
+        let cachedPaths = state.withLock { current -> [String]? in
+            for (key, entry) in current.entries where entry.createdAt < cutoff {
+                current.entries.removeValue(forKey: key)
+                if let index = current.order.firstIndex(of: key) {
+                    current.order.remove(at: index)
+                }
+                current.stats.expired += 1
+            }
+            guard let entry = current.entries[key] else { return nil }
+            current.stats.hits += 1
             return entry.paths
         }
-        lock.unlock()
+        if let cachedPaths { return cachedPaths }
 
+        // Файловый ввод-вывод и внедрённые зависимости вне блокировки.
         var resolvedCount = 0
         let paths = ChatImagePathLogic.resolvedPaths(
             in: text,
@@ -87,50 +107,31 @@ package final class ChatImagePathExtractionCache {
             return resolve(token, projectRoot)
         }
 
-        lock.lock()
-        stats.resolves += resolvedCount
-        stats.misses += 1
-        cache[key] = Entry(paths: paths, createdAt: now())
-        order.append(key)
-        while cache.count > maxEntries, order.count > 1 {
-            let victim = order.removeFirst()
-            if cache.removeValue(forKey: victim) != nil {
-                stats.evictions += 1
+        let entry = Entry(paths: paths, createdAt: now())
+        state.withLock { current in
+            current.stats.resolves += resolvedCount
+            current.stats.misses += 1
+            guard maxEntries > 0 else { return }
+            // Конкурирующие промахи могут завершиться для одного ключа.
+            // В очереди вытеснения ключу соответствует только одна запись.
+            if current.entries.updateValue(entry, forKey: key) == nil {
+                current.order.append(key)
+            }
+            while current.entries.count > maxEntries {
+                let victim = current.order.removeFirst()
+                current.entries.removeValue(forKey: victim)
+                current.stats.evictions += 1
             }
         }
-        lock.unlock()
         return paths
-    }
-
-    /// Drop expired entries (caller holds the lock). Returns how many were
-    /// removed so the caller can count them in `stats`.
-    /// - Input: нет
-    /// - Output: Int
-    /// - What: Drop expired entries (caller holds the lock). Returns how many were removed so the caller can count them in `stats`.
-    /// - Dependencies: нет
-    private func pruneExpiredLocked() -> Int {
-        let cutoff = now().addingTimeInterval(-ttl)
-        var removed = 0
-        for (key, entry) in cache where entry.createdAt < cutoff {
-            cache.removeValue(forKey: key)
-            if let index = order.firstIndex(of: key) {
-                order.remove(at: index)
-            }
-            removed += 1
-        }
-        return removed
     }
 
     /// Clear state (tests).
     /// - Input: нет.
     /// - Output: нет.
-    /// - What: очищает кэш, порядок и статистику под lock (для тестов).
-    /// - Dependencies: `lock`, `cache`, `order`, `ChatImagePathExtractionStats`.
+    /// - What: очищает кэш, порядок и статистику под Mutex (для тестов).
+    /// - Dependencies: `State`.
     package func resetForTesting() {
-        lock.lock()
-        cache.removeAll()
-        order.removeAll()
-        stats = ChatImagePathExtractionStats()
-        lock.unlock()
+        state.withLock { $0 = State() }
     }
 }

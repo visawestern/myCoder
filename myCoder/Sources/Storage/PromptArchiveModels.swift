@@ -101,9 +101,8 @@ package enum PromptArchiveBundle {
     ///
     /// - Input: нет.
     /// - Output: проверенный снапшот.
-    /// - What: тот же обход, что у каталога навыков — работает и в `.app`
-    ///   (ресурс лежит во вложенном бандле), и под `swift test` (тесты
-    ///   задают `AgentResourceCatalog.catalogBundle = Bundle.module`).
+    /// - What: тот же обход, что у каталога навыков — начинает с бандла Storage
+    ///   и в собранном приложении, и под `swift test`.
     /// - Dependencies: `AgentResourceCatalog.locateResource`, `load(bundle:)`.
     package static func load() throws -> PromptArchiveSnapshot {
         do {

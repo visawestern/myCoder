@@ -23,11 +23,6 @@ struct PromptArchiveBundleTests {
 
     @Test("Снапшот лежит в бандле, цел и прошит контрольной суммой")
     func bundledSnapshotIsValid() throws {
-        // Под `swift test` ресурсный бандл пакета доступен через `Bundle.module`;
-        // в собранном .app поиск идёт от главного бандла.
-        let previous = AgentResourceCatalog.catalogBundle
-        AgentResourceCatalog.catalogBundle = PromptArchiveBundle.moduleBundle
-        defer { AgentResourceCatalog.catalogBundle = previous }
         let snapshot = try PromptArchiveBundle.load()
         let manifest = snapshot.manifest
         #expect(manifest.source == "https://github.com/Piebald-AI/claude-code-system-prompts")

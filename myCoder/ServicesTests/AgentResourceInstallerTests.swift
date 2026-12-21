@@ -203,7 +203,6 @@ struct AgentResourceInstallerTests {
     }
 
     @Test func bundledCatalogLoadsFromAppBundle() throws {
-        AgentResourceCatalog.catalogBundle = PromptArchiveBundle.moduleBundle
         let catalog = try AgentResourceCatalog.loadBundled()
         #expect(!catalog.skills.isEmpty)
         #expect(!catalog.mcpServers.isEmpty)
@@ -211,22 +210,35 @@ struct AgentResourceInstallerTests {
         #expect(catalog.mcpServers.contains { $0.id == "lazyweb" })
     }
 
+    @Test func concurrentReadersUseTheSameBundledCatalog() async throws {
+        let expectedURL = AgentResourceCatalog.catalogBundle.bundleURL
+        try await withThrowingTaskGroup(of: Bool.self) { group in
+            for _ in 0..<64 {
+                group.addTask {
+                    let bundle = AgentResourceCatalog.catalogBundle
+                    let url = try #require(bundle.url(forResource: "agent_resource_catalog", withExtension: "json"))
+                    let catalog = try AgentResourceCatalog.load(from: Data(contentsOf: url))
+                    return bundle.bundleURL == expectedURL
+                        && catalog.skills.count >= 45 && catalog.mcpServers.count >= 25
+                }
+            }
+            for try await isCorrect in group { #expect(isCorrect) }
+        }
+    }
+
     // MARK: - Expanded catalog (plan Раздел 3/4 Блок 3 — максимальный каталог)
 
     @Test func bundledCatalogHasAtLeast45Skills() throws {
-        AgentResourceCatalog.catalogBundle = PromptArchiveBundle.moduleBundle
         let catalog = try AgentResourceCatalog.loadBundled()
         #expect(catalog.skills.count >= 45)
     }
 
     @Test func bundledCatalogHasAtLeast25MCPServers() throws {
-        AgentResourceCatalog.catalogBundle = PromptArchiveBundle.moduleBundle
         let catalog = try AgentResourceCatalog.loadBundled()
         #expect(catalog.mcpServers.count >= 25)
     }
 
     @Test func bundledCatalogHasBrowserAndDesignMCPServers() throws {
-        AgentResourceCatalog.catalogBundle = PromptArchiveBundle.moduleBundle
         let catalog = try AgentResourceCatalog.loadBundled()
         let browser = catalog.mcpServers.filter { $0.category == "Browser Automation" }
         let design = catalog.mcpServers.filter { $0.category == "Design" }
@@ -341,7 +353,6 @@ struct AgentResourceInstallerTests {
     }
 
     @Test func installBundledLazywebSkillFromCatalog() throws {
-        AgentResourceCatalog.catalogBundle = PromptArchiveBundle.moduleBundle
         let home = try makeTempHome()
         let catalog = try AgentResourceCatalog.loadBundled()
         guard let lazyweb = catalog.skills.first(where: { $0.id == "lazyweb" }) else {
