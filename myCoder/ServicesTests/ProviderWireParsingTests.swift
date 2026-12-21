@@ -20,13 +20,27 @@ struct ProviderWireParsingTests {
         return accumulator
     }
 
-    @Test("Каждая фикстура разбирается без потерь: JSON → значение → JSON даёт то же значение")
-    func lossless() throws {
-        for payload in ProviderWireFixtures.allPayloads {
-            let value = try JSONValue.decode(Data(payload.utf8))
-            #expect(try JSONValue.decode(value.encoded()) == value, "\(payload.prefix(80))")
-            #expect(ChatCompletionChunk(json: value) != nil)
+    @Test("JSON известных форм совпадает с исходным, прочитанным независимо")
+    func preservesFixturePayloads() throws {
+        for (index, payload) in ProviderWireFixtures.allPayloads.enumerated() {
+            let input = Data(payload.utf8)
+            let value = try JSONValue.decode(input)
+            // Normalizing both copies through JSONValue would hide loss on the first decode.
+            let expected = try canonicalFoundationJSON(input)
+            let reencoded = try canonicalFoundationJSON(value.encoded())
+            #expect(reencoded == expected, "Provider fixture \(index)")
+            let decoded = try ChatCompletionChunk.decode(input)
+            #expect(decoded == ChatCompletionChunk(json: value), "Provider fixture \(index)")
         }
+    }
+
+    /// - Input: bytes of a supported provider fixture or its re-encoded JSON.
+    /// - Output: canonical bytes after an independent Foundation object parse.
+    /// - What: ignores key order and formatting without reusing JSONValue's representation.
+    /// - Dependencies: JSONSerialization.
+    private func canonicalFoundationJSON(_ data: Data) throws -> Data {
+        let value = try JSONSerialization.jsonObject(with: data)
+        return try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
     }
 
     @Test("OpenAI: текст, вызов из кусков, причина и usage; незнакомые поля сохранены")

@@ -3,7 +3,22 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/mycoder-offline-spm.XXXXXXXX")
-trap 'rm -rf -- "$scratch"' EXIT
+cleanup() {
+    local probe_status=$?
+    local -a remove_options=(-rf)
+    # Xcode can mount its read-only Metal toolchain inside the temporary HOME.
+    # Clean the probe's own files without entering any mounted filesystem.
+    case "$(uname -s)" in
+        Darwin) remove_options+=(-x) ;;
+        Linux) remove_options+=(--one-file-system) ;;
+    esac
+    if ! rm "${remove_options[@]}" -- "$scratch" 2>/dev/null; then
+        printf 'Warning: could not completely clean SwiftPM probe scratch: %s\n' "$scratch" >&2
+    fi
+    # Cleanup is best effort; retain the actual dependency verification verdict.
+    exit "$probe_status"
+}
+trap cleanup EXIT
 mkdir -p "$scratch/bin" "$scratch/home" "$scratch/cache" "$scratch/config"
 cat > "$scratch/bin/git" <<'GIT'
 #!/bin/sh

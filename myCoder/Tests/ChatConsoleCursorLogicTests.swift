@@ -28,45 +28,23 @@ struct ChatConsoleCursorLogicTests {
 
     @Test("A cancelled timer cannot overwrite the replacement fixed cursor", arguments: [true, false])
     func noFrameAfterCancel(throwAfterCancel: Bool) async {
-        let gate = CursorWaitGate()
         var frames: [Bool] = []
-        let previous = Task {
+        let previous = Task { @MainActor in
             await ChatConsoleCursorLogic.run(reduceMotion: false, wait: {
-                await gate.wait()
+                // At the fake clock's wake-up, cancel the old task without
+                // waiting for its scheduling to interrupt a real timer.
+                withUnsafeCurrentTask { $0?.cancel() }
+                #expect(Task.isCancelled)
+                // The replacement is a fresh task, just like SwiftUI's task(id:).
+                // Its fixed frame completes before the cancelled clock returns.
+                await Task { @MainActor in
+                    #expect(!Task.isCancelled)
+                    await ChatConsoleCursorLogic.run(reduceMotion: true, show: { frames.append($0) })
+                }.value
                 if throwAfterCancel { try Task.checkCancellation() }
             }, show: { frames.append($0) })
         }
-        await gate.waitForSuspension()
-        previous.cancel()
-        // Mirrors a new SwiftUI task replacing the old one on preference change.
-        await ChatConsoleCursorLogic.run(reduceMotion: true, show: { frames.append($0) })
-        gate.release()
         await previous.value
         #expect(frames == [true, true])
-    }
-}
-
-@MainActor
-private final class CursorWaitGate {
-    private let started = AsyncStream<Void>.makeStream()
-    private var parked: CheckedContinuation<Void, Never>?
-
-    func wait() async {
-        await withCheckedContinuation { continuation in
-            parked = continuation
-            started.continuation.yield(())
-            started.continuation.finish()
-        }
-    }
-
-    func waitForSuspension() async {
-        var iterator = started.stream.makeAsyncIterator()
-        _ = await iterator.next()
-    }
-
-    func release() {
-        let parked = parked
-        self.parked = nil
-        parked?.resume()
     }
 }
