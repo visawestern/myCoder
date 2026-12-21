@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import SQLite
 import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
@@ -96,10 +97,17 @@ struct MessageStorePartsHydrationTests {
         let a = try owner(text: "alpha fixture")
         let store = MessageStore(bridge: a)
         show(a, in: store)
-        try a.db.insertMessage(id: messageID, sessionId: otherSession, role: "assistant", content: "fixture-answer")
+        // The public writer refuses to reassign IDs. Simulate a stale feed
+        // observing a physical row move only inside this in-memory fixture.
+        let connection = try #require(a.db.db)
+        try connection.run("UPDATE messages SET session_id = ? WHERE id = ? AND session_id = ?",
+                           otherSession, messageID, session)
+        try #require(connection.changes == 1)
         hydrate(store, owner: a)
         #expect(reasoning(store) == "")
-        try a.db.insertMessage(id: messageID, sessionId: session, role: "assistant", content: "fixture-answer")
+        try connection.run("UPDATE messages SET session_id = ? WHERE id = ? AND session_id = ?",
+                           session, messageID, otherSession)
+        try #require(connection.changes == 1)
         try a.db.insertMessagePart(id: "new-row", messageId: messageID, type: "reasoning",
                                    content: "same kind, different stored row", sequenceOrder: 0)
         try a.db.insertMessagePart(id: "common-reason-row", messageId: messageID, type: "reasoning",

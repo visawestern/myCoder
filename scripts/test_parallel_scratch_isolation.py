@@ -19,6 +19,7 @@ printf 'FixtureTests.Demo/testOne\\n'
 WATCHDOG = """#!/usr/bin/env python3
 import os
 from pathlib import Path
+import sys
 import time
 
 own = os.environ["TEST_OWNER"]
@@ -35,7 +36,8 @@ while not (sync / f"ready-{other}").exists() and time.monotonic() < deadline:
 try:
     assert (sync / f"ready-{other}").exists(), "fixture synchronization failed"
     assert fixture_db.read_text(encoding="utf-8") == f"fixture-{own}"
-    assert (scratch / "build" / "fixture").read_text(encoding="utf-8") == f"fixture-{own}"
+    build = next(Path(arg.split("=", 1)[1]) for arg in sys.argv if arg.startswith("--scratch-path="))
+    assert (build / "fixture").read_text(encoding="utf-8") == f"fixture-{own}"
 except (AssertionError, OSError) as error:
     Path(os.environ["WATCHDOG_LOG"]).write_text(f"error: {error}\\n", encoding="utf-8")
     raise SystemExit(71)
@@ -73,7 +75,80 @@ log.write_text(
 """
 
 
+SHARD_WATCHDOG = """#!/usr/bin/env python3
+import os
+from pathlib import Path
+import sqlite3
+import sys
+
+chunk_log = Path(os.environ["WATCHDOG_LOG"])
+selection = sys.argv[sys.argv.index("--filter") + 1]
+suite = "First" if "First" in selection else "Second"
+# Same precedence and relative path as ProjectDatabaseManager in a test run.
+tmp = Path(os.environ["TMPDIR"])
+test_tmp = Path(os.environ.get("MYCODER_TEST_TMP", os.environ["TMPDIR"]))
+db = test_tmp / "mycoder-tests" / "default-home" / "fixture.sqlite"
+db.parent.mkdir(parents=True, exist_ok=True)
+with sqlite3.connect(db) as connection:
+    connection.execute("CREATE TABLE IF NOT EXISTS fixture (owner TEXT NOT NULL)")
+    before = connection.execute("SELECT owner FROM fixture").fetchall()
+    connection.execute("INSERT INTO fixture VALUES (?)", (suite,))
+(Path(os.environ["FIXTURE_SYNC"]) / suite).write_text(
+    f"{tmp}\\n{test_tmp}\\n{before!r}\\n", encoding="utf-8")
+chunk_log.write_text(
+    f"Test Case '{suite}.testOne' started.\\n"
+    f"Test Case '{suite}.testOne' passed (0.001 seconds).\\n", encoding="utf-8")
+"""
+
+
 class ParallelScratchIsolationTests(unittest.TestCase):
+    def test_one_worker_does_not_reuse_database_temp_between_shards(self):
+        for override in (False, True):
+            with self.subTest(inherited_test_tmp=override), \
+                    tempfile.TemporaryDirectory(prefix="mc-shard-db-") as directory:
+                root = Path(directory)
+                scripts = root / "scripts"
+                scripts.mkdir()
+                (root / ".build").mkdir()
+                (root / "Package.swift").touch()
+                script = scripts / DRIVER.name
+                script.write_text(DRIVER.read_text(encoding="utf-8").replace(
+                    "/tmp/mycoder-par", str(root / "parallel")), encoding="utf-8")
+                watchdog = scripts / "test-watchdog.sh"
+                watchdog.write_text(SHARD_WATCHDOG, encoding="utf-8")
+                watchdog.chmod(0o755)
+                swift = root / "swift"
+                swift.write_text(SWIFT.replace(
+                    "FixtureTests.Demo/testOne", "FixtureTests.First/testOne\\nFixtureTests.Second/testOne"),
+                    encoding="utf-8")
+                swift.chmod(0o755)
+                upstream = root / "unrelated-fixture"
+                upstream.mkdir()
+                guard = upstream / "untouched"
+                guard.touch()
+                env = os.environ.copy()
+                env.pop("PAR_IGNORE_LOCK", None)
+                env.pop("MYCODER_TEST_TMP", None)
+                if override:
+                    env["MYCODER_TEST_TMP"] = str(upstream)
+                env.update(PATH=f"{root}:{env['PATH']}", SKIP_BUILD="1", SHARDS="1",
+                           FIXTURE_SYNC=str(root))
+                result = subprocess.run(
+                    ["bash", str(script)], cwd=root, env=env, encoding="utf-8",
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout)
+                first, second = ((root / name).read_text(encoding="utf-8").splitlines()
+                                 for name in ("First", "Second"))
+                self.assertEqual(first[2], "[]")
+                self.assertEqual(second[2], "[]", "second shard started with a previous shard's rows")
+                self.assertEqual(first[0], first[1])
+                self.assertEqual(second[0], second[1])
+                self.assertNotEqual(first[0], second[0])
+                self.assertFalse(Path(first[0]).exists())
+                self.assertFalse(Path(second[0]).exists())
+                self.assertEqual(list(upstream.iterdir()), [guard])
+
     def test_two_checkouts_do_not_delete_each_others_live_swift_scratch(self):
         with tempfile.TemporaryDirectory(prefix="mc-shard-") as directory:
             root = Path(directory)
@@ -129,8 +204,8 @@ class ParallelScratchIsolationTests(unittest.TestCase):
                 a_scratch = Path((sync / "ready-a").read_text(encoding="utf-8"))
                 b_scratch = Path((sync / "ready-b").read_text(encoding="utf-8"))
                 self.assertNotEqual(a_scratch, b_scratch)
-                self.assertFalse(a_scratch.parent.exists(), "completed run left its scratch root")
-                self.assertFalse(b_scratch.parent.exists(), "completed run left its scratch root")
+                self.assertFalse(a_scratch.parent.parent.exists(), "completed run left its scratch root")
+                self.assertFalse(b_scratch.parent.parent.exists(), "completed run left its scratch root")
                 self.assertTrue(guard.exists(), "runner removed a pre-existing unowned directory")
             finally:
                 for process in active:

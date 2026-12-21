@@ -1,4 +1,5 @@
 import Foundation
+import SQLite
 import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
@@ -106,7 +107,12 @@ struct ToolInspectorHistoryOwnershipTests {
         try a.db.insertMessagePart(id: persistedPart, messageId: message, type: "tool_call",
                                    toolName: "read_file", toolArgs: "{}", toolResult: "updated fixture",
                                    toolCallId: callID, sequenceOrder: 0)
-        try a.db.insertMessage(id: message, sessionId: otherSession, role: "assistant", content: "fixture")
+        // Only the fixture moves the physical row; the production writer
+        // must still refuse attempts to save a message to a different chat.
+        let connection = try #require(a.db.db)
+        try connection.run("UPDATE messages SET session_id = ? WHERE id = ? AND session_id = ?",
+                           otherSession, message, session)
+        try #require(connection.changes == 1)
         #expect(load(store, owner: a, records: records) == nil)
     }
 

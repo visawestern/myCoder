@@ -1,7 +1,7 @@
 import Foundation
 import Testing
-@testable import myCoder
-import MyCoderTestSupport
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Покрытие `DatabaseBridge+Navigator`: оконная навигация по длинной истории
 /// чата — `loadNavigatorIndex` (нумерация user-сообщений всей сессии),
@@ -10,18 +10,21 @@ import MyCoderTestSupport
 /// `loadNewerPage` (страницы + hasMore на всех краях) и computed-свойства
 /// `MessageWindow`.
 ///
-/// БД — изолированная тестовая (SwiftPM-домен), сессия и сообщения сеются
-/// через `DatabaseBridge`.
+/// Каждая сессия получает собственную БД в памяти, сообщения сеются
+/// через `DatabaseBridge` с проверкой результата записи.
 @MainActor
 @Suite("DatabaseBridge — навигатор по истории", .serialized)
 struct DatabaseBridgeNavigatorTests {
 
     /// Сессия с `count` сообщениями (user/assistant поочерёдно).
-    /// Возвращает (sessionId, ids в порядке от старого к новому).
-    @discardableResult
-    private func seedSession(count: Int, title: String = "Nav chat") -> (id: String, ids: [String]) {
-        let state = AppState(defaults: TestDefaults("nav"))
-        let session = state.createStandaloneSession(title: title)
+    /// Возвращает мост, id сессии и id сообщений от старого к новому.
+    private func seedSession(count: Int) throws -> (DatabaseBridge, String, [String]) {
+        let db = DatabaseManager.createInMemory()
+        let bridge = DatabaseBridge(db: db)
+        let project = "/synthetic-navigator"
+        let sessionID = "navigator-chat"
+        try db.insertProject(id: project, name: "Fixture", path: project)
+        try db.insertSession(id: sessionID, projectId: project, title: "Nav chat", directory: project)
         var ids: [String] = []
         for i in 0..<count {
             let id = "nav-m\(i)"
@@ -30,18 +33,18 @@ struct DatabaseBridgeNavigatorTests {
                 role: i % 2 == 0 ? .user : .assistant,
                 content: "сообщение \(i)")
             message.isFinished = true
-            DatabaseBridge.shared.saveMessage(message, sessionId: session.id)
+            try #require(bridge.saveMessageReportingFailure(message, sessionId: sessionID))
             ids.append(id)
         }
-        return (session.id, ids)
+        return (bridge, sessionID, ids)
     }
 
     // MARK: - loadNavigatorIndex
 
     @Test("loadNavigatorIndex: нумерация user-сообщений всей сессии")
-    func navigatorIndex() {
-        let (sessionID, _) = seedSession(count: 6)
-        let entries = DatabaseBridge.shared.loadNavigatorIndex(sessionId: sessionID)
+    func navigatorIndex() throws {
+        let (bridge, sessionID, _) = try seedSession(count: 6)
+        let entries = bridge.loadNavigatorIndex(sessionId: sessionID)
         // 6 сообщений, user-роль у каждого второго (0,2,4).
         #expect(entries.count == 3)
         // Ordinal — номер user-сообщения по порядку.
@@ -49,25 +52,25 @@ struct DatabaseBridgeNavigatorTests {
         // Preview — начало текста (лёгкий индекс).
         #expect(entries.first?.preview.contains("сообщение 0") == true)
         // Неизвестная сессия — пусто.
-        #expect(DatabaseBridge.shared.loadNavigatorIndex(sessionId: "unknown").isEmpty)
+        #expect(bridge.loadNavigatorIndex(sessionId: "unknown").isEmpty)
     }
 
     @Test("userMessageCountBefore: счёт До позиции (0/середина/вне)")
-    func userMessageCount() {
-        let (sessionID, _) = seedSession(count: 6)
-        #expect(DatabaseBridge.shared.userMessageCountBefore(sessionId: sessionID, index: 0) == 0)
-        #expect(DatabaseBridge.shared.userMessageCountBefore(sessionId: sessionID, index: 4) == 2)
-        #expect(DatabaseBridge.shared.userMessageCountBefore(sessionId: sessionID, index: 999) == 3)
+    func userMessageCount() throws {
+        let (bridge, sessionID, _) = try seedSession(count: 6)
+        #expect(bridge.userMessageCountBefore(sessionId: sessionID, index: 0) == 0)
+        #expect(bridge.userMessageCountBefore(sessionId: sessionID, index: 4) == 2)
+        #expect(bridge.userMessageCountBefore(sessionId: sessionID, index: 999) == 3)
         // Неизвестная сессия — 0 (try? guard).
-        #expect(DatabaseBridge.shared.userMessageCountBefore(sessionId: "unknown", index: 3) == 0)
+        #expect(bridge.userMessageCountBefore(sessionId: "unknown", index: 3) == 0)
     }
 
     // MARK: - loadMessageWindow
 
     @Test("loadMessageWindow: цель в середине — окно + позиции")
     func messageWindowMiddle() throws {
-        let (sessionID, ids) = seedSession(count: 6)
-        let window = DatabaseBridge.shared.loadMessageWindow(
+        let (bridge, sessionID, ids) = try seedSession(count: 6)
+        let window = bridge.loadMessageWindow(
             sessionId: sessionID, messageID: ids[3], before: 1, after: 1)
         let window2 = try #require(window)
         #expect(window2.startIndex == 2, "сдвиг на before: \(window2.startIndex)")
@@ -80,99 +83,99 @@ struct DatabaseBridgeNavigatorTests {
 
     @Test("loadMessageWindow: цель на краях и clamp'ы (before/after ≤ 0)")
     func messageWindowEdges() throws {
-        let (sessionID, ids) = seedSession(count: 6)
+        let (bridge, sessionID, ids) = try seedSession(count: 6)
         // Первое сообщение: нетolder.
-        let first = try #require(DatabaseBridge.shared.loadMessageWindow(
+        let first = try #require(bridge.loadMessageWindow(
             sessionId: sessionID, messageID: ids[0], before: 3, after: 2))
         #expect(first.startIndex == 0)
         #expect(first.hasOlder == false)
         #expect(first.hasNewer == true)
         // Последнее: нет newer, clamp after=0.
-        let last = try #require(DatabaseBridge.shared.loadMessageWindow(
+        let last = try #require(bridge.loadMessageWindow(
             sessionId: sessionID, messageID: ids[5], before: 2, after: 0))
         #expect(last.hasNewer == false)
         #expect(last.hasOlder == true)
         #expect(last.messages.count == 3)
         // Отрицательные before/after → clamp в max(0).
-        let negative = try #require(DatabaseBridge.shared.loadMessageWindow(
+        let negative = try #require(bridge.loadMessageWindow(
             sessionId: sessionID, messageID: ids[2], before: -5, after: -5))
         #expect(negative.messages.count == 1)
         #expect(negative.startIndex == 2)
     }
 
     @Test("loadMessageWindow: неизвестное сообщение и пустая сессия — nil")
-    func messageWindowNil() {
-        let (sessionID, _) = seedSession(count: 3)
-        #expect(DatabaseBridge.shared.loadMessageWindow(
+    func messageWindowNil() throws {
+        let (bridge, sessionID, _) = try seedSession(count: 3)
+        #expect(bridge.loadMessageWindow(
             sessionId: sessionID, messageID: "no-such-message", before: 1, after: 1) == nil)
-        #expect(DatabaseBridge.shared.loadMessageWindow(
+        #expect(bridge.loadMessageWindow(
             sessionId: "unknown-session", messageID: "x", before: 1, after: 1) == nil)
     }
 
     // MARK: - loadOlderPage / loadNewerPage
 
     @Test("loadOlderPage: середина, начало, pageSize 0 и отрицательный индекс")
-    func olderPageEdges() {
-        let (sessionID, _) = seedSession(count: 6)
+    func olderPageEdges() throws {
+        let (bridge, sessionID, _) = try seedSession(count: 6)
         // Середина: 2 старых страницы; offset = 4-2 = 2 > 0 → older'а ещё есть.
-        let mid = DatabaseBridge.shared.loadOlderPage(
+        let mid = bridge.loadOlderPage(
             sessionId: sessionID, beforeIndex: 4, pageSize: 2)
         #expect(mid.messages.count == 2)
         #expect(mid.hasMore == true)
         // Страница размером ровно в остаток: offset = 4-3 = 1 → тоже есть.
-        let shifted = DatabaseBridge.shared.loadOlderPage(
+        let shifted = bridge.loadOlderPage(
             sessionId: sessionID, beforeIndex: 4, pageSize: 3)
         #expect(shifted.messages.count == 3)
         #expect(shifted.hasMore == true)
         // Страница размером во всё: offset = 0 → older'а точно нет.
-        let rest = DatabaseBridge.shared.loadOlderPage(
+        let rest = bridge.loadOlderPage(
             sessionId: sessionID, beforeIndex: 4, pageSize: 10)
         #expect(rest.messages.count == 4)
         #expect(rest.hasMore == false)
         // Начало: нечего грузить.
-        #expect(DatabaseBridge.shared.loadOlderPage(
+        #expect(bridge.loadOlderPage(
             sessionId: sessionID, beforeIndex: 0, pageSize: 5).messages.isEmpty)
         // pageSize 0 — пусто.
-        #expect(DatabaseBridge.shared.loadOlderPage(
+        #expect(bridge.loadOlderPage(
             sessionId: sessionID, beforeIndex: 4, pageSize: 0).messages.isEmpty)
         // Отрицательный индекс → clamp к 0 → пусто.
-        #expect(DatabaseBridge.shared.loadOlderPage(
+        #expect(bridge.loadOlderPage(
             sessionId: sessionID, beforeIndex: -7, pageSize: 5).messages.isEmpty)
     }
 
     @Test("loadNewerPage: середина, конец, pageSize 0")
-    func newerPageEdges() {
-        let (sessionID, _) = seedSession(count: 6)
-        let mid = DatabaseBridge.shared.loadNewerPage(
+    func newerPageEdges() throws {
+        let (bridge, sessionID, _) = try seedSession(count: 6)
+        let mid = bridge.loadNewerPage(
             sessionId: sessionID, afterIndex: 1, pageSize: 2)
         #expect(mid.messages.count == 2)
         #expect(mid.hasMore == true)
         // Конец: start == total → пусто.
-        let end = DatabaseBridge.shared.loadNewerPage(
+        let end = bridge.loadNewerPage(
             sessionId: sessionID, afterIndex: 6, pageSize: 5)
         #expect(end.messages.isEmpty)
         #expect(end.hasMore == false)
         // За концом (start > total) — пусто.
-        #expect(DatabaseBridge.shared.loadNewerPage(
+        #expect(bridge.loadNewerPage(
             sessionId: sessionID, afterIndex: 99, pageSize: 5).messages.isEmpty)
         // pageSize 0 — пусто.
-        #expect(DatabaseBridge.shared.loadNewerPage(
+        #expect(bridge.loadNewerPage(
             sessionId: sessionID, afterIndex: 1, pageSize: 0).messages.isEmpty)
         // Отрицательный afterIndex → clamp к 0.
-        let clamped = DatabaseBridge.shared.loadNewerPage(
+        let clamped = bridge.loadNewerPage(
             sessionId: sessionID, afterIndex: -3, pageSize: 2)
         #expect(clamped.messages.count == 2)
         #expect(clamped.hasMore == true)
     }
 
     @Test("loadOlderPage/loadNewerPage: пустая сессия — пустые страницы")
-    func pagesOnEmptySession() {
-        let (sessionID, _) = seedSession(count: 0)
-        let older = DatabaseBridge.shared.loadOlderPage(
+    func pagesOnEmptySession() throws {
+        let (bridge, sessionID, _) = try seedSession(count: 0)
+        let older = bridge.loadOlderPage(
             sessionId: sessionID, beforeIndex: 3, pageSize: 5)
         #expect(older.messages.isEmpty)
         #expect(older.hasMore == false)
-        let newer = DatabaseBridge.shared.loadNewerPage(
+        let newer = bridge.loadNewerPage(
             sessionId: sessionID, afterIndex: 0, pageSize: 5)
         #expect(newer.messages.isEmpty)
     }

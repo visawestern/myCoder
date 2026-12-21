@@ -198,24 +198,21 @@ struct DatabaseBridgeStateStoreTests {
 
     @Test("MessageStore: поля после загрузки истории")
     func messageStoreAfterLoad() throws {
-        let projectPath = try makeTempProject()
-        defer {
-            ProjectDatabaseManager.evictProject(projectPath: projectPath)
-            try? FileManager.default.removeItem(atPath: projectPath)
-        }
-
-        let sessionID = "store-\(UUID().uuidString.prefix(6))"
-        DatabaseBridge.shared.createSession(id: sessionID, projectId: projectPath,
-                                            title: "Chat", directory: projectPath)
-        // Три диалога «вопрос → ответ».
+        let db = DatabaseManager.createInMemory()
+        let bridge = DatabaseBridge(db: db)
+        let project = "/synthetic-history"
+        let sessionID = "store-chat"
+        try db.insertProject(id: project, name: "Fixture", path: project)
+        try db.insertSession(id: sessionID, projectId: project, title: "Chat", directory: project)
+        // Три диалога «вопрос → ответ». Нельзя читать из другого моста.
         for index in 0..<3 {
-            DatabaseBridge.shared.saveMessage(
-                Message(id: "u\(index)", role: .user, content: "q\(index)"), sessionId: sessionID)
-            DatabaseBridge.shared.saveMessage(
-                Message(id: "a\(index)", role: .assistant, content: "a\(index)"), sessionId: sessionID)
+            try #require(bridge.saveMessageReportingFailure(
+                Message(id: "u\(index)", role: .user, content: "q\(index)"), sessionId: sessionID))
+            try #require(bridge.saveMessageReportingFailure(
+                Message(id: "a\(index)", role: .assistant, content: "a\(index)"), sessionId: sessionID))
         }
 
-        let store = MessageStore()
+        let store = MessageStore(bridge: bridge)
         store.loadFromDatabase(sessionId: sessionID, limit: 4)
 
         #expect(store.messages.count == 4)
@@ -227,7 +224,8 @@ struct DatabaseBridgeStateStoreTests {
         // Одобрение без сообщений — no-op; с сообщениями — применяется.
         let approvals = PendingToolApproval(id: "ap1", callID: "call-1",
                                             tool: "read", message: "read a.txt")
-        store.setPendingApprovals([store.messages.last!.id: [approvals]])
+        let lastMessageID = try #require(store.messages.last?.id)
+        store.setPendingApprovals([lastMessageID: [approvals]])
         #expect(store.messages.last?.pendingApprovals.map(\.id) == ["ap1"])
 
         // Превarm markdown на непустой ленте не блокирует и не теряет данные.

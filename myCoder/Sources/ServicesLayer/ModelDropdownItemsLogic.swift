@@ -2,6 +2,47 @@ import Foundation
 
 import MyCoderCore
 import MyCoderStorage
+/// The state backing the composer's model popover. Each new presentation
+/// starts with groups and families closed, regardless of how it was dismissed.
+package struct ModelDropdownPresentationState {
+    package var isPresented = false {
+        didSet {
+            if isPresented && !oldValue {
+                expandedGroups.removeAll()
+                expandedFamilies.removeAll()
+            }
+        }
+    }
+    package private(set) var expandedGroups: Set<String> = []
+    package private(set) var expandedFamilies: Set<String> = []
+
+    /// - Input: нет.
+    /// - Output: закрытый список с пустыми состояниями раскрытия.
+    /// - What: создаёт начальное состояние для экземпляра меню.
+    /// - Dependencies: нет.
+    package init() {}
+
+    /// - Input: ключ группы.
+    /// - Output: новое состояние раскрытия группы.
+    /// - What: переключает раскрытие категории, сохраняя состояние её семейств.
+    /// - Dependencies: `expandedGroups`.
+    package mutating func toggleGroup(_ key: String) {
+        if expandedGroups.remove(key) == nil {
+            expandedGroups.insert(key)
+        }
+    }
+
+    /// - Input: ключ семейства.
+    /// - Output: новое состояние раскрытия семейства.
+    /// - What: переключает раскрытие семейства внутри категории.
+    /// - Dependencies: `expandedFamilies`.
+    package mutating func toggleFamily(_ key: String) {
+        if expandedFamilies.remove(key) == nil {
+            expandedFamilies.insert(key)
+        }
+    }
+}
+
 /// Pure flattening logic for the composer model dropdown.
 ///
 /// The dropdown renders ONE `LazyVStack` over this flat array. A nested stack

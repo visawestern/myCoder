@@ -4,6 +4,7 @@ import plistlib
 import re
 import sys
 import time
+from xml.parsers.expat import ExpatError
 
 DOMAIN = re.compile(r'com\.mycoder\.tests\.[a-zA-Z0-9_-]+\.[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}')
 
@@ -17,11 +18,19 @@ def finish(folder, preferences):
             if path.is_symlink():
                 failed.append(marker.name)
             elif path.is_file():
-                if plistlib.loads(path.read_bytes()) == {}:
+                snapshot = path.read_bytes()
+                try:
+                    values = plistlib.loads(snapshot)
+                except (ExpatError, ValueError, AttributeError):
+                    # Malformed XML and malformed dates can escape plistlib's
+                    # InvalidFileException. Keep the original for the next pass.
+                    failed.append(marker.name)
+                    continue
+                if values == {}:
                     path.unlink(missing_ok=True)
                 else:
                     failed.append(marker.name)
-        except (OSError, plistlib.InvalidFileException):
+        except OSError:
             failed.append(marker.name)
     return failed
 

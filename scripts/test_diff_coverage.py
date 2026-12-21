@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Integration regressions for diff-coverage: generate input with actual Git."""
 
+import json
 import os
 import shutil
 from pathlib import Path
@@ -269,7 +270,14 @@ class DiffCoverageGitTests(unittest.TestCase):
             '#!/bin/bash\n[ "$*" = "test --show-codecov-path" ] || exit 98\n'
             'printf "%s\\n" "$FIXTURE_JSON"\nexit "$FIXTURE_PROBE_STATUS"\n',
         )
-        exporter = self.write("fixtures/xcrun", '#!/bin/bash\ncat "$FIXTURE_LCOV"\n')
+        exporter = self.write(
+            "fixtures/xcrun",
+            '#!/bin/bash\n'
+            'if [[ "$*" == *"-summary-only"* ]]; then\n'
+            '    cat "$FIXTURE_LLVM_SUMMARY" || exit 97\n'
+            '    exit "${FIXTURE_LLVM_SUMMARY_STATUS:-0}"\n'
+            'fi\ncat "$FIXTURE_LCOV"\n',
+        )
         records = self.write("fixtures/coverage.lcov", lcov)
         for file in (probe, exporter):
             file.chmod(0o755)
@@ -310,6 +318,56 @@ class DiffCoverageGitTests(unittest.TestCase):
                     self.assertIn("Не удалось определить путь", report.stderr)
                     self.assertNotIn("%", report.stdout)
                     self.assertNotIn("llvm-cov export", report.stdout)
+
+    def test_native_gate_distinguishes_omitted_instrumented_record_from_no_code(self):
+        measured = self.write("Measured.swift", "func measure() -> Int { 0 }\n")
+        other = self.write("Unchanged.swift", "func other() -> Int { 2 }\n")
+        self.write("Declaration.swift", "typealias Declaration = Int\n")
+        self.commit()
+        base = self.git("rev-parse", "HEAD").strip()
+        self.write("Measured.swift", "func measure() -> Int { 1 }\n")
+        self.write("Declaration.swift", "typealias Declaration = UInt\n")
+        self.commit()
+
+        def summary(file):
+            return {"filename": str(file), "summary": {"lines": {"count": 1}}}
+
+        native_summary = self.write("fixtures/summary.json", json.dumps({
+            "type": "llvm.coverage.json.export",
+            "data": [{"files": [summary(measured), summary(other)]}],
+        }))
+        unchanged = f"SF:{other}\nDA:1,1\nLF:1\nLH:1\nend_of_record\n"
+        wrapper, env = self.wrapper_fixture(unchanged)
+        env["FIXTURE_LLVM_SUMMARY"] = str(native_summary)
+
+        def run(**overrides):
+            return subprocess.run(
+                ["bash", str(wrapper), base], check=False, capture_output=True, text=True,
+                env={**env, **overrides},
+            )
+
+        dropped = run()
+        self.assertEqual(dropped.returncode, 2, dropped.stdout + dropped.stderr)
+        self.assertNotIn("изменённых строк (порог", dropped.stdout)
+        self.assertIn("нет записей SF для инструментированных файлов: Measured.swift", dropped.stderr)
+        self.assertNotIn("Declaration.swift", dropped.stderr)
+
+        for hits, status, percentage in ((0, 1, "0.0%"), (1, 0, "100.0%")):
+            with self.subTest(hits=hits):
+                record = f"SF:{measured}\nDA:1,{hits}\nLF:1\nLH:{hits}\nend_of_record\n"
+                Path(env["FIXTURE_LCOV"]).write_text(unchanged + record, encoding="utf-8")
+                result = run()
+                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+                self.assertIn(f"{percentage} изменённых строк (порог 95%)", result.stdout)
+                self.assertIn("Declaration.swift: нет данных покрытия", result.stdout)
+
+        failed_summary = run(FIXTURE_LLVM_SUMMARY_STATUS="71")
+        self.assertEqual(failed_summary.returncode, 2, failed_summary.stdout + failed_summary.stderr)
+        self.assertIn("не удалось сверить", failed_summary.stderr)
+        native_summary.write_text("not JSON", encoding="utf-8")
+        corrupt_summary = run()
+        self.assertEqual(corrupt_summary.returncode, 2, corrupt_summary.stdout + corrupt_summary.stderr)
+        self.assertIn("не удалось сверить", corrupt_summary.stderr)
 
     def assert_wrapper_measures_source_with_git_presentation(self, ordinary_diff):
         old = "func sample(_ flag: Bool) -> Int {\n    if flag { return 10 }\n    return 20\n}\n"

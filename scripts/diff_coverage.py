@@ -14,6 +14,7 @@
 """
 import argparse
 from functools import lru_cache
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -157,6 +158,46 @@ def native_line_verifier(root, binary, profile):
                         for line, count in counts.items()))
 
     return verify
+
+
+_MAX_LLVM_SUMMARY_BYTES = 16 * 1024 * 1024
+
+
+def native_missing_instrumented_paths(root, binary, profile, missing):
+    """Cross-check missing SF records once against the same native coverage map.
+
+    A truly uninstrumented path may be absent in both formats. An instrumented
+    path omitted from LCOV is not evidence of 100% coverage.
+    """
+    args = ["xcrun", "llvm-cov", "export", "-instr-profile", str(profile),
+            str(binary), "-format=text", "-summary-only"]
+    try:
+        with TemporaryFile() as output:
+            subprocess.run(args, cwd=root, check=True, timeout=30,
+                           stdout=output, stderr=subprocess.DEVNULL)
+            output.seek(0)
+            raw = output.read(_MAX_LLVM_SUMMARY_BYTES + 1)
+        if len(raw) > _MAX_LLVM_SUMMARY_BYTES:
+            raise ValueError("native summary is too large")
+        summary = json.loads(raw)
+        if summary["type"] != "llvm.coverage.json.export":
+            raise ValueError("unexpected native report type")
+        entry, = summary["data"]
+        files = entry["files"]
+        if not isinstance(files, list) or not files:
+            raise ValueError("empty file list")
+        candidates = set(missing)
+        instrumented = set()
+        for file in files:
+            path = relative(file["filename"], root)
+            count = file["summary"]["lines"]["count"]
+            if type(count) is not int or count < 0:
+                raise ValueError("invalid line count")
+            if path in candidates and count > 0:
+                instrumented.add(path)
+        return sorted(instrumented)
+    except (OSError, TypeError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        raise ValueError("не удалось сверить отсутствующие записи с итогами LLVM") from error
 
 
 _HUNK_HEADER = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?:.*)$")
@@ -400,6 +441,13 @@ def main(argv=None):
             verify_measured_path=verifier,
         )
         rows, missing = report_with_missing(coverage, changed, args.root)
+        if missing and args.llvm_binary is not None:
+            dropped = native_missing_instrumented_paths(
+                args.root, args.llvm_binary, args.llvm_profile, missing,
+            )
+            if dropped:
+                raise ValueError("нет записей SF для инструментированных файлов: "
+                                 + ", ".join(dropped))
     except (OSError, UnicodeError) as error:
         parser.error(f"не удалось прочитать отчёт LCOV ({type(error).__name__})")
     except ValueError as error:

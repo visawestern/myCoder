@@ -5,9 +5,9 @@
 # Почему не просто `swift test`: две трети suites помечены @MainActor и
 # в одном процессе идут по одной на главном потоке — это одно ядро.
 # Здесь тесты собираются один раз, suites делятся на небольшие порции,
-# и SHARDS процессов разбирают их из очереди, каждый со своим главным
-# потоком и своим TMPDIR
-# (своя тестовая SQLite-база). Каждый процесс под test-watchdog.sh:
+# и SHARDS процессов разбирают их из очереди. Каждая порция имеет свой
+# главный поток и временный каталог (свою тестовую SQLite-базу).
+# Каждый процесс под test-watchdog.sh:
 # если группа молчит STALL секунд без нагрузки на CPU, она снимается,
 # а в итоге печатается, какой тест начался и не закончился.
 #
@@ -204,16 +204,24 @@ start=$(date +%s)
 
 # Прогон одной порции под watchdog; код выхода — в chunk-N.exit.
 run_chunk() {
-    local chunk="$1"
-    shift
-    WATCHDOG_LOG="$OUT/chunk-$chunk.log" WATCHDOG_STALL="$STALL" WATCHDOG_TIMEOUT="$TIMEOUT" \
+    local chunk="$1" chunk_tmp="$2"
+    shift 2
+    if ! mkdir -p -- "$chunk_tmp"; then
+        printf 'Не удалось создать временный каталог порции.\n' >"$OUT/chunk-$chunk.log"
+        echo 1 >"$OUT/chunk-$chunk.exit"
+        return
+    fi
+    # Fresh test processes on the same build worker must not share SQLite
+    # fixtures. Match ProjectDatabaseManager's explicit temp override too.
+    TMPDIR="$chunk_tmp/" MYCODER_TEST_TMP="$chunk_tmp" \
+        WATCHDOG_LOG="$OUT/chunk-$chunk.log" WATCHDOG_STALL="$STALL" WATCHDOG_TIMEOUT="$TIMEOUT" \
         "$SCRIPT_DIR/test-watchdog.sh" swift test --skip-build "$extra" "$only" \
         --disable-sandbox --filter "$(sed -n 2p "$OUT/claimed/$chunk")" "$@" >"$OUT/chunk-$chunk.watchdog" 2>&1
     echo $? >"$OUT/chunk-$chunk.exit"
 }
 
 run_attempt() {
-    local chunk="$1" xml="$OUT/chunk-$1.xml"
+    local chunk="$1" xml="$OUT/chunk-$1.xml" chunk_tmp="$3"
     if [ "$2" = "swift-testing" ]; then
         # Do not accept a report left by a prior attempt.
         if ! rm -f -- "$xml"; then
@@ -221,9 +229,9 @@ run_attempt() {
             echo 1 >"$OUT/chunk-$chunk.exit"
             return
         fi
-        run_chunk "$chunk" --xunit-output "$xml"
+        run_chunk "$chunk" "$chunk_tmp" --xunit-output "$xml"
     else
-        run_chunk "$chunk"
+        run_chunk "$chunk" "$chunk_tmp"
     fi
 }
 
@@ -255,7 +263,7 @@ worker() {
         # Console output may be incomplete after a crash or forced stop.
         # A missing start line is not proof that no tests ran. Keep the
         # original exit code, test log and watchdog log for either framework.
-        run_attempt "$c" "$kind"
+        run_attempt "$c" "$kind" "$TMPROOT/$w/$c"
         echo "$w $t0 $(date +%s)" >"$OUT/chunk-$c.time"
         echo "  порция $c: код $(cat "$OUT/chunk-$c.exit"), $(( $(date +%s) - t0 )) с, процесс $w"
     done

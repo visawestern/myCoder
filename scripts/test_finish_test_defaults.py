@@ -30,3 +30,34 @@ class CleanupTests(unittest.TestCase):
             self.assertFalse(path(empty).exists())
             for name in (data, link, unrelated, invalid):
                 self.assertTrue(path(name).exists())
+
+    def test_malformed_registered_plist_is_reported_without_stopping_cleanup(self):
+        malformed_plists = (
+            b'<?xml version="1.0"?><plist><dict>',
+            b'<plist><integer>not-an-integer</integer></plist>',
+            b'<plist><date>not-a-date</date></plist>',
+        )
+        for malformed in malformed_plists:
+            with self.subTest(contents=malformed), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                markers = root / 'markers'
+                preferences = root / 'preferences'
+                markers.mkdir()
+                preferences.mkdir()
+                damaged = f'com.mycoder.tests.damaged.{str(uuid4()).upper()}'
+                empty = f'com.mycoder.tests.empty.{str(uuid4()).upper()}'
+                for name in (damaged, empty):
+                    (markers / name).touch()
+                damaged_path = preferences / (damaged + '.plist')
+                empty_path = preferences / (empty + '.plist')
+                damaged_path.write_bytes(malformed)
+                empty_path.write_bytes(plistlib.dumps({}))
+
+                self.assertEqual(finish(markers, preferences), [damaged])
+                self.assertEqual(damaged_path.read_bytes(), malformed)
+                self.assertFalse(empty_path.exists())
+
+                # Simulate the writer replacing a malformed snapshot before retry.
+                damaged_path.write_bytes(plistlib.dumps({}))
+                self.assertEqual(finish(markers, preferences), [])
+                self.assertFalse(damaged_path.exists())

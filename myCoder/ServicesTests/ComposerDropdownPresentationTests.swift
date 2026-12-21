@@ -30,14 +30,6 @@ struct ComposerDropdownPresentationTests {
         #expect(!row.contains(".lineLimit(1)"))
         #expect(row.contains(".fixedSize(horizontal: false, vertical: true)"))
     }
-
-    @Test("Каждое открытие дропдауна начинается со свёрнутых категорий")
-    func dropdownStartsCollapsed() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/ModelPickerDropdown.swift")
-        #expect(source.contains("expandedGroups.removeAll()"))
-        #expect(source.contains("expandedFamilies.removeAll()"))
-        #expect(!source.contains("collapsedGroups"))
-    }
 }
 
 @Suite("Model dropdown item flattening")
@@ -101,6 +93,38 @@ struct ModelDropdownItemsLogicTests {
             .model("oc/gpt-5"),
             .familyHeader(key: familyKey("claude"), family: "claude", count: 1)
         ])
+    }
+
+    @Test("Повторное открытие меню сворачивает категории и семейства")
+    func reopeningResetsDisclosures() {
+        var presentation = ModelDropdownPresentationState()
+        func rows() -> [ModelDropdownItem] {
+            ModelDropdownItemsLogic.items(
+                groups: groups, providerID: "p",
+                expandedGroups: presentation.expandedGroups,
+                expandedFamilies: presentation.expandedFamilies
+            )
+        }
+        let parent = ModelDropdownItem.groupHeader(key: groupKey, prefix: "oc", count: 4)
+        let gptHeader = ModelDropdownItem.familyHeader(key: familyKey("gpt"), family: "gpt", count: 3)
+        let claudeHeader = ModelDropdownItem.familyHeader(
+            key: familyKey("claude"), family: "claude", count: 1
+        )
+
+        presentation.isPresented.toggle()
+        #expect(rows() == [parent])
+        presentation.toggleGroup(groupKey)
+        presentation.toggleFamily(familyKey("gpt"))
+        #expect(rows().contains(.model("oc/gpt-4")))
+        presentation.isPresented = true
+        #expect(rows().contains(.model("oc/gpt-4")))
+
+        // Dismissal through the popover binding followed by the button reopening it.
+        presentation.isPresented = false
+        presentation.isPresented.toggle()
+        #expect(rows() == [parent])
+        presentation.toggleGroup(groupKey)
+        #expect(rows() == [parent, gptHeader, claudeHeader])
     }
 
     @Test("Идентификаторы заголовков и моделей не пересекаются")

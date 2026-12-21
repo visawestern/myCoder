@@ -7,12 +7,7 @@ package struct ModelPickerDropdown: View {
     @EnvironmentObject package var appState: AppState
     /// Модели внутренних запросов приложения (`@Observable`).
     private var internalStore: InternalModelStore { appState.environment.internalModels }
-    @State private var isOpen = false
-    /// Пустые наборы = все категории и семейства свёрнуты. Это состояние
-    /// сбрасывается при каждом открытии: пользователь всегда видит сначала
-    /// только родительские категории (owner directive 2026-12-03).
-    @State private var expandedGroups: Set<String> = []
-    @State private var expandedFamilies: Set<String> = []
+    @State private var presentation = ModelDropdownPresentationState()
 
     private var models: [String] {
         appState.modelsForSelectedProvider
@@ -29,8 +24,8 @@ package struct ModelPickerDropdown: View {
         ModelDropdownItemsLogic.items(
             groups: groups,
             providerID: appState.selectedProviderID,
-            expandedGroups: expandedGroups,
-            expandedFamilies: expandedFamilies
+            expandedGroups: presentation.expandedGroups,
+            expandedFamilies: presentation.expandedFamilies
         )
     }
 
@@ -53,12 +48,7 @@ package struct ModelPickerDropdown: View {
 
     package var body: some View {
         Button {
-            if !isOpen {
-                // Каждое открытие — с чистого листа: все спойлеры закрыты.
-                expandedGroups.removeAll()
-                expandedFamilies.removeAll()
-            }
-            isOpen.toggle()
+            presentation.isPresented.toggle()
         } label: {
             HStack(spacing: 4) {
                 if selectedIsInternal {
@@ -84,7 +74,7 @@ package struct ModelPickerDropdown: View {
         // гарантирован InputLayout.selectorMinWidth), а не вылезает за него
         // поверх кнопки отправки (owner 2026-12-12).
         .layoutPriority(1)
-        .popover(isPresented: $isOpen, arrowEdge: .bottom) {
+        .popover(isPresented: $presentation.isPresented, arrowEdge: .bottom) {
             dropdownContent
         }
     }
@@ -121,7 +111,7 @@ package struct ModelPickerDropdown: View {
                 .frame(maxHeight: 320)
                 Divider()
                 Button {
-                    isOpen = false
+                    presentation.isPresented = false
                     appState.showSettings = true
                     appState.settingsTab = .providers
                 } label: {
@@ -147,16 +137,12 @@ package struct ModelPickerDropdown: View {
     /// - Input: ключ группы, префикс, число моделей.
     /// - Output: кнопка-заголовок группы.
     /// - What: раскрывает/сворачивает группу с анимацией.
-    /// - Dependencies: `expandedGroups`.
+    /// - Dependencies: `presentation`.
     private func groupHeader(key: String, prefix: String?, count: Int) -> some View {
-        let isExpanded = expandedGroups.contains(key)
+        let isExpanded = presentation.expandedGroups.contains(key)
         return Button {
             withAnimation(.easeInOut(duration: 0.16)) {
-                if isExpanded {
-                    expandedGroups.remove(key)
-                } else {
-                    expandedGroups.insert(key)
-                }
+                presentation.toggleGroup(key)
             }
         } label: {
             HStack(spacing: 6) {
@@ -192,14 +178,10 @@ package struct ModelPickerDropdown: View {
     /// - What: Второй уровень: семейство моделей внутри категории провайдера. По умолчанию закрыто — открытие родителя не раскрывает семейства.
     /// - Dependencies: `View`, `Button`, `HStack`, `Image`, `Color.mimo`, `Text`
     private func familyHeader(key: String, family: String, count: Int) -> some View {
-        let isExpanded = expandedFamilies.contains(key)
+        let isExpanded = presentation.expandedFamilies.contains(key)
         return Button {
             withAnimation(.easeInOut(duration: 0.16)) {
-                if isExpanded {
-                    expandedFamilies.remove(key)
-                } else {
-                    expandedFamilies.insert(key)
-                }
+                presentation.toggleFamily(key)
             }
         } label: {
             HStack(spacing: 5) {
@@ -237,7 +219,7 @@ package struct ModelPickerDropdown: View {
         return HStack(alignment: .top, spacing: 2) {
             Button {
                 appState.selectModel(modelID)
-                isOpen = false
+                presentation.isPresented = false
             } label: {
                 HStack(alignment: .top, spacing: 7) {
                     Image(systemName: meta.isSelected ? "checkmark.circle.fill" : "circle")
