@@ -134,17 +134,36 @@ package class FileSnapshotManager {
     /// - What: Получить размер всех снимков
     /// - Dependencies: `UInt64`
     package func snapshotsSizeBytes() -> UInt64 {
-        guard let contents = try? fileManager.contentsOfDirectory(atPath: snapshotsBasePath) else { return 0 }
+        Self.snapshotsSizeBytes(atPath: snapshotsBasePath)
+    }
+
+    /// - Input: explicit home for legacy snapshots.
+    /// - Output: legacy snapshot byte total, or zero when the directory is absent.
+    /// - What: inspects the explicitly owned home without creating a snapshot manager or directory.
+    /// - Dependencies: MyCoderPaths, snapshotsSizeBytes(atPath:).
+    package static func snapshotsSizeBytes(homeDirectory: URL) -> UInt64 {
+        let path = MyCoderPaths.appDir(homeDirectory: homeDirectory)
+            .appendingPathComponent("snapshots", isDirectory: true).path
+        return snapshotsSizeBytes(atPath: path)
+    }
+
+    /// - Input: a legacy snapshot directory.
+    /// - Output: the same on-disk byte total as the instance method.
+    /// - What: reads existing metadata only; a missing directory or disappearing entry is harmless.
+    /// - Dependencies: FileManager.
+    private static func snapshotsSizeBytes(atPath path: String) -> UInt64 {
+        let files = FileManager.default
+        guard let contents = try? files.contentsOfDirectory(atPath: path) else { return 0 } // best-effort: an absent legacy directory contributes no bytes.
         var total: UInt64 = 0
         for item in contents {
-            let itemPath = "\(snapshotsBasePath)/\(item)"
-            guard let attrs = try? fileManager.attributesOfItem(atPath: itemPath),
+            let itemPath = "\(path)/\(item)"
+            guard let attrs = try? files.attributesOfItem(atPath: itemPath), // best-effort: a snapshot removed during the scan contributes no bytes.
                   let size = attrs[.size] as? UInt64 else { continue }
             total += size
         }
         return total
     }
-    
+
     /// Получить список всех снимков с метаданными
     /// - Input: `sessionId` — String?
     /// - Output: [[String: Any]]

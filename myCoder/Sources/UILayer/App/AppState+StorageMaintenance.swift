@@ -16,13 +16,12 @@ extension AppState {
         }
     }
 
-    /// - Parameter homeDirectory: DI-шов для тестов (изолированная БД). Прод
-    ///   использует дефолтный реальный home — поведение не меняется.
-    /// - Input: `homeDirectory` — URL
-    /// - Output: StorageStats
-    /// - What: - Parameter homeDirectory: DI-шов для тестов (изолированная БД). Прод использует дефолтный реальный home — поведение не меняется.
-    /// - Dependencies: `FileManager.default`, `StorageStats`, `ProjectStorageStatsLogic`, `Snapshot`, `ProjectStorageStatsLogic.globalIdentifier`, `ProjectDatabaseManager.manager`
-    package func loadStorageStats(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> StorageStats {
+    /// - Input: optional project and legacy snapshot home for an explicit read.
+    /// - Output: storage statistics for this window's sources.
+    /// - What: uses the owning bridge for the program database and, by default, its project home.
+    /// - Dependencies: DatabaseBridge, ProjectStorageStatsLogic, FileSnapshotManager.
+    package func loadStorageStats(homeDirectory: URL? = nil) -> StorageStats {
+        let projectHome = homeDirectory ?? databaseBridge.projectHomeDirectory
         let globalCounts = (try? databaseBridge.db.sessionCountsByProject()) ?? []
         let globalSnapshot = ProjectStorageStatsLogic.Snapshot(
             databaseSize: databaseBridge.db.databaseFileSize(),
@@ -32,7 +31,7 @@ extension AppState {
             projectID: ProjectStorageStatsLogic.globalIdentifier
         )
         let projectSnapshots = projectPathsForMaintenance.compactMap { path -> ProjectStorageStatsLogic.Snapshot? in
-            guard let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path, homeDirectory: homeDirectory),
+            guard let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path, homeDirectory: projectHome), // best-effort: a removed or unavailable project is omitted from the count.
                   let sessions = try? projectDB.getAllSessions(includeArchived: true) else {
                 return nil
             }
@@ -47,7 +46,7 @@ extension AppState {
         let aggregate = ProjectStorageStatsLogic.aggregate(
             global: globalSnapshot,
             projects: projectSnapshots,
-            snapshotSize: FileSnapshotManager().snapshotsSizeBytes()
+            snapshotSize: FileSnapshotManager.snapshotsSizeBytes(homeDirectory: projectHome)
         )
         return StorageStats(
             databaseSize: aggregate.databaseSize,
