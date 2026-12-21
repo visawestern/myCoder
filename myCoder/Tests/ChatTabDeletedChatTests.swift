@@ -72,6 +72,55 @@ struct ChatTabDeletedChatTests {
         #expect(state.selectedSession?.id != doomed.id)
     }
 
+    @Test("Sidebar deletion cleans only its database and routing preferences", arguments: [false, true])
+    func deleteCleansOnlyOwningDatabase(chatExists: Bool) throws {
+        try #require(TestRunDetector.isRunningTests)
+        let owner = DatabaseManager.createInMemory()
+        let other = DatabaseManager.createInMemory()
+        let a = AppState(defaults: TestDefaults("delete-owner"), databaseBridge: DatabaseBridge(db: owner))
+        let b = AppState(defaults: TestDefaults("delete-other"), databaseBridge: DatabaseBridge(db: other))
+        let id = "delete-scope-\(UUID().uuidString)"
+        let project = ChatSession.standaloneProjectKey
+        if chatExists {
+            try owner.insertSession(id: id, projectId: project, title: "A", directory: project)
+        }
+        try other.insertSession(id: id, projectId: project, title: "B", directory: project)
+        try ProjectTodoStore.saveItems([["content": "A checklist"]], projectPath: "",
+                                       sessionID: id, isProjectless: true, database: owner)
+        try ProjectTodoStore.saveItems([["content": "B checklist"]], projectPath: "",
+                                       sessionID: id, isProjectless: true, database: other)
+
+        let modelA = ModelAssignment(providerID: "fixture", modelID: "a")
+        let modelB = ModelAssignment(providerID: "fixture", modelID: "b")
+        let configA = ModelRoutingConfiguration(assignments: [.dispatch: modelA])
+        let configB = ModelRoutingConfiguration(assignments: [.dispatch: modelB])
+        a.modelRoutingStore.saveChat(configA, sessionID: id)
+        b.modelRoutingStore.saveChat(configB, sessionID: id)
+        a.recordRouteJournalEntry(TurnRouteJournalEntry(
+            id: "a", sessionID: id, role: .dispatch, assignment: modelA,
+            startedAt: Date(timeIntervalSince1970: 1), inputArtifacts: []))
+        b.recordRouteJournalEntry(TurnRouteJournalEntry(
+            id: "b", sessionID: id, role: .dispatch, assignment: modelB,
+            startedAt: Date(timeIntervalSince1970: 1), inputArtifacts: []))
+        a.loadModelRouting(projectRoot: "", sessionID: id)
+
+        a.deleteSessionInDatabaseUI(id: id)
+
+        #expect(try !owner.hasSession(id: id))
+        #expect(try other.hasSession(id: id))
+        let itemsA = ProjectTodoStore.loadItems(projectPath: "", sessionID: id,
+                                               isProjectless: true, database: owner)
+        let itemsB = ProjectTodoStore.loadItems(projectPath: "", sessionID: id,
+                                               isProjectless: true, database: other)
+        #expect(itemsA.first?["content"] as? String == (chatExists ? nil : "A checklist"))
+        #expect(itemsB.first?["content"] as? String == "B checklist")
+        #expect(a.modelRouteJournal.map(\.id) == (chatExists ? [] : ["a"]))
+        #expect(a.modelRouteJournalStore.entries(sessionID: id).map(\.id) == (chatExists ? [] : ["a"]))
+        #expect(b.modelRouteJournalStore.entries(sessionID: id).map(\.id) == ["b"])
+        #expect(a.modelRoutingStore.chatConfiguration(sessionID: id) == (chatExists ? nil : configA))
+        #expect(b.modelRoutingStore.chatConfiguration(sessionID: id) == configB)
+    }
+
     @Test("архивирование чата закрывает его вкладку")
     func archiveClosesTab() {
         let (state, _) = makeState()

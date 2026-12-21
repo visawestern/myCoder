@@ -18,7 +18,7 @@ private actor PlannerRequestCapture {
 
 /// M1 wiring guards: the routed send path must exist in the real composer code,
 /// BEFORE the route guard, with journaling helpers, planner passthrough,
-/// session cleanup and the routing menu. Source-inspection tests (audit B6
+/// and the routing menu. Source-inspection tests (audit B6
 /// pattern) plus one behavior test for the planner `complete:` passthrough.
 @MainActor
 @Suite("Model routing wiring (M1)")
@@ -95,21 +95,6 @@ struct ModelRoutingWiringTests {
             }
             #expect(result.plan?.terms == ["fixture anchor"])
         }
-    }
-
-    @Test("Successful sidebar chat deletion clears only that chat's routing metadata")
-    func deleteSessionCleansRoutingState() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState+SessionRowActions.swift")
-        let declaration = try #require(source.range(of: "func deleteSessionInDatabaseUI(id: String) {"))
-        let remainder = source[declaration.upperBound...]
-        let end = try #require(remainder.range(of: "\n    }"))
-        let body = remainder[..<end.lowerBound]
-
-        let deleteGuard = "guard db.deleteSession(id: id) else { return }"
-        #expect(body.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(deleteGuard))
-        #expect(body.contains("ModelRouteJournalStore().clear(sessionID: id)"))
-        #expect(body.contains("ModelRoutingStore().clearChat(sessionID: id)"))
-        #expect(body.contains("modelRouteJournal.contains(where: { $0.sessionID == id })"))
     }
 
     @Test("Routing menu is wired into the composer input controls")

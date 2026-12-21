@@ -53,7 +53,7 @@ extension AppState {
         modelRouteJournalStore.clear(sessionID: id)
         modelRoutingStore.clearChat(sessionID: id)
         // Чеклист чата без проекта живёт в своей таблице `session:<id>`.
-        ProjectTodoStore.dropSessionTable(sessionID: id)
+        ProjectTodoStore.dropSessionTable(sessionID: id, database: db.db)
         if modelRouteJournal.contains(where: { $0.sessionID == id }) {
             modelRouteJournal = []
         }
