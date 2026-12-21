@@ -17,6 +17,8 @@ extension AppState {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
+                // A local provider's enabled state is part of cached readiness.
+                self?.invalidateProviderConnectedCache()
                 self?.providerCatalogRevision &+= 1
             }
         }

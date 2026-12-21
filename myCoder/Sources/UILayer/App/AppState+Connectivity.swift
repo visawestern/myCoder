@@ -14,11 +14,9 @@ extension AppState {
         }
     }
 
-    /// Invalidate the connectivity cache (call after login/logout/session
-    /// capture so the UI reflects the new state immediately).
-    /// - Input: нет
-    /// - Output: нет
-    /// - What: Invalidate the connectivity cache (call after login/logout/session capture so the UI reflects the new state immediately).
+    /// - Input: none.
+    /// - Output: none.
+    /// - What: invalidates readiness after a settings change that may keep the same provider ID and probe result.
     /// - Dependencies: `ProviderStatusState`.
     package func invalidateProviderConnectedCache() {
         providerStatus.invalidateConnectionCache()

@@ -2,6 +2,8 @@ import Foundation
 import Observation
 import Synchronization
 import Testing
+import MyCoderCore
+import MyCoderTestSupport
 import MyCoderUI
 
 @MainActor
@@ -60,5 +62,37 @@ struct ProviderConnectionCacheTests {
         status.connectivity["same"] = true
         #expect(observer.withLock { $0 } == 1)
         #expect(status.connectionStatus(for: "same", now: start + 2) { $0 ?? false })
+    }
+
+    @Test("The selected provider reports changed credential readiness before cache expiry")
+    func customConfigurationInvalidatesWarmReadiness() {
+        let state = AppState(defaults: TestDefaults("provider-ready-custom"))
+        let provider = CustomProvider(id: "fixture", name: "Fixture", type: .openAI,
+                                      baseURL: "https://readiness.invalid/v1")
+        state.customProviders = [provider]
+        state.selectedProviderID = provider.id
+        #expect(!state.selectedProviderConnected)
+
+        state.customProviders[0].apiKey = "synthetic-fixture-only"
+        #expect(state.selectedProviderConnected)
+        state.customProviders[0].apiKey = "   "
+        #expect(!state.selectedProviderConnected)
+        state.customProviders[0].requiresAPIKey = false
+        #expect(state.selectedProviderConnected)
+    }
+
+    @Test("A saved local enable switch invalidates readiness for the same selection")
+    func localConfigurationInvalidatesWarmReadiness() {
+        let defaults = TestDefaults("provider-ready-local")
+        let local = LocalProviderConfig(id: "fixture", kind: .strata, isEnabled: false)
+        LocalProviderLogic.save([local], defaults: defaults)
+        let state = AppState(defaults: defaults)
+        state.selectedProviderID = local.id
+        #expect(!state.selectedProviderConnected)
+
+        LocalProviderLogic.setEnabled(id: local.id, isEnabled: true, defaults: defaults)
+        #expect(state.selectedProviderConnected)
+        LocalProviderLogic.setEnabled(id: local.id, isEnabled: false, defaults: defaults)
+        #expect(!state.selectedProviderConnected)
     }
 }

@@ -68,14 +68,7 @@ struct MyCoderApp: App {
                 }
                 .keyboardShortcut("k", modifiers: .command)
             }
-            CommandMenu(L.t(AppLocalizationKey.locActions)) {
-                Button(L.t(AppLocalizationKey.locUndoLastFileChange)) {
-                    AppWindowCommandRouter(registry: appDelegate.windows)
-                        .perform(.undoLastFileChange, forKeyWindow: NSApp?.keyWindow)
-                }
-                .keyboardShortcut("z", modifiers: [.command, .option])
-                .disabled(appState.selectedSession == nil)
-            }
+            AppWindowUndoCommands(registry: appDelegate.windows)
             CommandMenu(L.t("Screenshots")) {
                 Button(L.t("Save screenshot")) {
                     Task { @MainActor in

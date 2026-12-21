@@ -24,6 +24,9 @@ struct NativeWorkspaceWindowQA: App {
             }
             .frame(width: 560, height: 320)
         }
+        .commands {
+            AppWindowUndoCommands(registry: fixture.registry)
+        }
     }
 }
 
@@ -161,6 +164,8 @@ private final class WindowSceneFixture: ObservableObject {
             exit(EXIT_SUCCESS)
         case .blockedByForeground:
             fail("native key-window focus unverified: hosted app was neither active nor frontmost")
+        case .failedUndoMenu:
+            fail("native Undo menu did not follow the selected chat of the active workspace")
         case .failed:
             fail("native key-window focus failed despite foreground or window capability")
         }
@@ -169,6 +174,7 @@ private final class WindowSceneFixture: ObservableObject {
     private enum FocusResult {
         case verified
         case blockedByForeground
+        case failedUndoMenu
         case failed
     }
 
@@ -228,14 +234,17 @@ private final class WindowSceneFixture: ObservableObject {
 
     /// - Input: both real scenes and the command router.
     /// - Output: strict key-window evidence or the actual reason it is unavailable.
-    /// - What: asks AppKit normally; never substitutes a pointer for NSApp.keyWindow.
-    /// - Dependencies: NSApplication, NSWorkspace, NSWindow.
+    /// - What: checks actual AppKit focus and Undo enablement across A → B → A, without invoking Undo.
+    /// - Dependencies: NSApplication, NSWorkspace, NSWindow, AppWindowUndoCommands.
     private func checkNativeFocus(_ router: AppWindowCommandRouter, first: NSWindow, second: NSWindow,
                                   a: AppState, b: AppState) async -> FocusResult {
         let registeredPolicy = NSApp.setActivationPolicy(.regular)
         NSApp.activate()
         _ = await reached { NSApp.isActive }
-        for (index, window) in [first, second].enumerated() {
+        let savedFirstChat = a.selectedSession
+        a.selectedSession = nil
+        defer { a.selectedSession = savedFirstChat }
+        for (index, window) in [first, second, first].enumerated() {
             window.makeKeyAndOrderFront(nil)
             guard await reached({ NSApp.keyWindow === window && window.isKeyWindow }) else {
                 let frontmostPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -247,12 +256,29 @@ private final class WindowSceneFixture: ObservableObject {
                 return !NSApp.isActive && !isFrontmost && window.canBecomeKey && window.isVisible
                     ? .blockedByForeground : .failed
             }
+            let isSecond = window === second
             guard router.perform(.showSearch, forKeyWindow: NSApp.keyWindow),
-                  a.showSearch == (index == 0), b.showSearch == (index == 1) else { return .failed }
+                  a.showSearch == !isSecond, b.showSearch == isSecond else { return .failed }
+            guard await reached({ self.undoMenuEnabled() == isSecond }) else {
+                print("Undo menu diagnostic: selection enabled=\(isSecond); actual=\(String(describing: undoMenuEnabled()))")
+                return .failedUndoMenu
+            }
             a.showSearch = false
             b.showSearch = false
         }
         return .verified
+    }
+
+    /// - Input: none; the helper has mounted the real app command.
+    /// - Output: its native enabled flag, or nil if the command did not render.
+    /// - What: reads the same menu item as a user without invoking its file action.
+    /// - Dependencies: NSApplication.mainMenu, NSMenu.
+    private func undoMenuEnabled() -> Bool? {
+        guard let menu = NSApp.mainMenu?.item(withTitle: L.t(AppLocalizationKey.locActions))?.submenu else {
+            return nil
+        }
+        menu.update()
+        return menu.item(withTitle: L.t(AppLocalizationKey.locUndoLastFileChange))?.isEnabled
     }
 
     /// - Input: observed AppKit predicate.

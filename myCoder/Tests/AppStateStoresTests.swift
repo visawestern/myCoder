@@ -106,6 +106,47 @@ struct AppStateStoresTests {
         #expect(counter.count > 0)
     }
 
+    @Test("Выбор того же чата не обновляет всё окно")
+    func selectingSameChatIsSilent() throws {
+        let db = DatabaseManager.createInMemory()
+        let state = AppState(defaults: TestDefaults("same-selection-owner"), databaseBridge: DatabaseBridge(db: db))
+        let current = ChatSession(id: "a", title: "Current title")
+        let stale = ChatSession(id: current.id, title: "Stale title")
+        let other = ChatSession(id: "b")
+        let projectPath = "/fixtures/project"
+        try db.insertProject(id: projectPath, name: "Fixture", path: projectPath)
+        try db.insertSession(id: current.id, projectId: projectPath, title: current.title, directory: projectPath)
+        state.sessions = [current, other]
+        state.selectedSession = current
+
+        let counter = ChangeCounter()
+        counter.cancellable = state.objectWillChange.sink { _ in counter.count += 1 }
+        state.selectedSession = stale
+        #expect(state.selectedSession?.title == current.title)
+        #expect(counter.count == 0)
+
+        state.setCurrentSessionGoal("Persisted goal")
+        #expect(state.currentSessionGoal == "Persisted goal")
+        #expect(state.sessions.first?.sessionGoal == "Persisted goal")
+        #expect(try db.getSessionGoal(sessionId: current.id) == "Persisted goal")
+        #expect(counter.count > 0)
+
+        let afterGoal = counter.count
+        state.selectedSession = stale
+        #expect(counter.count == afterGoal)
+        #expect(state.currentSessionGoal == "Persisted goal")
+
+        state.selectedSession = other
+        #expect(state.selectedSession?.id == other.id)
+        #expect(counter.count > afterGoal)
+
+        state.selectedSession = nil
+        #expect(state.selectedSession == nil)
+        let afterDeselect = counter.count
+        state.selectedSession = nil
+        #expect(counter.count == afterDeselect)
+    }
+
     @Test("Представление, прочитавшее связь, получает её изменение, а раскладка его не трогает")
     func readerOfConnectivityIsNotifiedOnlyForIt() {
         let state = makeState()

@@ -38,6 +38,7 @@ jobs:
           python3 -B scripts/test_build_app_preflight.py
           python3 -B scripts/test_parallel_scratch_isolation.py
           python3 -B scripts/test_parallel_summary.py
+          python3 -B scripts/test_native_acceptance_report.py
           python3 -B scripts/test_repo_artifacts.py
           python3 -B scripts/diff_coverage.py --selftest
       # Книга, п. 6.5: отчёт diff-coverage у каждого SHA. push — каждый
@@ -145,7 +146,7 @@ jobs:
           trap cleanup_native EXIT
           export MIMO_TEST_MODE=1 TMPDIR="$scratch/" MYCODER_TEST_TMP="$scratch"
           export MYCODER_DEFAULTS_MANIFEST="$scratch"
-          swift test list --disable-sandbox --skip-build >"$out/discovered.txt" 2>"$out/discovery.log"
+          swift test list --disable-sandbox --skip-build --disable-xctest >"$out/discovered.txt" 2>"$out/discovery.log"
           for suite in "${suites[@]}"; do
             if ! grep -Eq "^myCoderTests[.]$suite/" "$out/discovered.txt"; then
               echo "::error::Checked-in native suite did not register in the built bundle: $suite"
@@ -157,29 +158,69 @@ jobs:
             --filter "^myCoderTests[.](${alternation%|})/" \
             --xunit-output "$out/focused.xml" 2>&1 | tee "$out/focused.log"
           python3 - "$out/discovered.txt" "$out/focused.xml" "${suites[@]}" <<'PY'
+          import math
+          import re
           import sys
+          from collections import Counter
           from pathlib import Path
           from xml.etree import ElementTree as ET
 
+          # Keep the verifier here because a push matrix can include revisions
+          # that predate the current workflow. Test the exact block on Linux.
           discovery, report, *suites = sys.argv[1:]
+          selected = {f"myCoderTests.{suite}": set() for suite in suites}
+          identifier = r"[^.\s/()]+"
+          method = rf"{identifier}\([^()\s/]*\)"
+          discovered_id = re.compile(
+              rf"(?P<id>(?:{identifier}/)*{method})"
+              r"(?:/[^\r\n]+\.swift:[1-9][0-9]*:[1-9][0-9]*)?"
+          )
+          for line in Path(discovery).read_text(encoding="utf-8").splitlines():
+              owner, _, path = line.strip().partition("/")
+              if owner not in selected:
+                  continue
+              match = discovered_id.fullmatch(path)
+              if not match or match["id"] in selected[owner]:
+                  sys.exit(f"{owner}: invalid or ambiguous native test ID: {path[:160]}")
+              selected[owner].add(match["id"])
+          for owner, expected in selected.items():
+              if not expected:
+                  sys.exit(f"{owner}: no native test IDs discovered")
+          planned = Counter(f"{owner}/{item}" for owner, ids in selected.items() for item in ids)
+
           root = ET.parse(report).getroot()
-          discovered = Path(discovery).read_text().splitlines()
-          for suite in suites:
-              qualified = f"myCoderTests.{suite}"
-              expected = {
-                  item.split("/", 1)[1].split("(", 1)[0]
-                  for item in discovered if item.startswith(qualified + "/")
-              }
-              cases = [case for case in root.iter("testcase") if case.get("classname") == qualified]
-              ran = {
-                  case.get("name", "").split("(", 1)[0]
-                  for case in cases if not any(child.tag in {"error", "failure", "skipped"} for child in case)
-              }
-              bad = [case.get("name") for case in cases
-                     if any(child.tag in {"error", "failure", "skipped"} for child in case)]
-              if not expected or expected != ran or bad:
-                  sys.exit(f"{suite}: incomplete native evidence, missing={sorted(expected - ran)}, invalid={bad}")
-              print(f"{suite}: {len(ran)} discovered test method(s) passed")
+          if root.tag != "testsuites" or len(root) != 1:
+              sys.exit("Invalid focused Swift Testing report structure")
+          result = root[0]
+          if result.tag != "testsuite" or result.get("name") != "TestResults":
+              sys.exit("Missing focused Swift Testing result suite")
+          ran = Counter()
+          for case in result:
+              owner = case.get("classname", "").split(".")
+              name = case.get("name", "")
+              if (case.tag != "testcase" or len(owner) < 2
+                      or not all(re.fullmatch(identifier, component) for component in owner)
+                      or not re.fullmatch(method, name)):
+                  sys.exit("Missing focused Swift Testing case identity")
+              test_id = ".".join(owner[:2]) + "/" + "/".join([*owner[2:], name])
+              if len(case):
+                  sys.exit(f"{test_id}: native test failed or was skipped")
+              try:
+                  duration = float(case.attrib["time"])
+              except (KeyError, ValueError):
+                  sys.exit(f"{test_id}: native test did not finish")
+              if not math.isfinite(duration) or duration < 0:
+                  sys.exit(f"{test_id}: invalid native test time")
+              ran[test_id] += 1
+          if ran != planned:
+              missing = sorted((planned - ran).elements())[:3]
+              extra = sorted((ran - planned).elements())[:3]
+              sys.exit(f"Incomplete native evidence: missing={missing}, extra={extra}")
+          if (result.get("tests") != str(len(planned))
+                  or any(result.get(key) != "0" for key in ("errors", "failures", "skipped"))):
+              sys.exit("Focused Swift Testing totals do not confirm clean execution")
+          for owner, expected in selected.items():
+              print(f"{owner.rsplit('.', 1)[-1]}: {len(expected)} discovered test method(s) passed")
           PY
 
       - name: Tests (parallel shards)

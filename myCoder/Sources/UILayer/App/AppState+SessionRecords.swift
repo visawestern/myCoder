@@ -74,6 +74,8 @@ extension AppState {
         get { sessionRecords.selected }
         set {
             let previousID = sessionRecords.selectedID
+            // Even a no-op mutating call writes the struct back through @Published.
+            guard previousID != newValue?.id else { return }
             sessionRecords.select(newValue)
             if previousID != sessionRecords.selectedID {
                 presentation.projectlessBindingSelectionGeneration = UUID()

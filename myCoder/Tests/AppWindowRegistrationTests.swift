@@ -65,6 +65,44 @@ struct AppWindowRegistrationTests {
         #expect(a.showSearch)
     }
 
+    @Test func undoMenuEligibilityUsesTheExactFocusedSelectionWithoutInvokingRollback() throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        let registry = AppWindowRegistry()
+        let a = AppState(defaults: TestDefaults("undo-menu-a"), databaseBridge: DatabaseBridge(db: .createInMemory()))
+        let b = AppState(defaults: TestDefaults("undo-menu-b"), databaseBridge: DatabaseBridge(db: .createInMemory()))
+        let windows = (0..<3).map { offset in
+            let frame = NSRect(x: -18000 - CGFloat(offset) * 100, y: -19000, width: 100, height: 100)
+            let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            return window
+        }
+        defer { windows.forEach { $0.close() } }
+        let (first, second, foreign) = (windows[0], windows[1], windows[2])
+        let old = registry.register(window: first, state: a)
+        _ = registry.register(window: second, state: b)
+        let router = AppWindowCommandRouter(registry: registry)
+
+        b.selectedSession = ChatSession(id: "same-chat")
+        #expect(!router.canUndo(focusedOwner: a, forKeyWindow: first))
+        #expect(router.canUndo(focusedOwner: b, forKeyWindow: second))
+        #expect(!router.canUndo(focusedOwner: b, forKeyWindow: first))
+        #expect(!router.canUndo(focusedOwner: a, forKeyWindow: second))
+        #expect(!router.canUndo(focusedOwner: nil, forKeyWindow: second))
+        #expect(!router.canUndo(focusedOwner: b, forKeyWindow: nil))
+        #expect(!router.canUndo(focusedOwner: b, forKeyWindow: foreign))
+
+        a.selectedSession = ChatSession(id: "same-chat")
+        b.selectedSession = nil
+        #expect(!router.canUndo(focusedOwner: b, forKeyWindow: second))
+        #expect(router.canUndo(focusedOwner: a, forKeyWindow: first))
+        #expect(!router.canUndo(focusedOwner: a, forKeyWindow: second))
+        #expect(registry.unregister(old))
+        #expect(!router.canUndo(focusedOwner: a, forKeyWindow: first))
+        _ = registry.register(window: first, state: b)
+        #expect(!router.canUndo(focusedOwner: a, forKeyWindow: first))
+    }
+
     /// - Input: expected owner, native window, registry and named lifecycle stage.
     /// - Output: association observed or a bounded test failure.
     /// - What: lets AppKit deliver pending attach/focus events without remounting the host.

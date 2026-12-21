@@ -20,6 +20,15 @@ package struct AppWindowCommandRouter {
         self.registry = registry
     }
 
+    /// - Input: SwiftUI's focused workspace owner and the current AppKit key window.
+    /// - Output: true only if both identify the same registered owner with a selected chat.
+    /// - What: keeps Undo enablement and dispatch off the process-primary selection.
+    /// - Dependencies: AppWindowRegistry.state, AppState.selectedSession.
+    package func canUndo(focusedOwner: AppState?, forKeyWindow window: NSWindow?) -> Bool {
+        guard let focusedOwner, registry.state(for: window) === focusedOwner else { return false }
+        return focusedOwner.selectedSession != nil
+    }
+
     /// - Input: action and current key window, captured on the main actor.
     /// - Output: true when dispatched to a live registered owner.
     /// - What: refuses an unknown window or undo without an active chat, without trying another owner.

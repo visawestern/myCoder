@@ -59,7 +59,9 @@ package class AppState: ObservableObject {
     @Published package var maxTokens = true
     @Published package var askBeforeChanges = true
     
-    @Published package var customProviders: [CustomProvider] = []
+    @Published package var customProviders: [CustomProvider] = [] {
+        didSet { invalidateProviderConnectedCache() }
+    }
     /// Bumped whenever a local/web provider config or custom-provider list is
     /// saved. Provider options are computed from disk-backed stores, so without
     /// this SwiftUI would not re-render the chat model menu after a Settings
