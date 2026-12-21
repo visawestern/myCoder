@@ -12,7 +12,7 @@ import MyCoderUI
 @Suite("7.3 provider dot draws and exposes the latest response", .serialized)
 struct ProviderHealthDotNativeTests {
     @Observable
-    private final class Selection {
+    fileprivate final class Selection {
         var providerID = "fixture-b"
     }
 
