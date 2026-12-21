@@ -89,7 +89,7 @@ package enum DirectChatClient {
     /// - Input: `data` — Data, `contextBytes` — Int
     /// - Output: DirectChatResult?
     /// - What: разбирает тело в `ChatCompletionChunk`: текст из `choices[0].message`,
-    ///   иначе из `message` (Ollama); размышления из сообщения или верхнего уровня.
+    ///   иначе из `message` (Ollama); тот же разбор строки/блоков, что и в SSE.
     /// - Dependencies: `ChatCompletionChunk`, `ProviderResponseValidationLogic.hasVisibleContent`
     package static func parseResponse(_ data: Data, contextBytes: Int = 0) -> DirectChatResult? {
         let chunk: ChatCompletionChunk
@@ -103,12 +103,12 @@ package enum DirectChatClient {
 
         let choiceMessage = chunk.choices.first?.message
         let finishReason = chunk.choices.first?.finishReason ?? chunk.doneReason
-        var content = choiceMessage?.plainContent
+        var content = choiceMessage?.text
         var reasoning = choiceMessage?.reasoning
         // Ollama /api/chat style: message.content (thinking arrives as
         // `message.thinking` on reasoning models).
         if content == nil, let message = chunk.message {
-            content = message.plainContent
+            content = message.text
             if reasoning == nil { reasoning = message.reasoning }
         }
         // A few gateways put the thinking channel at the top level.
@@ -192,7 +192,7 @@ package enum DirectChatClient {
             return .decode // parseResponse уже записал ошибку разбора в лог
         }
         if let error = chunk.error { return .provider(error.message) }
-        let content = chunk.choices.first?.message?.plainContent ?? chunk.message?.plainContent
+        let content = chunk.choices.first?.message?.text ?? chunk.message?.text
         if let content, !ProviderResponseValidationLogic.hasVisibleContent(content) { return .emptyResponse }
         return .decode
     }

@@ -1,4 +1,6 @@
 import Foundation
+import Observation
+import Synchronization
 import Testing
 @testable import myCoder
 import MyCoderTestSupport
@@ -38,6 +40,34 @@ struct AppStateConnectivityTests {
         state.selectedProviderID = "srv-1"
         state.serverProviders = [MimoProviderResponse(id: "srv-1", name: "S", models: [:])]
         state.serverConnected = true
+        #expect(state.selectedProviderConnected)
+    }
+
+    @Test("Тёплый статус наблюдает живое подключение серверного провайдера")
+    func serverReadinessUpdatesWarmLookup() {
+        let state = makeState()
+        state.selectedProviderID = "server-ready"
+        state.serverProviders = [MimoProviderResponse(id: "server-ready", name: "S", models: [:])]
+        state.providerConnectivity = ["server-ready": true]
+        #expect(!state.selectedProviderConnected)
+
+        let changes = Mutex(0)
+        let warm = withObservationTracking {
+            state.selectedProviderConnected
+        } onChange: {
+            changes.withLock { $0 += 1 }
+        }
+        #expect(!warm)
+
+        state.serverConnected = true
+        #expect(changes.withLock { $0 } == 1)
+        #expect(state.selectedProviderConnected)
+        state.serverConnected = false
+        #expect(!state.selectedProviderConnected)
+
+        // Catalog membership is a live input too: the same ID now falls back
+        // to its remembered status rather than keeping the stale server result.
+        state.serverProviders = []
         #expect(state.selectedProviderConnected)
     }
 

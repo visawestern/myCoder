@@ -205,9 +205,9 @@ struct ModelRoutingTests {
 
     @Test("saveModelRouting: область чата и проекта")
     func saveFromAppState() throws {
-        let state = AppState()
-        // saveModelRouting создаёт ModelRoutingStore() — стандартный дом.
-        let store = ModelRoutingStore()
+        let defaults = TestDefaults("routing-scope-save")
+        let state = AppState(defaults: defaults)
+        let store = ModelRoutingStore(defaults: defaults)
 
         state.modelRoutingConfiguration = config(.single, [.execution: assignment("p1", "m1")])
 

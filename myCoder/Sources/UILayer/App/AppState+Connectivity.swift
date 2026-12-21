@@ -4,8 +4,13 @@ import Foundation
 extension AppState {
     package var selectedProviderConnected: Bool {
         let providerID = selectedProviderID
-        return providerStatus.connectionStatus(for: providerID) { remembered in
-            computeSelectedProviderConnected(providerID: providerID, remembered: remembered)
+        // Read the owning observable on every lookup, even on a warm cache hit.
+        let matchesEnabledServer = serverProviders.contains { $0.id == providerID }
+            && !ProviderEnablementStore.isDisabled(providerID, defaults: defaults)
+        let serverReadiness: Bool? = matchesEnabledServer ? serverConnected : nil
+        return providerStatus.connectionStatus(for: providerID, serverReadiness: serverReadiness) { remembered in
+            computeSelectedProviderConnected(providerID: providerID, serverReadiness: serverReadiness,
+                                             remembered: remembered)
         }
     }
 
@@ -19,11 +24,12 @@ extension AppState {
         providerStatus.invalidateConnectionCache()
     }
 
-    /// - Input: selected provider ID and the most recent remembered result for that ID.
+    /// - Input: selected provider ID, live server readiness, and remembered probe for that ID.
     /// - Output: true if the selected provider is available.
     /// - What: combines the captured probe result with the active provider configuration.
-    /// - Dependencies: `ProviderConnectionStatusLogic`, `LocalProviderLogic`, `ProviderEnablementStore`.
-    private func computeSelectedProviderConnected(providerID: String, remembered: Bool?) -> Bool {
+    /// - Dependencies: `ProviderConnectionStatusLogic`, `LocalProviderLogic`.
+    private func computeSelectedProviderConnected(providerID: String, serverReadiness: Bool?,
+                                                  remembered: Bool?) -> Bool {
         guard !isRetiredProvider(providerID) else { return false }
         let localEnabled = LocalProviderLogic.load(defaults: defaults).contains {
             $0.id == providerID && $0.isEnabled
@@ -35,10 +41,8 @@ extension AppState {
         }
         return ProviderConnectionStatusLogic.isConnected(
             selectedID: providerID,
-            serverProviderIDs: serverProviders
-                .filter { !ProviderEnablementStore.isDisabled($0.id, defaults: defaults) }
-                .map(\.id),
-            serverConnected: serverConnected,
+            serverProviderIDs: serverReadiness == nil ? [] : [providerID],
+            serverConnected: serverReadiness == true,
             webConnected: nil,
             localEnabled: localEnabled,
             customReady: customReady,

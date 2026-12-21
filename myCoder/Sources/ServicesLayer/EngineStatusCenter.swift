@@ -136,8 +136,12 @@ package final class EngineStatusCenter: ObservableObject {
             effectiveConfig.headless = BrowserLaunchModeLogic.isHeadless(
                 isLoginRequest: isLoginRequest)
             if effectiveConfig.headless {
-                do { effectiveConfig = try BrowserProcess.Config.isolated(engine: engine) }
-                catch { phase = .error(error.localizedDescription); return }
+                do {
+                    effectiveConfig = try BrowserProcess.Config.isolated(engine: engine)
+                } catch {
+                    phase = .error(error.localizedDescription)
+                    return
+                }
             } else if let apiPort = UserDefaults.standard.object(forKey: "engine.apiPort") as? Int {
                 effectiveConfig.apiPort = apiPort
             }

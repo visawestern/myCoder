@@ -5,8 +5,9 @@ import Foundation
 /// context snapshot, and the executed-route journal shown in the panel.
 extension AppState {
 
-    /// Journal store used for the executed route evidence (per chat).
-    package var modelRouteJournalStore: ModelRouteJournalStore { ModelRouteJournalStore() }
+    /// Keep route settings and evidence in the same defaults domain as this AppState.
+    package var modelRoutingStore: ModelRoutingStore { ModelRoutingStore(defaults: defaults) }
+    package var modelRouteJournalStore: ModelRouteJournalStore { ModelRouteJournalStore(defaults: defaults) }
 
     /// Snapshot of every provider catalog the role resolver needs. Values
     /// only — no credentials are copied out of their secure stores.
@@ -86,7 +87,7 @@ extension AppState {
     /// - What: Loads the routing configuration for a project/chat pair: chat override first, then the project default, then the empty single-model config. Also refreshes the executed-route journal for that chat.
     /// - Dependencies: `ModelRoutingStore`, `ModelRoutingConfiguration`
     package func loadModelRouting(projectRoot: String, sessionID: String?) {
-        let stored = ModelRoutingStore().configuration(projectRoot: projectRoot, sessionID: sessionID)
+        let stored = modelRoutingStore.configuration(projectRoot: projectRoot, sessionID: sessionID)
         modelRoutingConfiguration = stored ?? ModelRoutingConfiguration()
         modelRouteJournal = modelRouteJournalStore.entries(sessionID: sessionID)
     }
@@ -103,7 +104,7 @@ extension AppState {
     /// - What: Persists the edited configuration to the selected scope (chat override or project default). Mode switches never discard role assignments.
     /// - Dependencies: `ModelRoutingStore`
     package func saveModelRouting(projectRoot: String, sessionID: String?) {
-        let store = ModelRoutingStore()
+        let store = modelRoutingStore
         if modelRoutingScopeIsChat, let sessionID, !sessionID.isEmpty {
             store.saveChat(modelRoutingConfiguration, sessionID: sessionID)
         } else {

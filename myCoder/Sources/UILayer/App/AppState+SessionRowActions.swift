@@ -50,8 +50,8 @@ extension AppState {
         // M1: the deleted chat's routing evidence and chat-level override must
         // not outlive it — clear both, and drop the panel's journal view if it
         // was showing exactly this chat's nodes.
-        ModelRouteJournalStore().clear(sessionID: id)
-        ModelRoutingStore().clearChat(sessionID: id)
+        modelRouteJournalStore.clear(sessionID: id)
+        modelRoutingStore.clearChat(sessionID: id)
         // Чеклист чата без проекта живёт в своей таблице `session:<id>`.
         ProjectTodoStore.dropSessionTable(sessionID: id)
         if modelRouteJournal.contains(where: { $0.sessionID == id }) {

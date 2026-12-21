@@ -17,6 +17,7 @@ package final class ProviderStatusState {
     private struct CachedConnection {
         let providerID: String
         let remembered: Bool?
+        let serverReadiness: Bool?
         let value: Bool
         let at: Date
     }
@@ -30,20 +31,22 @@ package final class ProviderStatusState {
     /// - Dependencies: нет.
     package init() {}
 
-    /// - Input: selected provider, time, and how to resolve its status.
+    /// - Input: selected provider, live readiness when server-backed, time, and status resolver.
     /// - Output: current connection status.
-    /// - What: avoids repeated configuration reads only while the observed result is unchanged.
+    /// - What: reuses the result only while the probe and server inputs remain unchanged.
     /// - Dependencies: `connectivity`, `CachedConnection`.
-    package func connectionStatus(for providerID: String, now: Date = Date(),
+    package func connectionStatus(for providerID: String, serverReadiness: Bool? = nil, now: Date = Date(),
                                   resolve: (Bool?) -> Bool) -> Bool {
         // Always read the observed field, including on a warm cache hit.
         let remembered = connectivity[providerID]
         if let cache = connectedCache, cache.providerID == providerID,
-           cache.remembered == remembered, now.timeIntervalSince(cache.at) < Self.cacheTTL {
+           cache.remembered == remembered, cache.serverReadiness == serverReadiness,
+           now.timeIntervalSince(cache.at) < Self.cacheTTL {
             return cache.value
         }
         let value = resolve(remembered)
-        connectedCache = CachedConnection(providerID: providerID, remembered: remembered, value: value, at: now)
+        connectedCache = CachedConnection(providerID: providerID, remembered: remembered,
+                                          serverReadiness: serverReadiness, value: value, at: now)
         return value
     }
 

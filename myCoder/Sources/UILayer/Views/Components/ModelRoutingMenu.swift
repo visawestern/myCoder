@@ -257,7 +257,7 @@ package struct ModelRoutingPanel: View {
     ///   (сначала чат, иначе проект). - Dependencies: `ModelRoutingStore`.
     private func switchScope(toChat: Bool) {
         appState.modelRoutingScopeIsChat = toChat
-        let store = ModelRoutingStore()
+        let store = appState.modelRoutingStore
         if toChat {
             appState.modelRoutingConfiguration =
                 store.chatConfiguration(sessionID: sessionID ?? "")
@@ -483,7 +483,7 @@ package struct ModelRoutingPanel: View {
                 Spacer()
                 if showsJournal && !appState.modelRouteJournal.isEmpty {
                     Button(L.t("Clear")) {
-                        if let sessionID { ModelRouteJournalStore().clear(sessionID: sessionID) }
+                        if let sessionID { appState.modelRouteJournalStore.clear(sessionID: sessionID) }
                         appState.modelRouteJournal = []
                     }
                     .interfaceFont(size: 10)

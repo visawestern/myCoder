@@ -278,11 +278,16 @@ package enum ToolCallRepairTrace {
             await context.log(skipLine(stage: stage, language: language))
             return .skippedCutByOutputLimit
         case .attempt:
-            await context.stats.recordRepair(model: context.model, turnID: context.turnID)
             await context.log(startLine(stage: stage, language: language))
             let startedAt = context.now()
-            let outcome = await operation()
+            // Stop may arrive while the console is accepting the start line.
+            // Leave no accounting await between the cancellation check and the attempt.
+            let stoppedBeforeAttempt = Task.isCancelled
+            let outcome = stoppedBeforeAttempt ? Self.outcome(for: CancellationError()) : await operation()
             let duration = max(0, context.now().timeIntervalSince(startedAt))
+            if !stoppedBeforeAttempt {
+                await context.stats.recordRepair(model: context.model, turnID: context.turnID)
+            }
             let counts = await context.stats.incidence(model: context.model)
             await context.log(resultLine(
                 stage: stage, outcome: outcome, duration: duration, timeout: timeout,
