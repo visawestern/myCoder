@@ -35,7 +35,7 @@ extension ChatPanelView {
             sessionId: sessionID,
             messageId: assistantID,
             isProjectless: isProjectless,
-            tabKey: browserToolTabKey,
+            tabKey: browserToolTabKey(sessionID: sessionID),
             planWorkspaceRedirect: agentMode == .plan,
             services: appState.environment.toolServices
         )

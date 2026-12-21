@@ -177,6 +177,11 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
     /// - Dependencies: `ensureEngineStartedIfNeeded`, `request`, `readToken`.
     func post(_ path: String, _ body: [String: Any]) async throws -> [String: Any] {
         await ensureEngineStartedIfNeeded()
+        if usesDefaultBootstrap, profileDir != nil, !TestRunDetector.isRunningTests {
+            guard await EngineStatusCenter.shared.acceptsRequests, !apiToken.isEmpty else {
+                throw error(15, "Browser session is not ready")
+            }
+        }
         do {
             return try await request(path, body: body)
         } catch let caught {

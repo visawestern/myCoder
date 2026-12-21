@@ -4,6 +4,17 @@ import MyCoderUI
 
 @Suite("7.6 · Passive cast selection and exact per-tab capture")
 struct BrowserCastTabRegistryTests {
+    @Test("Hidden chats have independent default keys and cannot borrow a sibling from another chat")
+    func backgroundKeys() {
+        let a = WebBrowserPanelConfig(providerID: AntiBrowserSessionProvider.id,
+            providerName: "browser", projectID: "p", chatID: "a", tabID: UUID())
+        let b = WebBrowserCastLogic.toolKey(current: nil, projectID: "p", chatID: "b")
+        #expect(WebBrowserCastLogic.toolKey(current: a, projectID: "p", chatID: "a") == WebBrowserCastLogic.tabKey(for: a))
+        #expect(WebBrowserCastLogic.toolKey(current: a, projectID: "p", chatID: "b") == b)
+        #expect(WebBrowserCastLogic.toolKey(current: nil, projectID: "p", chatID: "a") != b)
+        #expect(WebBrowserCastLogic.toolKey(current: a, projectID: "q", chatID: "a") != WebBrowserCastLogic.tabKey(for: a))
+    }
+
     @Test("Only final browser PNG attachments become chat images")
     func browserAttachments() {
         let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="

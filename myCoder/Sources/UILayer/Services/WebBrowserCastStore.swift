@@ -70,6 +70,19 @@ package enum WebBrowserCastLogic {
                                chat: config.chatID, tab: config.tabID)
     }
 
+    /// - Input: current panel and the owner of the outgoing request.
+    /// - Output: a key scoped to that project and chat even when hidden.
+    /// - What: only reuse a sibling selected by the owner.
+    /// - Dependencies: AntiBrowserTabManager, AntiBrowserSessionProvider.
+    package static func toolKey(current: WebBrowserPanelConfig?, projectID: String, chatID: String) -> String {
+        if let current, current.projectID == projectID, current.chatID == chatID,
+           current.providerID == AntiBrowserSessionProvider.id || current.providerID == "local-file" {
+            return tabKey(for: current)
+        }
+        return AntiBrowserTabManager.makeKey(providerID: AntiBrowserSessionProvider.id,
+                                             projectID: projectID, chatID: chatID)
+    }
+
     /// - Input: panel configuration of one tab.
     /// - Output: exact key of its browser bridge.
     /// - What: keeps existing default links compatible without merging explicit sibling tabs.

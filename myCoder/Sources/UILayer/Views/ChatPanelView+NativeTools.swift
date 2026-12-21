@@ -5,17 +5,14 @@ import MyCoderCore
 /// отправлять провайдеру и как вернуть результаты в историю сообщений.
 extension ChatPanelView {
 
-    /// - Input: нет.
-    /// - Output: ключ вкладки AntiBrowser для инструментов хода.
-    /// - What: если каст (мини-окно браузера) уже показывает вкладку, инструменты
-    ///   работают в ТОЙ ЖЕ вкладке — иначе пользователь видит одну страницу,
-    ///   а модель ходит по другой (живой отчёт 17.12). Без каста — «tools».
-    /// - Dependencies: `WebBrowserCastStore`, `WebBrowserCastLogic.tabKey`.
-    package var browserToolTabKey: String {
-        if let config = appState.webBrowserCast.config {
-            return WebBrowserCastLogic.tabKey(for: config)
-        }
-        return "tools"
+    /// - Input: owning session captured when sending, before any chat switch.
+    /// - Output: browser key for this turn, including the selected sibling if owned.
+    /// - What: never borrow another chat's visible tab for background work.
+    /// - Dependencies: WebBrowserCastLogic.
+    package func browserToolTabKey(sessionID: String?) -> String {
+        WebBrowserCastLogic.toolKey(current: appState.webBrowserCast.config,
+            projectID: appState.selectedWorkspace?.id ?? "global",
+            chatID: sessionID ?? appState.selectedSession?.id ?? "provider-default")
     }
 
     /// Дописывает в историю реплику ассистента и результаты вызовов.

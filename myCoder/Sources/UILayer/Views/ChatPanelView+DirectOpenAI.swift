@@ -90,7 +90,7 @@ extension ChatPanelView {
             sessionId: sendSessionID,
             messageId: assistantID,
             isProjectless: isProjectlessTurn,
-            tabKey: browserToolTabKey,
+            tabKey: browserToolTabKey(sessionID: sendSessionID),
             planWorkspaceRedirect: agentMode == .plan,
             console: appState.environment.console,
             services: appState.environment.toolServices

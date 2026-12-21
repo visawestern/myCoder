@@ -8,6 +8,21 @@ import MyCoderTestSupport
 @Suite("Engine launch arguments")
 @MainActor
 struct BrowserProcessArgumentsTests {
+    @Test("Headless sessions reserve loopback ports and do not share profiles")
+    func isolatedProfiles() throws {
+        let app = URL(fileURLWithPath: "/not-launched/Chromium.app")
+        let engine = AntiBrowserEngineInfo(appURL: app, binaryURL: app, version: "156")
+        let one = try BrowserProcess.Config.isolated(engine: engine)
+        let two = try BrowserProcess.Config.isolated(engine: engine)
+        #expect(one.headless && two.headless)
+        #expect(one.profileDir != two.profileDir)
+        #expect(one.profileDir != BrowserProcess.Config.defaultProfileDir)
+        #expect((1...65535).contains(one.apiPort))
+        #expect(one.apiBase == "http://127.0.0.1:\(one.apiPort)")
+        #expect(!BrowserProcess(config: one).acceptsRequests)
+        #expect(!BrowserProcess(config: one).ownsEndpoint)
+    }
+
     @Test func onlyPersistentProfileIsPassed() {
         let app = URL(fileURLWithPath: "/not-launched/Chromium.app")
         let engine = AntiBrowserEngineInfo(appURL: app,

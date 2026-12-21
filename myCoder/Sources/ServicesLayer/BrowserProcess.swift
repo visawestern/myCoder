@@ -20,6 +20,34 @@ package final class BrowserProcess {
         /// сессии `browser_fetch` идут headless, а окно поднимается только по
         /// явному «Войти» — иначе логин негде вводить.
         package var headless: Bool = false
+        fileprivate var privateSession = false
+
+        /// - Input: installed engine.
+        /// - Output: isolated headless configuration with an OS-selected loopback port.
+        /// - What: never reuse a manually launched browser or its profile.
+        /// - Dependencies: Darwin, FileManager.
+        @MainActor
+        package static func isolated(engine: AntiBrowserEngineInfo) throws -> Config {
+            let fd = socket(AF_INET, SOCK_STREAM, 0)
+            guard fd >= 0 else { throw POSIXError(.EMFILE) }
+            defer { Darwin.close(fd) }
+            var address = sockaddr_in()
+            address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+            address.sin_family = sa_family_t(AF_INET)
+            address.sin_addr = in_addr(s_addr: INADDR_LOOPBACK.bigEndian)
+            var length = socklen_t(address.sin_len)
+            let bound = withUnsafeMutablePointer(to: &address) { pointer in
+                pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    Darwin.bind(fd, $0, length) == 0 && getsockname(fd, $0, &length) == 0
+                }
+            }
+            guard bound, address.sin_port != 0 else { throw POSIXError(.EADDRNOTAVAIL) }
+            let profile = FileManager.default.temporaryDirectory.appendingPathComponent("mycoder-headless-" + UUID().uuidString)
+            var result = Config(profileDir: profile, apiPort: Int(UInt16(bigEndian: address.sin_port)),
+                                engine: engine, headless: true)
+            result.privateSession = true
+            return result
+        }
 
         package init(profileDir: URL = defaultProfileDir, apiPort: Int = 5390, engine: AntiBrowserEngineInfo, headless: Bool = false) {
             self.profileDir = profileDir
@@ -41,6 +69,25 @@ package final class BrowserProcess {
     }
 
     private(set) var config: Config
+
+    package var ownsEndpoint: Bool {
+        guard let process, process.isRunning else { return false }
+        return Self.listenerPID(port: config.apiPort) == process.processIdentifier
+    }
+
+    package var acceptsRequests: Bool {
+        !config.privateSession || process?.isRunning == true
+    }
+
+    /// - Input: none.
+    /// - Output: none.
+    /// - What: remove only the temporary profile allocated by isolated(engine:).
+    /// - Dependencies: FileManager.
+    package func discardPrivateProfile() {
+        guard config.privateSession, process?.isRunning != true else { return }
+        do { try FileManager.default.removeItem(at: config.profileDir) }
+        catch { log("Private browser profile cleanup: " + error.localizedDescription) }
+    }
     /// PID запущенного движка или -1. Нужен, чтобы завершение можно было
     /// проверять на уровне ОС (`kill(pid, 0)`), не полагаясь на доставку
     /// уведомлений `Process` через run loop (они могут не прийти под
@@ -105,6 +152,18 @@ package final class BrowserProcess {
     ///   чужой программой → прежний отказ; порт свободен → свой запуск.
     /// - Dependencies: `BrowserProcessAdoptLogic`, `isReachable`.
     package func ensureRunning(timeout: TimeInterval = 60) async throws {
+        if config.privateSession {
+            if process?.isRunning == true { return }
+            try launchSilently()
+            do {
+                try await waitUntilReady(timeout: timeout)
+                guard ownsEndpoint else { throw BrowserProcessError.portOccupied(port: config.apiPort) }
+            } catch {
+                terminate()
+                throw error
+            }
+            return
+        }
         if await isReachable() {
             switch await BrowserProcessAdoptLogic.decide(
                 port: config.apiPort,
@@ -206,7 +265,8 @@ package final class BrowserProcess {
         }
         // Профиль и lock-файл.
         let fm = FileManager.default
-        try fm.createDirectory(at: config.profileDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: config.profileDir, withIntermediateDirectories: true,
+                               attributes: config.privateSession ? [.posixPermissions: 0o700] : nil)
         try? fm.removeItem(at: lockFileURL)
 
         let process = Process()
@@ -215,7 +275,7 @@ package final class BrowserProcess {
         // обязательный аргумент. Геометрия окна задаётся кодом движка
         // (browser_window_state.cc: принудительно за экраном), первый запуск и
         // восстановление сессии — префсами профиля (prepareProfileForEngine).
-        prepareProfileForEngine()
+        try prepareProfileForEngine()
         process.arguments = config.launchArguments
         let handle = openEngineLog()
         process.standardOutput = handle ?? FileHandle.nullDevice
@@ -237,7 +297,7 @@ package final class BrowserProcess {
     /// - Output: нет
     /// - What: Готовит профиль к запуску БЕЗ «светящихся» флагов командной строки: единый персистентный профиль, первый запуск уже пройден (first_run_completed), восстановление окон из сессии запрещено (session.restore_on_startup=4), флаг краша очищен (нет вопросика «Восстановить страницы?»), стартовое окно выключено, геометрия — за экраном. Правила живут в `EngineProfilePreparation` (чистые, покрыты тестами — пункт 5).
     /// - Dependencies: `Local`, `State`, `Default`, `Preferences`, `EngineProfilePreparation.apply`
-    private func prepareProfileForEngine() {
+    private func prepareProfileForEngine() throws {
         // Local State: отметить первый запуск как пройденный; запретить
         // стартовое окно (движок запускается без окна, оно создаётся по
         // кнопке «Войти»).
@@ -250,7 +310,18 @@ package final class BrowserProcess {
         let localState = readJSON(at: localStatePath)
         let prefs = readJSON(at: prefsPath)
         let prepared = EngineProfilePreparation.apply(localState: localState, preferences: prefs)
-        writeJSON(prepared.localState, to: localStatePath)
+        if config.privateSession {
+            var state = prepared.localState
+            var browser = state["antibrowser"] as? [String: Any] ?? [:]
+            browser["cdp"] = ["enabled": false, "port": 0]
+            browser["agent_api"] = ["enabled": true, "port": config.apiPort,
+                                    "token": UUID().uuidString + UUID().uuidString]
+            state["antibrowser"] = browser
+            try JSONSerialization.data(withJSONObject: state).write(to: localStatePath, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: localStatePath.path)
+        } else {
+            writeJSON(prepared.localState, to: localStatePath)
+        }
         writeJSON(prepared.preferences, to: prefsPath)
         log("профиль подготовлен: единый профиль, восстановление выключено, окно за экраном")
     }

@@ -46,6 +46,10 @@ package final class EngineStatusCenter: ObservableObject {
 
     private init() {}
 
+    package var acceptsRequests: Bool {
+        isReady && browserProcess?.acceptsRequests == true
+    }
+
     package var isReady: Bool {
         if case .ready = phase { return true }
         return false
@@ -131,7 +135,10 @@ package final class EngineStatusCenter: ObservableObject {
             effectiveConfig = BrowserProcess.Config(engine: engine)
             effectiveConfig.headless = BrowserLaunchModeLogic.isHeadless(
                 isLoginRequest: isLoginRequest)
-            if let apiPort = UserDefaults.standard.object(forKey: "engine.apiPort") as? Int {
+            if effectiveConfig.headless {
+                do { effectiveConfig = try BrowserProcess.Config.isolated(engine: engine) }
+                catch { phase = .error(error.localizedDescription); return }
+            } else if let apiPort = UserDefaults.standard.object(forKey: "engine.apiPort") as? Int {
                 effectiveConfig.apiPort = apiPort
             }
         }
@@ -141,19 +148,21 @@ package final class EngineStatusCenter: ObservableObject {
         do {
             try await process.ensureRunning()
         } catch {
+            process.discardPrivateProfile()
             guard browserProcess === process else { return }
             phase = .error(error.localizedDescription)
             return
         }
         guard browserProcess === process else {
             process.terminate()
+            process.discardPrivateProfile()
             return
         }
 
         // Явный конфиг (тестовый harness) перенастраивает вкладки всегда:
         // параллельный ленивый start(nil) мог успеть выставить флаг с
         // реальным портом, и фейковые мосты уезжали в настоящий AntiBrowser.
-        if !didConfigureTabs || config != nil {
+        if !didConfigureTabs || config != nil || effectiveConfig.headless {
             AntiBrowserTabManager.shared.configure(apiPort: effectiveConfig.apiPort,
                                                   profileDir: effectiveConfig.profileDir)
             didConfigureTabs = true
@@ -170,6 +179,8 @@ package final class EngineStatusCenter: ObservableObject {
         watchdogTask?.cancel()
         watchdogTask = nil
         browserProcess?.terminate()
+        browserProcess?.discardPrivateProfile()
+        didConfigureTabs = false
         browserProcess = nil
         phase = .idle
     }

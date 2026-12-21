@@ -188,9 +188,7 @@ final class MyCoderAppDelegate: NSObject, NSApplicationDelegate {
             // Language servers are children of the app; stop them synchronously
             // so none survives as an orphan after the app exits.
             LSPProcessRegistry.shared.terminateAll()
-            // На случай если движок был поднят мимо центра — зачищаем и сам
-            // процесс по его порту.
-            BrowserProcess.terminateAnyRunningEngine()
+
         }
     }
 }
