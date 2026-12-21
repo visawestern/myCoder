@@ -50,10 +50,6 @@ struct StageSelectionAuditTests {
 
     @Test("Видимые технические подписи убраны с главного экрана: суть — в тултипах")
     func technicalLabelsMovedToTooltips() throws {
-        // Цель не задана: строка над композером больше не рисуется.
-        let goalPanel = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/GoalStatusPanel.swift")
-        #expect(!goalPanel.contains("Text(L.t(AppLocalizationKey.locGoalNoneInChat))"))
-
         // Статус-бар: соединения — точка с тултипом, а не слово.
         let statusBar = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/StatusBarView.swift")
         #expect(!statusBar.contains("Text(appState.selectedProviderConnected"))

@@ -27,7 +27,7 @@ package struct BottomInputBar: View {
     package var maxTextHeight: CGFloat? = nil
     /// Последний завершённый ответ модели текущего чата — для полного
     /// промпта цели в панели (не пустота при живом ответе).
-    package var lastAssistantText: String = ""
+    package var lastAssistantReply: GoalPanelReply? = nil
     package var onForceSendQueued: (QueuedMessage) -> Void = { _ in }
     package var onEditQueued: (QueuedMessage) -> Void = { _ in }
     @EnvironmentObject package var appState: AppState
@@ -144,7 +144,7 @@ package struct BottomInputBar: View {
                 isLoadingMessages: isLoadingMessages
             )
 
-            GoalStatusPanel(context: goalContext, lastAssistantText: lastAssistantText)
+            GoalStatusPanel(context: goalContext, lastAssistantReply: lastAssistantReply)
 
             if isReadOnlyChat {
                 readOnlyChatNotice

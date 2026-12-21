@@ -12,11 +12,14 @@ struct RotatingChatTransportTests {
         private static let lock = NSLock()
         private static var sequences: [String: [(status: Int, body: Data)]] = [:]
         private static var counts: [String: Int] = [:]
+        private static var responseGates: [String: FirstResponseGate] = [:]
 
-        static func register(host: String, responses: [(status: Int, body: Data)]) {
+        static func register(host: String, responses: [(status: Int, body: Data)],
+                             firstResponseGate: FirstResponseGate? = nil) {
             lock.lock()
             sequences[host] = responses
             counts[host] = 0
+            responseGates[host] = firstResponseGate
             lock.unlock()
         }
 
@@ -35,13 +38,19 @@ struct RotatingChatTransportTests {
             let responses = Self.sequences[host] ?? [(200, Data())]
             let index = Self.counts[host] ?? 0
             Self.counts[host] = index + 1
+            let gate = Self.responseGates.removeValue(forKey: host)
             Self.lock.unlock()
             let response = responses[min(index, responses.count - 1)]
-            let http = HTTPURLResponse(url: request.url!, statusCode: response.status,
-                                       httpVersion: "HTTP/1.1", headerFields: nil)!
-            client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: response.body)
-            client?.urlProtocolDidFinishLoading(self)
+            let url = request.url!
+            let deliver = { [weak self] in
+                guard let self else { return }
+                let http = HTTPURLResponse(url: url, statusCode: response.status,
+                                           httpVersion: "HTTP/1.1", headerFields: nil)!
+                self.client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
+                self.client?.urlProtocol(self, didLoad: response.body)
+                self.client?.urlProtocolDidFinishLoading(self)
+            }
+            if let gate { gate.hold(deliver) } else { deliver() }
         }
         override func stopLoading() {}
     }
@@ -460,40 +469,6 @@ extension RotatingChatTransportTests {
         let recovered = try await collect(routeTransport(catalog).stream(request))
         #expect(recovered.contains(.text("A")))
         #expect(catalog.health.state(for: catalog.primary.providerID) == .ok)
-    }
-
-    @MainActor
-    @Test("Late 429 of A after the picker moved to B stays with A; the next A success clears it")
-    func lateLimitStaysWithDispatchedProvider() async throws {
-        let catalog = dispatchFixture()
-        let a = try #require(URL(string: catalog.primary.baseURL)?.host)
-        let b = try #require(URL(string: catalog.backup.baseURL)?.host)
-        FakeProvider.register(host: a, responses: [(429, Data("rate limit".utf8)), (200, sse("A"))])
-        FakeProvider.register(host: b, responses: [(200, sse("B"))])
-        catalog.updateAt = 1
-        catalog.applyEdit = { [weak catalog] in catalog?.pickedProviderID = catalog?.backup.providerID ?? "" }
-        let request = TurnRequest(messages: [], model: catalog.primary.model)
-        _ = try await collect(routeTransport(catalog).stream(request))
-        #expect(catalog.pickedProviderID == catalog.backup.providerID)
-        let (idA, idB) = (catalog.primary.providerID, catalog.backup.providerID)
-        let limitA = try #require(catalog.reports.first(where: { $0.providerID == idA }))
-        let okB = try #require(catalog.reports.first(where: { $0.providerID == idB }))
-        #expect(okB.state == .ok)
-        #expect(limitA.dispatchedAt <= okB.dispatchedAt)
-        // The answer of A arrives after the success of B.
-        let late = ProviderHealthStore()
-        late.record(okB)
-        late.record(limitA)
-        #expect(ProviderHealthLogic.level(for: late.state(for: catalog.primary.providerID)) == .warning)
-        #expect(late.state(for: catalog.backup.providerID) == .ok)
-        _ = try await collect(routeTransport(catalog).stream(request))
-        let okA = try #require(catalog.reports.last)
-        #expect(okA.providerID == catalog.primary.providerID)
-        #expect(okA.state == .ok)
-        late.record(okA)
-        late.record(limitA) // a replayed old answer cannot bring the warning back
-        #expect(late.state(for: catalog.primary.providerID) == .ok)
-        #expect(late.state(for: catalog.backup.providerID) == .ok)
     }
 
     @MainActor

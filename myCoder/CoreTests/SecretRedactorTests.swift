@@ -73,6 +73,39 @@ struct SecretRedactorTests {
         #expect(written.contains("[masked]"))
     }
 
+
+    @Test("File logs redact escaped secrets and keep unrelated JSON fields", arguments: [false, true])
+    func escapedSecretsNeverReachFileRecords(withoutEscapingSlashes: Bool) throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("redact-escaped-log-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("fixture.log")
+        let suffix = "fake-only-\(UUID().uuidString)"
+        let secret = "fixture\"\\/\n雪-" + suffix
+        let ordinary = "Keep \"quotation\" / \\ and\na separate line."
+        SecretRedactor.register(secret)
+
+        let options: JSONSerialization.WritingOptions = withoutEscapingSlashes ? [.withoutEscapingSlashes] : []
+        let raw = try JSONSerialization.data(withJSONObject: ["sample": secret, "ordinary": ordinary],
+                                             options: options)
+        let escaped = try JSONSerialization.data(withJSONObject: secret,
+                                                 options: options.union(.fragmentsAllowed))
+        try LogFile.appendThrowing("plain \(secret) tail\n", to: url)
+        try LogFile.appendThrowing(String(decoding: raw, as: UTF8.self) + "\n", to: url)
+
+        let written = try String(contentsOf: url, encoding: .utf8)
+        #expect(!written.contains(secret))
+        #expect(!written.contains(String(decoding: escaped, as: UTF8.self)))
+        #expect(!written.contains(suffix))
+        let lines = written.split(separator: "\n")
+        try #require(lines.count == 2)
+        #expect(lines[0] == "plain \(SecretRedactor.mask(secret)) tail")
+        let decoded = try #require(JSONSerialization.jsonObject(with: Data(lines[1].utf8)) as? [String: String])
+        #expect(decoded["sample"] == SecretRedactor.mask(secret))
+        #expect(decoded["ordinary"] == ordinary)
+    }
+
     /// Книга, п. 4.2: реестр ключей под `Mutex`. Ключей 100, а не 1 000:
     /// реестр общий на процесс, и каждый лишний ключ замедляет `redact`
     /// во всех остальных тестах.

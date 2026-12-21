@@ -69,7 +69,7 @@ extension ChatPanelView {
                 contextPreparationStage: appState.contextPreparationStage,
                 isLoadingMessages: messageStore.isLoadingMessages,
                 maxTextHeight: ComposerHeightLogic.maxHeight(panelHeight: panelHeight),
-                lastAssistantText: lastFinishedAssistantText,
+                lastAssistantReply: lastGoalPanelReply,
                 onForceSendQueued: forceSendQueued,
                 onEditQueued: editQueuedMessage
             )

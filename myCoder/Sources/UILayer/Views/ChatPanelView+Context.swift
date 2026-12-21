@@ -278,16 +278,11 @@ extension ChatPanelView {
         }.joined(separator: "\n")
     }
 
-    /// Последний завершённый ответ модели текущего чата.
-    ///
-    /// - Input: нет — читает `messageStore` текущего чата панели.
-    /// - Output: текст ответа или пустая строка, если ответа ещё нет.
-    /// - What: тот же отбор, что у верификации цели (assistant + finished +
-    ///   непустой content) — полный промпт цели показывает реальный ответ.
-    /// - Dependencies: `MessageStore.messages(in:)`.
-    package var lastFinishedAssistantText: String {
-        let messages = messageStore.currentSessionID.flatMap { messageStore.messages(in: $0) } ?? []
-        return messages.last(where: { $0.role == .assistant && $0.isFinished && !$0.content.isEmpty })?.content ?? ""
+    /// The panel gets a reply owned by the loaded message store's session,
+    /// not by the independently updated composer selection.
+    package var lastGoalPanelReply: GoalPanelReply? {
+        guard let sessionID = messageStore.currentSessionID else { return nil }
+        return GoalPanelReply(sessionID: sessionID, messages: messageStore.messages(in: sessionID))
     }
 
     /// - Input: `projectPath` — путь проекта.

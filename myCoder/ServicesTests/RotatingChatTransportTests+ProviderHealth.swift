@@ -1,4 +1,6 @@
 import Foundation
+import Observation
+import Synchronization
 import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
@@ -30,6 +32,141 @@ extension RotatingChatTransportTests {
             reports.append(report)
             store.record(report)
         }
+    }
+
+    /// Holds one mocked request without blocking its URLSession delegate queue.
+    final class FirstResponseGate: Sendable {
+        // The immutable reply has a weak URLProtocol reference. URLProtocol
+        // accepts asynchronous client callbacks; the gate takes the reply once.
+        private struct Reply: @unchecked Sendable {
+            let deliver: () -> Void
+        }
+
+        private struct State: Sendable {
+            var released = false
+            var pending: Reply?
+        }
+        private let state = Mutex(State())
+        private let activity = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+
+        func hold(_ respond: @escaping () -> Void) {
+            let released = state.withLock {
+                if $0.released { return true }
+                $0.pending = Reply(deliver: respond)
+                return false
+            }
+            activity.continuation.yield(())
+            activity.continuation.finish()
+            if released { respond() }
+        }
+
+        func waitForRequest() async -> Bool {
+            var iterator = activity.stream.makeAsyncIterator()
+            return await iterator.next() != nil
+        }
+
+        func release() {
+            let pending = state.withLock { state in
+                state.released = true
+                let pending = state.pending
+                state.pending = nil
+                return pending
+            }
+            pending?.deliver()
+        }
+    }
+
+    @MainActor
+    @Observable
+    fileprivate final class HealthSelection {
+        var providerID: String
+
+        init(_ providerID: String) { self.providerID = providerID }
+    }
+
+    private enum HealthFixtureFailure: Error { case pauseObserved }
+
+    @MainActor
+    @Test("7.3: actual late HTTP 429 follows A after B succeeds; only A's next success clears it",
+          .timeLimit(.minutes(1)))
+    func lateLimitStaysWithDispatchedProvider() async throws {
+        let a = host()
+        let b = host()
+        let gate = FirstResponseGate()
+        let selection = HealthSelection(a)
+        let session = session()
+        let recorder = HealthRecorder()
+        let time = Mutex(Date(timeIntervalSince1970: 1_800_000_000))
+        let cooldowns = ModelCooldownStore()
+        let deadline = time.withLock { $0.addingTimeInterval(300) }
+        let request = TurnRequest(messages: [], model: "same")
+        FakeProvider.register(host: a, responses: [
+            (429, Data("free_tier_limit".utf8)), (200, sse("A recovered"))
+        ], firstResponseGate: gate)
+        FakeProvider.register(host: b, responses: [(200, sse("B works"))])
+
+        func transport(_ host: String) -> RotatingChatTransport {
+            RotatingChatTransport(
+                targets: [RotationTarget(providerID: host, baseURL: "http://\(host)/v1",
+                                         apiKey: nil, model: "same")],
+                onProviderHealth: { recorder.record($0) }, session: session,
+                cooldowns: cooldowns, rotationNow: { time.withLock { $0 } },
+                rotationSleep: { _ in throw HealthFixtureFailure.pauseObserved })
+        }
+
+        let old = transport(a)
+        let requestA = Task { try await collect(old.stream(request)) }
+        defer {
+            requestA.cancel()
+            gate.release()
+            session.finishTasksAndInvalidate()
+        }
+        let started = await gate.waitForRequest()
+        try #require(started)
+        #expect(FakeProvider.count(host: a) == 1)
+        #expect(recorder.reports.isEmpty)
+
+        selection.providerID = b
+        let changesB = Mutex(0)
+        withObservationTracking {
+            #expect(ProviderHealthLogic.level(for: recorder.store.state(for: selection.providerID)) == .unknown)
+        } onChange: {
+            changesB.withLock { $0 += 1 }
+        }
+        let bEvents = try await collect(transport(b).stream(request))
+        #expect(bEvents.contains(.text("B works")))
+        #expect(recorder.reports.map(\.providerID) == [b])
+        #expect(changesB.withLock { $0 } == 1)
+        #expect(ProviderHealthLogic.level(for: recorder.store.state(for: selection.providerID)) == .ok)
+        #expect(recorder.store.state(for: a) == nil)
+
+        gate.release()
+        await #expect(throws: HealthFixtureFailure.pauseObserved) { _ = try await requestA.value }
+        #expect(recorder.reports.map(\.providerID) == [b, a])
+        #expect(selection.providerID == b)
+        #expect(ProviderHealthLogic.level(for: recorder.store.state(for: selection.providerID)) == .ok)
+        #expect(FakeProvider.count(host: a) == 1)
+
+        selection.providerID = a
+        let changesA = Mutex(0)
+        withObservationTracking {
+            let state = recorder.store.state(for: selection.providerID)
+            #expect(state == .limited(until: deadline, claimedReset: nil))
+            #expect(ProviderHealthLogic.level(for: state) == .warning)
+        } onChange: {
+            changesA.withLock { $0 += 1 }
+        }
+        time.withLock { $0 = deadline }
+        #expect(FakeProvider.count(host: a) == 1)
+        #expect(ProviderHealthLogic.level(for: recorder.store.state(for: selection.providerID)) == .warning)
+        let recovered = try await collect(transport(a).stream(request))
+        #expect(recovered.contains(.text("A recovered")))
+        #expect(recorder.reports.map(\.providerID) == [b, a, a])
+        #expect(changesA.withLock { $0 } == 1)
+        #expect(ProviderHealthLogic.level(for: recorder.store.state(for: selection.providerID)) == .ok)
+        #expect(recorder.store.state(for: b) == .ok)
+        #expect(FakeProvider.count(host: a) == 2)
+        #expect(FakeProvider.count(host: b) == 1)
     }
 
     @MainActor

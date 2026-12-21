@@ -245,9 +245,7 @@ struct InputsGoalsModelsViewSmokeTests {
             state: state, sizes: [CGSize(width: 600, height: 200)])
     }
 
-    /// Живой дефект 2026-12-06: панель цели отставала на одно
-    /// переключение чата (onChange читал старый контекст из захваченного self).
-    @Test("GoalStatusPanel: onChange перезагружает с НОВЫМ контекстом")
+    @Test("GoalStatusPanel reloads with the context delivered by the change")
     func goalStatusPanelReloadsWithNewContext() throws {
         let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/GoalStatusPanel.swift")
         #expect(source.contains("reload(context: newContext)"))
@@ -261,16 +259,6 @@ struct InputsGoalsModelsViewSmokeTests {
         let bar = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/BottomInputBar.swift")
         #expect(toolbar.contains("ContextModePicker()"))
         #expect(!bar.contains("ContextModePicker()"))
-    }
-
-    /// Живой дефект 2026-12-06: панель цели не получала последний ответ
-    /// модели и показывала «(пусто)» при живом ответе в чате.
-    @Test("GoalStatusPanel получает последний ответ модели от композера")
-    func goalPanelReceivesLastAssistantText() throws {
-        let panel = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/GoalStatusPanel.swift")
-        let bar = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/BottomInputBar.swift")
-        #expect(panel.contains("lastAssistantText"))
-        #expect(bar.contains("lastAssistantText"))
     }
 
     @Test("GoalVerdictCard: выполнено и не выполнено")

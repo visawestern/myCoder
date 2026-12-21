@@ -13,13 +13,14 @@ package struct GoalStatusPanel: View {
     /// Последний завершённый ответ модели этого чата — для полного
     /// промпта («Последний ответ модели» не должно быть пустым при живом
     /// ответе в чате, owner report 2026-12-06).
-    package var lastAssistantText: String = ""
+    package var lastAssistantReply: GoalPanelReply? = nil
     @Environment(AppEnvironment.self) private var environment: AppEnvironment?
-    @State private var goal: UserGoal?
+    @State private var snapshot: GoalPanelSnapshot?
     @State private var isExpanded = false
     @State private var confirmingDelete = false
 
     private var home: URL { FileManager.default.homeDirectoryForCurrentUser }
+    private var goal: UserGoal? { snapshot?.goal(in: context) }
 
     package var body: some View {
         Group {
@@ -74,9 +75,13 @@ package struct GoalStatusPanel: View {
                 Divider()
                 actions(for: goal)
                 Divider()
-                GoalPromptView(text: GoalPromptBuilder.fullPrompt(goal: goal, lastAssistantText: lastAssistantText, language: language),
-                               language: language,
-                               projectRoot: goal.projectPath ?? context.projectPath)
+                GoalPromptView(
+                    text: GoalPanelContent.prompt(
+                        for: goal, context: context, reply: lastAssistantReply, language: language
+                    ),
+                    language: language,
+                    projectRoot: goal.projectPath ?? context.projectPath
+                )
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
             }
@@ -99,36 +104,20 @@ package struct GoalStatusPanel: View {
     }
 
     /// - Input: `context` — контекст чата/проекта из вызывающего места.
-    /// - Output: нет — обновляет `@State goal`.
+    /// - Output: нет — обновляет `@State snapshot`.
     /// - What: грузит стор целей и берёт видимую в контексте цель
     ///   (активную, иначе первую не-завершённую); план лечится из todos.
-    /// - Dependencies: `GoalStore`, `GoalContextLogic`, `GoalPlanSyncService`.
+    /// - Dependencies: `GoalPanelSnapshot`, `GoalStore`, `GoalPlanSyncService`.
     private func reload(context: GoalContext) {
-        let goals = GoalContextLogic.visibleGoals(
-            GoalStore.load(homeDirectory: home),
-            context: context
-        )
-        // Prefer the active goal; fall back to the newest non-done goal so
-        // the panel is meaningful even before `/goal start`.
-        guard let visibleGoal = goals.first(where: { $0.state == .active })
-            ?? goals.first(where: { $0.state != .done }) else {
-            if goal != nil { goal = nil }
-            return
+        let updated = GoalPanelSnapshot(
+            context: context, goals: GoalStore.load(homeDirectory: home)
+        ) { visibleGoal in
+            GoalPlanSyncService.healPlanIfNeeded(for: visibleGoal, homeDirectory: home)
         }
-        // Goals created before the todo→plan sync may have an empty plan even
-        // though the checklist already exists on disk. Recover it once and
-        // persist, so the panel (and the next relaunch) shows the real steps.
-        var healed = visibleGoal
-        healed.plan = GoalPlanSyncService.healPlanIfNeeded(
-            for: visibleGoal,
-            homeDirectory: home
-        )
-        // Reload приходит по каждому уведомлению стора: присваивание равного
-        // значения всё равно инвалидирует вью, и на активном goal-ходе это
-        // собиралось в самоподдерживающийся цикл обновлений (зависание
-        // 2026-12-07). Пишем только при реальной смене.
-        if goal != healed {
-            goal = healed
+        // A store notification can arrive without a change. Avoid reassigning
+        // an equal snapshot: that used to create a self-sustaining render loop.
+        if snapshot != updated {
+            snapshot = updated
         }
     }
 

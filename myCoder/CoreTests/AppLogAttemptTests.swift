@@ -57,4 +57,22 @@ struct AppLogAttemptTests {
     func failureLineFormat() {
         #expect(AppLog.failureLine(context: "Open db", error: Boom()) == "⚠️ Open db failed: disk is full")
     }
+
+    private final class CallerOwnedValue {
+        var count = 0
+    }
+
+    @MainActor
+    @Test("Async attempt keeps the caller's actor and does not transfer its value")
+    func asyncAttemptKeepsCallerIsolation() async {
+        let owned = CallerOwnedValue()
+        let result = await AppLog.attemptAsync("Actor-owned operation") {
+            await Task.yield()
+            MainActor.assertIsolated()
+            owned.count += 1
+            return owned
+        }
+        #expect(result === owned)
+        #expect(owned.count == 1)
+    }
 }

@@ -75,13 +75,14 @@ package enum AppLog {
 
     /// Асинхронный вариант `attempt` для `await`-работы.
     ///
-    /// - Input: `context` — что делали, `body` — асинхронная бросающая работа.
+    /// - Input: контекст, асинхронная работа и изоляция вызывающего по умолчанию.
     /// - Output: результат `body` или nil при ошибке.
-    /// - What: то же, что `attempt`, но ждёт `body`; ошибка уходит в лог.
+    /// - What: то же, что `attempt`, но ждёт `body` на акторе вызывающего; ошибка уходит в лог.
     /// - Dependencies: `reportFailure`.
     @discardableResult
     package static func attemptAsync<T>(
         _ context: @autoclosure () -> String,
+        isolation: isolated (any Actor)? = #isolation,
         _ body: () async throws -> T
     ) async -> T? {
         do {
