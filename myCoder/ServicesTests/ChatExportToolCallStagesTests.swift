@@ -145,6 +145,7 @@ struct ChatExportToolCallStagesTests {
             let exported = try export(variant, [user, message])
             #expect(exported.messages[1]["state"] as? String == "streaming")
             #expect(exported.messages[1]["partialToolCall"] == nil)
+            #expect(exported.messages[1]["hasIncompleteNativeToolCall"] as? Bool == true)
             #expect(!exported.raw.contains("PREVIEW-ONLY"))
             #expect(!exported.raw.contains("b.swift"))
         }
@@ -235,17 +236,24 @@ struct ChatExportToolCallStagesTests {
         }
     }
 
-    @Test("вызов из истории с метаданными результата не считается оборванным")
-    func storedCallWithMetaIsFinished() throws {
-        let message = Message(role: .assistant, content: prose,
-                              parts: [.text(prose), .toolCall(name: "run_command", args: "command=true",
-                                                              result: nil, callID: "c9")],
-                              isFinished: true,
-                              toolResultMeta: ["c9": ToolResultMeta(callID: "c9", hasStoredResult: false, length: 0)])
-        #expect(ChatExportStreamingLogic.state(of: message) == "finished")
+    @Test("Пустой сохранённый результат завершает вызов; одна запись о вызове — нет",
+          arguments: [true, false])
+    func storedResultControlsHistoricalCallState(hasStoredResult: Bool) throws {
+        let message = Message(
+            role: .assistant, content: prose,
+            parts: [.text(prose), .toolCall(name: "read_file", args: "path=a.swift", result: nil, callID: "c9")],
+            isFinished: true,
+            toolResultMeta: ["c9": ToolResultMeta(callID: "c9", hasStoredResult: hasStoredResult, length: 0)]
+        )
+        let expectedTurnState = hasStoredResult ? "finished" : "interrupted"
+        let expectedCallState: String? = hasStoredResult ? nil : "interrupted"
         let full = try export(.copyFullJSON, [user, message])
-        #expect(full.messages[1]["state"] as? String == "finished")
-        #expect(toolParts(full.messages[1]).first?["state"] == nil)
+        #expect(full.messages[1]["state"] as? String == expectedTurnState)
+        #expect(try #require(toolParts(full.messages[1]).first)["state"] as? String == expectedCallState)
+        let compact = try export(.saveJSON, [user, message])
+        let calls = try #require(compact.messages[1]["toolCalls"] as? [[String: Any]])
+        #expect(compact.messages[1]["state"] as? String == expectedTurnState)
+        #expect(try #require(calls.first)["state"] as? String == expectedCallState)
     }
 
     @Test("четыре этапа дают четыре разных отпечатка экспорта")
