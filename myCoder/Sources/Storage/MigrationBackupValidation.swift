@@ -144,6 +144,28 @@ package enum MigrationBackupValidation {
         }
     }
 
+    /// - Input: a candidate file URL already checked for redirected components.
+    /// - Output: POSIX spelling for SQLite's no-follow open.
+    /// - What: Foundation shortens /private/var and /private/tmp on Darwin.
+    ///   Expand only these system aliases, never links inside the caller's path.
+    /// - Dependencies: Darwin system directories, FileManager.
+    static func sqlitePath(_ url: URL) -> String {
+        let path = url.path
+        #if canImport(Darwin)
+        for alias in ["/var", "/tmp"] where path.hasPrefix(alias + "/") {
+            do {
+                let destination = try FileManager.default.destinationOfSymbolicLink(atPath: alias)
+                if destination == "private" + alias || destination == "/private" + alias {
+                    return "/private" + path
+                }
+            } catch {
+                return path
+            }
+        }
+        #endif
+        return path
+    }
+
     /// - Input: checked rollback-mode database URL and monotonic deadline.
     /// - Output: true only for a quick-check-clean database with the known pre-v7/v8/v9 chat tables.
     /// - What: uses a no-follow read-only connection; never checkpoints, repairs or migrates.
@@ -152,8 +174,7 @@ package enum MigrationBackupValidation {
         #if canImport(SQLite3) || canImport(SQLiteSwiftCSQLite)
         guard DispatchTime.now().uptimeNanoseconds < deadline else { return false }
         var db: OpaquePointer?
-        let status = url.withUnsafeFileSystemRepresentation { path in
-            guard let path else { return SQLITE_CANTOPEN }
+        let status = sqlitePath(url).withCString { path in
             return sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOFOLLOW, nil)
         }
         defer { if let db { _ = sqlite3_close(db) } }

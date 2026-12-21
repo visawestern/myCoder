@@ -11,6 +11,7 @@ struct DatabaseStartupReadReceiptTests {
         let scratch = try TestDatabaseScratch.directory("prepared-database")
         defer { TestDatabaseScratch.cleanup(scratch) }
         let manager = DatabaseManager(preparingAt: scratch.appendingPathComponent("fixture.sqlite"))
+        try DatabaseStartupReadVerification.verify(try #require(manager.db), schemaVersion: DatabaseManager.schemaVersion)
         let first = try #require(manager.startupReadReceipt)
 
         // Publishing even the same handle through the fixture hook is not proof.

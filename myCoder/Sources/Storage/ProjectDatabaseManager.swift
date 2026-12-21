@@ -391,8 +391,19 @@ package final class ProjectDatabaseManager {
         /// - Dependencies: `currentDatabaseURL`, `ChatSession.normalizedPath`.
         init(projectPath: String, homeDirectory: URL) {
             self.projectPath = projectPath
-            self.databasePath = ChatSession.normalizedPath(
-                ProjectDatabaseManager.currentDatabaseURL(homeDirectory: homeDirectory).path)
+            // On first open the SQLite file and its directory may both be
+            // missing. Resolve aliases on the existing prefix before appending
+            // those components, so creating the file cannot change the key.
+            var prefix = ProjectDatabaseManager.currentDatabaseURL(homeDirectory: homeDirectory)
+            var suffix: [String] = []
+            while !FileManager.default.fileExists(atPath: prefix.path) {
+                let parent = prefix.deletingLastPathComponent()
+                guard parent.path != prefix.path else { break }
+                suffix.append(prefix.lastPathComponent)
+                prefix = parent
+            }
+            let resolved = URL(fileURLWithPath: ChatSession.normalizedPath(prefix.path))
+            self.databasePath = suffix.reversed().reduce(resolved) { $0.appendingPathComponent($1) }.path
         }
     }
 

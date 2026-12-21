@@ -174,13 +174,18 @@ package enum MigrationBackupWriter {
         try requireTime(deadline)
         var output: OpaquePointer?
         let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOFOLLOW | SQLITE_OPEN_FULLMUTEX
-        let openResult = sqlite3_open_v2(target.path, &output, flags, nil)
+        let openResult = sqlite3_open_v2(MigrationBackupValidation.sqlitePath(target), &output, flags, nil)
         defer {
             if let output { _ = sqlite3_close(output) }
         }
         guard openResult == SQLITE_OK, let targetDB = output else { throw Failure.sqlite("open snapshot", openResult) }
         let busy = sqlite3_busy_timeout(targetDB, 0)
         guard busy == SQLITE_OK else { throw Failure.sqlite("configure snapshot", busy) }
+        // The private staging connection is the only user of this file.
+        // Keep WAL bookkeeping in memory: macOS can otherwise leave a -shm
+        // file after switching a copied WAL database back to DELETE.
+        let locking = sqlite3_exec(targetDB, "PRAGMA locking_mode=EXCLUSIVE", nil, nil, nil)
+        guard locking == SQLITE_OK else { throw Failure.sqlite("lock private snapshot", locking) }
         try confirmRollbackMode(targetDB)
         try copyPages(source.handle, expected: sourceURL, target: targetDB, deadline: deadline)
         try requireTime(deadline)
