@@ -25,7 +25,7 @@ package enum MigrationBackupRetentionLogic {
 
     // Only these versions shipped a file backup of the canonical global database.
     // Extend deliberately with the migration writer, never by accepting arbitrary suffixes.
-    private static let automaticBackupNames: Set<String> = Set([7, 8, 9].map {
+    static let automaticBackupNames: Set<String> = Set([7, 8, 9].map {
         "\(MyCoderPaths.globalDatabaseFilename).pre-v\($0)-backup"
     })
 
@@ -94,8 +94,8 @@ package enum MigrationBackupRetentionLogic {
 
     /// - Input: directory, current time, verified successful launch, filesystem and explicit callback.
     /// - Output: expired backups passed to the caller's callback, or none if verification fails.
-    /// - What: refuses copies outside the migration writer's known names. The app does not call
-    ///   this from startup; tests supply a dry-run callback rather than moving anything.
+    /// - What: refuses copies outside the migration writer's known names. The app supplies
+    ///   a Trash callback only after startup; tests inject a private destination.
     /// - Dependencies: backups, plan, MigrationBackupValidation.
     @discardableResult
     package static func prune(in directory: URL,

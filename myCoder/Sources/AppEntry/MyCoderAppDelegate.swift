@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Darwin
+import MyCoderStorage
 
 /// AppDelegate: единственная точка, которая гарантирует закрытие движка при
 /// выходе из приложения. До этого myCoder при выходе не глушил форк Chromium:
@@ -26,7 +27,7 @@ final class MyCoderAppDelegate: NSObject, NSApplicationDelegate {
     /// - What: ставит signal handlers (движок не должен жить после выхода),
     ///   подгоняет восстановленное окно под экран и приводит папку журналов к общему бюджету 50 МБ.
     /// - Dependencies: `installSignalHandlers`, `WindowFrameFitter`,
-    ///   `LogFile.enforceAppBudgetAtLaunch`.
+    ///   `LogFile.enforceAppBudgetAtLaunch`, `DatabaseManager`.
     func applicationDidFinishLaunching(_ notification: Notification) {
         // SwiftUI App не вызывает applicationWillTerminate при SIGTERM/SIGINT.
         // Без хендлеров движок остаётся жить в фоне после kill (живой прогон
@@ -40,6 +41,7 @@ final class MyCoderAppDelegate: NSObject, NSApplicationDelegate {
         // прошлый запуск или старая версия оставили больше (книга, п. 5.2).
         DispatchQueue.global(qos: .utility).async {
             LogFile.enforceAppBudgetAtLaunch()
+            DatabaseManager.shared.scheduleMigrationBackupRetentionAfterLaunch()
         }
     }
 

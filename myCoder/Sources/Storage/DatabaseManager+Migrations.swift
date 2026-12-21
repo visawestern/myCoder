@@ -265,6 +265,7 @@ extension DatabaseManager {
         try db.execute("DROP TABLE IF EXISTS sessions")
         try db.execute("DROP TABLE IF EXISTS projects")
         try db.execute("DROP TABLE IF EXISTS providers")
+        try db.execute("DROP TABLE IF EXISTS migration_backup_launch")
         try db.execute("DROP TABLE IF EXISTS schema_version")
         try db.execute("DROP TABLE IF EXISTS messages_fts")
         
