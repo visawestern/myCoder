@@ -73,12 +73,6 @@ extension AppState {
         set { fileIndex.projectFileIndexGeneration = newValue }
     }
 
-    package static let providerConnectedCacheTTL: TimeInterval = 5
-    /// Кэш статуса выбранного провайдера (5 с) — у `ProviderStatusState`.
-    package var providerConnectedCache: (key: String, value: Bool, at: Date)? {
-        get { providerStatus.connectedCache }
-        set { providerStatus.connectedCache = newValue }
-    }
     /// DI-швы для headless-тестов: подменяют реальные git-процессы.
     /// Дефолт nil — прод-поведение `GitRepository.commitAll/push`.
     package var gitCommitRunner: (@Sendable (String, String) async throws -> GitOperationResult)? {

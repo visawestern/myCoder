@@ -125,7 +125,7 @@ package enum TurnArtifactsLogic {
             let raws = candidatePaths(source: origin, args: args, result: toolResult,
                                       homeDirectory: homeDirectory)
             for raw in raws {
-                guard let path = normalizedPath(raw, projectRoot: projectRoot),
+                guard let path = normalizedPath(raw, projectRoot: projectRoot, stripLegacyQuotes: origin != .shell),
                       !seen.contains(path) else { continue }
                 if origin == .shell,
                    !fileExists(url(for: path, projectRoot: projectRoot).path) { continue }

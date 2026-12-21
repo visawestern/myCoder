@@ -28,10 +28,12 @@ extension ExternalAgentReply {
             try await client.sendChatCompletion(messages: messages, model: model, agent: agent,
                                                 variant: variant, parameters: parameters, stream: false)
         }
+        let choice = response.choices.first
         return ExternalAgentReply(
-            text: response.choices.first?.message.content ?? "",
-            reasoning: response.choices.first?.message.reasoning,
-            usage: response.usage.map { UsageCapture(acpUsage: $0, modelID: response.model, providerID: providerID) })
+            text: choice?.message.content ?? "",
+            reasoning: choice?.message.reasoning,
+            usage: response.usage.map { UsageCapture(acpUsage: $0, modelID: response.model, providerID: providerID) },
+            finishReason: choice?.finishReason)
     }
 
 }

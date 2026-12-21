@@ -14,13 +14,44 @@ package final class ProviderStatusState {
     /// bad URL, authentication failure, or unsupported response is actionable
     /// instead of looking like a mysterious empty model list.
     package var modelLoadMessages: [String: String] = [:]
-    /// Кэш статуса выбранного провайдера: служебный, представления за ним
-    /// не следят (они читают `connectivity`).
-    @ObservationIgnored package var connectedCache: (key: String, value: Bool, at: Date)?
+    private struct CachedConnection {
+        let providerID: String
+        let remembered: Bool?
+        let value: Bool
+        let at: Date
+    }
+
+    @ObservationIgnored private var connectedCache: CachedConnection?
+    private static let cacheTTL: TimeInterval = 5
 
     /// - Input: нет.
     /// - Output: пустое состояние.
     /// - What: заполняется проверками связи и загрузкой моделей.
     /// - Dependencies: нет.
     package init() {}
+
+    /// - Input: selected provider, time, and how to resolve its status.
+    /// - Output: current connection status.
+    /// - What: avoids repeated configuration reads only while the observed result is unchanged.
+    /// - Dependencies: `connectivity`, `CachedConnection`.
+    package func connectionStatus(for providerID: String, now: Date = Date(),
+                                  resolve: (Bool?) -> Bool) -> Bool {
+        // Always read the observed field, including on a warm cache hit.
+        let remembered = connectivity[providerID]
+        if let cache = connectedCache, cache.providerID == providerID,
+           cache.remembered == remembered, now.timeIntervalSince(cache.at) < Self.cacheTTL {
+            return cache.value
+        }
+        let value = resolve(remembered)
+        connectedCache = CachedConnection(providerID: providerID, remembered: remembered, value: value, at: now)
+        return value
+    }
+
+    /// - Input: none.
+    /// - Output: none; the next status lookup re-reads its inputs.
+    /// - What: invalidates after configuration changes not represented by the probe result.
+    /// - Dependencies: `connectedCache`.
+    package func invalidateConnectionCache() {
+        connectedCache = nil
+    }
 }

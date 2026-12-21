@@ -171,12 +171,13 @@ struct PlanWorkMatch {
         return chosen
     }
 
-    /// - Input: текст пользователя или модели.
+    /// - Input: текст пользователя или модели, нужен ли исходный регистр.
     /// - Output: предметные слова без разделителей.
     /// - What: сохраняет имена файлов и компоненты относительного пути.
     /// - Dependencies: String.
-    private func terms(_ text: String) -> [String] {
-        text.lowercased().split { !$0.isLetter && !$0.isNumber && !"./_-".contains($0) }
+    private func terms(_ text: String, caseSensitive: Bool = false) -> [String] {
+        let value = caseSensitive ? text : text.lowercased()
+        return value.split { !$0.isLetter && !$0.isNumber && !"./_-".contains($0) }
             .map { String($0).trimmingCharacters(in: CharacterSet(charactersIn: ".")) }
             .filter { !$0.isEmpty }
     }
@@ -206,10 +207,15 @@ struct PlanWorkMatch {
         } else if words.contains(where: { word in commands.contains { word.hasPrefix($0) } }) {
             guard kind == .command else { return 0 }
         }
-        let paths = words.filter { $0.contains(".") || $0.contains("/") }
+        // A case-sensitive checkout can legitimately contain both paths.
+        // Match mutation targets literally; keep the natural-language verbs
+        // and other evidence heuristics case-insensitive.
+        let pathWords = kind == .mutation ? terms(title, caseSensitive: true) : words
+        let paths = pathWords.filter { $0.contains(".") || $0.contains("/") }
         if !paths.isEmpty {
+            let pathDestination = kind == .mutation ? terms(target, caseSensitive: true) : destination
             let match = paths.contains { path in
-                destination.contains { $0 == path || $0.hasSuffix("/" + path) }
+                pathDestination.contains { $0 == path || $0.hasSuffix("/" + path) }
             }
             return match ? 3 : 0
         }

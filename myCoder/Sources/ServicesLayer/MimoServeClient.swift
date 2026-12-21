@@ -37,22 +37,38 @@ open class MimoServeClient {
             self.session = session
             self.longRunningSession = session
         } else {
-            let config = URLSessionConfiguration.default
-            // Audit 2026-09-11: loading a chat used to hang up to 5 MINUTES on a
-            // dead server (standalone chats looked permanently empty) before the
-            // local-DB fallback kicked in. 10s is plenty for a local server and
-            // fails over fast when none is running. Tests under a fully loaded
-            // runner inject a longer timeout; production default stays 10s.
-            config.timeoutIntervalForRequest = requestTimeout
-            config.timeoutIntervalForResource = requestTimeout + 5
-            self.session = URLSession(configuration: config)
-
-            let longConfig = URLSessionConfiguration.default
-            longConfig.timeoutIntervalForRequest = ChatNetworkTimeouts.noTimeout
-            longConfig.timeoutIntervalForResource = ChatNetworkTimeouts.noTimeout
-            self.longRunningSession = URLSession(configuration: longConfig)
+            (self.session, self.longRunningSession) = Self.makeSessions(requestTimeout: requestTimeout) {
+                URLSession(configuration: $0)
+            }
         }
         self.decoder = JSONDecoder()
+    }
+
+    /// - Input: host, port, fast timeout and a session factory.
+    /// - Output: client with its normal split session policy.
+    /// - What: allows hermetic URLProtocol tests without sharing the two sessions.
+    /// - Dependencies: `makeSessions`.
+    package init(host: String, port: Int, requestTimeout: TimeInterval,
+                 sessionFactory: (URLSessionConfiguration) -> URLSession) {
+        self.host = host
+        self.port = port
+        (self.session, self.longRunningSession) = Self.makeSessions(requestTimeout: requestTimeout, make: sessionFactory)
+        self.decoder = JSONDecoder()
+    }
+
+    /// - Input: fast timeout and a factory.
+    /// - Output: fail-fast session and long-running model session, in that order.
+    /// - What: offline servers must not stall history; model turns wait on the server.
+    /// - Dependencies: `URLSessionConfiguration`, `ChatNetworkTimeouts`.
+    private static func makeSessions(requestTimeout: TimeInterval,
+                                     make: (URLSessionConfiguration) -> URLSession) -> (URLSession, URLSession) {
+        let fast = URLSessionConfiguration.default
+        fast.timeoutIntervalForRequest = requestTimeout
+        fast.timeoutIntervalForResource = requestTimeout + 5
+        let model = URLSessionConfiguration.default
+        model.timeoutIntervalForRequest = ChatNetworkTimeouts.noTimeout
+        model.timeoutIntervalForResource = ChatNetworkTimeouts.noTimeout
+        return (make(fast), make(model))
     }
 
     package var baseURL: URL {
@@ -178,23 +194,19 @@ open class MimoServeClient {
         try await post(.createSession, body: ["title": title])
     }
     
-    /// - Input: сессия, части, опции отправки, параметры модели.
+    /// - Input: сессия, части, опции, параметры модели и приёмник диагностических метаданных.
     /// - Output: сообщения ответа.
-    /// - What: собирает тело и POST-ит сообщение, обрабатывая ошибки.
-    /// - Dependencies: `MimoEndpoint`, `MessageSendOptions`, `ModelCallParameters`.
+    /// - What: отправляет полное тело модели, но в диагностике оставляет только число байт.
+    /// - Dependencies: `MimoEndpoint`, `MessageSendOptions`, `StreamDiagnostics`.
     package func sendMessage(
         sessionID: String,
         parts: [MessageContentPart],
         options: MessageSendOptions,
-        parameters: ModelCallParameters = ModelCallParameters()
+        parameters: ModelCallParameters = ModelCallParameters(),
+        recordRequestTrace: @Sendable (String) -> Void = { StreamDiagnostics.log($0) }
     ) async throws -> [MimoMessageResponse] {
         let data = try options.requestBody(parts: parts, parameters: parameters).encoded()
-        if StreamDiagnostics.isEnabled {
-            StreamDiagnostics.log(
-                "[REQ] \(url(for: .sessionPrompt(sessionID))) body=\(String(data: data, encoding: .utf8) ?? "")",
-                channel: .sse
-            )
-        }
+        recordRequestTrace("[MiMo REQ] POST bodyBytes=\(data.count)")
         let url = url(for: .sessionPrompt(sessionID))
         var request = URLRequest(url: url)
         request.httpMethod = "POST"

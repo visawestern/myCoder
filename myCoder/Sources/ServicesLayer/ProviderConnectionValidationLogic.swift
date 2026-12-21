@@ -5,31 +5,11 @@ import MyCoderStorage
 package enum ProviderConnectionValidationLogic {
     /// - Input: `body` — JSON-ответ сервера.
     /// - Output: id моделей из ответа или [].
-    /// - What: разбирает JSON и собирает id моделей.
-    /// - Dependencies: `JSONValue.parsedIfJSON`.
+    /// - What: возвращает уникальные id из того же каталога, что даёт лимиты.
+    /// - Dependencies: `ProviderModelCatalogEntry`.
     package static func modelIDs(from body: Data) -> [String] {
-        guard let json = JSONValue.parsedIfJSON(body) else { return [] }
-
-        var ids: [String] = []
-        for value in json["data"]?.arrayValue ?? [] {
-            if let id = nonEmpty(value["id"]?.stringValue) {
-                ids.append(id)
-            }
-        }
-
-        for value in json["models"]?.arrayValue ?? [] {
-            let id = nonEmpty(value["id"]?.stringValue)
-            let name = nonEmpty(value["name"]?.stringValue)
-            guard let raw = id ?? name else { continue }
-            let normalized = raw.hasPrefix("models/")
-                ? String(raw.dropFirst("models/".count))
-                : raw
-            if let model = nonEmpty(normalized) {
-                ids.append(model)
-            }
-        }
-
-        return Array(Set(ids)).sorted()
+        let advertised = ProviderModelCatalogEntry.entries(from: body).filter(\.isAdvertised)
+        return Set(advertised.map(\.id)).sorted()
     }
 
     /// - Input: HTTP-код и тело.
@@ -48,15 +28,5 @@ package enum ProviderConnectionValidationLogic {
     package static func modelRefreshFailureMessage(statusCode: Int?) -> String {
         guard let statusCode else { return "Model request failed (no HTTP status)." }
         return "Model request failed (HTTP \(statusCode))."
-    }
-
-    /// - Input: строка или nil.
-    /// - Output: trimmed-строка или nil.
-    /// - What: отбрасывает пустые.
-    /// - Dependencies: нет.
-    private static func nonEmpty(_ value: String?) -> String? {
-        guard let value else { return nil }
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
     }
 }

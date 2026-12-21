@@ -11,6 +11,15 @@ import MyCoderStorage
 /// second implementation of it.
 package enum ContextPreviewService {
 
+    package struct ImpactPassInput: Sendable {
+        package let projectPath: String
+        package let message: String
+        package let query: String
+        package let records: [FileIndexRecord]
+        package let intent: LocalQueryIntent?
+        package let semanticTerms: [String]
+    }
+
     package struct Request {
         package let message: String
         package let projectPath: String
@@ -63,6 +72,25 @@ package enum ContextPreviewService {
     /// - What: валидирует сообщение и собирает этапы контекста в общем пятиминутном лимите.
     /// - Dependencies: `Request`, `ContextStageLogLogic`, `FileIndexRecord`.
     package static func run(_ request: Request) async -> [String: Any] {
+        await run(request, now: { Date() }, analyzeImpact: { input in
+            // A failing graph walk provides no optional impact evidence.
+            try? ImpactAnalyzer.report(
+                projectPath: input.projectPath, message: input.message, query: input.query,
+                records: input.records, intent: input.intent, semanticTerms: input.semanticTerms
+            )
+        })
+    }
+
+    /// - Input: preview request, clock and synchronous impact analyzer.
+    /// - Output: the same preview payload as the public route.
+    /// - What: keeps the production budget race while permitting timed fixtures
+    ///   to supply a clock and evidence without running a project graph walk.
+    /// - Dependencies: `ImpactBudget`, `ContextCollectionBudget`.
+    package static func run(
+        _ request: Request,
+        now: @Sendable () -> Date,
+        analyzeImpact: @escaping @Sendable (ImpactPassInput) -> ImpactReport?
+    ) async -> [String: Any] {
         let trimmed = request.message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             return ["error": "message is required"]
@@ -70,7 +98,7 @@ package enum ContextPreviewService {
         // One shared five-minute ceiling for the whole collection (user
         // directive 2026-11-08): the stages below spend from what is left of
         // it, so the preview can never take longer than the send it mirrors.
-        let collectionStartedAt = Date()
+        let collectionStartedAt = now()
         let records: [FileIndexRecord] = request.projectPath.isEmpty
             ? []
             : await Task.detached(priority: .utility) {
@@ -88,7 +116,7 @@ package enum ContextPreviewService {
             let built: ContextBoard? = await ImpactBudget.runSync(
                 budget: .seconds(ContextCollectionBudget.stageBudget(
                     ownLimit: ImpactBudget.defaultBudget,
-                    startedAt: collectionStartedAt
+                    startedAt: collectionStartedAt, now: now()
                 ))
             ) {
                 ContextBoardBuilder.build(projectPath: request.projectPath, records: records)
@@ -117,28 +145,18 @@ package enum ContextPreviewService {
             // path already bounds it with ImpactBudget; the preview must use
             // the identical deadline. A timed-out pass is a gap in evidence,
             // never a dead endpoint.
-            let impactRoot = request.projectPath
-            let impactMessage = trimmed
-            let impactQuery = query
-            let impactRecords = records
-            let impactIntent = localPlan?.plan?.intent
-            let impactSemanticTerms = (localPlan?.plan?.terms ?? [])
-                + (localPlan?.plan?.symbols ?? [])
-                + (localPlan?.plan?.files ?? [])
+            let pass = ImpactPassInput(
+                projectPath: request.projectPath, message: trimmed, query: query, records: records,
+                intent: localPlan?.plan?.intent,
+                semanticTerms: (localPlan?.plan?.terms ?? []) + (localPlan?.plan?.symbols ?? []) + (localPlan?.plan?.files ?? [])
+            )
             let bounded: ImpactReport?? = await ImpactBudget.runSync(
                 budget: .seconds(ContextCollectionBudget.stageBudget(
                     ownLimit: ImpactBudget.defaultBudget,
-                    startedAt: collectionStartedAt
+                    startedAt: collectionStartedAt, now: now()
                 ))
             ) { () -> ImpactReport? in
-                try? ImpactAnalyzer.report(
-                    projectPath: impactRoot,
-                    message: impactMessage,
-                    query: impactQuery,
-                    records: impactRecords,
-                    intent: impactIntent,
-                    semanticTerms: impactSemanticTerms
-                )
+                analyzeImpact(pass)
             }
             impact = bounded ?? nil
         }

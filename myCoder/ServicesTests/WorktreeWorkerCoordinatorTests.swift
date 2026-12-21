@@ -141,6 +141,28 @@ struct WorktreeWorkerCoordinatorTests {
         #expect(recorder.merged.isEmpty)
     }
 
+    @Test("Test output is masked before the failure preview is shortened", arguments: [false, true])
+    func failurePreviewMasksKnownMarker(longOutput: Bool) async {
+        let marker = "fixture-worktree-check-output-marker"
+        SecretRedactor.register(marker)
+        let line = "Проверка fixture ✓\n"
+        let before = longOutput ? String(repeating: line, count: 15) : line
+        let after = "\nExpected and observed values differ."
+        let captured = before + marker + after
+        let recorder = Recorder()
+        recorder.mergeResult = .testsFailed(captured)
+
+        guard case .notMerged(let reason) = await run(recorder) else {
+            Issue.record("expected notMerged")
+            return
+        }
+        let preview = String((before + SecretRedactor.mask(marker) + after).prefix(300))
+        #expect(reason == "tests failed: " + preview)
+        #expect(reason.count <= 300 + "tests failed: ".count)
+        #expect(!reason.contains(marker))
+        #expect(recorder.removed == recorder.created)
+    }
+
     @Test("merge outcomes map to honest results")
     func mergeOutcomes() async {
         let withoutTests = Recorder()

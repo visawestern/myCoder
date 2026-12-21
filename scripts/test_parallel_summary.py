@@ -184,6 +184,44 @@ class ParallelTestSummaryTests(unittest.TestCase):
                              ["FixtureTests.Mixed/testXCTest"])
             self.assertEqual((root / "chunk-0002.count").read_text(), "1")
 
+    def test_planner_preserves_unicode_suite_and_global_test_ids(self):
+        discovered = (
+            "FixtureTests.MixedXCTest/testAlpha",
+            "FixtureTests.Ordinary/alpha()",
+            "FixtureTests.Кириллица/проверка()",
+            "FixtureTests.глобальный()",
+            "FixtureTests.🧮()",
+        )
+        with tempfile.TemporaryDirectory(prefix="mycoder-parallel-discovery-") as directory:
+            root = Path(directory)
+            listing = root / "list.txt"
+            listing.write_text("\n".join(discovered) + "\n", encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, "-B", "-c", PLANNER, str(listing), "2", "FixtureTests", directory],
+                check=True, capture_output=True, text=True, timeout=10,
+            )
+            observed = [line for ids in root.glob("chunk-*.ids")
+                        for line in ids.read_text(encoding="utf-8").splitlines()]
+            self.assertCountEqual(observed, discovered)
+            self.assertIn("5 тестов", result.stdout)
+
+    def test_planner_does_not_silently_drop_invalid_discovery_rows(self):
+        for invalid in ("warning not a discovered test", "FixtureTests.Suite/()", "FixtureTests.MissingMethod",
+                        "OtherTests.Suite//duplicate()"):
+            with self.subTest(invalid=invalid), tempfile.TemporaryDirectory(
+                prefix="mycoder-parallel-invalid-discovery-"
+            ) as directory:
+                root = Path(directory)
+                listing = root / "list.txt"
+                listing.write_text(FIRST + "\n" + invalid + "\n", encoding="utf-8")
+                result = subprocess.run(
+                    [sys.executable, "-B", "-c", PLANNER, str(listing), "2", "FixtureTests", directory],
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("строка 2", result.stderr)
+                self.assertFalse(list(root.glob("chunk-*.ids")))
+
     def test_swift_failure_or_abnormal_exit_is_never_replaced_by_retry(self):
         for code in ("1", "124", "137"):
             with self.subTest(code=code), tempfile.TemporaryDirectory(prefix="mycoder-parallel-worker-") as directory:

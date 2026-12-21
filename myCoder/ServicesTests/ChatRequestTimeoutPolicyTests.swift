@@ -31,21 +31,6 @@ struct ChatRequestTimeoutPolicyTests {
             == ChatNetworkTimeouts.noTimeout)
     }
 
-    @Test("MimoServeClient.sendMessage использует долгоживущую сессию")
-    func mimoSendUsesLongRunningSession() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/MimoServeClient.swift")
-        #expect(source.contains("longRunningSession"))
-        #expect(!source.contains("request.timeoutInterval = 600"))
-    }
-
-    @Test("SSE-поток не рвётся через 5/10 минут тишины")
-    func sseHasNoFiniteCutoff() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/SSEClient.swift")
-        #expect(source.contains("ChatNetworkTimeouts.noTimeout"))
-        #expect(!source.contains("timeoutIntervalForRequest = 300"))
-        #expect(!source.contains("timeoutIntervalForResource = 600"))
-    }
-
     @Test("У серверного хода нет 90-секундного предохранителя")
     func serveTurnHasNo90SecondCutoff() throws {
         let loop = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+ToolLoop.swift")

@@ -11,6 +11,6 @@ extension BackgroundCommandLogic {
         return DirectChatMessage(
             role: "user",
             content: "[background result id=\(task.id)]\n"
-                + UntrustedToolOutput.wrap(rendered, source: "background_command"))
+                + UntrustedToolOutput.wrap(rendered, source: UntrustedToolOutput.backgroundSource))
     }
 }

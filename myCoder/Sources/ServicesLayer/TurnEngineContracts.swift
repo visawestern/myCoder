@@ -2,6 +2,18 @@ import Foundation
 
 import MyCoderCore
 
+/// New host messages before a model iteration. Provenance is specified by the
+/// host, not inferred from content such as markup in a user message.
+package struct TurnIterationInput: Sendable {
+    package let messages: [DirectChatMessage]
+    package let firstExternalSource: String?
+
+    package init(messages: [DirectChatMessage] = [], firstExternalSource: String? = nil) {
+        self.messages = messages
+        self.firstExternalSource = firstExternalSource
+    }
+}
+
 /// Событие одного хода для подписчика (UI, API-сервер, CLI) — книга, п. 3.1.
 package enum TurnEvent: Equatable, Sendable {
     case requestStarted

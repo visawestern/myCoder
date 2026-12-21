@@ -29,6 +29,7 @@ package final class GitPanelState {
     /// integrity check (E04, Раздел 8 п.48). ContentView offers to restore
     /// the latest auto-backup.
     package var projectIntegrityAlert: ProjectIntegrityAlert? = nil
+    @ObservationIgnored package var projectIntegritySelection = UUID()
 
     /// DI-швы для headless-тестов: подменяют реальные git-процессы.
     @ObservationIgnored package var commitRunner: (@Sendable (String, String) async throws -> GitOperationResult)?

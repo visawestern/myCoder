@@ -91,7 +91,7 @@ struct TurnTimelineTests {
             maxIterations: 4,
             beforeIteration: {
                 clock.spend(0.1)
-                return []
+                return .init()
             }) { await recorder.add($0) }
         let events = await recorder.events
         let console = events.compactMap { event -> String? in

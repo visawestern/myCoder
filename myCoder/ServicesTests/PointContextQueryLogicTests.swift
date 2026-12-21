@@ -161,12 +161,42 @@ struct PointContextQueryLogicTests {
         #expect(!active.contains("alpha_one"))
     }
 
-    @Test("Компилятор и стадии лога используют bounded-запрос, а не склейку всего плана")
-    func pipelineUsesBoundedQuery() throws {
-        let compiler = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/TurnContextCompiler.swift")
-        #expect(compiler.contains("PointContextQueryLogic.bounded(message: message, plan: plan)"))
-        #expect(!compiler.contains("let query = (plan.terms + plan.symbols + plan.files).joined(separator: \" \")"))
+    @Test("В пакет с одним местом попадает файл текущего шага, а не старого ответа")
+    func compilerRanksCurrentStepFirst() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mycoder-active-query-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let files = [
+            ("Glyph.swift", "let drawingCode = 17\n"),
+            ("Shelf.swift", "func decoy_noise() { print(91) }\n"),
+        ]
+        let records = try files.map { path, text in
+            try text.write(to: root.appendingPathComponent(path), atomically: true, encoding: .utf8)
+            return FileIndexRecord(path: path, hash: path, size: text.utf8.count,
+                                   lastModified: 0, language: "swift", searchableText: text)
+        }
+        let board = ContextBoardBuilder.build(projectPath: root.path, records: records)
+        let pack = TurnContextCompiler.compile(
+            message: """
+            Цель: проверка
 
+            План:
+            1. [in_progress] Изучить glyph
+            2. [todo] Изучить decoy_noise
+
+            Последний ответ модели:
+            decoy_noise
+            """,
+            board: board, projectRoot: root.path, maxFiles: 1
+        )
+        #expect(pack.manifest.included == ["Glyph.swift"])
+        #expect(pack.sections.contains { $0.title == "Glyph.swift" && $0.body.contains("let drawingCode = 17") })
+        #expect(!pack.sections.contains { $0.title == "Shelf.swift" })
+    }
+
+    @Test("Стадия графа использует компактную сводку запроса")
+    func pipelineLogsBoundedQuery() throws {
         let directSend = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+DirectSend.swift")
         #expect(directSend.contains("graphRequestSummary"))
         #expect(!directSend.contains("\"Запрос к графу: \\(contextQuery)"))

@@ -369,7 +369,7 @@ package class MessageStore: ObservableObject {
             feeds[key] = feed
         }
         // Не даём отложенной записи воскресить удалённое сообщение.
-        streamingWriter.cancel(id: id)
+        streamingWriter.cancel(id: id, sessionID: key)
         if !key.isEmpty {
             updateHistoryFailure(id: id, sessionID: key, failed: false)
         }

@@ -55,11 +55,9 @@ package struct ChatConsolePanel: View {
     /// Единое состояние хода (книга, п. 4.3): фаза рядом со статусом.
     /// Фазы хода приложения (`@Observable`: смена фазы перерисует панель).
     private var phases: TurnPhaseCenter { appState.environment.turnPhases }
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var filterText = ""
     /// Выбранные чипы-фильтры; пусто — показываются все виды строк.
     @State private var kindFilter: Set<ChatConsoleLineKind> = []
-    @State private var cursorOn = true
 
     package init(console: ChatConsole, sessionID: String) {
         self.console = console
@@ -267,15 +265,11 @@ package struct ChatConsolePanel: View {
                 .interfaceFont(size: 11, design: .monospaced)
                 .foregroundColor(color(for: status.tone))
                 .lineLimit(2)
-            Text("█")
-                .interfaceFont(size: 11, design: .monospaced)
-                .foregroundColor(Self.green)
-                .opacity(cursorOn ? 1 : 0)
+            ChatConsoleCursor(color: Self.green)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .task(id: reduceMotion) { await blink() }
     }
 
     /// - Input: SF-символ, подсказка, действие. - Output: зелёная иконка-кнопка.
@@ -326,18 +320,22 @@ package struct ChatConsolePanel: View {
         }
         NSSound.beep()
     }
+}
 
-    /// - Input: none. - Output: none (до отмены задачи).
-    /// - What: мигание курсора раз в 0.6 с; при «уменьшении движения» курсор горит.
-    /// - Dependencies: `reduceMotion`.
-    private func blink() async {
-        guard !reduceMotion else {
-            cursorOn = true
-            return
-        }
-        while !Task.isCancelled {
-            try? await Task.sleep(nanoseconds: 600_000_000)
-            cursorOn.toggle()
-        }
+/// Keep periodic cursor state out of the console panel and its list of log rows.
+private struct ChatConsoleCursor: View {
+    let color: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var visible = true
+
+    var body: some View {
+        Text("█")
+            .interfaceFont(size: 11, design: .monospaced)
+            .foregroundColor(color)
+            .opacity(visible ? 1 : 0)
+            .accessibilityHidden(true)
+            .task(id: reduceMotion) {
+                await ChatConsoleCursorLogic.run(reduceMotion: reduceMotion) { visible = $0 }
+            }
     }
 }

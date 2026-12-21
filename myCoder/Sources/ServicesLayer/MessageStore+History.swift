@@ -134,7 +134,8 @@ extension MessageStore {
         }
         if sessionId == visibleKey { onWillPrependOlder?() }
         objectWillChange.send()
-        feed.messages = fresh + feed.messages
+        let restored = feed.restoreDetachedStreaming(in: fresh)
+        feed.messages = restored + feed.messages
         feed.windowStart = max(0, start - fresh.count)
         feed.hasMoreMessages = page.hasMore
         feed.olderUserMessageCount = dbBridge.userMessageCountBefore(

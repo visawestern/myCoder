@@ -4,7 +4,7 @@
 #
 # Build is build-only: tests never run unless `--with-tests` is passed.
 # `--skip-tests` is accepted as a no-op for backward compatibility.
-# --incremental opts into a separate single-job x86_64 Swift cache.
+# --incremental uses a separate x86_64 Swift cache and the same job setting.
 # A release bump is explicit: ./build-app.sh --bump [patch|minor|major].
 # The selected release operation increments the marketing version once and
 # increments CFBundleVersion once. There is no hidden/double bump.
@@ -88,6 +88,14 @@ done
 
 if [ "$INCREMENTAL" -eq 1 ] && { [ "$PARALLEL" -eq 1 ] || [ "$UNIVERSAL" -eq 1 ]; }; then
     echo "━━━ ❌ --incremental cannot be combined with --parallel or --universal." >&2
+    exit 2
+fi
+
+# An explicit job count must be a positive decimal integer. An empty
+# override keeps the profile default; invalid values never start Swift.
+if [[ -n "${MYCODER_BUILD_JOBS:-}" ]] &&
+    { [[ ! "$MYCODER_BUILD_JOBS" =~ ^[0-9]+$ ]] || [[ "$MYCODER_BUILD_JOBS" != *[1-9]* ]]; }; then
+    echo "━━━ ❌ MYCODER_BUILD_JOBS must be a positive integer." >&2
     exit 2
 fi
 
@@ -182,12 +190,10 @@ if [ "$PARALLEL" -eq 1 ]; then
     # Явный запрос количества потоков (например, MYCODER_BUILD_JOBS=14)
     # важнее числа ядер: на машине с большим CPU сборка иначе забирает всё.
     CORES="${MYCODER_BUILD_JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 8)}"
-    BUILD_ARGS="--jobs $CORES"
     OPT_FLAG="-O"
     echo "    (parallel: $CORES jobs, -O optimization)"
 else
     CORES="${MYCODER_BUILD_JOBS:-16}"
-    BUILD_ARGS="--jobs $CORES"
     OPT_FLAG="-Onone"
     echo "    (incremental: $CORES jobs, -Onone)"
 fi
@@ -207,7 +213,7 @@ build_release_for() {
     # A stable SwiftPM build directory per architecture keeps the dependency
     # graph intact. Always let SwiftPM validate changed inputs and importers.
     if ! swift build -c release --product "$APP_NAME" --triple "$triple" \
-        $BUILD_ARGS $DISABLE_SPM_SANDBOX \
+        --jobs "$CORES" $DISABLE_SPM_SANDBOX \
         -Xswiftc -no-whole-module-optimization -Xswiftc "$OPT_FLAG" \
         -Xswiftc -incremental -Xswiftc -enable-batch-mode "$@"; then
         echo ""

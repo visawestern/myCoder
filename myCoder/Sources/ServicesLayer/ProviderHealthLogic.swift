@@ -111,10 +111,15 @@ package enum ProviderHealthLogic {
         case .ok:
             return L.t("working")
         case .limited(let until, let claimed):
-            var text = L.t("limit, check in %@", countdown(until, now))
-            if let claimed, claimed > now {
-                text += " · " + L.t("provider: reset in %@ (not used)",
-                                    ModelRotationLogic.humanDuration(claimed.timeIntervalSince(now)))
+            let remaining = until.timeIntervalSince(now)
+            var text = remaining.isFinite && remaining > 0
+                ? L.t("limit, check in %@", countdown(until, now))
+                : L.t("Limit reached; awaiting a fresh provider response")
+            if let claimed, claimed.timeIntervalSinceReferenceDate.isFinite {
+                // The tooltip stops refreshing at the local deadline. A fixed
+                // reported time cannot freeze as a misleading countdown.
+                text += " · " + L.t("provider reported reset at %@ (not used)",
+                                    claimed.formatted(date: .abbreviated, time: .shortened))
             }
             return text
         case .keyRejected:

@@ -17,7 +17,12 @@
 # Примеры:
 #   ./scripts/run-manual-tests.sh
 #   MIMO_LIVE_TESTS=1 ./scripts/run-manual-tests.sh
-#   MIMO_CLIPBOARD_PROBE=1 ./scripts/run-manual-tests.sh --filter LiveClipboardProbe
+#
+# Передача дополнительного --filter раннеру не сужает выборку:
+# SwiftPM объединяет фильтры через OR. Для одного набора передайте
+# SwiftPM единственный фильтр, который включает имя тестового модуля:
+#   MYCODER_MANUAL_TESTS=1 MIMO_CLIPBOARD_PROBE=1 swift test --jobs 8 \
+#     --disable-sandbox --filter '^myCoderManualTests\.LiveClipboardProbeTests/'
 # ═══════════════════════════════════════════════════════════════
 set -euo pipefail
 

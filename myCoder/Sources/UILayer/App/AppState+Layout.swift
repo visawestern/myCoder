@@ -29,8 +29,7 @@ extension AppState {
         set { layout.sidebarVisible = newValue }
     }
 
-    /// Связь с провайдерами; кэш статуса выбранного провайдера живёт своим
-    /// сроком (`providerConnectedCacheTTL`), как и раньше.
+    /// Последние результаты проверки; выбранный статус читает их через `ProviderStatusState`.
     package var providerConnectivity: [String: Bool] {
         get { providerStatus.connectivity }
         set { providerStatus.connectivity = newValue }

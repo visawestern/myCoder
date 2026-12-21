@@ -30,6 +30,51 @@ struct ProviderConnectionValidationLogicTests {
         #expect(ProviderConnectionValidationLogic.modelIDs(from: body) == ["gpt-test", "qwen-coder"])
     }
 
+    @Test("Combined model dialects retain exact direct IDs and caps under the displayed IDs")
+    func combinedModelIDsAndOutputCapsAgree() {
+        let body = Data("""
+        {
+          "data": [
+            {"id":" models/direct ","max_output_tokens":2048},
+            {"id":"models/exact","max_output_tokens":256},
+            {"id":"collision","max_output_tokens":3072},
+            {"id":"collision","max_output_tokens":0},
+            {"id":"  ","name":"not-an-advertised-id","max_output_tokens":37}
+          ],
+          "models": [
+            {"id":"  ","name":" models/alpha ","max_output_tokens":"512"},
+            {"name":"models/collision","max_output_tokens":128},
+            {"name":"models/alt-only","top_provider":{"max_completion_tokens":1024}},
+            {"name":"models/","max_output_tokens":99}
+          ]
+        }
+        """.utf8)
+        #expect(ProviderConnectionValidationLogic.modelIDs(from: body)
+                == ["alpha", "alt-only", "collision", "models/direct", "models/exact"])
+        #expect(ModelOutputLimitLogic.outputLimits(fromModelsResponse: body)
+                == ["alpha": 512, "alt-only": 1024, "collision": 3072, "models/direct": 2048, "models/exact": 256])
+    }
+
+    @Test("An empty primary array does not hide the alternate output cap")
+    func emptyPrimaryArrayStillProvidesCap() {
+        let body = Data(#"{"data":[],"models":[{"id":"models/chat","max_output_tokens":1024}]}"#.utf8)
+        #expect(ProviderConnectionValidationLogic.modelIDs(from: body) == ["chat"])
+        #expect(ModelOutputLimitLogic.outputLimits(fromModelsResponse: body) == ["chat": 1024])
+    }
+
+    @Test("Legacy names can provide metadata but cannot override an advertised ID")
+    func legacyCatalogMetadataDoesNotOverrideRealModelID() {
+        let body = Data("""
+        {"data":[
+          {"id":"actual","max_output_tokens":4096},
+          {"name":"models/actual","max_output_tokens":7},
+          {"name":"models/manual","max_output_tokens":16}
+        ]}
+        """.utf8)
+        #expect(ProviderConnectionValidationLogic.modelIDs(from: body) == ["actual"])
+        #expect(ModelOutputLimitLogic.outputLimits(fromModelsResponse: body) == ["actual": 4096, "manual": 16])
+    }
+
     @Test("empty model list is not connected")
     func emptyModelsFail() {
         let body = Data(#"{"data":[]}"#.utf8)

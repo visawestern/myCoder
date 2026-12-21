@@ -1,10 +1,22 @@
 import SwiftUI
 
+private struct ChatExportWindowKey: EnvironmentKey {
+    static let defaultValue: UUID? = nil
+}
+
+extension EnvironmentValues {
+    var chatExportWindowID: UUID? {
+        get { self[ChatExportWindowKey.self] }
+        set { self[ChatExportWindowKey.self] = newValue }
+    }
+}
+
 package struct ContentView: View {
     package init() {}
 
     @EnvironmentObject package var appState: AppState
     @State private var apiPendingMessage: String?
+    @State private var chatExportWindowID = UUID()
     /// Стартовый сплеш (1.5 с): ток по дорожкам логотипа, затем растворение.
     @State private var showSplash = SplashTimeline.isEnabled()
 
@@ -98,6 +110,7 @@ package struct ContentView: View {
             .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
             .layoutPriority(-1)
+            .environment(\.chatExportWindowID, chatExportWindowID)
             
             // Правая панель — только внутри открытого чата: на стартовом
             // экране (чат не выбран) там чужие цель/план/терминал другого

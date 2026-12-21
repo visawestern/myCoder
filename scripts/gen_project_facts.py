@@ -5,14 +5,14 @@
 репозиторию и сверяет с ними README.md и TECHNICAL_SPECIFICATION.md.
 
   python3 scripts/gen_project_facts.py            # напечатать факты
-  python3 scripts/gen_project_facts.py --write    # обновить docs/project-facts.json и README
+  python3 scripts/gen_project_facts.py --write    # обновить JSON, README и граф в ТЗ
   python3 scripts/gen_project_facts.py --check    # страж: упасть при расхождении
 
 `--check` не нужен Swift: он сравнивает docs/project-facts.json с кодом
 (модули и версии — точно, счётчики — ±5%, как ProjectFactsTests) и проверяет,
-что README/ТЗ называют текущие swift-tools-version, минимальную macOS и число
-таргетов, не обещают режим Swift 6 и ссылаются только на существующие скрипты
-и документы, а scripts/run-tests-only.sh гоняет все автоматические тестовые цели.
+что README/ТЗ называют текущие swift-tools-version и минимальную macOS,
+архитектурная таблица ТЗ совпадает с манифестом, ссылки существуют, а
+scripts/run-tests-only.sh гоняет все автоматические тестовые цели.
 """
 import json
 import os
@@ -28,7 +28,7 @@ FACTS = ROOT / "docs" / "project-facts.json"
 DOCS = ("README.md", "TECHNICAL_SPECIFICATION.md")
 MANUAL_TEST_TARGET = "myCoderManualTests"
 COUNTERS = ("sourceFiles", "sourceLines", "testAttributes", "testSuites")
-EXACT = ("modules", "swiftToolsVersion", "minimumMacOS", "swiftLanguageMode",
+EXACT = ("modules", "targetGraph", "swiftToolsVersion", "minimumMacOS", "swiftLanguageMode",
          "automaticTestTargets", "strictConcurrencyTargets")
 
 
@@ -49,6 +49,8 @@ def source_files():
 
 def target_blocks(text):
     """Пары (вид, имя, текст объявления) для каждого таргета Package.swift."""
+    token = re.compile(r'"(?:\\.|[^"\\])*"|/\*.*?\*/|//[^\n]*', re.S)
+    text = token.sub(lambda match: match.group() if match.group().startswith('"') else " ", text)
     pattern = re.compile(r'\.(target|executableTarget|testTarget)\(\s*name:\s*"([^"]+)"')
     found = list(pattern.finditer(text))
     blocks = []
@@ -58,6 +60,30 @@ def target_blocks(text):
     return blocks
 
 
+def target_definition(kind, name, body):
+    """Parse the manifest's explicit target paths and supported dependency spellings."""
+    path = re.search(r'\bpath:\s*"([^"]+)"', body)
+    dependency_list = re.search(r"\bdependencies\s*:\s*\[([^\]]*)\]", body)
+    if not dependency_list and re.search(r"\bdependencies\s*:", body):
+        raise ValueError(f"Package.swift: {name}: ожидался явный список зависимостей")
+    entries = dependency_list.group(1) if dependency_list else ""
+    item = re.compile(
+        r'\s*(?:"([^"]+)"|\.(?:byName|target)\(\s*name:\s*"([^"]+)"\s*\)'
+        r'|\.product\(\s*name:\s*"([^"]+)"\s*,\s*package:\s*"([^"]+)"\s*\))\s*(?:,|$)'
+    )
+    dependencies = []
+    while entries.strip():
+        match = item.match(entries)
+        if not match:
+            raise ValueError(f"Package.swift: {name}: неизвестная форма зависимости: {entries.strip()!r}")
+        literal, local, product, package = match.groups()
+        dependencies.append(literal or local or f"{product} ({package})")
+        entries = entries[match.end():]
+    default_path = f"{'Tests' if kind == 'testTarget' else 'Sources'}/{name}"
+    return {"name": name, "kind": kind, "path": path.group(1) if path else default_path,
+            "dependencies": dependencies}
+
+
 def package_facts(text):
     tools = re.search(r"swift-tools-version:\s*([0-9.]+)", text)
     macos = re.search(r'\.macOS\("([0-9.]+)"\)', text) or re.search(r"\.macOS\(\.v([0-9_]+)\)", text)
@@ -65,6 +91,7 @@ def package_facts(text):
     blocks = target_blocks(text)
     return {
         "modules": sorted({name for _, name, _ in blocks}),
+        "targetGraph": [target_definition(kind, name, body) for kind, name, body in blocks],
         "swiftToolsVersion": tools.group(1) if tools else None,
         "minimumMacOS": macos.group(1).replace("_", ".") if macos else None,
         # None = пакетный режим языка по умолчанию для swift-tools-version (Swift 5).
@@ -101,6 +128,14 @@ def compare_facts(live, stored):
     problems = []
     for key in EXACT:
         if live.get(key) != stored.get(key):
+            if key == "targetGraph":
+                expected = {target["name"]: target for target in live[key]}
+                actual = {target["name"]: target for target in stored.get(key, [])}
+                changes = sorted(name for name in expected.keys() | actual.keys()
+                                 if expected.get(name) != actual.get(name))
+                detail = ", ".join(changes) or "порядок целей"
+                problems.append(f"{key}: в {FACTS.name} расходятся определения: {detail}")
+                continue
             problems.append(f"{key}: в коде {live.get(key)!r}, в {FACTS.name} {stored.get(key)!r}")
     for key in COUNTERS:
         if not within_five_percent(live[key], stored.get(key, 0)):
@@ -109,6 +144,8 @@ def compare_facts(live, stored):
 
 
 SUMMARY = "<!-- project-facts -->"
+ARCH_START = "<!-- project-architecture:start -->"
+ARCH_END = "<!-- project-architecture:end -->"
 
 
 def readme_summary(facts):
@@ -125,9 +162,35 @@ def refresh_summary(text, facts):
     return updated
 
 
+def architecture_table(facts):
+    """Canonical architecture table in manifest order, not a second hand-maintained topology."""
+    rows = [ARCH_START, "| Цель | Тип SwiftPM | Каталог | Прямые зависимости |", "|---|---|---|---|"]
+    for target in facts["targetGraph"]:
+        deps = ", ".join(f"`{dep}`" for dep in target["dependencies"]) or "—"
+        rows.append(f"| `{target['name']}` | `{target['kind']}` | `{target['path']}` | {deps} |")
+    return "\n".join(rows + [ARCH_END])
+
+
+def refresh_architecture(text, facts):
+    pattern = re.escape(ARCH_START) + r"\n.*?^" + re.escape(ARCH_END) + r"$"
+    updated, count = re.subn("^" + pattern, lambda _: architecture_table(facts), text, flags=re.M | re.S)
+    if count != 1 or text.count(ARCH_START) != 1 or text.count(ARCH_END) != 1:
+        raise ValueError(f"TECHNICAL_SPECIFICATION.md: ожидается одна пара {ARCH_START} и {ARCH_END}")
+    return updated
+
+
+def check_architecture(text, facts):
+    try:
+        if refresh_architecture(text, facts) != text:
+            return ["TECHNICAL_SPECIFICATION.md: граф целей или зависимостей не совпадает с Package.swift"]
+    except ValueError as error:
+        return [str(error)]
+    return []
+
+
 def referenced_paths(text):
-    """Пути scripts/…, docs/… и ./build-app.sh, которые документ называет."""
-    paths = set(re.findall(r"(?:(?<=\./)|(?<![\w/.-]))((?:scripts|docs)/[\w./-]*[\w/])", text))
+    """Пути scripts/…, docs/…, vendor/… и ./build-app.sh, которые документ называет."""
+    paths = set(re.findall(r"(?:(?<=\./)|(?<![\w/.-]))((?:scripts|docs|vendor)/[\w./-]*[\w/])", text))
     if "./build-app.sh" in text:
         paths.add("build-app.sh")
     return sorted(paths)
@@ -193,6 +256,7 @@ def check():
                 problems.append("README.md: обнови строку статистики из docs/project-facts.json")
         if name == "TECHNICAL_SPECIFICATION.md":
             problems += check_target_count(text, live)
+            problems += check_architecture(text, live)
     problems += check_test_runner((ROOT / "scripts" / "run-tests-only.sh").read_text(), live)
     return problems
 
@@ -211,10 +275,13 @@ def main():
     text = json.dumps(facts, indent=2, ensure_ascii=False) + "\n"
     if "--write" in sys.argv:
         readme = ROOT / "README.md"
+        spec = ROOT / "TECHNICAL_SPECIFICATION.md"
         updated = refresh_summary(readme.read_text(), facts)
+        updated_spec = refresh_architecture(spec.read_text(), facts)
         FACTS.write_text(text)
         readme.write_text(updated)
-        print(f"written {FACTS.relative_to(ROOT)} and {readme.name}")
+        spec.write_text(updated_spec)
+        print(f"written {FACTS.relative_to(ROOT)}, {readme.name} and {spec.name}")
     print(text, end="")
     return 0
 

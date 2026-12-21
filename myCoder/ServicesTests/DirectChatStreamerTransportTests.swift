@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import MyCoderTestSupport
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
@@ -14,6 +15,10 @@ import Foundation
 @MainActor
 @Suite("Direct chat streaming — transport (URLSession DI)")
 struct DirectChatStreamerTransportTests {
+
+    // The transport host routes canned responses; it is not a preference name.
+    // A fresh fixture per test avoids reading .standard or leaving host-named domains.
+    private let quotaDefaults = TestDefaults("direct-stream-transport")
 
     private struct Scenario {
         let status: Int
@@ -134,7 +139,7 @@ struct DirectChatStreamerTransportTests {
                                  body: Data("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n".utf8))
         let result = try await DirectChatStreamer.stream(
             baseURL: "https://\(host)/v1/", apiKey: nil, model: "m",
-            messages: [message("hi")], quotaGate: nil, session: fakeSession(),
+            messages: [message("hi")], quotaGate: nil, quotaDefaults: quotaDefaults, session: fakeSession(),
             onUpdate: { _ in })
         #expect(result.content == "ok")
     }
@@ -155,7 +160,7 @@ struct DirectChatStreamerTransportTests {
         let result = try await DirectChatStreamer.stream(
             baseURL: "http://\(host)/v1",
             apiKey: "k", model: "m", messages: [message("hi")],
-            quotaGate: nil, quotaProviders: [],
+            quotaGate: nil, quotaProviders: [], quotaDefaults: quotaDefaults,
             session: fakeSession(),
             onUpdate: { updates.append($0.content) })
 
@@ -173,7 +178,7 @@ struct DirectChatStreamerTransportTests {
             _ = try await DirectChatStreamer.stream(
                 baseURL: "http://\(host)/v1",
                 apiKey: nil, model: "m", messages: [message("hi")],
-                quotaGate: nil, quotaProviders: [],
+                quotaGate: nil, quotaProviders: [], quotaDefaults: quotaDefaults,
                 session: fakeSession(),
                 onUpdate: { _ in })
             Issue.record("ожидалась HTTP-ошибка")
@@ -196,7 +201,7 @@ struct DirectChatStreamerTransportTests {
             _ = try await DirectChatStreamer.stream(
                 baseURL: "http://\(host)/v1",
                 apiKey: nil, model: "m", messages: [message("hi")],
-                quotaGate: nil, quotaProviders: [],
+                quotaGate: nil, quotaProviders: [], quotaDefaults: quotaDefaults,
                 session: fakeSession(),
                 onUpdate: { _ in })
             Issue.record("ожидалась пустая ошибка")
@@ -217,7 +222,7 @@ struct DirectChatStreamerTransportTests {
             baseURL: "http://\(host)/v1",
             apiKey: nil, model: "m", messages: [message("hi")],
             retrySleep: { _ in },
-            quotaGate: nil, quotaProviders: [],
+            quotaGate: nil, quotaProviders: [], quotaDefaults: quotaDefaults,
             session: fakeSession(),
             onNotice: { notices.append($0) },
             onUpdate: { _ in })
@@ -245,7 +250,7 @@ struct DirectChatStreamerTransportTests {
         var notices: [String] = []
         let result = try await DirectChatStreamer.stream(
             baseURL: "http://\(host)/v1", apiKey: nil, model: "m", messages: history,
-            retrySleep: { _ in }, quotaGate: nil, quotaProviders: [],
+            retrySleep: { _ in }, quotaGate: nil, quotaProviders: [], quotaDefaults: quotaDefaults,
             session: fakeSession(), onNotice: { notices.append($0) }, onUpdate: { _ in })
         #expect(result.content == "ok")
         #expect(FakeSSEProtocol.requestCount(host: host) == 2)
@@ -268,7 +273,7 @@ struct DirectChatStreamerTransportTests {
         let result = try await DirectChatStreamer.stream(
             baseURL: "http://\(host)/v1", apiKey: nil, model: "m", messages: [message("hi")],
             tools: [ToolSchema(name: "read_file", description: "", parameters: ["type": "object"])],
-            retrySleep: { _ in }, quotaGate: nil, quotaProviders: [],
+            retrySleep: { _ in }, quotaGate: nil, quotaProviders: [], quotaDefaults: quotaDefaults,
             session: fakeSession(), onUpdate: { _ in })
         #expect(result.content == "ok")
         for (index, expected) in [nil, 4096, 2048].enumerated() {
@@ -289,7 +294,7 @@ struct DirectChatStreamerTransportTests {
         let result = try await DirectChatStreamer.stream(
             baseURL: "http://\(host)/v1", apiKey: nil, model: "m", messages: [message("hi")],
             parameters: ModelCallParameters(maxTokens: 4096),
-            retrySleep: { _ in }, quotaGate: nil, quotaProviders: [],
+            retrySleep: { _ in }, quotaGate: nil, quotaProviders: [], quotaDefaults: quotaDefaults,
             session: fakeSession(), onUpdate: { _ in })
         #expect(result.content == "ok")
         #expect(FakeSSEProtocol.requestCount(host: host) == 2)
@@ -312,7 +317,7 @@ struct DirectChatStreamerTransportTests {
             baseURL: "http://\(host)/v1", apiKey: nil, model: "m", messages: [message("hi")],
             parameters: ModelCallParameters(maxTokens: 4096),
             tools: [ToolSchema(name: "read_file", description: "", parameters: ["type": "object"])],
-            retrySleep: { _ in }, quotaGate: nil, quotaProviders: [],
+            retrySleep: { _ in }, quotaGate: nil, quotaProviders: [], quotaDefaults: quotaDefaults,
             session: fakeSession(), onNotice: { notices.append($0) }, onUpdate: { _ in })
         #expect(result.content == "ok")
         #expect(FakeSSEProtocol.requestCount(host: host) == 3)
@@ -340,7 +345,7 @@ struct DirectChatStreamerTransportTests {
         var lines: [String] = []
         let result = try await DirectChatStreamer.stream(
             baseURL: "http://\(host)/v1", apiKey: nil, model: "m", messages: [message("hi")],
-            retrySleep: { _ in }, quotaGate: nil, quotaProviders: [],
+            retrySleep: { _ in }, quotaGate: nil, quotaProviders: [], quotaDefaults: quotaDefaults,
             session: fakeSession(), onConsole: { lines.append($0) }, onUpdate: { _ in })
         #expect(result.content == "Hello world!")
         #expect(result.finishReason == nil)
@@ -362,7 +367,7 @@ struct DirectChatStreamerTransportTests {
         var lines: [String] = []
         let result = try await DirectChatStreamer.stream(
             baseURL: "http://\(host)/v1", apiKey: nil, model: "m", messages: [message("hi")],
-            quotaGate: nil, quotaProviders: [], session: fakeSession(),
+            quotaGate: nil, quotaProviders: [], quotaDefaults: quotaDefaults, session: fakeSession(),
             onConsole: { lines.append($0) }, onUpdate: { _ in })
         #expect(result.content == "same fragment")
         #expect(result.finishReason == "length")
@@ -388,7 +393,7 @@ struct DirectChatStreamerTransportTests {
         let result = try await DirectChatStreamer.stream(
             baseURL: "http://\(host)/v1", apiKey: nil, model: "m",
             messages: [message("hi")],
-            retrySleep: { _ in }, quotaGate: nil, quotaProviders: [],
+            retrySleep: { _ in }, quotaGate: nil, quotaProviders: [], quotaDefaults: quotaDefaults,
             session: fakeSession(), onUpdate: { _ in })
         #expect(result.toolCalls.count == 1)
         #expect(result.toolCalls.first?.name == "write_file")
@@ -408,7 +413,7 @@ struct DirectChatStreamerTransportTests {
             baseURL: "http://\(host)/v1", apiKey: nil, model: "m",
             messages: [message("hi")],
             tools: [ToolSchema(name: "read_file", description: "", parameters: ["type": "object"])],
-            retrySleep: { _ in }, quotaGate: nil, quotaProviders: [],
+            retrySleep: { _ in }, quotaGate: nil, quotaProviders: [], quotaDefaults: quotaDefaults,
             session: fakeSession(), onNotice: { notices.append($0) }, onUpdate: { _ in })
         #expect(result.content == "ok")
         #expect(FakeSSEProtocol.requestCount(host: host) == 2)
@@ -430,13 +435,12 @@ struct DirectChatStreamerTransportTests {
         FakeSSEProtocol.register(host: host, status: 200, body: Data((frames.joined(separator: "\n\n") + "\n\n").utf8))
         let session = fakeSession()
         defer { session.finishTasksAndInvalidate() }
-        let defaults = try #require(UserDefaults(suiteName: host))
         let warning = L.t("The provider reported a stream error. The answer may be incomplete.")
         var notices: [String] = []
         var lastUpdate = ""
         let result = try await DirectChatStreamer.stream(
             baseURL: "https://\(host)/v1", apiKey: nil, model: "fixture",
-            messages: [message("hi")], quotaGate: nil, quotaProviders: [], quotaDefaults: defaults,
+            messages: [message("hi")], quotaGate: nil, quotaProviders: [], quotaDefaults: quotaDefaults,
             session: session, onNotice: {
                 #expect(lastUpdate == "Частичный ответ ")
                 notices.append($0)
@@ -461,12 +465,11 @@ struct DirectChatStreamerTransportTests {
         ])
         let session = fakeSession()
         defer { session.finishTasksAndInvalidate() }
-        let defaults = try #require(UserDefaults(suiteName: host))
         var notices: [String] = []
         let result = try await DirectChatStreamer.stream(
             baseURL: "https://\(host)/v1", apiKey: nil, model: "fixture",
             messages: [message("hi")], retrySleep: { _ in }, quotaGate: nil, quotaProviders: [],
-            quotaDefaults: defaults, session: session, onNotice: { notices.append($0) }, onUpdate: { _ in })
+            quotaDefaults: quotaDefaults, session: session, onNotice: { notices.append($0) }, onUpdate: { _ in })
         #expect(result.content == "Начало готово.")
         #expect(result.finishReason == "stop")
         #expect(result.wireEvidence == .cleanTerminal)
@@ -486,11 +489,10 @@ struct DirectChatStreamerTransportTests {
                                  body: Data((frame + "\n\n" + error + "\n\ndata: [DONE]\n\n").utf8))
         let session = fakeSession()
         defer { session.finishTasksAndInvalidate() }
-        let defaults = try #require(UserDefaults(suiteName: host))
         var notices: [String] = []
         let result = try await DirectChatStreamer.stream(
             baseURL: "https://\(host)/v1", apiKey: nil, model: "fixture",
-            messages: [message("hi")], quotaGate: nil, quotaProviders: [], quotaDefaults: defaults,
+            messages: [message("hi")], quotaGate: nil, quotaProviders: [], quotaDefaults: quotaDefaults,
             session: session, onNotice: { notices.append($0) }, onUpdate: { _ in })
         #expect(result.content.isEmpty)
         #expect(result.toolCalls.count == (nativeOnly ? 1 : 0))
@@ -505,7 +507,7 @@ struct DirectChatStreamerTransportTests {
             _ = try await DirectChatStreamer.stream(
                 baseURL: "http://bad host with space", apiKey: nil, model: "m",
                 messages: [message("hi")],
-                quotaGate: nil, quotaProviders: [],
+                quotaGate: nil, quotaProviders: [], quotaDefaults: quotaDefaults,
                 session: fakeSession(),
                 onUpdate: { _ in })
             Issue.record("ожидалась transport-ошибка")

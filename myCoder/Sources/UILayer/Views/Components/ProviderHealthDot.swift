@@ -55,12 +55,14 @@ package struct ProviderHealthDot: View {
     /// - What: freshness does not write provider health or schedule a network check.
     /// - Dependencies: ProviderHealthLevel, helpText.
     private func indicator(level: ProviderHealthLevel, state: ProviderHealthState?, now: Date) -> some View {
-        Circle()
+        let label = helpText(state: state, now: now)
+        return Circle()
             .fill(level == .unknown
                 ? (fallbackConnected == true ? Color.mimo.success : Color.mimo.error)
                 : level.color)
             .frame(width: size, height: size)
-            .help(helpText(state: state, now: now))
+            .help(label)
+            .accessibilityLabel(Text(label))
     }
 
     /// - Input: состояние провайдера и момент обновления точки.

@@ -34,6 +34,7 @@ package struct ComposerDraftSnapshot {
 
 package struct ChatPanelView: View {
     @EnvironmentObject package var appState: AppState
+    @Environment(\.chatExportWindowID) package var chatExportWindowID
     @StateObject package var messageStore: MessageStore
     @StateObject package var messageQueue = MessageQueue()
     @StateObject package var attachmentStore = MessageAttachmentStore()

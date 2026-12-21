@@ -33,22 +33,33 @@ package protocol MCPSession: AnyObject, Sendable {
 /// Книга, п. 4.2 — одно из трёх оставшихся исключений `@unchecked Sendable`.
 /// Вызов синхронный и блокирует поток до ответа сервера или таймаута; для
 /// этого нужно ожидание с сигналом (`NSCondition.wait(until:)`), которого у
-/// `Mutex` нет. Поэтому `pending` живёт под `condition`, а `nextID` и порядок
+/// `Mutex` нет. Поэтому `pending` и `closed` живут под `condition`, а `nextID` и порядок
 /// запрос/ответ — под `requestLock`; буфер stdout переведён на `Mutex`.
 /// `Process`/`FileHandle` не `Sendable`, но после `init` только читаются.
 /// Тест: `ServicesTests/StdioMCPSessionConcurrencyTests`.
 package final class StdioMCPSession: MCPSession, @unchecked Sendable {
     package let serverID: String
-    package var isAlive: Bool { process.isRunning }
+    package var isAlive: Bool { !isClosed && process.isRunning }
     private let initialized = Mutex(false)
     private let process = Process()
     private let inputHandle: FileHandle
     private let requestLock = NSLock()
     private let condition = NSCondition()
     private var pending: [Int: String] = [:]
+    private var closed = false
     private let buffer = Mutex(Data())
     private var nextID = 1
     private let timeout: TimeInterval
+
+    private var isClosed: Bool {
+        condition.lock()
+        defer { condition.unlock() }
+        return closed
+    }
+
+    private var closedError: MCPCallError {
+        .notConnected("канал к \(serverID) закрыт")
+    }
 
     package init(server: MCPServerEntry, timeout: TimeInterval) throws {
         self.serverID = server.id
@@ -119,8 +130,10 @@ package final class StdioMCPSession: MCPSession, @unchecked Sendable {
         for line in lines {
             guard let id = Self.responseID(of: line) else { continue }
             condition.lock()
-            pending[id] = line
-            condition.signal()
+            if !closed {
+                pending[id] = line
+                condition.signal()
+            }
             condition.unlock()
         }
     }
@@ -130,6 +143,7 @@ package final class StdioMCPSession: MCPSession, @unchecked Sendable {
     /// - What: пишет одну JSON-строку в stdin процесса.
     /// - Dependencies: нет.
     private func writeLine(_ object: JSONValue) throws {
+        guard !isClosed else { throw closedError }
         guard let line = MCPJSONRPC.encodeLine(object) else {
             throw MCPCallError.invalidResponse("не сериализуется запрос к \(serverID)")
         }
@@ -137,6 +151,7 @@ package final class StdioMCPSession: MCPSession, @unchecked Sendable {
         do {
             try inputHandle.write(contentsOf: data)
         } catch {
+            if isClosed { throw closedError }
             throw MCPCallError.timeout("канал к \(serverID) закрыт: \(error.localizedDescription)")
         }
     }
@@ -153,14 +168,15 @@ package final class StdioMCPSession: MCPSession, @unchecked Sendable {
         try writeLine(MCPJSONRPC.requestObject(id: id, method: method, params: params))
         let deadline = Date().addingTimeInterval(timeout)
         condition.lock()
-        while pending[id] == nil {
-            if !condition.wait(until: deadline) {
-                condition.unlock()
+        defer { condition.unlock() }
+        while !closed, pending[id] == nil {
+            // The state may have changed between the deadline and the wait
+            // reacquiring the lock. Prefer the completed response or closure.
+            if !condition.wait(until: deadline), !closed, pending[id] == nil {
                 throw MCPCallError.timeout("\(serverID): нет ответа на \(method) за \(Int(timeout)) с")
             }
         }
-        let response = pending.removeValue(forKey: id) ?? "{}"
-        condition.unlock()
+        guard !closed, let response = pending.removeValue(forKey: id) else { throw closedError }
         return response
     }
 
@@ -214,10 +230,19 @@ package final class StdioMCPSession: MCPSession, @unchecked Sendable {
 
     /// - Input: `terminate` — нет входов.
     /// - Output: нет.
-    /// - What: завершает процесс сервера (stdio) / ничего (HTTP).
-    /// - Dependencies: нет.
+    /// - What: closes the session and wakes the request before terminating the process.
+    /// - Dependencies: NSCondition, Process.
     package func terminate() {
-        if process.isRunning { process.terminate() }
+        condition.lock()
+        let wasOpen = !closed
+        if wasOpen {
+            closed = true
+            pending.removeAll()
+            condition.broadcast()
+        }
+        condition.unlock()
+        // Do not take requestLock: the pending request holds it during wait.
+        if wasOpen, process.isRunning { process.terminate() }
     }
 }
 

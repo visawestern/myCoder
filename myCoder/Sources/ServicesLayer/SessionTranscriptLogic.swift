@@ -36,7 +36,7 @@ package enum SessionTranscriptLogic {
     /// - Input: `message` — Message
     /// - Output: String
     /// - What: Content plus tool interactions, with secrets removed before formatting.
-    /// - Dependencies: `Message`, `SecretRedactor`.
+    /// - Dependencies: `Message`, `SecretRedactor`, `RawDiagnosticRedaction`.
     package static func bodyText(for message: Message) -> String {
         var chunks: [String] = []
         let content = SecretRedactor.redact(message.content).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -46,9 +46,9 @@ package enum SessionTranscriptLogic {
             switch part {
             case .toolCall(let name, let args, let result, _):
                 var line = "`tool: \(SecretRedactor.redact(name))`"
-                if !args.isEmpty { line += " \(SecretRedactor.redact(args))" }
+                if !args.isEmpty { line += " \(RawDiagnosticRedaction.redact(args))" }
                 if let result, !result.isEmpty {
-                    line += "\n```\n\(SecretRedactor.redact(result))\n```"
+                    line += "\n```\n\(RawDiagnosticRedaction.redact(result))\n```"
                 }
                 chunks.append(line)
             case .image:

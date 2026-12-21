@@ -381,7 +381,22 @@ package final class ProjectDatabaseManager {
 
     // MARK: - Pool
 
-    private static let pool = Mutex<[String: ProjectDatabaseManager]>([:])
+    private struct PoolKey: Hashable {
+        let projectPath: String
+        let databasePath: String
+
+        /// - Input: normalized project path and the owner’s home directory.
+        /// - Output: pool key for the SQLite file this call will actually open.
+        /// - What: keeps equal project paths in distinct database files independent.
+        /// - Dependencies: `currentDatabaseURL`, `ChatSession.normalizedPath`.
+        init(projectPath: String, homeDirectory: URL) {
+            self.projectPath = projectPath
+            self.databasePath = ChatSession.normalizedPath(
+                ProjectDatabaseManager.currentDatabaseURL(homeDirectory: homeDirectory).path)
+        }
+    }
+
+    private static let pool = Mutex<[PoolKey: ProjectDatabaseManager]>([:])
 
     // Foundation on macOS can return the system temporary directory even when
     // the test launcher overrides TMPDIR. Only consulted inside the test runner.
@@ -396,7 +411,7 @@ package final class ProjectDatabaseManager {
     /// Returns the pooled manager for `path`, opening and caching a new one
     /// if none exists yet. Safe to call repeatedly with equivalent paths
     /// (trailing slashes, `..` components, etc.) — the pool key is always
-    /// the standardized absolute path.
+    /// the standardized absolute project path together with the database file.
     /// Home used by the no-argument `manager(forProjectPath:)`. Production is
     /// always the real home; under the test runner it is an isolated directory
     /// so a legacy caller that forgot to inject a home cannot open (and block
@@ -428,13 +443,14 @@ package final class ProjectDatabaseManager {
     /// - Dependencies: `ProjectDatabaseManager`, `ChatSession.normalizedPath`
     package static func manager(forProjectPath path: String, homeDirectory: URL) throws -> ProjectDatabaseManager {
         let normalized = ChatSession.normalizedPath(path)
+        let key = PoolKey(projectPath: normalized, homeDirectory: homeDirectory)
         return try pool.withLock { pool in
-            if let existing = pool[normalized] {
+            if let existing = pool[key] {
                 existing.touch()
                 return existing
             }
             let created = try open(projectPath: normalized, homeDirectory: homeDirectory)
-            pool[normalized] = created
+            pool[key] = created
             return created
         }
     }
@@ -449,8 +465,8 @@ package final class ProjectDatabaseManager {
     /// - Dependencies: `TimeInterval`
     package static func evictIdle(olderThan interval: TimeInterval = 600, now: Date = Date()) {
         pool.withLock { pool in
-            for (path, manager) in pool where now.timeIntervalSince(manager.lastAccessedAt) > interval {
-                pool.removeValue(forKey: path)
+            for (key, manager) in pool where now.timeIntervalSince(manager.lastAccessedAt) > interval {
+                pool.removeValue(forKey: key)
             }
         }
     }
@@ -464,24 +480,35 @@ package final class ProjectDatabaseManager {
         pool.withLock { $0.removeAll() }
     }
 
-    /// Drop the pooled connection for one specific project path (used before
-    /// restoring a backup, so the restored file is read fresh, not the stale
-    /// inode an open handle may still reference).
-    /// - Input: `projectPath` — String
-    /// - Output: нет
-    /// - What: Drop the pooled connection for one specific project path (used before restoring a backup, so the restored file is read fresh, not the stale inode an open handle may still reference).
-    /// - Dependencies: `ChatSession.normalizedPath`
-    package static func evictProject(projectPath: String) {
+    /// - Input: `projectPath` and an optional owner `homeDirectory`.
+    /// - Output: none.
+    /// - What: invalidates only the owner's connection before restore/delete;
+    ///   omitting the home evicts this project from every file for broad cleanup.
+    /// - Dependencies: `ChatSession.normalizedPath`, `PoolKey`, `pool`.
+    package static func evictProject(projectPath: String, homeDirectory: URL? = nil) {
         let normalized = ChatSession.normalizedPath(projectPath)
-        _ = pool.withLock { $0.removeValue(forKey: normalized) }
+        if let homeDirectory {
+            let key = PoolKey(projectPath: normalized, homeDirectory: homeDirectory)
+            _ = pool.withLock { $0.removeValue(forKey: key) }
+        } else {
+            pool.withLock { pool in
+                for key in pool.keys where key.projectPath == normalized {
+                    pool.removeValue(forKey: key)
+                }
+            }
+        }
     }
 
-    /// - Input: путь проекта.
-    /// - Output: true, если менеджер уже в пуле.
-    /// - What: нормализует путь и проверяет пул под lock.
-    /// - Dependencies: `ChatSession.normalizedPath`, `pool`.
-    package static func isPooled(projectPath: String) -> Bool {
+    /// - Input: `projectPath` and an optional owner `homeDirectory`.
+    /// - Output: whether the corresponding connection is in the pool.
+    /// - What: matches only the owner's file when specified, any owner otherwise.
+    /// - Dependencies: `ChatSession.normalizedPath`, `PoolKey`, `pool`.
+    package static func isPooled(projectPath: String, homeDirectory: URL? = nil) -> Bool {
         let normalized = ChatSession.normalizedPath(projectPath)
-        return pool.withLock { $0[normalized] != nil }
+        if let homeDirectory {
+            let key = PoolKey(projectPath: normalized, homeDirectory: homeDirectory)
+            return pool.withLock { $0[key] != nil }
+        }
+        return pool.withLock { $0.keys.contains { $0.projectPath == normalized } }
     }
 }

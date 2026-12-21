@@ -4,19 +4,36 @@ import MyCoderCore
 import MyCoderStorage
 package class SSEClient {
 
-    package init() {}
+    private let session: URLSession
+
+    package init() { session = Self.sharedSession }
+
+    /// - Input: session factory.
+    /// - Output: client using its normal stream configuration.
+    /// - What: lets tests substitute a local URLProtocol without changing the timeout policy.
+    /// - Dependencies: `makeSession`.
+    package init(sessionFactory: (URLSessionConfiguration) -> URLSession) {
+        session = Self.makeSession(make: sessionFactory)
+    }
+
     private var task: URLSessionDataTask?
     private var streamTask: Task<Void, Never>?
     private var buffer = ""
-    private static let sharedSession: URLSession = {
+    private static let sharedSession = makeSession { URLSession(configuration: $0) }
+
+    /// - Input: session factory.
+    /// - Output: session using the long-running timeout policy.
+    /// - What: a temporarily silent SSE connection waits for the server.
+    /// - Dependencies: `ChatNetworkTimeouts`.
+    private static func makeSession(make: (URLSessionConfiguration) -> URLSession) -> URLSession {
         let config = URLSessionConfiguration.default
         // Модель может молчать 5–20 минут: SSE-поток не обрываем по своему
         // таймауту, ждём закрытия соединения сервером (owner directive
         // 2026-12-03).
         config.timeoutIntervalForRequest = ChatNetworkTimeouts.noTimeout
         config.timeoutIntervalForResource = ChatNetworkTimeouts.noTimeout
-        return URLSession(configuration: config)
-    }()
+        return make(config)
+    }
     
     package var onEvent: ((String, [String: JSONValue]) -> Void)?
     package var isConnected: Bool { streamTask != nil }
@@ -52,7 +69,7 @@ package class SSEClient {
                 // Round 29 R5: use the configured session (long SSE-friendly
                 // timeouts). Round 28 set these timeouts but connect() still
                 // used URLSession.shared, so the configuration never applied.
-                let (bytes, response) = try await Self.sharedSession.bytes(for: request)
+                let (bytes, response) = try await self.session.bytes(for: request)
                 
                 guard let httpResponse = response as? HTTPURLResponse,
                       (200...299).contains(httpResponse.statusCode) else {
@@ -110,17 +127,26 @@ package class SSEClient {
     
     /// - Input: JSON-payload строки.
     /// - Output: нет.
-    /// - What: разбирает JSON и диспатчит событие по type.
-    /// - Dependencies: `JSONValue.decode`.
+    /// - What: разбирает событие; диагностирует сбои без тела кадра и данных декодера.
+    /// - Dependencies: `JSONValue.decode`, `AppLog.reportFailure`.
     private func processDataPayload(_ jsonStr: String) {
-        guard !jsonStr.isEmpty, // пустой data-кадр — не ошибка разбора
-              let json = AppLog.attempt("Parse server event: \(jsonStr.prefix(300))", {
-                  try JSONValue.decode(Data(jsonStr.utf8))
-              }),
-              let payload = json["payload"]?.objectValue,
-              let type = payload["type"]?.stringValue else {
+        guard !jsonStr.isEmpty else { return } // пустой data-кадр — не ошибка разбора
+        let data = Data(jsonStr.utf8)
+        let json: JSONValue
+        do {
+            json = try JSONValue.decode(data)
+        } catch {
+            // A cropped preview may contain part of a registered key, and
+            // decoder diagnostics may repeat arbitrary provider content.
+            AppLog.reportFailure("Parse server event (\(data.count) bytes)", error: EventDecodeFailure.invalidJSON)
             return
         }
+        guard let payload = json["payload"]?.objectValue,
+              let type = payload["type"]?.stringValue else { return }
         onEvent?(type, payload)
+    }
+
+    private enum EventDecodeFailure: Error {
+        case invalidJSON
     }
 }

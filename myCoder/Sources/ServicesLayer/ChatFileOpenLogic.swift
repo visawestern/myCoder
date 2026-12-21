@@ -254,6 +254,16 @@ package enum ChatFileOpenLogic {
         fileOpener(fileURL, applicationURL)
     }
 
+    /// - Input: URL локального HTML-файла, выбранного в результатах хода.
+    /// - Output: нет.
+    /// - What: открывает файл в системном браузере, а не в обработчике .html.
+    /// - Dependencies: TurnArtifactActionLogic.openInBrowser, defaultApplication, fileOpener.
+    package static func openInSystemBrowser(fileURL: URL) {
+        TurnArtifactActionLogic.openInBrowser(fileURL: fileURL, handler: defaultApplication(fileURL:)) { file, browser in
+            open(fileURL: file, applicationURL: browser)
+        }
+    }
+
     /// Показать файл в Finder через шов `revealer`.
     ///
     /// - Input: `fileURL` — файл.

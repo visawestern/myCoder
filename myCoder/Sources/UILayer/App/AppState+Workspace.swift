@@ -161,24 +161,27 @@ extension AppState {
         ) {
             updateProjectFileIndexWatcher(for: selectedWorkspace)
         }
-        guard let workspace = selectedWorkspace else { return }
-
-        // E04 (Раздел 8 п.48): open-time integrity check — a corrupted
-        // per-project DB must surface an offer to restore the latest
-        // backup instead of silently crashing or serving stale data.
-        // Only on a real project switch: the workspace is reassigned on
-        // every click and git refresh, and each check read the whole
-        // database (audit 2026-12-11, F37).
-        let path = workspace.path
+        let path = selectedWorkspace?.path
         if previous?.path != path {
-            let home = registryHomeDirectory
-            Task.detached(priority: .utility) {
-                if case .corrupt(let message) = ProjectOpenIntegrity.checkOnOpen(projectPath: path, homeDirectory: home) {
-                    let alert = ProjectIntegrityAlert(projectPath: path, message: message)
-                    await MainActor.run { self.projectIntegrityAlert = alert }
+            let selection = UUID()
+            git.projectIntegritySelection = selection
+            projectIntegrityAlert = nil
+            if let path {
+                let home = registryHomeDirectory
+                Task.detached(priority: .utility) {
+                    if case .corrupt(let message) = ProjectOpenIntegrity.checkOnOpen(projectPath: path, homeDirectory: home) {
+                        let alert = ProjectIntegrityAlert(
+                            projectPath: path, homeDirectory: home, selection: selection, message: message
+                        )
+                        await MainActor.run {
+                            guard alert.isCurrent(self.git.projectIntegritySelection) else { return }
+                            self.projectIntegrityAlert = alert
+                        }
+                    }
                 }
             }
         }
+        guard let workspace = selectedWorkspace else { return }
 
         navigationLock.lock()
         guard !isNavigatingHistory else {

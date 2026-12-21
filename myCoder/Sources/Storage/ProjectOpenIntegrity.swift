@@ -1,48 +1,65 @@
 import Foundation
 import SQLite
 import MyCoderCore
+#if canImport(SQLite3)
+import SQLite3
+#elseif canImport(SQLiteSwiftCSQLite)
+import SQLiteSwiftCSQLite
+#endif
 
-/// Result of an open-time integrity check (plan Раздел 8 п.48).
+/// Result of the bounded project-open database probe.
 package enum ProjectOpenIntegrityResult: Equatable {
     case ok
-    /// The database file exists but could not be read/validated.
+    /// The file header or SQLite explicitly indicates corruption.
     case corrupt(String)
+    /// The probe could not finish; this is not a restore recommendation.
+    case unverified(String)
 }
 
 /// Presented when a project's database fails its open-time integrity check.
 /// Identifiable so SwiftUI can drive an `.alert(item:)` offer to restore.
-package struct ProjectIntegrityAlert: Identifiable, Equatable {
+package struct ProjectIntegrityAlert: Identifiable, Equatable, Sendable {
     package let id = UUID()
     package let projectPath: String
     package let message: String
-    package init(projectPath: String, message: String) {
+    private let homeDirectory: URL
+    private let selection: UUID
+
+    package init(projectPath: String, homeDirectory: URL, selection: UUID, message: String) {
         self.projectPath = projectPath
+        self.homeDirectory = homeDirectory
+        self.selection = selection
         self.message = message
     }
+
+    /// - Input: current selection token and the caller's explicitly invoked restore operation.
+    /// - Output: result of the scoped operation, or nil for a stale offer.
+    /// - What: a late confirmation cannot use a different owner or replace data after switching projects.
+    /// - Dependencies: the immutable offer's captured paths.
+    package func restoreIfCurrent(
+        _ currentSelection: UUID, using operation: (String, URL) throws -> URL?
+    ) rethrows -> URL? {
+        guard selection == currentSelection else { return nil }
+        return try operation(projectPath, homeDirectory)
+    }
+
+    /// - Input: current window selection token.
+    /// - Output: whether this offer belongs to that selection.
+    /// - What: compares generations, not just paths (A → B → A is a new selection).
+    /// - Dependencies: UUID.
+    package func isCurrent(_ currentSelection: UUID) -> Bool { selection == currentSelection }
 }
 
-/// Open-time integrity checking + restore-from-backup (E04, plan Раздел 8 п.48).
-/// Runs on every project open: a corrupted database must be detected at open
-/// time (not silently crash or serve stale data), and the newest auto backup
-/// must be offered for restore. Директива 2026-11-14: БАЗА ОДНА — данные
-/// всех проектов живут в единой глобальной базе, поэтому проверка
-/// целостности относится к этому файлу, а восстановление заменяет namespace
-/// проекта из бэкапа. Foundation-only + реальный SQLite, полностью
-/// тестируемо на временных каталогах.
+/// Project-open readability probe and separately requested restore (E04).
+/// All project namespaces use the same global database. The open probe checks
+/// format and SQLite schema readability, not integrity of every table.
+/// Restoration, when requested separately, replaces only a project namespace.
 package enum ProjectOpenIntegrity {
 
-    /// Verifies the single global database at open time. A missing database
-    /// file is NOT corruption (first open creates it). When the file exists
-    /// but cannot be opened/validated, `.corrupt` carries the underlying reason.
-    ///
-    /// Вход: путь проекта, homeDirectory.
-    /// Выход: `.ok` или `.corrupt(...)`.
-    /// Зависимости: `ProjectDatabaseManager.currentDatabaseURL`,
-    /// `ProjectDatabaseManager.integrityQuickCheck`.
-    /// - Input: `projectPath` — String, `homeDirectory` — URL
-    /// - Output: ProjectOpenIntegrityResult
-    /// - What: Verifies the single global database at open time. A missing database file is NOT corruption (first open creates it). When the file exists but cannot be opened/validated, `.corrupt` carries the underlying reason.
-    /// - Dependencies: `FileManager.default`, `ProjectOpenIntegrityResult`, `ProjectDatabaseManager.currentDatabaseURL`, `SQLite`, `Connection`, `ProjectDatabaseManager.integrityQuickCheck`
+    /// - Input: selected project and the home that holds the shared database.
+    /// - Output: readable (including missing/empty), corrupt, or unverified.
+    /// - What: checks the file header and one schema row; no data scan or repair.
+    /// - Dependencies: `ProjectDatabaseManager.currentDatabaseURL`, `verifyReadableSchema`.
     package static func checkOnOpen(
         projectPath: String,
         homeDirectory: URL
@@ -51,21 +68,38 @@ package enum ProjectOpenIntegrity {
         guard FileManager.default.fileExists(atPath: dbURL.path) else { return .ok }
         // A 0-byte file is "not yet created", not corruption.
         guard let size = fileSize(dbURL), size > 0 else { return .ok }
-        // Header check: a valid SQLite db starts with the 16-byte magic
-        // "SQLite format 3\0". A non-empty file without the magic (garbage,
-        // truncated, wrong format) is corrupt. This is exactly how SQLite
-        // detects SQLITE_NOTADB, but done by reading the file directly —
-        // deterministically and pool-state-free — because a read-only
-        // `Connection` on a short/garbage file can mask it as an "empty" db
-        // and report a clean integrity check.
-        guard hasSQLiteMagic(at: dbURL) else { return .corrupt("not a SQLite database file") }
+        // Preserve the cheap format check before opening SQLite. A missing
+        // or zero-byte file is handled above, not treated as corruption.
+        do {
+            guard try hasSQLiteMagic(at: dbURL) else { return .corrupt("not a SQLite database file") }
+        } catch {
+            return .unverified("SQLite header read: \(error)")
+        }
+
+        var operation = "SQLite open"
         do {
             let connection = try Connection(dbURL.path, readonly: true)
-            let corruption = try ProjectDatabaseManager.integrityQuickCheck(on: connection)
-            return corruption == nil ? .ok : .corrupt(corruption!)
+            operation = "SQLite schema read"
+            try ProjectDatabaseManager.verifyReadableSchema(on: connection)
+            return .ok
         } catch {
-            return .corrupt(error.localizedDescription)
+            return probeIssue(error, operation: operation)
         }
+    }
+
+    /// - Input: a failed open or schema read and the attempted operation.
+    /// - Output: corruption only on explicit SQLite corruption/format codes.
+    /// - What: a busy lock, permission error or other transient failure never offers a restore.
+    /// - Dependencies: SQLite result codes.
+    private static func probeIssue(_ error: Error, operation: String) -> ProjectOpenIntegrityResult {
+        let message = "\(operation): \(error)"
+        guard let result = error as? SQLite.Result else { return .unverified(message) }
+        let code: Int32
+        switch result {
+        case let .error(_, value, _), let .extendedError(_, value, _): code = value
+        }
+        let primary = code & 0xFF
+        return primary == SQLITE_CORRUPT || primary == SQLITE_NOTADB ? .corrupt(message) : .unverified(message)
     }
 
     /// On-disk size of `url`, or nil when unreadable.
@@ -86,16 +120,12 @@ package enum ProjectOpenIntegrity {
     /// - Output: Bool
     /// - What: `true` iff the first 16 bytes of `url` equal the SQLite magic header (`"SQLite format 3\0"`). The cheapest correct corruption signal.
     /// - Dependencies: `FileHandle`, `UInt8`
-    private static func hasSQLiteMagic(at url: URL) -> Bool {
-        guard let handle = AppLog.attempt("Open \(url.lastPathComponent) for header check", {
-            try FileHandle(forReadingFrom: url)
-        }) else { return false }
+    private static func hasSQLiteMagic(at url: URL) throws -> Bool {
+        let handle = try FileHandle(forReadingFrom: url)
         defer {
             AppLog.attempt("Close \(url.lastPathComponent) after the header check") { try handle.close() }
         }
-        guard let header = AppLog.attempt("Read header of \(url.lastPathComponent)", {
-            try handle.read(upToCount: 16)
-        }) ?? nil else { return false }
+        guard let header = try handle.read(upToCount: 16) else { return false }
         let magic: [UInt8] = [
             0x53, 0x51, 0x4c, 0x69, 0x74, 0x65, 0x20, 0x66,
             0x6f, 0x72, 0x6d, 0x61, 0x74, 0x20, 0x33, 0x00
@@ -121,7 +151,7 @@ package enum ProjectOpenIntegrity {
         projectPath: String,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
     ) throws -> URL? {
-        ProjectDatabaseManager.evictProject(projectPath: projectPath)
+        ProjectDatabaseManager.evictProject(projectPath: projectPath, homeDirectory: homeDirectory)
         guard let newest = try ProjectAutoBackupLogic.listBackups(
             projectPath: projectPath,
             homeDirectory: homeDirectory

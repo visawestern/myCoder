@@ -89,7 +89,7 @@ struct ChatConsoleRestartTests {
         #expect(entriesA.map(\.text) == expectedA)
         #expect(entriesB.map(\.text) == expectedB)
         #expect(entriesA.map(\.fromPreviousRun) == Array(repeating: true, count: window) + [false])
-        #expect(entriesB.allSatisfy(\.fromPreviousRun))
+        #expect(entriesB.allSatisfy { $0.fromPreviousRun })
         #expect(!entriesA.contains { $0.text.contains(chatB) }, "строки B не попали в A")
         #expect(!entriesB.contains { $0.text.contains(chatA) || $0.text == "A live after restart" },
                 "строки A не попали в B")
@@ -122,6 +122,31 @@ struct ChatConsoleRestartTests {
         #expect(!shown.contains { $0.text == line(chatA, 0) }, "консоль держит только хвост")
     }
 
+    @Test("Restored console hides secrets in legacy current and rotated logs without rewriting them")
+    func legacySecretsAreMaskedBeforeDisplay() async throws {
+        let home = try TemporaryHome()
+        defer { home.remove() }
+        let console = launch(home: home.url)
+        let url = try #require(console.logURL(sessionID: chatA))
+        let rotated = url.appendingPathExtension("1")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        let oldLine = "01.01 00:00:00.123 Архив: Bearer fixtureOnlyArchiveCredential\n"
+        let latestLines = "Без штампа api_key=fixtureOnlyLatestCredential\n01.01 00:00:00.456 Обычная строка\n"
+        try oldLine.write(to: rotated, atomically: true, encoding: .utf8)
+        try latestLines.write(to: url, atomically: true, encoding: .utf8)
+        console.store.log(sessionID: chatA, "Visible live line")
+
+        await console.loadPreviousRun(sessionID: chatA)
+
+        let visible = console.store.entries(sessionID: chatA)
+        #expect(visible.map(\.text) == ["Архив: Bearer …[masked]", "Без штампа api_key=…[masked]",
+                                        "Обычная строка", "Visible live line"])
+        #expect(visible.map(\.fromPreviousRun) == [true, true, true, false])
+        #expect(try String(contentsOf: rotated, encoding: .utf8) == oldLine)
+        #expect(try String(contentsOf: url, encoding: .utf8) == latestLines)
+    }
+
     @Test("второй перезапуск: строки прошлых двух запусков без дублей и с живой строкой в конце окна")
     func secondRestartHasNoDuplicates() async throws {
         let home = try TemporaryHome()
@@ -140,7 +165,7 @@ struct ChatConsoleRestartTests {
         let expectedA = (linesA - window + 1..<linesA).map { line(chatA, $0) } + ["A live after restart"]
         #expect(textsA == expectedA)
         #expect(Set(textsA).count == textsA.count, "нет дублей")
-        #expect(third.store.entries(sessionID: chatA).allSatisfy(\.fromPreviousRun))
+        #expect(third.store.entries(sessionID: chatA).allSatisfy { $0.fromPreviousRun })
         #expect(third.store.entries(sessionID: chatB).map(\.text) == (linesB - window..<linesB).map { line(chatB, $0) })
     }
 }

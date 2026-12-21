@@ -69,6 +69,25 @@ class TestDefaultsGuardTests(unittest.TestCase):
             self.assertTrue(set(guard.OPT_INS).isdisjoint(call.kwargs["env"]))
         self.assertEqual(output.count("0 тестовых доменов"), 4)
 
+    def test_inherited_qa_and_artifact_paths_cannot_change_either_run(self):
+        # Explicitly name the switches used by the Swift fixtures rather than
+        # deriving the inputs from the verifier's deny list.
+        overrides = {
+            "MYCODER_QA_NATIVE_DIRECT_CONSOLE": "1",
+            "MYCODER_QA_FIXTURE_ROOT": "/synthetic/old-run",
+            "MYCODER_TEST_TMP": "/synthetic/shared-db",
+            "MYCODER_PROMPT_MEASURE_DIR": "/synthetic/measurement",
+            "KEEP_FAKE_SANDBOX": "1",
+        }
+        with patch.dict(os.environ, {**overrides, "DEVELOPER_DIR": "/synthetic/Swift"}):
+            command, _, error = self.run_verified([set()] * 12)
+        self.assertIsNone(error)
+        self.assertEqual(command.call_count, 2)
+        for call in command.call_args_list:
+            env = call.kwargs["env"]
+            self.assertEqual(env["DEVELOPER_DIR"], "/synthetic/Swift")
+            self.assertEqual(set(overrides).intersection(env), set())
+
     def test_prefilled_profile_refuses_to_run_any_suite(self):
         command, _, error = self.run_verified([{"com.mycoder.tests.old"}])
         command.assert_not_called()

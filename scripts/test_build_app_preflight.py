@@ -83,7 +83,7 @@ esac
 class ReleaseScriptPreflightTests(unittest.TestCase):
     def run_script(
         self, *arguments, platform="Darwin", missing_tool=False, lint_status=0, build_status=91,
-        arch_probe=None, prior_bundle=False,
+        arch_probe=None, prior_bundle=False, build_jobs="7",
     ):
         with tempfile.TemporaryDirectory(prefix="mycoder release preflight ") as directory:
             root = Path(directory)
@@ -138,7 +138,7 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
                 **os.environ,
                 "PATH": str(bin_dir) + os.pathsep + os.environ["PATH"],
                 "SWIFT_TRACE": str(trace), "MOCK_PLATFORM": platform,
-                "MOCK_LINT_STATUS": str(lint_status), "MYCODER_BUILD_JOBS": "7",
+                "MOCK_LINT_STATUS": str(lint_status), "MYCODER_BUILD_JOBS": build_jobs,
                 "MOCK_BUILD_STATUS": str(build_status), "SIGN_TRACE": str(sign_trace),
                 "OPEN_TRIPWIRE": str(open_tripwire), "CREDENTIAL_TRIPWIRE": str(credential_tripwire),
                 "CODESIGN_IDENTITY": "Fixture identity",
@@ -174,6 +174,24 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
                 result, calls = self.run_script(*arguments, lint_status=77)
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                 self.assertFalse(calls)
+
+    def test_invalid_job_count_is_rejected_before_lint(self):
+        for build_jobs in ("0", "00", "-1", "1.5", "1 2", "seven"):
+            with self.subTest(build_jobs=build_jobs):
+                result, calls = self.run_script(build_jobs=build_jobs, lint_status=77)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("MYCODER_BUILD_JOBS", result.stderr)
+                self.assertFalse(calls)
+
+    def test_empty_and_decimal_job_values_preserve_the_selected_profile(self):
+        for build_jobs, expected in (("", "16"), ("002", "002")):
+            with self.subTest(build_jobs=build_jobs):
+                result, calls = self.run_script(build_jobs=build_jobs)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertEqual(len(calls), 2)
+                build = calls[1]
+                self.assertEqual(build[build.index("--jobs") + 1], expected)
+                self.assertIn("-Onone", build)
 
     def test_wrong_platform_and_missing_toolchain_never_start_lint(self):
         for options in ({"platform": "Linux"}, {"missing_tool": True}):

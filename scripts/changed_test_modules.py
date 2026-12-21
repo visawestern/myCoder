@@ -22,6 +22,7 @@ SUITES = {
     "myCoderTests": ("Tests", "Sources/AppEntry", "Sources/UILayer", "Resources", "TestSupport/Common", "TestSupport/Storage"),
 }
 SHARED = {"Package.swift", "Package.resolved"}
+VENDORED_SQLITE = "vendor/SQLite.swift/"
 STATE = Path(".build/test-module-inputs-v1.json")
 
 
@@ -36,6 +37,8 @@ def paths(*args):
 def owners(path):
     if path in SHARED:
         return set(SUITES)
+    if path.startswith(VENDORED_SQLITE):
+        return set(SUITES) - {"MyCoderCoreTests", "MyCoderLintTests"}
     return {test for test, dirs in SUITES.items() if any(path.startswith(f"myCoder/{d}/") for d in dirs)}
 
 
@@ -59,7 +62,7 @@ def snapshot():
     # A deletion, branch switch or revert still changes the owning suite.
     hashes = {s: hashlib.sha256() for s in SUITES}
     files = paths("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
-                  "myCoder", *sorted(SHARED))
+                  "myCoder", VENDORED_SQLITE, *sorted(SHARED))
     for path in sorted(files):
         modules = owners(path)
         if not modules or not os.path.isfile(path):

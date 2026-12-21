@@ -2,13 +2,15 @@
 """Integration regressions for diff-coverage: generate input with actual Git."""
 
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from diff_coverage import changed_lines
+from diff_coverage import changed_lines, llvm_view_line_counts, native_line_verifier, parse_lcov
 
 
 PARSER = Path(__file__).with_name("diff_coverage.py").resolve()
@@ -150,6 +152,29 @@ class DiffCoverageGitTests(unittest.TestCase):
         self.assertIn("0.0%", low.stdout)
         self.assertNotIn("отчёт LCOV", low.stderr)
 
+    def test_duplicate_file_records_or_source_aliases_are_not_a_coverage_result(self):
+        source = self.write("Sources/Measure.swift", OLD_SWIFT)
+        self.commit()
+        self.write("Sources/Measure.swift", NEW_SWIFT)
+        self.git("add", ".")
+        diff = self.diff()
+
+        def record(path, covered):
+            return f"SF:{path}\nDA:5,1\nDA:6,{covered}\nLF:2\nLH:{1 + covered}\nend_of_record\n"
+
+        low = record(source, 0)
+        self.assertEqual(self.report(diff, low).returncode, 1)
+        self.assertEqual(self.report(diff, record("Sources/Measure.swift", 1)).returncode, 0)
+        for alias in (str(source), f"{self.root}/./Sources/Measure.swift", "Sources/Measure.swift",
+                      "./Sources/Measure.swift"):
+            for records in (low + record(alias, 1), record(alias, 1) + low):
+                with self.subTest(alias=alias, records=records):
+                    result = self.report(diff, records)
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn("отчёт LCOV", result.stderr)
+                    self.assertIn("запис", result.stderr)
+                    self.assertEqual(result.stdout, "")
+
     def test_llvm_summary_overcount_is_ignored_only_for_unscored_records(self):
         source = self.write("Sources/Measure.swift", OLD_SWIFT)
         self.commit()
@@ -184,16 +209,56 @@ class DiffCoverageGitTests(unittest.TestCase):
                 self.assertIn("отчёт LCOV", result.stderr)
                 self.assertEqual(result.stdout, "")
 
-    def test_coverage_path_lookup_failure_does_not_use_existing_products(self):
-        source = self.write("Measure.swift", "func measure() -> Int { 0 }\n")
-        self.commit()
-        base = self.git("rev-parse", "HEAD").strip()
-        self.write("Measure.swift", "func measure() -> Int { 1 }\n")
-        self.commit()
+    def test_llvm_view_requires_exact_physical_lines(self):
+        rendered = "    1|      1|one\n    2|       |two\n    3|  12.0k|three\n"
+        self.assertEqual(llvm_view_line_counts(rendered, "one\ntwo\nthree\n"), {1: 1, 3: True})
+        for bad in (rendered.replace("two", "wrong"),
+                    rendered.replace("    2|", "    3|"),
+                    rendered.replace("    2|       |two\n", ""),
+                    rendered.replace("12.0k", "-1")):
+            with self.subTest(view=bad):
+                self.assertIsNone(llvm_view_line_counts(bad, "one\ntwo\nthree\n"))
+
+    def test_measured_overcount_requires_complete_matching_native_lines(self):
+        source = self.write("Tests/Changed.swift", "one\ntwo\nthree\n")
+        binary = "/fixture binary"
+        profile = "/fixture profile"
+        records = f"SF:{source}\nDA:1,1\nDA:3,0\nLF:4\nLH:2\nend_of_record\n"
+        view = b"    1|      1|one\n    2|       |two\n    3|      0|three\n"
+
+        def show(args, *, stdout, **kwargs):
+            self.assertEqual(args[:4], ["xcrun", "llvm-cov", "show", binary])
+            self.assertEqual(args[4:6], ["-instr-profile", profile])
+            self.assertEqual(args[-2:], ["--sources", str(source)])
+            stdout.write(view)
+
+        with patch("diff_coverage.subprocess.run", side_effect=show) as invoked:
+            verifier = native_line_verifier(self.root, binary, profile)
+            opts = {"is_measured_path": lambda _: True, "verify_measured_path": verifier}
+            self.assertEqual(parse_lcov(records, **opts), {str(source): {1: 1, 3: 0}})
+            for bad in (records.replace("DA:3,0\n", ""),
+                        records.replace("DA:3,0", "DA:2,0"),
+                        records.replace("DA:3,0", "DA:3,1"),
+                        records.replace("DA:3,0", "DA:1,0")):
+                with self.subTest(record=bad), self.assertRaises(ValueError):
+                    parse_lcov(bad, **opts)
+            self.assertEqual(invoked.call_count, 1)
+            relative_records = records.replace(f"SF:{source}", "SF:Tests/Changed.swift")
+            self.assertEqual(parse_lcov(relative_records, **opts), {"Tests/Changed.swift": {1: 1, 3: 0}})
+        with patch("diff_coverage.subprocess.run", side_effect=subprocess.TimeoutExpired("llvm-cov", 15)):
+            verifier = native_line_verifier(self.root, binary, profile)
+            with self.assertRaises(ValueError):
+                parse_lcov(records, is_measured_path=lambda _: True, verify_measured_path=verifier)
+
+    def wrapper_fixture(self, lcov):
         wrapper = self.write(
             "scripts/diff-coverage.sh", Path(__file__).with_name("diff-coverage.sh").read_text()
         )
         self.write("scripts/diff_coverage.py", PARSER.read_text())
+        vendor = Path(__file__).resolve().parents[1] / "vendor" / "SQLite.swift"
+        shutil.copytree(vendor, self.root / "vendor" / "SQLite.swift")
+        guard = Path(__file__).with_name("verify_vendor_sqlite.py").read_text()
+        self.write("scripts/verify_vendor_sqlite.py", guard)
         profile_dir = ".build/debug/codecov"
         self.write(f"{profile_dir}/default.profdata", "existing profile")
         self.write(
@@ -204,10 +269,8 @@ class DiffCoverageGitTests(unittest.TestCase):
             '#!/bin/bash\n[ "$*" = "test --show-codecov-path" ] || exit 98\n'
             'printf "%s\\n" "$FIXTURE_JSON"\nexit "$FIXTURE_PROBE_STATUS"\n',
         )
-        exporter = self.write(
-            "fixtures/xcrun",
-            '#!/bin/bash\nprintf "SF:%s\\nDA:1,1\\nLF:1\\nLH:1\\nend_of_record\\n" "$FIXTURE_SOURCE"\n',
-        )
+        exporter = self.write("fixtures/xcrun", '#!/bin/bash\ncat "$FIXTURE_LCOV"\n')
+        records = self.write("fixtures/coverage.lcov", lcov)
         for file in (probe, exporter):
             file.chmod(0o755)
         env = {
@@ -216,10 +279,20 @@ class DiffCoverageGitTests(unittest.TestCase):
             "SKIP_TESTS": "1",
             "THRESHOLD": "95",
             "FIXTURE_JSON": str(self.root / profile_dir / "myCoder.json"),
-            "FIXTURE_SOURCE": str(source),
+            "FIXTURE_LCOV": str(records),
+            "FIXTURE_PROBE_STATUS": "0",
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": os.devnull,
         }
+        return wrapper, env
+
+    def test_coverage_path_lookup_failure_does_not_use_existing_products(self):
+        source = self.write("Measure.swift", "func measure() -> Int { 0 }\n")
+        self.commit()
+        base = self.git("rev-parse", "HEAD").strip()
+        self.write("Measure.swift", "func measure() -> Int { 1 }\n")
+        self.commit()
+        wrapper, env = self.wrapper_fixture(f"SF:{source}\nDA:1,1\nLF:1\nLH:1\nend_of_record\n")
         for status, emits_path in (("0", True), ("71", True), ("71", False), ("0", False)):
             with self.subTest(probe_status=status, emits_path=emits_path):
                 report = subprocess.run(
@@ -237,6 +310,53 @@ class DiffCoverageGitTests(unittest.TestCase):
                     self.assertIn("Не удалось определить путь", report.stderr)
                     self.assertNotIn("%", report.stdout)
                     self.assertNotIn("llvm-cov export", report.stdout)
+
+    def assert_wrapper_measures_source_with_git_presentation(self, ordinary_diff):
+        old = "func sample(_ flag: Bool) -> Int {\n    if flag { return 10 }\n    return 20\n}\n"
+        source = self.write("Sources/Fixture.swift", old)
+        self.commit()
+        base = self.git("rev-parse", "HEAD").strip()
+        self.write("Sources/Fixture.swift", old.replace("return 10", "return 11").replace("return 20", "return 22"))
+        self.commit()
+        ordinary_diff(self.git("diff", "--unified=0", base, "HEAD", "--", "Sources/Fixture.swift"))
+        low = f"SF:{source}\nDA:2,1\nDA:3,0\nLF:2\nLH:1\nend_of_record\n"
+        wrapper, env = self.wrapper_fixture(low)
+
+        def run():
+            return subprocess.run(
+                ["bash", str(wrapper), base], check=False, capture_output=True, text=True, env=env,
+            )
+
+        result = run()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("50.0% изменённых строк (порог 95%)", result.stdout)
+        self.assertIn("Sources/Fixture.swift: 1/2", result.stdout)
+        self.assertIn("без покрытия: 3", result.stdout)
+        Path(env["FIXTURE_LCOV"]).write_text(low.replace("DA:3,0", "DA:3,1").replace("LH:1", "LH:2"),
+                                            encoding="utf-8")
+        covered = run()
+        self.assertEqual(covered.returncode, 0, covered.stdout + covered.stderr)
+        self.assertIn("Sources/Fixture.swift: 2/2", covered.stdout)
+
+    def test_binary_diff_attribute_does_not_hide_uncovered_swift(self):
+        self.write(".gitattributes", "Sources/*.swift -diff\n")
+        self.assert_wrapper_measures_source_with_git_presentation(
+            lambda diff: self.assertIn("Binary files", diff),
+        )
+
+    def test_color_and_no_prefix_do_not_hide_uncovered_swift(self):
+        self.git("config", "color.ui", "always")
+        self.git("config", "diff.noprefix", "true")
+        self.assert_wrapper_measures_source_with_git_presentation(
+            lambda diff: self.assertIn("\x1b[", diff),
+        )
+
+    def test_textconv_does_not_hide_uncovered_swift(self):
+        self.write(".gitattributes", "Sources/*.swift diff=fixture\n")
+        self.git("config", "diff.fixture.textconv", "true")
+        self.assert_wrapper_measures_source_with_git_presentation(
+            lambda diff: self.assertEqual(diff, ""),
+        )
 
     def test_lcov_reports_missing_file_without_changing_the_gate(self):
         other = self.write("Unchanged.swift", "func number() -> Int { 4 }\n")

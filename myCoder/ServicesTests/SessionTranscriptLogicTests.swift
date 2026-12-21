@@ -113,4 +113,37 @@ struct SessionTranscriptRedactionTests {
         #expect(name.hasPrefix("Отчёт 中 "))
         #expect(name.hasSuffix(".md"))
     }
+
+    @Test("Sidebar transcript masks Unicode-escaped tool arguments and results")
+    func sidebarTranscriptMasksNestedToolPayloads() throws {
+        let fixture = "FIXTURE-SIDEBAR-雪-private-receipt"
+        SecretRedactor.register(fixture)
+        let inner = #"{"value":"FIXTURE-SIDEBAR-\u96ea-private-receipt","display":"保留 / 👍","access\u005ftoken":"short\u0040value"}"#
+        let data = try JSONSerialization.data(withJSONObject: ["envelope": inner], options: [.sortedKeys])
+        let payload = String(decoding: data, as: UTF8.self)
+        let message = Message(role: .assistant, content: "Соседняя строка", parts: [
+            .toolCall(name: "fixture", args: payload, result: payload, callID: "synthetic")
+        ], isFinished: true)
+
+        let transcript = SessionTranscriptLogic.markdown(title: "Fixture", messages: [message])
+        let prefix = "`tool: fixture` "
+        let argumentLine = try #require(transcript.split(separator: "\n").first { $0.hasPrefix(prefix) })
+        let result = try #require(transcript.components(separatedBy: "\n```\n").dropFirst().first)
+        for field in [String(argumentLine.dropFirst(prefix.count)), result] {
+            let wrapper = try #require(JSONSerialization.jsonObject(with: Data(field.utf8)) as? [String: String])
+            let nested = try #require(wrapper["envelope"])
+            let decoded = try #require(JSONSerialization.jsonObject(with: Data(nested.utf8)) as? [String: String])
+            #expect(decoded["value"] == SecretRedactor.mask(fixture))
+            #expect(decoded["access_token"] == "…[masked]")
+            #expect(decoded["display"] == "保留 / 👍")
+        }
+        #expect(!transcript.contains("private-receipt"))
+        #expect(transcript.contains("Соседняя строка"))
+        guard case let .toolCall(_, originalArgs, originalResult, _) = try #require(message.parts.first) else {
+            Issue.record("The original tool call must remain intact")
+            return
+        }
+        #expect(originalArgs == payload)
+        #expect(originalResult == payload)
+    }
 }

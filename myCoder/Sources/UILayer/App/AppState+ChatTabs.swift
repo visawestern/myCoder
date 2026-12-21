@@ -41,7 +41,7 @@ extension AppState {
     /// - Output: none.
     /// - What: чат, удалённый в другом месте, закрывает свою вкладку вместо
     ///   того, чтобы открыть пустой экран.
-    /// - Dependencies: `selectSession`, `DatabaseBridge.sessionExists`.
+    /// - Dependencies: `selectSession`, the window's `databaseBridge`.
     @MainActor
     package func selectChatTab(id: String) {
         guard let tab = openChatTabs.first(where: { $0.id == id }) else { return }
@@ -49,7 +49,7 @@ extension AppState {
             selectSession(live)
             return
         }
-        guard DatabaseBridge.shared.sessionExists(id: id) else {
+        guard databaseBridge.sessionExists(id: id) else {
             closeChatTab(id: id)
             shellActionNotice = "This chat no longer exists — its tab was closed."
             shellActionNoticeTone = .error

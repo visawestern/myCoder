@@ -32,6 +32,27 @@ struct SecretRedactorTests {
         #expect(!SecretRedactor.redact("AIzaSyA1234567890abcdefghij").contains("SyA1234567890abcdefghij"))
     }
 
+    @Test("Cached rules mask registered and unregistered secrets in concurrent nested lines")
+    func cachedRulesMaskConcurrentNestedDiagnostics() async {
+        let registered = "fixtureOpaque-\(UUID().uuidString)/данные"
+        SecretRedactor.register(registered)
+        let rendered = await withTaskGroup(of: String.self) { group in
+            for index in 0..<32 {
+                group.addTask {
+                    SecretRedactor.redact(
+                        #"{"nest":{"note":"\#(registered)","authorization":"bEaReR syntheticToken\#(index)012345"}}"#
+                    )
+                }
+            }
+            var lines: [String] = []
+            for await line in group { lines.append(line) }
+            return lines
+        }
+        let expected = #"{"nest":{"note":"\#(SecretRedactor.mask(registered))","authorization":"bEaReR …[masked]"}}"#
+        #expect(rendered.count == 32)
+        #expect(rendered.allSatisfy { $0 == expected })
+    }
+
     @Test("Обычный текст не портится")
     func plainTextUntouched() {
         let text = "saved 3 todos; read 12 files in 0.4 s"

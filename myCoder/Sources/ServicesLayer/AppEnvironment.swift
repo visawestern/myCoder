@@ -90,13 +90,15 @@ package final class AppEnvironment: Observable {
     package let completionSound: CompletionSoundPlayer
 
     /// - Input: необязательные зависимости и настройки внутренних моделей, переданные точкой сборки;
+    ///   `expectedTaskDatabase` — база хранения очереди этого окружения;
     ///   `markInterruptedTasks` — пометить задачи прошлого запуска
     ///   прерванными (только приложение: тест не трогает чужие задачи в базе).
     /// - Output: контейнер со своими экземплярами сервисов.
     /// - What: без явной инъекции журнал нового окружения живёт в памяти.
     /// - Dependencies: конструкторы сервисов.
     package init(completionSound: CompletionSoundPlayer? = nil, console: ChatConsole? = nil,
-                 internalModelDefaults: UserDefaults = .standard, markInterruptedTasks: Bool = false) {
+                 internalModelDefaults: UserDefaults = .standard, expectedTaskDatabase: DatabaseBridge = .shared,
+                 markInterruptedTasks: Bool = false) {
         self.console = console ?? ChatConsole(store: GenerationLogStore())
         let events = AppEventBus()
         self.events = events
@@ -118,7 +120,7 @@ package final class AppEnvironment: Observable {
         codeGraph = CodeGraphAutoUpdater()
         orchestratorQuestions = OrchestratorQuestionTracker()
         goalDispatcher = OrchestratorGoalDispatcher()
-        let expectedTasks = ExpectedTaskStore(markInterrupted: markInterruptedTasks)
+        let expectedTasks = ExpectedTaskStore(bridge: expectedTaskDatabase, markInterrupted: markInterruptedTasks)
         self.expectedTasks = expectedTasks
         expectedTaskDispatcher = ExpectedTaskDispatcher(store: expectedTasks)
         worktreeWorkers = WorktreeWorkerCoordinator(tasks: expectedTasks)

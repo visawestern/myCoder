@@ -56,10 +56,48 @@ struct ProviderHealthLogicTests {
         let dates = ProviderHealthLogic.tooltipRefreshDates(for: state, now: now)
         #expect(dates == [now, now.addingTimeInterval(1), now.addingTimeInterval(2), until])
         let labels = dates.map { ProviderHealthLogic.label(for: state, now: $0) }
-        #expect(zip(labels, ["0:03", "0:02", "0:01", "0:00"]).allSatisfy { $0.0.contains($0.1) })
+        #expect(zip(labels.dropLast(), ["0:03", "0:02", "0:01"]).allSatisfy { $0.0.contains($0.1) })
+        #expect(labels.last?.contains(L.t("Limit reached; awaiting a fresh provider response")) == true)
+        #expect(labels.last?.components(separatedBy: " · ").first?.contains("0:00") == false)
         #expect(ProviderHealthLogic.level(for: state) == .warning)
         #expect(ProviderHealthLogic.tooltipRefreshDates(for: state, now: until).isEmpty)
         #expect(ProviderHealthLogic.tooltipRefreshDates(for: state, now: until.addingTimeInterval(1)).isEmpty)
+    }
+
+    @Test("Expired cooldown stays yellow and the provider's reported time never becomes a stale countdown")
+    func expiredLabelReportsNoFreshAnswer() {
+        let until = now.addingTimeInterval(300)
+        let claimed = until.addingTimeInterval(8_100)
+        let state = ProviderHealthState.limited(until: until, claimedReset: claimed)
+        let report = L.t("provider reported reset at %@ (not used)",
+                         claimed.formatted(date: .abbreviated, time: .shortened))
+        let running = ProviderHealthLogic.label(for: state, now: now)
+        let due = ProviderHealthLogic.label(for: state, now: until)
+        let afterProviderClaim = ProviderHealthLogic.label(for: state, now: claimed.addingTimeInterval(1))
+        let waiting = L.t("Limit reached; awaiting a fresh provider response")
+        #expect(running == L.t("limit, check in %@", "5:00") + " · " + report)
+        #expect(due == waiting + " · " + report)
+        #expect(afterProviderClaim == due)
+        #expect(ProviderHealthLogic.level(for: state) == .warning)
+        #expect(ProviderHealthLogic.level(for: .ok) == .ok)
+        #expect(ProviderHealthLogic.tooltipRefreshDates(for: state, now: until).isEmpty)
+
+        let withoutClaim = ProviderHealthState.limited(until: until, claimedReset: nil)
+        #expect(ProviderHealthLogic.label(for: withoutClaim, now: until) == waiting)
+    }
+
+    @Test("Provider response labels have Russian translations for normal, limited and unavailable states")
+    func statusLabelsAreLocalized() {
+        let dictionary = [
+            "working": "Работает",
+            "limit, check in %@": "Лимит, проверка через %@",
+            "Limit reached; awaiting a fresh provider response": "Лимит, ждём нового ответа провайдера",
+            "API key rejected": "Ключ API не принят",
+            "unavailable: %@": "Недоступен: %@",
+        ]
+        for (key, expected) in dictionary {
+            #expect(LocalizationRuntime.t(key, language: .russian) == expected)
+        }
     }
 
     @Test("Non-limited dots need no polling; the claimed reset does not extend the schedule")

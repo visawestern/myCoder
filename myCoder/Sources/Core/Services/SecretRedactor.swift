@@ -14,6 +14,18 @@ package enum SecretRedactor {
     /// Минимальная длина значения, которое считается ключом.
     package static let minimumSecretLength = 8
 
+    /// Existing rules in their original order. Compiling once keeps batch
+    /// history restores from compiling four identical expressions per line.
+    private static let rules: [(regex: NSRegularExpression, template: String)] = [
+        (#"(?i)(Bearer\s+)([A-Za-z0-9_\-\.=+/]{8,})"#, "$1…[masked]"),
+        (#"(?i)((?:api[_-]?key|token|secret|password)\"?\s*[:=]\s*\"?)([A-Za-z0-9_\-\.]{12,})"#, "$1…[masked]"),
+        (#"((?:sk_kitani|sk|nvapi|gsk|xai|pplx)[_-])([A-Za-z0-9_\-]{8,})"#, "$1…[masked]"),
+        (#"(AIza)([0-9A-Za-z_\-]{20,})"#, "$1…[masked]"),
+    ].compactMap { pattern, template in
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        return (regex, template)
+    }
+
     /// - Input: значение, похожее на ключ (может быть nil/коротким).
     /// - Output: нет.
     /// - What: запоминает ключ, чтобы он маскировался во всех выводах.
@@ -70,14 +82,10 @@ package enum SecretRedactor {
         for (secret, replacement) in forms.sorted(by: { $0.key.utf8.count > $1.key.utf8.count }) {
             result = result.replacingOccurrences(of: secret, with: replacement, options: .literal)
         }
-        result = replacing(#"(?i)(Bearer\s+)([A-Za-z0-9_\-\.=+/]{8,})"#,
-                           in: result, template: "$1…[masked]")
-        result = replacing(#"(?i)((?:api[_-]?key|token|secret|password)\"?\s*[:=]\s*\"?)([A-Za-z0-9_\-\.]{12,})"#,
-                           in: result, template: "$1…[masked]")
-        result = replacing(#"((?:sk_kitani|sk|nvapi|gsk|xai|pplx)[_-])([A-Za-z0-9_\-]{8,})"#,
-                           in: result, template: "$1…[masked]")
-        result = replacing(#"(AIza)([0-9A-Za-z_\-]{20,})"#,
-                           in: result, template: "$1…[masked]")
+        for rule in rules {
+            let range = NSRange(result.startIndex..., in: result)
+            result = rule.regex.stringByReplacingMatches(in: result, range: range, withTemplate: rule.template)
+        }
         return result
     }
 
@@ -88,15 +96,5 @@ package enum SecretRedactor {
     package static func mask(_ secret: String) -> String {
         let prefix = secret.prefix(6).prefix { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
         return String(prefix) + "…[masked]"
-    }
-
-    /// - Input: шаблон, текст и шаблон замены.
-    /// - Output: текст с заменёнными совпадениями.
-    /// - What: общий помощник регулярной замены; битый шаблон оставляет текст.
-    /// - Dependencies: `NSRegularExpression`.
-    private static func replacing(_ pattern: String, in text: String, template: String) -> String {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
-        let range = NSRange(text.startIndex..., in: text)
-        return regex.stringByReplacingMatches(in: text, range: range, withTemplate: template)
     }
 }

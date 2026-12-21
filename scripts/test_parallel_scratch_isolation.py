@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Run the real parallel driver against concurrent fake Swift invocations."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+import unittest
+
+
+DRIVER = Path(__file__).with_name("test-parallel.sh")
+SWIFT = """#!/bin/sh
+if [ "$*" != 'test list --skip-build' ]; then
+    printf 'unexpected swift command: %s\\n' "$*" >&2
+    exit 2
+fi
+printf 'FixtureTests.Demo/testOne\\n'
+"""
+WATCHDOG = """#!/usr/bin/env python3
+import os
+from pathlib import Path
+import time
+
+own = os.environ["TEST_OWNER"]
+sync = Path(os.environ["FIXTURE_SYNC"])
+scratch = Path(os.environ["TMPDIR"])
+fixture_db = scratch / f"test-db-{own}"
+fixture_db.write_text(f"fixture-{own}", encoding="utf-8")
+(sync / f"ready-{own}").write_text(str(scratch), encoding="utf-8")
+other = "b" if own == "a" else "a-checked"
+deadline = time.monotonic() + 10
+while not (sync / f"ready-{other}").exists() and time.monotonic() < deadline:
+    time.sleep(0.02)
+
+try:
+    assert (sync / f"ready-{other}").exists(), "fixture synchronization failed"
+    assert fixture_db.read_text(encoding="utf-8") == f"fixture-{own}"
+    assert (scratch / "build" / "fixture").read_text(encoding="utf-8") == f"fixture-{own}"
+except (AssertionError, OSError) as error:
+    Path(os.environ["WATCHDOG_LOG"]).write_text(f"error: {error}\\n", encoding="utf-8")
+    raise SystemExit(71)
+finally:
+    if own == "a":
+        (sync / "ready-a-checked").touch()
+
+Path(os.environ["WATCHDOG_LOG"]).write_text(
+    "Test Case 'Demo.testOne' started.\\nTest Case 'Demo.testOne' passed (0.001 seconds).\\n",
+    encoding="utf-8")
+"""
+
+
+SAME_CHECKOUT_WATCHDOG = """#!/usr/bin/env python3
+import os
+from pathlib import Path
+import time
+
+sync = Path(os.environ["FIXTURE_SYNC"])
+log = Path(os.environ["WATCHDOG_LOG"])
+if os.environ["TEST_OWNER"] == "first":
+    live_log = log.parent / "live-first.log"
+    live_log.write_text("first run still reporting", encoding="utf-8")
+    (sync / "first-ready").touch()
+    deadline = time.monotonic() + 10
+    while not (sync / "release-first").exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    if not live_log.is_file():
+        log.write_text("error: first run's live journal was deleted\\n", encoding="utf-8")
+        raise SystemExit(71)
+
+log.write_text(
+    "Test Case 'Demo.testOne' started.\\nTest Case 'Demo.testOne' passed (0.001 seconds).\\n",
+    encoding="utf-8")
+"""
+
+
+class ParallelScratchIsolationTests(unittest.TestCase):
+    def test_two_checkouts_do_not_delete_each_others_live_swift_scratch(self):
+        with tempfile.TemporaryDirectory(prefix="mc-shard-") as directory:
+            root = Path(directory)
+            # Redirect the short production /tmp prefix (including the old
+            # shared path) into this disposable fixture; don't touch real runs.
+            scratch = root / "parallel"
+            scratch.mkdir()
+            guard = scratch / "unowned"
+            guard.touch()
+            driver = DRIVER.read_text(encoding="utf-8").replace("/tmp/mycoder-par", str(scratch))
+            self.assertIn(str(scratch), driver)
+            swift = root / "bin" / "swift"
+            swift.parent.mkdir()
+            swift.write_text(SWIFT, encoding="utf-8")
+            swift.chmod(0o755)
+            sync = root / "sync"
+            sync.mkdir()
+
+            def launch(owner):
+                checkout = root / owner
+                (checkout / "scripts").mkdir(parents=True)
+                (checkout / ".build").mkdir()
+                (checkout / ".build" / "fixture").write_text(f"fixture-{owner}", encoding="utf-8")
+                (checkout / "Package.swift").touch()
+                script = checkout / "scripts" / DRIVER.name
+                script.write_text(driver, encoding="utf-8")
+                watchdog = checkout / "scripts" / "test-watchdog.sh"
+                watchdog.write_text(WATCHDOG, encoding="utf-8")
+                watchdog.chmod(0o755)
+                env = os.environ.copy()
+                env.pop("PAR_IGNORE_LOCK", None)
+                env.update(PATH=f"{swift.parent}:{env['PATH']}", SKIP_BUILD="1", SHARDS="1",
+                           TEST_OWNER=owner, FIXTURE_SYNC=str(sync))
+                return subprocess.Popen(
+                    ["bash", str(script)], cwd=checkout, env=env, text=True,
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                )
+
+            active = []
+            try:
+                first = launch("a")
+                active.append(first)
+                end = time.monotonic() + 10
+                while not (sync / "ready-a").is_file() and first.poll() is None and time.monotonic() < end:
+                    time.sleep(0.02)
+                self.assertTrue((sync / "ready-a").is_file(), "first worker did not acquire its scratch")
+                second = launch("b")
+                active.append(second)
+                first_output, _ = first.communicate(timeout=15)
+                second_output, _ = second.communicate(timeout=15)
+                self.assertEqual(first.returncode, 0, first_output)
+                self.assertEqual(second.returncode, 0, second_output)
+                a_scratch = Path((sync / "ready-a").read_text(encoding="utf-8"))
+                b_scratch = Path((sync / "ready-b").read_text(encoding="utf-8"))
+                self.assertNotEqual(a_scratch, b_scratch)
+                self.assertFalse(a_scratch.parent.exists(), "completed run left its scratch root")
+                self.assertFalse(b_scratch.parent.exists(), "completed run left its scratch root")
+                self.assertTrue(guard.exists(), "runner removed a pre-existing unowned directory")
+            finally:
+                for process in active:
+                    if process.poll() is None:
+                        process.kill()
+                    process.communicate(timeout=15)
+
+
+    def test_same_checkout_rejects_overlap_without_replacing_live_reports(self):
+        with tempfile.TemporaryDirectory(prefix="mc-shard-lock-") as directory:
+            root = Path(directory)
+            checkout = root / "checkout"
+            scripts = checkout / "scripts"
+            scripts.mkdir(parents=True)
+            (checkout / ".build").mkdir()
+            (checkout / "Package.swift").touch()
+            driver = DRIVER.read_text(encoding="utf-8").replace("/tmp/mycoder-par", str(root / "parallel"))
+            script = scripts / DRIVER.name
+            script.write_text(driver, encoding="utf-8")
+            watchdog = scripts / "test-watchdog.sh"
+            watchdog.write_text(SAME_CHECKOUT_WATCHDOG, encoding="utf-8")
+            watchdog.chmod(0o755)
+            swift = root / "bin" / "swift"
+            swift.parent.mkdir()
+            swift.write_text(SWIFT, encoding="utf-8")
+            swift.chmod(0o755)
+            env = os.environ.copy()
+            env.pop("PAR_IGNORE_LOCK", None)
+            env.update(PATH=f"{swift.parent}:{env['PATH']}", SKIP_BUILD="1", SHARDS="1",
+                       FIXTURE_SYNC=str(root))
+            command = ["bash", str(script)]
+
+            def additional(owner):
+                return subprocess.run(
+                    command, cwd=checkout, env={**env, "TEST_OWNER": owner}, text=True,
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=10,
+                )
+
+            first = subprocess.Popen(
+                command, cwd=checkout, env={**env, "TEST_OWNER": "first"}, text=True,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            )
+            try:
+                end = time.monotonic() + 10
+                while not (root / "first-ready").exists() and first.poll() is None and time.monotonic() < end:
+                    time.sleep(0.02)
+                self.assertTrue((root / "first-ready").exists(), "first worker did not start")
+                reports = checkout / "logs" / "test-parallel"
+                live_log = reports / "live-first.log"
+                self.assertTrue(live_log.is_file())
+                second = additional("overlap")
+                self.assertTrue(live_log.is_file(), "second run deleted the first run's live report")
+                self.assertEqual(second.returncode, 1, second.stdout)
+                self.assertIn("уже выполняется", second.stdout)
+                self.assertNotIn("Список тестов", second.stdout)
+                (root / "release-first").touch()
+                output, _ = first.communicate(timeout=10)
+                self.assertEqual(first.returncode, 0, output)
+                self.assertTrue((reports / "summary.txt").is_file())
+                later = additional("later")
+                self.assertEqual(later.returncode, 0, later.stdout)
+                self.assertTrue((reports / "summary.txt").is_file())
+            finally:
+                (root / "release-first").touch(exist_ok=True)
+                if first.poll() is None:
+                    first.communicate(timeout=15)
+
+
+if __name__ == "__main__":
+    unittest.main()

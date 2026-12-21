@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import SQLite
 @testable import MyCoderCore
 @testable import MyCoderStorage
 
@@ -71,6 +72,58 @@ struct E04ProjectOpenIntegrityTests {
             Issue.record("expected .corrupt, got \(result)")
             return
         }
+    }
+
+    @Test("An existing empty file is not corruption")
+    func emptyNewDatabaseIsOk() throws {
+        let env = try makeIsolatedEnv()
+        defer { try? FileManager.default.removeItem(at: env.base) }
+        let url = globalDatabaseURL(env)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: url)
+
+        #expect(ProjectOpenIntegrity.checkOnOpen(projectPath: env.projectPath, homeDirectory: env.home) == .ok)
+    }
+
+    @Test("A damaged schema page with the original SQLite header is not reported readable")
+    func validMagicDoesNotHideDamagedSchema() throws {
+        let env = try makeIsolatedEnv()
+        defer { try? FileManager.default.removeItem(at: env.base) }
+        let url = globalDatabaseURL(env)
+        do {
+            let fixture = try createSmallSchema(at: url)
+            #expect(ProjectOpenIntegrity.checkOnOpen(projectPath: env.projectPath, homeDirectory: env.home) == .ok)
+            #expect(fixture.readonly == false)
+        }
+        var bytes = try Data(contentsOf: url)
+        try #require(bytes.count > 100)
+        bytes[100] = 0
+        try bytes.write(to: url, options: .atomic)
+
+        let result = ProjectOpenIntegrity.checkOnOpen(projectPath: env.projectPath, homeDirectory: env.home)
+        let reason = if case .corrupt(let message) = result { message } else { nil as String? }
+        #expect(reason?.contains("SQLite schema read") == true)
+        #expect(try Data(contentsOf: url) == bytes)
+    }
+
+    @Test("A read blocked by a healthy file's lock never prompts a restore")
+    func busyFileIsUnverified() throws {
+        let env = try makeIsolatedEnv()
+        defer { try? FileManager.default.removeItem(at: env.base) }
+        let fixture = try createSmallSchema(at: globalDatabaseURL(env))
+        try fixture.execute("BEGIN EXCLUSIVE")
+        let locked = ProjectOpenIntegrity.checkOnOpen(projectPath: env.projectPath, homeDirectory: env.home)
+        try fixture.execute("ROLLBACK")
+        let reason = if case .unverified(let message) = locked { message } else { nil as String? }
+        #expect(reason?.contains("SQLite schema read") == true)
+        #expect(ProjectOpenIntegrity.checkOnOpen(projectPath: env.projectPath, homeDirectory: env.home) == .ok)
+    }
+
+    private func createSmallSchema(at url: URL) throws -> Connection {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let fixture = try Connection(url.path)
+        try fixture.execute("CREATE TABLE fixture(id INTEGER PRIMARY KEY)")
+        return fixture
     }
 
     @Test("Restoring from the latest backup recovers a working namespace with data intact")

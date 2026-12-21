@@ -123,7 +123,8 @@ extension MessageStore {
         }
         if sessionId == visibleKey { onWillPrependOlder?() }
         objectWillChange.send()
-        feed.messages = page.fresh + feed.messages
+        let restored = feed.restoreDetachedStreaming(in: page.fresh)
+        feed.messages = restored + feed.messages
         feed.windowStart = max(0, page.start - page.fresh.count)
         feed.hasMoreMessages = page.hasMore
         feed.olderUserMessageCount = page.olderUserMessageCount

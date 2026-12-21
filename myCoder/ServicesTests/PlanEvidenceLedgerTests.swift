@@ -63,6 +63,52 @@ struct PlanEvidenceLedgerTests {
         #expect(ledger.windows(sessionID: "s2").isEmpty)
     }
 
+    @Test("A write to a differently cased path does not complete the intended item")
+    func onlyExactMutationPathCompletesPlan() throws {
+        let ledger = PlanEvidenceLedger()
+        let item = PlanEvidenceItem(id: "config", title: "Fix Sources/Config.swift", status: "in_progress")
+        let proposed = PlanEvidenceItem(id: item.id, title: item.title, status: "completed")
+        ledger.synchronize(sessionID: "fixture", items: [item])
+        let windows = ledger.windows(sessionID: "fixture")
+
+        func decision() -> PlanCompletionDecision {
+            let proved = ledger.hasEvidence(sessionID: "fixture", todoID: item.id, title: item.title)
+            return PlanCompletionEvidenceLogic.decide(
+                previous: [item], proposed: [proposed], evidencedIDs: proved ? [item.id] : [])
+        }
+
+        let unrelated = try #require(PlanWorkMatch(
+            tool: .writeFile, arguments: ["path": "Sources/config.swift"], result: "ok: wrote fixture", screenshot: false))
+        if let match = unrelated.uniqueTarget(in: windows) {
+            ledger.record(sessionID: "fixture", window: match, tool: "write_file")
+        }
+        #expect(decision().accepted == [item])
+        #expect(decision().rejections.count == 1)
+
+        let intended = try #require(PlanWorkMatch(
+            tool: .editFile, arguments: ["path": "Sources/Config.swift"], result: "ok: edited fixture", screenshot: false))
+        let exact = try #require(intended.uniqueTarget(in: windows))
+        ledger.record(sessionID: "fixture", window: exact, tool: "edit_file")
+        #expect(decision().accepted == [proposed])
+        #expect(decision().rejections.isEmpty)
+    }
+
+    @Test("Case-distinct active mutation targets are attributed independently")
+    func caseDistinctMutationTargets() throws {
+        let upper = PlanEvidenceLedger.Window(itemID: "a", title: "FIX Sources/Config.swift")
+        let lower = PlanEvidenceLedger.Window(itemID: "b", title: "FIX Sources/config.swift")
+        let windows = [upper, lower]
+        let append = try #require(PlanWorkMatch(
+            tool: .appendFile, arguments: ["path": "Sources/Config.swift"], result: "ok: appended fixture", screenshot: false))
+        let record = try #require(PlanWorkMatch(
+            tool: .writeFile, arguments: ["path": "Sources/config.swift"], result: "ok: wrote fixture", screenshot: false))
+        let read = try #require(PlanWorkMatch(
+            tool: .readFile, arguments: ["path": "Sources/Config.swift"], result: "fixture", screenshot: false))
+        #expect(append.uniqueTarget(in: windows) == upper)
+        #expect(record.uniqueTarget(in: windows) == lower)
+        #expect(read.uniqueTarget(in: windows) == nil)
+    }
+
     @Test("Неоднозначная работа и команда с ошибкой не закрывают задачи")
     func ambiguousOrFailed() throws {
         let work = try #require(PlanWorkMatch(tool: .runCommand, arguments: ["command": "swift test"],

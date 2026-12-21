@@ -26,6 +26,10 @@ OPT_INS = (
     "MYCODER_MANUAL_TESTS", "MYCODER_LIVE_TESTS", "MIMO_LIVE_TESTS",
     "MYCODER_LIVE_BROWSER", "MIMO_CLIPBOARD_PROBE", "MYCODER_SCOPED_TEST_TARGET",
     "MYCODER_INCREMENTAL_RELEASE", "SKIP_BUILD",
+    # The native console case has its own runner and isolation contract.
+    "MYCODER_QA_NATIVE_DIRECT_CONSOLE", "MYCODER_QA_FIXTURE_ROOT",
+    # Keep database and report artifacts out of inherited directories.
+    "MYCODER_TEST_TMP", "MYCODER_PROMPT_MEASURE_DIR", "KEEP_FAKE_SANDBOX",
 )
 
 

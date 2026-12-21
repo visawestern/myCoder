@@ -279,17 +279,13 @@ extension AppState {
     
     // MARK: - Storage Management
     
-    /// Получить статистику хранилища
     @MainActor
-    /// Real usage data points from the DB for statistics (plan Раздел 10).
-    /// `database` инъецируем для тестов: стандартный singletong читает реальную
-    /// БД, куда в полном прогоне параллельно пишут другие suite'ы.
-    /// - Input: `database` — DatabaseManager
+    /// - Input: optional override for the program database; otherwise use this AppState's bridge.
     /// - Output: [UsageDataPoint]
-    /// - What: Получить статистику хранилища Real usage data points from the DB for statistics (plan Раздел 10). `database` инъецируем для тестов: стандартный singletong читает реальную БД, куда в полном прогоне параллельно пишут другие suite'ы.
+    /// - What: reads the owning window's usage and combines it with its project history.
     /// - Dependencies: `DatabaseManager`, `UsageDataPoint`, `ProjectDatabaseManager.manager`, `UsageDataSourcesLogic.merge`
-    package func loadUsageDataPoints(database: DatabaseManager = .shared) -> [UsageDataPoint] {
-        let legacy = (try? database.usageDataPoints()) ?? []
+    package func loadUsageDataPoints(database: DatabaseManager? = nil) -> [UsageDataPoint] {
+        let legacy = (try? (database ?? databaseBridge.db).usageDataPoints()) ?? []
         let projectPoints = projectPathsForMaintenance.map { path in
             (try? ProjectDatabaseManager.manager(forProjectPath: path).usageDataPoints()) ?? []
         }

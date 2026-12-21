@@ -216,7 +216,7 @@ struct UntrustedExternalReadGateTests {
                                             level: .fullAccess, allowMutation: false)
             #expect(outcome.target == Self.original, "\(label): файл изменён без согласия")
             #expect(outcome.mutationCards.count == 1, "\(label): \(outcome.shown.map(\.tool))")
-            #expect(outcome.mutationCards.allSatisfy(\.requiresUserVerdict),
+            #expect(outcome.mutationCards.allSatisfy { $0.requiresUserVerdict },
                     "\(label): карточку мог бы ответить оркестратор")
             #expect(outcome.events.contains(.externalSourceRead(source: label)), "\(label)")
             #expect(outcome.mutationResult?.contains("user denied permission") == true,
@@ -250,7 +250,7 @@ struct UntrustedExternalReadGateTests {
             level: .fullAccess, allowMutation: false)
         #expect(outcome.target == Self.original)
         #expect(outcome.mutationCards.count == 1, "\(outcome.shown.map(\.tool))")
-        #expect(outcome.mutationCards.allSatisfy(\.requiresUserVerdict))
+        #expect(outcome.mutationCards.allSatisfy { $0.requiresUserVerdict })
         #expect(outcome.events.contains(.externalSourceRead(source: "read_file:" + escape)))
     }
 
@@ -263,7 +263,7 @@ struct UntrustedExternalReadGateTests {
                                         level: .editAutomatically, allowMutation: false)
         #expect(outcome.target == Self.original)
         #expect(outcome.shown.map(\.tool) == ["read_file", "append_file"], "\(outcome.shown.map(\.tool))")
-        #expect(outcome.mutationCards.allSatisfy(\.requiresUserVerdict))
+        #expect(outcome.mutationCards.allSatisfy { $0.requiresUserVerdict })
         #expect(outcome.events.contains(.externalSourceRead(source: "read_file:" + fixture.externalNote.path)))
     }
 
@@ -277,7 +277,7 @@ struct UntrustedExternalReadGateTests {
                                         level: .fullAccess, allowMutation: false)
         #expect(outcome.target == Self.original)
         #expect(outcome.mutationCards.count == 1)
-        #expect(outcome.mutationCards.allSatisfy(\.requiresUserVerdict))
+        #expect(outcome.mutationCards.allSatisfy { $0.requiresUserVerdict })
     }
 
     @Test("Контроль: чтение внутри проекта ход не заражает — запись идёт без карточки")

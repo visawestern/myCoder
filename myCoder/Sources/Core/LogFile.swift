@@ -62,6 +62,7 @@ package enum LogFile {
         budget: LogBudget? = nil,
         fileManager: FileManager = .default
     ) throws {
+        guard maxBytes > 0 else { return }
         let sharedBudget = budget ?? LogBudget.enclosing(url)
         try state.withLock { state in
             let manager = fileManager
@@ -170,20 +171,14 @@ package enum LogFile {
         }
     }
 
-    /// Старый лог без ротации (например, 175 МБ до обновления) сохраняет
-    /// только последние `maxBytes` байт, чтобы архив сразу вписался в лимит.
+    /// Старый лог без ротации оставляет только целые строки в пределах лимита.
     /// - Input: файл, лимит байт, файловый менеджер.
-    /// - Output: нет; файл урезан до хвоста, если был больше лимита.
-    /// - Dependencies: `fileSize`.
+    /// - Output: нет; слишком большой файл урезан до хвоста из целых строк.
+    /// - What: тот же безопасный срез, что и при общем бюджете.
+    /// - Dependencies: `fileSize`, `trimToLineTail`.
     private static func trimIfNeeded(_ url: URL, maxBytes: UInt64, manager: FileManager) throws {
-        let size = fileSize(url, manager: manager)
-        guard size > maxBytes else { return }
-        let keep = Int(min(maxBytes, UInt64(Int.max)))
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        try handle.seek(toOffset: size - UInt64(keep))
-        let tail = try handle.read(upToCount: keep) ?? Data()
-        try tail.write(to: url, options: .atomic)
+        guard fileSize(url, manager: manager) > maxBytes else { return }
+        _ = try trimToLineTail(url, keeping: maxBytes)
     }
 
     /// - Input: файл и файловый менеджер.
@@ -197,20 +192,31 @@ package enum LogFile {
     /// Ограничивает строку по UTF-8 байтам, не разрывая Character.
     /// - Input: строка и лимит байт.
     /// - Output: данные не длиннее лимита.
-    /// - What: обрезает по границе Character, чтобы не ломать UTF-8.
-    /// - Dependencies: нет.
+    /// - What: сохраняет конечный перенос, чтобы следующая запись не слилась с этой.
+    /// - Dependencies: none.
     private static func boundedData(_ line: String, maxBytes: UInt64) -> Data {
         let limit = Int(min(maxBytes, UInt64(Int.max)))
-        let original = Data(line.utf8)
-        guard original.count > limit else { return original }
-        let marker = "…"
-        var prefix = ""
-        for character in line {
-            let candidate = prefix + String(character)
-            if candidate.utf8.count + marker.utf8.count > limit { break }
-            prefix = candidate
+        guard line.utf8.count > limit else { return Data(line.utf8) }
+
+        let ending: String
+        if limit > 1, line.utf8.last == 0x0A, line.utf8.dropLast().last == 0x0D {
+            ending = "\r\n"
+        } else {
+            ending = limit > 0 && line.utf8.last == 0x0A ? "\n" : ""
         }
-        let bounded = prefix + marker
-        return Data(bounded.utf8)
+        let available = limit - ending.utf8.count
+        let marker = available >= 3 ? "…" : (available > 0 ? "." : "")
+        var room = available - marker.utf8.count
+        var result = Data()
+        for character in line {
+            guard room > 0 else { break }
+            let bytes = String(character).utf8
+            guard bytes.count <= room else { break }
+            result.append(contentsOf: bytes)
+            room -= bytes.count
+        }
+        result.append(contentsOf: marker.utf8)
+        result.append(contentsOf: ending.utf8)
+        return result
     }
 }

@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Exercise the artifact check against actual commits in disposable Git repositories."""
+
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+CHECK = Path(__file__).with_name("check_repo_artifacts.py").resolve()
+
+
+class RepoArtifactTests(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory(prefix="mycoder-artifact-proof-")
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.env = os.environ.copy()
+        for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+            self.env.pop(key, None)
+        self.env.update(
+            GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_DEFAULT_HASH="sha1",
+            GIT_AUTHOR_NAME="Fixture", GIT_AUTHOR_EMAIL="fixture@example.invalid",
+            GIT_COMMITTER_NAME="Fixture", GIT_COMMITTER_EMAIL="fixture@example.invalid",
+        )
+        self.git("init", "-q")
+        self.put(".gitignore", "*.db\n*.sqlite3\n.repowise/\n")
+        self.put("docs/evidence.md", "SQLite format 3 is the database signature.\n")
+        self.put("site/assets/hero-loop.mp4", b"\0\0\0\x20ftypisom" + bytes(80))
+        self.commit("Intentional documentation and media", ".")
+
+    def put(self, name, value):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(value.encode() if isinstance(value, str) else value)
+
+    def database(self, name):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(path) as connection:
+            connection.execute("CREATE TABLE fixture_marker (value TEXT)")
+            connection.execute("INSERT INTO fixture_marker VALUES ('fixture payload should never be printed')")
+        return path
+
+    def git(self, *args):
+        return subprocess.check_output(["git", *args], cwd=self.root, env=self.env, text=True)
+
+    def commit(self, message, *paths):
+        self.git("add", "-f", "--", *paths)
+        self.git("commit", "-qm", message)
+        return self.git("rev-parse", "HEAD").strip()
+
+    def check(self, *args, stdin=""):
+        return subprocess.run(
+            [sys.executable, "-B", str(CHECK), *args], cwd=self.root, env=self.env,
+            text=True, input=stdin, capture_output=True, timeout=10,
+        )
+
+    def test_clean_tree_allows_source_media_and_uncommitted_local_sqlite(self):
+        self.database("local-only.sqlite3")
+        self.assertEqual(self.git("check-ignore", "local-only.sqlite3").strip(), "local-only.sqlite3")
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_ignore_can_be_forced_but_committed_sqlite_is_rejected(self):
+        name = "temporary cache.sqlite3"
+        self.database(name)
+        self.assertEqual(self.git("check-ignore", name).strip(), name)
+        self.commit("Forced scratch cache", name)
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"бинарная база SQLite: {name!r}", result.stderr)
+        self.assertNotIn("fixture payload", result.stderr)
+
+    def test_real_extensionless_database_and_named_sidecar_are_rejected(self):
+        bare = "docs/cache without extension"
+        self.database(bare)
+        self.put("docs/test.db-wal", b"fixture")
+        self.commit("Unintended runtime outputs", bare, "docs/test.db-wal")
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"бинарная база SQLite: {bare!r}", result.stderr)
+        self.assertIn("локальный кэш или журнал SQLite: 'docs/test.db-wal'", result.stderr)
+
+    def test_tool_directory_is_rejected_without_reading_its_payload(self):
+        name = ".repowise/index/state.txt"
+        self.put(name, "fixture payload should never be printed")
+        self.commit("Forced tool index", name)
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"локальный кэш или журнал SQLite: {name!r}", result.stderr)
+        self.assertNotIn("fixture payload", result.stderr)
+
+    def test_add_then_remove_in_one_push_still_checks_the_introducing_commit(self):
+        path = self.database("runtime")
+        introduced = self.commit("Unintended temporary data", "runtime")
+        path.unlink()
+        removed = self.commit("Remove temporary data", "runtime")
+        self.assertEqual(self.check().returncode, 0)
+        matrix = json.dumps({"include": [{"sha": sha} for sha in (introduced, removed)]})
+        result = self.check("--ci-matrix", stdin=matrix)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(introduced, result.stderr)
+        self.assertNotIn(removed, result.stderr)
+
+    def test_missing_revision_and_bad_matrix_fail_closed(self):
+        self.assertEqual(self.check("missing-ref").returncode, 2)
+        for matrix in ("{}", '{"include":[]}', '{"include":[{"sha":"HEAD"}]}'):
+            with self.subTest(matrix=matrix):
+                self.assertEqual(self.check("--ci-matrix", stdin=matrix).returncode, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

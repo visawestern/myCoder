@@ -1,5 +1,7 @@
 import Testing
+import Dispatch
 import Foundation
+import Synchronization
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
@@ -12,6 +14,18 @@ import Foundation
 @MainActor
 @Suite("Context preview collects real context")
 struct ContextPreviewCollectsContextTests {
+
+    enum ImpactTiming: CaseIterable, Sendable {
+        case withinBudget, exhausted, analyzerStillRunning
+
+        var collectionElapsed: TimeInterval {
+            switch self {
+            case .withinBudget: return 10
+            case .exhausted: return ContextCollectionBudget.total
+            case .analyzerStillRunning: return ContextCollectionBudget.total - 0.05
+            }
+        }
+    }
 
     private func makeProject() throws -> URL {
         let root = FileManager.default.temporaryDirectory
@@ -118,5 +132,47 @@ struct ContextPreviewCollectsContextTests {
         #expect(audit.contains(active))
         #expect(!audit.contains("STALE_FALLBACK_HARNESS"))
         #expect(payload["systemPromptBytes"] as? Int == active.utf8.count)
+    }
+
+    @Test("Preview uses the remaining budget, skipping or abandoning optional slow evidence",
+          arguments: ImpactTiming.allCases)
+    func previewBudgetControlsActualImpact(timing: ImpactTiming) async throws {
+        let root = try makeProject()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let request = ContextPreviewService.Request(
+            message: "fixture change", projectPath: root.path, isEnabled: false,
+            isPlannerEnabled: false, systemPrompt: "Fixture prompt", isPlanMode: false
+        )
+        let start = Date(timeIntervalSince1970: 1_700_000)
+        let ticks = Mutex(0)
+        let observed = Mutex<[String]>([])
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let report = ImpactReport(triggers: [], affected: [], dependents: [ImpactDependency(
+            name: "fixture dependency", kind: "function", path: "UserStore.swift",
+            edge: .calls, confidence: .exact, depth: 1, isTest: false
+        )], fates: [], order: [], questions: [], refs: [])
+
+        let result = await ContextPreviewService.run(request, now: {
+            ticks.withLock { count in
+                defer { count += 1 }
+                return count == 0 ? start : start.addingTimeInterval(timing.collectionElapsed)
+            }
+        }, analyzeImpact: { input in
+            observed.withLock { $0.append(input.message) }
+            if timing == .analyzerStillRunning {
+                // A self-release keeps a broken implementation from hanging tests.
+                // With the budget, the preview returns while this gate is closed.
+                _ = release.wait(timeout: .now() + .seconds(2))
+            }
+            return report
+        })
+
+        #expect(result["projectPath"] as? String == root.path)
+        #expect(result["planner"] as? String == "off")
+        #expect(result["impactDependents"] as? Int == (timing == .withinBudget ? 1 : 0))
+        let messages = observed.withLock { $0 }
+        if timing == .withinBudget { #expect(messages == ["fixture change"]) }
+        if timing == .exhausted { #expect(messages.isEmpty) }
     }
 }

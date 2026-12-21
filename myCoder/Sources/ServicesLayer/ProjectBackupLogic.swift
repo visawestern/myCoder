@@ -88,7 +88,7 @@ package enum ProjectBackupLogic {
         guard FileManager.default.fileExists(atPath: archiveURL.path) else { return false }
         // Drop any pooled connection first: the archive replaces namespace
         // tables that an open manager may still hold handles on.
-        ProjectDatabaseManager.evictProject(projectPath: projectPath)
+        ProjectDatabaseManager.evictProject(projectPath: projectPath, homeDirectory: homeDirectory)
         let stagingDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("mycoder-import-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: stagingDir) }
