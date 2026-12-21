@@ -1,7 +1,7 @@
-import AppKit
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderServices
 import MyCoderTestSupport
 
 /// Покрытие оставшихся веток роутера, которые выполняются без сети и без
@@ -39,15 +39,15 @@ struct AppActionRouterGoalScreenshotTests {
     @Test("ui.screenshot с путём: окна нет — захват отклонён")
     func screenshotWithoutWindow() async throws {
         let state = makeState()
-        // Захват разыменовывает NSApp — инициализируем приложение.
-        _ = NSApplication.shared
         let destination = FileManager.default.temporaryDirectory
             .appendingPathComponent("mycoder-shot-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: destination) }
 
-        await expectAppError("capture failed") {
-            try await AppActionRouter.shared.perform(
-                action: "ui.screenshot", params: ["path": destination.path], appState: state)
+        await AppWindowEffectScope.withoutLiveWindows {
+            await expectAppError("capture failed") {
+                try await AppActionRouter.shared.perform(
+                    action: "ui.screenshot", params: ["path": destination.path], appState: state)
+            }
         }
         #expect(!FileManager.default.fileExists(atPath: destination.path))
     }

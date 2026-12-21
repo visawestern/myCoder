@@ -1,5 +1,12 @@
 import Foundation
 
+/// One settings notice rendered only when a saved context mode has no worker model.
+package struct InternalModelOnboardingNotice {
+    package let title: AppLocalizationKey
+    package let message: AppLocalizationKey
+    package let action: AppLocalizationKey
+}
+
 /// Режим контекста в состоянии приложения (директива 2026-12-05).
 ///
 /// В чате режим принадлежит его записи, без чата читается сохранённый дефолт.
@@ -17,6 +24,26 @@ extension AppState {
             updateSessionRecord(id: sessionID) { $0.contextModeRaw = newValue.rawValue }
             databaseBridge.setSessionContextMode(sessionId: sessionID, modeRaw: newValue.rawValue)
         }
+    }
+
+    /// Reads the same window-owned model list as the context-mode controls.
+    package var internalModelOnboardingNotice: InternalModelOnboardingNotice? {
+        guard ContextModeLogic.requiresInternalModel(contextMode),
+              environment.internalModels.models.isEmpty else { return nil }
+        return InternalModelOnboardingNotice(
+            title: .locPlannerNoInternalModelTitle,
+            message: .locPlannerNoInternalModelBody,
+            action: .locAddInternalModel
+        )
+    }
+
+    /// - Input: none; called by the onboarding action in agent settings.
+    /// - Output: the current settings sheet points to the providers tab.
+    /// - What: opens provider settings without changing the mode or assigned models.
+    /// - Dependencies: PresentationState.
+    package func openInternalModelProviderSettings() {
+        showSettings = true
+        settingsTab = .providers
     }
 
     /// Режим, который реально применяется к ходу. Без назначенной внутренней

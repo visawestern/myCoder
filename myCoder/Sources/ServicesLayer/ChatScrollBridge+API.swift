@@ -287,7 +287,7 @@ extension ChatScrollBridge {
     /// - What: key → main → первое видимое.
     /// - Dependencies: `NSApp`.
     private func mouseWindow() -> NSWindow? {
-        guard let app = NSApp else { return nil }
+        guard AppWindowEffectScope.allowsLiveWindows, let app = NSApp else { return nil }
         return app.keyWindow ?? app.mainWindow ?? app.windows.first(where: { $0.isVisible })
     }
 

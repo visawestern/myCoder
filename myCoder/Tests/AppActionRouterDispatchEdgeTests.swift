@@ -61,11 +61,13 @@ struct AppActionRouterDispatchEdgeTests {
         } catch {
             #expect("\(error)".contains("x"))
         }
-        let moved = try await AppActionRouter.shared.perform(
-            action: "ui.mouseMove", params: ["x": 120, "y": 240], appState: state
-        )
-        #expect(moved["ok"] as? Bool == false)
-        #expect(moved["error"] as? String == "no window")
+        try await AppWindowEffectScope.withoutLiveWindows {
+            let moved = try await AppActionRouter.shared.perform(
+                action: "ui.mouseMove", params: ["x": 120, "y": 240], appState: state
+            )
+            #expect(moved["ok"] as? Bool == false)
+            #expect(moved["error"] as? String == "no window")
+        }
     }
 
     @Test("ui.rightClick/ui.menu/ui.menuClick: каталог, гварды координат и remote-доступ (owner 2026-12-14)")
@@ -89,11 +91,13 @@ struct AppActionRouterDispatchEdgeTests {
         } catch {
             #expect("\(error)".contains("x"))
         }
-        let clicked = try await AppActionRouter.shared.perform(
-            action: "ui.rightClick", params: ["x": 120, "y": 240], appState: state
-        )
-        #expect(clicked["ok"] as? Bool == false)
-        #expect(clicked["error"] as? String == "no window")
+        try await AppWindowEffectScope.withoutLiveWindows {
+            let clicked = try await AppActionRouter.shared.perform(
+                action: "ui.rightClick", params: ["x": 120, "y": 240], appState: state
+            )
+            #expect(clicked["ok"] as? Bool == false)
+            #expect(clicked["error"] as? String == "no window")
+        }
     }
 
     @Test("project.creation.begin/cancel: флаг и режим")

@@ -141,38 +141,41 @@ package struct AgentSettingsView: View {
                     isOn: worktreeWorkersBinding
                 )
 
-                if ContextModeLogic.requiresInternalModel(appState.contextMode) && internalModelStore.models.isEmpty {
-                    internalModelBanner
+                if let notice = appState.internalModelOnboardingNotice {
+                    internalModelBanner(notice)
                 }
             }
         }
     }
 
-    private var internalModelBanner: some View {
+    /// - Input: visible notice and its labels.
+    /// - Output: the localized onboarding banner.
+    /// - What: renders the current notice and uses its provider-settings action.
+    /// - Dependencies: AppState.
+    private func internalModelBanner(_ notice: InternalModelOnboardingNotice) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundColor(Color.mimo.warning)
                 .font(.system(size: 12))
             VStack(alignment: .leading, spacing: 3) {
-                Text(L.t(AppLocalizationKey.locPlannerNoInternalModelTitle))
+                Text(L.t(notice.title))
                     .interfaceFont(size: 12, weight: .semibold)
                     .foregroundColor(Color.mimo.textPrimary)
-                Text(L.t(AppLocalizationKey.locPlannerNoInternalModelBody))
+                Text(L.t(notice.message))
                     .interfaceFont(size: 10)
                     .foregroundColor(Color.mimo.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             Button {
-                appState.showSettings = true
-                appState.settingsTab = .providers
+                appState.openInternalModelProviderSettings()
             } label: {
-                Text(L.t(AppLocalizationKey.locAddInternalModel))
+                Text(L.t(notice.action))
                     .interfaceFont(size: 11, weight: .medium)
                     .foregroundColor(Color.mimo.brand)
             }
             .buttonStyle(HandCursorButtonStyle())
-            .help(L.t(AppLocalizationKey.locAddInternalModel))
+            .help(L.t(notice.action))
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)

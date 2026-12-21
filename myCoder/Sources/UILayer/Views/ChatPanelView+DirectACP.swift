@@ -69,25 +69,29 @@ extension ChatPanelView {
 
             userTimeline.beginDelivery()
             let committed = await MainActor.run { () -> Bool in
-                guard self.appState.endGeneration(turn) else { return false }
-                self.appState.isLoading = false
-                self.clearProviderRetry(sessionID: retrySessionID)
-                self.streamingText = ""
-                var appliedReply = false
-                self.messageStore.update(id: assistantID) { msg in
-                    appliedReply = msg.role == .assistant
+                let phases = self.appState.environment.turnPhases
+                let appliedReply = self.messageStore.deliverTerminalAssistantReply(
+                    for: turn, phases: phases, finish: { self.appState.endGeneration($0) }
+                ) { msg in
                     msg.content = reply.text
                     // Итоговые части без reasoning: он хранится отдельным полем.
                     msg.parts = self.mergedDisplayParts(existing: msg.parts, into: AssistantTurnPartsLogic.directTimelineParts(
                         timeline: engineState.timelineParts, answer: reply.text))
                     msg.reasoning = reply.reasoning ?? ""
                     msg.usage = reply.usage
-                    msg.isFinished = true
-                    msg.setStreaming(false)
                 }
-                self.currentAssistantMessageID = nil
+                // A terminal observer can synchronously start another attempt.
+                // Cleanup for the old one must not clear the successor's presentation.
+                guard phases.turn(for: turn.sessionID, assistantID: turn.assistantID) == turn,
+                      !phases.isActive(turn) else { return appliedReply }
+                if self.currentAssistantTurn == turn {
+                    self.streamingText = ""
+                    self.currentAssistantMessageID = nil
+                    self.currentAssistantTurn = nil
+                    self.appState.isLoading = false
+                }
                 // Preserve the partial answer without announcing a completed task.
-                guard !reply.wasCutByOutputLimit else { return appliedReply }
+                guard appliedReply, !reply.wasCutByOutputLimit else { return appliedReply }
                 // No session for ACP — task complete is still useful
                 self.appState.notificationService.taskCompleted(
                     sessionTitle: String(text.prefix(50)),

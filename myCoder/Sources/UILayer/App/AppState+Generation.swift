@@ -28,10 +28,13 @@ extension AppState {
     @MainActor
     @discardableResult
     package func endGeneration(_ turn: TurnPhaseCenter.Turn, phase: TurnPhase = .finished) -> Bool {
-        guard environment.turnPhases.move(to: phase, for: turn) else { return false }
-        // The diagnostic log is durable; the transient countdown belongs
-        // only to the lease that just ended.
-        if let sessionID = turn.sessionID { environment.console.store.setStatus(sessionID: sessionID, nil) }
+        let center = environment.turnPhases
+        guard center.move(to: phase, for: turn) else { return false }
+        // A terminal observer can synchronously start the next attempt.
+        // Its countdown must not be cleared by the attempt that just ended.
+        if let sessionID = turn.sessionID, center.turn(for: sessionID, assistantID: turn.assistantID) == turn {
+            environment.console.store.setStatus(sessionID: sessionID, nil)
+        }
         return true
     }
 }

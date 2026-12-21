@@ -66,6 +66,7 @@ package enum AppWindowCapture {
     ///   the real view tree through cacheDisplay/layerRender/pdf.
     /// - Dependencies: AppKit view tree; no subprocess, no screen recording.
     package static func capture(window: NSWindow? = nil, includeFrame: Bool = false) -> Shot? {
+        guard AppWindowEffectScope.allowsLiveWindows else { return nil }
         if let captureProvider { return captureProvider() }
         // `includeFrame`: рамка окна (superview контента) — со строкой
         // заголовка, toolbar и вкладками; по умолчанию только контент.

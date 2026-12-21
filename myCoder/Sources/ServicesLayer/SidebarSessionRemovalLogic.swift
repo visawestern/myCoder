@@ -40,13 +40,18 @@ package enum SessionSelectionGuardLogic {
     package enum Decision: Equatable {
         case proceed
         case removeStaleRow
+        case storageUnavailable
     }
 
-    /// - Input: флаги наличия сессии в памяти и в хранилище.
-    /// - Output: `.proceed` или `.removeStaleRow`.
-    /// - What: удаляет устаревшую строку, если сессии нигде нет.
-    /// - Dependencies: `Decision`.
-    package static func decision(sessionIsInMemory: Bool, sessionExistsInStore: Bool) -> Decision {
-        sessionIsInMemory || sessionExistsInStore ? .proceed : .removeStaleRow
+    /// - Input: existing in-memory row plus a deferred, optional database answer.
+    /// - Output: proceed, remove a known-deleted row, or keep it available to retry.
+    /// - What: distinguishes a failed read from confirmed absence; a current
+    ///   in-memory chat still skips the database, including not-yet-persisted chats.
+    /// - Dependencies: Decision.
+    package static func decision(sessionIsInMemory: Bool,
+                                 sessionExistsInStore: @autoclosure () -> Bool?) -> Decision {
+        if sessionIsInMemory { return .proceed }
+        guard let exists = sessionExistsInStore() else { return .storageUnavailable }
+        return exists ? .proceed : .removeStaleRow
     }
 }

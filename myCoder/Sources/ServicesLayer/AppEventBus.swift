@@ -136,8 +136,25 @@ package final class AppEventBus: Sendable {
     ///   ожидающих — одна секция: событие, пришедшее между ними, не теряется.
     /// - Dependencies: `Mutex`, `WaiterBox`.
     package func events(after seq: Int64, waitTimeout: TimeInterval) async -> [Event] {
+        await events(after: seq, waitTimeout: waitTimeout, afterInitialMiss: {}) { finish in
+            Task {
+                // A cancelled sleeper also completes the waiter, as before.
+                defer { finish() }
+                do { try await Task.sleep(nanoseconds: UInt64(max(0, waitTimeout) * 1_000_000_000)) }
+                catch { return }
+            }
+        }
+    }
+
+    /// - Input: cursor, wait duration, initial miss hook, and timeout scheduler.
+    /// - Output: the same long-poll response as the public entry point.
+    /// - What: makes the exact race window and timeout decision observable without a wall clock.
+    /// - Dependencies: Mutex, WaiterBox.
+    func events(after seq: Int64, waitTimeout: TimeInterval, afterInitialMiss: () -> Void,
+                scheduleTimeout: (@escaping @Sendable () -> Void) -> Void) async -> [Event] {
         let ready = buffered(after: seq)
         guard ready.isEmpty, waitTimeout > 0 else { return ready }
+        afterInitialMiss()
         let box = WaiterBox(seq: seq)
         return await withCheckedContinuation { (continuation: CheckedContinuation<[Event], Never>) in
             box.arm(continuation)
@@ -150,10 +167,7 @@ package final class AppEventBus: Sendable {
                 finish(box)
                 return
             }
-            Task { [weak self] in
-                try? await Task.sleep(nanoseconds: UInt64(max(0, waitTimeout) * 1_000_000_000))
-                self?.finish(box)
-            }
+            scheduleTimeout { [weak self] in self?.finish(box) }
         }
     }
 

@@ -57,7 +57,7 @@ extension MessageStore {
                                       phases: TurnPhaseCenter) -> [String]? {
         guard !delta.isEmpty, let id = turn.assistantID else { return nil }
         var progressLines: [String]?
-        applyLiveServeUpdate(id: id, turn: turn, phases: phases) { message in
+        applyLiveAssistantUpdate(id: id, turn: turn, phases: phases) { message in
             message.content = message.content.hasPrefix("Thinking…") ? delta : message.content + delta
             progressLines = message.toolProgress.update(text: message.content)
         }
@@ -67,13 +67,13 @@ extension MessageStore {
     /// - Input: a text/reasoning snapshot and its captured reader turn.
     /// - Output: accepted row parts for existing display synchronization, or nil for a stale/unowned row.
     /// - What: replaces only the relevant display part without borrowing a row from the visible chat.
-    /// - Dependencies: `applyLiveServeUpdate`, `MessageResponseMergeLogic`.
+    /// - Dependencies: `applyLiveAssistantUpdate`, `MessageResponseMergeLogic`.
     @MainActor
     package func applyServeTextSnapshot(_ text: String, reasoning: Bool, for turn: TurnPhaseCenter.Turn,
                                         phases: TurnPhaseCenter) -> (parts: [MessagePartContent], progress: [String])? {
         guard !text.isEmpty, let id = turn.assistantID else { return nil }
         var receipt: (parts: [MessagePartContent], progress: [String])?
-        applyLiveServeUpdate(id: id, turn: turn, phases: phases) { row in
+        applyLiveAssistantUpdate(id: id, turn: turn, phases: phases) { row in
             var progress: [String] = []
             if reasoning {
                 row.reasoning = text
@@ -91,7 +91,7 @@ extension MessageStore {
     /// - Input: the server's message ID, finish marker, captured turn and its phase owner.
     /// - Output: whether the exact owning assistant row accepted the metadata.
     /// - What: retains the local row key and writes the server alias and final flags together.
-    /// - Dependencies: `applyLiveServeUpdate`, `SessionSendLogic.assistantUpdateID`.
+    /// - Dependencies: `applyLiveAssistantUpdate`, `SessionSendLogic.assistantUpdateID`.
     @MainActor
     @discardableResult
     package func applyServeMessageMetadata(serverID: String, finished: Bool, for turn: TurnPhaseCenter.Turn,
@@ -101,7 +101,7 @@ extension MessageStore {
         let hasAlias = localID != serverID
         let rowID = SessionSendLogic.assistantUpdateID(localID: localID, serverID: serverID)
         var applied = false
-        applyLiveServeUpdate(id: rowID, turn: turn, phases: phases) { row in
+        applyLiveAssistantUpdate(id: rowID, turn: turn, phases: phases) { row in
             if hasAlias { row.serverID = serverID }
             if finished {
                 row.isFinished = true
@@ -112,12 +112,36 @@ extension MessageStore {
         return applied
     }
 
+    /// - Input: the exact turn, its phase owner, a finalization action, and the reply fields.
+    /// - Output: true only if its assistant row accepted the reply and its own phase closed.
+    /// - What: presents the terminal row before emitting phase completion; never updates the selected chat by ID alone.
+    /// - Dependencies: `applyLiveAssistantUpdate`, `TurnPhaseCenter.isActive`.
+    @MainActor
+    package func deliverTerminalAssistantReply(
+        for turn: TurnPhaseCenter.Turn,
+        phases: TurnPhaseCenter,
+        finish: (TurnPhaseCenter.Turn) -> Bool,
+        fill: (inout Message) -> Void
+    ) -> Bool {
+        guard phases.isActive(turn), let id = turn.assistantID else { return false }
+        var applied = false
+        applyLiveAssistantUpdate(id: id, turn: turn, phases: phases) { row in
+            fill(&row)
+            row.isFinished = true
+            row.setStreaming(false)
+            applied = true
+        }
+        guard phases.isActive(turn) else { return false }
+        let closed = finish(turn)
+        return applied && closed
+    }
+
     /// - Input: the destination row ID, its originating turn, phase owner, and mutation.
     /// - Output: no result; an absent, ambiguous, stale or non-assistant row is not written.
     /// - What: requires the identical turn both before and after synchronous publication.
     /// - Dependencies: `uniqueMessageUpdate`, `applyUpdate`, `TurnPhaseCenter.isActive`.
     @MainActor
-    private func applyLiveServeUpdate(id: String, turn: TurnPhaseCenter.Turn, phases: TurnPhaseCenter,
+    private func applyLiveAssistantUpdate(id: String, turn: TurnPhaseCenter.Turn, phases: TurnPhaseCenter,
                                       mutate: (inout Message) -> Void) {
         guard phases.isActive(turn),
               let origin = uniqueMessageUpdate(id: id, in: turn.sessionID ?? ""),

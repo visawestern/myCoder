@@ -84,22 +84,28 @@ extension AppState {
 
     /// - Input: сессия.
     /// - Output: нет.
-    /// - What: отбрасывает устаревшую строку, если чата нет ни в памяти, ни в БД, иначе выбирает.
-    /// - Dependencies: `databaseBridge.sessionExists`, `sessions`.
+    /// - What: removes a confirmed-deleted cached row; unavailable storage
+    ///   keeps the cached row and existing selection available for retry.
+    /// - Dependencies: databaseBridge.sessionExistence, SessionSelectionGuardLogic.
     package func selectSession(_ session: ChatSession) {
         // A sidebar cache can outlive the chat it points at (deleted through
         // the API, another window, or an older build). Selecting such a row
         // used to open a permanently empty chat; drop the row instead.
-        let isInMemory = sessions.contains { $0.id == session.id }
-        let existsInStore = isInMemory || databaseBridge.sessionExists(id: session.id)
-        if SessionSelectionGuardLogic.decision(
-            sessionIsInMemory: isInMemory,
-            sessionExistsInStore: existsInStore
-        ) == .removeStaleRow {
+        switch SessionSelectionGuardLogic.decision(
+            sessionIsInMemory: sessions.contains { $0.id == session.id },
+            sessionExistsInStore: databaseBridge.sessionExistence(id: session.id)
+        ) {
+        case .proceed:
+            break
+        case .removeStaleRow:
             removeSessionFromInMemoryState(id: session.id)
             shellActionNotice = "This chat no longer exists — it was removed from the list."
             shellActionNoticeTone = .error
             MyCoderAPIServer.appendLog("🗑 removed stale sidebar chat: id=\(session.id)")
+            return
+        case .storageUnavailable:
+            shellActionNotice = L.t("Chat storage is unavailable. Try again later.")
+            shellActionNoticeTone = .warning
             return
         }
         // Navigation can come from a sidebar snapshot captured before a rename,
