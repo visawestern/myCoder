@@ -13,10 +13,7 @@ import AppKit
 package class AppState: ObservableObject {
     package let instanceID = UUID().uuidString.prefix(8)
     deinit {
-        let observers = [subagentObserver, providersObserver, modelMetadataObserver]
-        for observer in observers.compactMap({ $0 }) {
-            NotificationCenter.default.removeObserver(observer)
-        }
+        notificationObservers.removeAll()
         if !Self.isRunningTests {
             MyCoderAPIServer.appendLog("💀 AppState.deinit: id=\(instanceID)")
         }
@@ -113,9 +110,7 @@ package class AppState: ObservableObject {
         }
     }
     @Published package var notificationService = NotificationService()
-    var providersObserver: NSObjectProtocol? = nil
-    var subagentObserver: NSObjectProtocol? = nil
-    var modelMetadataObserver: NSObjectProtocol? = nil
+    let notificationObservers = AppStateNotificationObservers()
     /// Appearance is shared by workspace windows; selection and layout are not.
     package let themeController: AppThemeController
     private var themeChanges: AnyCancellable?

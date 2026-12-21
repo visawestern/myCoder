@@ -11,9 +11,8 @@ extension AppState {
     ///   метаданных моделей; подписки снимает `deinit`.
     /// - Dependencies: `NotificationCenter`.
     func installNotificationObservers() {
-        providersObserver = NotificationCenter.default.addObserver(
+        notificationObservers.add(
             forName: .providersChanged,
-            object: nil,
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -23,9 +22,8 @@ extension AppState {
             }
         }
 
-        subagentObserver = NotificationCenter.default.addObserver(
+        notificationObservers.add(
             forName: .subagentSessionChanged,
-            object: nil,
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -34,9 +32,8 @@ extension AppState {
             }
         }
 
-        modelMetadataObserver = NotificationCenter.default.addObserver(
+        notificationObservers.add(
             forName: .modelMetadataChanged,
-            object: nil,
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {

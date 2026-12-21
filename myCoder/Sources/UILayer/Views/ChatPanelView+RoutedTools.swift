@@ -149,10 +149,11 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
     ///   оставить ответ исполнителя), был ли исполнитель.
     /// - Output: нет.
     /// - What: журнал пишется всегда, в том числе при ошибке и остановке.
-    /// - Dependencies: `AppState.recordRouteJournalEntry`, `RoutedTurnLogic.chips`.
-    package func finish(_ input: RoutedToolTurnInput, messageID: String, entries: [TurnRouteJournalEntry],
+    /// - Dependencies: `AppState.recordRouteJournalEntry`, `MessageStore.deliverRoutedToolReply`.
+    package func finish(_: RoutedToolTurnInput, messageID: String, entries: [TurnRouteJournalEntry],
                         text: String?, writerAnswered: Bool) {
-        if let sid = input.sendSessionID ?? view.messageStore.currentSessionID {
+        let settledTurn = turn
+        if let sid = settledTurn.sessionID {
             view.appState.environment.console.store.log(
                 sessionID: sid, "routed tool turn finish entries=\(entries.count) text=\(text?.count ?? 0) chars")
         }
@@ -165,20 +166,19 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
         } else {
             terminal = .finished
         }
-        guard view.appState.endGeneration(turn, phase: terminal) else { return }
-        let chips = RoutedTurnLogic.chips(entries: entries)
-        view.messageStore.update(id: messageID) { msg in
-            if let text, !writerAnswered {
-                msg.content = ToolProtocolStripping.visibleText(from: text)
-            }
-            msg.parts.removeAll { if case .routeInfo = $0 { return true } else { return false } }
-            if !chips.isEmpty { msg.parts.append(.routeInfo(chips: chips)) }
-            msg.isFinished = true
-            msg.setStreaming(false)
-        }
-        view.appState.isLoading = false
+        // The journal can outlive the attempt, but the reply and panel cannot.
+        let phases = view.appState.environment.turnPhases
+        guard settledTurn.assistantID == messageID else { return }
+        view.messageStore.deliverRoutedToolReply(
+            for: settledTurn, messageID: messageID, phases: phases, entries: entries,
+            text: text, writerAnswered: writerAnswered,
+            finish: { view.appState.endGeneration($0, phase: terminal) })
+        guard view.currentAssistantTurn == settledTurn,
+              phases.turn(for: settledTurn.sessionID) == settledTurn, !phases.isActive(settledTurn) else { return }
         view.streamingText = ""
         view.currentAssistantMessageID = nil
+        view.currentAssistantTurn = nil
+        view.appState.isLoading = false
     }
 
     /// - Input: чат. - Output: рабочая папка инструментов.
