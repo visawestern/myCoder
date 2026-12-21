@@ -73,6 +73,13 @@ package struct MessageRow: View {
         MessageDisplayLogic.imagesForDisplay(message)
     }
 
+    private var hasBrowserScreenshots: Bool {
+        message.parts.contains { part in
+            if case .toolCall("browser_fetch", _, _, _) = part { return true }
+            return false
+        }
+    }
+
     private var reasoningText: String {
         let base = MessageResponseMergeLogic.reasoningForDisplay(message)
         if !base.isEmpty { return base }
@@ -312,7 +319,7 @@ package struct MessageRow: View {
         let segments = contentSegments
         if isTrailing {
             HStack(alignment: .top, spacing: 8) {
-                MessageImageCollageView(images: messageImages)
+                MessageImageCollageView(images: messageImages, browserScreenshots: hasBrowserScreenshots)
                 VStack(alignment: .trailing, spacing: 8) {
                     ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
                         segmentView(segment, index: index)
@@ -325,7 +332,7 @@ package struct MessageRow: View {
                     segmentView(segment, index: index)
                 }
             }
-            MessageImageCollageView(images: messageImages)
+            MessageImageCollageView(images: messageImages, browserScreenshots: hasBrowserScreenshots)
         }
     }
 

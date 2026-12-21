@@ -2,12 +2,6 @@ import Foundation
 
 import MyCoderCore
 import MyCoderStorage
-extension Notification.Name {
-    /// Браузерная сессия AntiBrowser реально пошла в работу: миниокно
-    /// браузера (CHROMECAST) должно появиться сразу.
-    package static let antiBrowserSessionDidStart = Notification.Name("MyCoderAntiBrowserSessionDidStart")
-}
-
 extension ProjectWebToolExecutor {
     // MARK: - Todo persistence (plan Раздел 12 — real tool ops, not stubs)
 

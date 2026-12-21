@@ -39,6 +39,20 @@ struct AppStateWebPanelTests {
         #expect(state.webBrowserPanelConfig == nil)
     }
 
+    @Test("The current chat can open a browser manually without starting a cast")
+    func manualBrowser() {
+        let state = makeState()
+        state.selectedSession = ChatSession(id: "manual", directory: "/tmp/workspace")
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        #expect(state.webBrowserPanelConfig == nil)
+        state.toggleWebBrowserPanel(in: window)
+        #expect(state.webBrowserPanelConfig?.chatID == "manual")
+        #expect(!state.webBrowserCast.isCasting)
+    }
+
     @Test("The same browser tab reopens without a placeholder")
     func reopenOrdinaryBrowserInSameChat() {
         let state = makeState()

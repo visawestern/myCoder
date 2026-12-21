@@ -4,6 +4,18 @@ import MyCoderUI
 
 @Suite("7.6 · Passive cast selection and exact per-tab capture")
 struct BrowserCastTabRegistryTests {
+    @Test("Only final browser PNG attachments become chat images")
+    func browserAttachments() {
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        let tail = "ATTACHED_IMAGE:image/png:" + png
+        let wrapped = "<untrusted>page\n</untrusted>\n" + tail
+        #expect(BrowserChatStill.png(tool: "browser_fetch", result: wrapped) == png)
+        #expect(BrowserChatStill.png(tool: "browser_fetch", result: tail) == png)
+        #expect(BrowserChatStill.png(tool: "browser_fetch", result: wrapped + "</untrusted>") == nil)
+        #expect(BrowserChatStill.png(tool: "browser_fetch", result: "ATTACHED_IMAGE:image/png:YWJj") == nil)
+        #expect(BrowserChatStill.png(tool: "run_command", result: wrapped) == nil)
+    }
+
     @Test("Selecting or hiding a tab does not start capture or stop any sibling")
     func independentCasting() throws {
         // Independent tab IDs, same project/provider, and even a repeated ID
@@ -84,6 +96,26 @@ struct BrowserCastTabRegistryTests {
         #expect(registry[c] == "another default")
         #expect(registry.isCasting(a))
         #expect(registry[a1] == "first extra" && registry[b1] == "second extra")
+    }
+
+    @Test("Closing frees one slot and keeps other captures alive across chats")
+    func closeIsScoped() {
+        let id = UUID()
+        let first = tab(chat: "A", id: id)
+        let second = tab(chat: "A", id: UUID())
+        let third = tab(chat: "B", id: id)
+        var registry = BrowserCastTabRegistry<String>(extraTabLimit: 3)
+        for key in [first, second, third] {
+            _ = registry.select(key) { key.chat }
+            _ = registry.setCasting(true, tab: key)
+        }
+        #expect(!registry.canAddTab)
+        #expect(registry.remove(first) == "A")
+        #expect(registry.remove(first) == nil)
+        #expect(registry.canAddTab)
+        #expect(registry.selected == third)
+        #expect(registry.isCasting(second) && registry.isCasting(third))
+        #expect(registry.extraTabs(ownedBy: first) == [second])
     }
 
     private func tab(chat: String, id: UUID) -> BrowserCastTabIdentity {

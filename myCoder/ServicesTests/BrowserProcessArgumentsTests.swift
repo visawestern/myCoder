@@ -53,19 +53,11 @@ struct BrowserProcessArgumentsTests {
         #expect(BrowserLaunchModeLogic.headlessFlag == "--headless=new")
     }
 
-    @Test("Сигнал старта браузерной сессии существует и постукивается из browser_fetch")
-    func sessionStartSignalIsWired() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ProjectWebToolExecutor+WebFetch.swift")
-        let post = "NotificationCenter.default.post(name: .antiBrowserSessionDidStart, object: nil)"
-        #expect(source.contains(post))
-    }
-
-    @Test("Миниокно браузера поднимается по сигналу, не дожидаясь конца вызова")
-    func panelPresentsOnSessionStart() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState+WebPanel.swift")
-        #expect(source.contains("func presentBrowserPanelForCurrentChat()"))
-        let appState = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState.swift")
-        #expect(appState.contains("forName: .antiBrowserSessionDidStart"))
-        #expect(appState.contains("presentBrowserPanelForCurrentChat()"))
+    @Test("Фоновый browser_fetch не открывает панель текущего чата")
+    func sessionStartKeepsPanelHidden() throws {
+        let fetch = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ProjectWebToolExecutor+WebFetch.swift")
+        let app = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState.swift")
+        #expect(!fetch.contains("antiBrowserSessionDidStart"))
+        #expect(!app.contains("presentBrowserPanelForCurrentChat()"))
     }
 }

@@ -101,6 +101,40 @@ package final class WebBrowserCastStore: ObservableObject {
     @Published package private(set) var navigationError: String?
     @Published package private(set) var isCasting = false
 
+    @Published private var closing = Set<BrowserCastTabIdentity>()
+
+    /// - Input: visible panel configuration.
+    /// - Output: whether a close is pending.
+    /// - What: guards duplicate and stale UI actions.
+    /// - Dependencies: closing.
+    package func isClosing(_ origin: WebBrowserPanelConfig) -> Bool {
+        closing.contains(WebBrowserCastLogic.identity(for: origin))
+    }
+
+    /// - Input: selected tab at the time of the gesture.
+    /// - Output: true if the closed tab was still visible on completion.
+    /// - What: stops only its capture and forgets the resource after engine acknowledgement.
+    /// - Dependencies: AntiBrowserTabManager, BrowserCastTabRegistry.
+    package func closeTab(_ origin: WebBrowserPanelConfig) async throws -> Bool {
+        let key = WebBrowserCastLogic.identity(for: origin)
+        guard tabs.selected == key, let resource = tabs[key], closing.insert(key).inserted else { return false }
+        defer { closing.remove(key) }
+        resource.navigationID = nil
+        setCasting(false, for: origin)
+        let manager = AntiBrowserTabManager.shared
+        let name = WebBrowserCastLogic.tabKey(for: origin)
+        if let existing = manager.allBridges().first(where: { $0.key == name })?.bridge {
+            try await existing.closeTab()
+            if manager.allBridges().contains(where: { $0.bridge === existing }) {
+                manager.release(key: name)
+            }
+        }
+        let visible = tabs.selected == key
+        tabs.remove(key)
+        if visible { activate(nil) }
+        return visible
+    }
+
     package var canAddTab: Bool { tabs.canAddTab }
 
     /// - Input: one tab of a provider/project/chat.
@@ -130,6 +164,7 @@ package final class WebBrowserCastStore: ObservableObject {
     @discardableResult
     package func activate(_ requested: WebBrowserPanelConfig?) -> Bool {
         let key = requested.map { WebBrowserCastLogic.identity(for: $0) }
+        if let key, closing.contains(key) { return false }
         let resource = tabs.select(key) { Resource() }
         if requested != nil && resource == nil { return false }
         config = requested
@@ -147,6 +182,7 @@ package final class WebBrowserCastStore: ObservableObject {
     /// - Dependencies: BrowserCastTabRegistry, ScreencastController.
     package func setCasting(_ active: Bool, for requested: WebBrowserPanelConfig) {
         let key = WebBrowserCastLogic.identity(for: requested)
+        guard !active || !closing.contains(key) else { return }
         guard let resource = tabs.setCasting(active, tab: key) else { return }
         if active {
             _ = prepareBridge(for: requested, resource: resource)
@@ -198,6 +234,7 @@ package final class WebBrowserCastStore: ObservableObject {
     /// - Dependencies: AntiBrowserAutomationBridge.navigate, AppLog, L.
     package func navigate(to url: URL, displayName: String, for requested: WebBrowserPanelConfig) async {
         let key = WebBrowserCastLogic.identity(for: requested)
+        guard !closing.contains(key) else { return }
         guard let resource = tabs[key], !Task.isCancelled else { return }
         let navigationID = UUID()
         resource.navigationID = navigationID

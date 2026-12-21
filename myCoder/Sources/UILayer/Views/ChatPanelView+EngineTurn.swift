@@ -133,7 +133,7 @@ extension ChatPanelView {
             // Живая карточка вызова видна до результата, а не после.
             publishTimeline(state.timelineParts, assistantID: assistantID)
         case .toolFinished(let tool, let callID, let result):
-            state.finishedCalls.insert(callID)
+            let firstFinish = state.finishedCalls.insert(callID).inserted
             // Отклонённый/невалидный вызов тоже обязан попасть под спойлер
             // с причиной, а не исчезнуть.
             if !state.timelineParts.contains(where: {
@@ -143,6 +143,9 @@ extension ChatPanelView {
                 state.timelineParts.append(.toolCall(name: tool, args: "", result: nil, callID: callID))
             }
             state.timelineParts = localToolParts(state.timelineParts, settingResult: result, callID: callID)
+            if firstFinish, let image = BrowserChatStill.png(tool: tool, result: result) {
+                state.timelineParts.append(.image(base64: image, mimeType: "image/png"))
+            }
             publishTimeline(state.timelineParts, assistantID: assistantID)
             if TodoPanelSyncLogic.updatesChecklist(toolName: tool) {
                 // Читаем чеклист напрямую из хранилища: замыкание событий
@@ -197,5 +200,23 @@ extension ChatPanelView {
         case .retryWaiting, .externalSourceRead:
             break
         }
+    }
+}
+
+/// Accept only the final PNG attachment outside the page text.
+package enum BrowserChatStill {
+    /// - Input: completed tool and its wrapped result.
+    /// - Output: base64 for the ordinary chat collage.
+    /// - What: ignores page content and other tool results.
+    /// - Dependencies: ProjectWebToolExecutor.
+    package static func png(tool: String, result: String) -> String? {
+        guard tool == "browser_fetch" else { return nil }
+        let marker = "ATTACHED_IMAGE:image/png:"
+        guard let range = result.range(of: marker, options: .backwards) else { return nil }
+        let prefix = result[..<range.lowerBound]
+        guard prefix.isEmpty || prefix == "\n" || prefix.hasSuffix("</untrusted>\n"),
+              let attachment = ProjectWebToolExecutor.parseAttachedImage(from: String(result[range.lowerBound...])),
+              attachment.data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) else { return nil }
+        return String(result[range.upperBound...])
     }
 }

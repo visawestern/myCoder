@@ -68,6 +68,8 @@ package final class ScreencastController: ObservableObject {
         task?.cancel()
         task = nil
         isActive = false
+        failure = nil
+        consecutiveFailures = 0
     }
 
     /// - Input: мост вкладки.

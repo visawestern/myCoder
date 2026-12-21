@@ -411,6 +411,7 @@ package struct SharedCastPanelHost: View {
                       systemImage: store.isCasting ? "stop.circle" : "dot.radiowaves.left.and.right")
             }
             .buttonStyle(.borderless)
+            .disabled(store.isClosing(config))
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
@@ -419,6 +420,24 @@ package struct SharedCastPanelHost: View {
     private var tabMenu: some View {
         let available = store.availableTabs(for: config)
         return Menu {
+            Button(L.t(AppLocalizationKey.locCloseTab)) {
+                Task { @MainActor in
+                    guard appState.ownsVisibleBrowserTab(config) else { return }
+                    do {
+                        guard try await store.closeTab(config), appState.webBrowserPanelConfig == config else { return }
+                        if let next = store.availableTabs(for: config).first(where: { $0 != config && !store.isClosing($0) }) {
+                            appState.openWebBrowserPanel(next)
+                        } else {
+                            appState.hideWebBrowserPanel()
+                        }
+                    } catch {
+                        appState.shellActionNotice = error.localizedDescription
+                        appState.shellActionNoticeTone = .error
+                    }
+                }
+            }
+            .disabled(store.isClosing(config))
+            Divider()
             ForEach(available.indices, id: \.self) { index in
                 let tab = available[index]
                 Button {

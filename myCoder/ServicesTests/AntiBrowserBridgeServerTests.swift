@@ -57,6 +57,8 @@ struct AntiBrowserBridgeServerTests {
             except Exception:
                 body = {}
             path = self.path
+            if path == "/tabs/close":
+                return self._s(200, {"ok": body.get("tab_key") == "close-me"})
             if path == "/tabs":
                 if body.get("tab_key") == "bad-tab":
                     return self._s(200, {"ok": False})
@@ -161,7 +163,8 @@ struct AntiBrowserBridgeServerTests {
 
         // Ждём, пока сервер запишет фактический порт.
         var port = 0
-        for _ in 0..<100 where port == 0 {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(30))
+        while port == 0, process.isRunning, ContinuousClock.now < deadline {
             if let text = try? String(contentsOf: portFile, encoding: .utf8),
                let parsed = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) {
                 port = parsed
@@ -170,10 +173,11 @@ struct AntiBrowserBridgeServerTests {
             }
         }
         if port == 0 {
-            process.terminate()
+            if process.isRunning { process.terminate() }
             process.waitUntilExit()
             let data = stderr.fileHandleForReading.readDataToEndOfFile()
             let text = String(data: data, encoding: .utf8) ?? "nil"
+            defer { try? FileManager.default.removeItem(at: directory) }
             print("SERVER STDERR:", text)
             throw BridgeTestError.portNotAnnounced
         }
@@ -202,6 +206,20 @@ struct AntiBrowserBridgeServerTests {
     }
 
     // MARK: - навигация
+
+    @Test("Closing targets the exact key and stale navigation cannot recreate it")
+    func closeSingleTab() async throws {
+        let server = try startServer()
+        defer { stop(server) }
+        let bridge = AntiBrowserAutomationBridge(tabKey: "close-me", apiPort: server.port, profileDir: nil)
+        try await bridge.closeTab()
+        await #expect(throws: CancellationError.self) {
+            try await bridge.navigate(to: "https://example.com/")
+        }
+        let sibling = AntiBrowserAutomationBridge(tabKey: "keep", apiPort: server.port, profileDir: nil)
+        await #expect(throws: NSError.self) { try await sibling.closeTab() }
+        try await sibling.navigate(to: "https://example.com/")
+    }
 
     @Test("navigate/to: успешная вкладка и навигация")
     func navigate() async throws {

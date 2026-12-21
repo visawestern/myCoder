@@ -9,13 +9,13 @@ import SwiftUI
 package struct MessageImageCollageView: View {
     package let images: [ClipboardImage]
 
-    /// Размер большой картинки. Высота совпадает с колонкой из трёх
-    /// миниатюр (3×64 + 2×6 = 204), чтобы коллаж был ровным прямоугольником.
-    private let featuredSize = CGSize(width: 210, height: 204)
-    /// Размер одной миниатюры боковой колонки.
-    private let sideSize = CGSize(width: 64, height: 64)
-    /// Размер картинки в паре.
-    private let pairSize = CGSize(width: 150, height: 120)
+    package var browserScreenshots = false
+
+    private var scale: CGFloat { browserScreenshots ? 0.5 : 1 }
+    private var spacing: CGFloat { 6 * scale }
+    private var featuredSize: CGSize { CGSize(width: 210 * scale, height: 204 * scale) }
+    private var sideSize: CGSize { CGSize(width: 64 * scale, height: 64 * scale) }
+    private var pairSize: CGSize { CGSize(width: 150 * scale, height: 120 * scale) }
 
     private var layout: MessageImageCollageLayout {
         MessageImageCollageLogic.layout(imageCount: images.count)
@@ -26,17 +26,17 @@ package struct MessageImageCollageView: View {
         case .empty:
             EmptyView()
         case .single:
-            TappableChatImage(image: images[0])
+            TappableChatImage(image: images[0], maxWidth: 300 * scale, maxHeight: 200 * scale)
         case .pair:
-            HStack(spacing: 6) {
+            HStack(spacing: spacing) {
                 TappableChatImage(image: images[0], fixedSize: pairSize)
                 TappableChatImage(image: images[1], fixedSize: pairSize)
             }
         case .featured(let sideCount, let hiddenCount):
-            HStack(alignment: .top, spacing: 6) {
+            HStack(alignment: .top, spacing: spacing) {
                 featuredTile(hiddenCount: sideCount == 0 ? hiddenCount : 0)
                 if sideCount > 0 {
-                    VStack(spacing: 6) {
+                    VStack(spacing: spacing) {
                         ForEach(0..<sideCount, id: \.self) { index in
                             sideTile(
                                 image: images[index + 1],

@@ -449,9 +449,8 @@ extension ChatPanelView {
     /// Открывает локальный файл во внутреннем браузере (пункт меню пути).
     ///
     /// - Input: уведомление с `path` в userInfo.
-    /// - Output: none; панель браузера разворачивается и навигирует на файл.
-    /// - What: при отсутствии конфига создаёт локальный, активирует каст,
-    ///   навигирует мост AntiBrowser на file:// и разворачивает панель.
+    /// - Output: выбранная вкладка загружает файл.
+    /// - What: создаёт локальную вкладку при необходимости, сохраняет размер панели.
     /// - Dependencies: `WebBrowserCastStore` (активация и навигация), `WebBrowserPanelConfig`.
     package func handleOpenFileInInternalBrowser(_ notification: Notification) {
         guard let path = notification.userInfo?["path"] as? String else { return }
@@ -471,7 +470,6 @@ extension ChatPanelView {
             // can select its own tab before the task starts.
             Task { await cast.navigate(to: url, displayName: url.lastPathComponent, for: config) }
         }
-        webBrowserPanelExpanded = true
     }
 }
 

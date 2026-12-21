@@ -60,11 +60,6 @@ extension ProjectWebToolExecutor {
             guard let bridge else {
                 return "error: browser_fetch requires an active browser session (bridge not available)"
             }
-            // Миниокно браузера появляется сразу, как только сессия реально
-            // работает: картинка идёт через CHROMECAST, а ждать её показа до
-            // конца вызова значит показывать пустоту (owner directive
-            // 2026-12-03).
-            NotificationCenter.default.post(name: .antiBrowserSessionDidStart, object: nil)
             do {
                 try await bridge.navigate(to: plan.url)
                 if let selector = plan.clickSelector {

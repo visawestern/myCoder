@@ -55,6 +55,18 @@ package struct BrowserCastTabRegistry<Resource> {
         self.extraTabLimit = max(0, extraTabLimit)
     }
 
+    /// - Input: exact tab identity.
+    /// - Output: removed resource, if present.
+    /// - What: retires only that identity and releases one slot for an extra tab.
+    /// - Dependencies: entries, orderedExtraTabs.
+    @discardableResult
+    package mutating func remove(_ tab: BrowserCastTabIdentity) -> Resource? {
+        guard let entry = entries.removeValue(forKey: tab) else { return nil }
+        orderedExtraTabs.removeAll { $0 == tab }
+        if selected == tab { selected = nil }
+        return entry.resource
+    }
+
     package var canAddTab: Bool { orderedExtraTabs.count < extraTabLimit }
 
     /// - Input: owner of the selected tab.

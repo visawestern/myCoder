@@ -1,3 +1,4 @@
+import Synchronization
 import Foundation
 import MyCoderCore
 import MyCoderStorage
@@ -12,6 +13,42 @@ import MyCoderStorage
 package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
     /// Ключ вкладки чата в движке (`tab_key`); читается кастом для диагностики.
     package let tabKey: String
+    private struct Lifetime {
+        var closing = false
+        var creating = 0
+        var drained: CheckedContinuation<Void, Never>?
+    }
+    private let lifetime = Mutex(Lifetime())
+
+    /// - Input: none.
+    /// - Output: successful retirement or an engine error.
+    /// - What: blocks stale page recovery, drains outstanding tab creation and closes this key only.
+    /// - Dependencies: AntiBrowser REST, lifetime.
+    package func closeTab() async throws {
+        let acquired = lifetime.withLock { state in
+            guard !state.closing else { return false }
+            state.closing = true
+            return true
+        }
+        guard acquired else { throw CancellationError() }
+        await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+            let ready = lifetime.withLock { state in
+                guard state.creating > 0 else { return true }
+                state.drained = waiter
+                return false
+            }
+            if ready { waiter.resume() }
+        }
+        do {
+            let result = try await post("/tabs/close", ["tab_key": tabKey])
+            guard result["ok"] as? Bool == true else { throw error(14, "Tab close failed") }
+        } catch {
+            if Self.apiFailure(of: error)?.isMissingTab == true { return }
+            lifetime.withLock { $0.closing = false }
+            throw error
+        }
+    }
+
     private var apiPort: Int
     private var profileDir: URL?
     private var apiToken: String
@@ -200,6 +237,19 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
     /// - What: убеждается, что вкладка чата существует (создаёт при необходимости).
     /// - Dependencies: `post`.
     private func ensureTab(url: String? = nil) async throws {
+        try lifetime.withLock { state in
+            guard !state.closing else { throw CancellationError() }
+            state.creating += 1
+        }
+        defer {
+            let waiter = lifetime.withLock { state -> CheckedContinuation<Void, Never>? in
+                state.creating -= 1
+                guard state.creating == 0 else { return nil }
+                defer { state.drained = nil }
+                return state.drained
+            }
+            waiter?.resume()
+        }
         var body: [String: Any] = ["tab_key": tabKey]
         if let url {
             body["url"] = url
@@ -219,12 +269,13 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
     /// - Dependencies: `post`, `ensureTab`.
     func page(_ name: String, _ extra: [String: Any] = [:]) async throws -> [String: Any] {
         var body: [String: Any] = ["tab_key": tabKey]
+        guard !lifetime.withLock({ $0.closing }) else { throw CancellationError() }
         for (k, v) in extra { body[k] = v }
         do {
             return try await post("/page/\(name)", body)
         } catch let caught {
             guard Self.apiFailure(of: caught)?.isMissingTab == true else { throw caught }
-            try await ensureTab(url: name == "navigate" ? nil : lastNavigatedURL)
+            try await ensureTab(url: name == "navigate" ? nil : lastNavigatedURL ?? "about:blank")
             return try await post("/page/\(name)", body)
         }
     }

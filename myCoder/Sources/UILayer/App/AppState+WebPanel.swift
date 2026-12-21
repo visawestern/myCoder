@@ -112,11 +112,19 @@ extension AppState {
     @MainActor
     package func webBrowserToggleAction(in window: NSWindow?) -> WebBrowserToggleAction? {
         if webBrowserPanelConfig != nil { return .hide }
-        guard let window, webSession.browserPanelHiddenByWindow === window else { return nil }
+        guard let window else { return nil }
+        if let owner = webSession.browserPanelHiddenByWindow, owner !== window { return nil }
         let current = Self.reusableBrowserCast(
             webBrowserCast.config, workspace: selectedWorkspace, session: selectedSession
         )
-        return current.map { .show($0) }
+        if let current { return .show(current) }
+        guard let session = selectedSession else { return nil }
+        return .show(WebBrowserPanelConfig(
+            providerID: AntiBrowserSessionProvider.id,
+            providerName: AntiBrowserSessionProvider.displayName,
+            projectID: selectedWorkspace?.id ?? "global",
+            chatID: session.id
+        ))
     }
 
     /// - Input: живой показ, текущие проект и чат.
@@ -142,30 +150,6 @@ extension AppState {
         }
         guard config.projectID == projectID, config.chatID == chatID else { return nil }
         return config
-    }
-
-    /// Показать миниокно браузера для текущего чата сразу, как только
-    /// браузерная сессия реально заработала (owner directive 2026-12-03):
-    /// картинка идёт через CHROMECAST, поэтому ждать её показа до конца
-    /// вызова значит показывать пустоту.
-    @MainActor
-    /// - Input: нет
-    /// - Output: нет
-    /// - What: Показать миниокно браузера для текущего чата сразу, как только браузерная сессия реально заработала (owner directive 2026-12-03): картинка идёт через CHROMECAST, поэтому ждать её показа до конца вызова значит показывать пустоту.
-    /// - Dependencies: `WebBrowserCastStore`, `WebBrowserPanelConfig`
-    package func presentBrowserPanelForCurrentChat() {
-        if let current = Self.reusableBrowserCast(
-            webBrowserCast.config, workspace: selectedWorkspace, session: selectedSession
-        ) {
-            openWebBrowserPanel(current)
-            return
-        }
-        openWebBrowserPanel(WebBrowserPanelConfig(
-            providerID: AntiBrowserSessionProvider.id,
-            providerName: AntiBrowserSessionProvider.displayName,
-            projectID: selectedWorkspace?.id ?? "global",
-            chatID: selectedSession?.id ?? "provider-default"
-        ))
     }
 
     /// Hide a visible browser panel or re-open it for the current chat.
