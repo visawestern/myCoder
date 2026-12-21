@@ -41,6 +41,9 @@ struct ProviderHealthDotNativeTests {
         let b = "fixture-b"
         store.record(ProviderHealthReport(providerID: b, state: .ok, dispatchedAt: time.addingTimeInterval(1)))
 
+        // This test can be the first AppKit fixture in the focused SwiftPM run.
+        // Initialize its display context without activating the application.
+        _ = NSApplication.shared
         let host = NSHostingView(rootView: BadgeFixture(selection: selection, showsFallback: showsFallback)
             .environment(environment))
         let rect = NSRect(x: 0, y: 0, width: 64, height: 64)

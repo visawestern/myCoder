@@ -41,18 +41,6 @@ struct AutoThemeLogicTests {
         #expect(AutoThemeLogic.theme(forHour: 100) == .dark)
     }
 
-    @Test("запуск синхронизирует палитру: didSet в init не срабатывает")
-    func launchSyncsPalette() throws {
-        // Реальный баг (2026-12-08): applyAutoTheme в init менял appTheme,
-        // но didSet при инициализации не вызывается — палитра оставалась
-        // вчерашней до следующей границы 10:00/18:00. Глобальную палитру
-        // тестом не дёргаем (гонки между сьютами) — проверяем проводку.
-        let autoTheme = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState+AutoTheme.swift")
-        #expect(autoTheme.contains("Color.mimo.appThemeNow"))
-        let appState = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState.swift")
-        #expect(appState.contains("Color.mimo.setTheme(appTheme)"))
-    }
-
     @Test("theme mode raw values round-trip for UserDefaults storage")
     func modeRawValues() {
         #expect(AppThemeMode(rawValue: "automatic") == .automatic)

@@ -172,11 +172,10 @@ extension Color {
         ///
         /// - Input: `theme` — выбранная тема.
         /// - Output: нет.
-        /// - What: обновляет `currentTheme` и сохраняет `rawValue` в UserDefaults.
-        /// - Dependencies: `UserDefaults` (ключ `com.mycoder.theme`).
+        /// - What: updates the palette; the process appearance owner persists the selection.
+        /// - Dependencies: currentTheme.
         package static func setTheme(_ theme: AppTheme) {
             currentTheme = theme
-            UserDefaults.standard.set(theme.rawValue, forKey: "com.mycoder.theme")
         }
 
         /// Текущая тема активной палитры `Color.mimo`.

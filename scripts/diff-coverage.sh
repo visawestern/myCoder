@@ -20,7 +20,19 @@ run_coverage_tests() (
     trap 'rm -rf -- "$manifest"' EXIT
     test_status=0
     cleanup_status=0
-    MYCODER_DEFAULTS_MANIFEST="$manifest" swift test --enable-code-coverage || test_status=$?
+    swift_test_env=("MYCODER_DEFAULTS_MANIFEST=$manifest")
+    # Match the existing shard runner on the small GitHub-hosted ARM64 Mac.
+    # Limit admissions, not discovered cases or their timeouts.
+    if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ "${RUNNER_OS:-}" = "macOS" ] &&
+       [ "${RUNNER_ARCH:-}" = "ARM64" ] && [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then
+        case "$(swift --version 2>/dev/null)" in
+            "Apple Swift version 6.3.3 ("*)
+                swift_test_env+=("SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=2")
+                echo "━━━ macOS CI: не более 2 активных кейсов Swift Testing; состав прогона не меняется"
+                ;;
+        esac
+    fi
+    env "${swift_test_env[@]}" swift test --enable-code-coverage || test_status=$?
     python3 -B "$ROOT/scripts/finish_test_defaults.py" "$manifest" || cleanup_status=$?
     if [ "$test_status" -ne 0 ]; then exit "$test_status"; fi
     exit "$cleanup_status"

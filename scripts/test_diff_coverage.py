@@ -369,6 +369,51 @@ class DiffCoverageGitTests(unittest.TestCase):
                     self.assertFalse(registered.exists())
                 self.assertEqual(foreign.read_bytes(), plistlib.dumps({}))
 
+    def test_coverage_width_is_limited_only_on_verified_hosted_swift(self):
+        wrapper, env = self.wrapper_fixture("unused\n")
+        self.write("scripts/finish_test_defaults.py", "# Cleaner is covered by the adjacent fixture.\n")
+        probe = self.root / "fixtures/swift"
+        probe.write_text(
+            '#!/bin/bash\n'
+            'case "$*" in\n'
+            '  "--version") printf "toolchain probe\\n" >&2; printf "%s\\n" "$FIXTURE_VERSION" ;;\n'
+            '  "test --enable-code-coverage")\n'
+            '    printf "exact coverage command; width=%s\\n" '
+            '"${SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH:-unset}"\n'
+            '    printf "%s\\n" "$*" > "$FIXTURE_COMMAND"\n'
+            '    exit 37 ;;\n'
+            '  *) exit 98 ;;\n'
+            'esac\n'
+        )
+        probe.chmod(0o755)
+        observed = self.root / "fixtures/command"
+        env.pop("SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH", None)
+        hosted = {
+            **env, "SKIP_TESTS": "0", "GITHUB_ACTIONS": "true", "RUNNER_OS": "macOS",
+            "RUNNER_ARCH": "ARM64", "RUNNER_ENVIRONMENT": "github-hosted",
+            "FIXTURE_VERSION": "Apple Swift version 6.3.3 (swiftlang-6.3.3.1.3 clang-2100.1.1.101)",
+            "FIXTURE_COMMAND": str(observed),
+        }
+        for overrides, width in (
+            ({}, "2"),
+            ({"FIXTURE_VERSION": "Apple Swift version 6.3.4 (future)"}, "unset"),
+            ({"FIXTURE_VERSION": "Swift version 6.3.3 (Linux)"}, "unset"),
+            ({"RUNNER_ENVIRONMENT": "self-hosted"}, "unset"),
+            ({"RUNNER_ARCH": "X64"}, "unset"),
+            ({"RUNNER_OS": "Linux"}, "unset"),
+            ({"GITHUB_ACTIONS": "false"}, "unset"),
+        ):
+            with self.subTest(overrides=overrides):
+                observed.unlink(missing_ok=True)
+                result = subprocess.run(
+                    ["bash", str(wrapper)], check=False, capture_output=True, text=True,
+                    env={**hosted, **overrides},
+                )
+                self.assertEqual(result.returncode, 37, result.stdout + result.stderr)
+                self.assertEqual(observed.read_text(), "test --enable-code-coverage\n")
+                self.assertIn(f"exact coverage command; width={width}", result.stdout)
+                self.assertNotIn("llvm-cov export", result.stdout)
+
     def test_coverage_path_lookup_failure_does_not_use_existing_products(self):
         source = self.write("Measure.swift", "func measure() -> Int { 0 }\n")
         self.commit()

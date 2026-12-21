@@ -3,7 +3,6 @@ import Foundation
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
-import MyCoderTestSupport
 
 @MainActor
 @Suite("Selection Restore Logic")
@@ -47,17 +46,5 @@ struct SelectionRestoreLogicTests {
             options: ["any", "other"]
         )
         #expect(resolved == nil)
-    }
-
-    @Test("AppState separates user preference from fallback auto-selection")
-    func appStateWiresPreference() throws {
-        let source = try RepoRoot.appStateSourceText
-        #expect(source.contains("preferredProviderID"))
-        #expect(source.contains("SelectionRestoreLogic.resolvedProviderID"))
-        #expect(source.contains("persistPreference"))
-    }
-
-    private func sourceText(_ relativePath: String) throws -> String {
-        try RepoRoot.sourceText(relativePath)
     }
 }

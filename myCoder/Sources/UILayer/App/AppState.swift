@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import Foundation
 import AppKit
@@ -113,33 +114,10 @@ package class AppState: ObservableObject {
     var providersObserver: NSObjectProtocol? = nil
     var subagentObserver: NSObjectProtocol? = nil
     var modelMetadataObserver: NSObjectProtocol? = nil
-    /// Режим выбора темы: вручную или «Авто» (owner directive 2026-12-07).
-    /// В «Авто» приложение само переключает Sci-Fi Light (10:00–18:00) и
-    /// Dark (остальное время) и перепроверяет каждую минуту.
-    @Published package var appThemeMode: AppThemeMode = .manual {
-        didSet {
-            defaults.set(appThemeMode.rawValue, forKey: "com.mycoder.themeMode")
-            refreshAutoThemeTimer()
-        }
-    }
+    /// Appearance is shared by workspace windows; selection and layout are not.
+    package let themeController: AppThemeController
+    private var themeChanges: AnyCancellable?
 
-    /// Минутный таймер авто-темы; живёт в AppState+AutoTheme.
-    package var autoThemeTask: Task<Void, Never>?
-
-    @Published package var appTheme: AppTheme = .dark {
-        didSet {
-            defaults.set(appTheme.rawValue, forKey: "com.mycoder.theme")
-            Color.mimo.setTheme(appTheme)
-            // Cached markdown carries resolved NSColors. Drop it on a theme
-            // switch so no row can reuse the previous palette (white text on
-            // a white bubble after Dark → Light).
-            MarkdownAttributedStringBuilder.clearCaches()
-            // То же для подсветки кода: старые записи с прежней палитрой
-            // больше недостижимы, их нужно освободить.
-            CodeSyntaxHighlighter.resetHighlightCache()
-        }
-    }
-    
     package var mimoClient: MimoServeClient
     package var isSyncingAccessLevel = false
     package let gitRefreshCoalescer = GitRefreshCoalescer()
@@ -176,7 +154,9 @@ package class AppState: ObservableObject {
          databaseBridge: DatabaseBridge = .shared,
          environment: AppEnvironment? = nil,
          uiServices: AppUIServices? = nil,
-         windowPersistence: WorkspaceWindowPersistenceScope = .primary) {
+         windowPersistence: WorkspaceWindowPersistenceScope = .primary,
+         themeController: AppThemeController? = nil) {
+        self.themeController = themeController ?? AppThemeController(defaults: defaults)
         self.windowPersistence = windowPersistence
         self.databaseBridge = databaseBridge
         // An explicitly supplied environment owns its dependencies; when
@@ -233,14 +213,6 @@ package class AppState: ObservableObject {
             let raw = defaults.string(forKey: "com.mycoder.accessLevel") ?? ""
             return AccessLevel(rawValue: raw) ?? .askBeforeChanges
         }()
-        appTheme = {
-            let raw = defaults.string(forKey: "com.mycoder.theme") ?? ""
-            return AppTheme(rawValue: raw) ?? .dark
-        }()
-        appThemeMode = {
-            let raw = defaults.string(forKey: "com.mycoder.themeMode") ?? ""
-            return AppThemeMode(rawValue: raw) ?? .manual
-        }()
         pinnedSidebarItemIDs = SidebarPinStore.load(defaults: defaults)
         openProjectTabIDs = defaults.stringArray(forKey: windowPersistence.key(.openProjectTabs)) ?? []
         recentProjectTabIDs = defaults.stringArray(forKey: windowPersistence.key(.recentProjectTabs)) ?? []
@@ -252,7 +224,13 @@ package class AppState: ObservableObject {
 
         installNotificationObservers()
 
-        // Авто-тема: применяем сразу при запуске и дальше каждую минуту.
-        startAutomaticThemeIfNeeded(isRunningTests: Self.isRunningTests)
+        // Existing SwiftUI environment readers still receive appearance changes.
+        // An injected controller is already owned by the process, not this scene.
+        themeChanges = self.themeController.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
+        if themeController == nil && !Self.isRunningTests {
+            self.themeController.start()
+        }
     }
 }
