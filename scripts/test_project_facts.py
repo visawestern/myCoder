@@ -1,6 +1,9 @@
 """Проверка стража фактов README/ТЗ (книга, п. 9.1) без Swift и сети."""
 
+import re
 import unittest
+from collections import Counter
+from pathlib import Path
 
 from gen_project_facts import (ARCH_END, ARCH_START, check_architecture, check_document,
                                check_target_count, check_test_runner, compare_facts,
@@ -105,6 +108,26 @@ class ProjectFactsTests(unittest.TestCase):
                                    "dependencies": ["Core", "SQLite (SQLite.swift)"]})
         with self.assertRaisesRegex(ValueError, "неизвестная форма зависимости"):
             package_facts(text.replace('.byName(name: "Core")', 'makeDependency()'))
+
+    def test_improvement_book_fallback_tracks_verified_cards(self):
+        book = (Path(__file__).resolve().parents[1] / "docs/audit/myCoder-improvement-book.html").read_text(encoding="utf-8")
+        article_ids = re.findall(r'<article class="item"[^>]* data-item="([0-9.]+)"', book)
+        proofs = re.findall(r'<div class="audit-proof" data-outcome="([a-z]+)" data-audit-id="([0-9.]+)"', book)
+        self.assertGreater(len(article_ids), 0)
+        self.assertEqual(len(article_ids), len(set(article_ids)), "IDs карточек должны быть уникальны")
+        self.assertCountEqual(article_ids, [item for _, item in proofs])
+        counts = Counter(outcome for outcome, _ in proofs)
+        statuses = {"met", "partial", "untested", "open"}
+        self.assertLessEqual(set(counts), statuses)
+        verified, total = counts["met"], len(article_ids)
+        for expected in (
+            f'id="audit-sidebar">Подтверждено: {verified}/{total}<',
+            f'id="checked-report" data-audit-count="{verified}"',
+            f'id="audit-headline">Подтверждено {verified} из {total} критериев.<',
+        ):
+            self.assertTrue(expected in book, f"Устарела сводка книги: {expected}")
+        fallbacks = re.findall(r'<b data-count-outcome="([a-z]+)">([0-9]+)</b>', book)
+        self.assertCountEqual(fallbacks, [(status, str(counts[status])) for status in statuses])
 
     def test_counters_allow_five_percent(self):
         stored = dict(self.facts, sourceFiles=100, sourceLines=1000, testAttributes=40, testSuites=20)
