@@ -17,6 +17,6 @@ extension LocalizationRuntime {
         "🛠 %@: repair timeout %@ s (spent %@ s) — the turn continues with a hint to the model":
             "🛠 %@: таймаут ремонта %@ с (прошло %@ с) — ход продолжается с подсказкой модели",
         "🛠 repair failed: %@ in %@ s: %@": "🛠 ремонт не удался: %@ за %@ с: %@",
-        " · turns with repair for %@: %@": " · ходов с ремонтом у %@: %@",
+        " · turns with repair by requested model %@: %@": " · ходов с ремонтом по исходной модели %@: %@",
     ]
 }

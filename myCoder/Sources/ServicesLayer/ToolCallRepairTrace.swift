@@ -252,7 +252,7 @@ package enum ToolCallRepairTrace {
             head = format("🛠 repair done: %@ → no calls in %@ s", language, [name, spent])
         }
         let counts = startedTurns.map { "\(turnsWithRepair)/\($0)" } ?? String(turnsWithRepair)
-        return head + format(" · turns with repair for %@: %@", language, [model, counts])
+        return head + format(" · turns with repair by requested model %@: %@", language, [model, counts])
     }
 
     /// Ремонт со строками консоли на старт, итог и длительность.

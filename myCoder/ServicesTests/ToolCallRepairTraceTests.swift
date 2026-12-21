@@ -148,7 +148,7 @@ struct ToolCallRepairTraceTests {
         let lines = await sink.lines
         #expect(lines.count == 2)
         #expect(lines.last?.contains("repair done: internal model → 1 call(s) in 3.0 s") == true)
-        #expect(lines.last?.contains("turns with repair for qwen-test: 1") == true)
+        #expect(lines.last?.contains("turns with repair by requested model qwen-test: 1") == true)
     }
 
     @Test("Plain prose and already parsed calls: no repair, no console line")
@@ -225,7 +225,7 @@ struct ToolCallRepairTraceTests {
             timeout: ToolCallRoleClient.requestTimeout, model: "m", turnsWithRepair: 3, language: .russian)
         #expect(line.contains("таймаут ремонта 60 с"))
         #expect(line.contains("роль «Tool calls»"))
-        #expect(line.contains("ходов с ремонтом у m: 3"))
+        #expect(line.contains("ходов с ремонтом по исходной модели m: 3"))
         let skip = ToolCallRepairTrace.skipLine(stage: .internalModel, language: .russian)
         #expect(skip.contains("ремонт пропущен: внутренняя модель"))
     }

@@ -51,6 +51,20 @@ struct ToolCallRepairDispatchTests {
         #expect(lines.last?.contains("0/1") == true)
     }
 
+    @Test("Labels name the requested-model cohort without changing the ratio or timeout")
+    func consoleLabelsRequestedModel() {
+        let english = ToolCallRepairTrace.resultLine(
+            stage: .internalModel, outcome: .timedOut, duration: 90, timeout: 45,
+            model: "fixture", turnsWithRepair: 1, startedTurns: 2, language: .english)
+        let russian = ToolCallRepairTrace.resultLine(
+            stage: .internalModel, outcome: .timedOut, duration: 90, timeout: 45,
+            model: "fixture", turnsWithRepair: 1, startedTurns: 2, language: .russian)
+        #expect(english.hasSuffix(" · turns with repair by requested model fixture: 1/2"))
+        #expect(russian.hasSuffix(" · ходов с ремонтом по исходной модели fixture: 1/2"))
+        #expect(english.contains("repair timeout 45 s (spent 90.0 s)"))
+        #expect(russian.contains("таймаут ремонта 45 с (прошло 90.0 с)"))
+    }
+
     @Test("Stop after dispatch remains an attempted repair")
     func stopDuringRepairDispatch() async {
         let fixture = Fixture()

@@ -54,6 +54,39 @@ struct AppStateSessionRecordsTests {
         #expect(state.sessions.map(\.id) == ["b"])
     }
 
+    @Test("Selected project sidebar prefers the existing loaded chat without replacing its membership")
+    func sidebarUsesLoadedRecordOnlyForSelectedProject() throws {
+        let state = AppState(defaults: TestDefaults("session-records-sidebar"))
+        let selected = Workspace(id: "selected", name: "Selected", path: "/fixtures/selected")
+        let other = Workspace(id: "other", name: "Other", path: "/fixtures/other")
+        state.workspaces = [selected, other]
+        state.selectedWorkspace = selected
+        let stale = ChatSession(id: "a", title: "Old title", directory: selected.path)
+        let current = ChatSession(id: "a", title: "Current title", directory: selected.path, sessionGoal: "New goal")
+        let cachedOnly = ChatSession(id: "b", title: "Cached only", directory: selected.path)
+        let foreign = ChatSession(id: "c", title: "Other cached", directory: other.path)
+        let foreignLoaded = ChatSession(id: "c", title: "Other loaded", directory: other.path)
+        let staleMoved = ChatSession(id: "d", title: "Selected snapshot", directory: selected.path)
+        let moved = ChatSession(id: "d", title: "Other project", directory: other.path)
+        state.sessions = [current, foreignLoaded, moved]
+        state.sidebarProjectSessions = [selected.id: [stale, cachedOnly, staleMoved], other.id: [foreign]]
+
+        let visible = state.sidebarSessions(for: selected)
+        #expect(visible.map(\.id) == [stale.id, cachedOnly.id, staleMoved.id])
+        #expect(visible.first?.title == current.title)
+        #expect(visible.first?.sessionGoal == current.sessionGoal)
+        #expect(visible.last?.title == staleMoved.title)
+        #expect(state.sidebarSessions(for: other).first?.title == foreign.title)
+        #expect(state.sidebarProjectSessions[selected.id]?.first?.title == stale.title)
+        #expect(state.sidebarKnownSessions.first { $0.id == stale.id }?.title == current.title)
+
+        let node = try #require(state.sidebarTreeItems.compactMap { item -> SidebarProjectNode? in
+            if case .project(let node) = item, node.id == selected.id { return node }
+            return nil
+        }.first)
+        #expect(node.sessions.first { $0.id == stale.id }?.title == current.title)
+    }
+
     @Test("Legacy layout and context keys still restore after a new AppState is created")
     func legacyDefaultsRestoreAfterRelaunch() {
         let defaults = TestDefaults("session-records-legacy")

@@ -6,24 +6,48 @@ import AppKit
 extension AppState {
     
     package var displayedWorkspaces: [Workspace] {
+        sidebarWorkspaces(knownSessions: sidebarKnownSessions)
+    }
+
+    /// - Input: authoritative copies of chats known to the sidebar.
+    /// - Output: visible projects in the configured order.
+    /// - What: reuses the same chat projection as the tree.
+    /// - Dependencies: WorkspaceArchiveVisibilityLogic, SidebarWorkspaceLogic.
+    private func sidebarWorkspaces(knownSessions: [ChatSession]) -> [Workspace] {
         let visible = WorkspaceArchiveVisibilityLogic.visible(
             workspaces,
             registry: projectRegistryEntries,
             selectedPath: selectedWorkspace?.path
         )
-        let known = sidebarKnownSessions
         let nameFiltered = SidebarWorkspaceLogic.filtered(visible, query: workspaceFilterQuery)
-        let sessionFiltered = SidebarWorkspaceLogic.filteredBySessionCount(nameFiltered, sessions: known, preset: workspaceFilterPreset)
-        return SidebarWorkspaceLogic.sorted(sessionFiltered, order: workspaceSortOrder, sessions: known)
+        let sessionFiltered = SidebarWorkspaceLogic.filteredBySessionCount(
+            nameFiltered, sessions: knownSessions, preset: workspaceFilterPreset)
+        return SidebarWorkspaceLogic.sorted(sessionFiltered, order: workspaceSortOrder, sessions: knownSessions)
     }
 
     /// Every chat the sidebar knows about: all projects' chats plus the
     /// project-less ones. Used for the sidebar's filters and sorting, so a
     /// non-selected project is not counted as empty (F71).
     package var sidebarKnownSessions: [ChatSession] {
+        sidebarKnownSessions(using: sidebarProjectRows)
+    }
+
+    private var sidebarProjectRows: [String: [ChatSession]] {
+        var projectRows = sidebarProjectSessions
+        if let id = selectedWorkspace?.id, let cached = projectRows[id] {
+            projectRows[id] = liveSidebarRows(for: id, cached: cached)
+        }
+        return projectRows
+    }
+
+    /// - Input: sidebar snapshots after resolving loaded rows of the selected project.
+    /// - Output: one record for each known chat ID.
+    /// - What: preserves the existing projectless override while sharing the tree's project rows.
+    /// - Dependencies: sessions, sidebarProjectlessSessions.
+    private func sidebarKnownSessions(using projectRows: [String: [ChatSession]]) -> [ChatSession] {
         var byID: [String: ChatSession] = [:]
         for session in sessions { byID[session.id] = session }
-        for projectSessions in sidebarProjectSessions.values {
+        for projectSessions in projectRows.values {
             for session in projectSessions { byID[session.id] = session }
         }
         for session in sidebarProjectlessSessions { byID[session.id] = session }
@@ -34,9 +58,11 @@ extension AppState {
     /// per chat without a project. Built in a single pass so every chat has
     /// exactly one parent (F71).
     package var sidebarTreeItems: [SidebarTreeItem] {
-        SidebarTreeBuilder.build(
-            workspaces: displayedWorkspaces,
-            sessionsByWorkspaceID: sidebarProjectSessions,
+        let projectRows = sidebarProjectRows
+        let workspaces = sidebarWorkspaces(knownSessions: sidebarKnownSessions(using: projectRows))
+        return SidebarTreeBuilder.build(
+            workspaces: workspaces,
+            sessionsByWorkspaceID: projectRows,
             projectlessSessions: sidebarProjectlessSessions,
             pinnedIDs: pinnedSidebarItemIDs,
             childrenByParentID: sidebarChildrenByParentID
@@ -51,9 +77,23 @@ extension AppState {
     /// - Dependencies: sidebarProjectSessions, sessions
     package func sidebarSessions(for workspace: Workspace) -> [ChatSession] {
         if let cached = sidebarProjectSessions[workspace.id] {
-            return cached
+            return liveSidebarRows(for: workspace.id, cached: cached)
         }
         return sessions.filter { $0.belongs(to: workspace) }
+    }
+
+    /// - Input: the project ID and its cached sidebar membership.
+    /// - Output: sidebar rows with fresh values for matching loaded chats.
+    /// - What: the selected project's loaded records win without moving, adding or dropping a cached row.
+    /// - Dependencies: selectedWorkspace, sessions, ChatSession.belongs.
+    private func liveSidebarRows(for projectID: String, cached: [ChatSession]) -> [ChatSession] {
+        guard let workspace = selectedWorkspace, workspace.id == projectID, !cached.isEmpty else { return cached }
+        let liveByID = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return cached.map { snapshot in
+            guard let live = liveByID[snapshot.id], live.parentSessionID == snapshot.parentSessionID,
+                  live.directory == workspace.path || live.belongs(to: workspace) else { return snapshot }
+            return live
+        }
     }
 
     /// Load one project's chats for the sidebar (once per project). The same
