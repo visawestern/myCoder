@@ -18,12 +18,25 @@ struct StreamingMessageWriterTests {
     }
 
     private final class Scheduler {
-        var work: (() -> Void)?
-        var scheduledCount = 0
+        private struct Job {
+            let clock: Clock
+            let deadline: TimeInterval
+            let work: () -> Void
+        }
+
+        private var pending: [Job] = []
+        private(set) var scheduledCount = 0
+
+        func enqueue(after delay: TimeInterval, clock: Clock, work: @escaping () -> Void) {
+            scheduledCount += 1
+            pending.append(Job(clock: clock, deadline: clock.now + delay, work: work))
+        }
+
         func fire() {
-            let pending = work
-            work = nil
-            pending?()
+            guard let next = pending.indices.min(by: { pending[$0].deadline < pending[$1].deadline }) else { return }
+            let job = pending.remove(at: next)
+            job.clock.now = max(job.clock.now, job.deadline)
+            job.work()
         }
     }
 
@@ -34,18 +47,20 @@ struct StreamingMessageWriterTests {
             let sessionID: String
         }
         var writes: [Write] = []
+        var interruptions: [Write] = []
+
+        func record(_ message: Message, sessionID: String) {
+            let write = Write(id: message.id, content: message.content, sessionID: sessionID)
+            writes.append(write)
+            if message.wasInterrupted { interruptions.append(write) }
+        }
     }
 
     private func makeWriter(_ spy: Spy, _ clock: Clock, _ scheduler: Scheduler) -> StreamingMessageWriter {
         StreamingMessageWriter(
-            write: { message, sessionID in
-                spy.writes.append(Spy.Write(id: message.id, content: message.content, sessionID: sessionID))
-            },
+            write: { spy.record($0, sessionID: $1) },
             clock: { clock.now },
-            schedule: { _, work in
-                scheduler.scheduledCount += 1
-                scheduler.work = work
-            }
+            schedule: { delay, work in scheduler.enqueue(after: delay, clock: clock, work: work) }
         )
     }
 
@@ -55,11 +70,13 @@ struct StreamingMessageWriterTests {
 
     @Test("Не-стриминговое изменение пишется сразу")
     func nonStreamingWritesImmediately() {
-        let (spy, clock, scheduler) = (Spy(), Clock(), Scheduler())
-        let writer = makeWriter(spy, clock, scheduler)
+        let spy = Spy()
+        let writer = StreamingMessageWriter(
+            write: { spy.record($0, sessionID: $1) },
+            schedule: { _, _ in Issue.record("Non-streaming updates must not schedule a timer") }
+        )
         writer.note(Message(id: "m", role: .user, content: "готово"), sessionID: "s1")
         #expect(spy.writes == [Spy.Write(id: "m", content: "готово", sessionID: "s1")])
-        #expect(scheduler.scheduledCount == 0)
     }
 
     @Test("Сорок чанков за один интервал дают одну запись и один отложенный сброс")
@@ -152,6 +169,169 @@ struct StreamingMessageWriterTests {
         #expect(spy.writes.filter { $0.sessionID == "b" }.map(\.content) == ["b0", "b1"])
     }
 
+    @Test("A trailing timer writes only keys that reached their own write deadline")
+    func staggeredKeysRetainTheirIndividualWriteIntervals() {
+        let (spy, clock, scheduler) = (Spy(), Clock(), Scheduler())
+        let writer = makeWriter(spy, clock, scheduler)
+        writer.note(streaming("a0"), sessionID: "a")
+        clock.now += 0.08
+        writer.note(streaming("a1"), sessionID: "a")
+        clock.now += 0.26
+        writer.note(streaming("b0"), sessionID: "b")
+        clock.now += 0.001
+        writer.note(streaming("b1"), sessionID: "b")
+
+        scheduler.fire()
+        #expect(spy.writes.map(\.content) == ["a0", "b0", "a1"])
+        #expect(scheduler.scheduledCount == 2)
+        let firstDeadline = clock.now
+        scheduler.fire()
+        #expect(spy.writes.map(\.content) == ["a0", "b0", "a1", "b1"])
+        #expect(clock.now - firstDeadline > 0.33)
+    }
+
+    @Test("A blocking storage write does not backdate the next row in the same batch")
+    func slowWriteDoesNotBackdateTheNextRow() throws {
+        let (spy, clock, scheduler) = (Spy(), Clock(), Scheduler())
+        var pauseNextWrite = false
+        let writer = StreamingMessageWriter(
+            write: { message, sessionID in
+                spy.record(message, sessionID: sessionID)
+                if pauseNextWrite {
+                    pauseNextWrite = false
+                    clock.now += 0.5
+                }
+            },
+            clock: { clock.now },
+            schedule: { delay, work in scheduler.enqueue(after: delay, clock: clock, work: work) }
+        )
+        for sessionID in ["a", "b"] {
+            writer.note(streaming("start"), sessionID: sessionID)
+            writer.note(streaming("partial"), sessionID: sessionID)
+        }
+
+        pauseNextWrite = true
+        scheduler.fire()
+        let slowerRow = try #require(spy.writes.last)
+        writer.note(streaming("latest"), sessionID: slowerRow.sessionID)
+
+        #expect(spy.writes.last == slowerRow)
+        scheduler.fire()
+        #expect(spy.writes.last == Spy.Write(id: "live", content: "latest", sessionID: slowerRow.sessionID))
+    }
+
+    @Test("Stop replaces its own queued snapshot without advancing the other chat's write")
+    func stopFlushesOnlyItsOwnRow() {
+        let (spy, clock, scheduler) = (Spy(), Clock(), Scheduler())
+        let writer = makeWriter(spy, clock, scheduler)
+        writer.note(streaming("a0"), sessionID: "a")
+        writer.note(streaming("b0"), sessionID: "b")
+        writer.note(streaming("a partial"), sessionID: "a")
+        writer.note(streaming("b partial"), sessionID: "b")
+
+        var stopped = streaming("a stopped")
+        stopped.finishInterrupted()
+        writer.note(stopped, sessionID: "a")
+
+        #expect(spy.writes.map(\.content) == ["a0", "b0", "a stopped"])
+        #expect(spy.interruptions == [Spy.Write(id: "live", content: "a stopped", sessionID: "a")])
+        #expect(scheduler.scheduledCount == 1)
+        scheduler.fire()
+        #expect(spy.writes.map(\.content) == ["a0", "b0", "a stopped", "b partial"])
+        #expect(spy.writes.last?.sessionID == "b")
+    }
+
+    @Test("An old callback cannot drain the next batch after Stop, cancel or an explicit flush",
+          arguments: ["stop", "cancel", "flush"])
+    func staleTimerCannotDrainNextBatch(path: String) {
+        let (spy, clock, scheduler) = (Spy(), Clock(), Scheduler())
+        let writer = makeWriter(spy, clock, scheduler)
+        writer.note(streaming("a0"), sessionID: "a")
+        writer.note(streaming("a partial"), sessionID: "a")
+        switch path {
+        case "stop":
+            var stopped = streaming("a stopped")
+            stopped.finishInterrupted()
+            writer.note(stopped, sessionID: "a")
+        case "cancel":
+            writer.cancel(id: "live", sessionID: "a")
+        default:
+            writer.flushAll()
+        }
+        writer.note(streaming("b0"), sessionID: "b")
+        writer.note(streaming("b partial"), sessionID: "b")
+        #expect(scheduler.scheduledCount == 2)
+
+        scheduler.fire()
+        #expect(spy.writes.filter { $0.sessionID == "b" }.map(\.content) == ["b0"])
+        scheduler.fire()
+        #expect(spy.writes.filter { $0.sessionID == "b" }.map(\.content) == ["b0", "b partial"])
+    }
+
+    @Test("A terminal write triggered inside a flush cannot be followed by an obsolete preview")
+    func flushDoesNotReplayReplacedRow() {
+        let (spy, clock, scheduler) = (Spy(), Clock(), Scheduler())
+        var onWrite: ((String) -> Void)?
+        let writer = StreamingMessageWriter(
+            write: { message, sessionID in
+                spy.record(message, sessionID: sessionID)
+                let callback = onWrite
+                onWrite = nil
+                callback?(sessionID)
+            },
+            clock: { clock.now },
+            schedule: { delay, work in scheduler.enqueue(after: delay, clock: clock, work: work) }
+        )
+        for sessionID in ["a", "b"] {
+            writer.note(streaming("start"), sessionID: sessionID)
+            writer.note(streaming("partial"), sessionID: sessionID)
+        }
+        onWrite = { [weak writer] writtenSessionID in
+            let otherSessionID = writtenSessionID == "a" ? "b" : "a"
+            var stopped = streaming("stopped")
+            stopped.finishInterrupted()
+            writer?.note(stopped, sessionID: otherSessionID)
+        }
+
+        scheduler.fire()
+
+        #expect(spy.writes.map(\.content) == ["start", "start", "partial", "stopped"])
+        #expect(spy.interruptions.count == 1)
+    }
+
+    @Test("A timer created inside the drain retires when that same drain writes its last row")
+    func reentrantTimerCannotDrainUnrelatedBatch() {
+        let (spy, clock, scheduler) = (Spy(), Clock(), Scheduler())
+        var onWrite: ((String) -> Void)?
+        let writer = StreamingMessageWriter(
+            write: { message, sessionID in
+                spy.record(message, sessionID: sessionID)
+                let callback = onWrite
+                onWrite = nil
+                callback?(sessionID)
+            },
+            clock: { clock.now },
+            schedule: { delay, work in scheduler.enqueue(after: delay, clock: clock, work: work) }
+        )
+        for sessionID in ["a", "b"] {
+            writer.note(streaming("start"), sessionID: sessionID)
+            writer.note(streaming("older"), sessionID: sessionID)
+        }
+        onWrite = { [weak writer] writtenSessionID in
+            writer?.note(streaming("newest"), sessionID: writtenSessionID == "a" ? "b" : "a")
+        }
+        writer.flushAll()
+        #expect(spy.writes.map(\.content) == ["start", "start", "older", "newest"])
+
+        writer.note(streaming("c0"), sessionID: "c")
+        writer.note(streaming("c1"), sessionID: "c")
+        scheduler.fire()
+        scheduler.fire()
+        #expect(spy.writes.filter { $0.sessionID == "c" }.map(\.content) == ["c0"])
+        scheduler.fire()
+        #expect(spy.writes.filter { $0.sessionID == "c" }.map(\.content) == ["c0", "c1"])
+    }
+
     @Test("Политика: финал всегда пишется, стриминг — только по интервалу")
     func policyDecisions() {
         let interval = StreamingWritePolicy.interval
@@ -159,10 +339,8 @@ struct StreamingMessageWriterTests {
                                                     now: 10, lastWrite: nil))
         #expect(!StreamingWritePolicy.shouldWriteNow(isStreaming: true, isFinished: false,
                                                      now: 10.1, lastWrite: 10))
-        // +0.001: Double(10) + 0.35 даёт 10.349999… и сравнение >= ловило
-        // бы ошибку округления, а не поведение политики.
         #expect(StreamingWritePolicy.shouldWriteNow(isStreaming: true, isFinished: false,
-                                                    now: 10 + interval + 0.001, lastWrite: 10))
+                                                    now: 10 + interval, lastWrite: 10))
         #expect(StreamingWritePolicy.shouldWriteNow(isStreaming: false, isFinished: true,
                                                     now: 10.01, lastWrite: 10))
         #expect(StreamingWritePolicy.shouldWriteNow(isStreaming: false, isFinished: false,
@@ -173,11 +351,9 @@ struct StreamingMessageWriterTests {
     func messageStoreCoalescesStreamingUpdates() {
         let (spy, clock, scheduler) = (Spy(), Clock(), Scheduler())
         let writer = StreamingMessageWriter(
-            write: { message, sessionID in
-                spy.writes.append(Spy.Write(id: message.id, content: message.content, sessionID: sessionID))
-            },
+            write: { spy.record($0, sessionID: $1) },
             clock: { clock.now },
-            schedule: { _, work in scheduler.work = work }
+            schedule: { delay, work in scheduler.enqueue(after: delay, clock: clock, work: work) }
         )
         let store = MessageStore(streamingWriter: writer)
         store.currentSessionID = "s1"

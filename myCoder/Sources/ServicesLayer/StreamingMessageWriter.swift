@@ -27,7 +27,7 @@ package enum StreamingWritePolicy {
         // Финал и любые не-стриминговые правки должны быть в БД сразу.
         if !isStreaming || isFinished { return true }
         guard let lastWrite else { return true }
-        return now - lastWrite >= interval
+        return now >= lastWrite + interval
     }
 }
 
@@ -46,10 +46,10 @@ package final class StreamingMessageWriter {
     private let schedule: (TimeInterval, @escaping () -> Void) -> Void
     private var pending: [WriteKey: Message] = [:]
     private var lastWrite: [WriteKey: TimeInterval] = [:]
-    private var timerScheduled = false
+    private var trailingFlushID: UUID?
 
     package init(write: @escaping (Message, String) -> Void,
-         clock: @escaping () -> TimeInterval = { Date().timeIntervalSince1970 },
+         clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          schedule: @escaping (TimeInterval, @escaping () -> Void) -> Void = { delay, work in
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
          }) {
@@ -73,11 +73,14 @@ package final class StreamingMessageWriter {
             now: now,
             lastWrite: lastWrite[key]
         )
-        // Сначала всегда обновляем снимок, чтобы сброс унёс самый свежий текст.
-        pending[key] = message
         if immediate {
-            flush(at: now)
+            // A final snapshot (including Stop) replaces only its own
+            // pending row; another chat's partial reply still owns its timer.
+            pending.removeValue(forKey: key)
+            if pending.isEmpty { trailingFlushID = nil }
+            writeSnapshot(message, key: key)
         } else {
+            pending[key] = message
             scheduleTrailingFlush()
         }
     }
@@ -91,6 +94,7 @@ package final class StreamingMessageWriter {
         let key = WriteKey(sessionID: sessionID, messageID: id)
         pending.removeValue(forKey: key)
         lastWrite.removeValue(forKey: key)
+        if pending.isEmpty { trailingFlushID = nil }
     }
 
     /// Принудительно сбросить всё перед переключением чата, загрузкой истории
@@ -100,33 +104,56 @@ package final class StreamingMessageWriter {
     /// - What: Принудительно сбросить всё перед переключением чата, загрузкой истории или выходом из приложения.
     /// - Dependencies: нет
     package func flushAll() {
-        flush(at: clock())
+        flush(at: clock(), force: true)
     }
 
-    /// - Input: `now` — текущее время.
+    /// - Input: `now` — монотонное время; `force` — игнорировать ли интервал записи.
     /// - Output: нет.
-    /// - What: пишет накопленные снапшоты пачкой и снимает флаг таймера.
-    /// - Dependencies: `pending`, `timerScheduled`.
-    private func flush(at now: TimeInterval) {
-        guard !pending.isEmpty else { return }
-        let batch = pending
-        pending.removeAll(keepingCapacity: true)
-        timerScheduled = false
-        for (key, message) in batch {
-            write(message, key.sessionID)
-            lastWrite[key] = now
+    /// - What: плановый сброс пишет только готовые ключи, явный сброс пишет все.
+    /// - Dependencies: `pending`, `trailingFlushID`, `writeSnapshot`.
+    private func flush(at now: TimeInterval, force: Bool) {
+        trailingFlushID = nil
+        for key in Array(pending.keys) {
+            guard force || earliestWrite(for: key, fallback: now) <= now else { continue }
+            // The synchronous write can publish a failure and trigger an
+            // observer. Never replay a copy of a row it cancelled or replaced.
+            guard let message = pending.removeValue(forKey: key) else { continue }
+            writeSnapshot(message, key: key)
         }
+        if pending.isEmpty { trailingFlushID = nil }
+        else { scheduleTrailingFlush() }
+    }
+
+    /// - Input: ключ снимка и текущее время для нового сообщения.
+    /// - Output: первый допустимый момент записи.
+    /// - What: рассчитывает интервал отдельно для каждого ключа.
+    /// - Dependencies: `lastWrite`, `StreamingWritePolicy.interval`.
+    private func earliestWrite(for key: WriteKey, fallback now: TimeInterval) -> TimeInterval {
+        lastWrite[key].map { $0 + StreamingWritePolicy.interval } ?? now
+    }
+
+    /// - Input: снимок и ключ чата и сообщения.
+    /// - Output: нет.
+    /// - What: запоминает фактическое начало записи, а не старт всей пачки.
+    /// - Dependencies: `lastWrite`, `clock`, `write`.
+    private func writeSnapshot(_ message: Message, key: WriteKey) {
+        lastWrite[key] = clock()
+        write(message, key.sessionID)
     }
 
     /// - Input: нет.
     /// - Output: нет.
-    /// - What: планирует один отложенный flush, если таймер ещё не стоит.
-    /// - Dependencies: `StreamingWritePolicy.interval`, `schedule`, `flushAll`.
+    /// - What: планирует один отложенный сброс для текущей пачки.
+    /// - Dependencies: `earliestWrite`, `schedule`, `flush`.
     private func scheduleTrailingFlush() {
-        guard !timerScheduled else { return }
-        timerScheduled = true
-        schedule(StreamingWritePolicy.interval) { [weak self] in
-            self?.flushAll()
+        guard trailingFlushID == nil else { return }
+        let now = clock()
+        guard let deadline = pending.keys.map({ earliestWrite(for: $0, fallback: now) }).min() else { return }
+        let id = UUID()
+        trailingFlushID = id
+        schedule(max(0, deadline - now)) { [weak self] in
+            guard let self, self.trailingFlushID == id else { return }
+            self.flush(at: self.clock(), force: false)
         }
     }
 }
