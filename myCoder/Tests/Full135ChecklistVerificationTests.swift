@@ -46,9 +46,15 @@ struct DBTests {
     }
     @Test("5. MessageStore") func t05() { let s=MessageStore(); s.append(Message(id:"m5",role:.user,content:"H")); #expect(s.messages.count==1) }
     @Test("6. UserDefaults") func t06() throws {
-        let k=ProviderAPIKeyStore(); try k.saveAPIKey("sk6",for:"p6")
-        #expect(k.hasAPIKey(for:"p6")); #expect(try k.getAPIKey(for:"p6")=="sk6")
-        try k.deleteAPIKey(for:"p6"); #expect(!k.hasAPIKey(for:"p6"))
+        try withTestDefaults("checklist-t06-api-key") { defaults in
+            let keys = ProviderAPIKeyStore(defaultsSuiteName: defaults.suiteName)
+            try keys.saveAPIKey("sk6", for: "p6")
+            #expect(defaults.persistentDomain(forName: defaults.suiteName)?["api_key_p6"] as? String == "sk6")
+            #expect(keys.hasAPIKey(for: "p6"))
+            #expect(try keys.getAPIKey(for: "p6") == "sk6")
+            try keys.deleteAPIKey(for: "p6")
+            #expect(!keys.hasAPIKey(for: "p6"))
+        }
     }
     @Test("7. No BinaryPlist cache") func t07() throws {
         let pkg = try RepoRoot.sourceText("Package.swift")
@@ -217,9 +223,15 @@ struct ProvTests {
     }
     @Test("96. Health") func t96() async { await MimoServeConnectionManager(client:MimoServeClient(host:"0",port:0)).checkAvailability() }
     @Test("97. UserDefaults") func t97() throws {
-        let k=ProviderAPIKeyStore(); try k.saveAPIKey("sk97",for:"p97")
-        #expect(k.hasAPIKey(for:"p97")); #expect(try k.getAPIKey(for:"p97")=="sk97")
-        try k.deleteAPIKey(for:"p97"); #expect(!k.hasAPIKey(for:"p97"))
+        try withTestDefaults("checklist-t97-api-key") { defaults in
+            let keys = ProviderAPIKeyStore(defaultsSuiteName: defaults.suiteName)
+            try keys.saveAPIKey("sk97", for: "p97")
+            #expect(defaults.persistentDomain(forName: defaults.suiteName)?["api_key_p97"] as? String == "sk97")
+            #expect(keys.hasAPIKey(for: "p97"))
+            #expect(try keys.getAPIKey(for: "p97") == "sk97")
+            try keys.deleteAPIKey(for: "p97")
+            #expect(!keys.hasAPIKey(for: "p97"))
+        }
     }
     @Test("98-99. Capabilities") func t98() {
         let mdl=MimoProviderModel(id:"m98",capabilities:MimoModelCapabilities(reasoning:true,toolcall:true,plan:true),variants:["h":MimoModelVariant(reasoningEffort:"h")],limit:MimoModelLimit(context:128000,output:4096))
@@ -261,8 +273,13 @@ struct SearchT {
 @Suite("Part 7: Security (118-125)")
 struct SecT {
     @Test("118. UserDefaults") func t118() throws {
-        let k=ProviderAPIKeyStore(); try k.saveAPIKey("sk118",for:"p118")
-        #expect(try k.getAPIKey(for:"p118")=="sk118"); try k.deleteAPIKey(for:"p118")
+        try withTestDefaults("checklist-t118-api-key") { defaults in
+            let keys = ProviderAPIKeyStore(defaultsSuiteName: defaults.suiteName)
+            try keys.saveAPIKey("sk118", for: "p118")
+            #expect(defaults.persistentDomain(forName: defaults.suiteName)?["api_key_p118"] as? String == "sk118")
+            #expect(try keys.getAPIKey(for: "p118") == "sk118")
+            try keys.deleteAPIKey(for: "p118")
+        }
     }
     @Test("121. Undo table") func t121() throws { #expect(try DatabaseManager.shared.query("SELECT COUNT(*) FROM undo_stack").count >= 0) }
 }
