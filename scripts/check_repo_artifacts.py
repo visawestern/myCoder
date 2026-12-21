@@ -19,6 +19,10 @@ SQLITE_SIDECARS = tuple(
     for suffix in (b"-wal", b"-shm", b"-journal")
 )
 SQLITE_HEADER = b"SQLite format 3\x00"
+# https://sqlite.org/fileformat2.html#wal_file_format
+WAL_HEADER_SIZE = 32
+WAL_MAGICS = {b"\x37\x7f\x06\x82", b"\x37\x7f\x06\x83"}
+WAL_FORMAT = 3007000
 CHUNK_SIZE = 65536
 
 
@@ -38,13 +42,13 @@ def blobs(revision):
             yield mode, oid, int(size), path
 
 
-def has_sqlite_header(process, oid, size):
+def sqlite_artifact_reason(process, oid, size):
     process.stdin.write(oid + b"\n")
     process.stdin.flush()
     if process.stdout.readline().split() != [oid, b"blob", str(size).encode("ascii")]:
         raise ValueError("не удалось подтвердить размер или тип объекта Git")
 
-    head = process.stdout.read(len(SQLITE_HEADER))
+    head = process.stdout.read(min(size, WAL_HEADER_SIZE))
     remaining = size - len(head)
     # The batch protocol requires draining each blob; don't store or print it.
     while remaining:
@@ -54,7 +58,16 @@ def has_sqlite_header(process, oid, size):
         remaining -= count
     if process.stdout.read(1) != b"\n":
         raise ValueError("неполное завершение объекта Git")
-    return head == SQLITE_HEADER
+    if head.startswith(SQLITE_HEADER):
+        return "бинарная база SQLite"
+    # A renamed WAL can still contain entire database pages. Do not flag
+    # incidental magic bytes in ordinary media without a complete header.
+    if len(head) == WAL_HEADER_SIZE and head[:4] in WAL_MAGICS:
+        version = int.from_bytes(head[4:8], "big")
+        page_size = int.from_bytes(head[8:12], "big")
+        if version == WAL_FORMAT and 512 <= page_size <= 65536 and (page_size & (page_size - 1)) == 0:
+            return "бинарный журнал SQLite (WAL)"
+    return None
 
 
 def inspect(revisions):
@@ -74,8 +87,8 @@ def inspect(revisions):
                     reason = "локальный результат сборки"
                 elif mode in (b"100644", b"100755") and size >= len(SQLITE_HEADER):
                     if oid not in checked:
-                        checked[oid] = has_sqlite_header(process, oid, size)
-                    reason = "бинарная база SQLite" if checked[oid] else None
+                        checked[oid] = sqlite_artifact_reason(process, oid, size)
+                    reason = checked[oid]
                 else:
                     reason = None
                 if reason:

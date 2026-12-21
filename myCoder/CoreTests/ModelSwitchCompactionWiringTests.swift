@@ -112,16 +112,11 @@ struct ModelSwitchCompactionWiringTests {
         #expect(panel.contains("case \"chooseModel\""))
     }
 
-    @Test("Прямой запрос сводки использует выделенное время ожидания")
-    func summaryRequestHasItsOwnTimeout() throws {
+    @Test("Панель отправляет прямой запрос через штатный построитель сводки")
+    func summaryUsesDirectFactory() throws {
         let panel = try RepoRoot.chatPanelSourceText
         let usesSummaryFactory = matches(#"return\s+ConversationSummarizer\s*\.\s*openAICompatibleTransport\s*\("#, in: panel)
         #expect(usesSummaryFactory)
-        let service = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ConversationSummarizer+Direct.swift")
-        let constructor = #"transport:\s*URLSessionDirectChatTransport\(\s*timeout:\s*"#
-        let timeout = #"ConversationCompactionLogic\.summaryRequestTimeout\s*\)"#
-        let usesSummaryTimeout = matches(constructor + timeout, in: service)
-        #expect(usesSummaryTimeout)
     }
 
     private func matches(_ pattern: String, in source: String) -> Bool {

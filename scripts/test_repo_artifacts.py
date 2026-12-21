@@ -46,6 +46,25 @@ class RepoArtifactTests(unittest.TestCase):
             connection.execute("INSERT INTO fixture_marker VALUES ('fixture payload should never be printed')")
         return path
 
+    def wal_bytes(self, page_size):
+        with tempfile.TemporaryDirectory(dir=self.root) as tmp:
+            source = Path(tmp) / "runtime"
+            connection = sqlite3.connect(source)
+            try:
+                connection.execute(f"PRAGMA page_size = {page_size}")
+                self.assertEqual(connection.execute("PRAGMA journal_mode = WAL").fetchone(), ("wal",))
+                self.assertEqual(connection.execute("PRAGMA page_size").fetchone(), (page_size,))
+                connection.execute("CREATE TABLE fixture_marker (value TEXT)")
+                connection.execute("INSERT INTO fixture_marker VALUES ('fixture payload should never be printed')")
+                connection.commit()
+                # SQLite removes the WAL on close; capture these real bytes while it is live.
+                data = source.with_name("runtime-wal").read_bytes()
+            finally:
+                connection.close()
+        self.assertGreater(len(data), 32)
+        self.assertIn(b"fixture payload", data)
+        return data
+
     def git(self, *args):
         return subprocess.check_output(["git", *args], cwd=self.root, env=self.env, text=True)
 
@@ -85,6 +104,31 @@ class RepoArtifactTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn(f"бинарная база SQLite: {bare!r}", result.stderr)
         self.assertIn("локальный кэш или журнал SQLite: 'docs/test.db-wal'", result.stderr)
+
+    def test_real_wal_is_rejected_for_extensionless_database_and_neutral_name(self):
+        paths = ("test-fixture/runtime-wal", "docs/neutral-name")
+        for name, page_size in zip(paths, (1024, 65536)):
+            self.put(name, self.wal_bytes(page_size))
+        self.commit("Force-added real SQLite journals", *paths)
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        for name in paths:
+            self.assertIn(f"бинарный журнал SQLite (WAL): {name!r}", result.stderr)
+        self.assertNotIn("fixture payload", result.stdout + result.stderr)
+
+    def test_wal_magic_without_a_full_supported_header_is_allowed(self):
+        header = self.wal_bytes(4096)[:32]
+        lookalikes = (
+            header[:31],  # Magic, version and page size alone are not the full header.
+            header[:4] + (3007001).to_bytes(4, "big") + header[8:],
+            header[:8] + (768).to_bytes(4, "big") + header[12:],
+        )
+        names = [f"docs/evidence-{index}.bin" for index in range(len(lookalikes))]
+        for name, data in zip(names, lookalikes):
+            self.put(name, data)
+        self.commit("Benign header snippets for documentation", *names)
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_tool_directory_is_rejected_without_reading_its_payload(self):
         name = ".repowise/index/state.txt"
