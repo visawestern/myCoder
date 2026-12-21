@@ -407,18 +407,20 @@ extension ChatPanelView {
             // Do not re-pin the visible chat: the user may have opened another
             // one while this turn was being prepared.
             
-            await MainActor.run {
-                sseClient.onEvent = { type, payload in
-                    Task { @MainActor in
+            let mayStart = await MainActor.run {
+                guard appState.environment.turnPhases.isActive(turn), !Task.isCancelled else { return false }
+                if let url = URL(string: "http://127.0.0.1:\(appState.serverPort)/global/event") {
+                    sseClient.connect(url: url) { type, payload in
                         self.handleSSEEvent(type: type, payload: payload, turn: turn, userTimeline: directTimeline)
                     }
                 }
+                return true
             }
-            
-            if let url = URL(string: "http://127.0.0.1:\(appState.serverPort)/global/event") {
-                sseClient.connect(url: url)
+            guard mayStart else {
+                await recordDirectTiming(directTimeline, sessionID: sendSessionID, completed: false)
+                return
             }
-            
+
             let serverTurn = SessionModelTurn(sessionID: sessionID, options: sendOptions)
             directTimeline.beginServerWait()
             var responseMessages = try await serverTurn.start(

@@ -2,9 +2,19 @@ import Foundation
 
 import MyCoderCore
 import MyCoderStorage
+
+@MainActor
 package class SSEClient {
+    package typealias EventHandler = @MainActor (String, [String: JSONValue]) -> Void
+    package typealias FrameDelivery = @MainActor @Sendable (String) -> Void
+
+    private struct Reader {
+        let id: UUID
+        let handler: EventHandler?
+    }
 
     private let session: URLSession
+    private var activeReader: Reader?
 
     package init() { session = Self.sharedSession }
 
@@ -35,7 +45,7 @@ package class SSEClient {
         return make(config)
     }
     
-    package var onEvent: ((String, [String: JSONValue]) -> Void)?
+    package var onEvent: EventHandler?
     package var isConnected: Bool { streamTask != nil }
     
     /// - Input: кусок SSE-потока.
@@ -52,24 +62,26 @@ package class SSEClient {
         }
     }
     
-    /// - Input: URL и опциональный id сессии.
+    /// - Input: URL и опциональный id сессии, обработчик этого подключения.
     /// - Output: нет.
-    /// - What: сбрасывает прежнее соединение, открывает SSE-запрос и читает поток.
-    /// - Dependencies: `disconnect`, `URLRequest`, `streamTask`.
-    package func connect(url: URL, sessionID: String? = nil) {
+    /// - What: сбрасывает прежнее соединение и закрепляет обработчик за новым чтением.
+    /// - Dependencies: `disconnect`, `beginReaderDelivery`, `URLRequest`.
+    package func connect(url: URL, sessionID: String? = nil, onEvent handler: EventHandler? = nil) {
         disconnect()
-        
+        let deliver = beginReaderDelivery(onEvent: handler ?? onEvent)
+        let session = session
+
         var request = URLRequest(url: url)
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         
-        streamTask = Task { [weak self] in
-            guard let self else { return }
+        // Keep byte-by-byte work off the main actor. Only delivery returns to it.
+        streamTask = Task.detached { [request, session, deliver] in
             do {
                 // Round 29 R5: use the configured session (long SSE-friendly
                 // timeouts). Round 28 set these timeouts but connect() still
                 // used URLSession.shared, so the configuration never applied.
-                let (bytes, response) = try await self.session.bytes(for: request)
+                let (bytes, response) = try await session.bytes(for: request)
                 
                 guard let httpResponse = response as? HTTPURLResponse,
                       (200...299).contains(httpResponse.statusCode) else {
@@ -87,9 +99,7 @@ package class SSEClient {
                             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
                             if !trimmed.isEmpty && trimmed.hasPrefix("data: ") {
                                 let jsonStr = String(trimmed.dropFirst(6))
-                                await MainActor.run {
-                                    self.processDataPayload(jsonStr)
-                                }
+                                await deliver(jsonStr)
                             }
                         }
                         dataBuffer.removeAll(keepingCapacity: true)
@@ -101,11 +111,25 @@ package class SSEClient {
         }
     }
     
+    /// - Input: обработчик, привязанный к одному чтению.
+    /// - Output: точка доставки на главном акторе, которую прежний читатель не может переназначить.
+    /// - What: повторно проверяет поколение после перехода на главный актор, до декодирования.
+    /// - Dependencies: `activeReader`, `processDataPayload`.
+    package func beginReaderDelivery(onEvent handler: EventHandler?) -> FrameDelivery {
+        let id = UUID()
+        activeReader = Reader(id: id, handler: handler)
+        return { [weak self] frame in
+            guard let self, let reader = self.activeReader, reader.id == id, !Task.isCancelled else { return }
+            self.processDataPayload(frame, deliver: reader.handler)
+        }
+    }
+
     /// - Input: нет.
     /// - Output: нет.
-    /// - What: отменяет задачи потока и очищает ссылки.
-    /// - Dependencies: `streamTask`, `task`.
+    /// - What: отзывает доставку и отменяет задачи потока.
+    /// - Dependencies: `activeReader`, `streamTask`, `task`.
     package func disconnect() {
+        activeReader = nil
         streamTask?.cancel()
         streamTask = nil
         task?.cancel()
@@ -121,15 +145,15 @@ package class SSEClient {
         for line in block.components(separatedBy: .newlines) {
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed.hasPrefix("data: ") else { continue }
-            processDataPayload(String(trimmed.dropFirst(6)))
+            processDataPayload(String(trimmed.dropFirst(6)), deliver: onEvent)
         }
     }
     
-    /// - Input: JSON-payload строки.
+    /// - Input: JSON-payload строки и привязанный к читателю обработчик.
     /// - Output: нет.
     /// - What: разбирает событие; диагностирует сбои без тела кадра и данных декодера.
     /// - Dependencies: `JSONValue.decode`, `AppLog.reportFailure`.
-    private func processDataPayload(_ jsonStr: String) {
+    private func processDataPayload(_ jsonStr: String, deliver: EventHandler?) {
         guard !jsonStr.isEmpty else { return } // пустой data-кадр — не ошибка разбора
         let data = Data(jsonStr.utf8)
         let json: JSONValue
@@ -143,7 +167,7 @@ package class SSEClient {
         }
         guard let payload = json["payload"]?.objectValue,
               let type = payload["type"]?.stringValue else { return }
-        onEvent?(type, payload)
+        deliver?(type, payload)
     }
 
     private enum EventDecodeFailure: Error {
