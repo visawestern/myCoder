@@ -23,8 +23,10 @@ package final class SidebarState {
     /// sidebar can show every project's children instead of only the selected
     /// project's (F71).
     package var sidebarProjectSessions: [String: [ChatSession]] = [:]
-    /// Sub-agent chats of every loaded sidebar chat, keyed by the parent chat id.
-    package var sidebarChildrenByParentID: [String: [ChatSession]] = [:]
+    /// A project path appears only after a full tree read. An empty snapshot is
+    /// distinct from a roots-only cache entry with children not yet loaded.
+    package var projectChildrenByPath: [String: [String: [ChatSession]]] = [:]
+    package var standaloneChildrenByParentID: [String: [ChatSession]] = [:]
     /// Parent chats whose sub-agent list is expanded in the sidebar.
     package var expandedSidebarChatIDs: Set<String> = []
     /// Chats that belong to no project. Each one becomes its own top-level
@@ -69,10 +71,6 @@ extension AppState {
     package var sidebarProjectSessions: [String: [ChatSession]] {
         get { sidebar.sidebarProjectSessions }
         set { sidebar.sidebarProjectSessions = newValue }
-    }
-    package var sidebarChildrenByParentID: [String: [ChatSession]] {
-        get { sidebar.sidebarChildrenByParentID }
-        set { sidebar.sidebarChildrenByParentID = newValue }
     }
     package var expandedSidebarChatIDs: Set<String> {
         get { sidebar.expandedSidebarChatIDs }

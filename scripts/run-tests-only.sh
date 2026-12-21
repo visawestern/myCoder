@@ -37,12 +37,16 @@ esac
 unset MYCODER_SCOPED_TEST_TARGET
 # Multiple --filter patterns are joined with OR. Exclude manual tests separately
 # so an explicit suite filter never expands to all automatic tests.
-manifest=$(mktemp -d "${TMPDIR:-/tmp}/mc-defaults.XXXXXXXX")
-trap 'rm -rf -- "$manifest"' EXIT
+# Give databases and the defaults ledger the same private root, as in the
+# module runner. Foundation may ignore TMPDIR on macOS; ProjectDatabaseManager
+# also needs the explicit test-only override.
+test_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mc-full.XXXXXXXX")
+trap 'rm -rf -- "$test_tmp"' EXIT
 status=0
-MYCODER_DEFAULTS_MANIFEST="$manifest" swift test --jobs 8 --disable-sandbox --skip '^myCoderManualTests\.' "$@" || status=$?
+MYCODER_DEFAULTS_MANIFEST="$test_tmp" MYCODER_TEST_TMP="$test_tmp" TMPDIR="$test_tmp/" \
+    swift test --jobs 8 --disable-sandbox --skip '^myCoderManualTests\.' "$@" || status=$?
 cleanup_status=0
-python3 "$SCRIPT_DIR/finish_test_defaults.py" "$manifest" || cleanup_status=$?
+python3 "$SCRIPT_DIR/finish_test_defaults.py" "$test_tmp" || cleanup_status=$?
 # Cleanup still must succeed, but a test error is the primary failure.
 if [ "$status" -ne 0 ]; then exit "$status"; fi
 exit "$cleanup_status"

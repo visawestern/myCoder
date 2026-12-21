@@ -176,15 +176,12 @@ extension ChatPanelView {
     ///   перед финальным текстом.
     /// - What: единый шов для всех публикаций таймлайна (стрим/финал/тулы),
     ///   чтобы перезапись `parts` не сносила видимые в чате события.
-    /// - Dependencies: `MessageResponseMergeLogic`, `AssistantTurnPartsLogic`.
+    /// - Dependencies: `MessageResponseMergeLogic.mergedDisplayParts`.
     package func mergedDisplayParts(
         existing: [MessagePartContent],
         into replacement: [MessagePartContent]
     ) -> [MessagePartContent] {
-        AssistantTurnPartsLogic.preservingRetryNotes(
-            from: existing,
-            into: MessageResponseMergeLogic.preservingContextAssemblyParts(
-                from: existing, into: replacement))
+        MessageResponseMergeLogic.mergedDisplayParts(existing: existing, into: replacement)
     }
 
     /// Публикует таймлайн-части в сообщение чата (стриминг).

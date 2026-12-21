@@ -60,6 +60,9 @@ last_change=$start
 last_size=-1
 while kill -0 "$run_pid" 2>/dev/null; do
     sleep 5
+    # The command may have finished during the poll. A late wake must not
+    # replace its real exit status with a watchdog failure.
+    kill -0 "$run_pid" 2>/dev/null || break
     now=$(date +%s)
     size=$(stat -f %z "$LOG" 2>/dev/null || echo 0)
     if [ "$size" != "$last_size" ]; then

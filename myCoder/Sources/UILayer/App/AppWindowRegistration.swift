@@ -54,7 +54,7 @@ private final class RegistrationView: NSView {
     private weak var state: AppState?
     private weak var attachedWindow: NSWindow?
     private weak var closedWindow: NSWindow?
-    private var canResumeClosedWindow = false
+    private var closedLease: AppWindowRegistry.Lease?
     private var lease: AppWindowRegistry.Lease?
 
     /// - Input: current app registry and view state.
@@ -64,6 +64,7 @@ private final class RegistrationView: NSView {
     func bind(registry: AppWindowRegistry, state: AppState) {
         if self.registry !== registry || self.state !== state {
             relinquishLease()
+            releaseClosedLease()
             self.registry = registry
             self.state = state
         }
@@ -85,17 +86,18 @@ private final class RegistrationView: NSView {
     /// - Dependencies: NSWindow notifications, AppWindowRegistry.register.
     private func synchronizeWindow() {
         if attachedWindow !== window {
-            detach()
+            detachAttachment()
             if let window {
+                if window !== closedWindow {
+                    releaseClosedLease()
+                    closedWindow = nil
+                }
                 attachedWindow = window
                 NotificationCenter.default.addObserver(self, selector: #selector(windowClosed(_:)),
                                                        name: NSWindow.willCloseNotification, object: window)
                 NotificationCenter.default.addObserver(self, selector: #selector(windowBecameKey(_:)),
                                                        name: NSWindow.didBecomeKeyNotification, object: window)
-                if window === closedWindow && window.isKeyWindow && mayResume(window) {
-                    closedWindow = nil
-                    canResumeClosedWindow = false
-                }
+                if window.isKeyWindow { resumeClosedWindow(window) }
             }
         }
         guard lease == nil, let window = attachedWindow, window !== closedWindow,
@@ -105,42 +107,66 @@ private final class RegistrationView: NSView {
 
     /// - Input: the attached window's AppKit close notification.
     /// - Output: none.
-    /// - What: revokes the lease while continuing to observe a still-attached retained window.
-    /// - Dependencies: NSWindow, relinquishLease.
+    /// - What: closes routing immediately but preserves the exact owner's possible reopen.
+    /// - Dependencies: NSWindow, AppWindowRegistry.suspendForReopen.
     @objc private func windowClosed(_ notification: Notification) {
         guard let closed = notification.object as? NSWindow, closed === attachedWindow else { return }
         closedWindow = closed
-        // Two mounts can share the very same AppState. Only the mount that
-        // actually held this window's registration can resume it on reopen.
-        canResumeClosedWindow = relinquishLease()
+        guard let lease else { return }
+        self.lease = nil
+        if registry?.suspendForReopen(lease) == true {
+            closedLease = lease
+        }
     }
 
     /// - Input: the attached window's AppKit key notification.
     /// - Output: a renewed lease only for a reopened, still-attached window.
     /// - What: recovers a retained native window without allowing an old view to reclaim another window.
-    /// - Dependencies: NSWindow, synchronizeWindow.
+    /// - Dependencies: NSWindow, resumeClosedWindow.
     @objc private func windowBecameKey(_ notification: Notification) {
         guard let key = notification.object as? NSWindow, key === attachedWindow,
-              key === self.window, key === closedWindow, mayResume(key) else { return }
-        closedWindow = nil
-        canResumeClosedWindow = false
-        synchronizeWindow()
+              key === self.window else { return }
+        resumeClosedWindow(key)
     }
 
-    /// - Input: focused native window that was closed with this view attached.
-    /// - Output: whether this previous owner can renew its lease.
-    /// - What: refuses a superseded view or a window with a fresh replacement owner.
-    /// - Dependencies: AppWindowRegistry.state, canResumeClosedWindow.
-    private func mayResume(_ window: NSWindow) -> Bool {
-        guard canResumeClosedWindow, let registry else { return false }
-        return registry.state(for: window) == nil
+    /// - Input: the newly key native window.
+    /// - Output: none; renews only its still-authoritative closed lease.
+    /// - What: a newer mount invalidates this receipt even if that mount already left.
+    /// - Dependencies: AppWindowRegistry.resumeAfterClose.
+    private func resumeClosedWindow(_ window: NSWindow) {
+        guard window === closedWindow, let closedLease, let registry, let state else { return }
+        self.closedLease = nil
+        guard let resumed = registry.resumeAfterClose(closedLease, window: window, state: state) else { return }
+        lease = resumed
+        closedWindow = nil
     }
 
     /// - Input: none.
     /// - Output: none.
-    /// - What: removes this attachment's observers and lease during actual view teardown.
-    /// - Dependencies: NotificationCenter, relinquishLease.
+    /// - What: discards pending reopen authority on teardown, owner or window replacement.
+    /// - Dependencies: AppWindowRegistry.unregister.
+    private func releaseClosedLease() {
+        defer { closedLease = nil }
+        if let closedLease { registry?.unregister(closedLease) }
+    }
+
+    /// - Input: none.
+    /// - Output: none.
+    /// - What: abandons both the live and any suspended registration on final teardown.
+    /// - Dependencies: detachAttachment, releaseClosedLease.
     func detach() {
+        detachAttachment()
+        releaseClosedLease()
+        closedWindow = nil
+        registry = nil
+        state = nil
+    }
+
+    /// - Input: none.
+    /// - Output: none.
+    /// - What: unhooks the old native window; a close receipt may survive temporary host detachment.
+    /// - Dependencies: NotificationCenter, relinquishLease.
+    private func detachAttachment() {
         if let attachedWindow {
             NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification,
                                                        object: attachedWindow)
@@ -152,13 +178,11 @@ private final class RegistrationView: NSView {
     }
 
     /// - Input: none.
-    /// - Output: true when this mount held and relinquished the registry's current generation.
-    /// - What: unregisters this exact generation while keeping the attachment observers alive.
+    /// - Output: none.
+    /// - What: unregisters this exact live generation while keeping attachment observers alive.
     /// - Dependencies: AppWindowRegistry.unregister.
-    @discardableResult
-    private func relinquishLease() -> Bool {
+    private func relinquishLease() {
         defer { lease = nil }
-        guard let lease, let registry else { return false }
-        return registry.unregister(lease)
+        if let lease { registry?.unregister(lease) }
     }
 }

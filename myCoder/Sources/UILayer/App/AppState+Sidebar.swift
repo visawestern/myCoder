@@ -65,7 +65,8 @@ extension AppState {
             sessionsByWorkspaceID: projectRows,
             projectlessSessions: sidebarProjectlessSessions,
             pinnedIDs: pinnedSidebarItemIDs,
-            childrenByParentID: sidebarChildrenByParentID
+            childrenByProjectPath: sidebar.projectChildrenByPath,
+            standaloneChildrenByParentID: sidebar.standaloneChildrenByParentID
         )
     }
 
@@ -102,16 +103,19 @@ extension AppState {
     /// - Input: workspace, force
     /// - Output: none
     /// - What: one project read fills chats and sub-agent children
-    /// - Dependencies: DatabaseBridge.loadSessionTree, sidebarProjectSessions, sidebarChildrenByParentID
+    /// - Dependencies: DatabaseBridge.loadSessionTree, SidebarState
     @MainActor
     package func loadSidebarSessions(for workspace: Workspace, force: Bool = false) {
-        guard force || sidebarProjectSessions[workspace.id] == nil else { return }
         let path = workspace.path
         let id = workspace.id
+        guard force || sidebarProjectSessions[id] == nil || sidebar.projectChildrenByPath[path] == nil else { return }
         Task { @MainActor in
+            guard force || sidebarProjectSessions[id] == nil || sidebar.projectChildrenByPath[path] == nil else { return }
             let tree = databaseBridge.loadSessionTree(projectId: path)
             sidebarProjectSessions[id] = tree.roots
-            sidebarChildrenByParentID.merge(tree.childrenByParentID) { _, new in new }
+            // Absence in a complete read removes the old disclosure; never
+            // merge a new owner's snapshot into another project's children.
+            sidebar.projectChildrenByPath[path] = tree.childrenByParentID
         }
     }
 
@@ -156,7 +160,8 @@ extension AppState {
     package func clearSidebarSessionCaches() {
         sidebarProjectSessions = [:]
         sidebarProjectlessSessions = []
-        sidebarChildrenByParentID = [:]
+        sidebar.projectChildrenByPath = [:]
+        sidebar.standaloneChildrenByParentID = [:]
     }
 
     /// Store one project's chats for the sidebar tree.
@@ -188,7 +193,7 @@ extension AppState {
     package func refreshSidebarProjectlessSessions() {
         let tree = databaseBridge.loadStandaloneSessionTree()
         sidebarProjectlessSessions = tree.roots
-        sidebarChildrenByParentID.merge(tree.childrenByParentID) { _, new in new }
+        sidebar.standaloneChildrenByParentID = tree.childrenByParentID
     }
 
     /// Pin or unpin a sidebar row (project or project-less chat).

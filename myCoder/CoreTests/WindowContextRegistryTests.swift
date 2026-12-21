@@ -73,6 +73,39 @@ struct WindowContextRegistryTests {
         #expect(registry.unregister(reopened))
     }
 
+    @Test func aClosedLeaseRenewsOnlyItsExactWindowAndOwner() throws {
+        let registry = WindowContextRegistry<FakeWindow, State>()
+        let window = FakeWindow()
+        let foreignWindow = FakeWindow()
+        let state = State()
+        let other = State()
+        let initial = registry.register(window: window, state: state)
+        #expect(registry.resumeAfterClose(initial, window: window, state: state) == nil)
+        #expect(registry.suspendForReopen(initial))
+        #expect(!registry.suspendForReopen(initial))
+        #expect(registry.state(for: window) == nil)
+        #expect(registry.liveStates().isEmpty)
+        #expect(registry.resumeAfterClose(initial, window: foreignWindow, state: state) == nil)
+        #expect(registry.resumeAfterClose(initial, window: window, state: other) == nil)
+        let reopened = try #require(registry.resumeAfterClose(initial, window: window, state: state))
+        #expect(!registry.unregister(initial))
+        #expect(registry.state(for: window) === state)
+        #expect(registry.unregister(reopened))
+    }
+
+    @Test func evenATemporaryReplacementRevokesAnOlderCloseReceipt() {
+        let registry = WindowContextRegistry<FakeWindow, State>()
+        let window = FakeWindow()
+        let state = State()
+        let first = registry.register(window: window, state: state)
+        #expect(registry.suspendForReopen(first))
+        let replacement = registry.register(window: window, state: state)
+        #expect(registry.unregister(replacement))
+        #expect(registry.state(for: window) == nil)
+        #expect(registry.resumeAfterClose(first, window: window, state: state) == nil)
+        #expect(registry.liveStates().isEmpty)
+    }
+
     @Test func aRegistryDoesNotRetainWindowsOrStateAndDeduplicatesOwners() throws {
         let registry = WindowContextRegistry<FakeWindow, State>()
         var first: FakeWindow? = FakeWindow()

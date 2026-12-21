@@ -1,5 +1,6 @@
 import Foundation
 import MyCoderStorage
+import Synchronization
 
 /// Test-only scratch space. Keeps every temporary project database out of the
 /// real `~/.mycoder/mycoder.db` (which is 1 GB+ and makes schema creation take
@@ -21,20 +22,19 @@ package enum TestDatabaseScratch {
     }
 
     /// Stable scratch home per project path. `evictProject` + reopen must see
-    /// the same database file, so the home is derived from the normalized path
-    /// rather than created anew on every call.
-    private static let homeLock = NSLock()
-    private static var homesByPath: [String: URL] = [:]
+    /// the same database file. Cache one unique directory per normalized path
+    /// so distinct projects never share a home because of a hash collision.
+    private static let homesByPath = Mutex<[String: URL]>([:])
 
     package static func home(forProjectPath path: String) -> URL {
         let normalized = (path as NSString).standardizingPath
-        homeLock.lock()
-        defer { homeLock.unlock() }
-        if let existing = homesByPath[normalized] { return existing }
-        let home = root.appendingPathComponent("db-home-\(abs(normalized.hashValue))", isDirectory: true)
-        try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        homesByPath[normalized] = home
-        return home
+        return homesByPath.withLock { homes in
+            if let existing = homes[normalized] { return existing }
+            let home = root.appendingPathComponent("db-home-\(UUID().uuidString)", isDirectory: true)
+            try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+            homes[normalized] = home
+            return home
+        }
     }
 
     /// A project database manager backed by an isolated scratch home, NOT the

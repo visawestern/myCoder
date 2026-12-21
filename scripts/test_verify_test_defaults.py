@@ -154,6 +154,66 @@ class TestDefaultsGuardTests(unittest.TestCase):
                     self.assertFalse(Path(manifest).exists())
                     self.assertEqual(result.returncode, expected, result.stderr)
 
+    def test_full_runner_never_reuses_a_failed_runs_project_databases(self):
+        with tempfile.TemporaryDirectory(prefix="mycoder-full-isolation-") as temp:
+            root = Path(temp)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            for name in ("run-tests-only.sh", "finish_test_defaults.py"):
+                shutil.copy2(Path(__file__).with_name(name), scripts / name)
+            swift = root / "swift"
+            swift.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, os, sqlite3, sys\n"
+                "from pathlib import Path\n"
+                "# Match ProjectDatabaseManager's test root and both database paths.\n"
+                "tmp = Path(os.environ['TMPDIR'])\n"
+                "storage = Path(os.environ.get('MYCODER_TEST_TMP', os.environ['TMPDIR']))\n"
+                "manifest = Path(os.environ['MYCODER_DEFAULTS_MANIFEST'])\n"
+                "counts = []\n"
+                "for db in (storage / 'mycoder-test-global.db',\n"
+                "           storage / 'mycoder-tests/default-home/.mycoder/mycoder.db'):\n"
+                "    db.parent.mkdir(parents=True, exist_ok=True)\n"
+                "    with sqlite3.connect(db) as conn:\n"
+                "        conn.execute('CREATE TABLE IF NOT EXISTS probe (owner TEXT NOT NULL)')\n"
+                "        counts.append(conn.execute('SELECT count(*) FROM probe').fetchone()[0])\n"
+                "        conn.execute('INSERT INTO probe VALUES (?)', (os.environ['FIXTURE_OWNER'],))\n"
+                "print(json.dumps([str(tmp), str(storage), str(manifest), counts]))\n"
+                "sys.exit(int(os.environ['FIXTURE_EXIT']))\n",
+                encoding="utf-8",
+            )
+            swift.chmod(0o755)
+            caller_tmp = root / "caller tmp"
+            caller_storage = root / "caller storage"
+            caller_tmp.mkdir()
+            caller_storage.mkdir()
+            for inherit_database_path in (False, True):
+                with self.subTest(inherited_database_path=inherit_database_path):
+                    env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "TMPDIR": str(caller_tmp)}
+                    if inherit_database_path:
+                        env["MYCODER_TEST_TMP"] = str(caller_storage)
+                    else:
+                        env.pop("MYCODER_TEST_TMP", None)
+                    opened = []
+                    for owner, exit_code in (("failed", 17), ("next", 0)):
+                        result = subprocess.run(
+                            [str(scripts / "run-tests-only.sh"), "--all"],
+                            env={**env, "FIXTURE_OWNER": owner, "FIXTURE_EXIT": str(exit_code)},
+                            cwd=root, capture_output=True, text=True, timeout=10,
+                        )
+                        self.assertEqual(result.returncode, exit_code, result.stderr)
+                        tmp, storage, manifest, counts = json.loads(result.stdout)
+                        opened.append((tmp, storage, manifest, counts))
+                    self.assertEqual([record[3] for record in opened], [[0, 0], [0, 0]])
+                    first, second = opened
+                    self.assertNotEqual(first[1], second[1])
+                    for tmp, storage, manifest, _ in opened:
+                        self.assertEqual(tmp, storage)
+                        self.assertEqual(storage, manifest)
+                        self.assertFalse(Path(storage).exists())
+                    self.assertEqual(list(caller_tmp.iterdir()), [])
+                    self.assertEqual(list(caller_storage.iterdir()), [])
+
     def test_platform_and_user_guards(self):
         with patch.object(guard.platform, "system", return_value="Linux"):
             with self.assertRaisesRegex(ValueError, "macOS"):

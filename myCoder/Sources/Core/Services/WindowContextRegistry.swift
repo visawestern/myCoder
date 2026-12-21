@@ -14,6 +14,7 @@ package final class WindowContextRegistry<Window: AnyObject, Context: AnyObject>
         weak var window: Window?
         weak var context: Context?
         let generation: UUID
+        var suspended = false
 
         /// - Input: one window, its context, and the current lease token.
         /// - Output: weak association.
@@ -52,6 +53,27 @@ package final class WindowContextRegistry<Window: AnyObject, Context: AnyObject>
         return true
     }
 
+    /// - Input: the registration being closed.
+    /// - Output: whether the exact current live mount was suspended.
+    /// - What: hides the owner from dispatch while retaining a weak receipt for a possible reopen.
+    /// - Dependencies: Entry.generation, Entry.suspended.
+    package func suspendForReopen(_ lease: Lease) -> Bool {
+        guard let entry = entries[lease.windowID], entry.generation == lease.generation,
+              entry.window != nil, entry.context != nil, !entry.suspended else { return false }
+        entry.suspended = true
+        return true
+    }
+
+    /// - Input: that same suspended receipt, native window and owning context.
+    /// - Output: a fresh lease only if no replacement invalidated the receipt.
+    /// - What: never restores an old mount after a newer one appeared and left.
+    /// - Dependencies: Entry.generation, register.
+    package func resumeAfterClose(_ receipt: Lease, window: Window, state: Context) -> Lease? {
+        guard let entry = entries[receipt.windowID], entry.generation == receipt.generation,
+              entry.suspended, entry.window === window, entry.context === state else { return nil }
+        return register(window: window, state: state)
+    }
+
     /// - Input: the window selected by the caller at command dispatch.
     /// - Output: its live context, or nil for no window or an unregistered window.
     /// - What: resolves an exact native identity without a last-window fallback.
@@ -63,7 +85,7 @@ package final class WindowContextRegistry<Window: AnyObject, Context: AnyObject>
             entries.removeValue(forKey: id)
             return nil
         }
-        return state
+        return entry.suspended ? nil : state
     }
 
     /// - Input: none.
@@ -79,7 +101,7 @@ package final class WindowContextRegistry<Window: AnyObject, Context: AnyObject>
                 expired.append(id)
                 continue
             }
-            if seen.insert(ObjectIdentifier(context)).inserted {
+            if !entry.suspended, seen.insert(ObjectIdentifier(context)).inserted {
                 result.append(context)
             }
         }

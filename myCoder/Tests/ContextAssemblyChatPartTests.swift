@@ -234,23 +234,15 @@ struct ContextAssemblyChatPartTests {
         #expect(bootstrap.contains("upsertContextAssemblyPart("))
         #expect(directSend.contains("beginAssistantMessage("))
 
-        // `mergedDisplayParts(` — обёртка (ToolLoop), внутри которой тот же
-        // `preservingContextAssemblyParts(` плюс сохранение retry-заметок.
+        // Thin callers still need a wiring guard; replacement behavior is
+        // exercised by MessageDisplayTimelineMergeTests against the service.
+        let direct = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+DirectOpenAI.swift")
+        #expect(direct.contains("mergedDisplayParts(existing:"))
         let toolLoop = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+ToolLoop.swift")
-        #expect(toolLoop.contains("func mergedDisplayParts("))
-        #expect(toolLoop.contains("into: MessageResponseMergeLogic.preservingContextAssemblyParts("))
-        for path in [
-            "myCoder/Sources/UILayer/Views/ChatPanelView+DirectOpenAI.swift",
-            "myCoder/Sources/UILayer/Views/ChatPanelView+ToolLoop.swift"
-        ] {
-            let source = try RepoRoot.sourceText(path)
-            let keeps = source.contains("preservingContextAssemblyParts(") || source.contains("mergedDisplayParts(existing:")
-            #expect(keeps, "\(path) must keep the context spoiler")
-        }
+        #expect(toolLoop.contains("MessageResponseMergeLogic.mergedDisplayParts("))
+        #expect(toolLoop.contains("msg.parts = mergedDisplayParts(existing:"))
 
         let rowParts = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/MessageRowView+Parts.swift")
         #expect(rowParts.contains("ContextAssemblySpoilerView("))
-        let enumSource = try RepoRoot.sourceText("myCoder/Sources/Core/Models/Message.swift")
-        #expect(enumSource.contains("case contextAssembly(ContextAssemblyReport)"))
     }
 }

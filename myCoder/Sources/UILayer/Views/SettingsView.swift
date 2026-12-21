@@ -187,28 +187,6 @@ package struct SettingsToggleRow: View {
     }
 }
 
-/// Чистая логика числовой строки настроек: кламп и разбор поля.
-package enum SettingsNumberLogic {
-    /// - Input: значение и допустимый диапазон.
-    /// - Output: значение в границах диапазона.
-    /// - What: кламп.
-    /// - Dependencies: нет.
-    package static func clamped(_ value: Int, in range: ClosedRange<Int>) -> Int {
-        min(max(value, range.lowerBound), range.upperBound)
-    }
-
-    /// Разобрать текст поля; nil — не число (значение не меняется).
-    /// - Input: текст поля и диапазон.
-    /// - Output: число в диапазоне или nil.
-    /// - What: разбор целого с обрезкой пробелов и клампом.
-    /// - Dependencies: `clamped`.
-    package static func parsed(_ text: String, in range: ClosedRange<Int>) -> Int? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let value = Int(trimmed) else { return nil }
-        return clamped(value, in: range)
-    }
-}
-
 /// Числовая настройка владельца (2026-12-14): подпись, кнопка «−»,
 /// текстовое поле со значением, кнопка «+» по бокам. Нативный Stepper
 /// прятал значение за шеврони — значение обязано быть видно и правимо.
@@ -217,18 +195,18 @@ package struct SettingsNumberRow: View {
     @Binding package var value: Int
     package let range: ClosedRange<Int>
 
-    @State private var text: String = ""
+    @State private var edit = SettingsNumberEditState()
     @FocusState private var focused: Bool
 
     /// - Input: текст поля.
     /// - Output: none.
     /// - What: число из поля в `value`, поле — к фактическому значению.
-    /// - Dependencies: `SettingsNumberLogic`.
+    /// - Dependencies: `SettingsNumberEditState.commit`.
     private func commit() {
-        if let parsed = SettingsNumberLogic.parsed(text, in: range) {
+        if let parsed = edit.commit(current: value, in: range), parsed != value {
             value = parsed
+            if value != parsed { edit.text = String(value) }
         }
-        text = String(value)
     }
 
     package var body: some View {
@@ -239,19 +217,27 @@ package struct SettingsNumberRow: View {
 
             Spacer(minLength: 8)
 
-            Button {
-                value = SettingsNumberLogic.clamped(value - 1, in: range)
-            } label: {
-                Image(systemName: "minus")
-                    .frame(width: 22, height: 16)
+            ForEach(SettingsNumberLogic.Control.allCases, id: \.self) { control in
+                rowControl(control)
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .disabled(value <= range.lowerBound)
-            .accessibilityLabel("−")
-            .accessibilityIdentifier("settingsNumberMinus")
+        }
+        .onAppear { edit.text = String(value) }
+        .onChange(of: value) { _, newValue in
+            if !focused { edit.text = String(newValue) }
+        }
+    }
 
-            TextField("", text: $text)
+    /// - Input: decrement, editable field, or increment.
+    /// - Output: the corresponding control in the numeric settings row.
+    /// - What: renders the control in its stable, tested order.
+    /// - Dependencies: `SettingsNumberLogic.Control`, `stepButton`, `commit`.
+    @ViewBuilder
+    private func rowControl(_ control: SettingsNumberLogic.Control) -> some View {
+        switch control {
+        case .decrement:
+            stepButton(control, icon: "minus", label: "−", identifier: "settingsNumberMinus")
+        case .field:
+            TextField("", text: $edit.text)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 54)
                 .multilineTextAlignment(.center)
@@ -263,23 +249,33 @@ package struct SettingsNumberRow: View {
                     if !isFocused { commit() }
                 }
                 .accessibilityIdentifier("settingsNumberField")
+        case .increment:
+            stepButton(control, icon: "plus", label: "+", identifier: "settingsNumberPlus")
+        }
+    }
 
-            Button {
-                value = SettingsNumberLogic.clamped(value + 1, in: range)
-            } label: {
-                Image(systemName: "plus")
-                    .frame(width: 22, height: 16)
+    /// - Input: a direction, icon, accessibility label and id.
+    /// - Output: a button enabled only when the current value can step.
+    /// - What: rewrites the draft after stepping, even when the field stays focused,
+    ///   so a later submit or focus loss cannot undo the click with stale text.
+    /// - Dependencies: `SettingsNumberEditState.step` and the value binding.
+    private func stepButton(
+        _ control: SettingsNumberLogic.Control, icon: String, label: String, identifier: String
+    ) -> some View {
+        Button {
+            if let stepped = edit.step(control, current: value, focused: focused, in: range) {
+                value = stepped
+                if value != stepped { edit.text = String(value) }
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .disabled(value >= range.upperBound)
-            .accessibilityLabel("+")
-            .accessibilityIdentifier("settingsNumberPlus")
+        } label: {
+            Image(systemName: icon)
+                .frame(width: 22, height: 16)
         }
-        .onAppear { text = String(value) }
-        .onChange(of: value) { _, newValue in
-            if !focused { text = String(newValue) }
-        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .disabled(edit.nextValue(control, current: value, focused: focused, in: range) == nil)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier)
     }
 }
 

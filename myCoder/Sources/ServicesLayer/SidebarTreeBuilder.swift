@@ -82,7 +82,7 @@ package enum SidebarTreeItem: Identifiable {
 ///   when something actually changed in it;
 /// - pinned rows float to the top while keeping their relative order.
 package enum SidebarTreeBuilder {
-    /// - Input: workspace-ы, сессии по проектам, projectless-сессии, закреплённые id.
+    /// - Input: проекты, чаты и дочерние чаты по владельцам, закреплённые id.
     /// - Output: дерево сайдбара.
     /// - What: собирает узлы проектов и чатов с учётом закреплений.
     /// - Dependencies: `Workspace`, `ChatSession`, `SidebarTreeBuilder`.
@@ -91,13 +91,11 @@ package enum SidebarTreeBuilder {
         sessionsByWorkspaceID: [String: [ChatSession]],
         projectlessSessions: [ChatSession],
         pinnedIDs: Set<String> = [],
-        childrenByParentID: [String: [ChatSession]] = [:]
+        childrenByProjectPath: [String: [String: [ChatSession]]] = [:],
+        standaloneChildrenByParentID: [String: [ChatSession]] = [:]
     ) -> [SidebarTreeItem] {
         var childIDs = Set<String>()
         var projectItems: [SidebarTreeItem] = []
-        // Children are rendered by the view in the order given: normalise the
-        // dictionary once so every project lists its sub-agents newest first.
-        let sortedChildrenByParentID = childrenByParentID.mapValues { sortedChildren($0) }
 
         for workspace in workspaces {
             let sessions = (sessionsByWorkspaceID[workspace.id] ?? [])
@@ -109,7 +107,7 @@ package enum SidebarTreeBuilder {
             projectItems.append(.project(SidebarProjectNode(
                 workspace: workspace,
                 sessions: sessions,
-                childrenByParentID: sortedChildrenByParentID,
+                childrenByParentID: (childrenByProjectPath[workspace.path] ?? [:]).mapValues { sortedChildren($0) },
                 isPinned: pinnedIDs.contains(SidebarPinID.project(workspace.id))
             )))
         }
@@ -127,7 +125,7 @@ package enum SidebarTreeBuilder {
                     id: session.id,
                     title: session.title,
                     session: session,
-                    children: sortedChildren(childrenByParentID[session.id] ?? []),
+                    children: sortedChildren(standaloneChildrenByParentID[session.id] ?? []),
                     isPinned: pinnedIDs.contains(SidebarPinID.chat(session.id))
                 ))
             }

@@ -44,11 +44,13 @@ package actor LSPClient {
 
     /// Launch the server and complete the LSP handshake.
     /// - Input: нет; настройки сервера заданы при создании клиента.
-    /// - Output: нет; бросает `executableNotFound`, `launchFailed` или ошибку рукопожатия.
+    /// - Output: нет; бросает при остановке, отмене, ошибке запуска или рукопожатия.
     /// - What: запускает процесс, подключает каналы, регистрирует pid и проводит `initialize`.
     /// - Dependencies: `Process`, `LSPProcessRegistry`, `initialize()`, `shutdown()`.
     package func start() async throws {
+        guard !isStopping else { throw LSPClientError.notRunning }
         guard process == nil else { return }
+        try Task.checkCancellation()
         guard FileManager.default.isExecutableFile(atPath: configuration.executable) else {
             throw LSPClientError.executableNotFound(configuration.executable)
         }

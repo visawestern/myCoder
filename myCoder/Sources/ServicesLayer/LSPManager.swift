@@ -12,9 +12,21 @@ import MyCoderStorage
 /// Один менеджер на `AppEnvironment` (книга, п. 3.4).
 package actor LSPManager {
 
+    private struct ClientKey: Hashable {
+        let serverID: String
+        let projectRoot: String
+    }
+
+    private struct Startup {
+        let client: LSPClient
+        let task: Task<Void, Error>
+    }
+
     private let homeDirectory: URL
     private let fileManager: FileManager
-    private var clients: [String: LSPClient] = [:]
+    private var clients: [ClientKey: LSPClient] = [:]
+    private var starting: [ClientKey: Startup] = [:]
+    private var shutdownGeneration: UInt64 = 0
     private var failures: [String: String] = [:]
 
     package init(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
@@ -39,10 +51,19 @@ package actor LSPManager {
         // One server per (server, project): a server started with project A's
         // rootUri answers wrongly for project B (audit 2026-12-11, F26). A
         // client whose server died is replaced, not reused (F12).
-        let clientKey = record.id + "|" + projectRoot
-        if let client = clients[clientKey] {
-            if await client.isRunning { return client }
+        let clientKey = ClientKey(serverID: record.id, projectRoot: projectRoot)
+        let generation = shutdownGeneration
+        while let client = clients[clientKey] {
+            let running = await client.isRunning
+            // Do not remove a replacement installed while reading the old
+            // client's actor, or restart a lookup that was active at shutdown.
+            guard generation == shutdownGeneration else { return nil }
+            guard clients[clientKey] === client else { continue }
+            if running { return client }
             clients.removeValue(forKey: clientKey)
+        }
+        if let startup = starting[clientKey] {
+            return await finishStartup(startup, key: clientKey)
         }
         if failures[record.id] != nil { return nil }
         let searchPath = ProcessInfo.processInfo.environment["PATH"] ?? ""
@@ -58,14 +79,27 @@ package actor LSPManager {
             arguments: record.args,
             projectRoot: projectRoot
         ))
-        do {
-            try await client.start()
-            clients[clientKey] = client
-            return client
-        } catch {
-            failures[record.id] = error.localizedDescription
-            return nil
+        // Reserve ownership before suspending for the handshake. All same-key
+        // callers await this exact startup; other projects can start normally.
+        let startup = Startup(client: client, task: Task { try await client.start() })
+        starting[clientKey] = startup
+        return await finishStartup(startup, key: clientKey)
+    }
+
+    /// - Input: the exact client/task receipt and its server/project key.
+    /// - Output: the initialized client only while it still owns the key.
+    /// - What: publish or record a failure once; discard completion after shutdown.
+    /// - Dependencies: startup result, starting, clients, failures.
+    private func finishStartup(_ startup: Startup, key: ClientKey) async -> LSPClient? {
+        let result = await startup.task.result
+        if starting[key]?.client === startup.client {
+            starting[key] = nil
+            switch result {
+            case .success: clients[key] = startup.client
+            case .failure(let error): failures[key.serverID] = error.localizedDescription
+            }
         }
+        return clients[key] === startup.client ? startup.client : nil
     }
 
     /// Diagnostics for one file as a formatted report, or nil when no server
@@ -138,14 +172,17 @@ package actor LSPManager {
     /// Stop every live server (app termination, settings reset).
     /// - Input: нет
     /// - Output: нет
-    /// - What: Stop every live server (app termination, settings reset).
-    /// - Dependencies: нет
+    /// - What: Detach all current servers and pending handshakes before stopping them.
+    /// - Dependencies: clients, starting, LSPClient.shutdown.
     package func shutdownAll() async {
-        let live = clients.values
+        shutdownGeneration &+= 1
+        let live = Array(clients.values)
+        let pending = Array(starting.values)
         clients.removeAll()
-        for client in live {
-            await client.shutdown()
-        }
+        starting.removeAll()
+        for startup in pending { startup.task.cancel() }
+        for startup in pending { await startup.client.shutdown() }
+        for client in live { await client.shutdown() }
     }
 
     /// Allow a failed server to be launched again after the user edits its

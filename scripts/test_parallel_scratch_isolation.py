@@ -162,6 +162,62 @@ class ParallelScratchIsolationTests(unittest.TestCase):
                     self.assertEqual("Упавших и зависших нет." in summary, not (shard_exit or cleanup_exit))
                     self.assertFalse(list(root.glob("parallel.*")))
 
+    def test_watchdog_preserves_real_exit_after_a_delayed_poll(self):
+        # Exercise the actual watchdog with a deterministic clock. The pgrep
+        # stub prevents its startup sweep from seeing any unrelated process.
+        wrapper = r"""
+pgrep() { return 1; }
+date() { if [ -e "$FIXTURE_ROOT/poll" ]; then echo 121; else echo 120; fi; }
+sleep() {
+    [ "$1" = 5 ] || return 0
+    for ((i=0; i<300; i++)); do
+        [ -s "$FIXTURE_ROOT/pid" ] && break
+        command sleep 0.01
+    done
+    [ -s "$FIXTURE_ROOT/pid" ] || exit 70
+    touch "$FIXTURE_ROOT/poll"
+    if [ "$FIXTURE_CHILD_EXIT" = live ]; then return 0; fi
+    touch "$FIXTURE_ROOT/finish"
+    local pid
+    read -r pid <"$FIXTURE_ROOT/pid"
+    for ((i=0; i<300; i++)); do
+        kill -0 "$pid" 2>/dev/null || return 0
+        command sleep 0.01
+    done
+    exit 71
+}
+source "$@"
+"""
+        child = r"""
+import os
+from pathlib import Path
+import time
+
+root = Path(os.environ["FIXTURE_ROOT"])
+(root / "pid").write_text(f"{os.getpid()}\n", encoding="utf-8")
+deadline = time.monotonic() + 5
+while not (root / "finish").exists() and time.monotonic() < deadline:
+    time.sleep(0.005)
+if not (root / "finish").exists():
+    raise SystemExit(72)
+raise SystemExit(int(os.environ["FIXTURE_CHILD_EXIT"]))
+"""
+        watchdog = DRIVER.with_name("test-watchdog.sh").resolve()
+        for exit_code, expected in (("0", 0), ("7", 7), ("live", 124)):
+            with self.subTest(exit_code=exit_code), tempfile.TemporaryDirectory(
+                prefix="mycoder-watchdog-result-"
+            ) as tmp:
+                env = {**os.environ, "FIXTURE_ROOT": tmp, "FIXTURE_CHILD_EXIT": exit_code,
+                       "WATCHDOG_TIMEOUT": "1", "WATCHDOG_STALL": "60",
+                       "WATCHDOG_LOG": str(Path(tmp) / "watchdog.log")}
+                result = subprocess.run(
+                    ["bash", "-c", wrapper, "fixture", str(watchdog), "python3", "-c", child],
+                    cwd=tmp, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    encoding="utf-8", timeout=10,
+                )
+                self.assertEqual(result.returncode, expected, result.stdout)
+                self.assertEqual("TIMEOUT 1s reached" in result.stdout, exit_code == "live")
+
     def test_one_worker_does_not_reuse_database_temp_between_shards(self):
         for override in (False, True):
             with self.subTest(inherited_test_tmp=override), \

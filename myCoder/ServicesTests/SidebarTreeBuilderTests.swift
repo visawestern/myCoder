@@ -137,7 +137,7 @@ struct SidebarTreeBuilderTests {
             workspaces: [p1],
             sessionsByWorkspaceID: ["p1": [session("s1")]],
             projectlessSessions: [],
-            childrenByParentID: ["s1": [childB, childA]]
+            childrenByProjectPath: [p1.path: ["s1": [childB, childA]]]
         )
 
         guard case .project(let node) = items[0] else {
@@ -155,7 +155,7 @@ struct SidebarTreeBuilderTests {
             workspaces: [],
             sessionsByWorkspaceID: [:],
             projectlessSessions: [session("free", directory: ChatSession.standaloneProjectKey)],
-            childrenByParentID: ["free": [child]]
+            standaloneChildrenByParentID: ["free": [child]]
         )
 
         guard case .projectlessChat(let node) = items[0] else {

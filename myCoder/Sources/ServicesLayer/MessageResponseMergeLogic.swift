@@ -98,6 +98,21 @@ package enum MessageResponseMergeLogic {
         parts.insert(.contextAssembly(report), at: 0)
     }
 
+    /// - Input: current assistant display parts and the new timeline.
+    /// - Output: replacement with the context report and retry notes preserved.
+    /// - What: keeps the report above the timeline and places missing retry
+    ///   notices before the last answer without restoring unrelated old parts.
+    /// - Dependencies: `preservingContextAssemblyParts`, `AssistantTurnPartsLogic.preservingRetryNotes`.
+    package static func mergedDisplayParts(
+        existing: [MessagePartContent],
+        into replacement: [MessagePartContent]
+    ) -> [MessagePartContent] {
+        AssistantTurnPartsLogic.preservingRetryNotes(
+            from: existing,
+            into: preservingContextAssemblyParts(from: existing, into: replacement)
+        )
+    }
+
     /// Сохранить спойлер сборки контекста при перезаписи таймлайна.
     ///
     /// - Input: `existing` — текущие части сообщения; `replacement` — новый
