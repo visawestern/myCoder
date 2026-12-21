@@ -27,8 +27,8 @@ struct AppWindowRegistrationTests {
             foreign.close()
         }
 
-        try await waitForOwner(a, in: first, registry: registry)
-        try await waitForOwner(b, in: second, registry: registry)
+        try await waitForOwner(a, in: first, registry: registry, stage: "first mount")
+        try await waitForOwner(b, in: second, registry: registry, stage: "second mount")
         #expect(registry.state(for: foreign) == nil)
         #expect(registry.state(for: nil) == nil)
         #expect(registry.liveStates().count == 2)
@@ -58,26 +58,30 @@ struct AppWindowRegistrationTests {
         // Reopen the same NSWindow with the same host, not a fresh registration.
         if first.contentView !== retainedHost { first.contentView = retainedHost }
         first.makeKeyAndOrderFront(nil)
-        try await waitForOwner(a, in: first, registry: registry)
+        try await waitForOwner(a, in: first, registry: registry, stage: "same window reopened")
         #expect(first.contentView === retainedHost)
         #expect(registry.state(for: second) === b)
         #expect(menu.perform(.showSearch, forKeyWindow: first))
         #expect(a.showSearch)
     }
 
-    /// - Input: expected owner, native window and registry.
+    /// - Input: expected owner, native window, registry and named lifecycle stage.
     /// - Output: association observed or a bounded test failure.
     /// - What: lets AppKit deliver pending attach/focus events without remounting the host.
     /// - Dependencies: ContinuousClock, Task.sleep, AppWindowRegistry.state.
     private func waitForOwner(_ state: AppState, in window: NSWindow,
-                              registry: AppWindowRegistry) async throws {
+                              registry: AppWindowRegistry, stage: String) async throws {
         let deadline = ContinuousClock.now + .seconds(4)
         while registry.state(for: window) !== state && ContinuousClock.now < deadline {
             window.contentView?.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
             try await Task.sleep(for: .milliseconds(15))
         }
-        try #require(registry.state(for: window) === state)
+        try #require(registry.state(for: window) === state,
+                     """
+                     Stage: \(stage); active=\(NSApp.isActive); keyWindowMatches=\(NSApp.keyWindow === window); \
+                     isKeyWindow=\(window.isKeyWindow); canBecomeKey=\(window.canBecomeKey); visible=\(window.isVisible)
+                     """)
     }
 
     /// - Input: shared registry, one owner, and offscreen position.

@@ -110,12 +110,9 @@ private final class RegistrationView: NSView {
     @objc private func windowClosed(_ notification: Notification) {
         guard let closed = notification.object as? NSWindow, closed === attachedWindow else { return }
         closedWindow = closed
-        if let state {
-            canResumeClosedWindow = registry?.state(for: closed) === state
-        } else {
-            canResumeClosedWindow = false
-        }
-        relinquishLease()
+        // Two mounts can share the very same AppState. Only the mount that
+        // actually held this window's registration can resume it on reopen.
+        canResumeClosedWindow = relinquishLease()
     }
 
     /// - Input: the attached window's AppKit key notification.
@@ -155,11 +152,13 @@ private final class RegistrationView: NSView {
     }
 
     /// - Input: none.
-    /// - Output: none.
+    /// - Output: true when this mount held and relinquished the registry's current generation.
     /// - What: unregisters this exact generation while keeping the attachment observers alive.
     /// - Dependencies: AppWindowRegistry.unregister.
-    private func relinquishLease() {
-        if let lease { registry?.unregister(lease) }
-        lease = nil
+    @discardableResult
+    private func relinquishLease() -> Bool {
+        defer { lease = nil }
+        guard let lease, let registry else { return false }
+        return registry.unregister(lease)
     }
 }

@@ -98,7 +98,7 @@ package final class AppEnvironment: Observable {
     /// - Dependencies: конструкторы сервисов.
     package init(completionSound: CompletionSoundPlayer? = nil, console: ChatConsole? = nil,
                  internalModelDefaults: UserDefaults = .standard, expectedTaskDatabase: DatabaseBridge = .shared,
-                 markInterruptedTasks: Bool = false) {
+                 markInterruptedTasks: Bool = false, codeGraph: CodeGraphAutoUpdater? = nil) {
         self.console = console ?? ChatConsole(store: GenerationLogStore())
         let events = AppEventBus()
         self.events = events
@@ -117,7 +117,7 @@ package final class AppEnvironment: Observable {
         modelCooldowns = ModelCooldownStore()
         toolCallRepairStats = ToolCallRepairStats()
         toolServices = ToolRuntimeServices()
-        codeGraph = CodeGraphAutoUpdater()
+        self.codeGraph = codeGraph ?? CodeGraphAutoUpdater()
         orchestratorQuestions = OrchestratorQuestionTracker()
         goalDispatcher = OrchestratorGoalDispatcher()
         let expectedTasks = ExpectedTaskStore(bridge: expectedTaskDatabase, markInterrupted: markInterruptedTasks)

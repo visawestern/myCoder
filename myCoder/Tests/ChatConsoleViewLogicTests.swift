@@ -132,19 +132,45 @@ struct ChatConsoleViewLogicTests {
     @Test("Статус-строка: ошибка важнее фазы, фаза важнее простоя")
     func statusLinePriority() {
         let retry = ChatConsoleViewLogic.statusLine(
-            phase: "streaming…", retryStatus: "⚠︎ HTTP 429",
-            isStreaming: true, isAwaitingApproval: false)
+            phase: .streaming(lastByteAt: nil), retryStatus: "⚠︎ HTTP 429")
         #expect(retry == ChatConsoleViewLogic.StatusLine(text: "⚠︎ HTTP 429", tone: .waiting))
         let phase = ChatConsoleViewLogic.statusLine(
-            phase: "streaming…", retryStatus: nil,
-            isStreaming: true, isAwaitingApproval: false)
+            phase: .streaming(lastByteAt: nil), retryStatus: "")
         #expect(phase.tone == .ok)
         let approval = ChatConsoleViewLogic.statusLine(
-            phase: "waiting for approval: x", retryStatus: nil,
-            isStreaming: true, isAwaitingApproval: true)
+            phase: .awaitingApproval(tool: "question"), retryStatus: nil)
         #expect(approval.tone == .waiting, "ожидание одобрения не «работа идёт»")
-        let idle = ChatConsoleViewLogic.statusLine(
-            phase: nil, retryStatus: nil, isStreaming: false, isAwaitingApproval: false)
+        let idle = ChatConsoleViewLogic.statusLine(phase: nil, retryStatus: nil)
         #expect(idle.tone == .idle)
+        let review = ChatConsoleViewLogic.statusLine(phase: .finished, retryStatus: "Review retry")
+        #expect(review == ChatConsoleViewLogic.StatusLine(text: "Review retry", tone: .waiting))
+    }
+
+    @Test("An inactive model pool looks like a wait only in its own chat", arguments: [Int?.none, 3])
+    func retryToneFollowsItsOwnTurn(attempt: Int?) {
+        let phases = TurnPhaseCenter()
+        let until = Date(timeIntervalSince1970: 1_800_000_000)
+        let previous = phases.begin(sessionID: "chat-a", assistantID: "same-message-id")
+        let visible = phases.begin(sessionID: "chat-b", assistantID: "same-message-id")
+        #expect(phases.receive(.retryWaiting(attempt: attempt, until: until), for: previous))
+        #expect(phases.receive(.requestStarted, for: visible))
+        #expect(phases.receive(.text("Streaming"), for: visible, now: until))
+
+        func status(_ sessionID: String) -> ChatConsoleViewLogic.StatusLine {
+            ChatConsoleViewLogic.statusLine(phase: phases.phase(for: sessionID), retryStatus: nil)
+        }
+        #expect(status("chat-b").tone == .ok)
+        #expect(status("chat-a").tone == .waiting)
+        #expect(status("chat-a").text == TurnPhase.retrying(attempt: attempt, at: until).label)
+
+        #expect(phases.move(to: .cancelled, for: previous))
+        #expect(!phases.receive(.retryWaiting(attempt: attempt, until: until), for: previous))
+        #expect(status("chat-a").tone == .idle)
+        #expect(status("chat-b").tone == .ok)
+
+        let replacement = phases.begin(sessionID: "chat-a", assistantID: "same-message-id")
+        #expect(phases.receive(.requestStarted, for: replacement))
+        #expect(!phases.receive(.retryWaiting(attempt: attempt, until: until), for: previous))
+        #expect(status("chat-a").tone == .ok)
     }
 }

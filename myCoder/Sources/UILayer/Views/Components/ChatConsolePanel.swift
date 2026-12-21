@@ -82,8 +82,6 @@ package struct ChatConsolePanel: View {
         case .idle: return Self.dim
         }
     }
-    /// Подпись фазы хода (nil у терминальных фаз и без данных).
-    private var phaseLabel: String? { phases.label(for: sessionID) }
     package var allEntries: [GenerationLogEntry] { store.entries(sessionID: sessionID) }
     private var activeFilters: ChatConsoleFilters { filters.scoped(to: sessionID) }
     private var visibleEntries: [GenerationLogEntry] {
@@ -263,13 +261,8 @@ package struct ChatConsolePanel: View {
         // Одно состояние хода (книга, п. 4.3): приоритет текста и тон решает
         // чистая логика, покрытая тестами.
         let status = ChatConsoleViewLogic.statusLine(
-            phase: phaseLabel,
-            retryStatus: store.status(sessionID: sessionID),
-            isStreaming: phases.phase(for: sessionID)?.isActive == true,
-            isAwaitingApproval: {
-                if case .awaitingApproval = phases.phase(for: sessionID) { return true }
-                return false
-            }())
+            phase: phases.phase(for: sessionID),
+            retryStatus: store.status(sessionID: sessionID))
         return HStack(spacing: 4) {
             Text(status.text)
                 .interfaceFont(size: 11, design: .monospaced)

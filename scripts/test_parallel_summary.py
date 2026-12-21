@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import os
+import re
 import tempfile
 import unittest
 from xml.etree import ElementTree
@@ -208,6 +209,57 @@ class ParallelTestSummaryTests(unittest.TestCase):
                         for line in ids.read_text(encoding="utf-8").splitlines()]
             self.assertCountEqual(observed, discovered)
             self.assertIn("5 тестов", result.stdout)
+
+    def test_planner_normalizes_source_locations_but_filters_exact_module(self):
+        listed = (
+            "FixtureTests.Mixed/Inside/swiftTest()/Acceptance.swift:5:10",
+            "FixtureTests.globalMatch()/Мой файл.swift:8:2",
+            "FixtureTests.Legacy/testOne",
+            "OtherFixtureTests.Mixed/Inside/swiftTest()/Acceptance.swift:5:10",
+            "OtherFixtureTests.globalMatch()/Мой файл.swift:8:2",
+            "OtherFixtureTests.Legacy/testOne",
+        )
+        with tempfile.TemporaryDirectory(prefix="mycoder-parallel-source-location-") as directory:
+            root = Path(directory)
+            listing = root / "list.txt"
+            listing.write_text("\n".join(listed) + "\n", encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, "-B", "-c", PLANNER, str(listing), "1", "FixtureTests", directory],
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            ids = [item for report in root.glob("chunk-*.ids")
+                   for item in report.read_text(encoding="utf-8").splitlines()]
+            self.assertCountEqual(ids, (
+                "FixtureTests.Mixed/Inside/swiftTest()", "FixtureTests.globalMatch()",
+                "FixtureTests.Legacy/testOne",
+            ))
+            filters = [path.read_text(encoding="utf-8").splitlines()[1]
+                       for path in (root / "queue").iterdir()]
+            for selected, foreign in zip(listed[:3], listed[3:]):
+                with self.subTest(selected=selected):
+                    self.assertEqual(sum(bool(re.search(pattern, selected)) for pattern in filters), 1)
+                    self.assertFalse(any(re.search(pattern, foreign) for pattern in filters))
+
+    def test_planner_rejects_malformed_and_ambiguous_source_locations(self):
+        for entries in (
+            (FIRST + "/Acceptance.swift:missing:10",),
+            (FIRST + "/Acceptance.swift:0:10",),
+            (FIRST + "/Acceptance.swift:4:10", FIRST + "/Other.swift:9:8"),
+        ):
+            with self.subTest(entries=entries), tempfile.TemporaryDirectory(
+                prefix="mycoder-parallel-bad-source-location-"
+            ) as directory:
+                root = Path(directory)
+                listing = root / "list.txt"
+                listing.write_text("\n".join(entries) + "\n", encoding="utf-8")
+                result = subprocess.run(
+                    [sys.executable, "-B", "-c", PLANNER, str(listing), "1", "", directory],
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("строка ", result.stderr)
+                self.assertFalse(list(root.glob("chunk-*.ids")))
 
     def test_planner_does_not_silently_drop_invalid_discovery_rows(self):
         for invalid in ("warning not a discovered test", "FixtureTests.Suite/()", "FixtureTests.MissingMethod",

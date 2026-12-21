@@ -23,7 +23,7 @@ package final class CodeGraphAutoUpdater: Sendable {
         var latest: [String: UInt64] = [:]
     }
 
-    private let queue = DispatchQueue(label: "mycoder.codegraph.autoupdate", qos: .utility)
+    private let enqueue: @Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void
     private let tickets = Mutex(Schedule())
     private let update: @Sendable (String) -> Void
 
@@ -32,7 +32,24 @@ package final class CodeGraphAutoUpdater: Sendable {
     /// - What: по умолчанию инкрементальный `CodeIndexService.ensureIndexed`
     ///   по сохранённому файловому индексу; ошибка пишется в лог.
     /// - Dependencies: `CodeIndexService`, `ProjectFileIndexStore`.
-    package init(update: @escaping @Sendable (String) -> Void = { CodeGraphAutoUpdater.updateGraph(projectPath: $0) }) {
+    package convenience init(
+        update: @escaping @Sendable (String) -> Void = { CodeGraphAutoUpdater.updateGraph(projectPath: $0) }
+    ) {
+        let queue = DispatchQueue(label: "mycoder.codegraph.autoupdate", qos: .utility)
+        self.init(enqueue: { delay, operation in
+            queue.asyncAfter(deadline: .now() + delay, execute: operation)
+        }, update: update)
+    }
+
+    /// - Input: executor for delayed work and function that updates the graph.
+    /// - Output: updater using the same ticket/coalescing logic.
+    /// - What: allows deterministic delivery of queued work in behavioral tests.
+    /// - Dependencies: none.
+    package init(
+        enqueue: @escaping @Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void,
+        update: @escaping @Sendable (String) -> Void
+    ) {
+        self.enqueue = enqueue
         self.update = update
     }
 
@@ -40,7 +57,7 @@ package final class CodeGraphAutoUpdater: Sendable {
     /// - Output: нет.
     /// - What: откладывает обновление графа; новое событие того же проекта
     ///   сдвигает его, так что пачка изменений даёт один проход.
-    /// - Dependencies: `queue`, `tickets` (`Mutex`), `debounce`.
+    /// - Dependencies: `enqueue`, `tickets` (`Mutex`), `debounce`.
     package func schedule(projectPath: String, delay: TimeInterval = CodeGraphAutoUpdater.debounce) {
         guard !projectPath.isEmpty else { return }
         let ticket = tickets.withLock { state -> UInt64 in
@@ -48,7 +65,7 @@ package final class CodeGraphAutoUpdater: Sendable {
             state.latest[projectPath] = state.next
             return state.next
         }
-        queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+        enqueue(delay) { [weak self] in
             guard let self, self.claim(projectPath: projectPath, ticket: ticket) else { return }
             self.update(projectPath)
         }

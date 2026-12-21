@@ -143,18 +143,32 @@ ids = collections.defaultdict(list)
 # discovery record structure, not an ASCII approximation of identifier syntax.
 # Unknown nonempty records must stop the run instead of shrinking its census.
 component = r"[^.\s/()]+"
-identifier = re.compile(rf"{component}\.{component}(?:/{component})*(?:\([^()\s/]*\))?")
+qualified = rf"{component}\.{component}"
+# Swift 6.3.3 can append a source location to a Swift Testing ID in
+# discovery, while xUnit reports the same ID without the location.
+swift_id = re.compile(
+    rf"(?P<id>{qualified}(?:/{component})*\([^()\s/]*\))"
+    r"(?:/[^\r\n]+\.swift:[1-9][0-9]*:[1-9][0-9]*)?"
+)
+xc_id = re.compile(rf"{qualified}(?:/{component})+")
+seen = set()
 with open(path, encoding="utf-8") as listing:
     for number, raw in enumerate(listing, start=1):
         line = raw.strip()
         if not line:
             continue
-        swift_testing = line.endswith(")")
-        if not identifier.fullmatch(line) or (not swift_testing and "/" not in line):
+        if match := swift_id.fullmatch(line):
+            line = match.group("id")
+            kind = "swift-testing"
+        elif xc_id.fullmatch(line):
+            kind = "xctest"
+        else:
             sys.exit(f"Некорректная запись обнаружения тестов (строка {number}): {line[:160]}")
+        if line in seen:
+            sys.exit(f"Неоднозначный идентификатор теста (строка {number}): {line[:160]}")
+        seen.add(line)
         if target and not line.startswith(target + "."):
             continue
-        kind = "swift-testing" if swift_testing else "xctest"
         key = (kind, line.split("/", 1)[0] + ("/" if "/" in line else ""))
         groups[key] += 1
         ids[key].append(line)
@@ -176,7 +190,12 @@ chunks.sort(key=lambda c: -c[0])
 os.makedirs(f"{out}/queue", exist_ok=True)
 for i, (cnt, kind, keys) in enumerate(chunks, 1):
     with open(f"{out}/queue/{i:04d}", "w", encoding="utf-8") as f:
-        f.write(kind + "\n" + "|".join(re.escape(key) for _, key in keys) + "\n")
+        # SwiftPM searches for a regex match; a module name can be the
+        # suffix of another module. Global IDs may still carry a location
+        # in Swift Testing's filter input, so allow its separator.
+        filters = ["^" + re.escape(key) + ("" if key.endswith("/") else r"(?:/|$)")
+                   for _, key in keys]
+        f.write(kind + "\n" + "|".join(filters) + "\n")
     with open(f"{out}/chunk-{i:04d}.count", "w") as f:
         f.write(str(cnt))
     with open(f"{out}/chunk-{i:04d}.ids", "w", encoding="utf-8") as f:

@@ -10,7 +10,8 @@ struct MigrationBackupLaunchTests {
     private func withBackups(_ body: (URL, DatabaseManager, [URL], Date) throws -> Void) throws {
         let root = try TestDatabaseScratch.directory("backup-launch")
         defer { TestDatabaseScratch.cleanup(root) }
-        let now = Date()
+        // Use whole seconds so SQLite REAL round-tripping cannot shift the exact 30-day boundary.
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
         let files = [7, 8, 9].map { root.appendingPathComponent("mycoder.db.pre-v\($0)-backup") }
         for (index, url) in files.enumerated() {
             try LegacyMigrationBackupFixture.create(at: url)

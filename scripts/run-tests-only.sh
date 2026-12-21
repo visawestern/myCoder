@@ -41,5 +41,8 @@ manifest=$(mktemp -d "${TMPDIR:-/tmp}/mc-defaults.XXXXXXXX")
 trap 'rm -rf -- "$manifest"' EXIT
 status=0
 MYCODER_DEFAULTS_MANIFEST="$manifest" swift test --jobs 8 --disable-sandbox --skip '^myCoderManualTests\.' "$@" || status=$?
-python3 "$SCRIPT_DIR/finish_test_defaults.py" "$manifest"
-exit "$status"
+cleanup_status=0
+python3 "$SCRIPT_DIR/finish_test_defaults.py" "$manifest" || cleanup_status=$?
+# Cleanup still must succeed, but a test error is the primary failure.
+if [ "$status" -ne 0 ]; then exit "$status"; fi
+exit "$cleanup_status"

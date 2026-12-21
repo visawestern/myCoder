@@ -25,14 +25,9 @@ extension AppState {
             generation: generation
         ) { [weak self] eventPath, eventGeneration, changedPaths in
             DispatchQueue.main.async {
-                guard let self,
-                      ProjectFileIndexWatcherLogic.shouldApply(
-                          eventProjectPath: eventPath,
-                          activeProjectPath: self.selectedWorkspace?.path ?? "",
-                          eventGeneration: eventGeneration,
-                          activeGeneration: self.projectFileIndexGeneration
-                      ) else { return }
-                self.reindexProjectFileChanges(paths: changedPaths, generation: eventGeneration)
+                self?.applyProjectFileIndexEvents(
+                    projectPath: eventPath, generation: eventGeneration, changedPaths: changedPaths
+                )
             }
         }
         projectFileIndexWatcher = watcher
@@ -54,14 +49,28 @@ extension AppState {
         }
     }
 
+    /// - Input: workspace path and generation captured by the watcher and its changed paths.
+    /// - Output: schedules incremental indexing only for the active project and generation.
+    /// - What: discards batches from an earlier watcher after selection or settings changes.
+    /// - Dependencies: `ProjectFileIndexWatcherLogic.shouldApply`.
+    package func applyProjectFileIndexEvents(projectPath: String, generation: UInt64, changedPaths: [String]) {
+        guard ProjectFileIndexWatcherLogic.shouldApply(
+            eventProjectPath: projectPath,
+            activeProjectPath: selectedWorkspace?.path ?? "",
+            eventGeneration: generation,
+            activeGeneration: projectFileIndexGeneration
+        ) else { return }
+        reindexProjectFileChanges(paths: changedPaths)
+    }
+
     /// Event-driven incremental re-index: FSEvents reported files/directories
     /// that changed; update only those in the stored index and persist the
     /// result. Runs off the main actor (disk I/O + hashing).
-    /// - Input: `paths` — [String], `generation` — UInt64
+    /// - Input: `paths` — [String]
     /// - Output: нет
     /// - What: Event-driven incremental re-index: FSEvents reported files/directories that changed; update only those in the stored index and persist the result. Runs off the main actor (disk I/O + hashing).
-    /// - Dependencies: `UInt64`, `StreamDiagnostics.isEnabled`, `StreamDiagnostics.log`, `REINDEX`, `ProjectFileIndexStore.load`, `ProjectFileIndexEventUpdater.apply`
-    private func reindexProjectFileChanges(paths: [String], generation: UInt64) {
+    /// - Dependencies: `StreamDiagnostics.isEnabled`, `StreamDiagnostics.log`, `REINDEX`, `ProjectFileIndexStore.load`, `ProjectFileIndexEventUpdater.apply`
+    private func reindexProjectFileChanges(paths: [String]) {
         let path = selectedWorkspace?.path ?? ""
         guard !path.isEmpty, !paths.isEmpty else { return }
         if StreamDiagnostics.isEnabled {

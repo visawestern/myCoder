@@ -91,24 +91,24 @@ package enum ChatConsoleViewLogic {
         }
     }
 
-    /// - Input: подпись фазы хода, текст повтора/ошибки, идёт ли стрим,
-    ///   ждёт ли ход одобрения.
+    /// - Input: фаза своего чата и дополнительная строка диагностики.
     /// - Output: текст и тон статус-строки.
-    /// - What: приоритет у ошибки/повтора (янтарный), затем фаза (зелёная;
-    ///   ожидание одобрения — янтарное), затем Running/Idle.
-    /// - Dependencies: нет.
-    package static func statusLine(phase: String?,
-                                   retryStatus: String?,
-                                   isStreaming: Bool,
-                                   isAwaitingApproval: Bool) -> StatusLine {
+    /// - What: диагностика имеет приоритет; без неё ожидание квоты/повтора
+    ///   или одобрения отличается от активного запроса и от простоя.
+    /// - Dependencies: TurnPhase.label, TurnPhase.isActive.
+    package static func statusLine(phase: TurnPhase?, retryStatus: String?) -> StatusLine {
         if let retryStatus, !retryStatus.isEmpty {
             return StatusLine(text: retryStatus, tone: .waiting)
         }
-        if let phase, !phase.isEmpty {
-            return StatusLine(text: phase, tone: isAwaitingApproval ? .waiting : .ok)
+        let tone: StatusTone
+        switch phase {
+        case .retrying, .awaitingApproval: tone = .waiting
+        default: tone = phase?.isActive == true ? .ok : .idle
         }
-        return StatusLine(text: isStreaming ? L.t("Running…") : L.t("Idle"),
-                          tone: isStreaming ? .ok : .idle)
+        if let label = phase?.label, !label.isEmpty {
+            return StatusLine(text: label, tone: tone)
+        }
+        return StatusLine(text: tone == .idle ? L.t("Idle") : L.t("Running…"), tone: tone)
     }
 
     /// - Input: записи сессии, текст фильтра `grep>` и выбранные чипы.

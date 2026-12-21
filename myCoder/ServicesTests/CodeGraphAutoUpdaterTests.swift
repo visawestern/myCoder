@@ -4,7 +4,6 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
-import MyCoderTestSupport
 
 /// Owner 2026-12-13: «Индексировать новые папки» — при изменении файла
 /// встроенный граф кода проекта обновляется сам, пачкой.
@@ -43,14 +42,5 @@ struct CodeGraphAutoUpdaterTests {
         try await Task.sleep(nanoseconds: 1_000_000_000)
         #expect(calls.all.filter { $0 == "/p/x" }.count == 1)
         #expect(calls.all.filter { $0 == "/p/y" }.count == 1)
-    }
-
-    @Test("Изменение файла и открытие проекта планируют обновление графа")
-    func watcherSchedulesGraph() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState+FileIndex.swift")
-        #expect(source.components(separatedBy: "codeGraph.schedule(").count == 3)
-        #expect(source.contains("let autoGraph = settings.indexNewFolders"))
-        let state = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState+Settings.swift")
-        #expect(state.contains("previous.indexNewFolders != newValue.indexNewFolders"))
     }
 }

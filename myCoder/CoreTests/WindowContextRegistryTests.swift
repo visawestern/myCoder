@@ -51,6 +51,28 @@ struct WindowContextRegistryTests {
         #expect(registry.liveStates().isEmpty)
     }
 
+    @Test func onlyTheExactLeaseCanClaimAReopenEvenWhenMountsShareState() {
+        let registry = WindowContextRegistry<FakeWindow, State>()
+        let window = FakeWindow()
+        let shared = State()
+        let old = registry.register(window: window, state: shared)
+        let current = registry.register(window: window, state: shared)
+
+        // The old and new view have the same AppState; ownership cannot be
+        // recovered by comparing state identity in both close callbacks.
+        #expect(!registry.unregister(old))
+        #expect(registry.state(for: window) === shared)
+        #expect(registry.unregister(current))
+        #expect(registry.state(for: window) == nil)
+        #expect(!registry.unregister(old))
+        #expect(!registry.unregister(current))
+
+        let reopened = registry.register(window: window, state: shared)
+        #expect(!registry.unregister(current))
+        #expect(registry.state(for: window) === shared)
+        #expect(registry.unregister(reopened))
+    }
+
     @Test func aRegistryDoesNotRetainWindowsOrStateAndDeduplicatesOwners() throws {
         let registry = WindowContextRegistry<FakeWindow, State>()
         var first: FakeWindow? = FakeWindow()

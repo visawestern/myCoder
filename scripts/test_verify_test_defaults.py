@@ -2,8 +2,10 @@
 
 import contextlib
 from io import StringIO
+import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 from types import SimpleNamespace
@@ -109,6 +111,48 @@ class TestDefaultsGuardTests(unittest.TestCase):
         command.assert_called_once()
         self.assertIn("После прогона (обычный): 0", output)
         self.assertIn("124", error)
+
+    def test_full_runner_preserves_swift_exit_and_does_not_ignore_cleanup_failure(self):
+        with tempfile.TemporaryDirectory(prefix="mycoder-full-test-defaults-") as temp:
+            root = Path(temp)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            wrapper = scripts / "run-tests-only.sh"
+            shutil.copy2(Path(__file__).with_name(wrapper.name), wrapper)
+            swift = root / "swift"
+            swift.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, os, sys\n"
+                "from pathlib import Path\n"
+                "assert 'MYCODER_SCOPED_TEST_TARGET' not in os.environ\n"
+                "manifest = Path(os.environ['MYCODER_DEFAULTS_MANIFEST'])\n"
+                "(manifest / 'swift-ran').touch()\n"
+                "print(json.dumps([str(manifest), sys.argv[1:]]))\n"
+                "sys.exit(int(os.environ['FIXTURE_SWIFT_EXIT']))\n",
+                encoding="utf-8",
+            )
+            swift.chmod(0o755)
+            (scripts / "finish_test_defaults.py").write_text(
+                "import os, sys\n"
+                "from pathlib import Path\n"
+                "assert (Path(sys.argv[1]) / 'swift-ran').is_file()\n"
+                "print('fixture cleanup ran', file=sys.stderr)\n"
+                "sys.exit(int(os.environ['FIXTURE_CLEANUP_EXIT']))\n",
+                encoding="utf-8",
+            )
+            for swift_exit, cleanup_exit, expected in ((0, 0, 0), (124, 0, 124), (0, 3, 3), (124, 3, 124)):
+                with self.subTest(swift_exit=swift_exit, cleanup_exit=cleanup_exit):
+                    env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "TMPDIR": str(root),
+                           "MYCODER_SCOPED_TEST_TARGET": "MyCoderCoreTests",
+                           "FIXTURE_SWIFT_EXIT": str(swift_exit), "FIXTURE_CLEANUP_EXIT": str(cleanup_exit)}
+                    result = subprocess.run([str(wrapper), "--all"], env=env, cwd=root,
+                                            capture_output=True, text=True, timeout=10)
+                    manifest, args = json.loads(result.stdout)
+                    self.assertEqual(args, ["test", "--jobs", "8", "--disable-sandbox", "--skip",
+                                            r"^myCoderManualTests\."])
+                    self.assertIn("fixture cleanup ran", result.stderr)
+                    self.assertFalse(Path(manifest).exists())
+                    self.assertEqual(result.returncode, expected, result.stderr)
 
     def test_platform_and_user_guards(self):
         with patch.object(guard.platform, "system", return_value="Linux"):

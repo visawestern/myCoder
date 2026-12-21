@@ -42,12 +42,14 @@ package final class WindowContextRegistry<Window: AnyObject, Context: AnyObject>
     }
 
     /// - Input: a lease from a window mount.
-    /// - Output: none.
+    /// - Output: true if this exact registration was removed.
     /// - What: detaches that mount only; stale teardown cannot detach a replacement.
     /// - Dependencies: entries.
-    package func unregister(_ lease: Lease) {
-        guard entries[lease.windowID]?.generation == lease.generation else { return }
+    @discardableResult
+    package func unregister(_ lease: Lease) -> Bool {
+        guard entries[lease.windowID]?.generation == lease.generation else { return false }
         entries.removeValue(forKey: lease.windowID)
+        return true
     }
 
     /// - Input: the window selected by the caller at command dispatch.

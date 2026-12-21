@@ -42,12 +42,71 @@ struct AppStateGitGuardTests {
             capturedDirectory: nil, selectedWorkspacePath: "/tmp/a", selectedSessionDirectory: nil))
     }
 
-    @Test("git apply sites revalidate the selection (F-AMT-2)")
-    func gitApplySitesRevalidate() throws {
-        let git = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState+Git.swift")
-        #expect(git.contains("shouldApplyGitRefresh"))
+    @Test("A completed local Git refresh updates only the selected repository")
+    func localGitRefreshRespectsSelection() async throws {
+        try #require(TestRunDetector.isRunningTests)
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("git-refresh-owner-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer {
+            do {
+                try FileManager.default.removeItem(at: root)
+            } catch {
+                Issue.record("Could not remove the Git fixture: \(error)")
+            }
+        }
+        let old = try gitFixture(in: root, branch: "old-fixture")
+        let current = try gitFixture(in: root, branch: "current-fixture")
+        let bridge = DatabaseBridge(db: .createInMemory(), projectHomeDirectory: root)
+        let state = AppState(defaults: TestDefaults("git-refresh-owner"), databaseBridge: bridge)
+        state.workspaces = [old, current]
+        state.selectedWorkspace = current
+
+        let live = await state.refreshGitFromLocal(directory: current.path)
+        try #require(!live.failed && live.changeCount == 1)
+        #expect(state.gitRepositoryPath == GitRepository.normalizePath(current.path))
+        #expect(state.gitBranch == "current-fixture")
+        let visibleChanges = state.vcsChanges
+        #expect(visibleChanges.map(\.path) == ["current-fixture.txt"])
+        #expect(state.selectedWorkspace?.branch == "current-fixture")
+        #expect(state.workspaces.first(where: { $0.id == current.id })?.branch == "current-fixture")
+        state.gitStatusMessage = "current-selection sentinel"
+
+        // A refresh queued by the previous selection still completes successfully.
+        // It must not replace any values of the currently selected repository.
+        let stale = await state.refreshGitFromLocal(directory: old.path)
+        try #require(!stale.failed && stale.changeCount == 1)
+        #expect(state.gitRepositoryPath == GitRepository.normalizePath(current.path))
+        #expect(state.gitBranch == "current-fixture")
+        #expect(state.gitBranches == ["current-fixture"])
+        #expect(state.vcsChanges == visibleChanges)
+        #expect(state.selectedWorkspace?.branch == "current-fixture")
+        #expect(state.workspaces.first(where: { $0.id == current.id })?.branch == "current-fixture")
+        #expect(state.gitStatusMessage == "current-selection sentinel")
+        #expect(!state.isGitBusy)
+    }
+
+    @Test("remote Git context still revalidates the selected session (F-AMT-2)")
+    func remoteGitContextRevalidatesSelection() throws {
         let ctx = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState+Context.swift")
         #expect(ctx.contains("selectedSession?.id == sessionID"))
+    }
+
+    /// Creates one commit and one uncommitted change inside the disposable fixture.
+    private func gitFixture(in root: URL, branch: String) throws -> Workspace {
+        let repo = root.appendingPathComponent(branch, isDirectory: true)
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: false)
+        let file = repo.appendingPathComponent("\(branch).txt")
+        try "fixture\n".write(to: file, atomically: true, encoding: .utf8)
+        try GitRepository.run(["-c", "init.templateDir=", "init", "-b", branch], in: repo.path)
+        try GitRepository.run(["add", "--", file.lastPathComponent], in: repo.path)
+        try GitRepository.run([
+            "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false",
+            "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "commit", "-m", "fixture"
+        ], in: repo.path)
+        try "fixture\nchange\n".write(to: file, atomically: true, encoding: .utf8)
+        return Workspace(name: branch, path: repo.path)
     }
 
     @Test("isGitBusy — производное счётчика: парные begin/end, лишние end не в минус")
