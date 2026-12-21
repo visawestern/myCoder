@@ -52,7 +52,7 @@ def xunit(entries, *, failures="0", errors="0"):
 
 class ParallelTestSummaryTests(unittest.TestCase):
     def summarize(self, log, code=0, count=None, *, planned=(FIRST, SECOND),
-                  report=None, kind="swift-testing", first_log=None):
+                  report=None, kind="swift-testing", first_log=None, broken_log=False):
         with tempfile.TemporaryDirectory(prefix="mycoder-parallel-summary-") as directory:
             root = Path(directory)
             (root / "queue").mkdir()
@@ -61,9 +61,15 @@ class ParallelTestSummaryTests(unittest.TestCase):
             (root / "chunk-0001.count").write_text(str(len(planned) if count is None else count),
                                                    encoding="utf-8")
             (root / "chunk-0001.ids").write_text("\n".join(planned), encoding="utf-8")
-            (root / "chunk-0001.exit").write_text(str(code), encoding="utf-8")
+            if isinstance(code, bytes):
+                (root / "chunk-0001.exit").write_bytes(code)
+            elif code is not None:
+                (root / "chunk-0001.exit").write_text(str(code), encoding="utf-8")
             (root / "chunk-0001.time").write_text("1 1000 1001", encoding="utf-8")
-            (root / "chunk-0001.log").write_text(log, encoding="utf-8")
+            if broken_log:
+                (root / "chunk-0001.log").symlink_to(root / "missing-log")
+            elif log is not None:
+                (root / "chunk-0001.log").write_text(log, encoding="utf-8")
             if report is not None:
                 (root / "chunk-0001.xml").write_text(report, encoding="utf-8")
             if first_log is not None:
@@ -74,6 +80,22 @@ class ParallelTestSummaryTests(unittest.TestCase):
             )
             self.assertEqual((root / "summary.txt").read_text(encoding="utf-8"), result.stdout)
             return result
+
+    def test_claimed_missing_log_stays_failed_even_with_complete_xml(self):
+        xml = xunit([(FIRST, "passed"), (SECOND, "passed")])
+        for code, broken, expected in (
+            (0, False, "код 0"),
+            (None, False, "нет кода завершения"),
+            ("malformed", False, "нет кода завершения"),
+            (b"\xff", False, "нет кода завершения"),
+            (0, True, "код 0"),
+        ):
+            with self.subTest(code=code, broken=broken):
+                result = self.summarize(None, code=code, report=xml, broken_log=broken)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"порция 0001: отсутствует журнал тестов, {expected}", result.stdout)
+                self.assertIn("Неполный прогон", result.stdout)
+                self.assertNotIn("Упавших и зависших нет.", result.stdout)
 
     def test_zero_exit_does_not_hide_an_unfinished_swift_test(self):
         result = self.summarize(

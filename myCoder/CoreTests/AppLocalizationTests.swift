@@ -103,6 +103,23 @@ struct AppLocalizationTests {
         }
     }
 
+    @Test("Заголовок instant-grep получает перевод без пометки Beta")
+    func instantGrepLabelNeverAdvertisesBeta() throws {
+        let key = AppLocalizationKey.locIndexRepositoriesForInstantGrep.rawValue
+        for language in AppLanguage.allCases {
+            let languageCode = try #require(language.localeIdentifier.split(separator: "_").first)
+            let translated = try #require(AppLocalization.translations[key]?[String(languageCode)])
+            let visible = LocalizationRuntime.t(key, language: language)
+            #expect(visible == translated, "Использован не перевод для \(language)")
+            #expect(!visible.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            #expect(visible != key)
+            for marker in ["Beta", "ベータ", "베타", "بيتا"] {
+                #expect(visible.range(of: marker, options: .caseInsensitive) == nil,
+                        "\(language): \(visible)")
+            }
+        }
+    }
+
     @Test("GitHub publish wizard strings localized in both languages")
     func gitPublishWizardStrings() {
         let keys: [AppLocalizationKey] = [

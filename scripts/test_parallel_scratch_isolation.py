@@ -191,6 +191,50 @@ log.write_text(
                                             for path in reports.glob("chunk-*.exit")))
                 self.assertFalse(list(root.glob("parallel.*")))
 
+    def test_claimed_shard_without_test_log_reports_original_watchdog_status(self):
+        with tempfile.TemporaryDirectory(prefix="mc-missing-test-log-") as directory:
+            root = Path(directory)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            (root / ".build").mkdir()
+            (root / "Package.swift").touch()
+            driver = scripts / DRIVER.name
+            driver.write_text(DRIVER.read_text(encoding="utf-8").replace(
+                "/tmp/mycoder-par", str(root / "parallel")), encoding="utf-8")
+            swift = root / "swift"
+            swift.write_text(SWIFT, encoding="utf-8")
+            swift.chmod(0o755)
+            watchdog = scripts / "test-watchdog.sh"
+            watchdog.write_text(
+                "#!/usr/bin/env python3\n"
+                "import sys\n"
+                "sys.stderr.write('early irrelevant line\\n' + 'padding\\n' * 800)\n"
+                "sys.stderr.write('late line: ' + 'x' * 600 + '\\n')\n"
+                "sys.stderr.write('fixture: could not open shard log\\n')\n"
+                "raise SystemExit(86)\n",
+                encoding="utf-8",
+            )
+            watchdog.chmod(0o755)
+            env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "SKIP_BUILD": "1",
+                   "SHARDS": "1", "PAR_IGNORE_LOCK": "0"}
+            result = subprocess.run(
+                ["bash", str(driver)], cwd=root, env=env, encoding="utf-8",
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=10,
+            )
+            self.assertEqual(result.returncode, 1, result.stdout)
+            out = root / "logs" / "test-parallel"
+            self.assertTrue((out / "claimed/0001").is_file())
+            self.assertEqual((out / "chunk-0001.exit").read_text().strip(), "86")
+            self.assertFalse((out / "chunk-0001.log").exists())
+            self.assertIn("fixture: could not open shard log", (out / "chunk-0001.watchdog").read_text())
+            summary = (out / "summary.txt").read_text(encoding="utf-8")
+            self.assertIn("порция 0001: отсутствует журнал тестов, код 86", summary)
+            self.assertIn("fixture: could not open shard log", summary)
+            self.assertNotIn("early irrelevant line", summary)
+            self.assertNotIn("x" * 310, summary)
+            self.assertNotIn("Упавших и зависших нет.", summary)
+            self.assertFalse(list(root.glob("parallel.*")))
+
     def test_shard_outcome_is_preserved_when_registered_defaults_cleanup_fails(self):
         with tempfile.TemporaryDirectory(prefix="mc-shard-cleanup-") as directory:
             root = Path(directory)

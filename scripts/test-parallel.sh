@@ -492,6 +492,13 @@ for failure in os.environ.get("MYCODER_SHARD_WORKER_ERRORS", "").split():
         setup = []
     res.extend(f"    подготовка: {line[:300]}" for line in setup)
 for log in sorted(glob.glob(f"{out}/chunk-[0-9][0-9][0-9][0-9].log")):
+    if not os.path.isfile(log):
+        continue
+    try:
+        with open(log, encoding="utf-8", errors="replace") as stream:
+            text_lines = [line.rstrip("\n") for line in stream]
+    except OSError:
+        continue
     c = re.findall(r"chunk-(\d+)\.log", log)[0]
     code = read(f"{out}/chunk-{c}.exit", "?")
     tm = read(f"{out}/chunk-{c}.time").split()
@@ -505,7 +512,6 @@ for log in sorted(glob.glob(f"{out}/chunk-[0-9][0-9][0-9][0-9].log")):
     started, ended, failed, issues = [], Counter(), set(), {}
     xctest_events = []
     skipped = 0
-    text_lines = [raw.rstrip("\n") for raw in open(log, errors="replace")]
     for line in text_lines:
         if m := st_start.match(line):
             if m.group(1) != "run":  # Swift Testing's run banner is not a test.
@@ -587,6 +593,29 @@ slow = [(t, n) for t, n in slow if not st_run.match(n)]
 left = len(os.listdir(f"{out}/queue")) if os.path.isdir(f"{out}/queue") else 0
 planned = {os.path.basename(p).split("-")[1].split(".")[0] for p in glob.glob(f"{out}/chunk-*.count")}
 missing = sorted(planned - {c for _, c, _ in chunk_times})
+for c in missing:
+    if not os.path.isfile(f"{out}/claimed/{c}"):
+        continue
+    # The watchdog can exit before Swift's log exists. Preserve its own
+    # evidence rather than making a claimed launch indistinguishable from
+    # a lost queue item. Even exit 0 cannot prove complete test execution.
+    try:
+        with open(f"{out}/chunk-{c}.exit", "rb") as stream:
+            raw_code = stream.read(5)
+    except OSError:
+        raw_code = b""
+    status = "нет кода завершения"
+    if re.fullmatch(rb"[0-9]{1,3}\n?", raw_code) and int(raw_code) <= 255:
+        status = f"код {int(raw_code)}"
+    res.append(f"порция {c}: отсутствует журнал тестов, {status}")
+    try:
+        with open(f"{out}/chunk-{c}.watchdog", "rb") as stream:
+            stream.seek(0, os.SEEK_END)
+            stream.seek(max(0, stream.tell() - 4096))
+            tail = stream.read(4096).decode("utf-8", errors="replace").splitlines()[-4:]
+    except OSError:
+        tail = []
+    res.extend(f"    watchdog: {line[:300]}" for line in tail if line.strip())
 if not planned or left or missing:
     bad = True
     res.append(f"Неполный прогон: запланировано {len(planned)}, не взято {left}, без лога {missing}")

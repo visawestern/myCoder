@@ -57,19 +57,6 @@ struct IndexingRepositoriesToggleTests {
         #expect(state.inputDropdownContext().fileNames.isEmpty)
     }
 
-    @Test("Заголовок instant-grep не содержит пометки Beta ни на одном языке")
-    func noBetaMarker() throws {
-        let source = try RepoRoot.localizationSourceText
-        guard let line = source.components(separatedBy: "\n")
-            .first(where: { $0.contains(#""locIndexRepositoriesForInstantGrep""#) }) else {
-            Issue.record("ключ локализации instant-grep не найден")
-            return
-        }
-        for marker in ["Beta", "ベータ", "베타", "بيتا"] {
-            #expect(!line.contains(marker), "пометка \(marker) осталась в \(line)")
-        }
-    }
-
     @Test("indexRepositories == false: смена настройки останавливает запущенный watcher")
     func toggleStopsRunningWatcher() throws {
         // Настройки пишутся в собственный домен состояния (TestDefaults),
