@@ -54,18 +54,6 @@ struct ModelRoutingPanelTests {
         #expect(ModelRoutingPanelLogic.filteredCatalog(available, names: names, query: "zzz").isEmpty)
     }
 
-    /// - Input: исходник тулбара. - Output: проверки.
-    /// - What: в маршрутах по ролям провайдер, модель, параметры и вариант скрыты.
-    /// - Dependencies: `RepoRoot.sourceText`.
-    @Test("Toolbar hides provider and model in per-role mode")
-    func toolbarHidesSelectors() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/InputControls.swift")
-        #expect(source.contains("modelRoutingConfiguration.mode == .perRole"))
-        #expect(source.contains("if !routesPerRole {\n                ProviderSelectorMenu()"))
-        #expect(source.contains("showsParametersButton && !routesPerRole"))
-        #expect(source.contains("showsVariantMenu && !routesPerRole"))
-    }
-
     /// - Input: исходник панели. - Output: проверки.
     /// - What: нет вложенных меню со всеми моделями и нет описаний под ролями.
     /// - Dependencies: `RepoRoot.sourceText`.

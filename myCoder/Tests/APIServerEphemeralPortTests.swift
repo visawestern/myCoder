@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import MyCoderTestSupport
 @testable import myCoder
 @testable import MyCoderUI
 @testable import MyCoderServices
@@ -17,15 +18,16 @@ struct APIServerEphemeralPortTests {
     ///
     /// - Input: `read` — чтение порта (nil, пока слушатель не готов); `timeout` в секундах.
     /// - Output: фактический порт.
-    /// - What: опрашивает каждые 20 мс; по истечении бросает ошибку, а не ждёт вечно.
-    /// - Dependencies: `Task.sleep`.
+    /// - What: опрашивает каждые 20 мс по монотонным часам; при последнем пробуждении ещё раз читает порт.
+    /// - Dependencies: `ListenerFixtureWait`.
     static func waitBound(timeout: TimeInterval = 5, _ read: () -> UInt16?) async throws -> UInt16 {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if let port = read(), port > 0 { return port }
-            try await Task.sleep(nanoseconds: 20_000_000)
+        let port = try await ListenerFixtureWait.first(ContinuousClock(), timeout: .seconds(timeout)) {
+            read().flatMap { $0 > 0 ? $0 : nil }
         }
-        throw RemoteClientError.badResponse("listener did not report its port within \(timeout) s")
+        guard let port else {
+            throw RemoteClientError.badResponse("listener did not report its port within \(timeout) s")
+        }
+        return port
     }
 
     /// HTTP-статус GET /api/actions с заданным токеном.
@@ -200,14 +202,14 @@ struct APIServerEphemeralPortTests {
     /// - Input: порт остановленного слушателя; `timeout` в секундах.
     /// - Output: нет; по истечении — ошибка, а не вечное ожидание.
     /// - What: опрашивает каждые 20 мс; отказ в соединении (`ECONNREFUSED`) значит, что слушатель закрыт и порт освобождён. Порт выдан ОС из большого диапазона, поэтому чужой процесс за эти секунды его почти наверняка не займёт.
-    /// - Dependencies: `connectionRefused(port:)`, `Task.sleep`.
+    /// - Dependencies: `connectionRefused(port:)`, `ListenerFixtureWait`.
     static func waitUntilRefused(port: UInt16, timeout: TimeInterval = 5) async throws {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if connectionRefused(port: port) { return }
-            try await Task.sleep(nanoseconds: 20_000_000)
+        let refused = try await ListenerFixtureWait.first(ContinuousClock(), timeout: .seconds(timeout)) {
+            connectionRefused(port: port) ? true : nil
         }
-        throw RemoteClientError.badResponse("port \(port) still accepts connections \(timeout) s after stop")
+        guard refused == true else {
+            throw RemoteClientError.badResponse("port \(port) still accepts connections \(timeout) s after stop")
+        }
     }
 
     /// Отказывает ли loopback-порт в TCP-соединении прямо сейчас.

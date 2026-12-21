@@ -335,33 +335,33 @@ package struct MessageInputToolbar: View {
         )
     }
 
-    /// Второстепенные селекты тулбара: режим, доступ (не в read-only
-    /// режимах), маршрутизация, провайдер и вариант при его наличии.
-    private var secondarySelectorCount: Int {
-        var count = routesPerRole ? 2 : 3
-        if !PlanModeToolPolicy.isReadOnlyMode(appState.agentMode) { count += 1 }
-        if showsVariantMenu && !routesPerRole { count += 1 }
-        return count
+    private var modelControls: ComposerToolbarModelControls {
+        ComposerToolbarModelControls(
+            mode: appState.modelRoutingConfiguration.mode,
+            hasModelParameters: showsParametersButton,
+            hasVariants: showsVariantMenu
+        )
     }
 
-    /// S12: в «Маршрутах по ролям» модель выбирается у каждой роли, поэтому
-    /// провайдер, модель, параметры и вариант в тулбаре скрыты.
-    private var routesPerRole: Bool { appState.modelRoutingConfiguration.mode == .perRole }
-
-    /// S11: раскладка по ширине и масштабу — кнопки не вылезают за края.
-    private var layout: ComposerToolbarLayout {
-        ComposerToolbarLayout.make(
+    /// - Input: the model controls being rendered.
+    /// - Output: the width and visibility budget for the toolbar.
+    /// - What: reserves slots for the active model selectors and fixed controls.
+    /// - Dependencies: `ComposerToolbarLayout`, agent mode and measured width.
+    private func toolbarLayout(for modelControls: ComposerToolbarModelControls) -> ComposerToolbarLayout {
+        let accessWidthSlots = PlanModeToolPolicy.isReadOnlyMode(appState.agentMode) ? 0 : 1
+        return ComposerToolbarLayout.make(
             containerWidth: toolbarWidth,
             scale: interfaceFontScale,
-            secondaryCount: secondarySelectorCount,
-            hasParameters: showsParametersButton && !routesPerRole,
+            secondaryCount: 1 + accessWidthSlots + modelControls.secondarySelectorCount,
+            hasParameters: modelControls.hasParameters,
             isLoading: isLoading
         )
     }
 
-    private var selectorWidth: CGFloat { layout.selectorWidth }
-    
     package var body: some View {
+        let controls = modelControls
+        let layout = toolbarLayout(for: controls)
+        let selectorWidth = layout.selectorWidth
         HStack(spacing: InputLayout.toolbarSpacing) {
             Button(action: { showPlusMenu = true }) {
                 Image(systemName: "plus")
@@ -401,35 +401,10 @@ package struct MessageInputToolbar: View {
 
             Spacer(minLength: ComposerToolbarLayout.spacerMin)
 
-            // Selectors share the remaining width evenly (space-between via
-            // flexible frames) and never drop below ~10 visible characters:
-            // the card is at most 680pt wide, so fixed 160pt labels used to
-            // squeeze the provider label to zero width.
-            // M1: per-role routing selector (single model vs role routes) —
-            // перед провайдером (директива владельца 2026-12-05).
-            ModelRoutingMenu()
-                .composerSelectorChrome(maxWidth: routesPerRole ? layout.modelWidth : selectorWidth)
-            if !routesPerRole {
-                ProviderSelectorMenu()
-                    .composerSelectorChrome(maxWidth: selectorWidth)
-                ModelPickerDropdown()
-                    .composerSelectorChrome(maxWidth: layout.modelWidth)
+            ForEach(controls.ordered, id: \.self) { control in
+                modelControl(control, layout: layout, wideRouting: controls.routingUsesModelWidth)
             }
-            // Model call-parameters popover (plan Раздел 13 п.14).
-            if showsParametersButton && !routesPerRole {
-                ModelParametersButton()
-                ForceAllToolsButton()
-            }
-            // Audit 2026-09-06 (user directive): NO effort/brain button for
-            // web providers — effort is discovered together with each model
-            // (probe cycle) and injected by the driver automatically. The
-            // server-variant menu also stays hidden for web providers so a
-            // brain icon NEVER appears next to a web model.
-            if showsVariantMenu && !routesPerRole {
-                VariantMenu()
-                    .composerSelectorChrome(maxWidth: selectorWidth)
-            }
-            
+
             SendStopButton(
                 isLoading: isLoading,
                 canSend: canSend,
@@ -449,6 +424,36 @@ package struct MessageInputToolbar: View {
                     .onChange(of: proxy.size.width) { _, newValue in toolbarWidth = newValue }
             }
         )
+    }
+
+    /// - Input: a model control and its calculated width budget.
+    /// - Output: the corresponding toolbar view.
+    /// - What: renders the control in the order supplied by the presentation.
+    /// - Dependencies: the existing model selectors and action buttons.
+    @ViewBuilder
+    private func modelControl(
+        _ control: ComposerToolbarModelControls.Control,
+        layout: ComposerToolbarLayout,
+        wideRouting: Bool
+    ) -> some View {
+        switch control {
+        case .routing:
+            ModelRoutingMenu()
+                .composerSelectorChrome(maxWidth: wideRouting ? layout.modelWidth : layout.selectorWidth)
+        case .provider:
+            ProviderSelectorMenu()
+                .composerSelectorChrome(maxWidth: layout.selectorWidth)
+        case .model:
+            ModelPickerDropdown()
+                .composerSelectorChrome(maxWidth: layout.modelWidth)
+        case .parameters:
+            ModelParametersButton()
+        case .forceAllTools:
+            ForceAllToolsButton()
+        case .variant:
+            VariantMenu()
+                .composerSelectorChrome(maxWidth: layout.selectorWidth)
+        }
     }
 
     @EnvironmentObject private var appState: AppState

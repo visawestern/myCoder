@@ -50,15 +50,4 @@ struct ChatContextModePersistenceTests {
         #expect(try manager.getSessionContextMode(sessionId: "missing") == nil)
     }
 
-    @Test("кастомный routing-селектор стоит перед провайдером в панели ввода")
-    func routingSelectorBeforeProvider() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/InputControls.swift")
-        guard let routing = source.range(of: "ModelRoutingMenu()"),
-              let provider = source.range(of: "ProviderSelectorMenu()") else {
-            Issue.record("селекторы не найдены в InputControls")
-            return
-        }
-        #expect(routing.lowerBound < provider.lowerBound,
-                "ModelRoutingMenu должен идти перед ProviderSelectorMenu")
-    }
 }

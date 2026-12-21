@@ -3,6 +3,7 @@ import Testing
 import CryptoKit
 import Network
 import Synchronization
+import MyCoderTestSupport
 @testable import myCoder
 @testable import MyCoderUI
 @testable import MyCoderServices
@@ -342,18 +343,17 @@ struct RemoteHardeningTests {
     ///
     /// - Input: сервер после `startRemote(port: 0, …)`.
     /// - Output: порт, выданный ОС.
-    /// - What: ждёт, пока листнер сообщит порт (не дольше 5 с — иначе ошибка), затем реального accept на нём.
+    /// - What: до 5 с ожидания порта по монотонным часам; последнее пробуждение читает порт, затем проверяется реальный accept.
     /// - Dependencies: `RemoteServerRuntime.boundPort`, `waitUntilListening`.
     static func listeningPort(_ server: MyCoderAPIServer) async throws -> UInt16 {
-        let deadline = Date().addingTimeInterval(5)
-        while Date() < deadline {
-            if let port = server.remoteRuntime.boundPort, port > 0 {
-                try await waitUntilListening(port: port)
-                return port
-            }
-            try await Task.sleep(nanoseconds: 20_000_000)
+        let port = try await ListenerFixtureWait.first(ContinuousClock(), timeout: .seconds(5)) {
+            server.remoteRuntime.boundPort.flatMap { $0 > 0 ? $0 : nil }
         }
-        throw RemoteClientError.badResponse("remote listener did not report its port within 5 s")
+        guard let port else {
+            throw RemoteClientError.badResponse("remote listener did not report its port within 5 s")
+        }
+        try await waitUntilListening(port: port)
+        return port
     }
 
     /// Номер порта, который ОС выдала сокету при bind на 0.

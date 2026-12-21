@@ -184,6 +184,46 @@ struct AppStateStoresTests {
         #expect(fired.value == 1)
     }
 
+
+    @Test("A fresh settings owner reads the legacy sidebar keys instead of a previous window's snapshot")
+    func legacySidebarDefaultsAreReopenedIndependently() throws {
+        try #require(TestRunDetector.isRunningTests)
+        try withTestDefaults("legacy-sidebar-relaunch") { seed in
+            let bridge = DatabaseBridge(db: .createInMemory())
+            let pinsKey = "com.mycoder.pinnedSidebarItems"
+            let expandedKey = "com.mycoder.expandedSidebarChatIDs"
+            let settingsKey = "com.mycoder.settings"
+            seed.set(["project:old", "chat:shared"], forKey: pinsKey)
+            seed.set(["chat:shared"], forKey: expandedKey)
+            seed.set(Data(#"{"codeFontSize":17,"wrapLongLines":false}"#.utf8), forKey: settingsKey)
+            let previous = AppState(defaults: seed, databaseBridge: bridge)
+            #expect(previous.pinnedSidebarItemIDs == ["project:old", "chat:shared"])
+            #expect(previous.expandedSidebarChatIDs == ["chat:shared"])
+            #expect(previous.settings.codeFontSize == 17 && !previous.settings.wrapLongLines)
+
+            let saved = try #require(UserDefaults(suiteName: seed.suiteName))
+            saved.set(["project:new"], forKey: pinsKey)
+            saved.set(["chat:new"], forKey: expandedKey)
+            saved.set(Data(#"{"codeFontSize":23,"wrapLongLines":true}"#.utf8), forKey: settingsKey)
+            let reopened = AppState(defaults: saved, databaseBridge: bridge)
+            #expect(reopened.pinnedSidebarItemIDs == ["project:new"])
+            #expect(reopened.expandedSidebarChatIDs == ["chat:new"])
+            #expect(reopened.settings.codeFontSize == 23 && reopened.settings.wrapLongLines)
+
+            reopened.toggleSidebarPin(id: "chat:added")
+            reopened.toggleSidebarChatExpansion("chat:new")
+            #expect(saved.stringArray(forKey: pinsKey) == ["chat:added", "project:new"])
+            #expect(saved.stringArray(forKey: expandedKey) == [])
+            let thirdDefaults = try #require(UserDefaults(suiteName: seed.suiteName))
+            let third = AppState(defaults: thirdDefaults, databaseBridge: bridge)
+            #expect(third.pinnedSidebarItemIDs == ["chat:added", "project:new"])
+            #expect(third.expandedSidebarChatIDs.isEmpty)
+            #expect(previous.pinnedSidebarItemIDs == ["project:old", "chat:shared"])
+            #expect(previous.expandedSidebarChatIDs == ["chat:shared"])
+            #expect(previous.settings.codeFontSize == 17 && !previous.settings.wrapLongLines)
+        }
+    }
+
     @Test("Раскладка восстанавливается из настроек после перезапуска")
     func layoutIsRestoredAfterRelaunch() {
         let defaults = TestDefaults("stores-relaunch")

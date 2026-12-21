@@ -97,10 +97,11 @@ struct ModelRoutingWiringTests {
         }
     }
 
-    @Test("Routing menu is wired into the composer input controls")
+    @Test("Composer renders the tested order through the routing menu")
     func menuWiredIntoInputControls() throws {
         let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/InputControls.swift")
-        #expect(source.contains("ModelRoutingMenu()"))
+        #expect(source.contains("ForEach(controls.ordered"))
+        #expect(source.contains("case .routing:\n            ModelRoutingMenu()"))
     }
 
     @Test("Routing menu exposes mode, scope, roles, warnings, bulk actions and journal")
