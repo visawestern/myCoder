@@ -23,11 +23,11 @@ package final class DatabaseBridge: ObservableObject, Sendable {
     /// Ключи провайдеров (UserDefaults); видно в модуле для `DatabaseBridge+Keys`.
     let apiKeyStore = ProviderAPIKeyStore()
 
-    /// DI-шов: изолированный home для тестов per-project БД. Дефолт — реальный
-    /// home (прод-поведение не меняется). `let`, а не `var`: у общего
-    /// синглтона параллельные тесты перезаписывали его без синхронизации
-    /// (data race, аудит 2026-12-09) — теперь изоляция задаётся экземпляром.
-    package let projectHomeDirectory: URL?
+    /// Эффективный home per-project БД: переданный при создании моста или
+    /// стандартный home менеджера (реальный в приложении, изолированный
+    /// в тестах). Параллельные тесты больше не меняют общую область:
+    /// путь неизменяем и принадлежит экземпляру (аудит 2026-12-09).
+    package let projectHomeDirectory: URL
 
     // MARK: - Session Management
     
@@ -549,7 +549,7 @@ package final class DatabaseBridge: ObservableObject, Sendable {
 
     package init(db: DatabaseManager = .shared, projectHomeDirectory: URL? = nil) {
         self.db = db
-        self.projectHomeDirectory = projectHomeDirectory
+        self.projectHomeDirectory = projectHomeDirectory ?? ProjectDatabaseManager.defaultHomeDirectory
     }
 
 }

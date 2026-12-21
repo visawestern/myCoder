@@ -356,13 +356,20 @@ package struct ChatPanelCompactHeader: View {
 private struct ProjectTasksButton: View {
     @EnvironmentObject package var appState: AppState
     package let workspace: Workspace
-    @State private var hasDraft = false
+    private struct DraftLookup: Hashable {
+        let owner: ObjectIdentifier
+        let projectID: String
+        let path: String
+    }
+
+    @State private var availableDraft: DraftLookup?
 
     package var body: some View {
+        let lookup = DraftLookup(owner: ObjectIdentifier(appState), projectID: workspace.id, path: workspace.path)
         Group {
-            if hasDraft {
+            if availableDraft == lookup {
                 Button {
-                    appState.openSpecWizard(for: workspace.path)
+                    appState.openProjectTasks(for: workspace)
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "checklist")
@@ -378,12 +385,11 @@ private struct ProjectTasksButton: View {
                 }
                 .buttonStyle(HandCursorButtonStyle())
                 .help(L.t("Project tasks"))
+                .accessibilityIdentifier("projectTasks.open")
             }
         }
-        .task(id: workspace.path) {
-            hasDraft = DatabaseBridge.shared.loadSpecWizardDraft(
-                projectPath: ChatSession.normalizedPath(workspace.path)
-            ) != nil
+        .task(id: lookup) {
+            availableDraft = appState.canOpenProjectTasks(for: workspace) ? lookup : nil
         }
     }
 }

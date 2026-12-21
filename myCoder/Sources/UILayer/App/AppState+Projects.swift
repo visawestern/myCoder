@@ -104,6 +104,30 @@ extension AppState {
         showProjectCreation = true
     }
 
+    /// - Input: the project shown in this window's title bar.
+    /// - Output: true only for an existing task board in this window's store.
+    /// - What: ignores a stale header or a same-path draft in another window.
+    /// - Dependencies: selectedWorkspace, databaseBridge.loadSpecWizardDraft.
+    package func canOpenProjectTasks(for workspace: Workspace) -> Bool {
+        guard let selectedWorkspace, selectedWorkspace.id == workspace.id,
+              selectedWorkspace.id != ChatSession.standaloneProjectKey,
+              !workspace.path.isEmpty else { return false }
+        let path = ChatSession.normalizedPath(workspace.path)
+        guard ChatSession.normalizedPath(selectedWorkspace.path) == path else { return false }
+        return databaseBridge.loadSpecWizardDraft(projectPath: path) != nil
+    }
+
+    /// - Input: the project from the clicked title-bar control.
+    /// - Output: true if that window opened its own existing task board.
+    /// - What: revalidates the draft and selection before navigating.
+    /// - Dependencies: canOpenProjectTasks, openSpecWizard.
+    @discardableResult
+    package func openProjectTasks(for workspace: Workspace) -> Bool {
+        guard canOpenProjectTasks(for: workspace) else { return false }
+        openSpecWizard(for: workspace.path)
+        return true
+    }
+
     /// Явно открывает визард (доску задач) проекта.
     ///
     /// - Input: путь проекта.

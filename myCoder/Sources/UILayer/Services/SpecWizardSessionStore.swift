@@ -28,7 +28,7 @@ package final class SpecWizardSessionStore {
             existing.projectName = projectName
             return existing
         }
-        let database = try ProjectDatabaseManager.manager(forProjectPath: normalized)
+        let database = try appState.databaseBridge.openProjectDatabase(for: normalized)
         let created = SpecWizardSession(
             projectPath: normalized,
             projectName: projectName,
@@ -55,14 +55,16 @@ package final class SpecWizardSessionStore {
                 appState?.appLanguage ?? .english
             }
         )
-        if created.draft.plannerModel.isEmpty {
+        // Keep paired inout mutations off the session's published property.
+        var draft = created.draft
+        if draft.plannerModel.isEmpty {
             let current = appState.selectedModel.isEmpty
                 ? appState.effectiveSelectedModel()
                 : appState.selectedModel
-            created.draft.plannerModel = current
-            created.draft.coderModel = current
-            created.draft.plannerProviderID = appState.selectedProviderID
-            created.draft.coderProviderID = appState.selectedProviderID
+            draft.plannerModel = current
+            draft.coderModel = current
+            draft.plannerProviderID = appState.selectedProviderID
+            draft.coderProviderID = appState.selectedProviderID
         }
         // The app-wide provider can be a web, ACP, or MiMo serve provider that
         // the wizard cannot call directly. Drop such a preset instead of
@@ -74,15 +76,16 @@ package final class SpecWizardSessionStore {
             defaults: appState.defaults
         )
         SpecWizardModelCatalog.pruneUnroutableSelection(
-            providerID: &created.draft.plannerProviderID,
-            modelID: &created.draft.plannerModel,
+            providerID: &draft.plannerProviderID,
+            modelID: &draft.plannerModel,
             groups: groups
         )
         SpecWizardModelCatalog.pruneUnroutableSelection(
-            providerID: &created.draft.coderProviderID,
-            modelID: &created.draft.coderModel,
+            providerID: &draft.coderProviderID,
+            modelID: &draft.coderModel,
             groups: groups
         )
+        created.draft = draft
         sessions[normalized] = created
         return created
     }
