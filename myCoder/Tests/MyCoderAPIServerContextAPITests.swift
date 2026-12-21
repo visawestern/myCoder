@@ -64,8 +64,6 @@ try? FileManager.default.removeItem(at: root)
 
     @Test("contextPreview: message required (пусто/пробелы/битое тело)")
     func contextPreviewMessageRequired() async throws {
-        defer { BrowserAPIHarness.clearProviders() }
-        BrowserAPIHarness.seedProviders([])
         #expect(errorText(await BrowserAPIHarness.withAppState {
             await contextAPIServer.handleContextPreview(body: "{}")
         }) == "message is required")
@@ -83,8 +81,6 @@ try? FileManager.default.removeItem(at: root)
     func contextPreviewHappyPath() async throws {
         let project = try tempProject()
         defer { try? FileManager.default.removeItem(at: project) }
-        defer { BrowserAPIHarness.clearProviders() }
-        BrowserAPIHarness.seedProviders([])
         // Изолированное состояние: выключаем planner и point-context — иначе
         // конвейер строит борд и считает импакт (98с на временном проекте).
         let state = BrowserAPIHarness.makeAppState()
@@ -108,8 +104,6 @@ try? FileManager.default.removeItem(at: root)
 
     @Test("contextPreview: пустой projectPath — сбор без файлов (пустой корень)")
     func contextPreviewNoProject() async throws {
-        defer { BrowserAPIHarness.clearProviders() }
-        BrowserAPIHarness.seedProviders([])
         let state = BrowserAPIHarness.makeAppState()
         state.isLocalQueryPlannerEnabled = false
         state.isPointContextEnabled = false
@@ -123,8 +117,6 @@ try? FileManager.default.removeItem(at: root)
 
     @Test("contextPreview: modelId из тела переопределяет модель окна")
     func contextPreviewModelOverride() async throws {
-        defer { BrowserAPIHarness.clearProviders() }
-        BrowserAPIHarness.seedProviders([])
         let payload = json(await BrowserAPIHarness.withAppState {
             await contextAPIServer.handleContextPreview(
                 body: contextBody(["message": "hi", "modelId": "gpt-4o-mini"]))

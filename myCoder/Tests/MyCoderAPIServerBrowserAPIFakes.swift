@@ -278,14 +278,13 @@ struct BrowserAPIHarness {
     }
 
     /// Полная зачистка: стоп движка, убийство слушателя порта, мосты,
-    /// провайдеры, глобальный AppState, временные каталоги.
+    /// тестовый путь движка, глобальный AppState, временные каталоги.
     static func stop(_ engine: FakeAPIServerEngine.Engine) {
         Task { await engineLock.release() }
         EngineStatusCenter.shared.stop()
         EngineStatusCenter.shared.resetTabConfigurationForTesting()
         BrowserProcess.terminateAnyRunningEngine(apiPort: engine.port)
         UserDefaults.standard.removeObject(forKey: "engine.path")
-        UserDefaults.standard.removeObject(forKey: WebProviderStore.storageKey)
         __myCoderAppState = nil
         if ProcessInfo.processInfo.environment["KEEP_FAKE_SANDBOX"] == nil {
             try? FileManager.default.removeItem(at: engine.root)
@@ -318,19 +317,6 @@ struct BrowserAPIHarness {
     static func withoutAppState<T>(_ body: () async throws -> T) async rethrows -> T {
         __myCoderAppState = nil
         return try await body()
-    }
-
-    /// Сеет конфиги провайдеров в общее хранилище (handlers читают standard).
-    static func seedProviders(_ configs: [WebProviderConfig]) {
-        WebProviderStore.save(configs)
-    }
-
-    /// Чистит standard-defaults после сидов: store персистит на диск, и
-    /// параллельные suite'ы чанка (AppState() со standard-доменом) видят
-    /// чужие "web:p1" в providerOptions (проверено 2026-11-19).
-    static func clearProviders() {
-        WebProviderStore.save([])
-        UserDefaults.standard.removeObject(forKey: WebProviderStore.storageKey)
     }
 
     /// Разбирает JSON-ответ handler'а. Хендлеры возвращают полный HTTP-ответ
