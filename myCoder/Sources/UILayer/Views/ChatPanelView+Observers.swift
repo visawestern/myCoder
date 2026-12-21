@@ -206,6 +206,12 @@ extension ChatPanelView {
                 }
                 retryAssistantMessage(messageID: messageID)
             }
+            .onReceive(NotificationCenter.default.publisher(for: .visibleChatRollbackRequested)) { notification in
+                guard let target = visibleMessageActionScope?.visibleRollbackTarget(in: notification) else { return }
+                Task {
+                    await performRollback(targetMessageID: target.messageID, sessionID: target.sessionID)
+                }
+            }
             .onReceive(NotificationCenter.default.publisher(for: .rollbackRequested)) { notification in
                 handleRollbackRequest(notification)
             }

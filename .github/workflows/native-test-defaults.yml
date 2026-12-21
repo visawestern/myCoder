@@ -1,0 +1,47 @@
+name: Native test-defaults isolation (6.3)
+
+# Two full runs intentionally use one fresh GitHub-hosted VM, not the owner's
+# Mac or a cosmetic HOME override. No duplicate runs on unrelated changes.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/native-test-defaults.yml'
+      - 'myCoder/TestSupport/Common/TestDefaults.swift'
+      - 'scripts/finish_test_defaults.py'
+      - 'scripts/verify_test_defaults.py'
+
+permissions:
+  contents: read
+
+jobs:
+  full-test-defaults:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Confirm clean defaults before and after both full runners
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/native-test-defaults.log"
+          {
+            printf 'Revision: '
+            git rev-parse HEAD
+            sw_vers
+            swift --version
+            python3 -B scripts/verify_test_defaults.py --isolated-profile "$(id -un)"
+          } 2>&1 | tee "$report"
+      - name: Preserve the exact revision, counts and test verdict
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-test-defaults-${{ github.sha }}
+          path: ${{ runner.temp }}/native-test-defaults.log
+          if-no-files-found: error
+          retention-days: 7

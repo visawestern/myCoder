@@ -141,7 +141,7 @@ package struct ContentView: View {
             appState.loadCustomProviders()
             await appState.connectToServer()
             async let sessions: () = appState.loadSessionsFromServer()
-            async let models: () = appState.serverConnected ? appState.loadModelsFromServer() : ()
+            async let models: () = appState.loadOptedInStartupModelsFromServer()
             await sessions
             await models
         }

@@ -18,15 +18,13 @@ extension AppState {
     /// - Input: нет.
     /// - Output: нет.
     /// - What: при включённом соединении пробует подключиться к серверу, иначе остаётся offline.
-    /// - Dependencies: `serverConnectionEnabled`, `defaults`, `MainActor.run`.
+    /// - Dependencies: `serverConnectionEnabled`, `serverConnectionManager`, `syncAccessLevelFromServer`.
     package func connectToServer() async {
         // The startup probe runs only for an explicitly enabled connection.
         // Without it the app stays offline until the user connects from the
         // Remote connection sheet — no foreign provider catalog appears.
         guard Self.serverConnectionEnabled(defaults: defaults) else {
-            await MainActor.run {
-                self.serverConnected = false
-            }
+            serverConnected = false
             return
         }
         // Complete the health check before deciding whether server-backed
@@ -34,18 +32,29 @@ extension AppState {
         // AppState boolean stayed false, so ContentView skipped model loading
         // on a healthy server during the first startup task.
         await serverConnectionManager?.checkAvailability()
+        // The user can disconnect while health is in flight. A late healthy
+        // reply must not restore readiness or start the config read.
+        guard Self.serverConnectionEnabled(defaults: defaults) else {
+            serverConnected = false
+            return
+        }
         let managerConnected = serverConnectionManager?.isConnected == true
-        let newServerConnected = ServerConnectionReadinessLogic.appStateConnectionState(
+        serverConnected = ServerConnectionReadinessLogic.appStateConnectionState(
             isConnected: serverConnected,
             healthHealthy: managerConnected
         )
-        await MainActor.run {
-            serverConnected = newServerConnected
-        }
-
         if serverConnected {
             await syncAccessLevelFromServer()
         }
+    }
+
+    /// - Input: none.
+    /// - Output: none.
+    /// - What: starts the scene's model refresh only while the server is both opted in and ready.
+    /// - Dependencies: serverConnectionEnabled, loadModelsFromServer.
+    package func loadOptedInStartupModelsFromServer() async {
+        guard Self.serverConnectionEnabled(defaults: defaults), serverConnected else { return }
+        await loadModelsFromServer()
     }
 
     /// - Input: нет.
@@ -59,8 +68,10 @@ extension AppState {
         // 1. Load from the local database.
         await loadProjectsFromDatabase()
 
-        // 2. Optionally sync with a server if the user has one running.
-        if serverConnectionManager?.isConnected == true {
+        // 2. A previously healthy manager alone is not permission to
+        // sync. Keep the local refresh and tab cleanup even when opted out.
+        if Self.serverConnectionEnabled(defaults: defaults),
+           serverConnectionManager?.isConnected == true {
             let adapter = ServerToLocalMigrationAdapter(client: mimoClient)
             if let workspace = selectedWorkspace {
                 let syncedSessions = await adapter.loadSessions(projectId: workspace.id)

@@ -20,6 +20,7 @@ struct AppStateServeTests {
 
     private enum Readiness: Sendable {
         case healthy, unhealthy, unavailable, cancelled
+        case healthyThenRevoke(defaults: SendableBox<UserDefaults>)
     }
 
     private final class ReadinessProtocol: URLProtocol {
@@ -66,6 +67,9 @@ struct AppStateServeTests {
                 client?.urlProtocol(self, didFailWithError: CancellationError())
                 return
             case (.healthy, "/global/health"):
+                response = (200, #"{"healthy":true,"version":"9.9.9"}"#)
+            case (.healthyThenRevoke(let defaults), "/global/health"):
+                defaults.value.set(false, forKey: "com.mycoder.serverConnectionEnabled")
                 response = (200, #"{"healthy":true,"version":"9.9.9"}"#)
             case (.unhealthy, "/global/health"):
                 response = (200, #"{"healthy":false,"version":"0"}"#)
@@ -209,6 +213,46 @@ struct AppStateServeTests {
         #expect(fixture.state.serverConnected == false)
         #expect(fixture.state.serverProviders.isEmpty)
         #expect(fixture.paths == ["/global/health"])
+    }
+
+    @Test("Workspace startup keeps local cleanup after consent is withdrawn during health")
+    func startupRevocationDoesNotReuseHealthyManager() async {
+        let defaults = TestDefaults("startup-opt-out")
+        let bridge = DatabaseBridge(db: .createInMemory())
+        let state = AppState(defaults: defaults, databaseBridge: bridge)
+        let host = "startup-opt-out-\(UUID().uuidString.lowercased()).invalid"
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ReadinessProtocol.self]
+        let session = URLSession(configuration: configuration)
+        ReadinessProtocol.register(host: host, readiness: .healthyThenRevoke(defaults: SendableBox(defaults)))
+        defer {
+            session.invalidateAndCancel()
+            ReadinessProtocol.remove(host: host)
+        }
+        let client = MimoServeClient(host: host, port: 19_397, session: session)
+        state.mimoClient = client
+        state.serverConnectionManager = MimoServeConnectionManager(client: client)
+        defaults.set(true, forKey: "com.mycoder.serverConnectionEnabled")
+        let missing = ChatTab(id: "missing-\(UUID())", title: "Missing fixture", directory: "")
+        state.selectedWorkspace = state.standaloneWorkspace
+        state.openChatTabs = [missing]
+        state.recentlyClosedChatTabs = [missing]
+        let project = "synthetic-project-\(UUID())"
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(project).path
+        bridge.upsertProject(id: project, name: "Local fixture", path: path)
+
+        await state.connectToServer()
+        await state.loadSessionsFromServer()
+        await state.loadOptedInStartupModelsFromServer()
+
+        #expect(state.serverConnectionManager?.isConnected == true)
+        #expect(!AppState.serverConnectionEnabled(defaults: defaults))
+        #expect(!state.serverConnected)
+        #expect(state.serverProviders.isEmpty)
+        #expect(ReadinessProtocol.paths(host: host) == ["/global/health"])
+        #expect(state.workspaces.map(\.name) == ["Local fixture"])
+        #expect(state.openChatTabs.isEmpty)
+        #expect(state.recentlyClosedChatTabs.isEmpty)
     }
 
     // MARK: - stopServe

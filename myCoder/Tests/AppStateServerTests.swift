@@ -301,7 +301,8 @@ struct AppStateServerConnectionTests {
         let client = FakeSessionsClient(sessions: [serverSession])
         state.mimoClient = client
         state.serverConnectionManager = MimoServeConnectionManager(client: client)
-        // Возвращаем соединение подключённым (checkAvailability уже прошёл).
+        // Пользователь разрешил синхронизацию; проверка здоровья прошла.
+        state.defaults.set(true, forKey: "com.mycoder.serverConnectionEnabled")
         state.serverConnectionManager?.isConnected = true
         // Выбранный workspace — синк идёт только при наличии выбранного.
         let root = FileManager.default.temporaryDirectory

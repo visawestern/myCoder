@@ -294,6 +294,81 @@ class DiffCoverageGitTests(unittest.TestCase):
         }
         return wrapper, env
 
+    def test_coverage_cleans_only_registered_fixtures_and_preserves_primary_failure(self):
+        import plistlib
+
+        source = self.write("Measure.swift", "func measure() -> Int { 0 }\n")
+        self.commit()
+        base = self.git("rev-parse", "HEAD").strip()
+        self.write("Measure.swift", "func measure() -> Int { 1 }\n")
+        self.commit()
+        wrapper, env = self.wrapper_fixture(f"SF:{source}\nDA:1,1\nLF:1\nLH:1\nend_of_record\n")
+        cleanup = Path(__file__).with_name("finish_test_defaults.py").read_text()
+        self.write("scripts/cleanup_impl.py", cleanup)
+        self.write(
+            "scripts/finish_test_defaults.py",
+            "import os, sys\n"
+            "from pathlib import Path\n"
+            "from cleanup_impl import finish\n"
+            "folder = Path(sys.argv[1])\n"
+            "assert set(x.name for x in folder.iterdir()) == {os.environ['FIXTURE_DOMAIN']}\n"
+            "Path(os.environ['FIXTURE_CLEANED']).write_text(str(folder))\n"
+            "sys.exit(31 if finish(folder, Path(os.environ['FIXTURE_PREFERENCES'])) else 0)\n",
+        )
+        probe = self.root / "fixtures/swift"
+        probe.rename(self.root / "fixtures/swift-original")
+        probe.write_text(
+            '#!/bin/bash\n'
+            'case "$*" in\n'
+            '  "test --enable-code-coverage")\n'
+            '    [[ -d "$MYCODER_DEFAULTS_MANIFEST" ]] || exit 98\n'
+            '    touch "$MYCODER_DEFAULTS_MANIFEST/$FIXTURE_DOMAIN" || exit 99\n'
+            '    exit "$FIXTURE_TEST_STATUS" ;;\n'
+            '  "test --show-codecov-path")\n'
+            '    [[ -z "${MYCODER_DEFAULTS_MANIFEST:-}" ]] || exit 97\n'
+            '    exec "$PWD/fixtures/swift-original" "$@" ;;\n'
+            'esac\nexit 96\n'
+        )
+        probe.chmod(0o755)
+        domain = "com.mycoder.tests.coverage.00000000-0000-0000-0000-000000000001"
+        neighbor = "com.mycoder.tests.neighbor.00000000-0000-0000-0000-000000000002"
+        preferences = self.root / "fixtures/preferences"
+        preferences.mkdir()
+        foreign = preferences / (neighbor + ".plist")
+        foreign.write_bytes(plistlib.dumps({}))
+        registered = preferences / (domain + ".plist")
+        cleaned = self.root / "fixtures/cleaned.txt"
+        env.pop("MYCODER_DEFAULTS_MANIFEST", None)
+        for test_status, contents, skip, expected in (
+            (0, {}, False, 0),
+            (23, {"sentinel": True}, False, 23),
+            (0, {"sentinel": True}, False, 31),
+            (0, {}, True, 0),
+        ):
+            with self.subTest(test_status=test_status, contents=contents, skip=skip):
+                cleaned.unlink(missing_ok=True)
+                fixture_bytes = plistlib.dumps(contents)
+                registered.write_bytes(fixture_bytes)
+                result = subprocess.run(
+                    ["bash", str(wrapper), base], check=False, capture_output=True, text=True,
+                    env={
+                        **env, "SKIP_TESTS": "1" if skip else "0",
+                        "FIXTURE_PREFERENCES": str(preferences), "FIXTURE_DOMAIN": domain,
+                        "FIXTURE_CLEANED": str(cleaned), "FIXTURE_TEST_STATUS": str(test_status),
+                    },
+                )
+                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+                self.assertEqual("100.0%" in result.stdout, expected == 0)
+                self.assertEqual("llvm-cov export" in result.stdout, expected == 0)
+                self.assertEqual(cleaned.exists(), not skip)
+                if not skip:
+                    self.assertFalse(Path(cleaned.read_text()).exists())
+                if contents or skip:
+                    self.assertEqual(registered.read_bytes(), fixture_bytes)
+                else:
+                    self.assertFalse(registered.exists())
+                self.assertEqual(foreign.read_bytes(), plistlib.dumps({}))
+
     def test_coverage_path_lookup_failure_does_not_use_existing_products(self):
         source = self.write("Measure.swift", "func measure() -> Int { 0 }\n")
         self.commit()

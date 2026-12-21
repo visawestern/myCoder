@@ -13,9 +13,22 @@ cd "$ROOT"
 BASE="${1:-origin/main}"
 THRESHOLD="${THRESHOLD:-95}"
 
+# Swift may leave empty macOS preference files after clearing a test suite.
+# Reuse the registered-fixture sweep, without changing coverage flags or scope.
+run_coverage_tests() (
+    manifest=$(mktemp -d "${TMPDIR:-/tmp}/mc-coverage-defaults.XXXXXXXX") || exit 1
+    trap 'rm -rf -- "$manifest"' EXIT
+    test_status=0
+    cleanup_status=0
+    MYCODER_DEFAULTS_MANIFEST="$manifest" swift test --enable-code-coverage || test_status=$?
+    python3 -B "$ROOT/scripts/finish_test_defaults.py" "$manifest" || cleanup_status=$?
+    if [ "$test_status" -ne 0 ]; then exit "$test_status"; fi
+    exit "$cleanup_status"
+)
+
 if [ "${SKIP_TESTS:-0}" != "1" ]; then
     echo "━━━ swift test --enable-code-coverage"
-    swift test --enable-code-coverage || exit 1
+    run_coverage_tests || exit "$?"
 fi
 
 if ! CODECOV_JSON="$(swift test --show-codecov-path 2>/dev/null)" || [ -z "$CODECOV_JSON" ]; then

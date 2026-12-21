@@ -17,11 +17,12 @@ package struct ChatMessageActionScope: Equatable, Sendable {
     }
 
     /// - Input: an existing row action and a message ID.
-    /// - Output: a scope-tagged notification for edit, resend or retry.
+    /// - Output: a scope-tagged notification for a visible row command.
     /// - What: an unrecognized action or an empty ID cannot be delivered.
     /// - Dependencies: Notification.
     package func request(_ name: Notification.Name, messageID: String) -> Notification? {
-        guard [.editMessage, .resendMessage, .retryMessage].contains(name), !messageID.isEmpty else { return nil }
+        guard [.editMessage, .resendMessage, .retryMessage, .visibleChatRollbackRequested].contains(name),
+              !messageID.isEmpty else { return nil }
         return Notification(name: name, userInfo: ["messageActionScope": self, "messageId": messageID])
     }
 
@@ -34,4 +35,18 @@ package struct ChatMessageActionScope: Equatable, Sendable {
               let messageID = note.userInfo?["messageId"] as? String, !messageID.isEmpty else { return nil }
         return messageID
     }
+
+    /// - Input: a visible-row rollback notification.
+    /// - Output: the captured message and session, only for the originating window.
+    /// - What: resolves the visible action without trusting a separate chatId or current focus.
+    /// - Dependencies: messageID(in:expecting:).
+    package func visibleRollbackTarget(in note: Notification) -> (messageID: String, sessionID: String)? {
+        guard let message = messageID(in: note, expecting: .visibleChatRollbackRequested) else { return nil }
+        return (message, sessionID)
+    }
+}
+
+extension Notification.Name {
+    /// Visible chat row only. The separate existing API request may target an unopened chat.
+    package static let visibleChatRollbackRequested = Notification.Name("myCoder.visibleChatRollbackRequested")
 }
