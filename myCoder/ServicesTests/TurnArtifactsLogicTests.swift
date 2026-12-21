@@ -335,6 +335,11 @@ struct TurnArtifactsLogicTests {
         let executor = ProjectWebToolExecutor(projectRoot: root.path, homeDirectory: root)
         let absolute = root.appendingPathComponent("docs/plan.md").path
         let relative = try #require(executor.redirectRelativePath(for: absolute))
+        #expect(relative == "docs/plan.md")
+        let outside = root.deletingLastPathComponent()
+        let link = root.appendingPathComponent("external")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+        #expect(executor.redirectRelativePath(for: link.appendingPathComponent("plan.md").path) == nil)
         let virtual = "plan://" + relative
         for path in [absolute, virtual] {
             let metadata = TurnArtifactsLogic.timelineArguments(

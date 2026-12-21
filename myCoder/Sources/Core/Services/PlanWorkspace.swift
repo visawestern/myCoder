@@ -57,7 +57,9 @@ package enum PlanWorkspacePath {
         }
         if path.hasPrefix("/") {
             let root = WebToolProtocolEmulator.resolvedPath(projectRoot)
-            let standardized = (path as NSString).standardizingPath
+            // Compare both paths in the same namespace, including Darwin's
+            // /var alias and symlinks above a not-yet-created destination.
+            let standardized = WebToolProtocolEmulator.resolvedPath(path)
             guard standardized == root || standardized.hasPrefix(root + "/") else { return nil }
             let rel = standardized == root ? "" : String(standardized.dropFirst(root.count + 1))
             return relativePath(from: scheme + rel)

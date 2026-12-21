@@ -26,7 +26,11 @@ package struct TurnArtifactsBlock: View {
                     .interfaceFont(size: 10, weight: .semibold)
                     .foregroundColor(Color.mimo.textMuted)
                 ForEach(artifacts, id: \.path) { artifact in
-                    row(artifact)
+                    // External moves do not change the message. Refresh only
+                    // visible rows without re-parsing the entire turn.
+                    TimelineView(.periodic(from: .now, by: 3)) { _ in
+                        row(artifact)
+                    }
                 }
             }
             .padding(.top, 4)
