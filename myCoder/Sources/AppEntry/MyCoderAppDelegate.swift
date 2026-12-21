@@ -66,7 +66,7 @@ final class MyCoderAppDelegate: NSObject, NSApplicationDelegate {
     /// - What: Живая работа при выходе: сначала спросить — пауза или остановка (owner report 2026-12-07). Без генерации и активных целей выход мгновенный, как раньше.
     /// - Dependencies: NSApplication, AppWindowRegistry, ApplicationQuitGate, GoalStore, AppTerminationLogic.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if quitGate.awaitsConfirmation { return .terminateLater }
+        if quitGate.hasPendingDecision { return .terminateLater }
         var states = windows.liveStates()
         // Compatibility owner may still hold an API turn before the first
         // actual window registers. It cannot stand in for the whole registry.
@@ -97,7 +97,10 @@ final class MyCoderAppDelegate: NSObject, NSApplicationDelegate {
                     sender.reply(toApplicationShouldTerminate: false)
                     return
                 }
-                guard self.quitGate.consume(token) else { return }
+                guard self.quitGate.beginReply(token) else { return }
+                // Notifications below invoke arbitrary observers synchronously.
+                // Keep one quit reservation through them and the AppKit reply.
+                defer { self.quitGate.finishReply(token) }
                 if choice != .cancel {
                     let reason = AppTerminationLogic.stoppedOnExitReason(language: language)
                     _ = AppTerminationLogic.apply(

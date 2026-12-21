@@ -245,7 +245,7 @@ extension ProjectWebToolExecutor {
     /// - Output: String
     /// - What: Message fed back to the model when the access gate blocks a tool. Includes the tool name and the level that is required, so the model can report the limitation honestly instead of silently skipping work. Live 2026-09-12 (last chat): a blocked `run_command` ended the task in a dead-end — the model had no read-only alternative to fall back on. The message now names the concrete fallback so the model can continue instead of stalling.
     /// - Dependencies: `WebToolCall`, `WebToolAccessGate.outOfProjectPath`, `Ask`, `WebToolAccessGate.isMutating`, `Tell`, `AccessLevel`
-    package func approvalMessage(for call: WebToolCall) -> String {
+    package func approvalMessage(for call: WebToolCall, accessLevel current: AccessLevel? = nil) -> String {
         if let path = WebToolAccessGate.outOfProjectPath(for: call, projectRoot: projectRoot) {
             return "\(call.name) requires approval to access \(path), which is outside the project folder \(projectRoot); not executed. Ask the user to allow that folder, or work inside \(projectRoot)."
         }
@@ -253,7 +253,7 @@ extension ProjectWebToolExecutor {
         if let source = untrustedSources.firstSource, WebToolAccessGate.isMutating(call) {
             return "\(call.name) requires the user's approval: this turn read an external source (\(source)), so changes are not applied automatically; not executed. Tell the user what you intend to change and why."
         }
-        let base = "\(call.name) requires approval (AccessLevel: \(accessLevel.rawValue)); not executed"
+        let base = "\(call.name) requires approval (AccessLevel: \((current ?? accessLevel).rawValue)); not executed"
         guard WebEmulatedTool(rawValue: call.name) == .runCommand else { return base }
         return base + ". Read-only commands (cat, grep, head, tail, sed print, git log/diff/status, ls, wc) run WITHOUT approval — re-issue one of those instead, or page files with read_file offset/limit."
     }

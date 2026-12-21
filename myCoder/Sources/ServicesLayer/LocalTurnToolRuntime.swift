@@ -181,9 +181,19 @@ package final class LocalTurnToolRuntime {
         let key = DirectTurnEngineState.fingerprint(call)
         let approved = state.approvedCalls.contains(key)
         let destructive = state.destructiveApproved.contains(key)
-        let result = approved
-            ? await executor.execute(call, userApproved: true, destructiveCardApproved: destructive)
-            : await executor.execute(call)
+        let result: String
+        if approved {
+            result = await executor.execute(call, userApproved: true, destructiveCardApproved: destructive)
+        } else {
+            let outcome = await executor.executeAutomatically(call, liveAccessLevel: {
+                guard !Task.isCancelled, self.turn.map(self.phases.isActive) != false else { return nil }
+                return self.accessLevel()
+            })
+            switch outcome {
+            case .admissionRefused(let refusal): return refusal
+            case .result(let output): result = output
+            }
+        }
         state.repeatCache.record(call: call, result: result)
         return result
     }

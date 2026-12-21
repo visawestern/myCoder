@@ -8,9 +8,14 @@ struct ApplicationQuitGate {
         case confirm(UUID)
     }
 
-    private var pending: UUID?
+    private enum Reservation {
+        case confirming(UUID)
+        case replying(UUID)
+    }
 
-    var awaitsConfirmation: Bool { pending != nil }
+    private var reservation: Reservation?
+
+    var hasPendingDecision: Bool { reservation != nil }
 
     /// - Input: generation snapshots from every live window owner.
     /// - Output: whether any window still has live generation.
@@ -25,20 +30,31 @@ struct ApplicationQuitGate {
     /// - What: reserves one in-flight confirmation before scheduling the sheet.
     /// - Dependencies: UUID.
     mutating func request(needsConfirmation: Bool) -> Request {
-        guard pending == nil else { return .existingConfirmation }
+        guard reservation == nil else { return .existingConfirmation }
         guard needsConfirmation else { return .immediate }
         let token = UUID()
-        pending = token
+        reservation = .confirming(token)
         return .confirm(token)
     }
 
     /// - Input: token attached to a sheet reply.
     /// - Output: true only for the current confirmation's first reply.
-    /// - What: stale or duplicate sheet completions cannot apply another user's action.
-    /// - Dependencies: UUID.
-    mutating func consume(_ token: UUID) -> Bool {
-        guard pending == token else { return false }
-        pending = nil
+    /// - What: accepts it once without releasing the gate during synchronous effects.
+    /// - Dependencies: Reservation, UUID.
+    mutating func beginReply(_ token: UUID) -> Bool {
+        guard case .confirming(let current) = reservation, current == token else { return false }
+        reservation = .replying(token)
+        return true
+    }
+
+    /// - Input: the token whose effects and AppKit reply have returned.
+    /// - Output: true only when releasing that same in-progress reply.
+    /// - What: stale or duplicate completions cannot release a new confirmation.
+    /// - Dependencies: Reservation, UUID.
+    @discardableResult
+    mutating func finishReply(_ token: UUID) -> Bool {
+        guard case .replying(let current) = reservation, current == token else { return false }
+        reservation = nil
         return true
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
@@ -60,6 +61,45 @@ struct HeadlessDirectTurnsTests {
             #expect(messages.last?.isFinished == true)
             #expect(phases.phase(for: id) == .finished)
         }
+    }
+
+    @Test(arguments: [false, true])
+    func cancelledBeforeFirstWriteLeavesNoSQLiteRow(cancelDuringPhasePublication: Bool) async throws {
+        let home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("headless-first-write-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer {
+            AppLog.attempt("Remove headless first-write fixture") {
+                try FileManager.default.removeItem(at: home)
+            }
+        }
+        let manager = DatabaseManager(preparingAt: home.appendingPathComponent("fixture.sqlite"))
+        let db = DatabaseBridge(db: manager)
+        db.createSession(id: "A", projectId: ChatSession.standaloneProjectKey, title: "A", directory: "")
+        let turns = HeadlessDirectTurns()
+        let phases = TurnPhaseCenter()
+        let (accepted, transportCalls) = await Task { @MainActor in
+            if cancelDuringPhasePublication {
+                withObservationTracking { _ = phases.phase(for: "A") } onChange: {
+                    withUnsafeCurrentTask { $0?.cancel() }
+                }
+            } else {
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+            var started = 0
+            let receipt = turns.start(sessionID: "A", model: "control", message: "question-A",
+                                      systemPrompt: nil, bridge: db, phases: phases) { _ in
+                started += 1
+                return Stub(reply: "A", wait: false)
+            }
+            return (receipt != nil, started)
+        }.value
+        try await drain(turns, id: "A")
+        #expect(!accepted)
+        #expect(transportCalls == 0)
+        #expect(db.loadMessages(sessionId: "A").map(\.content).isEmpty)
+        #expect(!turns.isRunning("A"))
+        #expect(phases.phase(for: "A") == (cancelDuringPhasePublication ? .cancelled : nil))
     }
 
     @Test func stopIsScopedAndDoesNotCompleteAsAnswer() async throws {

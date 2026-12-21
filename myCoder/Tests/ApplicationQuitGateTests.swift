@@ -17,34 +17,52 @@ struct ApplicationQuitGateTests {
             Issue.record("A generating background window must defer quit")
             return
         }
-        #expect(gate.awaitsConfirmation)
+        #expect(gate.hasPendingDecision)
         let repeated = gate.request(needsConfirmation: false)
         #expect(repeated == .existingConfirmation)
-        let wrongReply = gate.consume(UUID())
-        let firstReply = gate.consume(token)
+        let wrongReply = gate.beginReply(UUID())
+        let firstReply = gate.beginReply(token)
         #expect(!wrongReply)
         #expect(firstReply)
-        #expect(!gate.awaitsConfirmation)
-        let duplicateReply = gate.consume(token)
-        let idleRequest = gate.request(needsConfirmation: false)
+        #expect(gate.hasPendingDecision)
+        let activeReentry = gate.request(needsConfirmation: true)
+        let idleReentry = gate.request(needsConfirmation: false)
+        let duplicateReply = gate.beginReply(token)
+        let unrelatedFinish = gate.finishReply(UUID())
+        let finish = gate.finishReply(token)
+        #expect(activeReentry == .existingConfirmation)
+        #expect(idleReentry == .existingConfirmation)
         #expect(!duplicateReply)
+        #expect(!unrelatedFinish)
+        #expect(finish)
+        #expect(!gate.hasPendingDecision)
+        let duplicateFinish = gate.finishReply(token)
+        let idleRequest = gate.request(needsConfirmation: false)
+        #expect(!duplicateFinish)
         #expect(idleRequest == .immediate)
     }
 
     @Test func oldSheetCannotConsumeNewQuitDecision() {
         var gate = ApplicationQuitGate()
         guard case .confirm(let previous) = gate.request(needsConfirmation: true),
-              gate.consume(previous),
+              gate.beginReply(previous),
+              gate.finishReply(previous),
               case .confirm(let current) = gate.request(needsConfirmation: true) else {
             Issue.record("Each finished decision must release the gate for the next attempt")
             return
         }
         #expect(previous != current)
-        let staleReply = gate.consume(previous)
+        let staleReply = gate.beginReply(previous)
         #expect(!staleReply)
-        #expect(gate.awaitsConfirmation)
-        let currentReply = gate.consume(current)
+        let staleFinishBeforeReply = gate.finishReply(previous)
+        #expect(!staleFinishBeforeReply)
+        #expect(gate.hasPendingDecision)
+        let currentReply = gate.beginReply(current)
         #expect(currentReply)
-        #expect(!gate.awaitsConfirmation)
+        let staleFinishDuringReply = gate.finishReply(previous)
+        let currentFinish = gate.finishReply(current)
+        #expect(!staleFinishDuringReply)
+        #expect(currentFinish)
+        #expect(!gate.hasPendingDecision)
     }
 }

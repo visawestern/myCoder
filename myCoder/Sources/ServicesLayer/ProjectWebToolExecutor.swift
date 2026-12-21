@@ -173,32 +173,63 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
     /// - Dependencies: `GitToolPolicy`, `ProjectToolRuleGate`,
     ///   `WebToolAccessGate`.
     package func execute(_ call: WebToolCall) async -> String {
-        // Host git policy runs before everything: a guarded action without a
-        // direct user verdict, or git through run_command, must never execute
-        // or even reach an approval card.
+        await executeAutomatically(call, liveAccessLevel: nil).text
+    }
+
+    /// A refusal from a changed permission or stopped turn is not a tool
+    /// result: the caller must not cache it over a later explicit verdict.
+    enum AutomaticExecution {
+        case result(String)
+        case admissionRefused(String)
+
+        var text: String {
+            switch self {
+            case .result(let text), .admissionRefused(let text): return text
+            }
+        }
+    }
+
+    /// - Input: call and optional late read of the active turn's permission.
+    /// - Output: normal tool result or a refusal before dispatch.
+    /// - What: the snapshot and current permission must both allow automatic
+    ///   execution. An explicit per-call verdict uses the separate entry point.
+    /// - Dependencies: host git/project gates, WebToolAccessGate, run.
+    func executeAutomatically(
+        _ call: WebToolCall,
+        liveAccessLevel: (@MainActor () -> AccessLevel?)?
+    ) async -> AutomaticExecution {
+        // Keep the original ordering of the host git, project rules,
+        // projectless prompt and captured access gates.
         if let refusal = GitToolPolicy.refusal(call: call, hasDirectUserApproval: false) {
-            return refusal
+            return .result(refusal)
         }
-        // Project rules run next: a call the project forbids ("only git
-        // commit and git push") must never reach the user as an approval card
-        // or execute a side effect.
         if let refusal = ProjectToolRuleGate.refusal(call: call, projectRoot: projectRoot) {
-            return refusal
+            return .result(refusal)
         }
-        // The project gate runs before any side effect AND before the access
-        // prompt: asking the user to allow a write that cannot legally happen
-        // would be noise. A projectless chat must never touch disk.
         if let refusal = await projectlessWriteRefusal(for: call) {
-            return refusal
+            return .result(refusal)
         }
-        // The access gate runs before any side effect: a gated tool is never
-        // executed, it is reported back to the model as needing approval.
-        // NOTE: when the driver already collected an Allow verdict it calls
-        // execute(_:userApproved:) — this gate must not fire twice (F4).
         if needsApproval(for: call) {
-            return approvalMessage(for: call)
+            return .result(approvalMessage(for: call))
         }
-        return await run(call)
+        if let liveAccessLevel {
+            // Check after asynchronous preflight, at the actual automatic
+            // dispatch boundary. A later grant cannot relax the snapshot above.
+            guard let current = await liveAccessLevel(), !Task.isCancelled else {
+                return .admissionRefused(ToolCallSkipReason.cancelled.text)
+            }
+            if current != accessLevel {
+                switch WebToolAccessGate.permission(
+                    for: call, accessLevel: current, projectRoot: projectRoot,
+                    afterExternalRead: untrustedSources.hasExternalRead
+                ) {
+                case .allow: break
+                case .blocked(let reason): return .admissionRefused(reason)
+                case .requireApproval: return .admissionRefused(approvalMessage(for: call, accessLevel: current))
+                }
+            }
+        }
+        return .result(await run(call))
     }
 
     /// Исполнить вызов после ответа пользователя на карточку.

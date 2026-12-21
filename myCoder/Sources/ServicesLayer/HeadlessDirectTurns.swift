@@ -39,11 +39,24 @@ package final class HeadlessDirectTurns {
     package func start(sessionID: String, model: String, message: String, systemPrompt: String?,
                        bridge: DatabaseBridge, phases: TurnPhaseCenter,
                        transport: @MainActor (TurnPhaseCenter.Turn) -> any ChatTransport) -> Receipt? {
-        guard !sessionID.isEmpty, !model.isEmpty, !isRunning(sessionID),
+        guard !Task.isCancelled, !sessionID.isEmpty, !model.isEmpty, !isRunning(sessionID),
               phases.phase(for: sessionID)?.isActive != true else { return nil }
         let user = Message(role: .user, content: message, isFinished: true)
         let history = bridge.loadMessages(sessionId: sessionID)
-        guard bridge.saveMessageReportingFailure(user, sessionId: sessionID) else { return nil }
+        guard !Task.isCancelled, !isRunning(sessionID),
+              phases.phase(for: sessionID)?.isActive != true else { return nil }
+        let receipt = Receipt()
+        let turn = phases.begin(sessionID: sessionID, assistantID: receipt.assistantID)
+        // Publishing the phase is synchronous: a subscriber can retire the
+        // attempt or cancel this request before its first history write.
+        guard phases.isActive(turn), !Task.isCancelled else {
+            phases.move(to: .cancelled, for: turn)
+            return nil
+        }
+        guard bridge.saveMessageReportingFailure(user, sessionId: sessionID) else {
+            phases.move(to: .failed(reason: "Could not save user message"), for: turn)
+            return nil
+        }
         let compacted = ConversationCompactionLogic.historyForModel(history + [user])
         let prior = DirectHistorySelectionLogic.priorTurns(from: compacted, currentUserMessageID: user.id)
         let messages = ChatHistoryBuilder.messages(
@@ -51,8 +64,6 @@ package final class HeadlessDirectTurns {
                 ChatHistoryBuilder.Turn(role: $0.role == .assistant ? "assistant" : "user",
                                         content: $0.content, isFinished: $0.isFinished)
             }, userText: message)
-        let receipt = Receipt()
-        let turn = phases.begin(sessionID: sessionID, assistantID: receipt.assistantID)
         let stream = transport(turn)
         jobs[sessionID] = Task {
             defer { jobs[sessionID] = nil }
