@@ -178,23 +178,17 @@ extension MessageStore {
     /// - Input: `sessionId` — String, `limit` — Int?
     /// - Output: нет
     /// - What: Replace a middle window with the newest tail again (the scroll-to- bottom button after a jump).
-    /// - Dependencies: `MessageHistoryBridging.persistInterruptedTurns`, `InterruptedTurnRepairLogic.repaired`, `SessionFeed`, `UserMessageIndexLogic.merging`
+    /// - Dependencies: `recoverHistoryTail`, `protectedHistoryIDs`, `SessionFeed`, `UserMessageIndexLogic.merging`
     package func resetToTail(sessionId: String, limit: Int? = nil) {
         streamingWriter.flushAll()
         guard currentSessionID == sessionId else { return }
         let rawMessages = dbBridge.loadMessageTail(sessionId: sessionId, take: limit)
-        let unsaved = unacknowledgedHistoryIDs(sessionID: sessionId)
-        let rows = (feeds[sessionId]?.messages ?? []) + (feeds[sessionId]?.detachedStreaming ?? [])
-        let protectedRows = rows.filter { $0.isStreaming || unsaved.contains($0.id) }
-        let protectedIDs = Set(protectedRows.map(\.id))
-        let repairedMessages = rawMessages.map { message in
-            unsaved.contains(message.id) ? message : InterruptedTurnRepairLogic.repaired(message)
-        }
-        dbBridge.persistInterruptedTurns(
-            original: rawMessages, repaired: repairedMessages, excluding: protectedIDs, sessionId: sessionId
-        )
-        // Живой стрим не хороним DB-копией: in-memory стримящие строки
-        // поверх отремонтированного хвоста, как в loadFromDatabase.
+        let (repairedMessages, protectedAtRead) = recoverHistoryTail(rawMessages, sessionID: sessionId)
+        objectWillChange.send()
+        guard currentSessionID == sessionId else { return }
+        let preserve = protectedAtRead.union(protectedHistoryIDs(sessionID: sessionId))
+        var feed = feeds[sessionId] ?? SessionFeed()
+        let protectedRows = (feed.messages + feed.detachedStreaming).filter { preserve.contains($0.id) }
         let liveByID = Dictionary(protectedRows.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
         var mergedMessages = repairedMessages
         for index in mergedMessages.indices {
@@ -207,8 +201,6 @@ extension MessageStore {
         for message in protectedRows where mergedIDs.insert(message.id).inserted {
             mergedMessages.append(liveByID[message.id] ?? message)
         }
-        objectWillChange.send()
-        var feed = feeds[sessionId] ?? SessionFeed()
         feed.messages = mergedMessages
         feed.detachedStreaming = []
         let totalCount = dbBridge.messageCount(sessionId: sessionId)

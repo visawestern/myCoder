@@ -29,17 +29,19 @@ extension ChatPanelView {
         let apiKey = primary.apiKey
         let model = primary.model
         let phases = appState.environment.turnPhases
-        guard phases.isActive(turn), !Task.isCancelled else { return }
+        guard turn.assistantID == assistantID, turn.sessionID == sendSessionID,
+              phases.isActive(turn), !Task.isCancelled else { return }
         let rotationPresentation = appState.environment.directRotationPresentation
         rotationPresentation.capture(providerID: primary.providerID, modelID: primary.model, turn: turn, phases: phases)
         defer { rotationPresentation.release(turn: turn) }
         defer {
-            if Task.isCancelled, appState.endGeneration(turn, phase: .cancelled) {
-                messageStore.setFinished(id: assistantID)
-                if currentAssistantMessageID == assistantID {
-                    appState.isLoading = false
-                    currentAssistantMessageID = nil
+            if Task.isCancelled {
+                let buffer = currentAssistantTurn == turn ? streamingText : ""
+                _ = commitOpenAIDirectReply(for: turn, terminal: .cancelled) { row in
+                    MessageResponseMergeLogic.finalizeStoppedResponse(
+                        &row, streamingText: buffer, placeholder: L.t(AppLocalizationKey.locGenerationStopped))
                 }
+                clearOpenAIDirectPresentation(for: turn)
             }
         }
         // Prior turns = everything strictly before the current user message.
@@ -203,15 +205,7 @@ extension ChatPanelView {
             let settled = await MainActor.run {
                 guard self.appState.environment.turnPhases.isActive(turn), !Task.isCancelled else { return false }
                 let reasoning = DirectChatClient.mergedReasoning(engineState.reasoningChunks)
-                // This presentation receipt must match the feed chosen by update.
-                // A detached or missing row can still take the old write path below.
-                let ownsAssistantRow = finishesTurn && turn.sessionID != nil && turn.assistantID == assistantID
-                    && turn.sessionID == sendSessionID
-                    && self.messageStore.locateFeedMessage(id: assistantID)?.0 == turn.sessionID
-                var didWriteOwnAssistant = false
-                self.messageStore.update(id: assistantID) { msg in
-                    // A synchronous change notification may have replaced the captured row.
-                    didWriteOwnAssistant = ownsAssistantRow && msg.id == assistantID && msg.role == .assistant
+                let committed = self.commitOpenAIDirectReply(for: turn, terminal: finishesTurn ? .finished : nil) { msg in
                     msg.content = ToolProtocolStripping.visibleText(from: engineState.finalText)
                     msg.usage = engineState.finalUsage
                     msg.rawResponses = engineState.allRawEvents.isEmpty ? nil : engineState.allRawEvents
@@ -224,19 +218,13 @@ extension ChatPanelView {
                     msg.setStreaming(false)
                 }
                 if finishesTurn {
-                    let accepted = self.appState.endGeneration(turn)
-                    if completion == .finalAnswer, accepted, didWriteOwnAssistant,
-                       let winner = transport.lastSuccessfulAssignment() {
+                    if completion == .finalAnswer, committed, let winner = transport.lastSuccessfulAssignment() {
                         rotationPresentation.recordCompleted(winner, for: turn, didWriteOwnAssistant: true, phases: phases)
                     }
-                    if self.currentAssistantMessageID == assistantID {
-                        self.appState.isLoading = false
-                        self.streamingText = ""
-                        self.currentAssistantMessageID = nil
-                    }
+                    self.clearOpenAIDirectPresentation(for: turn)
                 }
-                // Успешный ответ прямой модели — звук завершения, если нет
-                // работающей цели (запрос 2026-11-13).
+                // A superseded attempt does not announce success for its successor.
+                guard committed, phases.turn(for: turn.sessionID) == turn else { return false }
                 self.playCompletionSoundIfIdle()
                 return true
             }
@@ -247,11 +235,10 @@ extension ChatPanelView {
             let terminal: TurnPhase = cancelled ? .cancelled : .failed(reason: error.localizedDescription)
             await MainActor.run {
                 guard self.appState.environment.turnPhases.isActive(turn) else { return }
-                if finishesTurn || cancelled { self.appState.endGeneration(turn, phase: terminal) }
+                let closesTurn = finishesTurn || cancelled
                 if cancelled {
-                    // Stop pressed: keep whatever already streamed in
-                    // instead of replacing it with an error. Начатые, но не
-                    // завершённые вызовы честно помечаются отменой.
+                    // Keep the owner's partial reply and finish its pending tool
+                    // rows before notifying terminal observers of this attempt.
                     let unfinished = engineState.startedCalls.keys.filter {
                         !engineState.finishedCalls.contains($0)
                     }
@@ -261,27 +248,57 @@ extension ChatPanelView {
                             settingResult: ToolCallSkipReason.cancelled.text,
                             callID: callID)
                     }
-                    self.messageStore.update(id: assistantID) { msg in
+                    let buffer = self.currentAssistantTurn == turn ? self.streamingText : ""
+                    _ = self.commitOpenAIDirectReply(for: turn, terminal: .cancelled) { msg in
                         let parts = self.mergedDisplayParts(existing: msg.parts, into: engineState.timelineParts)
                         MessageResponseMergeLogic.finalizeStoppedResponse(
-                            &msg, streamingText: self.streamingText, finalText: engineState.finalText,
+                            &msg, streamingText: buffer, finalText: engineState.finalText,
                             placeholder: L.t(AppLocalizationKey.locGenerationStopped), replacementParts: parts)
                     }
                 } else {
-                    self.messageStore.update(id: assistantID) { msg in
+                    _ = self.commitOpenAIDirectReply(for: turn, terminal: closesTurn ? terminal : nil) { msg in
                         msg.content = "Local model error: \(error.localizedDescription)"
                         msg.isFinished = true
                         msg.setStreaming(false)
                     }
                 }
-                if (finishesTurn || cancelled), self.currentAssistantMessageID == assistantID {
-                    self.appState.isLoading = false
-                    self.streamingText = ""
-                    self.currentAssistantMessageID = nil
-                }
+                if closesTurn { self.clearOpenAIDirectPresentation(for: turn) }
             }
             if let userTimeline { await recordDirectTiming(userTimeline, sessionID: sendSessionID, completed: false) }
         }
+    }
+
+    /// - Input: captured turn, optional terminal phase and reply fields.
+    /// - Output: the current attempt's successful row delivery receipt.
+    /// - What: commits the exact assistant before publishing a terminal phase;
+    ///   a per-role writer without a terminal phase leaves the parent active.
+    /// - Dependencies: MessageStore, AppState.endGeneration.
+    @MainActor
+    private func commitOpenAIDirectReply(
+        for turn: TurnPhaseCenter.Turn, terminal: TurnPhase?, fill: (inout Message) -> Void
+    ) -> Bool {
+        let phases = appState.environment.turnPhases
+        if let terminal {
+            return messageStore.deliverTerminalAssistantReply(
+                for: turn, phases: phases, finish: { appState.endGeneration($0, phase: terminal) }, fill: fill)
+        }
+        return messageStore.updateLiveAssistantReply(for: turn, phases: phases, fill: fill)
+    }
+
+    /// - Input: the turn which attempted terminal delivery.
+    /// - Output: none; clears only the matching panel buffer.
+    /// - What: a terminal observer may synchronously install a same-row retry.
+    ///   Its turn identity, text and loading state must not be cleared here.
+    /// - Dependencies: TurnPhaseCenter, currentAssistantTurn.
+    @MainActor
+    private func clearOpenAIDirectPresentation(for turn: TurnPhaseCenter.Turn) {
+        let phases = appState.environment.turnPhases
+        guard currentAssistantTurn == turn, phases.turn(for: turn.sessionID) == turn,
+              !phases.isActive(turn) else { return }
+        streamingText = ""
+        currentAssistantMessageID = nil
+        currentAssistantTurn = nil
+        appState.isLoading = false
     }
 
     /// - Input: one turn's timer, its captured session, and commit outcome.

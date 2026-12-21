@@ -158,10 +158,27 @@ extension MessageStore {
         return applied
     }
 
-    /// - Input: the exact turn, its phase owner, a finalization action, and the reply fields.
-    /// - Output: true only if its assistant row accepted the reply and its own phase closed.
-    /// - What: presents the terminal row before emitting phase completion; never updates the selected chat by ID alone.
+    /// - Input: the exact live turn and its owning assistant row mutation.
+    /// - Output: true only when its scoped row accepted the update and the attempt remains live.
+    /// - What: lets a routed writer update its reply without closing the whole turn.
     /// - Dependencies: `applyLiveAssistantUpdate`, `TurnPhaseCenter.isActive`.
+    @MainActor
+    package func updateLiveAssistantReply(
+        for turn: TurnPhaseCenter.Turn, phases: TurnPhaseCenter, fill: (inout Message) -> Void
+    ) -> Bool {
+        guard phases.isActive(turn), let id = turn.assistantID else { return false }
+        var applied = false
+        applyLiveAssistantUpdate(id: id, turn: turn, phases: phases) { row in
+            fill(&row)
+            applied = true
+        }
+        return applied && phases.isActive(turn)
+    }
+
+    /// - Input: the exact turn, its phase owner, a finalization action, and the reply fields.
+    /// - Output: true only if its row accepted the reply and its finalization receipt is still current.
+    /// - What: presents the terminal row before emitting phase completion; never updates the selected chat by ID alone.
+    /// - Dependencies: `updateLiveAssistantReply`, `TurnPhaseCenter.isActive`.
     @MainActor
     package func deliverTerminalAssistantReply(
         for turn: TurnPhaseCenter.Turn,
@@ -169,17 +186,14 @@ extension MessageStore {
         finish: (TurnPhaseCenter.Turn) -> Bool,
         fill: (inout Message) -> Void
     ) -> Bool {
-        guard phases.isActive(turn), let id = turn.assistantID else { return false }
-        var applied = false
-        applyLiveAssistantUpdate(id: id, turn: turn, phases: phases) { row in
+        let applied = updateLiveAssistantReply(for: turn, phases: phases) { row in
             fill(&row)
             row.isFinished = true
             row.setStreaming(false)
-            applied = true
         }
         guard phases.isActive(turn) else { return false }
         let closed = finish(turn)
-        return applied && closed
+        return applied && closed && phases.turn(for: turn.sessionID) == turn && !phases.isActive(turn)
     }
 
     /// - Input: the destination row ID, its originating turn, phase owner, and mutation.

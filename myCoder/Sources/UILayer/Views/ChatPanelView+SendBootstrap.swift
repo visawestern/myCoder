@@ -65,7 +65,8 @@ extension ChatPanelView {
         phase: TurnPhase,
         contextAssemblyReport: ContextAssemblyReport?
     ) {
-        guard let assistantID = turn.assistantID else { return }
+        let phases = appState.environment.turnPhases
+        guard let assistantID = turn.assistantID, phases.isActive(turn) else { return }
         let sessionID = turn.sessionID
         currentAssistantTurn = turn
         currentAssistantMessageID = assistantID
@@ -80,10 +81,8 @@ extension ChatPanelView {
                 to: sessionID
             )
         } else {
-            messageStore.update(id: assistantID, in: sessionID) { message in
-                message.content = ""
-                message.isFinished = false
-                message.setStreaming(phase.isActive)
+            _ = messageStore.updateLiveAssistantReply(for: turn, phases: phases) { message in
+                message.beginRetry(isStreaming: phase.isActive)
                 if let contextAssemblyReport {
                     MessageResponseMergeLogic.upsertContextAssemblyPart(
                         &message.parts,

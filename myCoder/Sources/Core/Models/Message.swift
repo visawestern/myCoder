@@ -246,6 +246,17 @@ package struct Message: Identifiable, Sendable {
         setStreaming(false)
     }
 
+    /// - Input: whether the new attempt has an active streaming presentation.
+    /// - Output: a reused assistant row owned by a fresh attempt.
+    /// - What: a cancelled turn's durable interruption marker must not survive a retry.
+    /// - Dependencies: `setStreaming`.
+    package mutating func beginRetry(isStreaming: Bool) {
+        content = ""
+        isFinished = false
+        wasInterrupted = false
+        setStreaming(isStreaming)
+    }
+
     package init(id: String = UUID().uuidString, serverID: String? = nil, role: MessageRole, content: String, agentName: String? = nil, toolCalls: [ToolCall]? = nil, isStreaming: Bool = false, action: MessageAction? = nil, files: [FileInfo]? = nil, command: String? = nil, tokensAdded: Int? = nil, tokensRemoved: Int? = nil, parts: [MessagePartContent] = [], reasoning: String = "", reasoningSegments: [String] = [], isFinished: Bool = false, wasInterrupted: Bool = false, reasoningStartedAt: Date? = nil, reasoningEndedAt: Date? = nil, attachedImages: [ClipboardImage]? = nil, usage: UsageCapture? = nil, pendingApprovalID: String? = nil, pendingApprovalTool: String? = nil, pendingApprovalMessage: String? = nil, pendingApprovalIsDestructive: Bool = false, pendingApprovals: [PendingToolApproval] = [], sendInfo: MessageSendInfo? = nil, rawResponses: [String]? = nil, contextSummary: String? = nil, toolResultMeta: [String: ToolResultMeta] = [:], timestamp: Date = Date()) {
         self.id = id
         self.serverID = serverID

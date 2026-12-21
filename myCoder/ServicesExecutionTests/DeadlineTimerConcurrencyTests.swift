@@ -3,11 +3,10 @@ import Synchronization
 import Testing
 @testable import MyCoderServicesExecution
 
-/// Книга, п. 4.2: `DeadlineTimer` — одно из трёх оставшихся исключений
-/// `@unchecked Sendable` (ожидание срока на `NSCondition`). Тесты планируют
-/// сроки из многих потоков сразу и проверяют, что каждый срабатывает ровно
-/// один раз и в порядке сроков.
-@Suite("DeadlineTimer — исключение @unchecked (book 4.2)", .serialized, .timeLimit(.minutes(1)))
+/// Книга, п. 4.2: монотонные сроки обрабатывает отдельный поток.
+/// Проверяем, что параллельные записи не теряются, исполняются по сроку,
+/// а новый более ранний срок будит уже ожидающий поток.
+@Suite("DeadlineTimer — monotonic dedicated deadlines (book 4.2)", .serialized, .timeLimit(.minutes(1)))
 struct DeadlineTimerConcurrencyTests {
 
     @Test("1000 сроков из разных потоков: каждый срабатывает ровно один раз")
@@ -49,6 +48,8 @@ struct DeadlineTimerConcurrencyTests {
     func earlierDeadlineFiresFirst() async throws {
         let order = Mutex<[String]>([])
         DeadlineTimer.shared.schedule(after: 0.6) { order.withLock { $0.append("late") } }
+        // Allow the timer to enter its later wait before an earlier deadline arrives.
+        try await Task.sleep(for: .milliseconds(30))
         DeadlineTimer.shared.schedule(after: 0.1) { order.withLock { $0.append("early") } }
         try await Task.sleep(nanoseconds: 1_200_000_000)
         #expect(order.withLock { $0 } == ["early", "late"])

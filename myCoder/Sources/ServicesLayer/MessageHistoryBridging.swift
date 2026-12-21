@@ -99,16 +99,17 @@ package protocol InterruptedTurnRepairPersisting: MessageHistoryBridging {
 extension DatabaseBridge: InterruptedTurnRepairPersisting {}
 
 extension MessageHistoryBridging {
-    /// - Input: original and transformed messages, actual in-memory live IDs and session.
+    /// - Input: original and transformed messages, live IDs, owning chat and synchronous recheck.
     /// - Output: none; non-durable bridges and live messages are never written.
     /// - What: attempts bounded updates for dead turns, keeping an unchanged in-memory repair path.
     /// - Dependencies: `InterruptedTurnRepairLogic.storageRepair`, `InterruptedTurnRepairPersisting`.
     package func persistInterruptedTurns(
-        original: [Message], repaired: [Message], excluding liveIDs: Set<String>, sessionId: String
+        original: [Message], repaired: [Message], excluding liveIDs: Set<String>, sessionId: String,
+        mayRepair: (String) -> Bool
     ) {
         guard let storage = self as? any InterruptedTurnRepairPersisting else { return }
         for (before, after) in zip(original, repaired) where !liveIDs.contains(before.id) {
-            if let repair = InterruptedTurnRepairLogic.storageRepair(from: before, to: after) {
+            if let repair = InterruptedTurnRepairLogic.storageRepair(from: before, to: after), mayRepair(before.id) {
                 _ = storage.persistInterruptedTurnRepair(repair, sessionId: sessionId)
             }
         }

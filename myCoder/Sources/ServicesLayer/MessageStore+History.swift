@@ -8,6 +8,50 @@ import MyCoderStorage
 extension MessageStore {
     // MARK: - History
 
+    /// - Input: the exact persisted chat whose history is being read.
+    /// - Output: rows not replaceable by crash recovery or an older SQLite projection.
+    /// - What: a paused tool question is a live turn even when the row is not streaming.
+    /// - Dependencies: the bound window phase center and retained feed rows.
+    @MainActor
+    func protectedHistoryIDs(sessionID: String) -> Set<String> {
+        let feed = feeds[sessionID]
+        var ids = unacknowledgedHistoryIDs(sessionID: sessionID)
+        ids.formUnion(((feed?.messages ?? []) + (feed?.detachedStreaming ?? [])).lazy.filter(\.isStreaming).map(\.id))
+        if let id = activeHistoryAssistantID(sessionID: sessionID) { ids.insert(id) }
+        return ids
+    }
+
+    /// - Input: conversation in this history store's bound window.
+    /// - Output: exact assistant row of the active attempt, if assigned.
+    /// - What: rechecks the current receipt, rather than inferring liveness from a phase label.
+    /// - Dependencies: TurnPhaseCenter.
+    @MainActor
+    private func activeHistoryAssistantID(sessionID: String) -> String? {
+        guard let phases = historyTurnPhases, let turn = phases.turn(for: sessionID),
+              phases.isActive(turn) else { return nil }
+        return turn.assistantID
+    }
+
+    /// - Input: SQLite tail and its owning conversation.
+    /// - Output: the repaired display projection and the snapshots protected at read time.
+    /// - What: both tail entry points use the same live-row fence for local repair.
+    /// - Dependencies: protectedHistoryIDs, InterruptedTurnRepairLogic, MessageHistoryBridging.
+    @MainActor
+    func recoverHistoryTail(_ raw: [Message], sessionID: String) -> (messages: [Message], protectedIDs: Set<String>) {
+        let protectedIDs = protectedHistoryIDs(sessionID: sessionID)
+        let messages = raw.map {
+            protectedIDs.contains($0.id) ? $0 : InterruptedTurnRepairLogic.repaired($0)
+        }
+        dbBridge.persistInterruptedTurns(
+            original: raw, repaired: messages, excluding: protectedIDs, sessionId: sessionID,
+            mayRepair: { id in
+                activeHistoryAssistantID(sessionID: sessionID) != id
+                    && !unacknowledgedHistoryIDs(sessionID: sessionID).contains(id)
+            }
+        )
+        return (messages, protectedIDs)
+    }
+
     /// Загрузить сообщения сессии из локальной БД (вместо API).
     /// Грузит ХВОСТ (новейшие `limit`) — oldest-first прятал бы все новые
     /// сообщения, как только сессия перерастает страницу.
@@ -15,7 +59,7 @@ extension MessageStore {
     /// - Input: `sessionId` — String, `limit` — Int?
     /// - Output: нет
     /// - What: Загрузить сообщения сессии из локальной БД (вместо API). Грузит ХВОСТ (новейшие `limit`) — oldest-first прятал бы все новые сообщения, как только сессия перерастает страницу.
-    /// - Dependencies: `MessageHistoryBridging.persistInterruptedTurns`, `InterruptedTurnRepairLogic.repaired`, `SessionFeed`, `UserMessageIndexLogic.merging`
+    /// - Dependencies: `recoverHistoryTail`, `protectedHistoryIDs`, `SessionFeed`, `UserMessageIndexLogic.merging`
     package func loadFromDatabase(sessionId: String, limit: Int? = nil) {
         // История читается из БД — сначала сбросим отложенные записи, иначе
         // БД может оказаться старше уже показанного в памяти ответа.
@@ -26,23 +70,10 @@ extension MessageStore {
         // пересчёт windowStart как для хвоста делал новые строки недостижимыми.
         if feeds[sessionId]?.hasNewerMessages == true { return }
         let rawMessages = dbBridge.loadMessageTail(sessionId: sessionId, take: limit)
-        // Crash recovery must not finish the older disk copy of an answer
-        // whose newer snapshot already failed to save in this process.
-        let unacknowledgedAtRead = unacknowledgedHistoryIDs(sessionID: sessionId)
-        let liveStreamingIDs = Set(
-            ((feeds[sessionId]?.messages ?? []) + (feeds[sessionId]?.detachedStreaming ?? []))
-                .filter(\.isStreaming).map(\.id)
-        )
-        let loadedMessages = rawMessages.map { message in
-            unacknowledgedAtRead.contains(message.id) ? message : InterruptedTurnRepairLogic.repaired(message)
-        }
-        dbBridge.persistInterruptedTurns(
-            original: rawMessages, repaired: loadedMessages,
-            excluding: liveStreamingIDs.union(unacknowledgedAtRead), sessionId: sessionId
-        )
+        let (loadedMessages, protectedAtRead) = recoverHistoryTail(rawMessages, sessionID: sessionId)
 
         objectWillChange.send()
-        let retainUnsavedIDs = unacknowledgedAtRead.union(unacknowledgedHistoryIDs(sessionID: sessionId))
+        let retainIDs = protectedAtRead.union(protectedHistoryIDs(sessionID: sessionId))
         var feed = feeds[sessionId] ?? SessionFeed()
         if feed.messages.isEmpty {
             feed.messages = loadedMessages
@@ -54,7 +85,7 @@ extension MessageStore {
             )
             for message in loadedMessages {
                 if let index = indexByID[message.id] {
-                    if !feed.messages[index].isStreaming, !retainUnsavedIDs.contains(message.id) {
+                    if !retainIDs.contains(message.id) {
                         feed.messages[index] = message
                     }
                 } else {

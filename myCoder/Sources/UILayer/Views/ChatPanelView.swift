@@ -1,6 +1,8 @@
 import SwiftUI
 import AppKit
 
+import MyCoderServices
+
 /// - Input: `parts`; `result`; `callID` — какой вызов обновить.
 /// - Output: части, где результат вызова заменён.
 /// - What: находит toolCall с нужным id и подставляет новый результат.
@@ -128,8 +130,10 @@ package struct ChatPanelView: View {
     private let didEvaluateFeedBody: ((String?) -> Void)?
 
     @MainActor
-    package init(databaseBridge: DatabaseBridge) {
-        _messageStore = StateObject(wrappedValue: MessageStore(bridge: databaseBridge))
+    package init(databaseBridge: DatabaseBridge, historyTurnPhases: TurnPhaseCenter? = nil) {
+        _messageStore = StateObject(wrappedValue: MessageStore(
+            bridge: databaseBridge, historyTurnPhases: historyTurnPhases
+        ))
         didEvaluateFeedBody = nil
     }
 

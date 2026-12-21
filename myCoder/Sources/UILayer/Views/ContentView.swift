@@ -55,7 +55,8 @@ package struct ContentView: View {
                             // уходили бы в чужой проект.
                             .id(wizardPath)
                     } else {
-                        ChatPanelView(databaseBridge: appState.databaseBridge)
+                        ChatPanelView(databaseBridge: appState.databaseBridge,
+                                      historyTurnPhases: appState.environment.turnPhases)
                     }
                 }
                 // Консоль справа — оверлей поверх чата, а не колонка: открытие

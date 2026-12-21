@@ -151,9 +151,9 @@ struct ACPTerminalReplyOwnershipTests {
         }
         #expect(observerInstalled)
 
-        #expect(f.store.deliverTerminalAssistantReply(for: f.a, phases: f.phases, finish: f.finish) {
+        #expect(!f.store.deliverTerminalAssistantReply(for: f.a, phases: f.phases, finish: f.finish) {
             $0.content = "own answer"
-        })
+        }, "The reply was written, but the successor has already superseded its receipt")
 
         #expect(successor.map { f.phases.isActive($0) } == true)
         #expect(f.writes.map(\.sessionID) == ["a"])

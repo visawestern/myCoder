@@ -79,6 +79,8 @@ package class MessageStore: ObservableObject {
 
     // Database integration. Production uses the shared bridge; tests inject
     // a deterministic implementation of the narrow protocol above.
+    /// The phase source of the same app window that supplies the history bridge.
+    let historyTurnPhases: TurnPhaseCenter?
     private let injectedBridge: MessageHistoryBridging?
     package var dbBridge: MessageHistoryBridging {
         injectedBridge ?? DatabaseBridge.shared
@@ -143,7 +145,9 @@ package class MessageStore: ObservableObject {
     package init(maxVisible: Int = 100,
          pruneBuffer: Int = 30,
          streamingWriter: StreamingMessageWriter? = nil,
-         bridge: MessageHistoryBridging? = nil) {
+         bridge: MessageHistoryBridging? = nil,
+         historyTurnPhases: TurnPhaseCenter? = nil) {
+        self.historyTurnPhases = bridge == nil ? nil : historyTurnPhases
         self.injectedBridge = bridge
         self.maxVisible = maxVisible
         self.pruneBuffer = pruneBuffer
