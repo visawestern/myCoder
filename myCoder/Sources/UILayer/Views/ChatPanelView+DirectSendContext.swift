@@ -107,11 +107,11 @@ extension ChatPanelView {
                 let feedSources = ProjectMemoryExtraction.sourceMessages(
                     from: messageStore.messages(in: turnSessionID))
                 let miningSessionID = turnSessionID
+                let history = WindowChatHistory(database: appState.databaseBridge)
                 do {
                     let added = try await Task.detached(priority: .utility) { () throws -> [ProjectMemoryChunk] in
                         let tailSources = ProjectMemoryExtraction.sourceMessages(
-                            from: DatabaseBridge.shared.loadMessageTail(
-                                sessionId: miningSessionID, take: 200))
+                            from: history.tail(sessionID: miningSessionID, take: 200))
                         let tailIDs = Set(tailSources.map(\.id))
                         var combined = tailSources
                         combined.append(contentsOf: feedSources.filter { !tailIDs.contains($0.id) })

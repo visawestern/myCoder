@@ -212,10 +212,10 @@ extension AppState {
     @MainActor
     /// - Input: нет
     /// - Output: нет
-    /// - What: Reload the global project registry after Storage/Archive mutations so the sidebar reflects the action immediately instead of requiring a relaunch. Unknown registry rows remain non-destructive to workspaces.
-    /// - Dependencies: `ProjectRegistryStore.load`
+    /// - What: Reload this window's project registry so the sidebar reflects Storage/Archive mutations without a relaunch.
+    /// - Dependencies: `ProjectRegistryStore.load`, `databaseBridge`
     package func refreshProjectRegistry() {
-        projectRegistryEntries = ProjectRegistryStore.load()
+        projectRegistryEntries = ProjectRegistryStore.load(store: databaseBridge.db)
     }
 
     package var userDisplayName: String { UserProfileDisplay.displayName() }

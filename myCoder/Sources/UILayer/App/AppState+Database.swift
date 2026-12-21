@@ -10,33 +10,14 @@ extension AppState {
         databaseBridge
     }
     
-    /// Инициализация базы данных
+    /// Restore this scene from already opened storage. Process recovery
+    /// (migrations, maintenance, interrupted goals) is owned by AppEntry.
     @MainActor
     /// - Input: нет
     /// - Output: нет
-    /// - What: Инициализация базы данных
-    /// - Dependencies: `MyCoderAPIServer.appendLog`, `ProjectRegistryStore.importLegacyJSON`, `AppTerminationLogic.launchPauseReason`, `GoalStore.pauseActiveGoalsForLaunch`, `GoalService.notifyChanged`, `AppLog.append`
+    /// - What: Restore the current scene from its database without replaying process launch recovery.
+    /// - Dependencies: `loadProjectsFromDatabase`, `loadStandaloneSessionsIntoState`, `restoreLastWorkspace`.
     package func initializeDatabase() async {
-        MyCoderAPIServer.appendLog("🧭 initializeDatabase: start")
-        // 0. Projects live in the database. A legacy `projects.json` from an
-        //    older build is imported once (only into an empty `projects`
-        //    table) and archived, so no side registry survives.
-        ProjectRegistryStore.importLegacyJSON(homeDirectory: registryHomeDirectory)
-        // 1. Выполнить maintenance + авто-архивация
-        databaseBridge.db.performMaintenanceIfNeeded()
-        MyCoderAPIServer.appendLog("🧭 initializeDatabase: maintenance kicked off")
-        // Активные цели после перезапуска никем не выполняются: честно
-        // ставим их на паузу с причиной, иначе UI врёт «Выполняется»
-        // (owner report 2026-12-07).
-        let launchReason = AppTerminationLogic.launchPauseReason(language: appLanguage)
-        let pausedAtLaunch = GoalStore.pauseActiveGoalsForLaunch(
-            homeDirectory: registryHomeDirectory, reason: launchReason)
-        if pausedAtLaunch > 0 {
-            GoalService.notifyChanged()
-            MyCoderAPIServer.appendLog(
-                "🧭 goals paused at launch: \(pausedAtLaunch)")
-        }
-
         // 2. Загрузить проекты из БД
         await loadProjectsFromDatabase()
         MyCoderAPIServer.appendLog("🧭 initializeDatabase: projects loaded")

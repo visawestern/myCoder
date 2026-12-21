@@ -7,41 +7,33 @@ import Darwin
 
 @main
 struct MyCoderApp: App {
-    // Точка сборки (книга, п. 3.4): единственное окружение приложения
-    // держит живую консоль и файловый приёмник журналов чатов; других
-    // экземпляров консоли в процессе нет.
-    @StateObject private var appState = AppState(environment: AppEnvironment(
-        console: ChatConsole(
-            store: GenerationLogStore(),
-            fileSink: .appLogs(homeDirectory: FileManager.default.homeDirectoryForCurrentUser)),
-        markInterruptedTasks: true
-    ))
+    @StateObject private var process = MyCoderAppProcess()
+    private var appState: AppState { process.appState }
     @NSApplicationDelegateAdaptor(MyCoderAppDelegate.self) private var appDelegate
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
-                .environmentObject(appState)
-                .environment(appState.environment)
-                .environment(appState.uiServices)
-                .onAppear {
-                    __myCoderAppState = appState
-                    StuckCursorFix.install()
-                    appState.environment.events.install(appState: appState)
-                    MyCoderAPIServer.shared.start()
-                    // Архив промптов: импорт в фоне один раз (идемпотентен);
-                    // ход без импорта просто идёт без блока архива.
-                    let promptArchive = appState.environment.promptArchive
-                    DispatchQueue.global(qos: .utility).async {
-                        promptArchive.preloadIfNeeded()
+            WorkspaceWindowHost(registry: appDelegate.windows, makeState: { appState }) { sceneState in
+                ContentView()
+                    .onAppear {
+                        __myCoderAppState = appState
+                        StuckCursorFix.install()
+                        sceneState.environment.events.install(appState: sceneState)
+                        MyCoderAPIServer.shared.start()
+                        // Архив промптов: импорт в фоне один раз (идемпотентен);
+                        // ход без импорта просто идёт без блока архива.
+                        let promptArchive = sceneState.environment.promptArchive
+                        DispatchQueue.global(qos: .utility).async {
+                            promptArchive.preloadIfNeeded()
+                        }
+                        // Движок AntiBrowser НЕ стартует при запуске приложения:
+                        // он поднимается только по реальной надобности — вход в
+                        // веб-провайдер, веб-чат или спецпоиск (browser_fetch).
                     }
-                    // Движок AntiBrowser НЕ стартует при запуске приложения:
-                    // он поднимается только по реальной надобности — вход в
-                    // веб-провайдер, веб-чат или спецпоиск (browser_fetch).
-                }
-                .frame(minWidth: 900, idealWidth: 1200, maxWidth: .infinity,
-                       minHeight: 600, idealHeight: 750, maxHeight: .infinity)
-                .background(Color.mimo.background)
+                    .frame(minWidth: 900, idealWidth: 1200, maxWidth: .infinity,
+                           minHeight: 600, idealHeight: 750, maxHeight: .infinity)
+                    .background(Color.mimo.background)
+            }
         }
         .defaultSize(width: 1200, height: 750)
         // Компактная строка заголовка без системной надписи: вкладки чатов живут
@@ -61,7 +53,9 @@ struct MyCoderApp: App {
                 .keyboardShortcut("c", modifiers: .command)
 
                 Button(L.t(AppLocalizationKey.locPaste)) {
-                    _ = appState.uiServices.paste.performPaste()
+                    WindowPasteMenu.perform(forKeyWindow: NSApp?.keyWindow, coordinatorForWindow: {
+                        appDelegate.windows.state(for: $0)?.uiServices.paste
+                    })
                 }
                 .keyboardShortcut("v", modifiers: .command)
 
@@ -76,19 +70,22 @@ struct MyCoderApp: App {
             }
             CommandGroup(replacing: .newItem) {
                 Button(L.t(AppLocalizationKey.locNewTask)) {
-                    appState.startNewTask(in: appState.selectedWorkspace)
+                    AppWindowCommandRouter(registry: appDelegate.windows)
+                        .perform(.newTask, forKeyWindow: NSApp?.keyWindow)
                 }
                 .keyboardShortcut("n", modifiers: .command)
             }
             CommandMenu(L.t(AppLocalizationKey.locFind)) {
                 Button(L.t(AppLocalizationKey.locSearchTasks)) {
-                    appState.showSearch = true
+                    AppWindowCommandRouter(registry: appDelegate.windows)
+                        .perform(.showSearch, forKeyWindow: NSApp?.keyWindow)
                 }
                 .keyboardShortcut("k", modifiers: .command)
             }
             CommandMenu(L.t(AppLocalizationKey.locActions)) {
                 Button(L.t(AppLocalizationKey.locUndoLastFileChange)) {
-                    appState.undoLastAction()
+                    AppWindowCommandRouter(registry: appDelegate.windows)
+                        .perform(.undoLastFileChange, forKeyWindow: NSApp?.keyWindow)
                 }
                 .keyboardShortcut("z", modifiers: [.command, .option])
                 .disabled(appState.selectedSession == nil)

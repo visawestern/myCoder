@@ -1,0 +1,59 @@
+import Combine
+import Foundation
+
+/// Owns process startup, not selection changes in a workspace window.
+/// The primary `AppState` remains app-wide until scene routing is separated.
+final class MyCoderAppProcess: ObservableObject {
+    let appState: AppState
+    let objectWillChange: ObservableObjectPublisher
+    private let launch: AppLaunchCoordinator
+
+    @MainActor
+    init() {
+        let launch = AppLaunchCoordinator()
+        let isTesting = TestRunDetector.isRunningTests
+        let fileConsole = isTesting ? nil : ChatConsole(
+            store: GenerationLogStore(),
+            fileSink: .appLogs(homeDirectory: FileManager.default.homeDirectoryForCurrentUser))
+        let state = AppState(environment: AppEnvironment(
+            console: fileConsole,
+            markInterruptedTasks: !isTesting
+        ))
+        self.appState = state
+        // The App's menus still observe the exact publisher they did before
+        // the wrapper; no copy or notification relay changes their updates.
+        self.objectWillChange = state.objectWillChange
+        self.launch = launch
+
+        guard !isTesting else { return }
+        launch.startOnce(
+            recover: {
+                Self.recoverDatabase(home: state.registryHomeDirectory, database: state.databaseBridge.db,
+                                     language: state.appLanguage)
+            },
+            hydrate: { await state.initializeDatabase() },
+            reconnect: { state.restoreOptedInServerConnectionAfterLaunch() }
+        )
+    }
+
+    /// Process-only recovery must not run when a second window hydrates from
+    /// storage: an active goal might still be running in the first window.
+    /// - Input: registry home, owning database, current app language.
+    /// - Output: none.
+    /// - What: import legacy registry, schedule maintenance, and pause goals left running at relaunch.
+    /// - Dependencies: `ProjectRegistryStore`, `GoalStore`, `AppTerminationLogic`, `GoalService`.
+    @MainActor
+    private static func recoverDatabase(home: URL, database: DatabaseManager, language: AppLanguage) {
+        MyCoderAPIServer.appendLog("🧭 initializeDatabase: start")
+        ProjectRegistryStore.importLegacyJSON(homeDirectory: home, store: database)
+        database.performMaintenanceIfNeeded()
+        MyCoderAPIServer.appendLog("🧭 initializeDatabase: maintenance kicked off")
+
+        let reason = AppTerminationLogic.launchPauseReason(language: language)
+        let count = GoalStore.pauseActiveGoalsForLaunch(homeDirectory: home, reason: reason)
+        if count > 0 {
+            GoalService.notifyChanged()
+            MyCoderAPIServer.appendLog("🧭 goals paused at launch: \(count)")
+        }
+    }
+}

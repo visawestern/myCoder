@@ -112,14 +112,14 @@ jobs:
           mkdir -p logs/native-acceptance
           swift build --disable-sandbox --build-tests 2>&1 | tee logs/native-acceptance/build.log
 
-      - name: Native acceptance (3.2 / 7.3)
+      - name: Native acceptance (3.2 / 3.4 / 7.3)
         timeout-minutes: 10
         shell: bash
         run: |
           set -euo pipefail
           out="$PWD/logs/native-acceptance"
           suites=()
-          for suite in ChatFeedBodyIsolationTests ProviderHealthDotNativeTests; do
+          for suite in ChatFeedBodyIsolationTests ProviderHealthDotNativeTests AppWindowRegistrationTests WindowPasteMenuTests; do
             if [[ -f "myCoder/Tests/$suite.swift" ]]; then
               suites+=("$suite")
             elif [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]; then

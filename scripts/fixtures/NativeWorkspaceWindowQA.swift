@@ -1,0 +1,168 @@
+import AppKit
+import Darwin
+import Foundation
+import SwiftUI
+import MyCoderCore
+import MyCoderServices
+import MyCoderStorage
+import MyCoderTestSupport
+import MyCoderUI
+
+/// Standalone fixture, not linked into the shipped app. See the hosted-only
+/// runner: tests mount the production host from two ordinary SwiftUI scenes,
+/// without running ContentView's server and app-wide startup side effects.
+@main
+@MainActor
+struct NativeWorkspaceWindowQA: App {
+    @StateObject private var fixture = WindowSceneFixture()
+
+    var body: some Scene {
+        WindowGroup(id: "qa-workspace") {
+            WorkspaceWindowHost(registry: fixture.registry, makeState: { fixture.makeState() }) { state in
+                WindowFixtureView(state: state, fixture: fixture)
+            }
+            .frame(width: 560, height: 320)
+        }
+    }
+}
+
+@MainActor
+private struct WindowFixtureView: View {
+    let state: AppState
+    let fixture: WindowSceneFixture
+    @Environment(\.openWindow) private var openWindow
+    @EnvironmentObject private var mountedState: AppState
+    @Environment(AppEnvironment.self) private var mountedEnvironment
+
+    var body: some View {
+        Text(state.selectedSession?.title ?? "Synthetic scene")
+            .task {
+                guard mountedState === state, mountedEnvironment === state.environment else {
+                    fixture.fail("the scene root did not inject the state it registered")
+                }
+                fixture.sceneAppeared(state) { openWindow(id: "qa-workspace") }
+            }
+    }
+}
+
+@MainActor
+private final class WindowSceneFixture: ObservableObject {
+    let registry = AppWindowRegistry()
+    private let chatID = "same-synthetic-chat"
+    private var created = 0
+    private var appeared: [AppState] = []
+    private var startedAssertions = false
+
+    init() {
+        let env = ProcessInfo.processInfo.environment
+        let home = FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath().path
+        guard env["GITHUB_ACTIONS"] == "true", env["RUNNER_OS"] == "macOS",
+              env["RUNNER_ENVIRONMENT"] == "github-hosted", env["MIMO_TEST_MODE"] == "1",
+              TestRunDetector.isRunningTests, let expected = env["MYCODER_QA_ISOLATED_HOME"],
+              expected == env["HOME"], expected == env["CFFIXED_USER_HOME"],
+              !expected.isEmpty, home == URL(fileURLWithPath: expected).resolvingSymlinksInPath().path else {
+            fail("native scene fixture requires a verified disposable hosted home")
+        }
+    }
+
+    /// - Input: SwiftUI request for state of a new actual scene.
+    /// - Output: AppState using a separate synthetic in-memory database.
+    /// - What: creates a fixture only when the production host asks for its owner.
+    /// - Dependencies: AppState, DatabaseBridge, TestDefaults.
+    func makeState() -> AppState {
+        created += 1
+        guard created <= 2 else { fail("the state factory ran more than once per scene") }
+        let name = "scene-" + String(created)
+        let bridge = DatabaseBridge(db: .createInMemory())
+        bridge.createSession(id: chatID, projectId: ChatSession.standaloneProjectKey,
+                             title: name, directory: ChatSession.standaloneProjectKey)
+        guard bridge.sessionExistence(id: chatID) == true else { fail("fixture chat was not seeded") }
+        let owner = AppState(defaults: TestDefaults(name), databaseBridge: bridge)
+        owner.selectedSession = ChatSession(id: chatID, title: name, directory: ChatSession.standaloneProjectKey)
+        return owner
+    }
+
+    /// - Input: mounted scene owner and the toolkit's window-opening action.
+    /// - Output: none; begins assertions once two scene roots appear.
+    /// - What: requests a second actual window, not a manually-created NSWindow.
+    /// - Dependencies: SwiftUI OpenWindowAction, AppWindowRegistration.
+    func sceneAppeared(_ state: AppState, openSecond: () -> Void) {
+        guard !appeared.contains(where: { $0 === state }) else { return }
+        appeared.append(state)
+        if appeared.count == 1 {
+            openSecond()
+        } else if appeared.count == 2 && !startedAssertions {
+            startedAssertions = true
+            Task { await assertIsolation() }
+        }
+    }
+
+    /// - Input: both mounted owners and the windows registered by their views.
+    /// - Output: terminal pass/fail for this dedicated helper process.
+    /// - What: exercises exact key-window dispatch, live turn isolation and native close.
+    /// - Dependencies: NSApplication, AppWindowCommandRouter, TurnPhaseCenter.
+    private func assertIsolation() async {
+        await waitFor("both ordinary WindowGroup windows registered") { self.registry.liveStates().count == 2 }
+        let a = appeared[0]
+        let b = appeared[1]
+        guard let first = NSApp.windows.first(where: { registry.state(for: $0) === a }),
+              let second = NSApp.windows.first(where: { registry.state(for: $0) === b }),
+              first !== second, created == 2,
+              a.selectedSession?.id == chatID, b.selectedSession?.id == chatID,
+              a.selectedSession?.title != b.selectedSession?.title,
+              a.databaseBridge !== b.databaseBridge, __myCoderAppState == nil else {
+            fail("two different mounted native owners were not established")
+        }
+
+        let firstTurn = a.environment.turnPhases.begin(sessionID: chatID, assistantID: "assistant")
+        guard a.isStreaming, !b.isStreaming else { fail("first scene's turn crossed into the second") }
+        let secondTurn = b.environment.turnPhases.begin(sessionID: chatID, assistantID: "assistant")
+        guard !b.environment.turnPhases.isActive(firstTurn), !a.environment.turnPhases.isActive(secondTurn),
+              a.environment.turnPhases.move(to: .cancelled, for: firstTurn), b.isStreaming else {
+            fail("same-ID turns were not scoped to their scene")
+        }
+
+        let router = AppWindowCommandRouter(registry: registry)
+        _ = NSApp.setActivationPolicy(.regular)
+        NSApp.activate()
+        first.makeKeyAndOrderFront(nil)
+        await waitFor("first became key") { NSApp.keyWindow === first }
+        router.perform(.showSearch, forKeyWindow: NSApp.keyWindow)
+        guard a.showSearch, !b.showSearch else { fail("key command went to the wrong scene") }
+        second.makeKeyAndOrderFront(nil)
+        await waitFor("second became key") { NSApp.keyWindow === second }
+        router.perform(.showSearch, forKeyWindow: NSApp.keyWindow)
+        guard b.showSearch else { fail("key command was still bound to the former scene") }
+
+        first.close()
+        await waitFor("closed window released its exact lease") { self.registry.state(for: first) == nil }
+        guard registry.state(for: second) === b, b.isStreaming, __myCoderAppState == nil else {
+            fail("window close affected the unrelated owner or rewired the global API")
+        }
+        print("PASS: two ordinary WindowGroup scenes; exact focus and close; isolated same-ID work")
+        exit(EXIT_SUCCESS)
+    }
+
+    /// - Input: observed AppKit predicate.
+    /// - Output: predicate must become true within elapsed time.
+    /// - What: waits for real attachment/focus events, never treats waiting as success.
+    /// - Dependencies: ContinuousClock.
+    private func waitFor(_ label: String, predicate: () -> Bool) async {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(5)
+        while !predicate() {
+            guard clock.now < deadline, !Task.isCancelled else { fail(label) }
+            do { try await clock.sleep(for: .milliseconds(20)) }
+            catch { fail(label) }
+        }
+    }
+
+    /// - Input: a synthetic invariant that failed.
+    /// - Output: exits only this helper process.
+    /// - What: emits a bounded message and fails the native test.
+    /// - Dependencies: Darwin.exit.
+    func fail(_ label: String) -> Never {
+        FileHandle.standardError.write(Data(("FAIL: " + label + "\n").utf8))
+        exit(EXIT_FAILURE)
+    }
+}

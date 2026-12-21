@@ -1,0 +1,27 @@
+name: Native workspace windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/native-workspace.yml'
+      - 'scripts/verify-native-workspace-scenes.sh'
+      - 'scripts/fixtures/NativeWorkspaceWindowQA.swift'
+      - 'myCoder/Sources/UILayer/App/AppWindow*.swift'
+      - 'myCoder/Sources/UILayer/App/WorkspaceWindowHost.swift'
+      - 'myCoder/Sources/Core/Services/WindowContextRegistry.swift'
+
+permissions:
+  contents: read
+
+jobs:
+  mounted-scenes:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Open and test two real WindowGroup scenes in isolation
+        run: ./scripts/verify-native-workspace-scenes.sh

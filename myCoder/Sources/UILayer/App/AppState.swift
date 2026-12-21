@@ -250,9 +250,5 @@ package class AppState: ObservableObject {
 
         // Авто-тема: применяем сразу при запуске и дальше каждую минуту.
         startAutomaticThemeIfNeeded(isRunningTests: Self.isRunningTests)
-
-        guard !Self.isRunningTests else { return }
-
-        startDatabaseAndServerConnection()
     }
 }

@@ -61,12 +61,13 @@ extension ChatPanelView {
         // сессионный. Глобальный isLoading/цель/ветка чужого чата раньше
         // уводили «продолжай» в простаивающем чате в defer из-за хода в другом.
         let isVisibleChat = task.sessionID == messageStore.currentSessionID
+        let history = WindowChatHistory(database: appState.databaseBridge)
         return ChatWorkStateService.snapshot(
             sessionID: task.sessionID,
             isLoading: appState.streamingSessionIDs.contains(task.sessionID),
             messages: isVisibleChat
                 ? messageStore.messages
-                : DatabaseBridge.shared.loadMessages(sessionId: task.sessionID),
+                : history.messages(sessionID: task.sessionID),
             approvals: appState.environment.approvals.pendingApprovals(in: task.sessionID),
             subagents: appState.subagentSessions.filter { $0.parentSessionID == task.sessionID },
             expectedTasks: appState.environment.expectedTasks.tasks(for: task.sessionID),

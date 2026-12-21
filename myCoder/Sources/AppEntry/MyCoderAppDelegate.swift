@@ -14,6 +14,10 @@ final class MyCoderAppDelegate: NSObject, NSApplicationDelegate {
     private let lock = NSLock()
     private let windowFitter = WindowFrameFitter()
 
+    /// The composition root registers each actual window with this process owner.
+    let windows = AppWindowRegistry()
+    private var quitGate = ApplicationQuitGate()
+
     /// DI-швы для тестов: заменяют реальные сайд-эффекты (signal handlers,
     /// window fitting, остановку синглтонов). Дефолт — прод-поведение.
     var installSignals: ((MyCoderAppDelegate) -> Void)? = nil
@@ -60,25 +64,40 @@ final class MyCoderAppDelegate: NSObject, NSApplicationDelegate {
     /// - Input: `sender` — NSApplication
     /// - Output: NSApplication.TerminateReply
     /// - What: Живая работа при выходе: сначала спросить — пауза или остановка (owner report 2026-12-07). Без генерации и активных целей выход мгновенный, как раньше.
-    /// - Dependencies: `NSApplication`, `TerminateReply`, `FileManager.default`, `GoalStore.load`, `AppTerminationLogic.needsConfirmation`, `DispatchQueue.main`
+    /// - Dependencies: NSApplication, AppWindowRegistry, ApplicationQuitGate, GoalStore, AppTerminationLogic.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let state = __myCoderAppState else { return .terminateNow }
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        let activeCount = GoalStore.load(homeDirectory: home)
-            .filter { $0.state == .active }.count
-        guard AppTerminationLogic.needsConfirmation(
-            isStreaming: state.isStreaming, activeGoalCount: activeCount) else {
-            return .terminateNow
+        if quitGate.awaitsConfirmation { return .terminateLater }
+        var states = windows.liveStates()
+        // Compatibility owner may still hold an API turn before the first
+        // actual window registers. It cannot stand in for the whole registry.
+        if let legacy = __myCoderAppState, !states.contains(where: { $0 === legacy }) {
+            states.append(legacy)
         }
-        let language = state.appLanguage
-        let isStreaming = state.isStreaming
+        let isStreaming = ApplicationQuitGate.hasLiveGeneration(windowActivity: states.map { $0.isStreaming })
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let activeCount = GoalStore.load(homeDirectory: home).filter { $0.state == .active }.count
+        let needsConfirmation = AppTerminationLogic.needsConfirmation(
+            isStreaming: isStreaming, activeGoalCount: activeCount)
+        let token: UUID
+        switch quitGate.request(needsConfirmation: needsConfirmation) {
+        case .immediate: return .terminateNow
+        case .existingConfirmation: return .terminateLater
+        case .confirm(let reserved): token = reserved
+        }
+
+        let language = (windows.state(for: sender.keyWindow) ?? states.first)?.appLanguage ?? .english
         DispatchQueue.main.async { [weak self] in
             guard let self else {
-                sender.reply(toApplicationShouldTerminate: true)
+                sender.reply(toApplicationShouldTerminate: false)
                 return
             }
             self.presentTerminationAlert(
-                activeGoalCount: activeCount, isStreaming: isStreaming, language: language) { choice in
+                activeGoalCount: activeCount, isStreaming: isStreaming, language: language) { [weak self] choice in
+                guard let self else {
+                    sender.reply(toApplicationShouldTerminate: false)
+                    return
+                }
+                guard self.quitGate.consume(token) else { return }
                 if choice != .cancel {
                     let reason = AppTerminationLogic.stoppedOnExitReason(language: language)
                     _ = AppTerminationLogic.apply(

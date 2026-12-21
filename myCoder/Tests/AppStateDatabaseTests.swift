@@ -54,6 +54,30 @@ struct AppStateDatabaseTests {
         #expect(workspace.branch == "develop", "gitBranch приехал в workspace")
     }
 
+    @Test("Project hydration reads the same owner's SQLite registry as its workspace list")
+    func projectHydrationUsesOwningRegistry() async throws {
+        let first = DatabaseBridge(db: .createInMemory())
+        let second = DatabaseBridge(db: .createInMemory())
+        let a = AppState(defaults: TestDefaults("registry-a"), databaseBridge: first)
+        let b = AppState(defaults: TestDefaults("registry-b"), databaseBridge: second)
+        let path = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mycoder-registry-\(UUID())").path
+        let entryA = ProjectRegistryEntry(path: path, name: "Project A")
+        let entryB = ProjectRegistryEntry(path: path, name: "Project B")
+        try ProjectRegistryStore.replace([entryA], store: first.db)
+        try ProjectRegistryStore.replace([entryB], store: second.db)
+
+        await a.loadProjectsFromDatabase()
+        await b.loadProjectsFromDatabase()
+
+        #expect(a.workspaces.map(\.name) == ["Project A"])
+        #expect(b.workspaces.map(\.name) == ["Project B"])
+        #expect(a.projectRegistryEntries.map(\.id) == [entryA.id])
+        #expect(b.projectRegistryEntries.map(\.id) == [entryA.id])
+        #expect(a.projectRegistryEntries.map(\.name) == ["Project A"])
+        #expect(b.projectRegistryEntries.map(\.name) == ["Project B"])
+    }
+
     @Test("toggleProjectPin: повторный вызов не роняет состояние")
     func togglePin() async throws {
         let state = makeState()

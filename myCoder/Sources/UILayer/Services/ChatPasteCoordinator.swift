@@ -93,6 +93,18 @@ package final class ChatPasteCoordinator {
         return handlePasteAction(source: "menu-paste", window: window)
     }
 
+    /// - Input: the key window whose registered owner selected this coordinator.
+    /// - Output: true only when the composer consumed the menu paste.
+    /// - What: does not find a different window or call the native responder chain.
+    /// - Dependencies: WindowPasteMenu, shouldPassThrough, handlePasteAction.
+    package func tryOwnedMenuPaste(in window: NSWindow) -> Bool {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard attachmentStore != nil, keyWindowCheck?(window) ?? window.isKeyWindow else { return false }
+        let responder = firstResponderProvider?() ?? window.firstResponder
+        guard !shouldPassThrough(firstResponder: responder) else { return false }
+        return handlePasteAction(source: "menu-paste", window: window)
+    }
+
     /// - Input: `event`.
     /// - Output: событие или nil, если вставка перехвачена.
     /// - What: перехватывает Cmd+V и отдаёт его обработке вставки.
@@ -117,10 +129,14 @@ package final class ChatPasteCoordinator {
     /// - What: классифицирует респондер и смотрит вложения в буфере.
     /// - Dependencies: `PasteRoutingDecision`, `PasteboardAttachmentDetector`.
     private func shouldPassThrough(firstResponder: NSResponder?) -> Bool {
-        PasteRoutingDecision.shouldPassThrough(
-            responder: PasteRoutingDecision.kind(of: firstResponder),
-            pasteboardHasAttachments: PasteboardAttachmentDetector.hasAttachments()
-        )
+        let kind = PasteRoutingDecision.kind(of: firstResponder)
+        // Only a plain text view needs us to inspect its attachment content.
+        guard case .plainTextView = kind else {
+            return PasteRoutingDecision.shouldPassThrough(responder: kind, pasteboardHasAttachments: false)
+        }
+        let pasteboard = pasteboardProvider?() ?? .general
+        return PasteRoutingDecision.shouldPassThrough(
+            responder: kind, pasteboardHasAttachments: PasteboardAttachmentDetector.hasAttachments(on: pasteboard))
     }
 
     @discardableResult
@@ -150,11 +166,11 @@ package final class ChatPasteCoordinator {
                 return true
             }
 
-            log(
-                source,
-                "\(PasteDebugTrace.describe(firstResponder: firstResponder)) | \(PasteDebugTrace.describePasteboard())",
-                store: store
-            )
+            let pasteboard = pasteboardProvider?() ?? .general
+            if PasteDebugSettings.isEnabled {
+                let details = PasteDebugTrace.describePasteboard(pasteboard)
+                log(source, "\(PasteDebugTrace.describe(firstResponder: firstResponder)) | \(details)", store: store)
+            }
 
             let imported = importHandler?(store)
                 ?? AttachmentImportExecutor.tryImportFromPasteboard(into: store)
@@ -163,7 +179,6 @@ package final class ChatPasteCoordinator {
                 return true
             }
 
-            let pasteboard = pasteboardProvider?() ?? NSPasteboard.general
             if let text = pasteboard.string(forType: .string), !text.isEmpty {
                 onInsertText?(text)
                 log(source, "inserted text chars=\(text.count)", store: store)
@@ -179,7 +194,9 @@ package final class ChatPasteCoordinator {
             }
 
             store.importResult(ClipboardPasteResult(), showErrorOnEmpty: false)
-            log(source, "FAILED — \(PasteDebugTrace.describePasteboard())", store: store)
+            if PasteDebugSettings.isEnabled {
+                log(source, "FAILED — \(PasteDebugTrace.describePasteboard(pasteboard))", store: store)
+            }
             return true
         }
     }

@@ -3,9 +3,7 @@ import Foundation
 import MyCoderCore
 import MyCoderServices
 
-/// Запуск состояния приложения: подписки на уведомления и старт базы с
-/// подключением к серверу. Вынесено из инициализатора `AppState`
-/// (книга, п. 3.2: файл состояния короче 300 строк).
+/// Scene-owned subscriptions and restoration of an already opted-in connection.
 extension AppState {
     /// - Input: нет.
     /// - Output: нет.
@@ -47,20 +45,13 @@ extension AppState {
 
     /// - Input: нет.
     /// - Output: нет.
-    /// - What: инициализирует базу и миграции, затем подключается к серверу,
-    ///   только если пользователь подключался к нему раньше: автоматический
-    ///   опрос импортировал бы каталог провайдеров чужого инструмента.
-    /// - Dependencies: `initializeDatabase`, `serverConnectionEnabled`.
-    func startDatabaseAndServerConnection() {
-        // Initialize database and perform migrations
-        Task {
-            await initializeDatabase()
-            // Attempt server connection (non-blocking) — only when the user
-            // explicitly connected to a server before. An automatic probe
-            // would import another tool's provider catalog (user directive).
-            if Self.serverConnectionEnabled(defaults: defaults) {
-                serverConnectionManager?.attemptConnection()
-            }
+    /// - What: reconnect on app launch only if the user previously opted in.
+    /// - Dependencies: `serverConnectionEnabled`, `serverConnectionManager`.
+    package func restoreOptedInServerConnectionAfterLaunch() {
+        // An automatic probe must not import a provider catalog from another
+        // tool. This keeps the same opt-in check as the former init task.
+        if Self.serverConnectionEnabled(defaults: defaults) {
+            serverConnectionManager?.attemptConnection()
         }
     }
 }

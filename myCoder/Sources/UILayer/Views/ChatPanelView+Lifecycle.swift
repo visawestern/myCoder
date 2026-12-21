@@ -141,10 +141,11 @@ extension ChatPanelView {
         // messages: the user sees them immediately and the model gets them on
         // its next call (the in-flight turn's context is never mutated).
         let store = messageStore
+        let history = WindowChatHistory(database: appState.databaseBridge)
         appState.environment.expectedTaskDispatcher.noteSink = { sessionID, text in
             let message = Message(role: .assistant, content: text,
                                   agentName: "orchestrator", isFinished: true)
-            DatabaseBridge.shared.saveMessage(message, sessionId: sessionID)
+            history.saveNote(message, sessionID: sessionID)
             if store.currentSessionID == sessionID {
                 store.append(message, to: sessionID)
             }
