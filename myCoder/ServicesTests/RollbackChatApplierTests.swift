@@ -25,6 +25,57 @@ struct RollbackChatApplierTests {
                      visibilityCutMessageID: cut, stopReason: nil, promptRestore: prompt)
     }
 
+    @Test("Ошибка файлового отката оставляет историю и черновик нетронутыми", arguments: [false, true])
+    func failedFileExecutionOnlyAppendsErrorReport(restoredEarlierFile: Bool) throws {
+        let action = plan(cut: "q2", prompt: "предыдущий запрос")
+        let messages = [message("q2"), message("a2", role: .assistant)]
+        let diffs = restoredEarlierFile ? [RollbackFileDiff(path: "first.swift", before: "новое", after: "старое")] : []
+        let report = RollbackReport(plan: action, stages: [], diffs: diffs, error: "Снимок недоступен")
+        let result = RollbackChipData(createdAt: Date(), full: true, summary: "Ошибка: Снимок недоступен", report: report)
+        var effects: [String] = []
+        var appended: [Message] = []
+        let dependencies = RollbackChatApplier.Dependencies(
+            messages: messages, sessionID: "s1", homeDirectory: FileManager.default.temporaryDirectory,
+            removeMessage: { effects.append("remove \($0)") },
+            appendMessage: {
+                effects.append("report")
+                appended.append($0)
+            },
+            restorePrompt: { effects.append("prompt \($0)") },
+            archiveMessages: { _, _, _ in effects.append("archive") }
+        )
+
+        try RollbackChatApplier.apply(chip: result, dependencies: dependencies)
+
+        #expect(effects == ["report"])
+        let persisted = try #require(appended.first.flatMap { RollbackChipCodec.decode(from: $0.content) })
+        #expect(!persisted.full)
+        #expect(persisted.report.error == report.error)
+        #expect(persisted.report.diffs == diffs)
+    }
+
+    @Test("Успешный откат без операций с файлами всё ещё восстанавливает запрос")
+    func successfulNoFileRollbackKeepsChatEffects() throws {
+        let action = plan(cut: "q2", prompt: "предыдущий запрос")
+        let messages = [message("q2"), message("a2", role: .assistant)]
+        var effects: [String] = []
+        let dependencies = RollbackChatApplier.Dependencies(
+            messages: messages, sessionID: "s1", homeDirectory: FileManager.default.temporaryDirectory,
+            removeMessage: { effects.append("remove \($0)") },
+            appendMessage: { _ in effects.append("report") },
+            restorePrompt: { effects.append("prompt \($0)") },
+            archiveMessages: { archived, session, _ in
+                #expect(session == "s1")
+                #expect(archived.map(\.id) == ["a2", "q2"])
+                effects.append("archive")
+            }
+        )
+
+        try RollbackChatApplier.apply(chip: chip(plan: action), dependencies: dependencies)
+
+        #expect(effects == ["archive", "remove q2", "remove a2", "prompt предыдущий запрос", "report"])
+    }
+
     @Test("Отказ удаления не подтверждает откат и не меняет поле ввода")
     func failedDeleteAbortsRollback() {
         let action = plan(full: true, target: "q2", cut: "q2", prompt: "previous")

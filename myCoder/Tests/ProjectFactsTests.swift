@@ -1,6 +1,5 @@
 import Testing
 import Foundation
-@testable import myCoder
 import MyCoderTestSupport
 
 /// Книга улучшений, п. 9.1: числа в README/ТЗ не расходятся с кодом.
@@ -22,19 +21,41 @@ struct ProjectFactsTests {
         return try JSONDecoder().decode(Facts.self, from: data)
     }
 
-    /// Пересчёт тех же чисел, что делает скрипт (без вызова shell из теста).
-    private func liveModules() throws -> [String] {
-        let text = try RepoRoot.sourceText("Package.swift")
-        let regex = try NSRegularExpression(
-            pattern: #"\.(?:target|executableTarget|testTarget)\(\s*name:\s*"([^"]+)""#)
-        let range = NSRange(text.startIndex..., in: text)
-        var names: [String] = []
-        for match in regex.matches(in: text, range: range) {
-            if let captured = Range(match.range(at: 1), in: text) {
-                names.append(String(text[captured]))
-            }
+    private struct Manifest: Decodable {
+        struct Target: Decodable { let name: String }
+        let targets: [Target]
+    }
+
+    /// SwiftPM вычисляет цели, в том числе имена из переменных и условные ветки.
+    private func liveModules(in repository: URL = RepoRoot.url) throws -> [String] {
+        let scratch = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mycoder-package-facts-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+
+        let swift = Process()
+        swift.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        swift.arguments = ["swift", "package", "--package-path", repository.path,
+                           "--scratch-path", scratch.appendingPathComponent("build").path,
+                           "--cache-path", scratch.appendingPathComponent("cache").path,
+                           "--config-path", scratch.appendingPathComponent("config").path,
+                           "--security-path", scratch.appendingPathComponent("security").path,
+                           "--manifest-cache", "none", "dump-package"]
+        var environment = ProcessInfo.processInfo.environment
+        // A focused test run prunes the package graph; facts describe every target.
+        environment.removeValue(forKey: "MYCODER_SCOPED_TEST_TARGET")
+        environment["GIT_ALLOW_PROTOCOL"] = ""
+        swift.environment = environment
+        let output = Pipe()
+        swift.standardOutput = output
+        try swift.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        swift.waitUntilExit()
+        guard swift.terminationStatus == 0 else {
+            throw NSError(domain: "ProjectFactsTests.SwiftPM", code: Int(swift.terminationStatus),
+                          userInfo: [NSLocalizedDescriptionKey: "swift package dump-package failed"])
         }
-        return Array(Set(names)).sorted()
+        return try JSONDecoder().decode(Manifest.self, from: data).targets.map(\.name).sorted()
     }
 
     private func liveSourceStats() throws -> (files: Int, lines: Int) {
@@ -103,6 +124,25 @@ struct ProjectFactsTests {
         let tests = try liveTestStats(in: repository)
         #expect(tests.tests == 3)
         #expect(tests.suites == 1)
+    }
+
+    @Test("В список целей входят вычисленные имена, но не комментарии манифеста")
+    func computedTargetsAreReadFromEvaluatedManifest() throws {
+        let repository = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mycoder-manifest-fixture-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: repository) }
+        try """
+        // swift-tools-version: 5.9
+        import PackageDescription
+        let computedName = "Generated" + "Target"
+        let package = Package(name: "FactsFixture", targets: [
+            .target(name: "PlainTarget"),
+            .target(name: computedName)
+            // .target(name: "CommentedTarget")
+        ])
+        """.write(to: repository.appendingPathComponent("Package.swift"), atomically: true, encoding: .utf8)
+        #expect(try liveModules(in: repository) == ["GeneratedTarget", "PlainTarget"])
     }
 
     @Test("Модули, файлы, строки и тесты совпадают с docs/project-facts.json")

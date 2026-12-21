@@ -451,11 +451,11 @@ extension ChatPanelView {
     /// Выход: нет (обновляет messageStore/appState; прогресс каждого узла виден
     /// в пузыре сообщения, отмена родительского хода отменяет все узлы).
     /// Зависимости: `buildRoutedTurnSnapshot`, `RoutedTurnExecutor`,
-    /// `AppState.recordRouteJournalEntry`, `ToolProtocolStripping`.
+    /// `AppState.recordRouteJournalEntry`, `MessageStore.deliverRoutedTextReply`.
     /// - Input: `assistantID` — String, `sendSessionID` — String?, `request` — String, `files` — [FileInfo], `images` — [ClipboardImage], `agentMode` — AgentMode
     /// - Output: нет
     /// - What: M1: executes the whole per-role route graph for one send and writes the honest outcome into the assistant message: final text per status, node journal, aggregated usage, per-node route chips and raw responses.
-    /// - Dependencies: `FileInfo`, `ClipboardImage`, `AgentMode`, `AppEnvironment.console`, `RoutedTurnExecutor.run`, `ToolProtocolStripping.visibleText`
+    /// - Dependencies: `FileInfo`, `ClipboardImage`, `AgentMode`, `AppEnvironment.console`, `RoutedTurnExecutor.run`, `MessageStore.deliverRoutedTextReply`
     package func runRoutedTurn(
         assistantID: String,
         sendSessionID: String?,
@@ -496,7 +496,7 @@ extension ChatPanelView {
             }
         }
         await MainActor.run {
-            if let sid = sendSessionID ?? messageStore.currentSessionID {
+            if let sid = turn.sessionID {
                 let statusText: String
                 switch outcome.status {
                 case .completed: statusText = "completed"
@@ -511,46 +511,19 @@ extension ChatPanelView {
             for entry in outcome.entries {
                 appState.recordRouteJournalEntry(entry)
             }
-            let terminal: TurnPhase
-            switch outcome.status {
-            case .completed, .reviewLimitReached: terminal = .finished
-            case .cancelled: terminal = .cancelled
-            case .failed(let message): terminal = .failed(reason: message)
-            }
-            guard appState.endGeneration(turn, phase: terminal) else { return }
-            appState.isLoading = false
-            let streamedText = streamingText
+            let phases = appState.environment.turnPhases
+            guard turn.assistantID == assistantID else { return }
+            let streamedText = currentAssistantTurn == turn ? streamingText : ""
+            messageStore.deliverRoutedTextReply(
+                outcome, for: turn, phases: phases, streamedText: streamedText,
+                stoppedPlaceholder: L.t(AppLocalizationKey.locGenerationStopped),
+                finish: { appState.endGeneration($0, phase: $1) })
+            guard currentAssistantTurn == turn,
+                  phases.turn(for: turn.sessionID) == turn, !phases.isActive(turn) else { return }
             streamingText = ""
-            messageStore.update(id: assistantID) { msg in
-                switch outcome.status {
-                case .completed:
-                    msg.content = ToolProtocolStripping.visibleText(from: outcome.finalText ?? "")
-                case .reviewLimitReached:
-                    // Visible degradation: findings + last draft, never a fake
-                    // "complete" answer.
-                    msg.content = outcome.finalText ?? ""
-                case .cancelled:
-                    // Самый полный текст из всех источников (content/части/
-                    // стрим/finalText хода), а не только content: иначе проза
-                    // заменялась заглушкой (P0, чат «2. доделай план»).
-                    MessageResponseMergeLogic.finalizeStoppedResponse(
-                        &msg, streamingText: streamedText, finalText: outcome.finalText,
-                        placeholder: L.t(AppLocalizationKey.locGenerationStopped))
-                case .failed(let message):
-                    msg.content = message
-                }
-                msg.usage = outcome.usage
-                msg.rawResponses = outcome.rawResponses
-                var routeParts = msg.parts
-                routeParts.removeAll { if case .routeInfo = $0 { return true } else { return false } }
-                if !outcome.chips.isEmpty {
-                    routeParts.append(.routeInfo(chips: outcome.chips))
-                }
-                msg.parts = routeParts
-                msg.isFinished = true
-                msg.setStreaming(false)
-            }
             currentAssistantMessageID = nil
+            currentAssistantTurn = nil
+            appState.isLoading = false
         }
     }
 }

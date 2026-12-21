@@ -24,11 +24,12 @@ package struct RollbackReportSheet: View {
     }
 
     private var header: some View {
-        HStack {
-            Image(systemName: report.plan.full ? "arrow.uturn.backward.circle.fill" : "exclamationmark.triangle.fill")
+        let completed = report.plan.full && report.error == nil
+        return HStack {
+            Image(systemName: completed ? "arrow.uturn.backward.circle.fill" : "exclamationmark.triangle.fill")
                 .foregroundColor(.orange)
             VStack(alignment: .leading, spacing: 2) {
-                Text(L.t(report.plan.full ? "Rollback complete" : "Rollback partial"))
+                Text(L.t(completed ? "Rollback complete" : "Rollback partial"))
                     .interfaceFont(size: 14, weight: .semibold)
                 if let reason = report.plan.stopReason {
                     Text(reason)
