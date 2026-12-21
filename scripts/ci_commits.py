@@ -6,8 +6,9 @@ diff-coverage (книга улучшений, п. 6.5):
 * push в main — каждый новый коммит со своим первым родителем, поэтому
   отчёт есть у каждого SHA, а не только у вершины push;
 * push, у которого прежней вершины нет в истории checkout (force-push
-  стёр её из всех веток), — коммиты из списка события push
-  (`github.event.commits`), каждый со своим родителем;
+  стёр её из всех веток), — проверенный список коммитов события push
+  (`github.event.commits`), каждый со своим родителем. Пустой, повреждённый
+  или непроверяемый список останавливает планирование;
 * создание ветки (before = нули) — только вершина с её родителем: вся
   ранее существовавшая история в матрицу не разворачивается;
 * pull_request — синтетический merge-коммит GitHub против его первого
@@ -31,7 +32,7 @@ MAX_ROWS = 256
 
 def is_sha(value):
     """- Input: строка. - Output: True для полного SHA-1 в нижнем регистре."""
-    return bool(re.fullmatch(r"[0-9a-f]{40}", value or ""))
+    return isinstance(value, str) and bool(re.fullmatch(r"[0-9a-f]{40}", value))
 
 
 def matrix(root, event, head, base, pushed=None):
@@ -50,10 +51,9 @@ def matrix(root, event, head, base, pushed=None):
 
     def known_commit(sha):
         try:
-            git("cat-file", "-e", f"{sha}^{{commit}}")
+            return git("cat-file", "-t", sha) == "commit"
         except subprocess.CalledProcessError:
             return False
-        return True
 
     def with_parent(sha):
         line = git("rev-list", "--parents", "-n", "1", sha)
@@ -84,12 +84,22 @@ def matrix(root, event, head, base, pushed=None):
         if not pairs:  # откат ветки на уже существующий SHA
             pairs = [with_parent(head)]
     else:
-        # Force-push: прежней вершины нет ни в одной ветке checkout. Берём
-        # список коммитов самого события; без него — хотя бы вершину.
-        listed = [sha for sha in (pushed or []) if is_sha(sha) and known_commit(sha)]
-        pairs = [with_parent(sha) for sha in listed] or [with_parent(head)]
-        if pairs[-1][0] != head:
-            pairs.append(with_parent(head))
+        # Without the previous tip there is no graph-based recovery. Do not
+        # turn a malformed or unverifiable announcement into a green tip-only run.
+        if not pushed or not all(is_sha(sha) for sha in pushed):
+            raise ValueError(f"Нет прежней вершины {base} и полного списка SHA события push")
+        if head not in pushed or len(set(pushed)) != len(pushed):
+            raise ValueError(f"Список SHA события push должен содержать вершину {head} и не иметь повторов")
+        if len(pushed) > MAX_ROWS:
+            raise ValueError("В push больше 256 коммитов. Матрица Actions не может проверить все SHA.")
+        for sha in pushed:
+            if not known_commit(sha):
+                raise ValueError(f"Заявленной ревизии {sha} нет в checkout")
+            try:
+                git("merge-base", "--is-ancestor", sha, head)
+            except subprocess.CalledProcessError as error:
+                raise ValueError(f"Заявленная ревизия {sha} недостижима из вершины {head}") from error
+        pairs = [with_parent(sha) for sha in pushed]
         print(f"::warning::Прежней вершины {base} нет в истории: "
               f"план по списку события push ({len(pairs)} SHA)", file=sys.stderr)
 
@@ -110,7 +120,7 @@ def pushed_from_env(raw):
         value = json.loads(raw) if raw else []
     except json.JSONDecodeError:
         return []
-    return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
+    return value if isinstance(value, list) and all(is_sha(item) for item in value) else []
 
 
 if __name__ == "__main__":

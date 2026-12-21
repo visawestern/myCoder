@@ -259,12 +259,14 @@ extension AppState {
     @MainActor
     /// - Input: optional override for the program database; otherwise use this AppState's bridge.
     /// - Output: [UsageDataPoint]
-    /// - What: reads the owning window's usage and combines it with its project history.
-    /// - Dependencies: `DatabaseManager`, `UsageDataPoint`, `ProjectDatabaseManager.manager`, `UsageDataSourcesLogic.merge`
+    /// - What: combines program usage with project usage from this window's project database home.
+    /// - Dependencies: `DatabaseBridge.openProjectDatabase`, `UsageDataSourcesLogic.merge`, `AppLog.attempt`.
     package func loadUsageDataPoints(database: DatabaseManager? = nil) -> [UsageDataPoint] {
         let legacy = (try? (database ?? databaseBridge.db).usageDataPoints()) ?? []
         let projectPoints = projectPathsForMaintenance.map { path in
-            (try? ProjectDatabaseManager.manager(forProjectPath: path).usageDataPoints()) ?? []
+            AppLog.attempt("Read project usage") {
+                try databaseBridge.openProjectDatabase(for: path).usageDataPoints()
+            } ?? []
         }
         return UsageDataSourcesLogic.merge(legacy: legacy, projects: projectPoints)
     }

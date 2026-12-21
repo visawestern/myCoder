@@ -1,45 +1,31 @@
-import Foundation
+import Synchronization
 
-/// Thread-safe mutable box for tests that must capture state inside
-/// `@Sendable` / concurrently-executing closures.
-///
-/// Swift 6 rejects mutation of captured `var` from `@Sendable` closures.
-/// A `SendableBox` lets a test keep ONE immutable capture while mutating
-/// only its lock-protected contents. This type lives in tests only.
-package final class SendableBox<T>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored: T
+/// Thread-safe mutable box for tests that capture values in concurrent closures.
+/// A lock protects the slot, not an object returned from it: T must be Sendable
+/// so a snapshot cannot give another actor an unsafe reference.
+package final class SendableBox<T: Sendable>: Sendable {
+    private let stored: Mutex<T>
 
     package init(_ value: T) {
-        self.stored = value
+        stored = Mutex(value)
     }
 
     /// Current value.
-    package var value: T {
-        lock.lock()
-        defer { lock.unlock() }
-        return stored
-    }
+    package var value: T { stored.withLock { $0 } }
 
     /// Replace the value.
     package func set(_ value: T) {
-        lock.lock()
-        defer { lock.unlock() }
-        stored = value
+        stored.withLock { $0 = value }
     }
 
     /// Mutate in place under the lock.
     package func mutate(_ body: (inout T) -> Void) {
-        lock.lock()
-        defer { lock.unlock() }
-        body(&stored)
+        stored.withLock { body(&$0) }
     }
 
     /// Atomically read-modify-write and return the new value.
     @discardableResult
     package func update<R>(_ body: (inout T) -> R) -> R {
-        lock.lock()
-        defer { lock.unlock() }
-        return body(&stored)
+        stored.withLock { body(&$0) }
     }
 }

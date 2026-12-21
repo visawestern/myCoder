@@ -20,7 +20,7 @@ struct AppStateServeTests {
 
     private enum Readiness: Sendable {
         case healthy, unhealthy, unavailable, cancelled
-        case healthyThenRevoke(defaults: SendableBox<UserDefaults>)
+        case healthyThenRevoke(defaultsSuiteName: String)
     }
 
     private final class ReadinessProtocol: URLProtocol {
@@ -68,8 +68,14 @@ struct AppStateServeTests {
                 return
             case (.healthy, "/global/health"):
                 response = (200, #"{"healthy":true,"version":"9.9.9"}"#)
-            case (.healthyThenRevoke(let defaults), "/global/health"):
-                defaults.value.set(false, forKey: "com.mycoder.serverConnectionEnabled")
+            case (.healthyThenRevoke(let defaultsSuiteName), "/global/health"):
+                // Do not transfer the owner's UserDefaults instance to the URLProtocol callback.
+                guard defaultsSuiteName.hasPrefix(TestDefaults.domainPrefix),
+                      let defaults = UserDefaults(suiteName: defaultsSuiteName) else {
+                    client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+                    return
+                }
+                defaults.set(false, forKey: "com.mycoder.serverConnectionEnabled")
                 response = (200, #"{"healthy":true,"version":"9.9.9"}"#)
             case (.unhealthy, "/global/health"):
                 response = (200, #"{"healthy":false,"version":"0"}"#)
@@ -224,7 +230,7 @@ struct AppStateServeTests {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ReadinessProtocol.self]
         let session = URLSession(configuration: configuration)
-        ReadinessProtocol.register(host: host, readiness: .healthyThenRevoke(defaults: SendableBox(defaults)))
+        ReadinessProtocol.register(host: host, readiness: .healthyThenRevoke(defaultsSuiteName: defaults.suiteName))
         defer {
             session.invalidateAndCancel()
             ReadinessProtocol.remove(host: host)

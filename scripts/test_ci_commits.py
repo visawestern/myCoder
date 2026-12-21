@@ -1,7 +1,10 @@
 """Проверка плана CI и отчёта diff-coverage на локальной истории, без GitHub и SwiftPM."""
 
 import io
+import json
+import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -111,13 +114,43 @@ class CommitMatrixTests(GitFixture):
             dict(sha=second, base=first, coverage=False),
         ])
 
-    def test_force_push_with_lost_before_and_no_list_still_reports_head(self):
-        rows = self.plan("push", self.code, "e" * 40, pushed=[])
-        self.assertEqual(rows, [dict(sha=self.code, base=self.base, coverage=True)])
+    def test_force_push_with_lost_before_and_no_list_is_not_attested(self):
+        with self.assertRaises(ValueError):
+            self.plan("push", self.code, "e" * 40, pushed=[])
 
-    def test_force_push_list_without_head_appends_head(self):
-        rows = self.plan("push", self.docs, "e" * 40, pushed=[self.code, "not-a-sha"])
-        self.assertEqual([row["sha"] for row in rows], [self.code, self.docs])
+    def test_force_push_list_without_head_is_not_completed_by_guessing(self):
+        with self.assertRaisesRegex(ValueError, self.docs):
+            self.plan("push", self.docs, "e" * 40, pushed=[self.code])
+
+    def test_force_push_with_unavailable_announced_commit_cannot_publish_matrix(self):
+        cli = Path(__file__).with_name("ci_commits.py")
+        missing = "b" * 40
+        env = dict(os.environ, GITHUB_EVENT_NAME="push", GITHUB_SHA=self.docs,
+                   BASE_SHA="f" * 40, PUSHED_SHAS=json.dumps([self.code, missing, self.docs]))
+        result = subprocess.run([sys.executable, "-B", str(cli)], cwd=self.root, env=env,
+                                text=True, capture_output=True, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("matrix=", result.stdout)
+        self.assertIn(missing, result.stderr)
+
+    def test_force_push_mixed_event_json_does_not_drop_invalid_record(self):
+        self.assertEqual(pushed_from_env(json.dumps([self.code, None, self.docs])), [])
+
+    def test_force_push_rejects_announced_commit_outside_head_history(self):
+        self.git("checkout", "-q", "-b", "unrelated", self.base)
+        unrelated = self.commit("Other.swift", "let unrelated = 1")
+        with self.assertRaisesRegex(ValueError, unrelated):
+            self.plan("push", self.docs, "f" * 40, pushed=[unrelated, self.docs])
+
+    def test_force_push_rejects_tag_object_as_announced_commit(self):
+        self.git("tag", "-a", "fixture-tag", "-m", "not a commit object", self.code)
+        tag_object = self.git("rev-parse", "fixture-tag")
+        with self.assertRaisesRegex(ValueError, tag_object):
+            self.plan("push", self.docs, "f" * 40, pushed=[tag_object, self.docs])
+
+    def test_force_push_rejects_duplicate_announced_revision(self):
+        with self.assertRaises(ValueError):
+            self.plan("push", self.docs, "f" * 40, pushed=[self.code, self.code, self.docs])
 
     def test_invalid_revision_fails_closed(self):
         with self.assertRaises(ValueError):
