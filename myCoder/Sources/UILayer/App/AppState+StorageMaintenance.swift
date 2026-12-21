@@ -157,7 +157,7 @@ extension AppState {
     /// - Input: нет
     /// - Output: нет
     /// - What: Clears in-memory selection/navigation/sessions/projects (no DB I/O). Round 10 — the crash fix is verifiable without touching the real database, so tests never race on ~/.mycoder/mycoder.db. Also clears the sidebar chat caches: after a full database reset they would otherwise keep showing the old chats (bug report 2026-10-30).
-    /// - Dependencies: `ChatTabStripLogic.defaultsKey`, `ChatTabStripLogic.recentlyClosedDefaultsKey`
+    /// - Dependencies: windowPersistence.
     package func clearInMemoryState() {
         selectedSession = nil
         selectedWorkspace = nil
@@ -168,8 +168,8 @@ extension AppState {
         // персистентным ключом — иначе мёртвые вкладки воскресают при запуске.
         openChatTabs = []
         recentlyClosedChatTabs = []
-        defaults.removeObject(forKey: ChatTabStripLogic.defaultsKey)
-        defaults.removeObject(forKey: ChatTabStripLogic.recentlyClosedDefaultsKey)
+        defaults.removeObject(forKey: windowPersistence.key(.openChatTabs))
+        defaults.removeObject(forKey: windowPersistence.key(.recentlyClosedChatTabs))
         clearSidebarSessionCaches()
         clearNavigationHistory()
     }

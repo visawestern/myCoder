@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 
 package struct SplitToolInspectorView: View {
+    @Environment(AppEnvironment.self) private var environment: AppEnvironment?
     /// Выборы пользователя по спойлерам окна (книга, п. 3.4); nil — без памяти
     /// (вью вне окна приложения).
     private let spoilers: ChatSpoilerStore?
@@ -11,6 +12,8 @@ package struct SplitToolInspectorView: View {
     private let snapshotID: UUID?
     package let steps: [ToolCallInspectorStep]
     package let messageID: String
+    private let messageActionSessionID: String?
+    @Environment(\.chatExportWindowID) private var messageActionWindowID
     /// Жив ли ход сообщения (`!message.isFinished`), а не только текстовый
     /// стриминг: между итерациями тулов текстовый флаг падает, а ход идёт.
     package let isMessageLive: Bool
@@ -33,6 +36,7 @@ package struct SplitToolInspectorView: View {
         messageID: String,
         isMessageLive: Bool,
         initiallyExpanded: Bool = false,
+        messageActionSessionID: String? = nil,
         spoilerID: String? = nil,
         spoilers: ChatSpoilerStore? = nil,
         eligibleResultParts: [String: ToolResultPartIdentity] = [:],
@@ -45,6 +49,7 @@ package struct SplitToolInspectorView: View {
         self.snapshotID = snapshotID
         self.steps = steps
         self.messageID = messageID
+        self.messageActionSessionID = messageActionSessionID
         self.isMessageLive = isMessageLive
         self.spoilerID = spoilerID ?? "\(messageID)#tools"
         // Нетронутый спойлер: активный тул живого хода раскрыт, пока в него
@@ -57,6 +62,16 @@ package struct SplitToolInspectorView: View {
                 steps: steps
             )
         ))
+    }
+
+    /// - Input: an existing row action selected in this inspector.
+    /// - Output: none.
+    /// - What: sends only to the row's original window and chat.
+    /// - Dependencies: ChatMessageActionScope.
+    private func postMessageAction(_ name: Notification.Name) {
+        guard let scope = ChatMessageActionScope(windowID: messageActionWindowID, sessionID: messageActionSessionID),
+              let request = scope.request(name, messageID: messageID) else { return }
+        NotificationCenter.default.post(request)
     }
 
     /// Записать выбор пользователя единым путём (шапка и «Свернуть»).
@@ -206,20 +221,17 @@ package struct SplitToolInspectorView: View {
                         icon: "stop.fill",
                         tooltip: "Stop"
                     ) {
-                        NotificationCenter.default.post(name: .stopGeneration, object: nil)
+                        guard let environment else { return }
+                        WindowGenerationStopNotification.post(to: environment)
                     }
-                    .disabled(!isMessageLive)
+                    .disabled(!isMessageLive || environment == nil)
                     .opacity(isMessageLive ? 1 : 0.45)
 
                     MessageActionButton(
                         icon: "arrow.counterclockwise",
                         tooltip: "Retry"
                     ) {
-                        NotificationCenter.default.post(
-                            name: .retryMessage,
-                            object: nil,
-                            userInfo: ["messageId": messageID]
-                        )
+                        postMessageAction(.retryMessage)
                     }
                 } else if isComplete {
                     Image(systemName: hasFailure ? "xmark.circle.fill" : "checkmark.circle.fill")
@@ -291,18 +303,10 @@ package struct SplitToolInspectorView: View {
                         )
                     }
                     inspectorAction(icon: "arrow.counterclockwise", title: L.t(AppLocalizationKey.locRetry)) {
-                        NotificationCenter.default.post(
-                            name: .retryMessage,
-                            object: nil,
-                            userInfo: ["messageId": messageID]
-                        )
+                        postMessageAction(.retryMessage)
                     }
                     inspectorAction(icon: "pencil", title: L.t(AppLocalizationKey.locEdit)) {
-                        NotificationCenter.default.post(
-                            name: .editMessage,
-                            object: nil,
-                            userInfo: ["messageId": messageID]
-                        )
+                        postMessageAction(.editMessage)
                     }
                 }
                 .padding(.horizontal, 12)

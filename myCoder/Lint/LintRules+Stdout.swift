@@ -5,10 +5,10 @@ extension LintRules {
     /// - Output: violations at direct print and Swift.print call sites.
     /// - What: preserves CLI stdout outside myCoder/Sources and leaves unrelated
     ///   member calls alone; this is a spelling check, not name resolution.
-    /// - Dependencies: PrintCallScanner.
+    /// - Dependencies: SwiftLintSourceScanner.
     static func appStdoutCalls(path: String, source: String) -> [LintViolation] {
         guard path.hasPrefix("myCoder/Sources/"), source.contains("print") else { return [] }
-        var scanner = PrintCallScanner(source)
+        var scanner = SwiftLintSourceScanner(source)
         return scanner.callLines().map { line in
             LintViolation(rule: "app-stdout-print", path: path, line: line,
                           message: "direct print bypasses the app log; use AppLog or the appropriate diagnostic channel")
@@ -16,9 +16,9 @@ extension LintRules {
     }
 }
 
-/// A compact token scanner for the two stdout spellings this rule owns.
-/// Comments and literal text disappear, but interpolation expressions remain code.
-private struct PrintCallScanner {
+/// A compact shared scanner for direct stdout and optional-try spellings.
+/// Literal text and comments are not code; interpolation expressions remain code.
+struct SwiftLintSourceScanner {
     private enum Kind: Equatable { case print, swift, funcKeyword, dot, openParen, expressionStart, other }
     private struct Token {
         let kind: Kind
@@ -33,6 +33,8 @@ private struct PrintCallScanner {
     private var index = 0
     private var line = 1
     private var tokens: [Token] = []
+    private var optionalTryLines: [Int] = []
+    private var explainedTryLines: Set<Int> = []
     private var contexts: [Context] = [.code(interpolationDepth: nil)]
 
     init(_ source: String) {
@@ -44,12 +46,7 @@ private struct PrintCallScanner {
     /// - What: recognizes token sequences regardless of intervening whitespace/comments.
     /// - Dependencies: scanCode, scanString.
     mutating func callLines() -> [Int] {
-        while index < source.count {
-            switch contexts[contexts.count - 1] {
-            case .code(let depth): scanCode(interpolationDepth: depth)
-            case .string(let hashes, let quotes): scanString(hashes: hashes, quotes: quotes)
-            }
-        }
+        scan()
         return tokens.indices.compactMap { i in
             guard tokens[i].kind == .print, i + 1 < tokens.count,
                   tokens[i + 1].kind == .openParen else { return nil }
@@ -62,6 +59,28 @@ private struct PrintCallScanner {
         }
     }
 
+    /// - Input: scanner initialized with source.
+    /// - Output: one line per optional try without an actual, nonempty line-comment explanation.
+    /// - What: keeps unrelated literal text and comments out of the check.
+    /// - Dependencies: scan, scanWord, scanLineComment.
+    mutating func unexplainedOptionalTryLines() -> [Int] {
+        scan()
+        return optionalTryLines.filter { !explainedTryLines.contains($0) }
+    }
+
+    /// - Input: source and scanner cursor.
+    /// - Output: tokens, optional tries and their explanations in source order.
+    /// - What: traverses every context once, including string interpolations.
+    /// - Dependencies: scanCode, scanString.
+    private mutating func scan() {
+        while index < source.count {
+            switch contexts[contexts.count - 1] {
+            case .code(let depth): scanCode(interpolationDepth: depth)
+            case .string(let hashes, let quotes): scanString(hashes: hashes, quotes: quotes)
+            }
+        }
+    }
+
     /// - Input: nesting depth when reading a string interpolation, otherwise nil.
     /// - Output: advances through one code token or ignored segment.
     /// - What: masks comments and literal text without changing line diagnostics.
@@ -70,7 +89,7 @@ private struct PrintCallScanner {
         let char = source[index]
         if char.isWhitespace { advance(to: index + 1); return }
         if matching("/", count: 2, at: index) {
-            while index < source.count, !source[index].isNewline { index += 1 }
+            scanLineComment()
             return
         }
         if char == "/", matching("*", count: 1, at: index + 1) {
@@ -134,6 +153,9 @@ private struct PrintCallScanner {
         var end = start
         while end < source.count, Self.isWord(source[end]) { end += 1 }
         let word = String(source[start..<end])
+        if !escaped, word == "try", matching("?", count: 1, at: end), tokens.last?.kind != .dot {
+            optionalTryLines.append(line)
+        }
         switch word {
         case "print": emit(.print)
         case "Swift": emit(.swift)
@@ -164,6 +186,22 @@ private struct PrintCallScanner {
             advance(to: index + quotes + hashes)
         } else {
             advance(to: index + 1)
+        }
+    }
+
+    /// - Input: cursor on the opening slashes of a real line comment.
+    /// - Output: advances to the next newline; records an explanation only when nonempty.
+    /// - What: a marker in a string, block comment or after another comment prefix cannot waive a try.
+    /// - Dependencies: explainedTryLines.
+    private mutating func scanLineComment() {
+        let start = index + 2
+        index = start
+        while index < source.count, !source[index].isNewline { index += 1 }
+        let text = String(source[start..<index]).trimmingCharacters(in: .whitespaces)
+        let marker = "best-effort:"
+        if text.hasPrefix(marker),
+           !text.dropFirst(marker.count).trimmingCharacters(in: .whitespaces).isEmpty {
+            explainedTryLines.insert(line)
         }
     }
 
@@ -232,7 +270,8 @@ private struct PrintCallScanner {
     /// - Dependencies: source.
     private mutating func advance(to end: Int) {
         while index < end {
-            if source[index].isNewline { line += 1 }
+            // Git hunk coordinates split only at LF (including CRLF).
+            if source[index] == "\n" || source[index] == "\r\n" { line += 1 }
             index += 1
         }
     }

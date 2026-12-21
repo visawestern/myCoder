@@ -24,6 +24,7 @@ package struct MessageRow: View {
     /// Кэши отрисовки окна (книга, п. 3.4); без них (строка вне окна
     /// приложения) строка разбирается без кэша.
     @Environment(AppEnvironment.self) var environment: AppEnvironment?
+    @Environment(\.chatExportWindowID) var messageActionWindowID
     @State var copied = false
     @State var showRawText = false
     /// Internal: используется расширением частей в отдельном файле

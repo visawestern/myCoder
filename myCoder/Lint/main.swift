@@ -6,6 +6,7 @@ import Foundation
 ///   --all              отчёт по всем нарушениям, baseline игнорируется;
 ///   --update-baseline  зафиксировать текущее состояние (явное действие);
 ///   --warnings         перечислить предупреждения (мягкие пороги размера).
+///   --check-try-question-diff <json>  отказ на новых строках с необъяснённым try?.
 /// Выход: 0 — новых нарушений нет; 1 — есть что исправить.
 
 /// - Input: `root` — корень репозитория.
@@ -44,7 +45,7 @@ func collectViolations(root: URL) -> [LintViolation] {
         violations += LintRules.imports(path: path, lines: lines)
         violations += LintRules.processSingletons(path: path, lines: lines)
         violations += LintRules.statementsPerLine(path: path, lines: lines)
-        violations += LintRules.unexplainedTryQuestion(path: path, lines: lines)
+        violations += LintRules.unexplainedTryQuestion(path: path, lines: text.components(separatedBy: "\n"))
         violations += LintRules.softFileLength(path: path, lines: lines)
         violations += LintRules.functionLength(path: path, lines: lines)
         singletons += LintRules.singletonDeclarations(lines: lines).count
@@ -60,6 +61,32 @@ func collectViolations(root: URL) -> [LintViolation] {
 let arguments = CommandLine.arguments
 let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
 let baselineURL = root.appendingPathComponent("scripts/lint-baseline.json")
+if let diffOption = arguments.firstIndex(of: "--check-try-question-diff") {
+    guard arguments.indices.contains(diffOption + 1) else {
+        print("Missing changed-line JSON for --check-try-question-diff")
+        exit(2)
+    }
+    do {
+        let report = URL(fileURLWithPath: arguments[diffOption + 1])
+        let added = try JSONDecoder().decode([String: Set<Int>].self, from: Data(contentsOf: report))
+        var failures = 0
+        for (path, lines) in added.sorted(by: { $0.key < $1.key }) {
+            let source = try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
+            let candidates = LintRules.unexplainedTryQuestion(
+                path: path, lines: source.components(separatedBy: "\n"))
+            for v in candidates where lines.contains(v.line) {
+                print("\(v.path):\(v.line): \(v.rule): \(v.message)")
+                failures += 1
+            }
+        }
+        if failures != 0 { exit(1) }
+        print("No new unexplained try? in changed production Swift.")
+        exit(0)
+    } catch {
+        print("Cannot read changed source for try? lint: \(error.localizedDescription)")
+        exit(2)
+    }
+}
 let collected = collectViolations(root: root)
 /// Предупреждения (книга, п. 3.5) печатаются, но не валят прогон и не идут в baseline.
 let warnings = collected.filter { LintRules.warningRules.contains($0.rule) }

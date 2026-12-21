@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// Внешние модификаторы `ChatPanelView`: фон, мини-браузер, алерт/шит,
@@ -178,6 +179,13 @@ extension ChatPanelView {
             }
     }
 
+    /// The panel must still display the same selected session at delivery.
+    private var visibleMessageActionScope: ChatMessageActionScope? {
+        let sessionID = messageStore.currentSessionID
+        guard sessionID == appState.selectedSession?.id else { return nil }
+        return ChatMessageActionScope(windowID: chatExportWindowID, sessionID: sessionID)
+    }
+
     /// - Input: панель.
     /// - Output: панель с подписками на уведомления правки, повтора и остановки.
     /// - What: первая половина подписок `NotificationCenter`.
@@ -185,19 +193,25 @@ extension ChatPanelView {
     package func chatNotificationObserversA<Content: View>(_ content: Content) -> some View {
         content
             .onReceive(NotificationCenter.default.publisher(for: .editMessage)) { notification in
+                guard visibleMessageActionScope?.messageID(in: notification, expecting: .editMessage) != nil else { return }
                 editMessageFromNotification(notification)
             }
             .onReceive(NotificationCenter.default.publisher(for: .resendMessage)) { notification in
+                guard visibleMessageActionScope?.messageID(in: notification, expecting: .resendMessage) != nil else { return }
                 resendMessageFromNotification(notification)
             }
             .onReceive(NotificationCenter.default.publisher(for: .retryMessage)) { notification in
-                guard let messageID = notification.userInfo?["messageId"] as? String else { return }
+                guard let messageID = visibleMessageActionScope?.messageID(in: notification, expecting: .retryMessage) else {
+                    return
+                }
                 retryAssistantMessage(messageID: messageID)
             }
             .onReceive(NotificationCenter.default.publisher(for: .rollbackRequested)) { notification in
                 handleRollbackRequest(notification)
             }
-            .onReceive(NotificationCenter.default.publisher(for: .stopGeneration)) { _ in
+            .onReceive(NotificationCenter.default.publisher(for: .stopGeneration)
+                .merge(with: NotificationCenter.default.publisher(for: WindowGenerationStopNotification.name))) { notice in
+                guard WindowGenerationStopNotification.reaches(notice, owner: appState.environment) else { return }
                 stopGeneration()
             }
     }

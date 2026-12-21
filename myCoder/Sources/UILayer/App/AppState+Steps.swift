@@ -85,7 +85,7 @@ extension AppState {
             selectWorkspace(workspace, reloadSessions: false)
         } else if selectedWorkspace?.id != workspace.id {
             selectedWorkspace = workspace
-            defaults.set(workspace.id, forKey: "com.mycoder.lastWorkspaceID")
+            defaults.set(workspace.id, forKey: windowPersistence.key(.lastWorkspaceID))
         }
 
         let bound = SessionProjectBindLogic.boundSession(original, to: normalized)

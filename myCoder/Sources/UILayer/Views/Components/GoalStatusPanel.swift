@@ -14,6 +14,7 @@ package struct GoalStatusPanel: View {
     /// промпта («Последний ответ модели» не должно быть пустым при живом
     /// ответе в чате, owner report 2026-12-06).
     package var lastAssistantText: String = ""
+    @Environment(AppEnvironment.self) private var environment: AppEnvironment?
     @State private var goal: UserGoal?
     @State private var isExpanded = false
     @State private var confirmingDelete = false
@@ -159,16 +160,16 @@ package struct GoalStatusPanel: View {
 
     /// Hard stop: pause the goal AND abort the turn that is currently running
     /// for this chat. Input: none (uses the visible goal). Output: none.
-    /// Depends on GoalStore, the global stop-generation notification and the
+    /// Depends on GoalStore, the owning window's stop notification and the
     /// goal-changed notification. A stopped goal stays resumable.
     /// - Input: нет
     /// - Output: нет
-    /// - What: Hard stop: pause the goal AND abort the turn that is currently running for this chat. Input: none (uses the visible goal). Output: none. Depends on GoalStore, the global stop-generation notification and the goal-changed notification. A stopped goal stays resumable.
+    /// - What: Hard stop: pause the goal AND abort the turn that is currently running for this chat. Input: none (uses the visible goal). Output: none. Depends on GoalStore, the owning window's stop notification and the goal-changed notification. A stopped goal stays resumable.
     /// - Dependencies: `GoalStore.setState`, `NotificationCenter.default`
     private func stopGoal() {
-        guard let goal else { return }
+        guard let goal, let environment else { return }
         _ = try? GoalStore.setState(id: goal.id, state: .paused, homeDirectory: home)
-        NotificationCenter.default.post(name: .stopGeneration, object: nil)
+        WindowGenerationStopNotification.post(to: environment)
         NotificationCenter.default.post(name: .init("myCoderGoalStoreChanged"), object: nil)
         reload(context: context)
     }

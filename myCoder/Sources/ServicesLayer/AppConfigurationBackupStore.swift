@@ -37,7 +37,8 @@ package enum AppConfigurationBackupStore {
 
     package static func `import`(
         from source: URL,
-        defaults: UserDefaults
+        defaults: UserDefaults,
+        store: DatabaseManager = .shared
     ) -> Bool {
         guard let data = try? Data(contentsOf: source),
               let bundle = AppConfigurationBackupLogic.decode(data: data),
@@ -47,7 +48,7 @@ package enum AppConfigurationBackupStore {
         }
         do {
             let normalizedRegistry = ProjectRegistryLogic.deduplicated(registry)
-            try ProjectRegistryStore.replace(normalizedRegistry)
+            try ProjectRegistryStore.replace(normalizedRegistry, store: store)
             settings.save(to: defaults)
             return true
         } catch {

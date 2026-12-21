@@ -2,7 +2,8 @@ import Combine
 import Foundation
 
 /// Owns process startup, not selection changes in a workspace window.
-/// The primary `AppState` remains app-wide until scene routing is separated.
+/// Keeps an explicit primary owner for the existing API and launch recovery;
+/// a different scene cannot switch their owning AppState.
 final class MyCoderAppProcess: ObservableObject {
     let appState: AppState
     let objectWillChange: ObservableObjectPublisher
@@ -34,6 +35,29 @@ final class MyCoderAppProcess: ObservableObject {
             hydrate: { await state.initializeDatabase() },
             reconnect: { state.restoreOptedInServerConnectionAfterLaunch() }
         )
+    }
+
+    /// - Input: the state of the workspace SwiftUI actually mounted.
+    /// - Output: no return value.
+    /// - What: installs window event subscriptions and leaves the existing API bound to the primary owner.
+    /// - Dependencies: AppEventBus, MyCoderAPIServer, StuckCursorFix and PromptArchiveService.
+    @MainActor
+    func workspaceDidAppear(_ state: AppState) {
+        let isPrimary = state === appState
+        if isPrimary {
+            __myCoderAppState = appState
+        }
+        StuckCursorFix.install()
+        state.environment.events.install(appState: state)
+        guard isPrimary else { return }
+        // Preserve the existing retry on a later primary appearance if the
+        // listener could not start. Secondary focus/mount never starts it.
+        MyCoderAPIServer.shared.start()
+        let promptArchive = state.environment.promptArchive
+        DispatchQueue.global(qos: .utility).async {
+            promptArchive.preloadIfNeeded()
+        }
+        // The browser engine remains lazy; opening the workspace never starts it.
     }
 
     /// Process-only recovery must not run when a second window hydrates from

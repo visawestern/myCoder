@@ -16,8 +16,8 @@ extension AppState {
     }
 
     /// Restore the last opened project at startup (user directive 2026-09-08).
-    /// Pure resolution lives in WorkspaceRestoreLogic; this only wires the
-    /// persisted id into `selectWorkspace` (which loads the project sessions).
+    /// Primary restoration keeps the legacy fallback. Secondary scenes
+    /// only restore an existing project explicitly saved by that scene.
     @MainActor
     /// - Input: нет
     /// - Output: нет
@@ -25,12 +25,21 @@ extension AppState {
     /// - Dependencies: `WorkspaceRestoreLogic.restore`
     package func restoreLastWorkspace() {
         guard selectedWorkspace == nil else { return }
-        let savedID = defaults.string(forKey: "com.mycoder.lastWorkspaceID")
-        guard let workspace = WorkspaceRestoreLogic.restore(
-            workspaces: workspaces,
-            savedID: savedID
-        ) else { return }
-        selectWorkspace(workspace)
+        let savedID = defaults.string(forKey: windowPersistence.key(.lastWorkspaceID))
+        switch windowPersistence {
+        case .primary:
+            guard let workspace = WorkspaceRestoreLogic.restore(
+                workspaces: workspaces,
+                savedID: savedID
+            ) else { return }
+            selectWorkspace(workspace)
+        case .scene:
+            if savedID == ChatSession.standaloneProjectKey {
+                selectWorkspace(standaloneWorkspace)
+            } else if let savedID, let workspace = workspaces.first(where: { $0.id == savedID }) {
+                selectWorkspace(workspace)
+            }
+        }
     }
 
     /// - Input: workspace и флаг перезагрузки.
@@ -41,7 +50,7 @@ extension AppState {
         let previousID = selectedWorkspace?.id
         selectedWorkspace = workspace
         // User directive 2026-09-08: reopen the last project on app launch.
-        defaults.set(workspace.id, forKey: "com.mycoder.lastWorkspaceID")
+        defaults.set(workspace.id, forKey: windowPersistence.key(.lastWorkspaceID))
         restoreSpecWizardGate(for: workspace)
         // The synthetic "Chats" group is not a project: there is no project
         // database to load, so wiping here strands the list until the next

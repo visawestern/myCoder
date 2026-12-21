@@ -297,7 +297,7 @@ package final class AppActionRouter {
             if let chat = params["chatId"] as? String, chat != appState.selectedSession?.id {
                 return ["status": "idle"]
             }
-            NotificationCenter.default.post(name: .stopGeneration, object: nil)
+            WindowGenerationStopNotification.post(to: appState.environment)
             return ["status": "stopping"]
         case "session.draft":
             return try await sessionDraft(params: params, appState: appState)

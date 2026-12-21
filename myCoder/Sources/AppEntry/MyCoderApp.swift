@@ -15,21 +15,7 @@ struct MyCoderApp: App {
         WindowGroup {
             WorkspaceWindowHost(registry: appDelegate.windows, makeState: { appState }) { sceneState in
                 ContentView()
-                    .onAppear {
-                        __myCoderAppState = appState
-                        StuckCursorFix.install()
-                        sceneState.environment.events.install(appState: sceneState)
-                        MyCoderAPIServer.shared.start()
-                        // Архив промптов: импорт в фоне один раз (идемпотентен);
-                        // ход без импорта просто идёт без блока архива.
-                        let promptArchive = sceneState.environment.promptArchive
-                        DispatchQueue.global(qos: .utility).async {
-                            promptArchive.preloadIfNeeded()
-                        }
-                        // Движок AntiBrowser НЕ стартует при запуске приложения:
-                        // он поднимается только по реальной надобности — вход в
-                        // веб-провайдер, веб-чат или спецпоиск (browser_fetch).
-                    }
+                    .onAppear { process.workspaceDidAppear(sceneState) }
                     .frame(minWidth: 900, idealWidth: 1200, maxWidth: .infinity,
                            minHeight: 600, idealHeight: 750, maxHeight: .infinity)
                     .background(Color.mimo.background)

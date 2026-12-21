@@ -18,6 +18,16 @@ extension MessageRow {
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
+    /// - Input: row action selected by the user.
+    /// - Output: none.
+    /// - What: delivers only to this row's mounted window and session.
+    /// - Dependencies: ChatMessageActionScope.
+    private func postMessageAction(_ name: Notification.Name) {
+        guard let scope = ChatMessageActionScope(windowID: messageActionWindowID, sessionID: sessionID),
+              let request = scope.request(name, messageID: message.id) else { return }
+        NotificationCenter.default.post(request)
+    }
+
     var messageActions: some View {
         HStack(spacing: 2) {
             if !messageText.isEmpty {
@@ -55,11 +65,7 @@ extension MessageRow {
 
             if MessageEditLogic.canEdit(message) {
                 MessageActionButton(icon: "pencil", tooltip: "Edit") {
-                    NotificationCenter.default.post(
-                        name: .editMessage,
-                        object: nil,
-                        userInfo: ["messageId": message.id]
-                    )
+                    postMessageAction(.editMessage)
                 }
 
                 if MessageEditLogic.canResend(message) {
@@ -68,11 +74,7 @@ extension MessageRow {
                         tooltip: message.role == .user ? L.t(AppLocalizationKey.locResend) : L.t(AppLocalizationKey.locRetry)
                     ) {
                         let name: Notification.Name = message.role == .user ? .resendMessage : .retryMessage
-                        NotificationCenter.default.post(
-                            name: name,
-                            object: nil,
-                            userInfo: ["messageId": message.id]
-                        )
+                        postMessageAction(name)
                     }
                 }
             }

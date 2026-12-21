@@ -186,9 +186,9 @@ package struct SearchPaletteView: View {
 
 package struct ArchivedProjectsPopover: View {
     @EnvironmentObject package var appState: AppState
-    @State private var archived: [ProjectRegistryEntry] = ProjectRegistryLogic.archived(
-        ProjectRegistryStore.load()
-    )
+    private var archived: [ProjectRegistryEntry] {
+        ProjectRegistryLogic.archived(appState.projectRegistryEntries)
+    }
 
     package var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -238,15 +238,22 @@ package struct ArchivedProjectsPopover: View {
         }
         .padding(14)
         .frame(width: 320)
+        .onAppear { appState.refreshProjectRegistry() }
     }
 
     /// - Input: `entry` — запись реестра проектов.
     /// - Output: нет.
     /// - What: восстанавливает проект, обновляет реестр и список архивных.
-    /// - Dependencies: `ProjectRegistryStore`, `appState`, `ProjectRegistryLogic`.
+    /// - Dependencies: `WindowProjectRegistry`, `appState`.
     private func restore(_ entry: ProjectRegistryEntry) {
-        try? ProjectRegistryStore.restore(id: entry.id)
-        appState.refreshProjectRegistry()
-        archived = ProjectRegistryLogic.archived(ProjectRegistryStore.load())
+        let registry = WindowProjectRegistry(database: appState.databaseBridge)
+        do {
+            try registry.restore(id: entry.id)
+            appState.refreshProjectRegistry()
+        } catch {
+            appState.shellActionNotice = L.t(AppLocalizationKey.locRestoreFailed)
+            appState.shellActionNoticeTone = .warning
+            AppLog.append("Archived project restore failed.")
+        }
     }
 }

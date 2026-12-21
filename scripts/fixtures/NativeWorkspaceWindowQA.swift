@@ -123,24 +123,80 @@ private final class WindowSceneFixture: ObservableObject {
         }
 
         let router = AppWindowCommandRouter(registry: registry)
-        _ = NSApp.setActivationPolicy(.regular)
-        NSApp.activate()
-        first.makeKeyAndOrderFront(nil)
-        await waitFor("first became key") { NSApp.keyWindow === first }
-        router.perform(.showSearch, forKeyWindow: NSApp.keyWindow)
-        guard a.showSearch, !b.showSearch else { fail("key command went to the wrong scene") }
-        second.makeKeyAndOrderFront(nil)
-        await waitFor("second became key") { NSApp.keyWindow === second }
-        router.perform(.showSearch, forKeyWindow: NSApp.keyWindow)
-        guard b.showSearch else { fail("key command was still bound to the former scene") }
-
+        assertWindowDispatch(router, first: first, second: second, a: a, b: b)
+        let focus = await checkNativeFocus(router, first: first, second: second, a: a, b: b)
+        a.showSearch = false
+        b.showSearch = false
         first.close()
         await waitFor("closed window released its exact lease") { self.registry.state(for: first) == nil }
         guard registry.state(for: second) === b, b.isStreaming, __myCoderAppState == nil else {
             fail("window close affected the unrelated owner or rewired the global API")
         }
-        print("PASS: two ordinary WindowGroup scenes; exact focus and close; isolated same-ID work")
-        exit(EXIT_SUCCESS)
+        guard !router.perform(.showSearch, forKeyWindow: first),
+              !router.perform(.showSearch, forKeyWindow: nil), !a.showSearch, !b.showSearch else {
+            fail("a closed or missing key window dispatched to a workspace")
+        }
+        print("PASS: two ordinary WindowGroup scenes; exact registered dispatch and close; isolated same-ID work")
+        switch focus {
+        case .verified:
+            print("PASS: actual NSApp.keyWindow followed both workspace windows")
+            exit(EXIT_SUCCESS)
+        case .blockedByForeground:
+            fail("native key-window focus unverified: hosted app was neither active nor frontmost")
+        case .failed:
+            fail("native key-window focus failed despite foreground or window capability")
+        }
+    }
+
+    private enum FocusResult {
+        case verified
+        case blockedByForeground
+        case failed
+    }
+
+    /// - Input: ordinary mounted windows and their verified owners.
+    /// - Output: none; fails on a broadcast or stale-window route.
+    /// - What: tests the exact native window pointers independently of host focus.
+    /// - Dependencies: AppWindowCommandRouter.
+    private func assertWindowDispatch(_ router: AppWindowCommandRouter, first: NSWindow, second: NSWindow,
+                                      a: AppState, b: AppState) {
+        guard router.perform(.showSearch, forKeyWindow: first), a.showSearch, !b.showSearch else {
+            fail("registered first window dispatched to the wrong scene")
+        }
+        a.showSearch = false
+        guard router.perform(.showSearch, forKeyWindow: second), !a.showSearch, b.showSearch else {
+            fail("registered second window dispatched to the wrong scene or broadcast")
+        }
+        b.showSearch = false
+    }
+
+    /// - Input: both real scenes and the command router.
+    /// - Output: strict key-window evidence or the actual reason it is unavailable.
+    /// - What: asks AppKit normally; never substitutes a pointer for NSApp.keyWindow.
+    /// - Dependencies: NSApplication, NSWorkspace, NSWindow.
+    private func checkNativeFocus(_ router: AppWindowCommandRouter, first: NSWindow, second: NSWindow,
+                                  a: AppState, b: AppState) async -> FocusResult {
+        let registeredPolicy = NSApp.setActivationPolicy(.regular)
+        NSApp.activate()
+        _ = await reached { NSApp.isActive }
+        for (index, window) in [first, second].enumerated() {
+            window.makeKeyAndOrderFront(nil)
+            guard await reached({ NSApp.keyWindow === window && window.isKeyWindow }) else {
+                let frontmostPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+                let isFrontmost = frontmostPID == getpid()
+                print("Focus diagnostic: index=\(index) bundle=\(Bundle.main.bundleURL.pathExtension == "app") "
+                    + "regular=\(registeredPolicy) active=\(NSApp.isActive) frontmost=\(isFrontmost) "
+                    + "frontmostKnown=\(frontmostPID != nil) keyCapable=\(window.canBecomeKey) visible=\(window.isVisible) "
+                    + "hasKeyWindow=\(NSApp.keyWindow != nil)")
+                return !NSApp.isActive && !isFrontmost && window.canBecomeKey && window.isVisible
+                    ? .blockedByForeground : .failed
+            }
+            guard router.perform(.showSearch, forKeyWindow: NSApp.keyWindow),
+                  a.showSearch == (index == 0), b.showSearch == (index == 1) else { return .failed }
+            a.showSearch = false
+            b.showSearch = false
+        }
+        return .verified
     }
 
     /// - Input: observed AppKit predicate.
@@ -148,13 +204,22 @@ private final class WindowSceneFixture: ObservableObject {
     /// - What: waits for real attachment/focus events, never treats waiting as success.
     /// - Dependencies: ContinuousClock.
     private func waitFor(_ label: String, predicate: () -> Bool) async {
+        guard await reached(predicate) else { fail(label) }
+    }
+
+    /// - Input: AppKit predicate for a bounded real observation.
+    /// - Output: whether the observed state arrived, not a synthetic replacement.
+    /// - What: allows the caller to distinguish unavailable foreground from an assertion failure.
+    /// - Dependencies: ContinuousClock.
+    private func reached(_ predicate: () -> Bool) async -> Bool {
         let clock = ContinuousClock()
         let deadline = clock.now + .seconds(5)
         while !predicate() {
-            guard clock.now < deadline, !Task.isCancelled else { fail(label) }
+            guard clock.now < deadline, !Task.isCancelled else { return false }
             do { try await clock.sleep(for: .milliseconds(20)) }
-            catch { fail(label) }
+            catch { return false }
         }
+        return true
     }
 
     /// - Input: a synthetic invariant that failed.

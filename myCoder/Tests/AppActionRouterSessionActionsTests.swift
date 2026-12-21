@@ -151,23 +151,34 @@ struct AppActionRouterSessionActionsTests {
             var sentMessage: String?
             var sentChatID: String?
             var stopped = false
+            var stoppedNeighbor = false
+            var broadcast = false
         }
         let box = Box()
+        let state = makeState()
+        let neighbor = makeState()
+        let owner = state.environment
+        let otherOwner = neighbor.environment
         let sendToken = NotificationCenter.default.addObserver(
             forName: .apiSendRequested, object: nil, queue: nil) { notification in
                 box.sentMessage = notification.userInfo?["message"] as? String
                 box.sentChatID = notification.userInfo?["chatId"] as? String
             }
         let stopToken = NotificationCenter.default.addObserver(
+            forName: WindowGenerationStopNotification.name, object: nil, queue: nil) { notice in
+                box.stopped = WindowGenerationStopNotification.reaches(notice, owner: owner)
+                box.stoppedNeighbor = WindowGenerationStopNotification.reaches(notice, owner: otherOwner)
+            }
+        let broadcastToken = NotificationCenter.default.addObserver(
             forName: .stopGeneration, object: nil, queue: nil) { _ in
-                box.stopped = true
+                box.broadcast = true
             }
         defer {
             NotificationCenter.default.removeObserver(sendToken)
             NotificationCenter.default.removeObserver(stopToken)
+            NotificationCenter.default.removeObserver(broadcastToken)
         }
 
-        let state = makeState()
         let created = try await AppActionRouter.shared.perform(
             action: "session.new", params: ["title": "Target chat"], appState: state)
         let chatID = created["id"] as? String ?? ""
@@ -181,10 +192,17 @@ struct AppActionRouterSessionActionsTests {
         #expect(box.sentMessage == "hello")
         #expect(box.sentChatID == chatID)
 
+        let otherChat = try await AppActionRouter.shared.perform(
+            action: "chat.stop", params: ["chatId": "not-the-selected-chat"], appState: state)
+        #expect(otherChat["status"] as? String == "idle")
+        #expect(!box.stopped)
+
         let stopped = try await AppActionRouter.shared.perform(
             action: "chat.stop", params: [:], appState: state)
         #expect(stopped["status"] as? String == "stopping")
         #expect(box.stopped)
+        #expect(!box.stoppedNeighbor)
+        #expect(!box.broadcast)
     }
 
     @Test("chat.send: отсутствующее сообщение")

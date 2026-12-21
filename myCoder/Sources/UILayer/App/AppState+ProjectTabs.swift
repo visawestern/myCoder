@@ -106,10 +106,10 @@ extension AppState {
     ///
     /// - Input: нет
     /// - Output: нет
-    /// - What: Пишет openProjectTabIDs и recentProjectTabIDs по ключам com.mycoder.openProjectTabs и com.mycoder.recentProjectTabs.
+    /// - What: Пишет openProjectTabIDs и recentProjectTabIDs по ключам окна.
     /// - Dependencies: UserDefaults
     private func persistTabs() {
-        defaults.set(openProjectTabIDs, forKey: "com.mycoder.openProjectTabs")
-        defaults.set(recentProjectTabIDs, forKey: "com.mycoder.recentProjectTabs")
+        defaults.set(openProjectTabIDs, forKey: windowPersistence.key(.openProjectTabs))
+        defaults.set(recentProjectTabIDs, forKey: windowPersistence.key(.recentProjectTabs))
     }
 }

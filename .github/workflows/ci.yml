@@ -33,6 +33,7 @@ jobs:
           python3 -B scripts/verify_vendor_sqlite.py
           python3 -B scripts/test_verify_offline_swiftpm.py
           python3 -B scripts/test_ci_commits.py
+          python3 -B scripts/test_try_question_changes.py
           python3 -B scripts/test_diff_coverage.py
           python3 -B scripts/test_build_app_preflight.py
           python3 -B scripts/test_parallel_scratch_isolation.py
@@ -228,6 +229,22 @@ jobs:
           else
             echo "Изменений Swift нет. Покрытие не требуется." | tee -a "$report"
           fi
+      - name: Reject new unexplained try? in changed production Swift
+        if: ${{ matrix.coverage && !cancelled() }}
+        env:
+          BASE_SHA: ${{ matrix.base }}
+        run: |
+          # A multi-SHA push may include revisions from before this forward guard.
+          # Deleting the script after its introduction cannot turn the guard off.
+          introduced="$(git log -1 --format=%H --full-history HEAD -- scripts/try_question_changes.py)"
+          if [[ -z "$introduced" ]]; then
+            echo "This revision predates the forward try? guard."
+            exit 0
+          fi
+          added="$RUNNER_TEMP/try-question-changed-lines.json"
+          python3 -B scripts/try_question_changes.py "$BASE_SHA" > "$added"
+          swift run --disable-sandbox mycoder-lint --check-try-question-diff "$added"
+
       - name: Upload diff coverage
         if: always()
         uses: actions/upload-artifact@v4

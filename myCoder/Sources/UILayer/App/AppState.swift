@@ -166,6 +166,8 @@ package class AppState: ObservableObject {
     /// registry import) when running tests. Project state itself lives in the
     /// database, which is in-memory under the test runner.
     package let registryHomeDirectory: URL
+    /// Navigation persistence only; other settings still use the original defaults domain.
+    package let windowPersistence: WorkspaceWindowPersistenceScope
 
 
     package init(host: String = "127.0.0.1",
@@ -173,7 +175,9 @@ package class AppState: ObservableObject {
          defaults: UserDefaults = .standard,
          databaseBridge: DatabaseBridge = .shared,
          environment: AppEnvironment? = nil,
-         uiServices: AppUIServices? = nil) {
+         uiServices: AppUIServices? = nil,
+         windowPersistence: WorkspaceWindowPersistenceScope = .primary) {
+        self.windowPersistence = windowPersistence
         self.databaseBridge = databaseBridge
         // An explicitly supplied environment owns its dependencies; when
         // composing one here, the expected-task queue must use this window's database.
@@ -238,11 +242,11 @@ package class AppState: ObservableObject {
             return AppThemeMode(rawValue: raw) ?? .manual
         }()
         pinnedSidebarItemIDs = SidebarPinStore.load(defaults: defaults)
-        openProjectTabIDs = defaults.stringArray(forKey: "com.mycoder.openProjectTabs") ?? []
-        recentProjectTabIDs = defaults.stringArray(forKey: "com.mycoder.recentProjectTabs") ?? []
-        openChatTabs = ChatTabStripLogic.decode(defaults.data(forKey: ChatTabStripLogic.defaultsKey))
+        openProjectTabIDs = defaults.stringArray(forKey: windowPersistence.key(.openProjectTabs)) ?? []
+        recentProjectTabIDs = defaults.stringArray(forKey: windowPersistence.key(.recentProjectTabs)) ?? []
+        openChatTabs = ChatTabStripLogic.decode(defaults.data(forKey: windowPersistence.key(.openChatTabs)))
         recentlyClosedChatTabs = ChatTabStripLogic.decode(
-            defaults.data(forKey: ChatTabStripLogic.recentlyClosedDefaultsKey))
+            defaults.data(forKey: windowPersistence.key(.recentlyClosedChatTabs)))
         // Sync LocalizationRuntime with the loaded language
         LocalizationRuntime.currentLanguage = appLanguage
 

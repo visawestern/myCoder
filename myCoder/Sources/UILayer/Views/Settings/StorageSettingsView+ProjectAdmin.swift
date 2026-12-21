@@ -2,6 +2,10 @@ import SwiftUI
 import AppKit
 
 extension StorageSettingsView {
+    private var projectRegistry: WindowProjectRegistry {
+        WindowProjectRegistry(database: appState.databaseBridge)
+    }
+
     package var projectsAdminSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -151,7 +155,7 @@ extension StorageSettingsView {
     /// - Input: `entry`.
     /// - Output: нет.
     /// - What: открывает панель выбора каталога и привязывает проект к новому пути.
-    /// - Dependencies: `NSOpenPanel`, `ProjectRegistryStore`.
+    /// - Dependencies: `NSOpenPanel`, `WindowProjectRegistry`.
     package func relinkProject(_ entry: ProjectRegistryEntry) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -160,10 +164,11 @@ extension StorageSettingsView {
         panel.canCreateDirectories = false
         panel.message = L.t(AppLocalizationKey.locFindProjectFolder)
         panel.prompt = L.t(AppLocalizationKey.locRelink)
+        let registry = projectRegistry
         Task { @MainActor in
             guard await SheetModalSupport.panel(panel) == .OK, let url = panel.url else { return }
             do {
-                try ProjectRegistryStore.relink(id: entry.id, toNewPath: url.path)
+                try registry.relink(id: entry.id, toNewPath: url.path)
                 appState.refreshProjectRegistry()
                 refreshStats()
             } catch {
@@ -256,18 +261,17 @@ extension StorageSettingsView {
     /// - Input: нет.
     /// - Output: нет.
     /// - What: открывает save-панель и экспортирует конфигурацию приложения.
-    /// - Dependencies: `AppConfigurationBackupStore`, `NSSavePanel`, `L.t`.
+    /// - Dependencies: `WindowProjectRegistry`, `NSSavePanel`, `L.t`.
     package func exportAppConfiguration() {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "mycoder-app-configuration.json"
         panel.canCreateDirectories = true
         panel.prompt = L.t("Export")
+        let registry = projectRegistry
+        let defaults = appState.defaults
         Task { @MainActor in
             guard await SheetModalSupport.panel(panel) == .OK, let url = panel.url else { return }
-            let succeeded = AppConfigurationBackupStore.export(
-                defaults: appState.defaults,
-                to: url
-            )
+            let succeeded = registry.exportConfiguration(defaults: defaults, to: url)
             appConfigurationNotice = AppConfigurationTransferLogic.notice(
                 operation: .export,
                 succeeded: succeeded
@@ -299,12 +303,9 @@ extension StorageSettingsView {
     /// - Input: `url`.
     /// - Output: нет.
     /// - What: импортирует конфигурацию и показывает итог/ошибку.
-    /// - Dependencies: `AppConfigurationBackupStore.import`, `appState.defaults`.
+    /// - Dependencies: `WindowProjectRegistry`, `appState.defaults`.
     package func performAppConfigurationImport(from url: URL) {
-        let succeeded = AppConfigurationBackupStore.import(
-            from: url,
-            defaults: appState.defaults
-        )
+        let succeeded = projectRegistry.importConfiguration(from: url, defaults: appState.defaults)
         appConfigurationNotice = AppConfigurationTransferLogic.notice(
             operation: .import,
             succeeded: succeeded
@@ -337,17 +338,18 @@ extension StorageSettingsView {
     /// - Input: нет.
     /// - Output: нет.
     /// - What: перечитывает реестр проектов.
-    /// - Dependencies: `ProjectRegistryStore.load`.
+    /// - Dependencies: `WindowProjectRegistry`.
     package func loadProjectEntries() {
-        projectEntries = ProjectRegistryStore.load()
+        projectEntries = projectRegistry.entries()
     }
 
     /// - Input: преобразователь списка записей.
     /// - Output: нет.
     /// - What: применяет transform, аудитирует изменение и сохраняет реестр.
-    /// - Dependencies: `ProjectRegistryStore`.
+    /// - Dependencies: `WindowProjectRegistry`.
     package func mutateProjects(_ transform: ([ProjectRegistryEntry]) -> [ProjectRegistryEntry]) {
-        let before = ProjectRegistryStore.load()
+        let registry = projectRegistry
+        let before = registry.entries()
         let updated = transform(before)
         // Audit every registry mutation (plan Раздел 8 п.46) so destructive
         // operations are reconstructable later.
@@ -362,7 +364,7 @@ extension StorageSettingsView {
             }
         }
         do {
-            try ProjectRegistryStore.replace(updated)
+            try registry.replace(updated)
         } catch {
             deletionNotice = ProjectDeletionOutcomeLogic.notice(
                 .failed("The project list could not be saved: \(error.localizedDescription)")
@@ -389,6 +391,7 @@ extension StorageSettingsView {
         let projectPath = entry.path
         let projectID = entry.id
         let homeDirectory = home
+        let registry = projectRegistry
 
         deletionTask = Task { @MainActor in
             let worker = Task.detached(priority: .utility) {
@@ -414,7 +417,8 @@ extension StorageSettingsView {
             self.finishProjectDeletion(
                 projectID: projectID,
                 projectPath: projectPath,
-                outcome: outcome
+                outcome: outcome,
+                registry: registry
             )
         }
     }
@@ -486,14 +490,15 @@ extension StorageSettingsView {
             : "Preparing deletion…"
     }
 
-    /// - Input: id, путь, итог удаления.
+    /// - Input: id, путь, итог удаления, реестр исходного окна.
     /// - Output: нет.
     /// - What: сбрасывает прогресс, обновляет реестр и показывает уведомление.
-    /// - Dependencies: `ProjectDeletionOutcomeLogic`, `mutateProjects`.
+    /// - Dependencies: `ProjectDeletionOutcomeLogic`, `WindowProjectRegistry`.
     package func finishProjectDeletion(
         projectID: String,
         projectPath: String,
-        outcome: ProjectDeletionOutcomeLogic.Outcome
+        outcome: ProjectDeletionOutcomeLogic.Outcome,
+        registry: WindowProjectRegistry
     ) {
         deletionInProgress = false
         deletionCancellation = nil
@@ -503,10 +508,10 @@ extension StorageSettingsView {
             return
         }
 
-        let before = ProjectRegistryStore.load()
+        let before = registry.entries()
         let updated = ProjectRegistryLogic.remove(id: projectID, in: before)
         do {
-            try ProjectRegistryStore.replace(updated)
+            try registry.replace(updated)
         } catch {
             deletionNotice = ProjectDeletionOutcomeLogic.notice(
                 .failed("Project data was deleted, but the project row could not be removed: \(error.localizedDescription)")

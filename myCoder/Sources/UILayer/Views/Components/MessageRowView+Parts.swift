@@ -203,6 +203,7 @@ extension MessageRow {
             in: steps, eligible: parts, snapshotID: snapshot)
         return SplitToolInspectorView(
             steps: refreshed, messageID: message.id, isMessageLive: !message.isFinished,
+            messageActionSessionID: sessionID,
             spoilerID: spoilerID, spoilers: environment?.spoilers, eligibleResultParts: parts,
             snapshotID: snapshot,
             resultReader: { receipt in owner?.readToolResult(message.id, receipt) })

@@ -213,19 +213,19 @@ extension AppState {
     ///
     /// - Input: нет
     /// - Output: нет
-    /// - What: Кодирует openChatTabs через ChatTabStripLogic.encode и пишет по ключу ChatTabStripLogic.defaultsKey.
+    /// - What: Кодирует openChatTabs через ChatTabStripLogic.encode и пишет по ключу окна.
     /// - Dependencies: UserDefaults, ChatTabStripLogic
     package func persistChatTabs() {
-        defaults.set(ChatTabStripLogic.encode(openChatTabs), forKey: ChatTabStripLogic.defaultsKey)
+        defaults.set(ChatTabStripLogic.encode(openChatTabs), forKey: windowPersistence.key(.openChatTabs))
     }
 
     /// Сохраняет стек «недавно закрытых» вкладок (до 10 записей).
     /// - Input: нет
     /// - Output: нет
     /// - What: Сохраняет стек «недавно закрытых» вкладок (до 10 записей).
-    /// - Dependencies: `ChatTabStripLogic.encode`, `ChatTabStripLogic.recentlyClosedDefaultsKey`
+    /// - Dependencies: `ChatTabStripLogic.encode`, `windowPersistence`
     func persistRecentlyClosed() {
         defaults.set(ChatTabStripLogic.encode(recentlyClosedChatTabs),
-                     forKey: ChatTabStripLogic.recentlyClosedDefaultsKey)
+                     forKey: windowPersistence.key(.recentlyClosedChatTabs))
     }
 }

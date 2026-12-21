@@ -37,13 +37,40 @@ unset MYCODER_SCOPED_TEST_TARGET
 cd "$scratch/source"
 swift build --disable-sandbox --product NativeWorkspaceWindowQA --scratch-path "$scratch/build"
 binary_dir=$(swift build --disable-sandbox --scratch-path "$scratch/build" --show-bin-path)
-python3 - "$binary_dir/NativeWorkspaceWindowQA" <<'PY'
+# Keep normal AppKit bundle identity while preserving the subprocess's
+# explicitly isolated HOME. Do not use LaunchServices to relaunch the helper
+# with a different inherited environment; the real focus assertion is below.
+bundle="$scratch/NativeWorkspaceWindowQA.app"
+mkdir -p "$bundle/Contents/MacOS"
+cp "$binary_dir/NativeWorkspaceWindowQA" "$bundle/Contents/MacOS/"
+cat > "$bundle/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>NativeWorkspaceWindowQA</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.mycoder.qa.native-workspace</string>
+    <key>CFBundleName</key>
+    <string>myCoder isolated workspace QA</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+</dict>
+</plist>
+PLIST
+/usr/bin/plutil -lint "$bundle/Contents/Info.plist"
+python3 - "$bundle/Contents/MacOS/NativeWorkspaceWindowQA" <<'PY'
 import os
 import signal
 import subprocess
 import sys
 
-proof = "PASS: two ordinary WindowGroup scenes; exact focus and close; isolated same-ID work"
+mount_proof = "PASS: two ordinary WindowGroup scenes; exact registered dispatch and close; isolated same-ID work"
+focus_proof = "PASS: actual NSApp.keyWindow followed both workspace windows"
+focus_blocked = "FAIL: native key-window focus unverified: hosted app was neither active nor frontmost"
 with subprocess.Popen([sys.argv[1]], start_new_session=True,
                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                       text=True) as child:
@@ -58,8 +85,11 @@ with subprocess.Popen([sys.argv[1]], start_new_session=True,
         print(output, end="")
         sys.exit("Native Workspace Scene fixture did not finish within 45 seconds")
     print(output, end="")
+    lines = output.splitlines()
+    if lines.count(mount_proof) == 1 and focus_blocked in lines and focus_proof not in lines:
+        print("::warning title=Native workspace focus unverified::Actual scenes, registered dispatch and close passed; foreground key-window focus did not.")
     if child.returncode:
         sys.exit(child.returncode)
-    if output.splitlines().count(proof) != 1:
-        sys.exit("Native Workspace Scene fixture exited without its complete proof")
+    if lines.count(mount_proof) != 1 or lines.count(focus_proof) != 1 or focus_blocked in lines:
+        sys.exit("Native Workspace Scene fixture exited without both independent proofs")
 PY
