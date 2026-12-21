@@ -24,10 +24,15 @@ extension AppState {
                 selectChatTab(id: entry.id)
                 return
             }
-            let exists = liveSession(forChatTab: entry.id) != nil
-                || databaseBridge.sessionExists(id: entry.id)
-            // Мёртвая запись: молча выбрасывается, пробуем следующую.
-            guard exists else { continue }
+            if liveSession(forChatTab: entry.id) == nil {
+                guard let exists = databaseBridge.sessionExistence(id: entry.id) else {
+                    // Keep the original stack intact so reopening can be retried.
+                    shellActionNotice = L.t("Chat storage is unavailable. Try again later.")
+                    shellActionNoticeTone = .warning
+                    return
+                }
+                guard exists else { continue }
+            }
             openChatTabs = ChatTabStripLogic.inserting(openChatTabs, entry,
                                                         at: openChatTabs.count)
             recentlyClosedChatTabs = stack

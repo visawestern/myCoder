@@ -98,6 +98,23 @@ struct ChatTabStorageIsolationTests {
         }
     }
 
+    @Test("A failed lookup preserves both the open tab and the next tab to reopen")
+    func failedLookupKeepsTabsForRetry() throws {
+        let window = Window()
+        let open = tab("open")
+        let closed = tab("closed")
+        window.state.openChatTabs = [open]
+        window.state.recentlyClosedChatTabs = [closed]
+        window.bridge.db.db = nil
+        try #require(window.bridge.sessionExistence(id: open.id) == nil)
+        window.state.selectChatTab(id: open.id)
+        #expect(window.state.openChatTabs == [open])
+        #expect(window.state.recentlyClosedChatTabs == [closed])
+        window.state.reopenClosedChatTab()
+        #expect(window.state.openChatTabs == [open])
+        #expect(window.state.recentlyClosedChatTabs == [closed])
+    }
+
     @Test("When only this window's database is unavailable, pruning preserves its tabs")
     func unavailableStorageDoesNotDeleteTabs() throws {
         let unavailable = Window()

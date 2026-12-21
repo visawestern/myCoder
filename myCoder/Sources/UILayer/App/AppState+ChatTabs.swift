@@ -49,7 +49,12 @@ extension AppState {
             selectSession(live)
             return
         }
-        guard databaseBridge.sessionExists(id: id) else {
+        guard let exists = databaseBridge.sessionExistence(id: id) else {
+            shellActionNotice = L.t("Chat storage is unavailable. Try again later.")
+            shellActionNoticeTone = .warning
+            return
+        }
+        guard exists else {
             closeChatTab(id: id)
             shellActionNotice = "This chat no longer exists — its tab was closed."
             shellActionNoticeTone = .error
