@@ -2,8 +2,20 @@ import SwiftUI
 
 package struct StatusBarView: View {
     @EnvironmentObject package var appState: AppState
-    package var isStreaming: Bool = false
-    package var isLoading: Bool = false
+    private let isStreaming: Bool
+    private let isLoading: Bool
+    private let didEvaluateProviderConnection: ((Bool) -> Void)?
+
+    /// - Input: turn indicators and an optional native acceptance probe.
+    /// - Output: the status bar in the fixed workspace slot.
+    /// - What: reports the connection value actually read by the rendered bar.
+    /// - Dependencies: AppState.
+    package init(isStreaming: Bool = false, isLoading: Bool = false,
+                 didEvaluateProviderConnection: ((Bool) -> Void)? = nil) {
+        self.isStreaming = isStreaming
+        self.isLoading = isLoading
+        self.didEvaluateProviderConnection = didEvaluateProviderConnection
+    }
 
     /// Человеческое имя выбранного провайдера; UUID/endpoint — только в тултипе.
     private var selectedProviderLabel: String {
@@ -31,11 +43,13 @@ package struct StatusBarView: View {
     }
     
     package var body: some View {
+        let connected = appState.selectedProviderConnected
+        let _ = didEvaluateProviderConnection?(connected)
         HStack(spacing: 12) {
             // Состояние провайдера: точка, слово — в подсказке (книга, п. 7.3).
             ProviderHealthDot(
                 providerID: appState.selectedProviderID,
-                fallbackConnected: appState.selectedProviderConnected,
+                fallbackConnected: connected,
                 language: appState.appLanguage
             )
             
@@ -79,7 +93,7 @@ package struct StatusBarView: View {
             
             Spacer()
             
-            if appState.selectedProviderConnected {
+            if connected {
                 HStack(spacing: 4) {
                     Image(systemName: "network")
                         .interfaceFont(size: 10)
@@ -99,5 +113,8 @@ package struct StatusBarView: View {
                 .frame(height: 1),
             alignment: .top
         )
+        // A connected provider adds its label. Keep the workspace slot fixed so
+        // that change cannot resize the chat panel above it.
+        .frame(height: 24)
     }
 }

@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import Foundation
+import SQLite
 import SwiftUI
 import MyCoderCore
 import MyCoderServices
@@ -50,6 +51,7 @@ private final class WindowSceneFixture: ObservableObject {
     let registry = AppWindowRegistry()
     private let chatID = "same-synthetic-chat"
     private var created = 0
+    private var databasePaths: [String] = []
     private var appeared: [AppState] = []
     private var startedAssertions = false
 
@@ -66,14 +68,28 @@ private final class WindowSceneFixture: ObservableObject {
     }
 
     /// - Input: SwiftUI request for state of a new actual scene.
-    /// - Output: AppState using a separate synthetic in-memory database.
+    /// - Output: AppState using a separate SQLite file under the verified disposable home.
     /// - What: creates a fixture only when the production host asks for its owner.
-    /// - Dependencies: AppState, DatabaseBridge, TestDefaults.
+    /// - Dependencies: AppState, DatabaseBridge, SQLite.Connection, TestDefaults.
     func makeState() -> AppState {
         created += 1
         guard created <= 2 else { fail("the state factory ran more than once per scene") }
         let name = "scene-" + String(created)
-        let bridge = DatabaseBridge(db: .createInMemory())
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let path = home.appendingPathComponent(name + ".sqlite").path
+        let manager = DatabaseManager.createInMemory()
+        guard let schema = manager.db else { fail("could not prepare the SQLite fixture schema") }
+        do {
+            let writer = try Connection(path)
+            let backup = try schema.backup(usingConnection: writer)
+            try backup.step()
+            backup.finish()
+            manager.db = writer
+        } catch {
+            fail("could not create a disposable SQLite fixture")
+        }
+        databasePaths.append(path)
+        let bridge = DatabaseBridge(db: manager, projectHomeDirectory: home)
         bridge.createSession(id: chatID, projectId: ChatSession.standaloneProjectKey,
                              title: name, directory: ChatSession.standaloneProjectKey)
         guard bridge.sessionExistence(id: chatID) == true else { fail("fixture chat was not seeded") }
@@ -124,6 +140,7 @@ private final class WindowSceneFixture: ObservableObject {
 
         let router = AppWindowCommandRouter(registry: registry)
         assertWindowDispatch(router, first: first, second: second, a: a, b: b)
+        assertStoreOwnership(first: first, second: second, a: a, b: b)
         let focus = await checkNativeFocus(router, first: first, second: second, a: a, b: b)
         a.showSearch = false
         b.showSearch = false
@@ -137,6 +154,7 @@ private final class WindowSceneFixture: ObservableObject {
             fail("a closed or missing key window dispatched to a workspace")
         }
         print("PASS: two ordinary WindowGroup scenes; exact registered dispatch and close; isolated same-ID work")
+        print("PASS: each mounted window renamed only its own same-ID chat in reopened SQLite files")
         switch focus {
         case .verified:
             print("PASS: actual NSApp.keyWindow followed both workspace windows")
@@ -168,6 +186,44 @@ private final class WindowSceneFixture: ObservableObject {
             fail("registered second window dispatched to the wrong scene or broadcast")
         }
         b.showSearch = false
+    }
+
+    /// - Input: both mounted windows and the exact state objects registered by their views.
+    /// - Output: two same-ID renames independently verified in the affected UI and reopened SQLite files.
+    /// - What: exercises the real sidebar rename path against its window-owned store, not a mocked result.
+    /// - Dependencies: AppWindowRegistry, AppState.renameSessionInDatabaseUI, SQLite.Connection.
+    private func assertStoreOwnership(first: NSWindow, second: NSWindow, a: AppState, b: AppState) {
+        guard databasePaths.count == 2, databasePaths[0] != databasePaths[1],
+              let firstOwner = registry.state(for: first),
+              let secondOwner = registry.state(for: second) else {
+            fail("expected separate stores for both live windows")
+        }
+        assertStoredTitles(["scene-1", "scene-2"], a: a, b: b)
+        secondOwner.renameSessionInDatabaseUI(id: chatID, title: "scene-2 renamed")
+        assertStoredTitles(["scene-1", "scene-2 renamed"], a: a, b: b)
+        firstOwner.renameSessionInDatabaseUI(id: chatID, title: "scene-1 renamed")
+        assertStoredTitles(["scene-1 renamed", "scene-2 renamed"], a: a, b: b)
+    }
+
+    /// - Input: expected titles for the two same-ID rows, in mounted scene order.
+    /// - Output: none; fails if either window or either reopened file is wrong.
+    /// - What: confirms writes past in-memory caches using independent read-only connections.
+    /// - Dependencies: AppState.selectedSession, SQLite.Connection.
+    private func assertStoredTitles(_ expected: [String], a: AppState, b: AppState) {
+        guard a.selectedSession?.title == expected[0], b.selectedSession?.title == expected[1] else {
+            fail("sidebar rename crossed windows or left its own title unchanged")
+        }
+        do {
+            let query = "SELECT title FROM sessions WHERE id = ?"
+            for (path, title) in zip(databasePaths, expected) {
+                let reader = try Connection(path, readonly: true)
+                guard (try reader.scalar(query, chatID) as? String) == title else {
+                    fail("sidebar rename crossed SQLite stores or did not persist")
+                }
+            }
+        } catch {
+            fail("could not reopen the disposable SQLite fixtures")
+        }
     }
 
     /// - Input: both real scenes and the command router.

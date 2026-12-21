@@ -8,7 +8,11 @@ on:
       - '.github/workflows/native-workspace.yml'
       - 'scripts/verify-native-workspace-scenes.sh'
       - 'scripts/fixtures/NativeWorkspaceWindowQA.swift'
+      - 'myCoder/Sources/AppEntry/MyCoderApp.swift'
+      - 'myCoder/Sources/AppEntry/MyCoderAppProcess.swift'
       - 'myCoder/Sources/UILayer/App/AppWindow*.swift'
+      - 'myCoder/Sources/UILayer/App/AppState.swift'
+      - 'myCoder/Sources/UILayer/App/AppState+SessionRowActions.swift'
       - 'myCoder/Sources/UILayer/App/WorkspaceWindowHost.swift'
       - 'myCoder/Sources/Core/Services/WindowContextRegistry.swift'
 

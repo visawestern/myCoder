@@ -100,7 +100,6 @@ package struct ContentView: View {
                 }
                 
                 StatusBarView(isStreaming: appState.isStreaming, isLoading: appState.isLoading)
-                    .frame(height: 24)
             }
             // F2 (owner 2026-12-12): центр не диктует ширину окна. Раньше
             // широкое содержимое (панель композера, длинная строка) поднимало

@@ -1,8 +1,6 @@
 import AppKit
 import Foundation
-import Observation
 import SwiftUI
-import Synchronization
 import Testing
 import MyCoderCore
 import MyCoderServices
@@ -17,6 +15,8 @@ struct ChatFeedBodyIsolationTests {
     private final class BodyPasses {
         var count = 0
         var lastMessageID: String?
+        var panelSize: CGSize?
+        var renderedConnection: Bool?
     }
 
     @Test("A provider health update changes its reader without rebuilding the mounted chat feed")
@@ -50,7 +50,14 @@ struct ChatFeedBodyIsolationTests {
                 passes.count += 1
                 passes.lastMessageID = lastMessageID
             }
-            StatusBarView()
+            .onGeometryChange(for: CGSize.self) { geometry in
+                geometry.size
+            } action: { size in
+                passes.panelSize = size
+            }
+            StatusBarView { connected in
+                passes.renderedConnection = connected
+            }
         }
         .environmentObject(state)
         .environment(state.environment)
@@ -68,26 +75,27 @@ struct ChatFeedBodyIsolationTests {
             window.close()
         }
 
-        try await waitForLayout(window) { store.loadedSessionID == chat.id && passes.count > 0 }
+        try await waitForLayout(window) {
+            store.loadedSessionID == chat.id && passes.count > 0 && passes.renderedConnection == false
+        }
         let first = Message(role: .user, content: "Before provider change")
         store.append(first, to: chat.id)
         try await waitForLayout(window) { passes.lastMessageID == first.id }
         let settled = try await quiescentBodyCount(window, passes: passes)
 
-        let healthChanges = Mutex(0)
-        let initialHealth = withObservationTracking {
-            state.selectedProviderConnected
-        } onChange: {
-            healthChanges.withLock { $0 += 1 }
+        let settledSize = try #require(passes.panelSize)
+        try #require(settledSize.width > 0 && settledSize.height > 0)
+        for connected in [true, false] {
+            state.providerConnectivity["fixture-provider"] = connected
+            // Positive control: the native status bar, not a separate observer,
+            // must see the change before we check that the feed stayed quiet.
+            try await waitForLayout(window) { passes.renderedConnection == connected }
+            for _ in 0..<8 {
+                try await layoutTick(window)
+            }
+            #expect(passes.panelSize == settledSize, "The status bar must not resize the chat")
+            #expect(passes.count == settled, "A provider-only update must not evaluate the chat feed again")
         }
-        #expect(!initialHealth)
-        state.providerConnectivity["fixture-provider"] = true
-        try #require(healthChanges.withLock { $0 } == 1)
-        #expect(state.selectedProviderConnected)
-        for _ in 0..<8 {
-            try await layoutTick(window)
-        }
-        #expect(passes.count == settled, "A provider-only update must not evaluate the chat feed again")
 
         let second = Message(role: .assistant, content: "After provider change")
         store.append(second, to: chat.id)

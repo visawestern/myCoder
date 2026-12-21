@@ -24,7 +24,10 @@ cat >> "$scratch/source/Package.swift" <<'SWIFT'
 
 package.targets.append(.executableTarget(
     name: "NativeWorkspaceWindowQA",
-    dependencies: ["MyCoderCore", "MyCoderStorage", "MyCoderServices", "MyCoderTestSupport", "MyCoderUI"],
+    dependencies: [
+        "MyCoderCore", "MyCoderStorage", "MyCoderServices", "MyCoderTestSupport", "MyCoderUI",
+        .product(name: "SQLite", package: "SQLite.swift"),
+    ],
     path: "NativeWorkspaceWindowQA"
 ))
 package.products.append(.executable(name: "NativeWorkspaceWindowQA", targets: ["NativeWorkspaceWindowQA"]))
@@ -69,6 +72,7 @@ import subprocess
 import sys
 
 mount_proof = "PASS: two ordinary WindowGroup scenes; exact registered dispatch and close; isolated same-ID work"
+persistence_proof = "PASS: each mounted window renamed only its own same-ID chat in reopened SQLite files"
 focus_proof = "PASS: actual NSApp.keyWindow followed both workspace windows"
 focus_blocked = "FAIL: native key-window focus unverified: hosted app was neither active nor frontmost"
 with subprocess.Popen([sys.argv[1]], start_new_session=True,
@@ -86,10 +90,11 @@ with subprocess.Popen([sys.argv[1]], start_new_session=True,
         sys.exit("Native Workspace Scene fixture did not finish within 45 seconds")
     print(output, end="")
     lines = output.splitlines()
-    if lines.count(mount_proof) == 1 and focus_blocked in lines and focus_proof not in lines:
-        print("::warning title=Native workspace focus unverified::Actual scenes, registered dispatch and close passed; foreground key-window focus did not.")
+    if (lines.count(mount_proof) == 1 and lines.count(persistence_proof) == 1
+            and focus_blocked in lines and focus_proof not in lines):
+        print("::warning title=Native workspace focus unverified::Actual scenes, registered dispatch, close and persisted renames passed; foreground key-window focus did not.")
     if child.returncode:
         sys.exit(child.returncode)
-    if lines.count(mount_proof) != 1 or lines.count(focus_proof) != 1 or focus_blocked in lines:
-        sys.exit("Native Workspace Scene fixture exited without both independent proofs")
+    if any(lines.count(proof) != 1 for proof in (mount_proof, persistence_proof, focus_proof)) or focus_blocked in lines:
+        sys.exit("Native Workspace Scene fixture exited without all three independent proofs")
 PY

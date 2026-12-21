@@ -42,5 +42,8 @@ test_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mc.XXXXXXXX")
 trap 'rm -rf -- "$test_tmp"' EXIT
 status=0
 MYCODER_DEFAULTS_MANIFEST="$test_tmp" MYCODER_TEST_TMP="$test_tmp" TMPDIR="$test_tmp/" "${command[@]}" "$@" || status=$?
-python3 "$PWD/scripts/finish_test_defaults.py" "$test_tmp"
-exit "$status"
+cleanup_status=0
+python3 "$PWD/scripts/finish_test_defaults.py" "$test_tmp" || cleanup_status=$?
+# A cleanup error still fails an otherwise green run, but cannot erase Swift's failure.
+if [ "$status" -ne 0 ]; then exit "$status"; fi
+exit "$cleanup_status"

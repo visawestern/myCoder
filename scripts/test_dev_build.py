@@ -16,7 +16,7 @@ class DevBuildTests(unittest.TestCase):
         self.root = Path(temp.name, "project with spaces")
         scripts = self.root / "scripts"
         scripts.mkdir(parents=True)
-        for name in ("build-dev.sh", "test-module.sh"):
+        for name in ("build-dev.sh", "test-module.sh", "finish_test_defaults.py"):
             shutil.copy2(Path(__file__).with_name(name), scripts / name)
         binaries = self.root / "bin"
         binaries.mkdir()
@@ -85,6 +85,29 @@ class DevBuildTests(unittest.TestCase):
         self.assertNotEqual(first, second)
         self.assertFalse(Path(first).exists())
         self.assertFalse(Path(second).exists())
+
+    def test_scoped_runner_keeps_primary_failure_and_reports_cleanup_only_failure(self):
+        # A fake Swift command and failure injector isolate exit propagation;
+        # the ordinary wrapper tests above use the actual cleanup helper.
+        cleanup = self.root / "scripts" / "finish_test_defaults.py"
+        cleanup.write_text(
+            "from pathlib import Path\n"
+            "import sys\n"
+            "assert (Path(sys.argv[1]) / 'mycoder-test-global.db').is_file()\n"
+            "sys.exit('fixture cleanup failure')\n",
+            encoding="utf-8",
+        )
+        paths = self.root / "cleanup-failure-directories"
+        for swift_code, expected in ((7, 7), (0, 1)):
+            with self.subTest(swift_code=swift_code):
+                result = self.invoke("test-module.sh", "MyCoderStorageTests", env={
+                    "TMPDIR": str(self.root), "RECORD_TEST_TMP": str(paths),
+                    "TEST_EXIT_CODE": str(swift_code),
+                })
+                self.assertEqual(result.returncode, expected, result.stderr)
+                self.assertIn("fixture cleanup failure", result.stderr)
+        self.assertEqual(len(paths.read_text().splitlines()), 2)
+        self.assertTrue(all(not Path(path).exists() for path in paths.read_text().splitlines()))
 
     def test_scope_rejects_conflicting_or_stale_options_before_running_swift(self):
         for args in (
