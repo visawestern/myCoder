@@ -199,10 +199,13 @@ struct UntrustedExternalReadGateTests {
                        pendingLeft: presenter.center.pendingApprovals(in: "untrusted-gate").count)
     }
 
-    /// Три внешних источника хода.
+    /// Внешние источники хода.
     private func externalReads(_ fixture: Fixture) -> [(label: String, call: NativeToolCall)] {
         [("read_file:" + fixture.externalNote.path,
           native("s", "read_file", ["path": fixture.externalNote.path])),
+         ("run_command", native("s", "run_command", [
+            "command": "cat ../\(fixture.outside.lastPathComponent)/notes.md"
+         ])),
          ("web_search:install docs", native("s", "web_search", ["query": "install docs"])),
          ("mcp:mcp__docs__lookup", native("s", "mcp__docs__lookup", ["q": "install"]))]
     }

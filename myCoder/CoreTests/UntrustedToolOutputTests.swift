@@ -72,6 +72,11 @@ struct UntrustedToolOutputTests {
         func source(_ name: String, _ args: [String: String]) -> String? {
             UntrustedToolOutput.source(for: WebToolCall(name: name, arguments: args), projectRoot: root)
         }
+        #expect(source("run_command", ["command": "cat ../x"]) == "run_command")
+        #expect(source("Bash", ["command": "cat /etc/hosts"]) == "run_command")
+        #expect(source("run_command", ["command": "cd .. && cat x"]) == "run_command")
+        #expect(source("run_command", ["command": "cat Sources/a.swift"]) == nil)
+        #expect(source("run_command", ["command": "  "]) == nil)
         #expect(source("web_fetch", ["url": "https://e.x"]) == "web_fetch:https://e.x")
         #expect(source("web_search", ["query": "swift"]) == "web_search:swift")
         #expect(source("browser_fetch", ["url": "https://e.x"]) == "browser_fetch:https://e.x")

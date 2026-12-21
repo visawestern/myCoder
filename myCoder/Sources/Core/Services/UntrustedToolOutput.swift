@@ -47,6 +47,11 @@ package enum UntrustedToolOutput {
             return nonEmpty(args["query"]).map { tool.rawValue + ":" + $0 }
         case .waitBackground:
             return nonEmpty(args["id"]).map { _ in backgroundSource }
+        case .runCommand:
+            guard let command = nonEmpty(args["command"]),
+                  mayReadOutsideProject(command, root: projectRoot) else { return nil }
+            // Commands may contain credentials. Never put their text in a marker or warning.
+            return tool.rawValue
         case .readFile, .listDir, .grep, .glob, .readSymbol, .lsp:
             let path = args["path"] ?? "."
             guard !projectRoot.isEmpty, !PlanWorkspacePath.isVirtual(path),
@@ -54,6 +59,21 @@ package enum UntrustedToolOutput {
             return tool.rawValue + ":" + path
         default:
             return nil
+        }
+    }
+
+    /// - Input: shell command and the current project directory.
+    /// - Output: true when the output may include external data.
+    /// - What: only simple local reads can be attributed to project files.
+    /// - Dependencies: ShellCommandScanner, WebToolProtocolEmulator.
+    private static func mayReadOutsideProject(_ command: String, root: String) -> Bool {
+        let scan = ShellCommandScanner.scan(command)
+        guard !root.isEmpty, !scan.hasUnterminatedQuote, scan.substitutions.isEmpty,
+              scan.subcommands.count == 1, let words = scan.subcommands.first,
+              let name = words.first, ["pwd", "ls", "cat", "head", "tail", "wc", "stat"].contains(name),
+              !command.contains(where: { "$`~*?[]{}<>".contains($0) }) else { return true }
+        return words.dropFirst().contains { word in
+            !WebToolProtocolEmulator.isPathInsideRoot(word, root: root)
         }
     }
 
