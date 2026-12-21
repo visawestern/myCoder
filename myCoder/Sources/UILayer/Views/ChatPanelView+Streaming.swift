@@ -192,10 +192,12 @@ extension ChatPanelView {
             if field == "text" && !delta.isEmpty {
                 genLog("SSE delta text +\(delta.count) chars", "sse-delta")
                 center.receive(.text(delta), for: turn)
-                if currentAssistantMessageID == assistantID { streamingText += delta }
-                messageStore.update(id: assistantID) { msg in
-                    msg.content = msg.content.hasPrefix("Thinking…") ? delta : msg.content + delta
-                    for line in msg.toolProgress.update(text: msg.content) { genLog(line, nil) }
+                if let lines = messageStore.appendServeTextDelta(delta, for: turn, phases: center) {
+                    if currentAssistantMessageID == assistantID, currentAssistantTurn == turn,
+                       center.isActive(turn) {
+                        streamingText += delta
+                    }
+                    for line in lines { genLog(line, nil) }
                 }
             }
 

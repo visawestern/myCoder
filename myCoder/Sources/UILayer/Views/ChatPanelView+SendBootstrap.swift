@@ -51,7 +51,7 @@ extension ChatPanelView {
 
     /// Создать (или оживить для retry) пустое assistant-сообщение хода.
     ///
-    /// - Input: `assistantID`/`sessionID` — куда писать; `retry` — ход
+    /// - Input: `turn` — точный ход и его чат; `retry` — ход
     ///   повторяет существующее сообщение; `contextAssemblyReport` —
     ///   отчёт сборки контекста для спойлера первым в сообщении.
     /// - Output: нет (мутирует стор сообщений и текущий id).
@@ -60,12 +60,14 @@ extension ChatPanelView {
     /// - Dependencies: `MessageResponseMergeLogic.upsertContextAssemblyPart`.
     @MainActor
     package func beginAssistantMessage(
-        assistantID: String,
-        sessionID: String?,
+        turn: TurnPhaseCenter.Turn,
         retry: Bool,
         phase: TurnPhase,
         contextAssemblyReport: ContextAssemblyReport?
     ) {
+        guard let assistantID = turn.assistantID else { return }
+        let sessionID = turn.sessionID
+        currentAssistantTurn = turn
         currentAssistantMessageID = assistantID
         if !retry {
             var initialParts: [MessagePartContent] = []
@@ -78,7 +80,7 @@ extension ChatPanelView {
                 to: sessionID
             )
         } else {
-            messageStore.update(id: assistantID) { message in
+            messageStore.update(id: assistantID, in: sessionID) { message in
                 message.content = ""
                 message.isFinished = false
                 message.setStreaming(phase.isActive)

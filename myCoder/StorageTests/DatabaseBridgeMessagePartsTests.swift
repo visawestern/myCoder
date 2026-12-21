@@ -143,14 +143,14 @@ struct DatabaseBridgeMessagePartsTests {
         #expect(withID.toolArgs == "{\"q\":\"x\"}")
         #expect(withID.toolResult == "42")
         #expect(withID.toolCallId == "call-1")
-        #expect(withID.id == "call-1")
+        #expect(withID.id != "call-1")
         #expect(withID.content == nil)
 
         // Повторное сохранение того же callID заменяет строку, а не копит.
         try savePart(collector, .toolCall(name: "grep", args: "{\"q\":\"x\"}",
                                           result: "42", callID: "call-1"))
         #expect(collector.records.count == 2)
-        #expect(collector.records[1].id == "call-1")
+        #expect(collector.records[1].id == withID.id)
 
         // Без callID — производный идентификатор.
         try savePart(collector, .toolCall(name: "grep", args: "{}",

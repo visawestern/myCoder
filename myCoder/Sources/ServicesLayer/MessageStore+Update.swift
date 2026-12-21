@@ -36,6 +36,42 @@ extension MessageStore {
     /// - Dependencies: `publishChange`, `findCurrentMessageUpdate`, `StreamingMessageWriter`.
     package func update(id: String, mutate: (inout Message) -> Void) {
         guard let origin = captureMessageUpdate(id: id) else { return }
+        applyUpdate(origin, mutate: mutate)
+    }
+
+    /// - Input: message ID, the captured owning session (nil means the unsaved feed), and mutation.
+    /// - Output: no result; a missing or ambiguous row is left untouched.
+    /// - What: updates only the owning feed, including detached streams, never looking in the selected chat.
+    /// - Dependencies: `uniqueMessageUpdate`, `applyUpdate`.
+    package func update(id: String, in sessionID: String?, mutate: (inout Message) -> Void) {
+        guard let origin = uniqueMessageUpdate(id: id, in: sessionID ?? "") else { return }
+        applyUpdate(origin, mutate: mutate)
+    }
+
+    /// - Input: a valid plain-text delta and the exact turn captured at connection time.
+    /// - Output: progress lines when the delta was applied, otherwise nil.
+    /// - What: touches only the live assistant row in its owning chat, even during a panel switch.
+    /// - Dependencies: `TurnPhaseCenter`, `uniqueMessageUpdate`, `applyUpdate`.
+    @MainActor
+    package func appendServeTextDelta(_ delta: String, for turn: TurnPhaseCenter.Turn,
+                                      phases: TurnPhaseCenter) -> [String]? {
+        guard !delta.isEmpty, phases.isActive(turn), let id = turn.assistantID,
+              let origin = uniqueMessageUpdate(id: id, in: turn.sessionID ?? ""),
+              origin.role == .assistant else { return nil }
+        var progressLines: [String]?
+        applyUpdate(origin, stillAllowed: { phases.isActive(turn) }) { message in
+            message.content = message.content.hasPrefix("Thinking…") ? delta : message.content + delta
+            progressLines = message.toolProgress.update(text: message.content)
+        }
+        return progressLines
+    }
+
+    /// - Input: captured row identity, time-sensitive permit, and mutation.
+    /// - Output: no result; publishes and saves at the same cadence as an ordinary update.
+    /// - What: preserves the owning row even if notification subscribers change the visible chat.
+    /// - Dependencies: `findCurrentMessageUpdate`, `StreamingMessageWriter`.
+    private func applyUpdate(_ origin: MessageUpdateOrigin, stillAllowed: () -> Bool = { true },
+                             mutate: (inout Message) -> Void) {
         let notifiedSynchronously: Bool
         if origin.sessionID != visibleKey {
             notifiedSynchronously = false
@@ -48,7 +84,8 @@ extension MessageStore {
 
         // A synchronous subscriber can move, remove or replace the row.
         // Background and coalesced/deferred updates keep the indexed path.
-        guard let slot = notifiedSynchronously ? findCurrentMessageUpdate(origin) : origin.slot else { return }
+        guard let slot = notifiedSynchronously ? findCurrentMessageUpdate(origin) : origin.slot,
+              stillAllowed() else { return }
         let updated: Message
         let key = origin.sessionID
         switch slot {
@@ -87,15 +124,25 @@ extension MessageStore {
     ///   This is logical identity, not an incarnation token: recreation with the identical tuple is indistinguishable.
     /// - Dependencies: `feeds`, `MessageUpdateOrigin`.
     private func findCurrentMessageUpdate(_ origin: MessageUpdateOrigin) -> MessageUpdateSlot? {
-        guard let feed = feeds[origin.sessionID] else { return nil }
-        var match: MessageUpdateSlot?
-        for (index, message) in feed.messages.enumerated() where message.id == origin.id {
-            guard match == nil, message.timestamp == origin.timestamp, message.role == origin.role else { return nil }
-            match = .rendered(index)
+        guard let current = uniqueMessageUpdate(id: origin.id, in: origin.sessionID),
+              current.timestamp == origin.timestamp, current.role == origin.role else { return nil }
+        return current.slot
+    }
+
+    /// - Input: a message ID and the exact feed key.
+    /// - Output: the uniquely matching row, including its lane and logical identity.
+    /// - What: rejects even a duplicate spread across the rendered and detached lanes.
+    /// - Dependencies: `feeds`, `MessageUpdateOrigin`.
+    private func uniqueMessageUpdate(id: String, in sessionID: String) -> MessageUpdateOrigin? {
+        guard let feed = feeds[sessionID] else { return nil }
+        var match: MessageUpdateOrigin?
+        for (index, message) in feed.messages.enumerated() where message.id == id {
+            guard match == nil else { return nil }
+            match = MessageUpdateOrigin(sessionID: sessionID, slot: .rendered(index), message: message)
         }
-        for (index, message) in feed.detachedStreaming.enumerated() where message.id == origin.id {
-            guard match == nil, message.timestamp == origin.timestamp, message.role == origin.role else { return nil }
-            match = .detached(index)
+        for (index, message) in feed.detachedStreaming.enumerated() where message.id == id {
+            guard match == nil else { return nil }
+            match = MessageUpdateOrigin(sessionID: sessionID, slot: .detached(index), message: message)
         }
         return match
     }

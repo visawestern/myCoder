@@ -47,6 +47,8 @@ package struct ChatPanelView: View {
     @State package var showFilePicker = false
     @State package var streamingText = ""
     @State package var currentAssistantMessageID: String?
+    /// The panel's buffer belongs to an exact attempt, not just to a reusable message ID.
+    @State package var currentAssistantTurn: TurnPhaseCenter.Turn?
     @State package var currentTask: Task<Void, Never>?
     @State package var previousSessionID: String?
     @State package var isChatBottomVisible = true

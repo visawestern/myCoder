@@ -187,22 +187,27 @@ extension DatabaseManager {
     ) throws {
         guard let db = db else { throw DatabaseError.notInitialized }
 
-        // OR REPLACE: a message is saved on every streaming/status update, so
-        // a part with a stable id (tool callID) is re-inserted repeatedly — a
-        // plain INSERT fails with UNIQUE constraint and the update (e.g. the
-        // tool RESULT folding into the part) is silently lost.
-        try db.run(messageParts.insert(
-            or: .replace,
-            partId <- id,
-            partMessageId <- messageId,
-            partType <- type,
-            partContent <- content,
-            partToolName <- toolName,
-            partToolArgs <- toolArgs,
-            partToolResult <- toolResult,
-            partToolCallId <- toolCallId,
-            partSequenceOrder <- Int64(sequenceOrder)
-        ))
+        // Part IDs are global in this database, although the same provider
+        // call ID can recur in another message. Match the existing owner in
+        // the same SQLite statement; REPLACE would silently delete its part.
+        let sql = """
+            INSERT INTO message_parts(
+                id, message_id, type, content, tool_name, tool_args, tool_result, tool_call_id, sequence_order
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                type = excluded.type, content = excluded.content, tool_name = excluded.tool_name,
+                tool_args = excluded.tool_args, tool_result = excluded.tool_result,
+                tool_call_id = excluded.tool_call_id, sequence_order = excluded.sequence_order
+            WHERE message_parts.message_id = excluded.message_id
+            RETURNING 1
+            """
+        let statement = try db.prepare(sql, id, messageId, type, content, toolName, toolArgs, toolResult,
+                                       toolCallId, Int64(sequenceOrder))
+        // No RETURNING row means the conflicting owner was left untouched.
+        // Throw so DatabaseBridge rolls back the body and all part changes.
+        guard try !SQLiteSafeQuery.rows(statement).isEmpty else {
+            throw DatabaseError.duplicateEntry
+        }
     }
 
     /// Delete all stored parts of a message: a message is re-saved on every

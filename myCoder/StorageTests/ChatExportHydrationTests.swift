@@ -30,7 +30,9 @@ struct ChatExportHydrationTests {
         let retained = try #require(bridge.loadMessages(sessionId: "A").first)
         #expect(retained.toolResultMeta["shared"]?.hasStoredResult == true)
 
-        // Existing OR REPLACE moves the physical row to B when a call ID is reused.
+        // Simulate a stale snapshot after the previously owned row has been
+        // explicitly removed and its ID reused. The live save must not transfer it.
+        try db.deleteMessageParts(messageId: "a")
         try db.insertMessagePart(id: "shared", messageId: "b", type: "tool_call", toolName: "list_dir",
                                  toolArgs: #"{"path":"second"}"#, toolResult: "B_RESULT",
                                  toolCallId: "shared", sequenceOrder: 0)

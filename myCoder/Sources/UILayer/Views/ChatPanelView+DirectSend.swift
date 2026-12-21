@@ -301,8 +301,8 @@ extension ChatPanelView {
             let turn = appState.beginGeneration(
                 sessionID: sendSessionID, assistantID: assistantID, awaitingDispatch: awaitingDispatch,
                 continuing: retryTimeline == nil ? nil : retryTurn)
-            beginAssistantMessage(assistantID: assistantID, sessionID: sendSessionID,
-                retry: retryPlan != nil, phase: center.phase(for: sendSessionID) ?? .preparing,
+            beginAssistantMessage(turn: turn, retry: retryPlan != nil,
+                phase: center.phase(for: sendSessionID) ?? .preparing,
                 contextAssemblyReport: contextAssemblyReport)
             appState.isLoading = true
             streamingText = ""

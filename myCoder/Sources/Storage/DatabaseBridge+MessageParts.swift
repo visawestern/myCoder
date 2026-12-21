@@ -13,14 +13,21 @@ extension DatabaseBridge {
         sequenceOrder: Int,
         insert: MessagePartInserter
     ) throws {
-        // Stable part id: a tool call keeps its callID so repeated saves of
-        // the same part REPLACE the row instead of stacking duplicates (an
-        // update per streaming poll used to multiply parts ×N). Other part
-        // types derive a deterministic id from their content.
+        // Physical identity is separate from a provider's logical call ID:
+        // providers can issue the same call ID in different messages or slots.
+        // Other part types retain their existing deterministic IDs.
         let partId: String
         switch part {
         case .toolCall(_, _, _, let callId):
-            partId = callId ?? "\(messageId)-tool-\(sequenceOrder)"
+            if let callId {
+                // Base64 segments are lossless and never contain the delimiter.
+                // Explicitly retain the raw ID below for model and reader parity.
+                let owner = Data(messageId.utf8).base64EncodedString()
+                let call = Data(callId.utf8).base64EncodedString()
+                partId = "tool-part:v1:\(owner):\(sequenceOrder):\(call)"
+            } else {
+                partId = "\(messageId)-tool-\(sequenceOrder)"
+            }
         case .routeInfo:
             partId = "\(messageId)-route-\(sequenceOrder)"
         case .text(let text):

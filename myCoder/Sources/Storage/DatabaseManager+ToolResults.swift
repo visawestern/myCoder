@@ -69,15 +69,25 @@ extension DatabaseManager {
         guard !callIDs.isEmpty else { return [:] }
         let unique = Array(Set(callIDs))
         let placeholders = Array(repeating: "?", count: unique.count).joined(separator: ", ")
+        // A legacy bare-call-ID lookup has no message owner. It may not
+        // choose arbitrarily between reused IDs, even if only one has a result.
         let sql = """
-            SELECT COALESCE(tool_call_id, id), tool_result
+            SELECT COALESCE(NULLIF(tool_call_id, ''), id), tool_result
             FROM message_parts
-            WHERE (tool_call_id IN (\(placeholders)) OR id IN (\(placeholders))) AND tool_result IS NOT NULL
+            WHERE type = 'tool_call' AND (
+                tool_call_id IN (\(placeholders))
+                OR ((tool_call_id IS NULL OR tool_call_id = '') AND id IN (\(placeholders)))
+            )
         """
         var results: [String: String] = [:]
-        for row in try SQLiteSafeQuery.rows(db.prepare(sql, unique + unique)) {
-            if let key = row[0] as? String, let value = row[1] as? String {
-                results[key] = value
+        var seen: Set<String> = []
+        let rows = try db.prepare(sql, unique + unique)
+        while let row = try rows.failableNext() {
+            guard let key = row[0] as? String else { continue }
+            if seen.insert(key).inserted {
+                results[key] = row[1] as? String
+            } else {
+                results.removeValue(forKey: key)
             }
         }
         return results
