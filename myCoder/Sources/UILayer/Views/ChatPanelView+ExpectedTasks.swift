@@ -253,34 +253,16 @@ extension ChatPanelView {
     /// - Dependencies: messageStore, ExpectedTaskStore, assessExpectedTask
     package func reevaluateDeferredExpectedTasks() {
         let sessionID = messageStore.currentSessionID ?? appState.selectedSession?.id ?? ""
-        // P5 (ревью 2026-12-13): ход мог закончиться в другом, невидимом
-        // чате — его директивы с условием «после хода» тоже исполняются,
-        // детерминированно и без вызова планировщика.
-        for task in appState.environment.expectedTasks.allActiveTasks()
-        where task.sessionID != sessionID && task.status == .deferred
-            && OrchestratorIntakeLogic.shouldExecuteNow(task, snapshot: expectedTaskSnapshot(for: task)) {
-            executeDeferredInline(task)
-        }
-        guard !sessionID.isEmpty else { return }
-        // Interrupted — то же, что deferred: директива ждёт переоценки
-        // после краха (F-ET-3, страховка на случай прямой загрузки в обход стора).
-        let tasks = appState.environment.expectedTasks.tasks(for: sessionID)
-        for task in tasks where task.status == .deferred || task.status == .interrupted {
-            // Директива владельца (2026-12-11): помеченная условием задача
-            // исполняется детерминированно при наступлении условия (чат
-            // свободен) — без перепланирования моделью на каждом чекпоинте.
-            // Остаётся новая причина в карточке не перетирается.
-            if OrchestratorIntakeLogic.shouldExecuteNow(task, snapshot: expectedTaskSnapshot(for: task)) {
-                executeDeferredInline(task)
-            } else {
-                assessExpectedTask(task)
+        appState.environment.expectedTasks.reevaluateDeferred(
+            in: sessionID,
+            snapshot: expectedTaskSnapshot(for:),
+            executeInline: executeDeferredInline,
+            assess: assessExpectedTask,
+            restoreQueue: { tasks in
+                let restored = messageQueue.restoreInline(tasks, type: MessageType(from: appState.agentMode))
+                if restored, !appState.streamingSessionIDs.contains(sessionID) { messageQueue.processNext() }
             }
-        }
-        // F-ET-5: очередь in-memory, после рестарта queuedInline-директивы
-        // потеряны из очереди, но живы в БД — переоцениваем в очередь
-        // (дубль не плодим: уже стоящая в очереди не переоценивается).
-        let requeued = messageQueue.restoreInline(tasks, type: MessageType(from: appState.agentMode))
-        if requeued, !appState.streamingSessionIDs.contains(sessionID) { messageQueue.processNext() }
+        )
     }
 
     /// Исполнение отложенной по условию директивы без перепланирования:

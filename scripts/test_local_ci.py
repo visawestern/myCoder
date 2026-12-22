@@ -10,6 +10,18 @@ from unittest.mock import patch
 import local_native_gate
 
 
+# Shape emitted by the shard runner after its receipt verification.
+FRESH_PARALLEL_REPORT = """Порций: 2, не взято: 0, общее время 10 с
+Загрузка процессов: 40% (занятость каждого: 1:4с)
+Упавших и зависших нет.
+
+Самые долгие порции (с, номер, тестов):
+        4 с  порция 001  (2 тестов)
+Самые медленные тесты (у @MainActor-тестов время включает очередь к главному потоку процесса):
+        4.00 с  ExampleTest
+"""
+
+
 class LocalGateTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -31,7 +43,12 @@ esac""")
         self.stub("scripts/verify-offline-swiftpm.sh", "exit 0")
         self.stub("scripts/test-parallel.sh", """
 mkdir -p logs/test-parallel
-echo passed >logs/test-parallel/summary.txt""")
+if [ "$OTHER_REPORT" != absent ]; then
+    printf '%s' "$OTHER_REPORT" >logs/test-parallel/summary.txt
+fi
+printf '%s' "$OWN_REPORT"
+exit "$PARALLEL_RESULT"
+""")
         self.stub("scripts/diff-coverage.sh", """
 echo "threshold=$THRESHOLD"
 exit "$COVERAGE_RESULT"
@@ -44,7 +61,8 @@ exit "$COVERAGE_RESULT"
 
     def run_gate(self, **options):
         env = dict(HOME=str(self.root), PATH=str(self.root) + ":/usr/bin:/bin",
-                   COVERAGE_RESULT="0", THRESHOLD="1")
+                   COVERAGE_RESULT="0", THRESHOLD="1", PARALLEL_RESULT="0",
+                   OWN_REPORT=FRESH_PARALLEL_REPORT, OTHER_REPORT=FRESH_PARALLEL_REPORT)
         env.update(options)
         return subprocess.run(["bash", "scripts/local-ci.sh"], cwd=self.root,
                               capture_output=True, env=env, text=True)
@@ -72,6 +90,45 @@ exit "$COVERAGE_RESULT"
         stages = self.report("stages.txt")
         self.assertIn("build FAIL", stages)
         self.assertNotIn("native PASS", stages)
+
+    def test_parallel_summary_belongs_to_this_run_not_canonical_file(self):
+        other = FRESH_PARALLEL_REPORT.replace("2, не взято", "8, не взято")
+        result = self.run_gate(OTHER_REPORT=other)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.report("parallel-summary.txt"), FRESH_PARALLEL_REPORT)
+        self.assertEqual((self.root / "logs/test-parallel/summary.txt").read_text(), other)
+
+    def test_missing_canonical_file_does_not_erase_completed_report(self):
+        result = self.run_gate(OTHER_REPORT="absent")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.report("parallel-summary.txt"), FRESH_PARALLEL_REPORT)
+        self.assertFalse((self.root / "logs/test-parallel/summary.txt").exists())
+
+    def test_exit_zero_without_fresh_parallel_report_fails_closed(self):
+        result = self.run_gate(OWN_REPORT="Начало прогона\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("parallel FAIL", self.report("stages.txt"))
+        self.assertIn("FAILED", self.report("result.txt"))
+        self.assertFalse(any((self.root / "Library").rglob("parallel-summary.txt")))
+
+    def test_duplicate_parallel_report_fails_closed(self):
+        result = self.run_gate(OWN_REPORT=FRESH_PARALLEL_REPORT * 2)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("parallel FAIL", self.report("stages.txt"))
+        self.assertFalse(any((self.root / "Library").rglob("parallel-summary.txt")))
+
+    def test_parallel_success_header_requires_a_completed_report(self):
+        header = FRESH_PARALLEL_REPORT.split("Самые медленные тесты", 1)[0]
+        result = self.run_gate(OWN_REPORT=header)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("parallel FAIL", self.report("stages.txt"))
+        self.assertIn("FAILED", self.report("result.txt"))
+
+    def test_parallel_failure_cannot_archive_success_shaped_stdout(self):
+        result = self.run_gate(PARALLEL_RESULT="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("parallel FAIL", self.report("stages.txt"))
+        self.assertFalse(any((self.root / "Library").rglob("parallel-summary.txt")))
 
     def test_native_timeout_discards_old_xml_and_cleans_defaults(self):
         report = self.root / "focused.xml"

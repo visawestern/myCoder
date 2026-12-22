@@ -194,6 +194,28 @@ class RepoArtifactTests(unittest.TestCase):
         self.assertIn(f"локальный кэш или журнал SQLite: {name!r}", result.stderr)
         self.assertNotIn("fixture payload", result.stderr)
 
+    def test_chat_export_path_is_ignored_and_force_added_blobs_are_rejected(self):
+        self.put(".gitignore", (CHECK.parents[1] / ".gitignore").read_bytes())
+        allowed = ("docs/chat_export-format.md", "docs/archive/chat_export/schema-example.json",
+                   "examples/docs/chat_export/example.json")
+        for path in allowed:
+            self.put(path, "Synthetic documentation and format examples")
+        self.commit("Ordinary docs can refer to the export format", ".gitignore", *allowed)
+        self.assertEqual(self.check().returncode, 0)
+        exports = ("docs/chat_export/opencode-api.json", "docs/chat_export/.workbuddy-ai/export.json",
+                   "docs/CHAT_EXPORT/renamed.json")
+        for path in exports:
+            self.put(path, '{"fixture": "synthetic export body must not be printed"}')
+        self.assertEqual(self.git("check-ignore", exports[0]).strip(), exports[0])
+        self.commit("Synthetic local export was accidentally force-added", *exports)
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        for path in exports:
+            self.assertIn(f"локальная выгрузка чата: {path!r}", result.stderr)
+        for path in allowed:
+            self.assertNotIn(path, result.stderr)
+        self.assertNotIn("synthetic export body", result.stdout + result.stderr)
+
     def test_forced_build_outputs_are_rejected_without_rejecting_similar_sources(self):
         names = (
             ".build/debug/myCoder",

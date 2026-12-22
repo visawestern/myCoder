@@ -3,7 +3,6 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
-import MyCoderTestSupport
 
 @MainActor
 @Suite("ExpectedTask store and intake", .serialized)
@@ -79,10 +78,61 @@ struct ExpectedTaskStoreTests {
         #expect(bridge.expectedTasks(sessionId: "s1").first?.status == .deferred)
     }
 
-    @Test("deferred reevaluation also picks up interrupted tasks (F-ET-3)")
+    @Test("Interrupted visible work is assessed while busy and admitted on the next idle checkpoint")
     func reevaluateIncludesInterrupted() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+ExpectedTasks.swift")
-        #expect(source.contains(".interrupted"))
+        let (bridge, store) = try makeSetup()
+        let otherID = "s2"
+        let busyOtherID = "s3"
+        for other in [otherID, busyOtherID] {
+            try bridge.db.insertSession(id: other, projectId: "p1", title: other, directory: "/tmp/p1")
+        }
+
+        var interrupted = task("Resume after restart", status: .interrupted)
+        interrupted.deferTrigger = .afterMainTurn
+        store.add(interrupted)
+        let queued = task("Rebuild previously waiting", status: .queuedInline)
+        store.add(queued)
+        store.add(task("Already done", status: .done))
+
+        var otherReady = ExpectedTask(sessionID: otherID, text: "Ready in another chat", status: .deferred)
+        otherReady.deferTrigger = .afterMainTurn
+        store.add(otherReady)
+        var otherInterrupted = ExpectedTask(sessionID: otherID, text: "Interrupted in another chat", status: .interrupted)
+        otherInterrupted.deferTrigger = .afterMainTurn
+        store.add(otherInterrupted)
+        var otherBusy = ExpectedTask(sessionID: busyOtherID, text: "Wait in another chat", status: .deferred)
+        otherBusy.deferTrigger = .afterMainTurn
+        store.add(otherBusy)
+
+        let queue = MessageQueue()
+        var calls: [String] = []
+        func checkpoint(visibleBusy: Bool) {
+            store.reevaluateDeferred(
+                in: "s1",
+                snapshot: { task in
+                    ChatWorkStateService.snapshot(
+                        sessionID: task.sessionID,
+                        isLoading: task.sessionID == busyOtherID || (task.sessionID == "s1" && visibleBusy),
+                        messages: []
+                    )
+                },
+                executeInline: { calls.append("inline:\($0.text)") },
+                assess: { calls.append("assess:\($0.text)") },
+                restoreQueue: { _ = queue.restoreInline($0, type: .plan) }
+            )
+        }
+
+        checkpoint(visibleBusy: true)
+        #expect(calls == ["inline:Ready in another chat", "assess:Resume after restart"])
+        #expect(queue.pendingMessages.map(\.expectedTaskID) == [queued.id])
+        #expect(queue.pendingMessages.map(\.sessionID) == ["s1"])
+
+        store.update(id: otherReady.id, sessionID: otherID) { $0.status = .done }
+        calls.removeAll()
+        checkpoint(visibleBusy: false)
+        #expect(calls == ["inline:Resume after restart"])
+        #expect(queue.pendingMessages.map(\.expectedTaskID) == [queued.id])
+        #expect(bridge.expectedTasks(sessionId: "s1").first { $0.id == interrupted.id }?.status == .interrupted)
     }
 
     @Test("defer trigger persists through the store (owner 2026-12-11)")

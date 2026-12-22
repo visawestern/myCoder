@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 import MyCoderCore
 import MyCoderStorage
@@ -110,6 +111,29 @@ package class MessageQueue: ObservableObject {
         pendingMessages.append(msg)
     }
     
+    /// - Input: automatic text, preparation state, mode, plausible owners and the immediate-send callback.
+    /// - Output: none.
+    /// - What: while another turn prepares, queue only the automatic text in its own chat; otherwise send it now.
+    /// - Dependencies: `enqueue`, `MessageType`.
+    @MainActor
+    package func admitAutomaticSend(
+        _ text: String,
+        isCompilingContext: Bool,
+        mode: AgentMode,
+        currentSessionID: String?,
+        selectedSessionID: String?,
+        sendNow: @MainActor (String) -> Void
+    ) {
+        if isCompilingContext {
+            enqueue(
+                text: text, type: MessageType(from: mode),
+                sessionID: currentSessionID ?? selectedSessionID
+            )
+            return
+        }
+        sendNow(text)
+    }
+
     /// - Input: нет.
     /// - Output: нет.
     /// - What: зовёт обработчик для первого сообщения, если очередь не на паузе.

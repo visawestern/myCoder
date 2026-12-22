@@ -8,7 +8,8 @@ diff-coverage (книга улучшений, п. 6.5):
 * push, у которого прежней вершины нет в истории checkout (force-push
   стёр её из всех веток), — проверенный список коммитов события push
   (`github.event.commits`), каждый со своим родителем. Пустой, повреждённый
-  или непроверяемый список останавливает планирование;
+  или явно неполный список останавливает планирование; без прежней вершины
+  нельзя подтвердить начало нового отрезка истории;
 * создание ветки (before = нули) — только вершина с её родителем: вся
   ранее существовавшая история в матрицу не разворачивается;
 * pull_request — синтетический merge-коммит GitHub против его первого
@@ -103,6 +104,20 @@ def matrix(root, event, head, base, pushed=None):
                 git("merge-base", "--is-ancestor", sha, head)
             except subprocess.CalledProcessError as error:
                 raise ValueError(f"Заявленная ревизия {sha} недостижима из вершины {head}") from error
+        # Every descendant of an announced-new commit on a path to head
+        # is new too: an old tip that reached it would also reach the
+        # announced commit. Exclude old or independent ancestry for which
+        # the missing former tip gives us no evidence either way.
+        announced = set(pushed)
+        for sha in pushed:
+            if sha == head:
+                continue
+            path = git("rev-list", "--ancestry-path", f"{sha}..{head}").splitlines()
+            missing = next((revision for revision in path if revision not in announced), None)
+            if missing:
+                raise ValueError(
+                    f"Список SHA события push пропустил {missing} на пути от {sha} до {head}"
+                )
         pairs = [with_parent(sha) for sha in pushed]
         print(f"::warning::Прежней вершины {base} нет в истории: "
               f"план по списку события push ({len(pairs)} SHA)", file=sys.stderr)

@@ -83,6 +83,37 @@ package final class ExpectedTaskStore: ObservableObject {
         tasksBySessionID[sessionID] ?? []
     }
 
+    /// - Input: visible chat and callbacks for work snapshots, inline dispatch, assessment and queue restoration.
+    /// - Output: none.
+    /// - What: reevaluates ready deferred directives in other chats, then the visible chat's directives.
+    /// - Dependencies: `allActiveTasks`, `tasks(for:)`, `OrchestratorIntakeLogic.shouldExecuteNow`.
+    package func reevaluateDeferred(
+        in sessionID: String,
+        snapshot: @MainActor (ExpectedTask) -> ChatWorkSnapshot,
+        executeInline: @MainActor (ExpectedTask) -> Void,
+        assess: @MainActor (ExpectedTask) -> Void,
+        restoreQueue: @MainActor ([ExpectedTask]) -> Void
+    ) {
+        // A hidden chat can finish a turn too. Do not ask its planner again.
+        for task in allActiveTasks() where task.sessionID != sessionID && task.status == .deferred
+            && OrchestratorIntakeLogic.shouldExecuteNow(task, snapshot: snapshot(task)) {
+            executeInline(task)
+        }
+
+        guard !sessionID.isEmpty else { return }
+        let tasks = tasks(for: sessionID)
+        // Keep the crash-recovery fallback for interrupted rows that did
+        // not pass through load(sessionID:).
+        for task in tasks where task.status == .deferred || task.status == .interrupted {
+            if OrchestratorIntakeLogic.shouldExecuteNow(task, snapshot: snapshot(task)) {
+                executeInline(task)
+            } else {
+                assess(task)
+            }
+        }
+        restoreQueue(tasks)
+    }
+
     /// One task by id, across the loaded chats.
     /// - Input: id
     /// - Output: task or nil

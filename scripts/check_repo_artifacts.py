@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only guard against committing local tool state, builds, or SQLite."""
+"""Read-only guard against committing local state, builds, SQLite, or chat exports."""
 
 import argparse
 import json
@@ -10,6 +10,7 @@ import sys
 
 
 CACHE_PARTS = {b".repowise", b".codegraph", b".mycoder", b"__pycache__"}
+CHAT_EXPORT_PATH = (b"docs", b"chat_export")
 # Generated directories listed in .gitignore can still be force-added.
 BUILD_OUTPUT_DIRS = {b".build", b".build-concurrency-audit", b".swiftpm",
                      b"DerivedData", b"myCoder.app"}
@@ -90,10 +91,13 @@ def inspect(revisions):
         for revision in revisions:
             for mode, oid, size, path in blobs(revision):
                 parts = path.split(b"/")
-                # Workspace notes are not caches and are outside this check.
-                if b".workbuddy-ai" in parts:
+                # Reject the old private export directory by path alone.
+                if tuple(part.lower() for part in parts[:2]) == CHAT_EXPORT_PATH:
+                    reason = "локальная выгрузка чата"
+                # Workspace notes elsewhere are outside this check.
+                elif b".workbuddy-ai" in parts:
                     continue
-                if CACHE_PARTS.intersection(parts) or path.lower().endswith(SQLITE_SIDECARS):
+                elif CACHE_PARTS.intersection(parts) or path.lower().endswith(SQLITE_SIDECARS):
                     reason = "локальный кэш или журнал SQLite"
                 elif BUILD_OUTPUT_DIRS.intersection(parts[:-1]):
                     reason = "локальный результат сборки"

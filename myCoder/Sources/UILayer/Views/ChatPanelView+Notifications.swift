@@ -209,18 +209,21 @@ extension ChatPanelView {
     ///   `stashedComposerDraft`, `messageQueue`.
     @MainActor
     package func sendAutomatically(_ text: String) {
-        // P6 (ревью 2026-12-13): пока собирается контекст прошлой отправки,
-        // `sendMessage` отказывает и оставляет текст в поле, а следующая
-        // строка возвращала туда черновик пользователя — автоматический текст
-        // пропадал молча. Он встаёт в очередь чата и уйдёт после хода.
-        if appState.isCompilingContext {
-            messageQueue.enqueue(
-                text: text,
-                type: MessageType(from: appState.agentMode),
-                sessionID: messageStore.currentSessionID ?? appState.selectedSession?.id
-            )
-            return
-        }
+        // P6: keep the automatic message out of the draft while another
+        // turn is preparing. Replacing the draft first used to lose it.
+        messageQueue.admitAutomaticSend(
+            text, isCompilingContext: appState.isCompilingContext, mode: appState.agentMode,
+            currentSessionID: messageStore.currentSessionID, selectedSessionID: appState.selectedSession?.id,
+            sendNow: sendAutomaticMessageNow
+        )
+    }
+
+    /// - Input: automatic text already admitted to the immediate-send path.
+    /// - Output: none.
+    /// - What: preserves any draft and attachments around the existing send.
+    /// - Dependencies: `ComposerDraftSnapshot`, `sendMessage`, `restoreStashedDraftIfNeeded`.
+    @MainActor
+    private func sendAutomaticMessageNow(_ text: String) {
         let current = ComposerDraftSnapshot(
             text: messageText,
             files: attachmentStore.attachedFiles,

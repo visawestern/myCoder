@@ -43,12 +43,41 @@ out=$(mktemp -d "$root/run.XXXXXXXX")
 echo "Local reports: $out"
 printf '%s -> %s\n' "$base" "$target" > "$out/diff-coverage.txt"
 failed=0
+
+# The runner prints the verified summary while holding its report lock.
+# Archive that invocation's stdout, not the canonical path another run can replace.
+archive_parallel_summary() {
+    local temporary="$out/parallel-summary.txt.tmp"
+    if LC_ALL=C awk '
+        /^Порций: / { starts++ }
+        starts { report[++size] = $0 }
+        END {
+            if (starts != 1 || size < 6 ||
+                report[1] !~ /^Порций: [1-9][0-9]*, не взято: 0, общее время [1-9][0-9]* с$/ ||
+                report[2] !~ /^Загрузка процессов: / ||
+                report[3] != "Упавших и зависших нет." || report[4] != "" ||
+                report[5] !~ /^Самые долгие порции [(]/) exit 1
+            for (i = 6; i <= size; i++) {
+                if (report[i] ~ /^Самые медленные тесты [(]/) complete = 1
+            }
+            if (!complete) exit 1
+            for (i = 1; i <= size; i++) print report[i]
+        }
+    ' "$out/parallel.log" > "$temporary" &&
+       mv -- "$temporary" "$out/parallel-summary.txt"; then
+        return 0
+    fi
+    echo "Missing or incomplete summary from this parallel test run." >&2
+    return 1
+}
+
 stage() {
     local name=$1
     shift
     echo "Running $name"
     if "$@" >"$out/$name.log" 2>&1 &&
-       { [[ "$name" != build ]] || ! grep -Eq 'warning:|error:' "$out/build.log"; }; then
+       { [[ "$name" != build ]] || ! grep -Eq 'warning:|error:' "$out/build.log"; } &&
+       { [[ "$name" != parallel ]] || archive_parallel_summary; }; then
         echo "$name PASS" >> "$out/stages.txt"
     else
         echo "$name FAIL" | tee -a "$out/stages.txt" >&2
@@ -71,9 +100,6 @@ stage ratchet python3 scripts/lint_ratchet.py --check
 if grep -qx 'build PASS' "$out/stages.txt"; then
     stage native python3 scripts/local_native_gate.py "$out"
     stage parallel env SKIP_BUILD=1 ./scripts/test-parallel.sh
-    if grep -qx "parallel PASS" "$out/stages.txt"; then
-        cp logs/test-parallel/summary.txt "$out/parallel-summary.txt"
-    fi
 fi
 verify_tree
 if [[ -n "$changed" ]]; then

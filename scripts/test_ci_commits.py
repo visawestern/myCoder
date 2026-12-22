@@ -146,6 +146,64 @@ class CommitMatrixTests(GitFixture):
             dict(sha=second, base=first, coverage=False),
         ])
 
+    def test_force_push_missing_intermediate_commit_cannot_publish_matrix(self):
+        first = self.commit("First.swift", "let first = 1")
+        omitted = self.commit("Omitted.swift", "let omitted = 2")
+        head = self.commit("Last.md", "last")
+        lost = "f" * 40
+        cli = Path(__file__).with_name("ci_commits.py")
+
+        def run(revisions):
+            env = dict(os.environ, GITHUB_EVENT_NAME="push", GITHUB_SHA=head,
+                       BASE_SHA=lost, PUSHED_SHAS=json.dumps(revisions))
+            return subprocess.run([sys.executable, "-B", str(cli)],
+                                  cwd=self.root, env=env, capture_output=True,
+                                  text=True, timeout=10)
+
+        incomplete = run([first, head])
+        self.assertNotEqual(incomplete.returncode, 0, incomplete.stdout)
+        self.assertNotIn("matrix=", incomplete.stdout)
+        self.assertIn(omitted, incomplete.stderr)
+
+        recovered = run([first, omitted, head])
+        self.assertEqual(recovered.returncode, 0, recovered.stderr)
+        self.assertEqual(json.loads(recovered.stdout.removeprefix("matrix=")), {"include": [
+            dict(sha=first, base=self.docs, coverage=True),
+            dict(sha=omitted, base=first, coverage=True),
+            dict(sha=head, base=omitted, coverage=False),
+        ]})
+
+    def test_force_push_cannot_omit_an_intermediate_commit_on_a_merge_path(self):
+        self.git("checkout", "-q", "-b", "new-feature", self.docs)
+        first = self.commit("First.swift", "let first = 1")
+        omitted = self.commit("Omitted.swift", "let omitted = 2")
+        self.git("checkout", "-q", "main")
+        parallel = self.commit("Main.md", "parallel")
+        self.git("merge", "-q", "--no-ff", "-m", "merge new feature", omitted)
+        merge = self.git("rev-parse", "HEAD")
+        with self.assertRaisesRegex(ValueError, omitted):
+            self.plan("push", merge, "f" * 40, pushed=[first, parallel, merge])
+        self.assertEqual(self.plan("push", merge, "f" * 40, pushed=[first, parallel, omitted, merge]), [
+            dict(sha=first, base=self.docs, coverage=True),
+            dict(sha=parallel, base=self.docs, coverage=False),
+            dict(sha=omitted, base=first, coverage=True),
+            dict(sha=merge, base=parallel, coverage=True),
+        ])
+
+    def test_force_push_allows_unannounced_ancestry_that_may_precede_the_push(self):
+        self.git("checkout", "-q", "-b", "existing-side", self.docs)
+        side = self.commit("Side.md", "existing side")
+        self.git("checkout", "-q", "main")
+        first = self.commit("First.swift", "let first = 1")
+        self.git("merge", "-q", "--no-ff", "-m", "merge existing side", side)
+        merge = self.git("rev-parse", "HEAD")
+        # The other parent is not a descendant of an announced-new commit,
+        # so the lost previous tip might already have included it.
+        self.assertEqual(self.plan("push", merge, "f" * 40, pushed=[first, merge]), [
+            dict(sha=first, base=self.docs, coverage=True),
+            dict(sha=merge, base=first, coverage=False),
+        ])
+
     def test_force_push_with_lost_before_and_no_list_is_not_attested(self):
         with self.assertRaises(ValueError):
             self.plan("push", self.code, "e" * 40, pushed=[])

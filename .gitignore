@@ -79,6 +79,9 @@ logs/test-parallel/
 # repowise: локальный индекс/состояние сессий инструмента — не в репозитории
 .repowise/
 
+# Local chat exports are not project documents.
+/docs/chat_export/
+
 # Книга улучшений, п. 9.4: базы SQLite и их журналы — состояние инструментов
 # и тестов, не исходники (раньше в истории оказался .repowise/sessions/sessions.db).
 # Нужный проекту файл базы, если появится, добавляют явно: git add -f.
