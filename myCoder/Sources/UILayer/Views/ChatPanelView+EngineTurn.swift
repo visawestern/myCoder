@@ -193,9 +193,13 @@ extension ChatPanelView {
                 publishTimeline(state.timelineParts, assistantID: assistantID)
             }
         case .requestStarted:
-            if let sessionID { appState.environment.console.store.setStatus(sessionID: sessionID, nil) }
-            if let waitingText {
-                messageStore.update(id: assistantID) { msg in
+            guard let sessionID, !sessionID.isEmpty,
+                  turn.assistantID == assistantID, turn.sessionID == sessionID else { return }
+            appState.environment.console.store.setStatus(sessionID: sessionID, nil)
+            if let waitingText, !Task.isCancelled {
+                // Console observers can retire the attempt after phase delivery.
+                // Only its still-live assistant row may receive this waiting text.
+                _ = messageStore.updateLiveAssistantReply(for: turn, phases: center) { msg in
                     if msg.content.isEmpty { msg.content = waitingText }
                 }
             }

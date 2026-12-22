@@ -20,6 +20,7 @@ fi
 
 # Do not inherit sanitizer suppressions or a caller-supplied stdio fixture log.
 export TSAN_OPTIONS="halt_on_error=1:exitcode=66"
+export MIMO_TEST_MODE=1 MYCODER_LIVE_TESTS=0 GIT_ALLOW_PROTOCOL=""
 unset MCP_TEST_LOG
 report_dir=$(mktemp -d "${TMPDIR:-/tmp}/mc-tsan.XXXXXXXX")
 trap 'rm -rf -- "$report_dir"' EXIT
@@ -28,27 +29,24 @@ failures=""
 run_suite() {
     local target="$1"
     local filter="$2"
-    local minimum="$3"
     local report="$report_dir/$target.log"
+    local receipt="$report_dir/$target.xml"
     printf '\n--- %s (%s) ---\n' "$target" "$filter"
-    if ! ./scripts/test-module.sh "$target" --sanitize=thread --filter "$filter" 2>&1 | tee "$report"; then
+    if ! ./scripts/test-module.sh "$target" --sanitize=thread --jobs 2 \
+        --disable-xctest --no-parallel --filter "$filter" --xunit-output "$receipt" 2>&1 | tee "$report"; then
         failures="$failures $target"
-    elif ! awk -v minimum="$minimum" '
-        /Test run with [0-9]+ tests? in [0-9]+ suites? passed/ {
-            if (match($0, /with [0-9]+/)) passed += substr($0, RSTART + 5, RLENGTH - 5)
-        }
-        END { exit (passed < minimum) }
-    ' "$report"; then
-        # SwiftPM also exits zero when a filter matches no tests.
-        printf '%s: did not confirm at least %s Swift Testing tests.\n' "$target" "$minimum" >&2
+    elif grep -Eq '(WARNING|FATAL|SUMMARY): ThreadSanitizer:|ThreadSanitizer: reported' "$report"; then
+        printf '%s: ThreadSanitizer reported a problem even though the command exited zero.\n' "$target" >&2
+        failures="$failures $target"
+    elif ! python3 -B scripts/verify_concurrency_sanitized.py "$target" "$receipt"; then
         failures="$failures $target"
     fi
 }
 
-run_suite MyCoderStorageTests DatabaseManagerConcurrencyTests 4
-run_suite MyCoderServicesExecutionTests DeadlineTimerConcurrencyTests 3
-run_suite MyCoderServicesLoggingTests LoggingConcurrencyStressTests 2
-run_suite MyCoderServicesTests 'StdioMCPSessionConcurrencyTests|QuotaGateStressTests' 4
+run_suite MyCoderStorageTests DatabaseManagerConcurrencyTests
+run_suite MyCoderServicesExecutionTests DeadlineTimerConcurrencyTests
+run_suite MyCoderServicesLoggingTests LoggingConcurrencyStressTests
+run_suite MyCoderServicesTests 'StdioMCPSessionConcurrencyTests|QuotaGateStressTests'
 
 if [[ -n "$failures" ]]; then
     printf 'ThreadSanitizer suites failed:%s\n' "$failures" >&2
