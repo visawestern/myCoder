@@ -45,7 +45,9 @@ mkdir -p "$ROOT/logs" || exit 1
 # Keep the lock file beside the reports, not in the directory we replace.
 # Python already runs the planner; its flock works with the open descriptor
 # borrowed from Bash 3.2 on macOS, without requiring the Linux flock utility.
-# Keep that descriptor open until the reports have finished being written.
+# The driver and workers keep the lock until they stop writing reports.
+# Close it at Swift/watchdog boundaries: a detached test helper must not
+# keep this checkout locked after the driver and workers have exited.
 exec 9>>"$ROOT/logs/.test-parallel.lock.log" || exit 1
 python3 - 9>&9 <<'PY_LOCK' || exit 1
 import errno
@@ -64,7 +66,7 @@ mkdir -p "$OUT"
 
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
     echo "━━━ Сборка тестов"
-    swift build --build-tests 2>&1 | tee "$OUT/build.log" \
+    swift build --build-tests 9>&- 2>&1 | tee "$OUT/build.log" \
         | grep -E '^\[[0-9]+/[0-9]+\] Compiling |^Build complete|^([^:]+:[0-9]+:[0-9]+: )?warning: ' | tail -5
     build_status=("${PIPESTATUS[@]}")
     if [ "${build_status[1]}" -ne 0 ]; then
@@ -94,7 +96,7 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
 fi
 
 echo "━━━ Список тестов"
-swift test list --skip-build >"$OUT/list.txt" 2>"$OUT/list.err" || {
+swift test list --skip-build 9>&- >"$OUT/list.txt" 2>"$OUT/list.err" || {
     echo "swift test list упал, см. $OUT/list.err" >&2
     exit 1
 }
@@ -119,7 +121,7 @@ trap cleanup_shard_scratch EXIT
 # делает её мгновенно и почти без места). Ignore-lock — только
 # осознанно через PAR_IGNORE_LOCK=1 на машинах, где он реально снят.
 if [ "${PAR_IGNORE_LOCK:-0}" = "1" ] \
-   && swift test list --skip-build --ignore-lock >/dev/null 2>"$OUT/probe.err"; then
+   && swift test list --skip-build --ignore-lock 9>&- >/dev/null 2>"$OUT/probe.err"; then
     MODE="ignore-lock"
 else
     MODE="clone"
@@ -226,7 +228,7 @@ swift_testing_width=""
 # Gate the experimental Swift Testing setting to the verified toolchain.
 if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ "${RUNNER_OS:-}" = "macOS" ] &&
    [ "${RUNNER_ARCH:-}" = "ARM64" ] && [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then
-    case "$(swift --version 2>/dev/null)" in
+    case "$(swift --version 9>&- 2>/dev/null)" in
         "Apple Swift version 6.3.3 ("*)
             swift_testing_width=2
             echo "━━━ macOS CI: Swift Testing 6.3.3, не более $swift_testing_width активных тест-кейсов на процесс"
@@ -257,7 +259,7 @@ run_chunk() {
     fi
     env "${scoped_env[@]}" \
         "$SCRIPT_DIR/test-watchdog.sh" swift test --skip-build "$extra" "$only" \
-        --disable-sandbox --filter "$(sed -n 2p "$OUT/claimed/$chunk")" "$@" >"$OUT/chunk-$chunk.watchdog" 2>&1
+        --disable-sandbox --filter "$(sed -n 2p "$OUT/claimed/$chunk")" "$@" 9>&- >"$OUT/chunk-$chunk.watchdog" 2>&1
     echo $? >"$OUT/chunk-$chunk.exit"
 }
 

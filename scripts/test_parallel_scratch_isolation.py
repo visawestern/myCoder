@@ -463,6 +463,91 @@ raise SystemExit(int(os.environ["FIXTURE_CHILD_EXIT"]))
                     process.communicate(timeout=15)
 
 
+    def test_detached_child_does_not_own_runner_report_lock(self):
+        stub = r"""#!/usr/bin/env python3
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+args = sys.argv[1:]
+if Path(sys.argv[0]).name == "test-watchdog.sh":
+    phase = "shard"
+elif args == ["build", "--build-tests"]:
+    phase = "build"
+elif args == ["test", "list", "--skip-build", "--ignore-lock"]:
+    phase = "probe"
+elif args == ["test", "list", "--skip-build"]:
+    phase = "list"
+else:
+    raise SystemExit(f"Unexpected Swift arguments: {args!r}")
+
+if phase == os.environ.get("FIXTURE_HOLD_PHASE"):
+    child = '''
+from pathlib import Path
+import time
+Path("helper-ready").touch()
+deadline = time.monotonic() + 20
+while not Path("helper-release").is_file() and time.monotonic() < deadline:
+    time.sleep(0.02)
+Path("helper-finished").touch()
+'''
+    # Simulate a child that outlives the Swift command, without keeping
+    # the driver's stdio pipes open. Its lifetime is independently bounded.
+    subprocess.Popen([sys.executable, "-c", child], close_fds=False, start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+if phase == "shard":
+    Path(os.environ["WATCHDOG_LOG"]).write_text(
+        "Test Case 'Demo.testOne' started.\nTest Case 'Demo.testOne' passed (0.001 seconds).\n",
+        encoding="utf-8",
+    )
+elif phase == "build":
+    print("Build complete! (0.001s)")
+else:
+    print("FixtureTests.Demo/testOne")
+"""
+        for phase in ("build", "list", "probe", "shard"):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory(prefix="mc-shard-lock-child-") as directory:
+                root = Path(directory)
+                scripts = root / "scripts"
+                scripts.mkdir()
+                (root / ".build").mkdir()
+                (root / "Package.swift").touch()
+                driver = scripts / DRIVER.name
+                driver.write_text(DRIVER.read_text(encoding="utf-8").replace(
+                    "/tmp/mycoder-par", str(root / "parallel")), encoding="utf-8")
+                for entry in (root / "swift", scripts / "test-watchdog.sh"):
+                    entry.write_text(stub, encoding="utf-8")
+                    entry.chmod(0o755)
+                def run(hold_phase):
+                    return subprocess.run(
+                        ["bash", str(driver)], cwd=root, encoding="utf-8",
+                        env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "SKIP_BUILD": "0",
+                             "SHARDS": "1", "PAR_IGNORE_LOCK": "1", "GITHUB_ACTIONS": "false",
+                             "FIXTURE_HOLD_PHASE": hold_phase},
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=10,
+                    )
+                ready, finished = root / "helper-ready", root / "helper-finished"
+                try:
+                    first = run(phase)
+                    self.assertEqual(first.returncode, 0, first.stdout)
+                    deadline = time.monotonic() + 5
+                    while not ready.exists() and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                    self.assertTrue(ready.exists(), "detached fixture child did not start")
+                    self.assertFalse(finished.exists(), "detached fixture child finished too soon")
+                    second = run("")
+                    self.assertFalse(finished.exists(), "second run only passed after the detached child stopped")
+                    self.assertEqual(second.returncode, 0, second.stdout)
+                    summary = (root / "logs" / "test-parallel" / "summary.txt").read_text(encoding="utf-8")
+                    self.assertIn("Упавших и зависших нет.", summary)
+                finally:
+                    (root / "helper-release").touch()
+                    deadline = time.monotonic() + 5
+                    while ready.exists() and not finished.exists() and time.monotonic() < deadline:
+                        time.sleep(0.02)
+
     def test_same_checkout_rejects_overlap_without_replacing_live_reports(self):
         with tempfile.TemporaryDirectory(prefix="mc-shard-lock-") as directory:
             root = Path(directory)
