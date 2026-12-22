@@ -93,6 +93,8 @@ extension AppState {
     /// - What: на main actor сбрасывает подключение, провайдеров и уведомляет сервис.
     /// - Dependencies: `notificationService`, `serverConnected`, `serverProviders`.
     package func stopServe() {
+        // Revoke a pending read now; the existing disconnect UI work is queued.
+        server.accessConfigReadID = nil
         Task { @MainActor [weak self] in
             guard let self else { return }
             self.serverConnected = false

@@ -13,6 +13,8 @@ import MyCoderServices
 @MainActor
 @Observable
 package final class ServerConnectionState {
+    /// Exact read receipt; not a second readiness or permission flag.
+    @ObservationIgnored var accessConfigReadID: UUID?
     package var serverConnected = false
     package var serverHost = "127.0.0.1"
     package var serverPort = 4096
@@ -31,7 +33,10 @@ package final class ServerConnectionState {
 extension AppState {
     package var serverConnected: Bool {
         get { server.serverConnected }
-        set { server.serverConnected = newValue }
+        set {
+            if !newValue { server.accessConfigReadID = nil }
+            server.serverConnected = newValue
+        }
     }
     package var serverHost: String {
         get { server.serverHost }
@@ -47,6 +52,9 @@ extension AppState {
     }
     package var serverConnectionManager: MimoServeConnectionManager? {
         get { server.serverConnectionManager }
-        set { server.serverConnectionManager = newValue }
+        set {
+            if server.serverConnectionManager !== newValue { server.accessConfigReadID = nil }
+            server.serverConnectionManager = newValue
+        }
     }
 }

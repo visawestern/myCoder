@@ -11,6 +11,8 @@ struct SettingsLightThemeTests {
 
     @Test("Theme control surfaces stay visible on light and dark themes")
     func controlContrast() {
+        let originalTheme = Color.mimo.appThemeNow
+        defer { Color.mimo.setTheme(originalTheme) }
         Color.mimo.setTheme(.lightGlass)
         #expect(Color.mimo.controlBackground != Color.mimo.background)
         #expect(Color.mimo.surface != Color.mimo.backgroundAlt)
@@ -21,13 +23,11 @@ struct SettingsLightThemeTests {
 
     @Test("Light theme input fields use bright surfaces, not dark fill")
     func lightInputSurfacesAreBright() {
-        Color.mimo.setTheme(.lightGlass)
         let input = ThemeColorLuminance.average(for: .input, theme: .lightGlass)
         let background = ThemeColorLuminance.average(for: .background, theme: .lightGlass)
         #expect(input > 0.88)
         #expect(input >= background - 0.05)
 
-        Color.mimo.setTheme(.dark)
         let darkInput = ThemeColorLuminance.average(for: .input, theme: .dark)
         #expect(darkInput < 0.15)
     }

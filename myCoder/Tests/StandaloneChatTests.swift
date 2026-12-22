@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Audit 2026-09-08 (user directive): standalone chats — conversations that
 /// do not belong to any workspace — must persist, appear in the sidebar's
@@ -11,9 +12,8 @@ struct StandaloneChatTests {
 
     @MainActor
     private func makeAppState() -> AppState {
-        let appState = AppState()
-        appState.clearInMemoryState()
-        return appState
+        AppState(defaults: TestDefaults("standalone-chat"),
+                 databaseBridge: DatabaseBridge(db: .createInMemory()))
     }
 
     @MainActor
@@ -27,9 +27,10 @@ struct StandaloneChatTests {
         #expect(session.title == "Quick question")
         #expect(appState.sessions.count == before + 1)
         #expect(appState.standaloneSessions.contains { $0.id == session.id })
-        // The persisted row must be loadable from the global DB.
-        let loaded = DatabaseBridge.shared.loadStandaloneSessions()
-        #expect(loaded.contains { $0.id == session.id })
+        #expect(appState.sidebarProjectlessSessions.map(\.id) == [session.id])
+        // Read the actual persisted row through this state's private bridge.
+        let loaded = appState.databaseBridge.loadStandaloneSessions()
+        #expect(loaded.map(\.id) == [session.id])
     }
 
     @MainActor
@@ -42,7 +43,6 @@ struct StandaloneChatTests {
     @MainActor
     @Test func standaloneSessionsExcludeProjectSessions() {
         let appState = makeAppState()
-        appState.clearInMemoryState()
         let project = Workspace(id: "proj-1", name: "Proj", path: "/tmp/proj-1", tasks: [])
         appState.workspaces = [project]
         let inProject = ChatSession(id: "s-proj", title: "In project", directory: "/tmp/proj-1")
@@ -51,6 +51,19 @@ struct StandaloneChatTests {
 
         let ids = appState.standaloneSessions.map(\.id)
         #expect(ids == ["s-free"])
+    }
+
+    @Test func freshFixturesKeepMatchingSessionIDsSeparate() {
+        let left = makeAppState()
+        let right = makeAppState()
+        let key = ChatSession.standaloneProjectKey
+        let id = "standalone-fixture-row"
+        left.databaseBridge.createSession(id: id, projectId: key, title: "Left", directory: key)
+        right.databaseBridge.createSession(id: id, projectId: key, title: "Right", directory: key)
+
+        #expect(left.defaults !== right.defaults)
+        #expect(left.databaseBridge.loadStandaloneSessions().map(\.title) == ["Left"])
+        #expect(right.databaseBridge.loadStandaloneSessions().map(\.title) == ["Right"])
     }
 
     @MainActor

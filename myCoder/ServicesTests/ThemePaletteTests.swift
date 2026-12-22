@@ -46,7 +46,8 @@ struct ThemePaletteTests {
 
     @Test("смена темы меняет токены и акцент")
     func switchingThemeChangesTokens() {
-        defer { Color.mimo.setTheme(.dark) }
+        let originalTheme = Color.mimo.appThemeNow
+        defer { Color.mimo.setTheme(originalTheme) }
         Color.mimo.setTheme(.dark)
         let darkBackground = Color.mimo.background
         let darkBrand = Color.mimo.brand

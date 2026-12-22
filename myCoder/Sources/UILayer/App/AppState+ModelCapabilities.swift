@@ -121,19 +121,32 @@ extension AppState {
     ///
     /// - Input: нет
     /// - Output: нет — обновляет accessLevel; ошибки только логируются.
-    /// - What: Запрашивает globalConfig, преобразует permission в AccessLevel и присваивает на главном потоке под флагом isSyncingAccessLevel, чтобы не вызвать обратную отправку на сервер.
+    /// - What: applies the existing local mapping only for the connection visit that requested it.
     /// - Dependencies: mimoClient, AccessLevelPermissionLogic, isSyncingAccessLevel
     package func syncAccessLevelFromServer() async {
+        let client = mimoClient
+        let ownerDefaults = defaults
+        let wasReady = serverConnected && Self.serverConnectionEnabled(defaults: ownerDefaults)
+        let readID = UUID()
+        server.accessConfigReadID = readID
+        defer {
+            if server.accessConfigReadID == readID { server.accessConfigReadID = nil }
+        }
+        let ownsRead = {
+            wasReady && self.server.accessConfigReadID == readID && self.mimoClient === client
+                && self.defaults === ownerDefaults && self.serverConnected && !Task.isCancelled
+                && Self.serverConnectionEnabled(defaults: ownerDefaults)
+        }
         do {
-            let config = try await mimoClient.globalConfig()
+            let config = try await client.globalConfig()
+            guard ownsRead() else { return }
             let mapped = AccessLevelPermissionLogic.accessLevel(from: config.permission?.asDictionary)
-            await MainActor.run {
-                isSyncingAccessLevel = true
-                self.accessLevel = mapped
-                isSyncingAccessLevel = false
-            }
+            isSyncingAccessLevel = true
+            defer { isSyncingAccessLevel = false }
+            accessLevel = mapped
         } catch {
-           AppLog.append("Failed to sync access level: \(error)")
+            guard ownsRead() else { return }
+            AppLog.append("Failed to sync access level: \(error)")
         }
     }
 }

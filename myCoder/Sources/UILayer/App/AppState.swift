@@ -20,7 +20,10 @@ package class AppState: ObservableObject {
     }
     /// The UserDefaults instance used for persistence (tests inject their own).
     package var defaults: UserDefaults = .standard {
-        didSet { layout.defaults = defaults }
+        didSet {
+            if oldValue !== defaults { server.accessConfigReadID = nil }
+            layout.defaults = defaults
+        }
     }
     /// Раскладка окна — свой владелец (книга, п. 3.2).
     package let layout = LayoutState()
@@ -115,7 +118,9 @@ package class AppState: ObservableObject {
     package let themeController: AppThemeController
     private var themeChanges: AnyCancellable?
 
-    package var mimoClient: MimoServeClient
+    package var mimoClient: MimoServeClient {
+        didSet { if oldValue !== mimoClient { server.accessConfigReadID = nil } }
+    }
     package var isSyncingAccessLevel = false
     package let gitRefreshCoalescer = GitRefreshCoalescer()
     

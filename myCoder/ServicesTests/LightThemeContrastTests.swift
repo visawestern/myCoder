@@ -11,7 +11,6 @@ struct LightThemeContrastTests {
 
     @Test("Light theme surfaces differ from background")
     func surfaceSeparation() {
-        Color.mimo.setTheme(.lightGlass)
         let surface = ThemeColorLuminance.average(for: .surface, theme: .lightGlass)
         let background = ThemeColorLuminance.average(for: .background, theme: .lightGlass)
         #expect(abs(surface - background) > 0.01)
@@ -19,7 +18,6 @@ struct LightThemeContrastTests {
 
     @Test("Light theme body text meets contrast on background")
     func textPrimaryContrast() {
-        Color.mimo.setTheme(.lightGlass)
         let ratio = ThemeColorLuminance.contrastRatio(
             foreground: .textPrimary,
             background: .background,
@@ -30,7 +28,6 @@ struct LightThemeContrastTests {
 
     @Test("Light theme muted text on surface meets large-text threshold")
     func mutedOnSurface() {
-        Color.mimo.setTheme(.lightGlass)
         let ratio = ThemeColorLuminance.contrastRatio(
             foreground: .textMuted,
             background: .surface,
@@ -41,7 +38,6 @@ struct LightThemeContrastTests {
 
     @Test("Light theme border is darker than background")
     func borderVisible() {
-        Color.mimo.setTheme(.lightGlass)
         let border = ThemeColorLuminance.average(for: .border, theme: .lightGlass)
         let background = ThemeColorLuminance.average(for: .background, theme: .lightGlass)
         #expect(border < background)
@@ -49,7 +45,6 @@ struct LightThemeContrastTests {
 
     @Test("Light theme code background differs from page background")
     func codeBgSeparation() {
-        Color.mimo.setTheme(.lightGlass)
         let code = ThemeColorLuminance.average(for: .codeBg, theme: .lightGlass)
         let background = ThemeColorLuminance.average(for: .background, theme: .lightGlass)
         #expect(abs(code - background) > 0.02)
@@ -57,7 +52,8 @@ struct LightThemeContrastTests {
 
     @Test("every adaptive token renders in both themes")
     func everyAdaptiveTokenRenders() {
-        defer { Color.mimo.setTheme(.dark) }
+        let originalTheme = Color.mimo.appThemeNow
+        defer { Color.mimo.setTheme(originalTheme) }
         for theme in [AppTheme.dark, .lightGlass] {
             Color.mimo.setTheme(theme)
             let tokens: [Color] = [
@@ -85,6 +81,8 @@ struct LightThemeContrastTests {
 
     @Test("Dark theme retains control contrast")
     func darkNoRegression() {
+        let originalTheme = Color.mimo.appThemeNow
+        defer { Color.mimo.setTheme(originalTheme) }
         Color.mimo.setTheme(.dark)
         #expect(Color.mimo.controlBackground != Color.mimo.background)
         let ratio = ThemeColorLuminance.contrastRatio(
@@ -93,6 +91,5 @@ struct LightThemeContrastTests {
             theme: .dark
         )
         #expect(ratio >= 4.5)
-        Color.mimo.setTheme(.lightGlass)
     }
 }
