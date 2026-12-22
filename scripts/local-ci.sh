@@ -12,7 +12,7 @@ esac
 [[ $# -le 1 ]] || exit 2
 target=$(git rev-parse --verify 'HEAD^{commit}')
 base=$(git rev-parse --verify 'HEAD^1^{commit}')
-changed=$(git diff --name-only "$base" "$target" -- '*.swift')
+changed=$(git diff --no-renames --name-only "$base" "$target" -- '*.swift')
 printf '%s -> %s\n' "$base" "$target"
 if [[ -n "$changed" ]]; then
     echo "Swift changed. Required diff coverage >= 95%."
@@ -47,7 +47,8 @@ stage() {
     local name=$1
     shift
     echo "Running $name"
-    if "$@" >"$out/$name.log" 2>&1; then
+    if "$@" >"$out/$name.log" 2>&1 &&
+       { [[ "$name" != build ]] || ! grep -Eq 'warning:|error:' "$out/build.log"; }; then
         echo "$name PASS" >> "$out/stages.txt"
     else
         echo "$name FAIL" | tee -a "$out/stages.txt" >&2
@@ -58,23 +59,19 @@ stage() {
 stage artifacts python3 scripts/check_repo_artifacts.py "$target"
 for script in verify_vendor_sqlite test_verify_offline_swiftpm test_ci_commits test_try_question_changes \
               test_diff_coverage test_build_app_preflight test_parallel_scratch_isolation test_parallel_summary \
-              test_native_acceptance_report test_repo_artifacts test_project_facts; do
+              test_native_acceptance_report test_local_ci test_repo_artifacts test_project_facts; do
     stage "$script" python3 "scripts/$script.py"
 done
 stage facts python3 scripts/gen_project_facts.py --check
 stage offline ./scripts/verify-offline-swiftpm.sh
 stage toolchain swift --version
 stage build swift build --disable-sandbox --build-tests
-if grep -Eq 'warning:|error:' "$out/build.log"; then
-    echo 'Build emitted diagnostics' >&2
-    failed=1
-fi
 stage lint swift run --disable-sandbox mycoder-lint
 stage ratchet python3 scripts/lint_ratchet.py --check
 if grep -qx 'build PASS' "$out/stages.txt"; then
     stage native python3 scripts/local_native_gate.py "$out"
     stage parallel env SKIP_BUILD=1 ./scripts/test-parallel.sh
-    if [[ -f logs/test-parallel/summary.txt ]]; then
+    if grep -qx "parallel PASS" "$out/stages.txt"; then
         cp logs/test-parallel/summary.txt "$out/parallel-summary.txt"
     fi
 fi
@@ -85,10 +82,8 @@ if [[ -n "$changed" ]]; then
     else
         failed=1
     fi
-    if ! THRESHOLD=95 ./scripts/diff-coverage.sh "$base" >>"$out/diff-coverage.txt" 2>&1; then
-        echo 'Diff coverage failed' >&2
-        failed=1
-    fi
+    stage coverage env THRESHOLD=95 ./scripts/diff-coverage.sh "$base"
+    cat "$out/coverage.log" >>"$out/diff-coverage.txt"
 else
     echo 'No Swift changes. Diff coverage not applicable.' >> "$out/diff-coverage.txt"
 fi
