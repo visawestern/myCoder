@@ -1,6 +1,5 @@
 import Testing
 import Foundation
-@testable import myCoder
 import MyCoderTestSupport
 
 /// Книга улучшений, п. 6.2: проверки «по исходникам» уходят, их число только
@@ -11,7 +10,7 @@ struct SourceTextRatchetTests {
 
     /// Текущий потолок. Заменил source-проверку поведенческой — снизь число.
     /// Цель книги: не больше 20 вызовов, и только архитектурных.
-    static let ceiling = 143
+    static let ceiling = 141
     /// Сколько вызовов остаётся архитектурным правилам в линтере.
     static let architectureAllowance = 20
 

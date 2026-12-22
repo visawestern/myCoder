@@ -22,12 +22,39 @@ struct ProjectFactsTests {
     }
 
     private struct Manifest: Decodable {
-        struct Target: Decodable { let name: String }
+        struct Target: Decodable {
+            struct Setting: Decodable {
+                let kind: Kind
+                struct Kind: Decodable {
+                    struct Argument<Value: Decodable>: Decodable { let _0: Value }
+                    let linkedFramework: Argument<String>?
+                    let unsafeFlags: Argument<[String]>?
+                }
+
+                var frameworks: [String] {
+                    if let framework = kind.linkedFramework?._0 { return [framework] }
+                    let options = Set(["-framework", "-weak_framework", "-reexport_framework"])
+                    let tokens = (kind.unsafeFlags?._0 ?? []).flatMap { flag -> [String] in
+                        if flag.hasPrefix("-Wl,") {
+                            return flag.dropFirst(4).split(separator: ",").map(String.init)
+                        }
+                        return ["-Xlinker", "-Xswiftc"].contains(flag) ? [] : [flag]
+                    }
+                    return zip(tokens, tokens.dropFirst()).compactMap { option, value in
+                        options.contains(option) ? value : nil
+                    }
+                }
+            }
+            let name: String
+            let settings: [Setting]
+        }
+
         let targets: [Target]
+        var modules: [String] { targets.map(\.name).sorted() }
     }
 
-    /// SwiftPM вычисляет цели, в том числе имена из переменных и условные ветки.
-    private func liveModules(in repository: URL = RepoRoot.url) throws -> [String] {
+    /// SwiftPM evaluates computed names and link arguments before emitting the graph.
+    private func liveManifest(in repository: URL = RepoRoot.url) throws -> Manifest {
         let scratch = FileManager.default.temporaryDirectory
             .appendingPathComponent("mycoder-package-facts-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
@@ -55,7 +82,7 @@ struct ProjectFactsTests {
             throw NSError(domain: "ProjectFactsTests.SwiftPM", code: Int(swift.terminationStatus),
                           userInfo: [NSLocalizedDescriptionKey: "swift package dump-package failed"])
         }
-        return try JSONDecoder().decode(Manifest.self, from: data).targets.map(\.name).sorted()
+        return try JSONDecoder().decode(Manifest.self, from: data)
     }
 
     private func liveSourceStats() throws -> (files: Int, lines: Int) {
@@ -142,13 +169,52 @@ struct ProjectFactsTests {
             // .target(name: "CommentedTarget")
         ])
         """.write(to: repository.appendingPathComponent("Package.swift"), atomically: true, encoding: .utf8)
-        #expect(try liveModules(in: repository) == ["GeneratedTarget", "PlainTarget"])
+        #expect(try liveManifest(in: repository).modules == ["GeneratedTarget", "PlainTarget"])
+    }
+
+    /// Архивный чеклист, п. 3 и 10: приложение не объявляет Core Data / CloudKit в SwiftPM.
+    /// Проверяем связи пакета, а не автолинковку импортов собранного приложения.
+    private func storageFrameworkLinks(in manifest: Manifest) -> [String] {
+        manifest.targets.flatMap { target in
+            target.settings.flatMap(\.frameworks).filter { ["CoreData", "CloudKit"].contains($0) }
+                .map { "\(target.name): \($0)" }
+        }.sorted()
+    }
+
+    @Test("SwiftPM вычисляет ссылки на фреймворки и не принимает комментарий за зависимость")
+    func evaluatedFrameworkLinksIgnoreComments() throws {
+        let repository = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mycoder-framework-fixture-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: repository) }
+        try """
+        // swift-tools-version: 5.9
+        import PackageDescription
+        let persistence = "Core" + "Data"
+        let cloud = "Cloud" + "Kit"
+        let package = Package(name: "FrameworkFixture", targets: [
+            .target(name: "CommentOnly", linkerSettings: [.linkedLibrary("sqlite3")]),
+            // .target(name: "NotInGraph", linkerSettings: [.linkedFramework("CloudKit")]),
+            .target(name: "Explicit", linkerSettings: [
+                .linkedFramework(persistence, .when(platforms: [.macOS]))
+            ]),
+            .target(name: "Unsafe", linkerSettings: [
+                .unsafeFlags(["-Xlinker", "-weak_framework", "-Xlinker", cloud]),
+                .unsafeFlags(["-Wl,-framework," + persistence])
+            ])
+        ])
+        """.write(to: repository.appendingPathComponent("Package.swift"), atomically: true, encoding: .utf8)
+        #expect(try storageFrameworkLinks(in: liveManifest(in: repository))
+                == ["Explicit: CoreData", "Unsafe: CloudKit", "Unsafe: CoreData"])
     }
 
     @Test("Модули, файлы, строки и тесты совпадают с docs/project-facts.json")
     func factsMatchTheCode() throws {
         let stored = try storedFacts()
-        #expect(try liveModules() == stored.modules,
+        let manifest = try liveManifest()
+        #expect(storageFrameworkLinks(in: manifest).isEmpty,
+                "SwiftPM не должен линковать Core Data или CloudKit для локального хранилища")
+        #expect(manifest.modules == stored.modules,
                 "структура модулей изменилась: обнови README/ТЗ и docs/project-facts.json (python3 scripts/gen_project_facts.py --write)")
         let sources = try liveSourceStats()
         #expect(withinFivePercent(sources.files, stored.sourceFiles),

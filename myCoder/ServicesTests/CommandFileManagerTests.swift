@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import MyCoderTestSupport
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
@@ -28,11 +29,12 @@ struct CommandFileManagerTests {
     }
 
     @Test func createThenLoadReturnsEntryWithFrontmatter() throws {
+        let defaults = TestDefaults(#function)
         let home = try makeTempHome()
         defer { try? FileManager.default.removeItem(at: home) }
         try CommandFileManager.create(name: "deploy", description: "Deploy to staging", template: "Deploy the app to staging with {{input}}", homeDirectory: home)
 
-        let loaded = CommandFileManager.load(homeDirectory: home)
+        let loaded = CommandFileManager.load(homeDirectory: home, defaults: defaults)
         #expect(loaded.count == 1)
         #expect(loaded[0].name == "deploy")
         #expect(loaded[0].description == "Deploy to staging")
@@ -49,13 +51,14 @@ struct CommandFileManagerTests {
     }
 
     @Test func updateRenamesFileAndRewritesContent() throws {
+        let defaults = TestDefaults(#function)
         let home = try makeTempHome()
         defer { try? FileManager.default.removeItem(at: home) }
         try CommandFileManager.create(name: "old", description: "Old desc", template: "Old body", homeDirectory: home)
 
         try CommandFileManager.update(from: "old", name: "new", description: "New desc", template: "New body", homeDirectory: home)
 
-        let loaded = CommandFileManager.load(homeDirectory: home)
+        let loaded = CommandFileManager.load(homeDirectory: home, defaults: defaults)
         #expect(loaded.count == 1)
         #expect(loaded[0].name == "new")
         #expect(loaded[0].description == "New desc")
@@ -72,40 +75,45 @@ struct CommandFileManagerTests {
     }
 
     @Test func deleteRemovesFile() throws {
+        let defaults = TestDefaults(#function)
         let home = try makeTempHome()
         defer { try? FileManager.default.removeItem(at: home) }
         try CommandFileManager.create(name: "gone", description: "", template: "x", homeDirectory: home)
-        let deleted = try CommandFileManager.delete(named: "gone", homeDirectory: home)
+        let deleted = try CommandFileManager.delete(named: "gone", homeDirectory: home, defaults: defaults)
         #expect(deleted)
-        #expect(CommandFileManager.load(homeDirectory: home).isEmpty)
+        #expect(CommandFileManager.load(homeDirectory: home, defaults: defaults).isEmpty)
     }
 
     @Test func toggleEnabledPersistsState() throws {
+        let defaults = TestDefaults(#function)
         let home = try makeTempHome()
         defer { try? FileManager.default.removeItem(at: home) }
         let name = "flaky-\(UUID().uuidString.prefix(8))"
         try CommandFileManager.create(name: name, description: "", template: "x", homeDirectory: home)
 
-        let newState = CommandFileManager.toggleEnabled(name: name)
+        let newState = CommandFileManager.toggleEnabled(name: name, defaults: defaults)
         #expect(!newState)
-        let loaded = CommandFileManager.load(homeDirectory: home)
+        let loaded = CommandFileManager.load(homeDirectory: home, defaults: defaults)
         #expect(loaded[0].isEnabled == false)
         // Toggle back on.
-        #expect(CommandFileManager.toggleEnabled(name: name))
+        #expect(CommandFileManager.toggleEnabled(name: name, defaults: defaults))
     }
 
     @Test func disabledCommandsExcludedFromRegistry() throws {
+        let defaults = TestDefaults(#function)
         let home = try makeTempHome()
         defer { try? FileManager.default.removeItem(at: home) }
         let name = "shipit-\(UUID().uuidString.prefix(8))"
         try CommandFileManager.create(name: name, description: "", template: "Ship it", homeDirectory: home)
-        CommandFileManager.setEnabled(name, enabled: false)
+        CommandFileManager.setEnabled(name, enabled: false, defaults: defaults)
 
-        let all = SlashCommandRegistry.allCommands(custom: CommandFileManager.load(homeDirectory: home))
+        let entries = CommandFileManager.load(homeDirectory: home, defaults: defaults)
+        let all = SlashCommandRegistry.allCommands(custom: entries)
         #expect(all.contains { $0.name == name } == false)
     }
 
     @Test func loadUsesFilenameWhenFrontmatterIsAbsentAndSortsByName() throws {
+        let defaults = TestDefaults(#function)
         let home = try makeTempHome()
         defer { try? FileManager.default.removeItem(at: home) }
         let dir = CommandFileManager.commandsDirectory(homeDirectory: home)
@@ -113,7 +121,7 @@ struct CommandFileManagerTests {
         try "plain body".write(to: dir.appendingPathComponent("zeta.md"), atomically: true, encoding: .utf8)
         try "plain body".write(to: dir.appendingPathComponent("Alpha.md"), atomically: true, encoding: .utf8)
 
-        let loaded = CommandFileManager.load(homeDirectory: home)
+        let loaded = CommandFileManager.load(homeDirectory: home, defaults: defaults)
         #expect(loaded.map(\.name) == ["Alpha", "zeta"])
     }
 
@@ -137,6 +145,7 @@ struct CommandFileManagerTests {
     }
 
     @Test func invalidNamesAndDuplicatesThrowHonestErrors() throws {
+        let defaults = TestDefaults(#function)
         let home = try makeTempHome()
         defer { try? FileManager.default.removeItem(at: home) }
         #expect(throws: CommandFileError.invalidName) {
@@ -153,21 +162,43 @@ struct CommandFileManagerTests {
         #expect(throws: CommandFileError.duplicate("second")) {
             try CommandFileManager.update(from: "first", name: "second", description: "", template: "x", homeDirectory: home)
         }
-        #expect(try CommandFileManager.delete(named: "never-created", homeDirectory: home) == false)
+        #expect(try CommandFileManager.delete(named: "never-created", homeDirectory: home, defaults: defaults) == false)
         #expect(CommandFileError.invalidName.errorDescription?.contains("empty or contains unsupported") == true)
         #expect(CommandFileError.duplicate("x").errorDescription?.contains("/x") == true)
         #expect(CommandFileError.notFound("x").errorDescription?.contains("/x") == true)
     }
 
     @Test func setEnabledBothDirections() {
+        let defaults = TestDefaults(#function)
         let name = "toggle-\(UUID().uuidString.prefix(8))"
-        CommandFileManager.setEnabled(name, enabled: false)
-        #expect(CommandFileManager.isDisabled(name))
-        CommandFileManager.setEnabled(name, enabled: true)
-        #expect(!CommandFileManager.isDisabled(name))
-        CommandFileManager.setEnabled(name, enabled: false)
-        #expect(CommandFileManager.toggleEnabled(name: name))
-        CommandFileManager.setEnabled(name, enabled: true)
+        CommandFileManager.setEnabled(name, enabled: false, defaults: defaults)
+        #expect(CommandFileManager.isDisabled(name, defaults: defaults))
+        CommandFileManager.setEnabled(name, enabled: true, defaults: defaults)
+        #expect(!CommandFileManager.isDisabled(name, defaults: defaults))
+        CommandFileManager.setEnabled(name, enabled: false, defaults: defaults)
+        #expect(CommandFileManager.toggleEnabled(name: name, defaults: defaults))
+        CommandFileManager.setEnabled(name, enabled: true, defaults: defaults)
+    }
+
+    @Test func deleteClearsOnlyTheSuppliedDomain() throws {
+        let home = try makeTempHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let firstDefaults = TestDefaults(#function)
+        let secondDefaults = TestDefaults(#function)
+        let name = "temporary-command"
+        let other = "another-command"
+        try CommandFileManager.create(name: name, description: "", template: "local fixture", homeDirectory: home)
+
+        CommandFileManager.setEnabled(name, enabled: false, defaults: firstDefaults)
+        CommandFileManager.setEnabled(other, enabled: false, defaults: firstDefaults)
+        #expect(CommandFileManager.load(homeDirectory: home, defaults: firstDefaults).first?.isEnabled == false)
+        #expect(CommandFileManager.load(homeDirectory: home, defaults: secondDefaults).first?.isEnabled == true)
+
+        CommandFileManager.setEnabled(name, enabled: false, defaults: secondDefaults)
+        #expect(try CommandFileManager.delete(named: name, homeDirectory: home, defaults: firstDefaults))
+        #expect(!CommandFileManager.isDisabled(name, defaults: firstDefaults))
+        #expect(CommandFileManager.isDisabled(other, defaults: firstDefaults))
+        #expect(CommandFileManager.isDisabled(name, defaults: secondDefaults))
     }
 
     @Test func frontmatterParsingHandlesQuotesAndMissingBlock() {

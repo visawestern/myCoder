@@ -32,11 +32,6 @@ struct DBTests {
             #expect(defaults.string(forKey: "t2") == "x")
         }
     }
-    @Test("3. No CoreData") func t03() throws {
-        // Assert the dependency is genuinely absent, not just asserted by fiat.
-        let pkg = try RepoRoot.sourceText("Package.swift")
-        #expect(!pkg.contains("CoreData"))
-    }
     @Test("4. Cache dirs") func t04() {
         let h = FileManager.default.homeDirectoryForCurrentUser
         for d in [".mycoder/snapshots",".mycoder/apiKeyStore_fallback"] {
@@ -64,10 +59,6 @@ struct DBTests {
         _ = try JSONDecoder().decode(MimoProvidersWrapper.self, from: "{\"providers\":[]}".data(using:.utf8)!)
     }
     @Test("9. Temp dir") func t09() { let p=NSTemporaryDirectory()+"t"; #expect(FileManager.default.createFile(atPath:p,contents:Data())); try? FileManager.default.removeItem(atPath:p) }
-    @Test("10. No CloudKit") func t10() throws {
-        let pkg = try RepoRoot.sourceText("Package.swift")
-        #expect(!pkg.contains("CloudKit"))
-    }
     @Test("11. ClipboardImage") func t11() { #expect(ClipboardImage(base64:"dA==",mimeType:"img").mimeType == "img") }
     @Test("12-13. Coalescer exists") func t12() { _=GitRefreshCoalescer() }
     @Test("14. Bridge load") func t14() { #expect(DatabaseBridge.shared.loadMessages(sessionId:"x").isEmpty) }
