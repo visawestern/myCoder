@@ -35,7 +35,8 @@ verify_tree() {
 }
 verify_tree
 [[ $(uname -s) == Darwin ]] || { echo 'Native macOS runner required.' >&2; exit 1; }
-unset MYCODER_SCOPED_TEST_TARGET MYCODER_INCREMENTAL_RELEASE SKIP_TESTS SKIP_BUILD
+# Local CI reuses its own build, not a private native-series attempt.
+unset MYCODER_SCOPED_TEST_TARGET MYCODER_INCREMENTAL_RELEASE SKIP_TESTS SKIP_BUILD MYCODER_NATIVE_SERIES_ATTEMPT
 export PYTHONDONTWRITEBYTECODE=1
 root="$HOME/Library/Logs/myCoder/local-ci/$target"
 mkdir -p "$root"

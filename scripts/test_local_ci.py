@@ -91,6 +91,21 @@ exit "$COVERAGE_RESULT"
         self.assertIn("build FAIL", stages)
         self.assertNotIn("native PASS", stages)
 
+    def test_ordinary_local_ci_strips_inherited_native_series_selector(self):
+        # The series runner refuses SKIP_BUILD with a private attempt selector.
+        # Reproduce that preflight without building or running any native test.
+        self.stub("scripts/test-parallel.sh", """
+if [ "${SKIP_BUILD:-0}" = 1 ] && [ -n "${MYCODER_NATIVE_SERIES_ATTEMPT:-}" ]; then
+    echo "fixture: native series selector cannot be used with SKIP_BUILD"
+    exit 1
+fi
+printf '%s' "$OWN_REPORT"
+""")
+        result = self.run_gate(MYCODER_NATIVE_SERIES_ATTEMPT="0123456789abcdef0123456789abcdef/attempt-01")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("parallel PASS", self.report("stages.txt"))
+        self.assertEqual(self.report("parallel-summary.txt"), FRESH_PARALLEL_REPORT)
+
     def test_parallel_summary_belongs_to_this_run_not_canonical_file(self):
         other = FRESH_PARALLEL_REPORT.replace("2, не взято", "8, не взято")
         result = self.run_gate(OTHER_REPORT=other)

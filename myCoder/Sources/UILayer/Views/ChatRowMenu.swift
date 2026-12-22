@@ -22,54 +22,11 @@ private func replaceChatID(_ pasteboard: NSPasteboard, _ string: String) {
     pasteboard.setString(string, forType: .string)
 }
 
-/// Пункт полного меню строки чата. Чистая модель: состав меню покрыт
-/// тестами без SwiftUI.
-package enum ChatRowMenuItem: Equatable, Hashable {
-    case rename
-    case shareTranscript
-    case copyID
-    case exportTranscript
-    case divider
-    case showInFinder
-    case newTask
-    case archive
-    case pin
-    case delete
-}
-
-/// Состав меню: один список для обеих строк сайдбара. Owner report
-/// 2026-12-14 — у чата без проекта правый клик показывал только
-/// «Copy chat ID»/«Pin», без удаления и прочих действий.
-package enum ChatRowMenuLogic {
-    /// - Input: есть ли папка для Finder, доступен ли «New task» (workspace),
-    ///   можно ли пинить чат.
-    /// - Output: пункты в порядке отображения; `delete` всегда последний.
-    /// - What: чистая сборка списка — без SwiftUI и AppState.
-    /// - Dependencies: нет.
-    package static func items(hasFinderTarget: Bool,
-                      hasNewTask: Bool,
-                      canPin: Bool) -> [ChatRowMenuItem] {
-        var items: [ChatRowMenuItem] = [
-            .rename, .shareTranscript, .copyID, .exportTranscript
-        ]
-        if hasFinderTarget || hasNewTask {
-            items.append(.divider)
-            if hasFinderTarget { items.append(.showInFinder) }
-            if hasNewTask { items.append(.newTask) }
-        }
-        items.append(.archive)
-        if canPin { items.append(.pin) }
-        items.append(.divider)
-        items.append(.delete)
-        return items
-    }
-}
-
 /// Действия строки для общего меню. Nil-замыкания скрывают неприменимые
 /// пункты: у standalone-чата нет папки и workspace, у проектного чата нет
 /// отдельного пина (он есть кнопкой при наведении).
 package struct ChatRowMenuActions {
-    package let sessionID: String
+    package let copyID: ChatRowMenuCopyAction
     package let title: String
     package let isPinned: Bool
     package let onShare: () -> Void
@@ -80,8 +37,8 @@ package struct ChatRowMenuActions {
     package let onDelete: () -> Void
     package let onTogglePin: (() -> Void)?
 
-    package init(sessionID: String, title: String, isPinned: Bool, onShare: @escaping () -> Void, onExport: @escaping () -> Void, onShowInFinder: (() -> Void)? = nil, onNewTask: (() -> Void)? = nil, onArchive: @escaping () -> Void, onDelete: @escaping () -> Void, onTogglePin: (() -> Void)? = nil) {
-        self.sessionID = sessionID
+    package init(copyID: ChatRowMenuCopyAction, title: String, isPinned: Bool, onShare: @escaping () -> Void, onExport: @escaping () -> Void, onShowInFinder: (() -> Void)? = nil, onNewTask: (() -> Void)? = nil, onArchive: @escaping () -> Void, onDelete: @escaping () -> Void, onTogglePin: (() -> Void)? = nil) {
+        self.copyID = copyID
         self.title = title
         self.isPinned = isPinned
         self.onShare = onShare
@@ -160,7 +117,9 @@ private struct ChatRowContextMenuModifier: ViewModifier {
         case .shareTranscript:
             Button(L.t("Share transcript")) { actions.onShare() }
         case .copyID:
-            Button(L.t("Copy chat ID")) { copyChatIDToClipboard(actions.sessionID) }
+            Button(actions.copyID.title()) {
+                actions.copyID.perform { copyChatIDToClipboard($0) }
+            }
         case .exportTranscript:
             Button(L.t("Export transcript…")) { actions.onExport() }
         case .divider:

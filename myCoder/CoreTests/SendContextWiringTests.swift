@@ -41,7 +41,8 @@ struct SendContextWiringTests {
     @Test("Память проекта загружается перед компиляцией и передаётся в пакет")
     func sendPassesMemories() throws {
         let source = try RepoRoot.chatPanelSourceText
-        #expect(source.contains("ProjectMemoryStore.loadChunks("))
+        #expect(source.contains("DirectSendMemoryPreparation.collect("))
+        #expect(source.contains("projectMemories = memory.chunks"))
         #expect(source.contains("memories: projectMemories"))
         #expect(source.contains("case .remember(let fact)"))
         #expect(source.contains("rememberProjectFact"))

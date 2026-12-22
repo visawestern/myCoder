@@ -44,7 +44,7 @@ package struct ProjectlessChatRow: View {
             finderAction = { appState.openFolderInFinder(url.path) }
         }
         return ChatRowMenuActions(
-            sessionID: node.id,
+            copyID: .projectless(node),
             title: node.title,
             isPinned: node.isPinned,
             onShare: { appState.shareSessionTranscript(sessionId: node.id) },
@@ -233,7 +233,7 @@ package struct SessionTaskRow: View {
             }
         }
         return ChatRowMenuActions(
-            sessionID: session.id,
+            copyID: .project(session),
             title: session.title,
             isPinned: false,
             onShare: { appState.shareSessionTranscript(sessionId: session.id) },

@@ -13,56 +13,12 @@ import MyCoderTestSupport
 @Suite("MimoServeClient — непокрытые ветви")
 struct MimoServeClientBranchTests {
 
-    private struct Scenario {
-        let status: Int
-        let body: Data
-    }
-
-    private final class FakeProtocol: URLProtocol {
-        private static let lock = NSLock()
-        private static var scenarios: [String: Scenario] = [:]
-
-        static func register(host: String, status: Int, body: Data) {
-            lock.lock(); scenarios[host] = Scenario(status: status, body: body); lock.unlock()
-        }
-
-        override class func canInit(with request: URLRequest) -> Bool {
-            request.url?.host?.hasSuffix(".serve.test") == true
-        }
-        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-        override func startLoading() {
-            let host = request.url?.host ?? ""
-            Self.lock.lock(); let scenario = Self.scenarios[host]; Self.lock.unlock()
-            let response = HTTPURLResponse(
-                url: request.url!, statusCode: scenario?.status ?? 200,
-                httpVersion: "HTTP/1.1", headerFields: nil)!
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: scenario?.body ?? Data())
-            client?.urlProtocolDidFinishLoading(self)
-        }
-        override func stopLoading() {}
-    }
-
-    private func session() -> URLSession {
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [FakeProtocol.self]
-        return URLSession(configuration: config)
-    }
-
-    private func host() -> String {
-        "\(UUID().uuidString.replacingOccurrences(of: "-", with: "")).serve.test"
-    }
-
-    private func client(_ h: String) -> MimoServeClient {
-        MimoServeClient(host: h, port: 8765, session: session())
-    }
-
     private let msgJSON = #"{"info":{"role":"assistant","id":"m1"},"parts":[{"type":"text","text":"hi"}]}"#
 
     // MARK: - sendMessage response formats
 
-    private func send(_ h: String) async throws -> [MimoMessageResponse] {
-        try await client(h).sendMessage(
+    private func send(_ client: MimoServeClient) async throws -> [MimoMessageResponse] {
+        try await client.sendMessage(
             sessionID: "s1",
             parts: [.text("hello")],
             options: MessageSendOptions(agent: "build", modelID: nil, providerID: nil,
@@ -72,8 +28,8 @@ struct MimoServeClientBranchTests {
 
     @Test("MiMo request diagnostics record only byte count, never URL, session or body")
     func sendLogsOnlyByteCount() async throws {
-        let h = host()
-        FakeProtocol.register(host: h, status: 200, body: Data(msgJSON.utf8))
+        let fixture = MimoServeURLFixture(status: 200, body: Data(msgJSON.utf8))
+        defer { fixture.close() }
         let parts: [MessageContentPart] = [.text("fixture private prompt Пример 🐱")]
         let options = MessageSendOptions(agent: "build", modelID: "fixture-model", providerID: "fixture-provider")
         let expectedBytes = try options.requestBody(parts: parts).encoded().count
@@ -81,7 +37,7 @@ struct MimoServeClientBranchTests {
         let warnings = SendableBox<[String]>([])
 
         let messages = try await AppLog.$failureSink.withValue({ entry in warnings.mutate { $0.append(entry) } }) {
-            try await client(h).sendMessage(
+            try await fixture.client.sendMessage(
                 sessionID: "fixture-session-no-log", parts: parts, options: options,
                 recordRequestTrace: { entry in trace.mutate { $0.append(entry) } }
             )
@@ -98,13 +54,13 @@ struct MimoServeClientBranchTests {
         String(repeating: "a", count: 285) + "synthetic-response-value",
     ])
     func sendUnrecognizedResponseLogsOnlyByteCount(_ body: String) async throws {
-        let h = host()
         let data = Data(body.utf8)
-        FakeProtocol.register(host: h, status: 200, body: data)
+        let fixture = MimoServeURLFixture(status: 200, body: data)
+        defer { fixture.close() }
         let warnings = SendableBox<[String]>([])
 
         let messages = try await AppLog.$failureSink.withValue({ entry in warnings.mutate { $0.append(entry) } }) {
-            try await client(h).sendMessage(
+            try await fixture.client.sendMessage(
                 sessionID: "fixture-session", parts: [.text("fixture prompt")],
                 options: MessageSendOptions(agent: "build"),
                 recordRequestTrace: { _ in }
@@ -117,51 +73,51 @@ struct MimoServeClientBranchTests {
 
     @Test("sendMessage: ответ true → пустой массив")
     func sendTrueResponse() async throws {
-        let h = host()
-        FakeProtocol.register(host: h, status: 200, body: Data("true".utf8))
-        #expect(try await send(h).isEmpty)
+        let fixture = MimoServeURLFixture(status: 200, body: Data("true".utf8))
+        defer { fixture.close() }
+        #expect(try await send(fixture.client).isEmpty)
     }
 
     @Test("sendMessage: одиночное сообщение → массив из одного")
     func sendSingleMessage() async throws {
-        let h = host()
-        FakeProtocol.register(host: h, status: 200, body: Data(msgJSON.utf8))
-        let messages = try await send(h)
+        let fixture = MimoServeURLFixture(status: 200, body: Data(msgJSON.utf8))
+        defer { fixture.close() }
+        let messages = try await send(fixture.client)
         #expect(messages.count == 1)
         #expect(messages[0].info?.id == "m1")
     }
 
     @Test("sendMessage: массив сообщений → все сообщения")
     func sendMessageArray() async throws {
-        let h = host()
-        FakeProtocol.register(host: h, status: 200, body: Data("[\(msgJSON),\(msgJSON)]".utf8))
-        #expect(try await send(h).count == 2)
+        let fixture = MimoServeURLFixture(status: 200, body: Data("[\(msgJSON),\(msgJSON)]".utf8))
+        defer { fixture.close() }
+        #expect(try await send(fixture.client).count == 2)
     }
 
     @Test("sendMessage: обёртка messages → распаковка")
     func sendWrappedMessages() async throws {
-        let h = host()
-        FakeProtocol.register(host: h, status: 200, body: Data("{\"messages\":[\(msgJSON)]}".utf8))
-        #expect(try await send(h).count == 1)
+        let fixture = MimoServeURLFixture(status: 200, body: Data("{\"messages\":[\(msgJSON)]}".utf8))
+        defer { fixture.close() }
+        #expect(try await send(fixture.client).count == 1)
     }
 
     @Test("sendMessage: обёртка message → распаковка")
     func sendWrappedMessage() async throws {
-        let h = host()
-        FakeProtocol.register(host: h, status: 200, body: Data("{\"message\":\(msgJSON)}".utf8))
-        #expect(try await send(h).count == 1)
+        let fixture = MimoServeURLFixture(status: 200, body: Data("{\"message\":\(msgJSON)}".utf8))
+        defer { fixture.close() }
+        #expect(try await send(fixture.client).count == 1)
     }
 
     @Test("sendMessage: обёртка text → синтетическое сообщение")
     func sendWrappedText() async throws {
-        let h = host()
         // Ветка object["text"] — fallback для совместимых serve с ДРУГОЙ формой
         // ответа. Голый {"text":...} декодируется как пустая MimoMessageResponse
         // (все поля optional), поэтому добавляем несовместимый тип `parts`:
         // оба decode падают, и управление доходит до честной ветви "text".
         let body = #"{"text":"ответ","parts":"unexpected-shape"}"#
-        FakeProtocol.register(host: h, status: 200, body: Data(body.utf8))
-        let messages = try await send(h)
+        let fixture = MimoServeURLFixture(status: 200, body: Data(body.utf8))
+        defer { fixture.close() }
+        let messages = try await send(fixture.client)
         #expect(messages.count == 1)
         #expect(messages[0].info?.role == "assistant")
         #expect(messages[0].textContent == "ответ")
@@ -169,10 +125,10 @@ struct MimoServeClientBranchTests {
 
     @Test("sendMessage: 409 → sessionBusy, 500 → httpError с сообщением")
     func sendErrorBranches() async {
-        let busy = host()
-        FakeProtocol.register(host: busy, status: 409, body: Data())
+        let busy = MimoServeURLFixture(status: 409, body: Data())
+        defer { busy.close() }
         do {
-            _ = try await send(busy)
+            _ = try await send(busy.client)
             Issue.record("ожидалась sessionBusy")
         } catch let error as MimoServeError {
             guard case .sessionBusy = error else {
@@ -181,11 +137,10 @@ struct MimoServeClientBranchTests {
             }
         } catch { Issue.record("неверный тип: \(error)") }
 
-        let failed = host()
-        FakeProtocol.register(host: failed, status: 500,
-                              body: Data(#"{"error":[{"message":"boom","note":"detail"}]}"#.utf8))
+        let failed = MimoServeURLFixture(status: 500, body: Data(#"{"error":[{"message":"boom","note":"detail"}]}"#.utf8))
+        defer { failed.close() }
         do {
-            _ = try await send(failed)
+            _ = try await send(failed.client)
             Issue.record("ожидалась httpError")
         } catch let error as MimoServeError {
             guard case .httpError(let code, let message) = error else {
@@ -201,32 +156,32 @@ struct MimoServeClientBranchTests {
 
     @Test("syncStart(message): true → фолбэк-сессия с заголовком сообщения")
     func syncStartTrueFallback() async throws {
-        let h = host()
-        FakeProtocol.register(host: h, status: 200, body: Data("true".utf8))
-        let session = try await client(h).syncStart(message: "hello")
+        let fixture = MimoServeURLFixture(status: 200, body: Data("true".utf8))
+        defer { fixture.close() }
+        let session = try await fixture.client.syncStart(message: "hello")
         #expect(session.title == "hello")
         #expect(!session.id.isEmpty)
     }
 
     @Test("syncStart(message:files): true → фолбэк-сессия")
     func syncStartWithFilesFallback() async throws {
-        let h = host()
-        FakeProtocol.register(host: h, status: 200, body: Data("true".utf8))
-        let session = try await client(h).syncStart(message: "hello", files: ["a.swift"])
+        let fixture = MimoServeURLFixture(status: 200, body: Data("true".utf8))
+        defer { fixture.close() }
+        let session = try await fixture.client.syncStart(message: "hello", files: ["a.swift"])
         #expect(session.title == "hello")
     }
 
     @Test("getMessages: успех и HTTP-ошибка")
     func getMessagesBranches() async throws {
-        let ok = host()
-        FakeProtocol.register(host: ok, status: 200, body: Data("[\(msgJSON)]".utf8))
-        let messages = try await client(ok).getMessages(sessionID: "s1", limit: 5)
+        let ok = MimoServeURLFixture(status: 200, body: Data("[\(msgJSON)]".utf8))
+        defer { ok.close() }
+        let messages = try await ok.client.getMessages(sessionID: "s1", limit: 5)
         #expect(messages.count == 1)
 
-        let bad = host()
-        FakeProtocol.register(host: bad, status: 503, body: Data())
+        let bad = MimoServeURLFixture(status: 503, body: Data())
+        defer { bad.close() }
         do {
-            _ = try await client(bad).getMessages(sessionID: "s1")
+            _ = try await bad.client.getMessages(sessionID: "s1")
             Issue.record("ожидалась httpError")
         } catch let error as MimoServeError {
             guard case .httpError(let code, _) = error else {
@@ -239,10 +194,10 @@ struct MimoServeClientBranchTests {
 
     @Test("replyToQuestion: HTTP-ошибка → httpError")
     func replyHTTPError() async {
-        let h = host()
-        FakeProtocol.register(host: h, status: 400, body: Data("bad".utf8))
+        let fixture = MimoServeURLFixture(status: 400, body: Data("bad".utf8))
+        defer { fixture.close() }
         do {
-            try await client(h).replyToQuestion(requestID: "r1", answers: [["a"]])
+            try await fixture.client.replyToQuestion(requestID: "r1", answers: [["a"]])
             Issue.record("ожидалась httpError")
         } catch let error as MimoServeError {
             guard case .httpError(let code, _) = error else {
@@ -255,10 +210,10 @@ struct MimoServeClientBranchTests {
 
     @Test("updateGlobalConfig: HTTP-ошибка → httpError")
     func updateConfigHTTPError() async {
-        let h = host()
-        FakeProtocol.register(host: h, status: 403, body: Data())
+        let fixture = MimoServeURLFixture(status: 403, body: Data())
+        defer { fixture.close() }
         do {
-            _ = try await client(h).updateGlobalConfig(["key": "value"])
+            _ = try await fixture.client.updateGlobalConfig(["key": "value"])
             Issue.record("ожидалась httpError")
         } catch let error as MimoServeError {
             guard case .httpError(let code, _) = error else {

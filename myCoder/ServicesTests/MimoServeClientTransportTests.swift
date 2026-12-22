@@ -10,70 +10,21 @@ import Foundation
 @Suite("MimoServeClient — transport (URLSession DI)")
 struct MimoServeClientTransportTests {
 
-    private struct Scenario {
-        let status: Int
-        let body: Data
-    }
-
-    private final class FakeMimoProtocol: URLProtocol {
-        private static let lock = NSLock()
-        private static var scenarios: [String: Scenario] = [:]
-
-        static func register(host: String, status: Int, body: Data) {
-            lock.lock()
-            scenarios[host] = Scenario(status: status, body: body)
-            lock.unlock()
-        }
-
-        override class func canInit(with request: URLRequest) -> Bool {
-            request.url?.host?.hasSuffix(".mimo.test") == true
-        }
-        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-        override func startLoading() {
-            let host = request.url?.host ?? ""
-            Self.lock.lock()
-            let scenario = Self.scenarios[host]
-            Self.lock.unlock()
-            let response = HTTPURLResponse(
-                url: request.url!, statusCode: scenario?.status ?? 200,
-                httpVersion: "HTTP/1.1", headerFields: nil)!
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: scenario?.body ?? Data())
-            client?.urlProtocolDidFinishLoading(self)
-        }
-        override func stopLoading() {}
-    }
-
-    private func session() -> URLSession {
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [FakeMimoProtocol.self]
-        return URLSession(configuration: config)
-    }
-
-    private func host() -> String {
-        "\(UUID().uuidString.replacingOccurrences(of: "-", with: "")).mimo.test"
-    }
-
-    private func client(_ h: String) -> MimoServeClient {
-        MimoServeClient(host: h, port: 8765, session: session())
-    }
-
     @Test("health: 200 + JSON — реальный decode")
     func healthDecodes() async throws {
-        let h = host()
-        FakeMimoProtocol.register(host: h, status: 200,
-                                  body: Data(#"{"healthy":true,"version":"1.2"}"#.utf8))
-        let response = try await client(h).health()
+        let fixture = MimoServeURLFixture(status: 200, body: Data(#"{"healthy":true,"version":"1.2"}"#.utf8))
+        defer { fixture.close() }
+        let response = try await fixture.client.health()
         #expect(response.healthy == true)
         #expect(response.version == "1.2")
     }
 
     @Test("health: HTTP 500 → httpError(statusCode: 500)")
     func healthHTTPError() async {
-        let h = host()
-        FakeMimoProtocol.register(host: h, status: 500, body: Data("boom".utf8))
+        let fixture = MimoServeURLFixture(status: 500, body: Data("boom".utf8))
+        defer { fixture.close() }
         do {
-            _ = try await client(h).health()
+            _ = try await fixture.client.health()
             Issue.record("ожидалась HTTP-ошибка")
         } catch let error as MimoServeError {
             guard case .httpError(let code, _) = error else {
@@ -88,10 +39,10 @@ struct MimoServeClientTransportTests {
 
     @Test("sessions: битый JSON → ошибка decode")
     func sessionsDecodeError() async {
-        let h = host()
-        FakeMimoProtocol.register(host: h, status: 200, body: Data("not json".utf8))
+        let fixture = MimoServeURLFixture(status: 200, body: Data("not json".utf8))
+        defer { fixture.close() }
         do {
-            _ = try await client(h).sessions()
+            _ = try await fixture.client.sessions()
             Issue.record("ожидалась ошибка decode")
         } catch is DecodingError {
             // get() бросает сырой DecodingError из JSONDecoder — это честный отказ.
@@ -102,10 +53,10 @@ struct MimoServeClientTransportTests {
 
     @Test("post: HTTP 404 → httpError ( план LINES POST ветви )")
     func postHTTPError() async {
-        let h = host()
-        FakeMimoProtocol.register(host: h, status: 404, body: Data("nope".utf8))
+        let fixture = MimoServeURLFixture(status: 404, body: Data("nope".utf8))
+        defer { fixture.close() }
         do {
-            _ = try await client(h).abortSession(id: "s1")
+            _ = try await fixture.client.abortSession(id: "s1")
             Issue.record("ожидалась HTTP-ошибка")
         } catch let error as MimoServeError {
             guard case .httpError(let code, _) = error else {
@@ -116,5 +67,27 @@ struct MimoServeClientTransportTests {
         } catch {
             Issue.record("неверный тип ошибки: \(error)")
         }
+    }
+
+    @Test("Parallel MiMo sessions keep distinct response and request evidence")
+    func parallelHealthFixturesStayIsolated() async throws {
+        let first = MimoServeURLFixture(status: 200,
+                                       body: Data(#"{"healthy":true,"version":"fixture-a"}"#.utf8))
+        let second = MimoServeURLFixture(status: 200,
+                                        body: Data(#"{"healthy":true,"version":"fixture-b"}"#.utf8))
+        defer {
+            first.close()
+            second.close()
+        }
+
+        async let a = first.client.health()
+        async let b = second.client.health()
+        let responses = try await (a, b)
+
+        #expect(responses.0.version == "fixture-a")
+        #expect(responses.1.version == "fixture-b")
+        let health = MimoServeURLFixture.RequestReceipt(method: "GET", path: "/global/health")
+        #expect(first.requests == [health])
+        #expect(second.requests == [health])
     }
 }

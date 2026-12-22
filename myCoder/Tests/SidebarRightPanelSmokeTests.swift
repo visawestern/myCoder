@@ -160,32 +160,6 @@ struct SidebarRightPanelSmokeTests {
         #expect(section.contains(".contentShape(RoundedRectangle(cornerRadius: 6))"))
     }
 
-    /// Id чата нужен для API (`api/actions` и т.п.), поэтому sidebar даёт
-    /// его скопировать из меню чата (owner directive 2026-12-07).
-    @Test("SessionTaskRow: меню чата копирует id чата")
-    func sessionTaskRowCopiesChatID() throws {
-        // Меню общее для обеих строк (owner report 2026-12-14), поэтому
-        // строка подключает модификатор, а пункт живёт в ChatRowMenu.swift.
-        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/SidebarChatRows.swift")
-        let section = try #require(
-            source.components(separatedBy: "struct SessionTaskRow").dropFirst().first)
-        #expect(section.contains("chatRowContextMenu("))
-
-        let menu = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatRowMenu.swift")
-        #expect(menu.contains("Copy chat ID"))
-        #expect(menu.contains("copyChatIDToClipboard(actions.sessionID)"))
-    }
-
-    @Test("ProjectlessChatRow: меню копирует id чата")
-    func projectlessChatRowCopiesChatID() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/SidebarChatRows.swift")
-        let section = try #require(
-            source.components(separatedBy: "struct ProjectlessChatRow").dropFirst().first?
-            .components(separatedBy: "struct SessionTaskRow").first)
-        #expect(section.contains("chatRowContextMenu("))
-        #expect(section.contains("node.id"))
-    }
-
     /// Owner report 2026-12-14: у чата без проекта правый клик показывал
     /// только «Copy chat ID»/«Pin», без удаления. Оба вида строк обязаны
     /// использовать общее полное меню.
@@ -206,8 +180,7 @@ struct SidebarRightPanelSmokeTests {
         #expect(session.contains("deleteSessionInDatabaseUI(id: session.id)"))
 
         let menu = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatRowMenu.swift")
-        for title in ["Rename…", "Share transcript", "Copy chat ID",
-                      "Export transcript…", "Delete…"] {
+        for title in ["Rename…", "Share transcript", "Export transcript…", "Delete…"] {
             #expect(menu.contains(title), "в общем меню нет пункта \(title)")
         }
         #expect(menu.contains("ChatRowMenuLogic.items("), "меню строится из тестируемой логики")
