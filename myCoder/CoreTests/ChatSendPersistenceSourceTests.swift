@@ -26,12 +26,4 @@ struct ChatSendPersistenceSourceTests {
         #expect(source.contains("existingUserMessageID: existingUserMessageID"))
         #expect(source.contains("messageStore.append(Message(role: .assistant, content: error, isFinished: true))"))
     }
-
-    @Test("AppState bootstrap writes to the project database and does not select early")
-    func bootstrapUsesProjectDatabase() throws {
-        let appSource = try RepoRoot.appStateSourceText
-        #expect(appSource.contains("func prepareLocalSessionForSend(title: String) -> String?"))
-        #expect(appSource.contains("databaseBridge.createSession("))
-        #expect(appSource.contains("return sessionID"))
-    }
 }

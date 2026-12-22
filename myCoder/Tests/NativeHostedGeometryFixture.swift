@@ -39,7 +39,11 @@ enum NativeHostedGeometryFixture {
         }
 
         let root = try existingRealDirectory(env["MYCODER_QA_FIXTURE_ROOT"])
-        try #require(root.deletingLastPathComponent().path == "/private/tmp")
+        // Foundation can represent the actual system temp as "/tmp" even
+        // when the launcher used "/private/tmp". Match the trusted directory
+        // by identity, not spelling; the fixture must still be its direct child.
+        try #require(sameDirectory(root.deletingLastPathComponent().path, "/private/tmp"),
+                     "Geometry fixture must be an immediate child of the system temp")
         try #require(root.lastPathComponent.hasPrefix("mycoder-mounted-"))
         let work = try existingRealDirectory(env["MYCODER_TEST_TMP"])
         let shellTemp = try existingRealDirectory(env["TMPDIR"])
@@ -51,6 +55,16 @@ enum NativeHostedGeometryFixture {
             try #require((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o700)
         }
         return root
+    }
+
+    private static func sameDirectory(_ lhs: String, _ rhs: String) -> Bool {
+        var left = stat()
+        var right = stat()
+        guard fstatat(AT_FDCWD, lhs, &left, 0) == 0,
+              fstatat(AT_FDCWD, rhs, &right, 0) == 0,
+              left.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR),
+              right.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR) else { return false }
+        return left.st_dev == right.st_dev && left.st_ino == right.st_ino
     }
 
     private static func existingRealDirectory(_ path: String?) throws -> URL {
