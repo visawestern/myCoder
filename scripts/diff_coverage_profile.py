@@ -29,9 +29,10 @@ def artifact(path):
 
 def receipt(root, target, profile, binary):
     return {
-        # v1 could record a profile from a graph pruned by
-        # MYCODER_SCOPED_TEST_TARGET. Reuse requires a new unscoped run.
-        "version": 2,
+        # v1 allowed a pruned graph; v2 did not check ignored Swift sources.
+        # Neither can attest a new report when reused, even if the ignored
+        # source has since been removed and the old profile/binary still match.
+        "version": 3,
         "swiftpm_graph": "unscoped",
         "checkout": str(root.resolve(strict=True)),
         "commit": target,

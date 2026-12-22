@@ -41,6 +41,34 @@ SHARDS="${SHARDS:-$DEFAULT_SHARDS}"
 STALL="${STALL:-180}"
 TIMEOUT="${TIMEOUT:-1800}"
 OUT="$ROOT/logs/test-parallel"
+BUILD_PATH="$ROOT/.build"
+build_flags=()
+series_attempt="${MYCODER_NATIVE_SERIES_ATTEMPT:-}"
+if [ -n "$series_attempt" ]; then
+    # The series driver pre-creates an isolated, ignored attempt directory.
+    # Do not reuse either the canonical reports or the canonical .build.
+    if [[ ! "$series_attempt" =~ ^[0-9a-f]{32}/attempt-(0[1-9]|10)$ ]] ||
+        [ "$#" -ne 0 ] || [ "${SKIP_BUILD:-0}" = "1" ] || [ "${PAR_IGNORE_LOCK:-0}" = "1" ]; then
+        echo "Некорректная настройка полного последовательного прогона." >&2
+        exit 1
+    fi
+    series_base="$ROOT/logs/test-parallel-series"
+    series_root="$series_base/${series_attempt%%/*}"
+    attempt_dir="$series_base/$series_attempt"
+    for dir in "$ROOT/logs" "$series_base" "$series_root" "$attempt_dir"; do
+        if [ ! -d "$dir" ] || [ -L "$dir" ]; then
+            echo "Каталог отчётов прогона отсутствует или является ссылкой: $dir" >&2
+            exit 1
+        fi
+    done
+    OUT="$attempt_dir/report"
+    BUILD_PATH="$series_root/build"
+    if [ -L "$BUILD_PATH" ] || [ -L "$ROOT/logs/.test-parallel.lock.log" ]; then
+        echo "Каталог сборки или файл блокировки серии является ссылкой." >&2
+        exit 1
+    fi
+    build_flags=(--scratch-path "$BUILD_PATH")
+fi
 mkdir -p "$ROOT/logs" || exit 1
 # Keep the lock file beside the reports, not in the directory we replace.
 # Python already runs the planner; its flock works with the open descriptor
@@ -61,12 +89,17 @@ except OSError as error:
         sys.exit("В этой рабочей копии уже выполняется параллельный прогон тестов.")
     sys.exit(f"Не удалось заблокировать журналы параллельного прогона: {error}")
 PY_LOCK
-rm -rf "$OUT"
-mkdir -p "$OUT"
+if [ -n "$series_attempt" ]; then
+    # Exclusive creation prevents overwriting evidence even with a replayed ID.
+    mkdir "$OUT" || exit 1
+else
+    rm -rf "$OUT"
+    mkdir -p "$OUT" || exit 1
+fi
 
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
     echo "━━━ Сборка тестов"
-    swift build --build-tests 9>&- 2>&1 | tee "$OUT/build.log" \
+    swift build --build-tests ${build_flags[@]+"${build_flags[@]}"} 9>&- 2>&1 | tee "$OUT/build.log" \
         | grep -E '^\[[0-9]+/[0-9]+\] Compiling |^Build complete|^([^:]+:[0-9]+:[0-9]+: )?warning: ' | tail -5
     build_status=("${PIPESTATUS[@]}")
     if [ "${build_status[1]}" -ne 0 ]; then
@@ -96,7 +129,7 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
 fi
 
 echo "━━━ Список тестов"
-swift test list --skip-build 9>&- >"$OUT/list.txt" 2>"$OUT/list.err" || {
+swift test list --skip-build ${build_flags[@]+"${build_flags[@]}"} 9>&- >"$OUT/list.txt" 2>"$OUT/list.err" || {
     echo "swift test list упал, см. $OUT/list.err" >&2
     exit 1
 }
@@ -254,6 +287,9 @@ run_chunk() {
     local -a scoped_env
     scoped_env=("TMPDIR=$chunk_tmp/" "MYCODER_TEST_TMP=$chunk_tmp"
         "WATCHDOG_LOG=$OUT/chunk-$chunk.log" "WATCHDOG_STALL=$STALL" "WATCHDOG_TIMEOUT=$TIMEOUT")
+    if [ -n "${series_attempt:-}" ]; then
+        scoped_env+=("WATCHDOG_SWEEP_ORPHANS=0")
+    fi
     if [ "$only" = "--disable-xctest" ] && [ -n "${swift_testing_width:-}" ]; then
         scoped_env+=("SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=$swift_testing_width")
     fi
@@ -294,11 +330,11 @@ worker() {
     if [ "$MODE" = "ignore-lock" ]; then
         extra="--ignore-lock"
     else
-        if ! cp -cR "$ROOT/.build" "$build" >>"$setup_log" 2>&1; then
+        if ! cp -cR "$BUILD_PATH" "$build" >>"$setup_log" 2>&1; then
             # A failed clone can leave a partial directory. Copying onto it
             # nests .build instead of creating a usable shard scratch path.
             if ! rm -rf -- "$build" >>"$setup_log" 2>&1 \
-                || ! cp -R "$ROOT/.build" "$build" >>"$setup_log" 2>&1; then
+                || ! cp -R "$BUILD_PATH" "$build" >>"$setup_log" 2>&1; then
                 return 1
             fi
         fi

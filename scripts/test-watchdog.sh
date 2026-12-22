@@ -40,16 +40,22 @@ kill_tree() {
     kill -KILL $targets 2>/dev/null || true
 }
 
-# 1) Осиротевшие swift-test/PackageTests (родитель мёртв, PPID=1) — именно
-#    они держали .build-лок часами. Живые прогоны с живым родителем не трогаем.
-for pid in $(pgrep -f "swift-test|myCoderPackageTests" 2>/dev/null); do
-    ppid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
-    if [ "$ppid" = "1" ]; then
-        echo "watchdog: killing orphan pid=$pid"
-        kill -TERM "$pid" 2>/dev/null || true
-    fi
-done
-sleep 1
+# An isolated series has its own build and process group. Do not inspect
+# or signal unrelated orphan processes in that mode. Its own child tree
+# is still monitored and terminated on timeout below.
+sweep_orphans="${WATCHDOG_SWEEP_ORPHANS:-1}"
+if [ "$sweep_orphans" != "0" ]; then
+    for pid in $(pgrep -f "swift-test|myCoderPackageTests" 2>/dev/null); do
+        ppid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+        if [ "$ppid" = "1" ]; then
+            echo "watchdog: killing orphan pid=$pid"
+            kill -TERM "$pid" 2>/dev/null || true
+        fi
+    done
+    sleep 1
+else
+    echo "watchdog: orphan sweep disabled (isolated process group)"
+fi
 
 echo "watchdog: start pid=$$ timeout=${TIMEOUT}s stall=${STALL}s log=$LOG cmd: $*"
 "$@" >"$LOG" 2>&1 &
@@ -97,5 +103,19 @@ done
 
 wait "$run_pid"
 code=$?
+if [ "$sweep_orphans" = "0" ] && [ "$code" = "0" ]; then
+    # Bind the successful child's output before returning control to the
+    # shard driver; the series archiver rechecks the exact file and hash.
+    python3 - "$LOG" <<'PY_LOG' || exit 1
+from hashlib import sha256
+import sys
+
+digest = sha256()
+with open(sys.argv[1], "rb") as stream:
+    for block in iter(lambda: stream.read(1024 * 1024), b""):
+        digest.update(block)
+print(f"watchdog: child-log-sha256 {digest.hexdigest()}")
+PY_LOG
+fi
 echo "watchdog: command exited code=$code elapsed=$(( $(date +%s) - start ))s"
 exit "$code"

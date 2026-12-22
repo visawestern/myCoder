@@ -308,12 +308,8 @@ struct ChatWindowTests {
         #expect(history.messages.count == ChatWindowLogic.initialTail)
     }
 
-    @Test("Чат открывается хвостом, навигатор и фокус ищут цель страницами")
+    @Test("Навигатор и фокус ищут цель страницами")
     func wiringUsesWindow() throws {
-        let history = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+OpenHistory.swift")
-        #expect(history.contains("client.getMessages(sessionID: sessionID, limit: ChatWindowLogic.initialTail)"))
-        #expect(history.contains("loadFromDatabase(sessionId: sessionID, limit: ChatWindowLogic.initialTail)"))
-        #expect(!history.contains("limit: nil"))
         let paging = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Paging.swift")
         #expect(paging.contains("await seekMessage(messageID, sessionID: sessionID)"))
         let scroll = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Scroll.swift")

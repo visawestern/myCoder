@@ -49,7 +49,7 @@ PY_LOCK
 # SwiftPM компилирует рабочее дерево (включая локальные тесты), а diff
 # сравнивает коммиты. Нельзя засчитать покрытие от правки вне проверяемого SHA.
 verify_coverage_checkout() {
-    local head untracked
+    local head untracked ignored
     if ! head="$(git rev-parse --verify 'HEAD^{commit}')" || [ "$head" != "$TARGET" ]; then
         echo "HEAD изменился при проверке покрытия; запусти её заново" >&2
         return 1
@@ -64,6 +64,22 @@ verify_coverage_checkout() {
     fi
     if [ -n "$untracked" ]; then
         echo "В рабочем дереве есть неотслеживаемые файлы Swift; отчёт по $TARGET недостоверен" >&2
+        return 1
+    fi
+    # SwiftPM scans target directories independently of Git's ignore
+    # rules. In particular, an ignored extra test can change coverage
+    # without showing up in git status. Generated .build sources live
+    # outside these target roots. SQLite.swift declares one Swift target,
+    # Sources/SQLite; SQLite3 is a system library, not a Swift/test target.
+    if ! ignored="$(git ls-files --others --ignored --exclude-standard -- \
+            ':(top,glob)myCoder/**/*.swift' ':(top,glob)Package*.swift' \
+            ':(top,glob)vendor/SQLite.swift/Package@swift*.swift' \
+            ':(top,glob)vendor/SQLite.swift/Sources/SQLite/**/*.swift')"; then
+        echo "Не удалось проверить игнорируемые файлы Swift" >&2
+        return 1
+    fi
+    if [ -n "$ignored" ]; then
+        echo "В каталогах исходников или манифестов есть игнорируемые файлы Swift; отчёт по $TARGET недостоверен" >&2
         return 1
     fi
 }

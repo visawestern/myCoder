@@ -11,9 +11,10 @@ import sys
 
 CACHE_PARTS = {b".repowise", b".codegraph", b".mycoder", b"__pycache__"}
 CHAT_EXPORT_PATH = (b"docs", b"chat_export")
-# Generated directories listed in .gitignore can still be force-added.
+# Known artifact names are ASCII and may be spelled differently on a
+# case-insensitive macOS volume. Compare them without altering reported paths.
 BUILD_OUTPUT_DIRS = {b".build", b".build-concurrency-audit", b".swiftpm",
-                     b"DerivedData", b"myCoder.app"}
+                     b"deriveddata", b"mycoder.app"}
 SQLITE_SIDECARS = tuple(
     extension + suffix
     for extension in (b".db", b".sqlite", b".sqlite3")
@@ -90,14 +91,15 @@ def inspect(revisions):
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
         for revision in revisions:
             for mode, oid, size, path in blobs(revision):
-                parts = path.split(b"/")
+                folded = path.lower()
+                parts = folded.split(b"/")
                 # Reject the old private export directory by path alone.
-                if tuple(part.lower() for part in parts[:2]) == CHAT_EXPORT_PATH:
+                if tuple(parts[:2]) == CHAT_EXPORT_PATH:
                     reason = "локальная выгрузка чата"
-                # Workspace notes elsewhere are outside this check.
-                elif b".workbuddy-ai" in parts:
+                # Keep the existing workspace-notes exception exact.
+                elif b".workbuddy-ai" in path.split(b"/"):
                     continue
-                elif CACHE_PARTS.intersection(parts) or path.lower().endswith(SQLITE_SIDECARS):
+                elif CACHE_PARTS.intersection(parts) or folded.endswith(SQLITE_SIDECARS):
                     reason = "локальный кэш или журнал SQLite"
                 elif BUILD_OUTPUT_DIRS.intersection(parts[:-1]):
                     reason = "локальный результат сборки"

@@ -38,6 +38,10 @@ class DiffCoverageGitTests(unittest.TestCase):
         self.git("config", "user.name", "Fixture")
         self.git("config", "user.email", "fixture@example.invalid")
         self.git("config", "commit.gpgsign", "false")
+        # Include the pinned dependency in the fixture's first revision,
+        # just like the real package. Only added local source is untracked.
+        vendor = Path(__file__).resolve().parents[1] / "vendor" / "SQLite.swift"
+        shutil.copytree(vendor, self.root / "vendor" / "SQLite.swift")
 
     def git(self, *args):
         return subprocess.check_output(
@@ -260,10 +264,6 @@ class DiffCoverageGitTests(unittest.TestCase):
         self.write("scripts/diff_coverage.py", PARSER.read_text())
         self.write("scripts/diff_coverage_profile.py", PROFILE_HELPER.read_text())
         self.write("scripts/finish_test_defaults.py", "# Cleaner has a separate behavioral fixture.\n")
-        vendor = Path(__file__).resolve().parents[1] / "vendor" / "SQLite.swift"
-        shutil.copytree(vendor, self.root / "vendor" / "SQLite.swift")
-        # Test fixture only: the real repository tracks its pinned vendor tree.
-        self.write(".git/info/exclude", "/vendor/SQLite.swift/\n")
         guard = Path(__file__).with_name("verify_vendor_sqlite.py").read_text()
         self.write("scripts/verify_vendor_sqlite.py", guard)
         profile_dir = ".build/debug/codecov"
@@ -388,9 +388,54 @@ class DiffCoverageGitTests(unittest.TestCase):
         self.assertEqual(run(SKIP_TESTS="0").returncode, 0)
         proof = json.loads(receipt.read_text())
         self.assertEqual(proof["swiftpm_graph"], "unscoped")
-        self.assertEqual(proof["version"], 2)
+        self.assertEqual(proof["version"], 3)
         proof["version"] = 1
         del proof["swiftpm_graph"]
+        receipt.write_text(json.dumps(proof, sort_keys=True) + "\n")
+        self.assert_unreportable_profile(run(), "Профиль покрытия не подтверждён")
+        self.assertEqual(run(SKIP_TESTS="0").returncode, 0)
+        self.assertEqual(run().returncode, 0)
+
+    def test_ignored_swift_test_or_alternate_manifest_cannot_attest_head(self):
+        run, receipt, profile, binary = self.provenance_fixture()
+        self.assertEqual(run(SKIP_TESTS="0").returncode, 0)
+        with (self.root / ".git/info/exclude").open("a", encoding="utf-8") as ignore:
+            ignore.write("/myCoder/Tests/tmp/\n/Package.swift\n/Package@swift-6.3.swift\n/.build/\n"
+                         "/vendor/SQLite.swift/Package@swift-6.3.swift\n"
+                         "/vendor/SQLite.swift/Sources/SQLite/tmp/\n/vendor/SQLite.swift/.build/\n")
+        artifacts = (receipt, profile, binary)
+        before = [path.read_bytes() for path in artifacts]
+        for name in ("myCoder/Tests/tmp/LocalCoverageTests.swift", "Package.swift",
+                     "Package@swift-6.3.swift", "vendor/SQLite.swift/Package@swift-6.3.swift",
+                     "vendor/SQLite.swift/Sources/SQLite/tmp/LocalExtra.swift"):
+            hidden = self.write(name, "let ignoredLocalInput = true\n")
+            self.assertEqual(self.git("check-ignore", name).strip(), name)
+            try:
+                for skip in ("0", "1"):
+                    with self.subTest(name=name, skip=skip):
+                        result = run(SKIP_TESTS=skip)
+                        self.assert_unreportable_profile(result, "игнорируемые файлы Swift")
+                        self.assertNotIn("swift test", result.stdout)
+                        self.assertNotIn("llvm-cov export", result.stdout)
+                        self.assertEqual([path.read_bytes() for path in artifacts], before)
+            finally:
+                hidden.unlink()
+                if name.startswith("vendor/SQLite.swift/Sources/SQLite/"):
+                    # The pin verifies directories too; remove our now-empty fixture directory.
+                    hidden.parent.rmdir()
+
+        # SwiftPM's own ignored generated sources outside target roots
+        # are not local source inputs, and must not block a normal reuse.
+        for generated in (".build/debug/Generated.swift", "vendor/SQLite.swift/.build/debug/Generated.swift"):
+            self.write(generated, "let compiledPreviously = true\n")
+            self.assertEqual(self.git("check-ignore", generated).strip(), generated)
+        self.assertEqual(run().returncode, 0)
+
+    def test_receipt_without_ignored_swift_check_cannot_be_reused(self):
+        run, receipt, *_ = self.provenance_fixture()
+        self.assertEqual(run(SKIP_TESTS="0").returncode, 0)
+        proof = json.loads(receipt.read_text())
+        proof["version"] = 2
         receipt.write_text(json.dumps(proof, sort_keys=True) + "\n")
         self.assert_unreportable_profile(run(), "Профиль покрытия не подтверждён")
         self.assertEqual(run(SKIP_TESTS="0").returncode, 0)
@@ -561,7 +606,7 @@ class DiffCoverageGitTests(unittest.TestCase):
                 self.assertEqual(foreign.read_bytes(), plistlib.dumps({}))
 
     def test_coverage_width_is_limited_only_on_verified_hosted_swift(self):
-        self.git("commit", "--allow-empty", "-qm", "base")
+        self.commit()
         wrapper, env = self.wrapper_fixture("unused\n")
         self.write("scripts/finish_test_defaults.py", "# Cleaner is covered by the adjacent fixture.\n")
         probe = self.root / "fixtures/swift"

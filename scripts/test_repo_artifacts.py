@@ -240,6 +240,32 @@ class RepoArtifactTests(unittest.TestCase):
             self.assertIn(f"локальный результат сборки: {name!r}", result.stderr)
         self.assertNotIn(allowed, result.stderr)
 
+    def test_case_variations_of_known_artifacts_are_rejected_on_every_filesystem(self):
+        allowed = ("docs/DerivedData-guide.md", "docs/.BUILD-guide/sample.swift",
+                   "docs/repowise-notes.md", "examples/myCoder.application.md",
+                   "docs/.workbuddy-ai/notes.md")
+        caches = ("scratch/.RePoWiSe/index.bin", "scratch/.CoDeGrApH/index.bin",
+                  "scratch/.MYCODER/state.txt", "tmp/__PYCACHE__/state.bin")
+        builds = ("scratch/.BUILD/debug/myCoder", "scratch/.BUILD-Concurrency-Audit/output",
+                  "scratch/.SWIFTPM/cache/index", "scratch/DERIVEDdata/Build/output",
+                  "scratch/MYCODER.APP/Contents/Info.plist")
+        for path in allowed:
+            self.put(path, "Synthetic documentation and source")
+        self.commit("Neighboring documentation and source names are allowed", *allowed)
+        self.assertEqual(self.check().returncode, 0)
+        for path in caches + builds:
+            self.put(path, "synthetic marker body must not be printed")
+        self.commit("Tool and build paths with changed capitalization", *(caches + builds))
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        for path in caches:
+            self.assertIn(f"локальный кэш или журнал SQLite: {path!r}", result.stderr)
+        for path in builds:
+            self.assertIn(f"локальный результат сборки: {path!r}", result.stderr)
+        for path in allowed:
+            self.assertNotIn(path, result.stderr)
+        self.assertNotIn("synthetic marker body", result.stdout + result.stderr)
+
     def test_add_then_remove_in_one_push_still_checks_the_introducing_commit(self):
         path = self.database("runtime")
         introduced = self.commit("Unintended temporary data", "runtime")

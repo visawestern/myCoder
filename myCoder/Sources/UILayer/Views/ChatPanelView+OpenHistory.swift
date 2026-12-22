@@ -20,7 +20,8 @@ extension ChatPanelView {
         messageStore.loadingSessionID = sessionID
         appState.environment.expectedTasks.load(sessionID: sessionID)
 
-        let asksServer = SessionHistorySourceLogic.asksServer(sessionID: sessionID, serverConnected: appState.serverConnected)
+        let historyOpening = SessionHistorySourceLogic.Opening(
+            sessionID: sessionID, serverConnected: appState.serverConnected)
         let client = appState.mimoClient
         let providerID = appState.selectedProviderID
         messageStore.openingHistory = Task { @MainActor in
@@ -32,13 +33,19 @@ extension ChatPanelView {
                 }
             }
             appState.scheduleGitRefresh(sessionID: sessionID)
-            guard ownsOpeningHistory(openingID, sessionID: sessionID) else { return }
-            if asksServer {
-                await openServerHistory(sessionID: sessionID, openingID: openingID, client: client, providerID: providerID)
-            } else {
-                applyLocalHistory(sessionID: sessionID)
-                finishOpeningHistory(sessionID: sessionID)
-            }
+            await historyOpening.read(
+                isCurrent: { ownsOpeningHistory(openingID, sessionID: sessionID) },
+                local: { chat, limit in
+                    applyLocalHistory(sessionID: chat, limit: limit)
+                    finishOpeningHistory(sessionID: chat)
+                },
+                server: { chat, limit in
+                    await openServerHistory(
+                        sessionID: chat, openingID: openingID, client: client, providerID: providerID,
+                        limit: limit
+                    )
+                }
+            )
         }
     }
 
@@ -51,14 +58,14 @@ extension ChatPanelView {
             && messageStore.currentSessionID == sessionID && appState.selectedSession?.id == sessionID
     }
 
-    /// - Input: сессия, её запрос, захваченный клиент и провайдер.
+    /// - Input: сессия, её запрос, клиент и провайдер, лимит начального хвоста.
     /// - Output: local-first показ c результатом лишь актуального server sync.
     /// - What: читает кеш без перезаписи lite-строк и ждёт сеть только
     ///   там, где история действительно отсутствует. Маркер полной загрузки
     ///   остаётся на этапе окончания синхронизации, как прежде.
     /// - Dependencies: CachedOpeningHistory, mergeLatestMessages, finishOpeningHistory.
     private func openServerHistory(sessionID: String, openingID: UUID,
-                                   client: MimoServeClient, providerID: String) async {
+                                   client: MimoServeClient, providerID: String, limit: Int) async {
         if messageStore.messages.isEmpty {
             let bridge = messageStore.dbBridge
             let read = Task.detached(priority: .userInitiated) { () -> CachedOpeningHistory? in
@@ -85,7 +92,7 @@ extension ChatPanelView {
         let originalSteps = appState.currentSteps
         let originalSelections = historySelections
         let canRestoreSelections = canRestoreHistorySelections
-        let remote = try? await client.getMessages(sessionID: sessionID, limit: ChatWindowLogic.initialTail)
+        let remote = try? await client.getMessages(sessionID: sessionID, limit: limit)
         guard ownsOpeningHistory(openingID, sessionID: sessionID) else { return }
         defer { finishOpeningHistory(sessionID: sessionID) }
         guard appState.mimoClient === client, appState.selectedProviderID == providerID,
@@ -94,12 +101,12 @@ extension ChatPanelView {
 
         let received = ChatWindowLogic.openingTail(remote ?? [])
         guard !received.isEmpty else {
-            if original.isEmpty, messageStore.messages.isEmpty { applyLocalHistory(sessionID: sessionID) }
+            if original.isEmpty, messageStore.messages.isEmpty { applyLocalHistory(sessionID: sessionID, limit: limit) }
             return
         }
         if original.isEmpty {
             guard messageStore.messages.isEmpty else { return }
-            applyOpeningServerPage(received)
+            applyOpeningServerPage(received, limit: limit)
         } else {
             guard !appState.isLoading, !visibleSessionIsStreaming,
                   messageStore.refreshCachedOpeningHistory(from: received, original: original, sessionID: sessionID)
@@ -128,27 +135,27 @@ extension ChatPanelView {
             && attachmentStore.attachedFiles.isEmpty && attachmentStore.attachedImages.isEmpty
     }
 
-    /// - Input: id сессии.
+    /// - Input: id сессии и предел первой страницы.
     /// - Output: локальная история на прежнем пути загрузки.
     /// - What: сохраняет существующее восстановление при пустом серверном кеше
     ///   и диагностический замер обычного локального чата.
     /// - Dependencies: MessageStore.loadFromDatabase, MyCoderAPIServer.appendLog.
-    private func applyLocalHistory(sessionID: String) {
+    private func applyLocalHistory(sessionID: String, limit: Int) {
         let started = Date()
-        messageStore.loadFromDatabase(sessionId: sessionID, limit: ChatWindowLogic.initialTail)
+        messageStore.loadFromDatabase(sessionId: sessionID, limit: limit)
         let elapsed = Int(Date().timeIntervalSince(started) * 1000)
         MyCoderAPIServer.appendLog("⏱ open chat from DB: \(messageStore.messages.count) msgs in \(elapsed) ms, id=\(sessionID)")
     }
 
-    /// - Input: первая серверная страница для чата без локального хвоста.
+    /// - Input: первая серверная страница и запрошенный предел для чата без локального хвоста.
     /// - Output: серверная история и состояние окна.
     /// - What: прежний авторитетный путь при пустом кеше.
     /// - Dependencies: mergeLatestMessages, MessageHistoryPaginationLogic.
-    private func applyOpeningServerPage(_ received: [MimoMessageResponse]) {
+    private func applyOpeningServerPage(_ received: [MimoMessageResponse], limit: Int) {
         messageStore.mergeLatestMessages(from: received)
-        messageStore.currentHistoryLimit = max(messageStore.messages.count, ChatWindowLogic.initialTail)
+        messageStore.currentHistoryLimit = max(messageStore.messages.count, limit)
         messageStore.hasMoreMessages = MessageHistoryPaginationLogic.hasMore(
-            receivedCount: received.count, requestedLimit: ChatWindowLogic.initialTail)
+            receivedCount: received.count, requestedLimit: limit)
     }
 
     /// - Input: id всё ещё открытой сессии.

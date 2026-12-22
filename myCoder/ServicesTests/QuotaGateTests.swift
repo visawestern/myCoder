@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
@@ -297,27 +298,31 @@ let originalLanguage = LocalizationRuntime.currentLanguage
             baseURL: "https://lim.example.com/v1", apiKey: "k",
             requestLimitPerMinute: 1
         )
-        var waited: [String] = []
+        let defaults = TestDefaults(#function)
+        defer { defaults.removeDomain() }
+        let transport = FakeQuotaTransport()
+        let waits = Mutex(0)
         // First call consumes the only request of the minute.
         _ = try await DirectChatClient.send(
             baseURL: "https://lim.example.com/v1", apiKey: "k", providerID: provider.id, model: "m",
             messages: [DirectChatMessage(role: "user", content: "hi")],
-            transport: FakeQuotaTransport(),
-            quotaGate: gate, quotaProviders: [provider],
-            onQuotaWait: { waited.append($0) },
+            transport: transport,
+            quotaGate: gate, quotaProviders: [provider], quotaDefaults: defaults,
+            onQuotaWait: { _ in waits.withLock { $0 += 1 } },
             maxWaitSeconds: 0
         )
-let originalLanguage = LocalizationRuntime.currentLanguage
+        let originalLanguage = LocalizationRuntime.currentLanguage
         LocalizationRuntime.currentLanguage = .russian
         defer { LocalizationRuntime.currentLanguage = originalLanguage }
+        #expect(await transport.posts == 1)
         // Second call: maxWaitSeconds 0 → immediate honest block, no sleep.
         do {
             _ = try await DirectChatClient.send(
                 baseURL: "https://lim.example.com/v1", apiKey: "k", providerID: provider.id, model: "m",
                 messages: [DirectChatMessage(role: "user", content: "again")],
-                transport: FakeQuotaTransport(),
-                quotaGate: gate, quotaProviders: [provider],
-                onQuotaWait: { waited.append($0) },
+                transport: transport,
+                quotaGate: gate, quotaProviders: [provider], quotaDefaults: defaults,
+                onQuotaWait: { _ in waits.withLock { $0 += 1 } },
                 maxWaitSeconds: 0
             )
             Issue.record("Expected quotaBlocked error")
@@ -329,6 +334,8 @@ let originalLanguage = LocalizationRuntime.currentLanguage
             #expect(message.contains("1"))
             #expect(message.contains("ждем") || message.contains("waiting"))
         }
+        #expect(await transport.posts == 1, "A blocked request must not reach the transport")
+        #expect(waits.withLock { $0 } == 0, "A zero-wait budget must not start waiting")
     }
 
     @Test func poolFailoverUsesSecondKeyForRequest() async throws {
@@ -341,7 +348,6 @@ let originalLanguage = LocalizationRuntime.currentLanguage
         let defaults = TestDefaults("QuotaPoolTests")
         defer { defaults.removeDomain() }
         ProviderAPIKeyPoolStore.save(providerID: provider.id, pool: ["key-b"], defaults: defaults)
-        FakeQuotaTransport.resetRecordedKeys()
         let now = Date(timeIntervalSince1970: 1_700_000_070)
 
         // Resolve limits once, then drive the preflight directly for
@@ -370,15 +376,11 @@ let originalLanguage = LocalizationRuntime.currentLanguage
 
     // MARK: - Fakes
 
-    private final class FakeQuotaTransport: DirectChatTransport {
-        static var recordedKeys: [String] = []
-
-        static func resetRecordedKeys() {
-            recordedKeys = []
-        }
+    private actor FakeQuotaTransport: DirectChatTransport {
+        private(set) var posts = 0
 
         func post(url: String, headers: [String: String], body: Data) async -> (Int, Data)? {
-            Self.recordedKeys.append(headers["Authorization"] ?? "no-key")
+            posts += 1
             let ok = #"{"choices":[{"message":{"role":"assistant","content":"ok"}}],"usage":{"prompt_tokens":5,"completion_tokens":3}}"#
             return (200, Data(ok.utf8))
         }

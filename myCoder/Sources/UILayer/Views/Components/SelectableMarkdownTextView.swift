@@ -127,9 +127,11 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
         // `attributedString() != attributed` КОПИРОВАЛО всё хранилище текста
         // и сравнивало его посимвольно на каждом обновлении каждой видимой
         // строки (во время стрима — до 30 раз в секунду).
-        guard pathView.renderedAttributed !== attributed else { return }
-        pathView.renderedAttributed = attributed
-        if pathView.textStorage?.isEqual(to: attributed) == true { return }
+        guard AttributedViewUpdateLogic.needsReplacement(
+            attributed, previous: pathView.renderedAttributed,
+            didReceive: { pathView.renderedAttributed = $0 },
+            contentMatches: { pathView.textStorage?.isEqual(to: $0) == true }
+        ) else { return }
 
         // Keep the user's selection while the answer keeps streaming in.
         let selectedRange = pathView.selectedRange()

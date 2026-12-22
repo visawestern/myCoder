@@ -75,6 +75,7 @@ FETCH_HEAD
 
 # scripts/test-parallel.sh run output
 logs/test-parallel/
+logs/test-parallel-series/
 
 # repowise: локальный индекс/состояние сессий инструмента — не в репозитории
 .repowise/
