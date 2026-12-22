@@ -231,7 +231,7 @@ actor EngineHarnessSemaphore {
 }
 
 /// Общий каркас suite: подъём/остановка фейкового движка, изоляция
-/// UserDefaults и глобального `__myCoderAppState`.
+/// тестового AppState без изменения `UserDefaults.standard`.
 @MainActor
 struct BrowserAPIHarness {
 
@@ -259,10 +259,10 @@ struct BrowserAPIHarness {
         Task { await engineLock.release() }
     }
 
-    /// Стартует фейковый движок и возвращает его + прежние значения defaults.
+    /// Стартует фейковый движок с явным конфигом. Он обходит EngineLocator,
+    /// поэтому тесту не нужно менять или сбрасывать общий ключ engine.path.
     static func start(_ engine: FakeAPIServerEngine.Engine) async {
         await engineLock.acquire()
-        UserDefaults.standard.set(engine.app.path, forKey: "engine.path")
         // Процессный `EngineStatusCenter`/`AntiBrowserTabManager` разделяются
         // параллельными suite'ами. Если центр уже `ready` (чужой движок),
         // `start(config:)` — no-op, и мосты остаются на ЧУЖОМ порту: тесты
@@ -278,13 +278,12 @@ struct BrowserAPIHarness {
     }
 
     /// Полная зачистка: стоп движка, убийство слушателя порта, мосты,
-    /// тестовый путь движка, глобальный AppState, временные каталоги.
+    /// глобальный AppState и временные каталоги.
     static func stop(_ engine: FakeAPIServerEngine.Engine) {
         Task { await engineLock.release() }
         EngineStatusCenter.shared.stop()
         EngineStatusCenter.shared.resetTabConfigurationForTesting()
         BrowserProcess.terminateAnyRunningEngine(apiPort: engine.port)
-        UserDefaults.standard.removeObject(forKey: "engine.path")
         __myCoderAppState = nil
         if ProcessInfo.processInfo.environment["KEEP_FAKE_SANDBOX"] == nil {
             try? FileManager.default.removeItem(at: engine.root)

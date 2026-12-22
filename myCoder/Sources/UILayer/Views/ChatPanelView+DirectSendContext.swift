@@ -87,56 +87,19 @@ extension ChatPanelView {
                     sessionID: sendSessionID
                 )
             }
-            var memoryLoadFailed = false
-            do {
-                projectMemories = try await Task.detached(priority: .utility) {
-                    try ProjectMemoryStore.loadChunks(projectPath: pointContextProjectRoot)
-                }.value
-            } catch {
-                memoryLoadFailed = true
-                contextWarning = L.t(AppLocalizationKey.locMemoryLoadFailed)
-            }
-            // Автомайнинг: указания владельца, «запомни …», пары вопрос→ответ
-            // и решения из ленты уходят в память проекта сами — без ручной
-            // /remember (owner 2026-12-08: память была пустая при 20 вопросах).
-            var minedCount = 0
-            if !memoryLoadFailed, let turnSessionID {
-                // Источник майнинга — не только загруженное окно ленты (20
-                // сообщений): вопросы и указания живут глубже. DB-хвост на
-                // 200 сообщений читается в той же detached-задаче.
-                let feedSources = ProjectMemoryExtraction.sourceMessages(
-                    from: messageStore.messages(in: turnSessionID))
-                let miningSessionID = turnSessionID
-                let history = WindowChatHistory(database: appState.databaseBridge)
-                do {
-                    let added = try await Task.detached(priority: .utility) { () throws -> [ProjectMemoryChunk] in
-                        let tailSources = ProjectMemoryExtraction.sourceMessages(
-                            from: history.tail(sessionID: miningSessionID, take: 200))
-                        let tailIDs = Set(tailSources.map(\.id))
-                        var combined = tailSources
-                        combined.append(contentsOf: feedSources.filter { !tailIDs.contains($0.id) })
-                        let store = try ProjectDatabaseManager.manager(
-                            forProjectPath: pointContextProjectRoot).makeMemoryStore()
-                        return try store.mineAndPersist(
-                            sourceMessages: combined,
-                            projectPath: pointContextProjectRoot)
-                    }.value
-                    minedCount = added.count
-                    projectMemories.append(contentsOf: added)
-                } catch {
-                    contextWarning = [contextWarning, L.t(AppLocalizationKey.locMemoryFailed)]
-                        .compactMap { $0 }.joined(separator: "\n")
-                }
-            }
+            let memory = await DirectSendMemoryPreparation.collect(
+                projectPath: pointContextProjectRoot,
+                sessionID: turnSessionID,
+                database: appState.databaseBridge,
+                visibleMessages: { messageStore.messages(in: turnSessionID) }
+            )
+            projectMemories = memory.chunks
+            contextWarning = memory.warning
             await MainActor.run {
                 appState.finishContextAction(
                     key: ContextAssemblyLogLogic.memoryKey,
-                    result: ContextActionText.memoryResult(
-                        failed: memoryLoadFailed,
-                        failureReason: L.t(AppLocalizationKey.locMemoryLoadFailed),
-                        chunks: projectMemories.count,
-                        mined: minedCount),
-                    status: memoryLoadFailed ? .warning : .done,
+                    result: memory.journalResult,
+                    status: memory.journalStatus,
                     sessionID: sendSessionID
                 )
             }

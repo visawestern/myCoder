@@ -71,15 +71,4 @@ struct StageSelectionAuditTests {
         let rightPanel = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/RightPanelView.swift")
         #expect(rightPanel.contains("if isGitInitialized {\n            HStack(spacing: 8) {\n                Image(systemName: RightPanelLayout.changesIcon)"))
     }
-
-    @Test("Сборка майнит память из ленты перед компиляцией")
-    func sendPathMinesMemory() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+DirectSendContext.swift")
-        #expect(source.contains("mineAndPersist("))
-        #expect(source.contains("sourceMessages: combined"))
-        // Число добытых чанков уходит в итог шага памяти (текст — ContextActionText).
-        #expect(source.contains("mined: minedCount"))
-        #expect(ContextActionText.memoryResult(failed: false, failureReason: "", chunks: 1, mined: 1)
-            .contains("новых из переписки"))
-    }
 }

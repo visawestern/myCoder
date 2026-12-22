@@ -183,19 +183,10 @@ extension ChatPanelView {
             onStage: { stage in
                 // Compiler runs off-main; hop back per stage (user directive п.2).
                 let line = ContextStageLogLogic.line(for: stage)
-                let request: String
-                switch stage {
-                case .skills:
-                    request = ContextActionText.skillsRequest(directoryPath: skillsDirectory.path, query: boundedQuery)
-                case .graph:
-                    request = PointContextQueryLogic.graphRequestSummary(boundedQuery, indexedFileCount: indexedFileCount)
-                case .files:
-                    request = ContextActionText.filesRequest(query: boundedQuery)
-                case .impact:
-                    request = PointContextQueryLogic.requestSummary(for: text)
-                default:
-                    request = ""
-                }
+                let request = ContextActionText.compilerStageRequest(
+                    stage, message: text, query: boundedQuery,
+                    skillsDirectoryPath: skillsDirectory.path, indexedFileCount: indexedFileCount
+                )
                 DispatchQueue.main.async {
                     if let sendSessionID {
                         appState.environment.console.store.log(sessionID: sendSessionID, "ctx stage: \(line)")

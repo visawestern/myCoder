@@ -316,6 +316,7 @@ class DiffCoverageGitTests(unittest.TestCase):
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": os.devnull,
         }
+        env.pop("MYCODER_SCOPED_TEST_TARGET", None)
         return wrapper, env
 
     def provenance_fixture(self):
@@ -364,6 +365,36 @@ class DiffCoverageGitTests(unittest.TestCase):
         # No Swift edits: earlier code accepted these exact files despite HEAD changing.
         self.git("commit", "--allow-empty", "-qm", "new revision with identical Swift sources")
         self.assert_unreportable_profile(run(), "Профиль покрытия не подтверждён")
+
+    def test_scoped_graph_is_rejected_before_coverage_tests_or_reuse(self):
+        run, receipt, profile, binary = self.provenance_fixture()
+        self.assertEqual(run(SKIP_TESTS="0").returncode, 0)
+        artifacts = (receipt, profile, binary)
+        before = [path.read_bytes() for path in artifacts]
+        for scope in ("MyCoderLintTests", ""):
+            for skip in ("0", "1"):
+                with self.subTest(scope=scope, skip=skip):
+                    result = run(MYCODER_SCOPED_TEST_TARGET=scope, SKIP_TESTS=skip,
+                                 FIXTURE_PROBE_STATUS="97")
+                    self.assert_unreportable_profile(result, "требует полного графа SwiftPM")
+                    self.assertIn("MYCODER_SCOPED_TEST_TARGET", result.stderr)
+                    self.assertNotIn("swift test", result.stdout)
+                    self.assertNotIn("llvm-cov export", result.stdout)
+                    self.assertEqual([path.read_bytes() for path in artifacts], before)
+        self.assertEqual(run().returncode, 0)
+
+    def test_old_receipt_without_graph_proof_requires_new_full_run(self):
+        run, receipt, *_ = self.provenance_fixture()
+        self.assertEqual(run(SKIP_TESTS="0").returncode, 0)
+        proof = json.loads(receipt.read_text())
+        self.assertEqual(proof["swiftpm_graph"], "unscoped")
+        self.assertEqual(proof["version"], 2)
+        proof["version"] = 1
+        del proof["swiftpm_graph"]
+        receipt.write_text(json.dumps(proof, sort_keys=True) + "\n")
+        self.assert_unreportable_profile(run(), "Профиль покрытия не подтверждён")
+        self.assertEqual(run(SKIP_TESTS="0").returncode, 0)
+        self.assertEqual(run().returncode, 0)
 
     def test_success_without_fresh_profile_invalidates_previous_receipt(self):
         run, receipt, *_ = self.provenance_fixture()

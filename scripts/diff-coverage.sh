@@ -14,6 +14,14 @@ cd "$ROOT"
 BASE="${1:-origin/main}"
 THRESHOLD="${THRESHOLD:-95}"
 
+# Package.swift can prune targets for run-tests-only.sh. A pruned file can
+# vanish from both LLVM formats, which is not evidence of full coverage.
+# Refuse even when reusing artifacts, and even for an empty override.
+if [ "${MYCODER_SCOPED_TEST_TARGET+x}" = x ]; then
+    echo "Покрытие коммита требует полного графа SwiftPM; запусти без MYCODER_SCOPED_TEST_TARGET" >&2
+    exit 1
+fi
+
 if ! TARGET="$(git rev-parse --verify 'HEAD^{commit}')"; then
     echo "Не удалось определить коммит для проверки покрытия" >&2
     exit 1

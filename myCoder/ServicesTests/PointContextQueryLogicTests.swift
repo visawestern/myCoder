@@ -3,7 +3,7 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
-import MyCoderTestSupport
+import Synchronization
 
 /// Запросы стадий точечного контекста должны быть фокусными: сущности и
 /// термины текущего шага, с капой, без истории и служебного boilerplate.
@@ -195,10 +195,61 @@ struct PointContextQueryLogicTests {
         #expect(!pack.sections.contains { $0.title == "Shelf.swift" })
     }
 
-    @Test("Стадия графа использует компактную сводку запроса")
+    @Test("Стадия графа записывает фокусную сводку, но не сырой запрос хода")
     func pipelineLogsBoundedQuery() throws {
-        let directSend = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+DirectSend.swift")
-        #expect(directSend.contains("graphRequestSummary"))
-        #expect(!directSend.contains("\"Запрос к графу: \\(contextQuery)"))
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mycoder-graph-journal-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let message = """
+        Цель: улучшить сортировку полок
+
+        План:
+        1. [in_progress] Изучить arrangeShelves в Shelf.swift
+        2. [todo] Обновить руководство
+
+        Последний ответ модели:
+        RAW_TURN_MARKER_989 \(String(repeating: "лишний текст ", count: 150))
+        """
+        let source = "func arrangeShelves() {}\n"
+        try source.write(to: root.appendingPathComponent("Shelf.swift"), atomically: true, encoding: .utf8)
+        let indexed = [
+            FileIndexRecord(path: "Shelf.swift", hash: "shelf", size: source.utf8.count,
+                            lastModified: 0, language: "swift", searchableText: source)
+        ]
+        let skills = root.appendingPathComponent("skills", isDirectory: true)
+        let query = PointContextQueryLogic.bounded(message: message, plan: ContextQueryPlanner.plan(for: message))
+        let log = Mutex(ContextAssemblyLogLogic.Log.empty)
+        defer { ProjectDatabaseManager.evictProject(projectPath: root.path) }
+
+        _ = TurnContextCompiler.compile(
+            message: message, board: ContextBoardBuilder.build(projectPath: root.path, records: indexed),
+            projectRoot: root.path, skillsDirectory: skills, records: indexed,
+            onStage: { stage in
+                let request = ContextActionText.compilerStageRequest(
+                    stage, message: message, query: query, skillsDirectoryPath: skills.path,
+                    indexedFileCount: indexed.count
+                )
+                log.withLock {
+                    $0 = ContextAssemblyLogLogic.start(
+                        key: stage.rawValue, title: ContextAssemblyLogLogic.title(for: stage),
+                        request: request, processing: ContextStageLogLogic.line(for: stage), in: $0
+                    )
+                }
+            }
+        )
+
+        let entries = log.withLock { $0.entries }
+        let graph = try #require(entries.first { $0.key == ContextAssemblyLogLogic.graphKey })
+        #expect(entries.filter { $0.key == ContextAssemblyLogLogic.graphKey }.count == 1)
+        #expect(graph.request.hasPrefix("Запрос к графу:"))
+        #expect(graph.request.contains("arrangeShelves"))
+        #expect(graph.request.contains("Shelf.swift"))
+        #expect(graph.request.contains("в индексе файлов: 1"))
+        #expect(graph.request.utf8.count <= 280)
+        #expect(!graph.request.contains("RAW_TURN_MARKER_989"))
+        #expect(entries.first { $0.key == ContextAssemblyLogLogic.skillsKey }?.request.contains(skills.path) == true)
+        #expect(entries.first { $0.key == ContextAssemblyLogLogic.filesKey }?.request.hasPrefix("Бюджет:") == true)
     }
 }

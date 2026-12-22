@@ -39,6 +39,31 @@ package enum ContextActionText {
         "Модель: \(modelID); проект: \(project(projectRoot)); режим: \(mode)"
     }
 
+    /// - Input: стадия компилятора, запрос, каталог навыков, размер индекса.
+    /// - Output: строка запроса для записи журнала стадии.
+    /// - What: журнал графа получает ограниченные сущности, а не полный текст хода.
+    /// - Dependencies: `PointContextQueryLogic`, `skillsRequest`, `filesRequest`.
+    package static func compilerStageRequest(
+        _ stage: ContextStageLogLogic.Stage,
+        message: String,
+        query: PointContextQueryLogic.BoundedQuery,
+        skillsDirectoryPath: String,
+        indexedFileCount: Int
+    ) -> String {
+        switch stage {
+        case .skills:
+            return skillsRequest(directoryPath: skillsDirectoryPath, query: query)
+        case .graph:
+            return PointContextQueryLogic.graphRequestSummary(query, indexedFileCount: indexedFileCount)
+        case .files:
+            return filesRequest(query: query)
+        case .impact:
+            return PointContextQueryLogic.requestSummary(for: message)
+        default:
+            return ""
+        }
+    }
+
     /// - Input: путь каталога скиллов и ограниченный запрос хода.
     /// - Output: «запрос» шага скиллов.
     /// - What: где ищутся скиллы и по какому запросу.
