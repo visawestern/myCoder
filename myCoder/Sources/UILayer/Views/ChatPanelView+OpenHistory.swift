@@ -7,17 +7,10 @@ extension ChatPanelView {
     ///   сохранённые строки видны до ответа существующего MiMo HTTP API.
     /// - Dependencies: CachedOpeningHistory, MimoServeClient, MessageStore.
     package func loadSessionMessages(sessionID: String) {
-        messageStore.cancelOpeningHistory()
-        let isSameSessionRefresh = messageStore.currentSessionID == sessionID && !messageStore.messages.isEmpty
-        if !isSameSessionRefresh {
-            messageStore.detach()
-            messageStore.currentSessionID = sessionID
+        let openingID = messageStore.beginOpeningHistory(sessionID: sessionID) {
             chatRowFrames = [:]
             currentUserMessageID = nil
         }
-        let openingID = UUID()
-        messageStore.openingHistoryID = openingID
-        messageStore.loadingSessionID = sessionID
         appState.environment.expectedTasks.load(sessionID: sessionID)
 
         let historyOpening = SessionHistorySourceLogic.Opening(

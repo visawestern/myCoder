@@ -55,11 +55,29 @@ struct ModelSettingsPremiumTests {
         #expect(source.contains("appState.removeModel(modelID, from: providerID)"))
     }
 
-    @Test("Model settings avoids Swift 6 ambiguous String initializers")
+    @Test("Stored values appear as editable text without losing numeric precision")
     func explicitStringConversions() throws {
-        let source = try RepoRoot.modelSettingsSourceText
-        #expect(!source.contains("map(String.init)"))
-        #expect(source.contains("map { String($0) }"))
+        let saved = try JSONDecoder().decode(ModelCallParameters.self, from: Data(
+            #"{"temperature":0.125,"maxTokens":2147483649,"topP":0.875,"systemPrompt":"Пример 🌱"}"#.utf8
+        ))
+        let fields = saved.editorFields
+        #expect(fields.temperature == "0.125")
+        #expect(fields.maxTokens == "2147483649")
+        #expect(fields.topP == "0.875")
+        #expect(fields.systemPrompt == "Пример 🌱")
+        #expect(Double(fields.temperature) == saved.temperature)
+        #expect(Int(fields.maxTokens) == saved.maxTokens)
+        #expect(Double(fields.topP) == saved.topP)
+    }
+
+    @Test("Unset fields are blank, while saved zeroes remain explicit values")
+    func parameterEditorDistinguishesDefaultsAndZero() {
+        let defaults = ModelCallParameters().editorFields
+        #expect(defaults.temperature.isEmpty && defaults.maxTokens.isEmpty)
+        #expect(defaults.topP.isEmpty && defaults.systemPrompt.isEmpty)
+        let zero = ModelCallParameters(temperature: 0, topP: 0).editorFields
+        #expect(zero.temperature == "0.0" && zero.topP == "0.0")
+        #expect(zero.maxTokens.isEmpty && zero.systemPrompt.isEmpty)
     }
 
     @Test("Custom provider discovery captures an immutable model snapshot")
@@ -68,9 +86,5 @@ struct ModelSettingsPremiumTests {
         #expect(source.contains("let discoveredModels = ProviderConnectionValidationLogic.modelIDs(from: data)"))
         #expect(source.contains("let loadedModels = models"))
         #expect(source.contains("MainActor.run { [providerID, loadedModels, modelLoadMessage, discoveredLimits] in"))
-    }
-
-    private func sourceText(_ relativePath: String) throws -> String {
-        try RepoRoot.sourceText(relativePath)
     }
 }

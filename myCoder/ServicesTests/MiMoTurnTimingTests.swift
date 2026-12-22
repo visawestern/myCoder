@@ -68,7 +68,10 @@ struct MiMoTurnTimingTests {
             if case .console(let line) = event { console.withLock { $0.append(line) } }
         }
         #expect(completion == .finalAnswer)
-        #expect(retries.withLock { $0.count == 1 && $0.first?.contains(ToolCallRepairTrace.timeoutHint) == true })
+        // A malformed closed block has more specific feedback than the generic timeout hint.
+        let feedback = "Your previous tool call was NOT executed: its JSON was invalid. " +
+            "Re-emit the COMPLETE tool call block with valid arguments, then stop and wait for its result."
+        #expect(retries.withLock { $0 } == [feedback])
         #expect(console.withLock { $0.contains { $0.contains("repair timeout 45 s (spent 45.0 s)") } })
         #expect(console.withLock { !$0.contains { $0.contains("ход завершён за") } })
         timeline.beginServerWait()

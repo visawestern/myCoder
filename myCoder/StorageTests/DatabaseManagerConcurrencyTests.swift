@@ -132,7 +132,11 @@ struct DatabaseManagerConcurrencyTests {
         let finished = DispatchGroup()
         let failures = Mutex<[String]>([])
         for manager in [first, second] {
-            DispatchQueue.global().async(group: finished) {
+            // This test blocks waiting for two SQLite writers. A busy shared
+            // dispatch queue must not delay their start past the lock release.
+            finished.enter()
+            Thread.detachNewThread {
+                defer { finished.leave() }
                 do {
                     try manager.toggleProjectPin(id: "target")
                 } catch {

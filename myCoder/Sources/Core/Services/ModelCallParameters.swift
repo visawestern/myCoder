@@ -26,6 +26,17 @@ package struct ModelCallParameters: Codable, Equatable, Hashable, Sendable {
         self.tokenQuotaPerMinute = tokenQuotaPerMinute
     }
 
+    /// The saved values shown by the settings editor. Keep numeric text
+    /// parseable by Double/Int and leave unset values blank for provider defaults.
+    package var editorFields: (temperature: String, maxTokens: String, topP: String, systemPrompt: String) {
+        (
+            temperature.map { String($0) } ?? "",
+            maxTokens.map { String($0) } ?? "",
+            topP.map { String($0) } ?? "",
+            systemPrompt ?? ""
+        )
+    }
+
     /// Whether any parameter is customized (for a badge/indicator).
     package var isCustomized: Bool {
         temperature != nil

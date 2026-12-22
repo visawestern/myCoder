@@ -132,7 +132,9 @@ package enum CachedOpeningHistorySync {
     }
 }
 
-extension MessageStore {
+extension MessageStore: SessionHistoryOpeningFeed {
+    package var hasOpeningHistoryRows: Bool { !messages.isEmpty }
+
     /// - Input: серверная страница, исходная лента и сессия текущего открытия.
     /// - Output: true при согласованной странице; база сообщений не меняется.
     /// - What: исправляет существующие строки по id, вставляет лишь однозначный

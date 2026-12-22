@@ -1,9 +1,9 @@
 import Testing
 import Foundation
+import MyCoderTestSupport
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
-import MyCoderTestSupport
 
 @MainActor
 @Suite("Message Feed Merge")
@@ -69,11 +69,11 @@ struct MessageFeedMergeTests {
         #expect(store.messages.count == 2)
     }
 
-    @Test("Reloading the same session must not clear the feed first")
-    func sameSessionReloadDoesNotClear() throws {
+    @Test("Reloading the same session preserves its feed and wires the merging path")
+    func openingHistoryWiresPreservationAndMerging() throws {
         let source = try RepoRoot.chatPanelSourceText
+        #expect(source.contains("beginOpeningHistory(sessionID: sessionID)"))
         #expect(source.contains("mergeLatestMessages"))
-        // clear() must be conditional on session change, not run unconditionally before every load
         #expect(!source.contains("canLoadOlderMessages = false\n        messageStore.clear()"))
     }
 
@@ -82,9 +82,5 @@ struct MessageFeedMergeTests {
         {"info":{"id":"\(id)","role":"\(role)"},"parts":[{"type":"text","text":"\(text)"}]}
         """
         return try JSONDecoder().decode(MimoMessageResponse.self, from: Data(json.utf8))
-    }
-
-    private func sourceText(_ relativePath: String) throws -> String {
-        try RepoRoot.sourceText(relativePath)
     }
 }

@@ -373,7 +373,42 @@ struct TaskLedgerStoreTests {
 
     @Test("Схема ledger живёт в проектной БД, а не в отдельном хранилище")
     func schemaWiring() throws {
-        let source = try RepoRoot.projectDatabaseSourceText
-        #expect(source.contains("func makeLedgerStore()"))
+        let root = try makeProjectDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = root.appendingPathComponent("owner/mycoder.db")
+        let projects = ["first", "second"].map { root.appendingPathComponent($0) }
+        let prefixes = ["p_0000000000000001", "p_0000000000000002"]
+        for project in projects {
+            try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        }
+
+        var first = sampleLedger()
+        first.projectPath = projects[0].path
+        var second = first
+        second.projectPath = projects[1].path
+        second.goal = "Отдельная цель"
+        second.updatedAt += 1
+
+        // Close both writers before opening the same file on a fresh read-only
+        // connection. An in-memory or sidecar write will not survive this read.
+        do {
+            let a = try ProjectDatabaseManager.openConnection(
+                atFileURL: database, projectPath: first.projectPath, tablePrefix: prefixes[0])
+            let b = try ProjectDatabaseManager.openConnection(
+                atFileURL: database, projectPath: second.projectPath, tablePrefix: prefixes[1])
+            try a.makeLedgerStore().save(first)
+            try b.makeLedgerStore().save(second)
+        }
+
+        let reader = try Connection(database.path, readonly: true)
+        let tables = try SQLiteSafeQuery.rows(reader.prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name GLOB '*_task_ledgers'"
+        )).compactMap { $0.first as? String }
+        #expect(Set(tables) == Set(prefixes.map { "\($0)_task_ledgers" }))
+        #expect(try TaskLedgerStore(db: reader, prefix: prefixes[0]).load(sessionID: first.sessionID) == first)
+        #expect(try TaskLedgerStore(db: reader, prefix: prefixes[1]).load(sessionID: first.sessionID) == second)
+        for project in projects {
+            #expect(try FileManager.default.contentsOfDirectory(atPath: project.path).isEmpty)
+        }
     }
 }

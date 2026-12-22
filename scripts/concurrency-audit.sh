@@ -154,13 +154,45 @@ for entry in "${targets[@]}"; do
             } >> "$log"
         fi
     fi
-    if (( gate && status == 0 )) && grep -Eq '(^|: )warning: ' <<< "$raw"; then
-        # SwiftPM/runners can issue warnings outside the target and exit zero.
-        failed=1
-        if (( warnings == 0 )); then
-            grep -E '(^|: )warning: ' <<< "$raw" >> "$log"
+    if (( gate && status == 0 )); then
+        # SwiftPM -v writes its manifest compiler command with a warning
+        # prefix, even for a clean manifest. Ignore only that command shape.
+        build_warnings="$(python3 -c '
+import re
+import shlex
+import sys
+from pathlib import Path
+
+def manifest_trace(line):
+    match = re.fullmatch(r"warning: \x27[^\x27]+\x27: (.+)", line)
+    if not match:
+        return False
+    try:
+        args = shlex.split(match[1])
+    except ValueError:
+        return False
+    if not args or Path(args[0]).name != "swift-frontend" or args[1:3] != ["-frontend", "-c"]:
+        return False
+    args_by_flag = dict(zip(args, args[1:]))
+    manifest = Path(args_by_flag.get("-primary-file", ""))
+    return (manifest.is_absolute()
+            and re.fullmatch(r"Package(?:@swift-[0-9.]+)?[.]swift", manifest.name)
+            and args_by_flag.get("-module-name") == "main"
+            and re.fullmatch(r"[0-9]+(?:[.][0-9]+)+", args_by_flag.get("-package-description-version", ""))
+            and "-o" in args_by_flag)
+
+for line in sys.stdin.read().splitlines():
+    if re.search(r"(^|: )warning: ", line) and not manifest_trace(line):
+        print(line)
+' <<< "$raw")"
+        if [[ -n "$build_warnings" ]]; then
+            # SwiftPM/runners can issue real warnings outside the target and exit zero.
+            failed=1
+            if (( warnings == 0 )); then
+                printf '%s\n' "$build_warnings" >> "$log"
+            fi
+            echo "$target: strict gate rejected build warnings" | tee -a "$summary"
         fi
-        echo "$target: strict gate rejected build warnings" | tee -a "$summary"
     fi
     echo "$target: build status $status, warnings $warnings, errors $errors" | tee -a "$summary"
 done

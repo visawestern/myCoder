@@ -21,7 +21,7 @@ package struct UserMessageNavigator: View {
     /// пагинатор к выбранному кружку и подсвечивают его, но НЕ прыгают по
     /// чату: переход — только по явному клику по кружку (owner 2026-12-08).
     /// `nil` — курсор следует за текущим сообщением чата.
-    @State private var cursorID: String?
+    @State private var paging = UserMessageNavigatorPaging()
     /// While the pointer is over the list the user is scrolling it manually;
     /// auto-centering would fight that gesture and look like the list is
     /// "rushing". Centering resumes when the pointer leaves.
@@ -31,19 +31,10 @@ package struct UserMessageNavigator: View {
     /// the navigator jump around.
     @State private var centerTask: Task<Void, Never>?
 
-    private var currentIndex: Int? {
-        entries.firstIndex { $0.id == currentMessageID }
-    }
-
-    private var cursorIndex: Int? {
-        guard let cursorID else { return nil }
-        return entries.firstIndex { $0.id == cursorID }
-    }
-
     /// Индекс, вокруг которого строится окно и от которого шагают стрелки:
     /// явный курсор пользователя либо текущее сообщение чата.
     private var effectiveIndex: Int? {
-        cursorIndex ?? currentIndex
+        paging.effectiveIndex(entries: entries, currentID: currentMessageID)
     }
 
     package var body: some View {
@@ -55,17 +46,17 @@ package struct UserMessageNavigator: View {
                     moveCursor(direction: .up, using: scrollProxy)
                 }
                 .accessibilityLabel(L.t("Previous message"))
-                .padding(.bottom, 10)
+                .padding(.bottom, UserMessageNavigatorMetrics.stepGap)
                 navigatorList(scrollProxy: scrollProxy)
                 stepButton(icon: "chevron.down",
                            enabled: effectiveIndex != nil && effectiveIndex != entries.count - 1) {
                     moveCursor(direction: .down, using: scrollProxy)
                 }
                 .accessibilityLabel(L.t("Next message"))
-                .padding(.top, 10)
+                .padding(.top, UserMessageNavigatorMetrics.stepGap)
                 }
             }
-            .frame(width: 36)
+            .frame(width: UserMessageNavigatorMetrics.width)
             .frame(maxHeight: 320)
             .background(
                 RoundedRectangle(cornerRadius: 12)
@@ -140,14 +131,14 @@ package struct UserMessageNavigator: View {
                     .onChange(of: currentMessageID) { _, newID in
                         // Ручной скролл чата сбрасывает курсор выбора: дальше
                         // пагинатор снова следует за текущим сообщением.
-                        if let selected = cursorID, selected != newID {
-                            cursorID = nil
+                        if let selected = paging.cursorID, selected != newID {
+                            paging.follow(newID)
                         }
                         scheduleCenter(using: scrollProxy)
                     }
                     .onChange(of: entries.first?.id) { _, _ in
                         // Новый чат — курсор прежнего чата недействителен.
-                        cursorID = nil
+                        paging = UserMessageNavigatorPaging()
                     }
                     .onAppear {
                         scheduleCenter(using: scrollProxy)
@@ -156,10 +147,7 @@ package struct UserMessageNavigator: View {
 
     /// Записи, которые реально рендерится: окно вокруг активного индекса.
     private var window: Range<Int> {
-        UserMessageNavigatorLogic.windowRange(
-            currentIndex: effectiveIndex ?? 0,
-            total: entries.count
-        )
+        paging.window(entries: entries, currentID: currentMessageID)
     }
 
     private var windowEntries: [UserMessageIndexEntry] {
@@ -175,7 +163,7 @@ package struct UserMessageNavigator: View {
     /// - Dependencies: нет.
     private func scheduleCenter(using proxy: ScrollViewProxy) {
         centerTask?.cancel()
-        guard let id = cursorID ?? currentMessageID, !isHoveringList else { return }
+        guard let id = paging.cursorID ?? currentMessageID, !isHoveringList else { return }
         centerTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 100_000_000)
             guard !Task.isCancelled, !isHoveringList else { return }
@@ -198,20 +186,7 @@ package struct UserMessageNavigator: View {
     /// - Dependencies: `UserMessageNavigatorLogic`, `NavigatorDirection`, `ScrollViewProxy`, `UserMessageNavigatorLogic.steppedIndex`, `DispatchQueue.main`
     private func moveCursor(direction: UserMessageNavigatorLogic.NavigatorDirection,
                             using proxy: ScrollViewProxy) {
-        guard !entries.isEmpty else { return }
-        let target: Int?
-        if let effectiveIndex {
-            target = UserMessageNavigatorLogic.steppedIndex(
-                from: effectiveIndex,
-                direction: direction,
-                messageCount: entries.count
-            )
-        } else {
-            target = direction == .up ? entries.count - 1 : 0
-        }
-        guard let target, entries.indices.contains(target) else { return }
-        let id = entries[target].id
-        cursorID = id
+        guard let id = paging.step(direction, entries: entries, currentID: currentMessageID) else { return }
         // Окно перестраивается вокруг курсора следующим проходом раскладки —
         // ждём, как `scheduleCenter`, иначе целевой записи ещё нет в дереве.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
@@ -228,9 +203,10 @@ package struct UserMessageNavigator: View {
     private func stepButton(icon: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .interfaceFont(size: 12, weight: .semibold)
+                .interfaceFont(size: UserMessageNavigatorMetrics.stepFontSize, weight: .semibold)
                 .foregroundColor(enabled ? Color.mimo.textSecondary : Color.mimo.textMuted.opacity(0.5))
-                .frame(width: 30, height: 24)
+                .frame(width: UserMessageNavigatorMetrics.stepSize.width,
+                       height: UserMessageNavigatorMetrics.stepSize.height)
                 .contentShape(Rectangle())
         }
         .buttonStyle(HandCursorButtonStyle())
@@ -243,10 +219,10 @@ package struct UserMessageNavigator: View {
     /// - Dependencies: `UserMessageIndexEntry`, `cursorID`, `currentMessageID`.
     private func navigatorButton(entry: UserMessageIndexEntry) -> some View {
         let isCurrent = entry.id == currentMessageID
-        let isCursor = cursorID == entry.id && !isCurrent
+        let isCursor = paging.cursorID == entry.id && !isCurrent
         return Button {
-            cursorID = entry.id
-            onSelect(entry.id)
+            let selection = paging.select(entry.id)
+            selection.dispatch(to: onSelect)
         } label: {
             navigatorLabel(entry: entry, isCurrent: isCurrent, isCursor: isCursor)
         }
@@ -285,7 +261,7 @@ package struct UserMessageNavigator: View {
             .foregroundColor(foreground)
             .lineLimit(1)
             .minimumScaleFactor(0.6)
-            .frame(width: 18, height: 18)
+            .frame(width: UserMessageNavigatorMetrics.dotSize, height: UserMessageNavigatorMetrics.dotSize)
             .background(Circle().fill(fill))
             .overlay(
                 Circle().stroke(

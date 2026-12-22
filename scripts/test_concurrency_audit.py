@@ -62,6 +62,12 @@ fi
 if [[ "$target" == MyCoderUI ]]; then
     printf '%s/myCoder/Sources/UILayer/Fixture.swift:9:4: warning: fixture warning\n' "$PWD" >&2
 fi
+if [[ "$AUDIT_CASE" == gate_manifest_trace* && "$target" == MyCoderCore ]]; then
+    printf '%s\n' "warning: 'fixture': /toolchain/swift-frontend -frontend -c -primary-file \"$PWD/Package.swift\" -package-description-version 6.0.0 -module-name main -o /tmp/Fixture.o"
+    if [[ "$AUDIT_CASE" == gate_manifest_trace_with_warning ]]; then
+        printf '%s\n' "$PWD/Package.swift:3:1: warning: genuine manifest warning"
+    fi
+fi
 if [[ "$AUDIT_CASE" == gate_warning && "$target" == NewCoreTests ]]; then
     echo "warning: dependency emitted a warning without failing" >&2
 fi
@@ -176,6 +182,18 @@ class ConcurrencyAuditTests(unittest.TestCase):
         result, reports, _ = self.run_audit("gate_conflicting_mode", "--gate")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("actual swiftc modes: 6, 6 5", reports["compiler-modes.txt"])
+
+    def test_gate_accepts_manifest_driver_trace_without_warning_diagnostics(self):
+        result, reports, _ = self.run_audit("gate_manifest_trace", "--gate")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(reports["MyCoderCore.log"], "")
+        self.assertIn("MyCoderCore: actual swiftc mode 6", reports["compiler-modes.txt"])
+
+    def test_gate_distinguishes_manifest_trace_from_a_real_manifest_warning(self):
+        result, reports, _ = self.run_audit("gate_manifest_trace_with_warning", "--gate")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("genuine manifest warning", reports["MyCoderCore.log"])
+        self.assertNotIn("swift-frontend", reports["MyCoderCore.log"])
 
     def test_gate_does_not_treat_an_exit_zero_dependency_warning_as_clean(self):
         result, reports, _ = self.run_audit("gate_warning", "--gate")

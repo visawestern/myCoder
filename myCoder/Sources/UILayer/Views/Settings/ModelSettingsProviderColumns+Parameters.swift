@@ -112,11 +112,11 @@ extension ModelSettingsProviderColumns {
     package func openParameters(modelID: String, providerID: String) {
         parameterModelID = modelID
         parameterProviderID = providerID
-        let params = ModelCallParametersStore.parameters(for: modelID)
-        parameterTemperature = params.temperature.map { String($0) } ?? ""
-        parameterMaxTokens = params.maxTokens.map { String($0) } ?? ""
-        parameterTopP = params.topP.map { String($0) } ?? ""
-        parameterSystemPrompt = params.systemPrompt ?? ""
+        let fields = ModelCallParametersStore.parameters(for: modelID).editorFields
+        parameterTemperature = fields.temperature
+        parameterMaxTokens = fields.maxTokens
+        parameterTopP = fields.topP
+        parameterSystemPrompt = fields.systemPrompt
         parameterError = nil
     }
 
