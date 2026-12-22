@@ -12,7 +12,15 @@ package final class AppActionRouter {
     /// приходят параметром `appState`; меню, API и панели зовут одну точку входа.
     package static let shared = AppActionRouter()
 
-    package init() {}
+    private let accessibility: AppAccessibilityBridge
+
+    package init() {
+        accessibility = .system
+    }
+
+    package init(accessibility: AppAccessibilityBridge) {
+        self.accessibility = accessibility
+    }
 
     // MARK: - Dispatch
 
@@ -35,7 +43,7 @@ package final class AppActionRouter {
         case "app.state":
             return snapshot(appState: appState)
         case "app.activate":
-            AppAccessibilityBridge.activate()
+            accessibility.activate()
             return ["status": "activated"]
         case "app.settings.open":
             if let raw = params["tab"] as? String, let tab = SettingsTab(rawValue: raw) {
@@ -416,9 +424,9 @@ package final class AppActionRouter {
         case "ui.tree":
             let depth = int(params["depth"]) ?? 8
             let limit = int(params["limit"]) ?? 1200
-            return AppAccessibilityBridge.tree(maxDepth: depth, limit: limit)
+            return accessibility.tree(maxDepth: depth, limit: limit)
         case "ui.click":
-            return try AppAccessibilityBridge.click(params: params)
+            return try accessibility.click(params: params)
         case "ui.mouseMove", "ui.mouseClick", "ui.rightClick":
             guard let x = params["x"] as? NSNumber else {
                 throw AppActionError.missingParameter("x")
@@ -435,11 +443,11 @@ package final class AppActionRouter {
                 return ChatScrollBridge.shared.clickMouse(axX: x.doubleValue, axY: y.doubleValue)
             }
         case "ui.menu":
-            return try AppAccessibilityBridge.menu()
+            return try accessibility.menu()
         case "ui.menuClick":
-            return try AppAccessibilityBridge.menuClick(params: params)
+            return try accessibility.menuClick(params: params)
         case "ui.setValue":
-            return try AppAccessibilityBridge.setValue(params: params)
+            return try accessibility.setValue(params: params)
         case "ui.invoke":
             // Internal "button press": dispatches the named action directly,
             // without macOS Accessibility permission. The AX-based ui.click

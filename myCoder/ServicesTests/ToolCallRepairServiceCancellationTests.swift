@@ -59,4 +59,37 @@ struct ToolCallRepairServiceCancellationTests {
         #expect(lines.count == ((stop == .roleTrace || stop == .never) ? 4 : 2))
         #expect(lines.first?.contains("repair started: internal model") == true)
     }
+
+    @Test("Checked repair adapter crosses a task boundary without changing attribution or dispatch")
+    func detachedRepairKeepsOwner() async {
+        let record = Record()
+        let stats = ToolCallRepairStats()
+        let context = ToolCallRepairContext(
+            sessionID: "fixture", model: "fixture-model", turnID: "fixture-turn", language: .english,
+            stats: stats, log: { line in record.console.withLock { $0.append(line) } })
+        let service = ToolCallRepairService(roleTarget: {
+            record.roleLookups.withLock { $0 += 1 }
+            return nil
+        }, journal: { _ in record.journal.withLock { $0.append("unexpected") } }, context: context)
+        let repairer = service.engineRepairer { _ in
+            record.internalRequests.withLock { $0 += 1 }
+            return "```tool\n" + #"{"name":"list_dir","args":{"path":"fixture"}}"# + "\n```"
+        }
+        let response = "```tool\n" + #"{"input":"list_dir","params":{"path":"."}}"# + "\n```"
+        let source = ToolCallRepairSource(providerID: "fixture-provider", modelID: "observed-model")
+        let run: @Sendable () async -> [WebToolCall] = {
+            await repairer.turnStarted()
+            await repairer.observedResponse(from: source)
+            return await repairer.repair(
+                response: response, finishReason: "stop", conversation: [], source: source).calls
+        }
+        let calls = await Task.detached(operation: run).value
+        #expect(calls.map(\.name) == ["list_dir"])
+        #expect(calls.first?.arguments["path"] == "fixture")
+        #expect(record.internalRequests.withLock { $0 } == 1)
+        #expect(record.roleLookups.withLock { $0 } == 0)
+        #expect(record.journal.withLock { $0 }.isEmpty)
+        #expect(await stats.incidence(model: "fixture-model").repaired == 1)
+        #expect(await stats.incidence(model: "fixture-model", source: source).repaired == 1)
+    }
 }

@@ -8,6 +8,7 @@ import SwiftUI
 /// it is the I-beam and the view under the pointer is not a text-editing
 /// view, the arrow is restored. Hand-cursor hovers (buttons, rows) are never
 /// touched — they set their own cursor explicitly.
+@MainActor
 package enum StuckCursorFix {
     private static var monitor: Any?
     /// Number of times the local event monitor has fired since launch. A
@@ -21,6 +22,7 @@ package enum StuckCursorFix {
     /// - Dependencies: `monitor`, `NSEvent.addLocalMonitorForEvents`.
     package static func install() {
         guard monitor == nil else { return }
+        // AppKit delivers local monitor handlers on the main thread.
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { event in
             monitoredEventCount += 1
             // Capture the coordinates at event time; the async hop below must
@@ -159,6 +161,7 @@ package enum StuckCursorFix {
 /// window that contains the mouse — the view chain under the pointer with text-ness
 /// flags. Lets an external driver (cliclick + curl) verify real cursor behavior in
 /// the running app instead of guessing from screenshots.
+@MainActor
 package enum CursorDiagnostics {
     /// - Input: нет.
     /// - Output: диагностика курсора: позиция, экран, имя курсора.

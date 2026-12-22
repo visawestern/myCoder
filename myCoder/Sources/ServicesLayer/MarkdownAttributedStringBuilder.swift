@@ -17,21 +17,20 @@ package enum MarkdownAttributedStringBuilder {
     //   * measured heights, keyed by the same profile plus the layout width.
     //
     // Both are written from the main thread (row updates) and from a utility
-    // task (prewarm), so every access is guarded by `cacheLock`. Eviction is
+    // task (prewarm), so every access is guarded by a single state lock. Eviction is
     // FIFO with a character budget: large chats cannot grow the cache without
     // bound, and an entry larger than the whole budget is still kept because
     // it is exactly the message the user is scrolling through.
 
-    /// Snapshot every prose color from the explicit render profile. Reading
-    /// mutable Color.mimo tokens here let an off-main prewarm mix themes and
-    /// store that result under a key which only described isLightInterface.
+    /// Keep the explicit light/dark prose colors and obtain the app's accent
+    /// from the same theme snapshot used in the render cache key.
     package struct InterfacePalette {
         package let muted: NSColor
         package let border: NSColor
         package let brand: NSColor
         package let thinking: NSColor
 
-        package init(isLight: Bool) {
+        package init(isLight: Bool, appTheme: AppTheme) {
             // Exact Sci-Fi Light/Dark values from MiMoColors. That API exposes
             // only global theme-dependent getters, so it cannot be queried by
             // a renderer whose explicit profile may differ from global state.
@@ -41,17 +40,18 @@ package enum MarkdownAttributedStringBuilder {
             border = NSColor(isLight
                 ? Color(red: 0.62, green: 0.74, blue: 0.88)
                 : Color(red: 0.188, green: 0.212, blue: 0.239))
-            // These design tokens are immutable and shared by both themes.
-            brand = NSColor(Color.mimo.brand)
+            let accent = ThemePalette.palette(for: appTheme).brand
+            brand = NSColor(Color(red: accent.0, green: accent.1, blue: accent.2))
             thinking = NSColor(Color.mimo.thinking)
         }
     }
 
-    package struct RenderKey: Hashable {
+    package struct RenderKey: Hashable, Sendable {
         package let text: String
         package let fontSize: CGFloat
         package let textColorRGBA: UInt32
         package let isLight: Bool
+        package let appTheme: AppTheme
         package let lightTheme: String
         package let darkTheme: String
         package let codeFontSize: Int
@@ -59,11 +59,12 @@ package enum MarkdownAttributedStringBuilder {
         package let wrapLongLines: Bool
         package let projectRoot: String?
 
-        package init(text: String, fontSize: CGFloat, textColorRGBA: UInt32, isLight: Bool, lightTheme: String, darkTheme: String, codeFontSize: Int, showLineNumbers: Bool, wrapLongLines: Bool, projectRoot: String? = nil) {
+        package init(text: String, fontSize: CGFloat, textColorRGBA: UInt32, isLight: Bool, lightTheme: String, darkTheme: String, codeFontSize: Int, showLineNumbers: Bool, wrapLongLines: Bool, projectRoot: String? = nil, appTheme: AppTheme = Color.mimo.appThemeNow) {
             self.text = text
             self.fontSize = fontSize
             self.textColorRGBA = textColorRGBA
             self.isLight = isLight
+            self.appTheme = appTheme
             self.lightTheme = lightTheme
             self.darkTheme = darkTheme
             self.codeFontSize = codeFontSize
@@ -73,7 +74,7 @@ package enum MarkdownAttributedStringBuilder {
         }
     }
 
-    package struct HeightKey: Hashable {
+    package struct HeightKey: Hashable, Sendable {
         package let render: RenderKey
         package let width: CGFloat
 
@@ -83,22 +84,11 @@ package enum MarkdownAttributedStringBuilder {
         }
     }
 
-    package static let cacheLock = NSLock()
-    package static var cache: [RenderKey: NSAttributedString] = [:]
-    package static var cacheOrder: [RenderKey] = []
-    package static var cacheCharacters = 0
-    /// C5 (2026-12-12): лента — вся сессия, без пагинации. 120 разметок и
-    /// 300 высот вытеснялись за один проход по длинному чату, и прокрутка
-    /// назад заново парсила и мерила текст на главном потоке. Память по-
-    /// прежнему держит `maxCacheCharacters`.
+    /// Полная лента: маленький лимит вытеснял записи за один проход,
+    /// и прокрутка назад снова строила и мерила строки на главном потоке.
     package static let maxCacheEntries = 800
     package static let maxCacheCharacters = 16_000_000
-
-    package static var heightCache: [HeightKey: CGFloat] = [:]
-    package static var heightOrder: [HeightKey] = []
     package static let maxHeightEntries = 4000
-
-    package static var stats = MarkdownRenderStats()
 
     /// - Input: `color` — SwiftUI-цвет.
     /// - Output: упакованный RGBA (8 бит на канал).
@@ -139,21 +129,6 @@ package enum MarkdownAttributedStringBuilder {
         )
     }
 
-    /// - Input: нет (использует общий кэш).
-    /// - Output: нет.
-    /// - What: удаляет старейшие записи, пока не уложится в лимиты по числу и символам.
-    /// - Dependencies: `cache`, `cacheOrder`, `cacheCharacters`, `maxCacheEntries`, `maxCacheCharacters`; вызывать под `cacheLock`.
-    package static func evictIfNeededLocked() {
-        while (cache.count > maxCacheEntries || cacheCharacters > maxCacheCharacters),
-              cacheOrder.count > 1 {
-            let victim = cacheOrder.removeFirst()
-            if let removed = cache.removeValue(forKey: victim) {
-                cacheCharacters -= removed.length
-            }
-        }
-    }
-
-    /// Build from cache when possible. Identical output to `build`.
 }
 
 /// Builds the attributed string of a markdown message and measures its height.
@@ -164,7 +139,7 @@ package enum MarkdownAttributedStringBuilder {
 /// out at the current width. Guessing between them is not acceptable, so the
 /// counters are exposed through `GET /api/markdown-perf` and verified with a
 /// real scroll pass.
-package struct MarkdownRenderStats: Equatable {
+package struct MarkdownRenderStats: Equatable, Sendable {
     package var cacheHits = 0
     package var cacheMisses = 0
     package var buildCount = 0

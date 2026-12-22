@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
@@ -28,8 +29,8 @@ struct ToolCallRepairTraceTests {
     }
 
     /// Подставные часы: каждое чтение сдвигает время на `step` секунд.
-    private final class SteppingClock {
-        private var current = Date(timeIntervalSince1970: 1_000)
+    private final class SteppingClock: Sendable {
+        private let current = Mutex(Date(timeIntervalSince1970: 1_000))
         private let step: TimeInterval
 
         init(step: TimeInterval) { self.step = step }
@@ -38,8 +39,10 @@ struct ToolCallRepairTraceTests {
         /// - What: возвращает время и сдвигает его на шаг.
         /// - Dependencies: нет.
         func now() -> Date {
-            defer { current = current.addingTimeInterval(step) }
-            return current
+            current.withLock { instant in
+                defer { instant = instant.addingTimeInterval(step) }
+                return instant
+            }
         }
     }
 

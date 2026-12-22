@@ -99,30 +99,32 @@ package enum ContextPreviewService {
         // directive 2026-11-08): the stages below spend from what is left of
         // it, so the preview can never take longer than the send it mirrors.
         let collectionStartedAt = now()
-        let records: [FileIndexRecord] = request.projectPath.isEmpty
+        // Background work needs only this value, not the caller's prompt closure.
+        let projectPath = request.projectPath
+        let records: [FileIndexRecord] = projectPath.isEmpty
             ? []
             : await Task.detached(priority: .utility) {
-                ProjectFileIndexStore.load(projectPath: request.projectPath)
+                ProjectFileIndexStore.load(projectPath: projectPath)
             }.value
         var memories: [ProjectMemoryChunk] = []
-        if !request.projectPath.isEmpty {
+        if !projectPath.isEmpty {
             memories = (try? await Task.detached(priority: .utility) {
-                try ProjectMemoryStore.loadChunks(projectPath: request.projectPath)
+                try ProjectMemoryStore.loadChunks(projectPath: projectPath)
             }.value) ?? []
         }
         var localPlan: LocalQueryPlanResult?
         var board: ContextBoard?
-        if request.isPlannerEnabled, !request.projectPath.isEmpty {
+        if request.isPlannerEnabled, !projectPath.isEmpty {
             let built: ContextBoard? = await ImpactBudget.runSync(
                 budget: .seconds(ContextCollectionBudget.stageBudget(
                     ownLimit: ImpactBudget.defaultBudget,
                     startedAt: collectionStartedAt, now: now()
                 ))
             ) {
-                ContextBoardBuilder.build(projectPath: request.projectPath, records: records)
+                ContextBoardBuilder.build(projectPath: projectPath, records: records)
             }
             board = built
-            localPlan = await TurnContextPlanningService.plan(message: trimmed, board: built ?? ContextBoard(projectPath: request.projectPath,
+            localPlan = await TurnContextPlanningService.plan(message: trimmed, board: built ?? ContextBoard(projectPath: projectPath,
                                                                                                                 entries: [],
                                                                                                                 builtAt: Date()),
                                                               memories: memories,
@@ -133,7 +135,7 @@ package enum ContextPreviewService {
         // когда план уже известен.
         let systemPrompt = request.systemPromptForPlan?(localPlan) ?? request.systemPrompt
         var impact: ImpactReport?
-        if !request.projectPath.isEmpty {
+        if !projectPath.isEmpty {
             let query = {
                 let plan = ContextQueryPlanner.plan(for: trimmed)
                 return (plan.terms + plan.symbols).joined(separator: " ")
@@ -146,7 +148,7 @@ package enum ContextPreviewService {
             // the identical deadline. A timed-out pass is a gap in evidence,
             // never a dead endpoint.
             let pass = ImpactPassInput(
-                projectPath: request.projectPath, message: trimmed, query: query, records: records,
+                projectPath: projectPath, message: trimmed, query: query, records: records,
                 intent: localPlan?.plan?.intent,
                 semanticTerms: (localPlan?.plan?.terms ?? []) + (localPlan?.plan?.symbols ?? []) + (localPlan?.plan?.files ?? [])
             )
@@ -164,7 +166,7 @@ package enum ContextPreviewService {
         let preparation = await SendContextPreparationLogic.prepareAsync(
             message: trimmed,
             records: records,
-            projectPath: request.projectPath,
+            projectPath: projectPath,
             isEnabled: request.isEnabled,
             memories: memories,
             ledger: nil,
@@ -183,7 +185,7 @@ package enum ContextPreviewService {
             stages: collector.stages,
             systemPrompt: systemPrompt
         )
-        payload["projectPath"] = request.projectPath
+        payload["projectPath"] = projectPath
         payload["indexedFiles"] = records.count
         payload["memoryChunks"] = memories.count
         payload["planner"] = localPlan.map { plan -> String in

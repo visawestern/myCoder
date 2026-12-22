@@ -53,4 +53,36 @@ struct ChatTurnAdaptersTests {
         let result = await executor.execute(WebToolCall(name: "list_dir", arguments: [:]))
         #expect(result == "ok: list_dir")
     }
+
+    @Test("Checked adapters preserve main-actor ownership and external approval from a detached task")
+    func adaptersCrossIsolation() async {
+        let owner = Owner()
+        let executor = ChatTurnToolExecutor { call in await owner.run(call) }
+        let gate = ChatTurnApprovalGate { call, afterExternalRead in
+            await owner.approve(call, afterExternalRead: afterExternalRead)
+        }
+        let send: @Sendable () async -> (TurnApprovalVerdict, String) = {
+            let call = WebToolCall(name: "write_file", arguments: ["path": "synthetic"])
+            let verdict = await gate.approveAfterExternalRead(call, source: "fixture")
+            let result = await executor.execute(WebToolCall(name: "read_file", arguments: ["path": "synthetic"]))
+            return (verdict, result)
+        }
+        let (verdict, result) = await Task.detached(operation: send).value
+        #expect(verdict == .deny(reason: "fixture denied"))
+        #expect(result == "fixture result")
+        #expect(owner.trace == ["approval:write_file:true", "execute:read_file"])
+    }
+
+    @MainActor
+    private final class Owner {
+        private(set) var trace: [String] = []
+        func run(_ call: WebToolCall) -> String {
+            trace.append("execute:\(call.name)")
+            return "fixture result"
+        }
+        func approve(_ call: WebToolCall, afterExternalRead: Bool) -> TurnApprovalVerdict {
+            trace.append("approval:\(call.name):\(afterExternalRead)")
+            return .deny(reason: "fixture denied")
+        }
+    }
 }

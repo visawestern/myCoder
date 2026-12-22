@@ -47,8 +47,9 @@ package final class DirectTurnEngineState {
 }
 
 /// Исполнитель инструментов прямого хода поверх `ProjectWebToolExecutor`.
-package struct ChatTurnToolExecutor: TurnToolExecuting {
-    package let executeCall: (WebToolCall) async -> String
+package struct ChatTurnToolExecutor: TurnToolExecuting, Sendable {
+    /// Runtime keeps per-turn state on MainActor; the engine sends only an immutable callback.
+    package let executeCall: @Sendable (WebToolCall) async -> String
     /// Корень проекта хода: чтение за ним — внешний источник (книга, п. 8.2).
     /// Пустой — граница неизвестна, внешними считаются только веб и MCP.
     package let projectRoot: String
@@ -58,7 +59,7 @@ package struct ChatTurnToolExecutor: TurnToolExecuting {
     /// - Output: адаптер исполнителя для `TurnEngine`.
     /// - What: хранит корень и замыкание.
     /// - Dependencies: нет.
-    package init(projectRoot: String = "", executeCall: @escaping (WebToolCall) async -> String) {
+    package init(projectRoot: String = "", executeCall: @escaping @Sendable (WebToolCall) async -> String) {
         self.projectRoot = projectRoot
         self.executeCall = executeCall
     }
@@ -82,11 +83,11 @@ package struct ChatTurnToolExecutor: TurnToolExecuting {
 }
 
 /// Гейт одобрений прямого хода: карточки в чате и plan-политика.
-package struct ChatTurnApprovalGate: TurnApprovalGate {
+package struct ChatTurnApprovalGate: TurnApprovalGate, Sendable {
     /// Вызов и признак «ход уже читал внешний источник» (книга, п. 8.2).
-    package let approveCall: (WebToolCall, Bool) async -> TurnApprovalVerdict
+    package let approveCall: @Sendable (WebToolCall, Bool) async -> TurnApprovalVerdict
 
-    package init(approveCall: @escaping (WebToolCall, Bool) async -> TurnApprovalVerdict) {
+    package init(approveCall: @escaping @Sendable (WebToolCall, Bool) async -> TurnApprovalVerdict) {
         self.approveCall = approveCall
     }
 

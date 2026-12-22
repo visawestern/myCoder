@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
@@ -113,39 +114,41 @@ struct ChatFileOpenLogicEdgeTests {
 
     // MARK: - Единый шов открытия Finder (owner report 2026-12-06)
 
-    /// Все четыре операции открытия Finder идут через подменяемые швы:
-    /// тест ставит рекордеры и ни разу не трогает настоящий NSWorkspace.
-    @Test("finder seams: openFolder/reveal/select/open делегируют рекордерам")
-    @MainActor
-    func finderSeamsDelegate() {
-        let folders = SendableBox<[URL]>([])
-        let reveals = SendableBox<[URL]>([])
-        let selects = SendableBox<[String]>([])
-        let opens = SendableBox<[String]>([])
-        let oldFolder = ChatFileOpenLogic.folderOpener
-        let oldRevealer = ChatFileOpenLogic.revealer
-        let oldSelector = ChatFileOpenLogic.fileSelector
-        let oldFileOpener = ChatFileOpenLogic.fileOpener
-        defer {
-            ChatFileOpenLogic.folderOpener = oldFolder
-            ChatFileOpenLogic.revealer = oldRevealer
-            ChatFileOpenLogic.fileSelector = oldSelector
-            ChatFileOpenLogic.fileOpener = oldFileOpener
+    /// Проверяет все швы с независимыми рекордерами, без Finder/Process.
+    @Test("Finder/Terminal: изолированные швы передают аргументы без запуска приложений",
+          arguments: ["first", "second"])
+    func finderSeamsDelegate(scope: String) {
+        enum Action: Equatable, Sendable {
+            case folder(URL), reveal(URL), select(String), file(URL, URL?), terminal(URL)
         }
-        ChatFileOpenLogic.folderOpener = { url in folders.mutate { $0.append(url) } }
-        ChatFileOpenLogic.revealer = { url in reveals.mutate { $0.append(url) } }
-        ChatFileOpenLogic.fileSelector = { path in selects.mutate { $0.append(path) } }
-        ChatFileOpenLogic.fileOpener = { url, _ in opens.mutate { $0.append(url.path) } }
+        let calls = Mutex<[Action]>([])
+        let folder = URL(fileURLWithPath: "/fixture/\(scope)", isDirectory: true)
+        let file = folder.appendingPathComponent("file.txt")
+        let app = URL(fileURLWithPath: "/fixture/Example.app")
 
-        ChatFileOpenLogic.openFolder(URL(fileURLWithPath: "/tmp/a"))
-        ChatFileOpenLogic.revealInFinder(fileURL: URL(fileURLWithPath: "/tmp/b.txt"))
-        ChatFileOpenLogic.selectFile("/tmp/c.txt")
-        ChatFileOpenLogic.open(fileURL: URL(fileURLWithPath: "/tmp/d.txt"), applicationURL: nil)
+        ChatFileOpenLogic.openFolder(folder) { url in
+            calls.withLock { $0.append(.folder(url)) }
+        }
+        ChatFileOpenLogic.revealInFinder(fileURL: file) { url in
+            calls.withLock { $0.append(.reveal(url)) }
+        }
+        ChatFileOpenLogic.selectFile(file.path) { path in
+            calls.withLock { $0.append(.select(path)) }
+        }
+        let recordOpen: @Sendable (URL, URL?) -> Void = { file, app in
+            calls.withLock { $0.append(.file(file, app)) }
+        }
+        ChatFileOpenLogic.open(fileURL: file, applicationURL: nil, perform: recordOpen)
+        ChatFileOpenLogic.open(fileURL: file, applicationURL: app, perform: recordOpen)
+        ChatFileOpenLogic.openTerminal(at: folder) { url in
+            calls.withLock { $0.append(.terminal(url)) }
+        }
 
-        #expect(folders.value.map(\.path) == ["/tmp/a"])
-        #expect(reveals.value.map(\.path) == ["/tmp/b.txt"])
-        #expect(selects.value == ["/tmp/c.txt"])
-        #expect(opens.value == ["/tmp/d.txt"])
+        let recorded = calls.withLock { $0 }
+        #expect(recorded == [
+            .folder(folder), .reveal(file), .select(file.path),
+            .file(file, nil), .file(file, app), .terminal(folder)
+        ])
     }
 
     /// Регрессия owner report 2026-12-06: ни Views, ни App-слой не зовут

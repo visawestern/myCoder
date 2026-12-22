@@ -1,9 +1,39 @@
 import SwiftUI
 import AppKit
+import os
 
 import MyCoderCore
 import MyCoderStorage
 extension MarkdownAttributedStringBuilder {
+    private struct CacheState {
+        var cache: [RenderKey: NSAttributedString] = [:]
+        var cacheOrder: [RenderKey] = []
+        var cacheCharacters = 0
+        var heightCache: [HeightKey: CGFloat] = [:]
+        var heightOrder: [HeightKey] = []
+        var generation: UInt64 = 0
+        var stats = MarkdownRenderStats()
+
+        /// - Input: нет (использует состояние под блокировкой).
+        /// - Output: нет.
+        /// - What: выполняет FIFO-вытеснение, оставляя одну запись даже сверх бюджета символов.
+        /// - Dependencies: maxCacheEntries, maxCacheCharacters.
+        mutating func evictRendersIfNeeded() {
+            while (cache.count > maxCacheEntries || cacheCharacters > maxCacheCharacters),
+                  cacheOrder.count > 1 {
+                let victim = cacheOrder.removeFirst()
+                if let removed = cache.removeValue(forKey: victim) {
+                    cacheCharacters -= removed.length
+                }
+            }
+        }
+    }
+
+    // Foundation does not declare NSAttributedString Sendable. The only
+    // objects allowed across this lock are the immutable renders produced by
+    // render(), with immutable attributes; the state itself never escapes.
+    // Nothing involving parsing, measuring, or caller code happens under it.
+    private static let cacheLock = OSAllocatedUnfairLock(uncheckedState: CacheState())
     /// - Input: `text`, `fontSize`, `textColor`, `projectRoot`, `codeSettings`, `isLightInterface`.
     /// - Output: отрендеренная строка из кэша или после сборки.
     /// - What: кэширующий фасад `cachedBuildWithStatus`.
@@ -29,7 +59,7 @@ extension MarkdownAttributedStringBuilder {
     /// - Input: те же параметры рендера, что у `cachedBuild`.
     /// - Output: пара «строка» и «было ли попадание в кэш».
     /// - What: ищет ключ в кэше, иначе строит, учитывает статистику и кладёт в кэш с вытеснением.
-    /// - Dependencies: `key`, `cacheLock`, `cache`, `stats`, `build`, `evictIfNeededLocked`.
+    /// - Dependencies: `key`, `cacheLock`, `cache`, `stats`, `build`, `CacheState.evictRendersIfNeeded`.
     private static func cachedBuildWithStatus(
         text: String,
         fontSize: CGFloat,
@@ -47,37 +77,41 @@ extension MarkdownAttributedStringBuilder {
             isLightInterface: isLightInterface
         )
 
-        cacheLock.lock()
-        if let cached = cache[renderKey] {
-            stats.cacheHits += 1
-            cacheLock.unlock()
-            return (cached, true)
+        let lookup = cacheLock.withLockUnchecked { state -> (hit: NSAttributedString?, generation: UInt64) in
+            if let cached = state.cache[renderKey] {
+                state.stats.cacheHits += 1
+                return (cached, state.generation)
+            }
+            state.stats.cacheMisses += 1
+            return (nil, state.generation)
         }
-        stats.cacheMisses += 1
-        cacheLock.unlock()
+        if let cached = lookup.hit { return (cached, true) }
 
         let started = DispatchTime.now().uptimeNanoseconds
-        let built = build(
+        let built = render(
             text: text,
             fontSize: fontSize,
             textColor: textColor,
             projectRoot: projectRoot,
             codeSettings: codeSettings,
-            isLightInterface: isLightInterface
+            isLightInterface: isLightInterface,
+            appTheme: renderKey.appTheme
         )
         let elapsedMs = Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000
 
-        cacheLock.lock()
-        stats.buildCount += 1
-        stats.buildTotalMilliseconds += elapsedMs
-        stats.buildMaxMilliseconds = max(stats.buildMaxMilliseconds, elapsedMs)
-        if cache[renderKey] == nil {
-            cache[renderKey] = built
-            cacheOrder.append(renderKey)
-            cacheCharacters += built.length
-            evictIfNeededLocked()
+        let length = built.length
+        cacheLock.withLockUnchecked { state in
+            state.stats.buildCount += 1
+            state.stats.buildTotalMilliseconds += elapsedMs
+            state.stats.buildMaxMilliseconds = max(state.stats.buildMaxMilliseconds, elapsedMs)
+            // A render started before clearCaches() may finish, but cannot
+            // put a previous palette's result back into the new generation.
+            guard state.generation == lookup.generation, state.cache[renderKey] == nil else { return }
+            state.cache[renderKey] = built
+            state.cacheOrder.append(renderKey)
+            state.cacheCharacters += length
+            state.evictRendersIfNeeded()
         }
-        cacheLock.unlock()
         return (built, false)
     }
 
@@ -117,10 +151,10 @@ extension MarkdownAttributedStringBuilder {
             )
             if !result.wasHit { built += 1 }
         }
-        cacheLock.lock()
-        stats.prewarmRuns += 1
-        stats.prewarmBuilt += built
-        cacheLock.unlock()
+        cacheLock.withLock { [built] state in
+            state.stats.prewarmRuns += 1
+            state.stats.prewarmBuilt += built
+        }
         return built
     }
 
@@ -157,31 +191,31 @@ extension MarkdownAttributedStringBuilder {
             width: width
         )
 
-        cacheLock.lock()
-        if let cached = heightCache[heightKey] {
-            stats.heightHits += 1
-            cacheLock.unlock()
-            return cached
+        let lookup = cacheLock.withLock { state -> (hit: CGFloat?, generation: UInt64) in
+            if let cached = state.heightCache[heightKey] {
+                state.stats.heightHits += 1
+                return (cached, state.generation)
+            }
+            state.stats.heightMisses += 1
+            return (nil, state.generation)
         }
-        stats.heightMisses += 1
-        cacheLock.unlock()
+        if let cached = lookup.hit { return cached }
 
         let started = DispatchTime.now().uptimeNanoseconds
         let height = measure()
         let elapsedMs = Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000
 
-        cacheLock.lock()
-        stats.heightTotalMilliseconds += elapsedMs
-        stats.heightMaxMilliseconds = max(stats.heightMaxMilliseconds, elapsedMs)
-        if heightCache[heightKey] == nil {
-            heightCache[heightKey] = height
-            heightOrder.append(heightKey)
-            while heightCache.count > maxHeightEntries, heightOrder.count > 1 {
-                let victim = heightOrder.removeFirst()
-                heightCache.removeValue(forKey: victim)
+        cacheLock.withLock { state in
+            state.stats.heightTotalMilliseconds += elapsedMs
+            state.stats.heightMaxMilliseconds = max(state.stats.heightMaxMilliseconds, elapsedMs)
+            guard state.generation == lookup.generation, state.heightCache[heightKey] == nil else { return }
+            state.heightCache[heightKey] = height
+            state.heightOrder.append(heightKey)
+            while state.heightCache.count > maxHeightEntries, state.heightOrder.count > 1 {
+                let victim = state.heightOrder.removeFirst()
+                state.heightCache.removeValue(forKey: victim)
             }
         }
-        cacheLock.unlock()
         return height
     }
 
@@ -191,13 +225,13 @@ extension MarkdownAttributedStringBuilder {
     /// - What: снимает статистику под замком.
     /// - Dependencies: `cacheLock`, `stats`, `cache`, `heightCache`, `cacheCharacters`.
     package static func statsSnapshot() -> MarkdownRenderStats {
-        cacheLock.lock()
-        var copy = stats
-        copy.cacheEntries = cache.count
-        copy.cacheCharacters = cacheCharacters
-        copy.heightEntries = heightCache.count
-        cacheLock.unlock()
-        return copy
+        cacheLock.withLock { state in
+            var copy = state.stats
+            copy.cacheEntries = state.cache.count
+            copy.cacheCharacters = state.cacheCharacters
+            copy.heightEntries = state.heightCache.count
+            return copy
+        }
     }
 
     /// Whether an attributed string for this exact render profile is already
@@ -223,9 +257,7 @@ extension MarkdownAttributedStringBuilder {
             codeSettings: codeSettings,
             isLightInterface: isLightInterface
         )
-        cacheLock.lock()
-        defer { cacheLock.unlock() }
-        return cache[renderKey]
+        return cacheLock.withLockUnchecked { $0.cache[renderKey] }
     }
 
     /// - Input: нет.
@@ -233,9 +265,7 @@ extension MarkdownAttributedStringBuilder {
     /// - What: обнуляет счётчики статистики под замком.
     /// - Dependencies: `cacheLock`, `stats`, `MarkdownRenderStats`.
     package static func resetStats() {
-        cacheLock.lock()
-        stats = MarkdownRenderStats()
-        cacheLock.unlock()
+        cacheLock.withLock { $0.stats = MarkdownRenderStats() }
     }
 
     /// - Input: нет.
@@ -243,9 +273,7 @@ extension MarkdownAttributedStringBuilder {
     /// - What: увеличивает счётчик обновлений NSView.
     /// - Dependencies: `cacheLock`, `stats`.
     package static func noteNSViewUpdate() {
-        cacheLock.lock()
-        stats.nsViewUpdates += 1
-        cacheLock.unlock()
+        cacheLock.withLock { $0.stats.nsViewUpdates += 1 }
     }
 
     /// - Input: нет.
@@ -253,9 +281,7 @@ extension MarkdownAttributedStringBuilder {
     /// - What: увеличивает счётчик вызовов sizeThatFits.
     /// - Dependencies: `cacheLock`, `stats`.
     package static func noteSizeThatFitsCall() {
-        cacheLock.lock()
-        stats.sizeThatFitsCalls += 1
-        cacheLock.unlock()
+        cacheLock.withLock { $0.stats.sizeThatFitsCalls += 1 }
     }
 
     /// Drop every cached render and height. Used by tests; also safe to call
@@ -265,12 +291,13 @@ extension MarkdownAttributedStringBuilder {
     /// - What: очищает кэши строк и высот и счётчик символов под замком.
     /// - Dependencies: `cacheLock`, `cache`, `cacheOrder`, `heightCache`, `heightOrder`, `cacheCharacters`.
     package static func clearCaches() {
-        cacheLock.lock()
-        cache.removeAll()
-        cacheOrder.removeAll()
-        cacheCharacters = 0
-        heightCache.removeAll()
-        heightOrder.removeAll()
-        cacheLock.unlock()
+        cacheLock.withLock { state in
+            state.generation &+= 1
+            state.cache.removeAll()
+            state.cacheOrder.removeAll()
+            state.cacheCharacters = 0
+            state.heightCache.removeAll()
+            state.heightOrder.removeAll()
+        }
     }
 }

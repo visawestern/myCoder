@@ -132,6 +132,68 @@ struct ChatMarkdownCacheTests {
         #expect(builds == [1, 1])
     }
 
+    /// - Input: unchanged render settings and app themes with different accents.
+    /// - Output: distinct cached renders, each matching a fresh build.
+    /// - What: prevent a prior palette's accent from being reused after theme selection.
+    /// - Dependencies: Color.mimo, MarkdownAttributedStringBuilder.
+    @Test("Темы одной яркости с разным акцентом не делят запись")
+    func cacheDistinguishesPaletteAccents() {
+        let originalTheme = Color.mimo.appThemeNow
+        defer { Color.mimo.setTheme(originalTheme) }
+        let text = "> accent-\(UUID().uuidString)"
+        Color.mimo.setTheme(.dark)
+        let dark = MarkdownAttributedStringBuilder.cachedBuild(
+            text: text, fontSize: 14, textColor: .white, isLightInterface: false
+        )
+        Color.mimo.setTheme(.circuit)
+        let circuit = MarkdownAttributedStringBuilder.cachedBuild(
+            text: text, fontSize: 14, textColor: .white, isLightInterface: false
+        )
+        let fresh = MarkdownAttributedStringBuilder.build(
+            text: text, fontSize: 14, textColor: .white, isLightInterface: false
+        )
+        #expect(!dark.isEqual(to: circuit))
+        #expect(circuit.isEqual(to: fresh))
+    }
+
+    /// - Input: a fresh multiline render.
+    /// - Output: immutable text and paragraph style handed to multiple readers.
+    /// - What: verify the cache publishes no mutable attributed-string or style object.
+    /// - Dependencies: NSAttributedString, NSParagraphStyle.
+    @Test("Кэш публикует неизменяемый текст и стиль абзаца")
+    func cachedRenderIsImmutable() throws {
+        let cached = MarkdownAttributedStringBuilder.cachedBuild(
+            text: sampleText, fontSize: 14, textColor: .black, isLightInterface: true
+        )
+        let paragraph = try #require(cached.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+        #expect(!(cached is NSMutableAttributedString))
+        #expect(!(paragraph is NSMutableParagraphStyle))
+        #expect(paragraph.lineSpacing == 2)
+        #expect(paragraph.paragraphSpacing == 6)
+    }
+
+    /// - Input: a cache clear while a height measurement is in flight.
+    /// - Output: the result can return to its caller but is not reused.
+    /// - What: verify old height computation cannot refill a cleared cache.
+    /// - Dependencies: MarkdownAttributedStringBuilder.
+    @Test("Замер из предыдущего поколения не восстанавливает очищенный кэш")
+    func inFlightMeasurementDoesNotRefillClearedCache() {
+        let text = "height-clear-\(UUID().uuidString)"
+        let old = MarkdownAttributedStringBuilder.cachedMeasuredHeight(
+            text: text, fontSize: 14, textColor: .black, projectRoot: nil,
+            codeSettings: .default, isLightInterface: true, width: 720
+        ) {
+            MarkdownAttributedStringBuilder.clearCaches()
+            return 44
+        }
+        let current = MarkdownAttributedStringBuilder.cachedMeasuredHeight(
+            text: text, fontSize: 14, textColor: .black, projectRoot: nil,
+            codeSettings: .default, isLightInterface: true, width: 720
+        ) { 55 }
+        #expect(old == 44)
+        #expect(current == 55)
+    }
+
     @Test("Разные темы/настройки не путают кэш")
     func cacheDistinguishesSettings() {
         let text = "theme-\(UUID().uuidString)\n\nТело сообщения."

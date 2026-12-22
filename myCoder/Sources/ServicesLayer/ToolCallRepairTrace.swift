@@ -85,7 +85,7 @@ package struct ToolCallRepairSource: Hashable, Sendable {
 }
 
 /// Окружение одного ремонта: куда писать строки, чей ход, какие часы.
-package struct ToolCallRepairContext {
+package struct ToolCallRepairContext: Sendable {
     /// Чат, в консоль которого идут строки (nil — только `log`, если задан).
     package let sessionID: String?
     /// Рабочая модель хода, чей ответ ремонтируется (для счётчика).
@@ -98,9 +98,9 @@ package struct ToolCallRepairContext {
     /// Счётчик ходов с ремонтом по модели.
     package let stats: ToolCallRepairStats
     /// Часы (подменяются в тестах).
-    package let now: () -> Date
+    package let now: @Sendable () -> Date
     /// Приёмник строк консоли (консоль окружения; в тестах — свой).
-    package let log: (String) async -> Void
+    package let log: @Sendable (String) async -> Void
 
     package init(sessionID: String?,
                  model: String,
@@ -108,8 +108,8 @@ package struct ToolCallRepairContext {
                  source: ToolCallRepairSource? = nil,
                  language: AppLanguage? = nil,
                  stats: ToolCallRepairStats,
-                 now: @escaping () -> Date = { TurnTimeline.monotonicNow() },
-                 log: @escaping (String) async -> Void) {
+                 now: @escaping @Sendable () -> Date = { TurnTimeline.monotonicNow() },
+                 log: @escaping @Sendable (String) async -> Void) {
         self.sessionID = sessionID
         self.model = model
         self.turnID = turnID

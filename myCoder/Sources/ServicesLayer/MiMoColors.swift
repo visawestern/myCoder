@@ -1,10 +1,11 @@
 import SwiftUI
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
 /// Темы оформления. `rawValue` хранится в UserDefaults (`com.mycoder.theme`),
 /// поэтому значения существующих тем («Dark», «Sci-Fi Light») не меняются.
-package enum AppTheme: String, CaseIterable {
+package enum AppTheme: String, CaseIterable, Sendable {
     case dark = "Dark"
     case lightGlass = "Sci-Fi Light"
     case midnight = "Midnight"
@@ -22,7 +23,7 @@ package typealias ThemeRGB = (Double, Double, Double)
 
 /// Полный набор токенов одной темы. Значения хранятся как RGB, чтобы те же
 /// числа проверялись тестами контраста (`ThemeColorLuminance`).
-package struct ThemePalette {
+package struct ThemePalette: Sendable {
     package let isLight: Bool
     package let background: ThemeRGB
     package let backgroundAlt: ThemeRGB
@@ -163,10 +164,10 @@ private extension Color {
 /// and `ThemePaletteTests` for EVERY theme.
 extension Color {
     package struct mimo {
-        private static var currentTheme: AppTheme = {
+        private static let currentTheme = Mutex<AppTheme>({
             let raw = UserDefaults.standard.string(forKey: "com.mycoder.theme") ?? ""
             return AppTheme(rawValue: raw) ?? .dark
-        }()
+        }())
 
         /// Запоминает текущую тему для токенов `Color.mimo`.
         ///
@@ -175,7 +176,7 @@ extension Color {
         /// - What: updates the palette; the process appearance owner persists the selection.
         /// - Dependencies: currentTheme.
         package static func setTheme(_ theme: AppTheme) {
-            currentTheme = theme
+            currentTheme.withLock { $0 = theme }
         }
 
         /// Текущая тема активной палитры `Color.mimo`.
@@ -184,9 +185,9 @@ extension Color {
         /// - Output: тема, которую палитра реально использует сейчас.
         /// - What: геттер поверх `currentTheme` для самолечения авто-темы.
         /// - Dependencies: нет.
-        package static var appThemeNow: AppTheme { currentTheme }
+        package static var appThemeNow: AppTheme { currentTheme.withLock { $0 } }
 
-        private static var p: ThemePalette { ThemePalette.palette(for: currentTheme) }
+        private static var p: ThemePalette { ThemePalette.palette(for: appThemeNow) }
         package static var isLightTheme: Bool { p.isLight }
 
         package static var background: Color { Color(p.background) }

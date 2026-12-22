@@ -115,6 +115,7 @@ struct ContextPreviewCollectsContextTests {
         )
         ProjectFileIndexStore.save(projectPath: root.path, records: [record])
         let active = "ACTIVE_PLANNER_AWARE_HARNESS"
+        let promptBuilds = Mutex(0)
 
         let request = ContextPreviewService.Request(
             message: "объясни UserStore.load",
@@ -124,11 +125,16 @@ struct ContextPreviewCollectsContextTests {
             systemPrompt: "STALE_FALLBACK_HARNESS",
             skillsDirectory: nil,
             isPlanMode: false,
-            systemPromptForPlan: { _ in active }
+            systemPromptForPlan: { _ in
+                promptBuilds.withLock { $0 += 1 }
+                return active
+            }
         )
         let payload = await ContextPreviewService.run(request)
         let audit = payload["auditText"] as? String ?? ""
 
+        #expect(promptBuilds.withLock { $0 } == 1)
+        #expect(payload["projectPath"] as? String == root.path)
         #expect(audit.contains(active))
         #expect(!audit.contains("STALE_FALLBACK_HARNESS"))
         #expect(payload["systemPromptBytes"] as? Int == active.utf8.count)

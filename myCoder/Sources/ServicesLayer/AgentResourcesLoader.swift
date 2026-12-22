@@ -58,23 +58,24 @@ package struct PluginEntry: Identifiable, Equatable {
         self.path = path
     }
 
-    private static let defaults = UserDefaults.standard
     private static let disabledKey = "disabledPlugins"
 
-    /// - Input: id плагина.
+    /// - Input: id плагина и домен настроек.
     /// - Output: нет.
-    /// - What: переключает id в списке отключённых и сохраняет.
+    /// - What: переключает id в списке отключённых и сохраняет на MainActor,
+    ///   чтобы параллельные переключения не теряли изменения друг друга.
     /// - Dependencies: `PluginToggleLogic.toggledDisabledIDs`, `defaults`.
-    package static func togglePlugin(id: String) {
+    @MainActor
+    package static func togglePlugin(id: String, defaults: UserDefaults = .standard) {
         let disabled = defaults.stringArray(forKey: disabledKey) ?? []
         defaults.set(PluginToggleLogic.toggledDisabledIDs(disabled, pluginID: id), forKey: disabledKey)
     }
 
-    /// - Input: id плагина.
+    /// - Input: id плагина и домен настроек.
     /// - Output: true, если плагин отключён.
     /// - What: читает список disabled и инвертирует isEnabled.
     /// - Dependencies: `PluginToggleLogic`, `defaults`.
-    package static func isPluginDisabled(id: String) -> Bool {
+    package static func isPluginDisabled(id: String, defaults: UserDefaults = .standard) -> Bool {
         let disabled = defaults.stringArray(forKey: disabledKey) ?? []
         return !PluginToggleLogic.isEnabled(pluginID: id, disabledIDs: disabled)
     }
@@ -126,11 +127,14 @@ package enum AgentResourcesLoader {
         return results.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    /// - Input: home.
+    /// - Input: home и домен настроек.
     /// - Output: установленные плагины.
     /// - What: читает каталог плагинов и собирает записи.
     /// - Dependencies: `MyCoderPaths.pluginsDir`, `PluginEntry`.
-    package static func loadPlugins(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> [PluginEntry] {
+    package static func loadPlugins(
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+        defaults: UserDefaults = .standard
+    ) -> [PluginEntry] {
         let root = MyCoderPaths.pluginsDir(homeDirectory: homeDirectory)
         guard let contents = try? FileManager.default.contentsOfDirectory(
             at: root,
@@ -151,7 +155,7 @@ package enum AgentResourcesLoader {
             }
             let manifestExists = (try? manifest.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
             let id = folder.lastPathComponent
-            let disabledByUser = PluginEntry.isPluginDisabled(id: id)
+            let disabledByUser = PluginEntry.isPluginDisabled(id: id, defaults: defaults)
             let enabled = manifestExists && !disabledByUser
             return PluginEntry(
                 id: id,

@@ -24,7 +24,7 @@ package struct ToolCallRoleTarget: Sendable {
 /// Ремонт текстового вызова инструмента для движка (книга, п. 2.4, 3.1):
 /// сначала внутренняя модель, затем роль «Tool calls». Запросы к моделям
 /// живут здесь, а не во вью; вью даёт только настройки роли и журнал.
-package struct ToolCallRepairService {
+package struct ToolCallRepairService: Sendable {
     /// Цель роли читается в момент ремонта: настройки могут смениться.
     private let roleTarget: @MainActor @Sendable () -> ToolCallRoleTarget?
     /// Запись узла роли в журнал маршрута.
@@ -48,14 +48,16 @@ package struct ToolCallRepairService {
     /// - What: передаёт исход ремонта со сведениями о таймауте в текстовый ход движка.
     /// - Dependencies: `ChatTurnToolCallRepairer`, `repair`.
     package func engineRepairer(
-        completeInternal: @escaping ([DirectChatMessage]) async throws -> String = WebToolCallRepairLogic.internalModelCompletion
-    ) -> some TurnToolCallRepairing {
+        completeInternal: @escaping @Sendable ([DirectChatMessage]) async throws -> String = {
+            try await WebToolCallRepairLogic.internalModelCompletion($0)
+        }
+    ) -> some TurnToolCallRepairing & Sendable {
         EngineRepairer(service: self, completeInternal: completeInternal)
     }
 
-    private struct EngineRepairer: TurnToolCallRepairing {
+    private struct EngineRepairer: TurnToolCallRepairing, Sendable {
         let service: ToolCallRepairService
-        let completeInternal: ([DirectChatMessage]) async throws -> String
+        let completeInternal: @Sendable ([DirectChatMessage]) async throws -> String
 
         /// - Input: first stream receipt for this turn.
         /// - Output: none.

@@ -16,9 +16,33 @@ extension MarkdownAttributedStringBuilder {
         codeSettings: CodeDisplaySettings = .default,
         isLightInterface: Bool = Color.mimo.isLightTheme
     ) -> NSAttributedString {
+        render(
+            text: text,
+            fontSize: fontSize,
+            textColor: textColor,
+            projectRoot: projectRoot,
+            codeSettings: codeSettings,
+            isLightInterface: isLightInterface,
+            appTheme: Color.mimo.appThemeNow
+        )
+    }
+
+    /// - Input: текст и снимок профиля с темой приложения.
+    /// - Output: неизменяемая строка с неизменяемыми атрибутами.
+    /// - What: строит разметку с той же темой, по которой она кэшируется.
+    /// - Dependencies: MarkdownDocumentParser, InterfacePalette.
+    static func render(
+        text: String,
+        fontSize: CGFloat,
+        textColor: Color,
+        projectRoot: String?,
+        codeSettings: CodeDisplaySettings,
+        isLightInterface: Bool,
+        appTheme: AppTheme
+    ) -> NSAttributedString {
         let result = NSMutableAttributedString()
         let baseColor = NSColor(textColor)
-        let interfacePalette = InterfacePalette(isLight: isLightInterface)
+        let interfacePalette = InterfacePalette(isLight: isLightInterface, appTheme: appTheme)
         let muted = interfacePalette.muted
         let brand = interfacePalette.brand
         let codePalette = codeSettings.theme(isLightInterface: isLightInterface).palette
@@ -138,8 +162,10 @@ extension MarkdownAttributedStringBuilder {
         paragraph.lineSpacing = 2
         paragraph.paragraphSpacing = 6
         paragraph.defaultTabInterval = 18
-        result.addAttributes([.paragraphStyle: paragraph], range: NSRange(location: 0, length: result.length))
-        return result
+        // Published renders are shared by the background prewarm and UI.
+        // Freeze both mutable objects, not just the attributed-string shell.
+        result.addAttributes([.paragraphStyle: paragraph.copy()], range: NSRange(location: 0, length: result.length))
+        return NSAttributedString(attributedString: result)
     }
 
     /// - Input: `content`; `result`; шрифт, цвет, code-шрифт, brand; `projectRoot`.
@@ -375,6 +401,7 @@ extension MarkdownAttributedStringBuilder {
     /// - Output: высота текста, минимум 1.
     /// - What: задаёт ширину контейнера и меряет высоту, не трогая кадр вьюхи.
     /// - Dependencies: AppKit (`NSTextView`, layout manager).
+    @MainActor
     package static func measuredHeight(for textView: NSTextView, width: CGFloat) -> CGFloat {
         guard width > 0,
               let container = textView.textContainer,

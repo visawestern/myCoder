@@ -123,7 +123,7 @@ package enum ChatFileOpenLogic {
     // MARK: - Единственная точка открытия Finder/приложений (owner report 2026-12-06)
     //
     // Все открытия Finder в приложении обязаны идти через эти швы: тесты
-    // подменяют их рекордерами, а дефолтные замыкания дополнительно стоят
+    // передают рекордеры в конкретный вызов, а дефолтные замыкания стоят
     // под `TestRunDetector`-стражей, поэтому ни один тест не открывает окно
     // Finder на машине владельца (раньше `project.finder.open` в тестах
     // звал настоящий `NSWorkspace.open("/tmp")`). Прямые вызовы
@@ -135,8 +135,8 @@ package enum ChatFileOpenLogic {
     /// - Input: `url` — папка для открытия.
     /// - Output: нет.
     /// - What: открывает папку; под тест-раннером ничего не делает.
-    /// - Dependencies: `NSWorkspace` (production default), подменяется в тестах.
-    package static var folderOpener: @Sendable (URL) -> Void = { url in
+    /// - Dependencies: `NSWorkspace` (production default), в тестах передаётся отдельный рекордер.
+    package static let folderOpener: @Sendable (URL) -> Void = { url in
         guard !TestRunDetector.isRunningTests else { return }
         NSWorkspace.shared.open(url)
     }
@@ -146,8 +146,8 @@ package enum ChatFileOpenLogic {
     /// - Input: `fileURL` — файл; `applicationURL` — приложение или nil (default).
     /// - Output: нет.
     /// - What: открывает файл в приложении (или default); под тест-раннером ничего не делает.
-    /// - Dependencies: `NSWorkspace` (production default), подменяется в тестах.
-    package static var fileOpener: @Sendable (URL, URL?) -> Void = { fileURL, applicationURL in
+    /// - Dependencies: `NSWorkspace` (production default), в тестах передаётся отдельный рекордер.
+    package static let fileOpener: @Sendable (URL, URL?) -> Void = { fileURL, applicationURL in
         guard !TestRunDetector.isRunningTests else { return }
         if let applicationURL {
             let configuration = NSWorkspace.OpenConfiguration()
@@ -162,8 +162,8 @@ package enum ChatFileOpenLogic {
     /// - Input: `url` — файл для выделения.
     /// - Output: нет.
     /// - What: активирует окно Finder с выделением файла; под тест-раннером ничего не делает.
-    /// - Dependencies: `NSWorkspace` (production default), подменяется в тестах.
-    package static var revealer: @Sendable (URL) -> Void = { url in
+    /// - Dependencies: `NSWorkspace` (production default), в тестах передаётся отдельный рекордер.
+    package static let revealer: @Sendable (URL) -> Void = { url in
         guard !TestRunDetector.isRunningTests else { return }
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
@@ -173,8 +173,8 @@ package enum ChatFileOpenLogic {
     /// - Input: `path` — абсолютный путь файла.
     /// - Output: нет.
     /// - What: выделяет файл в окне Finder по пути; под тест-раннером ничего не делает.
-    /// - Dependencies: `NSWorkspace` (production default), подменяется в тестах.
-    package static var fileSelector: @Sendable (String) -> Void = { path in
+    /// - Dependencies: `NSWorkspace` (production default), в тестах передаётся отдельный рекордер.
+    package static let fileSelector: @Sendable (String) -> Void = { path in
         guard !TestRunDetector.isRunningTests else { return }
         NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: "")
     }
@@ -184,8 +184,8 @@ package enum ChatFileOpenLogic {
     /// - Input: `url` — каталог для открытия.
     /// - Output: нет.
     /// - What: `/usr/bin/open -a Terminal <dir>`; под тест-раннером ничего не делает.
-    /// - Dependencies: `Process` (production default), подменяется в тестах.
-    package static var terminalOpener: @Sendable (URL) -> Void = { url in
+    /// - Dependencies: `Process` (production default), в тестах передаётся отдельный рекордер.
+    package static let terminalOpener: @Sendable (URL) -> Void = { url in
         guard !TestRunDetector.isRunningTests else { return }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
@@ -195,12 +195,12 @@ package enum ChatFileOpenLogic {
 
     /// Открыть каталог в Terminal через шов `terminalOpener`.
     ///
-    /// - Input: `url` — каталог.
+    /// - Input: `url` — каталог. `perform` — шов конкретного вызова.
     /// - Output: нет.
     /// - What: делегирует шву без собственной логики.
     /// - Dependencies: `terminalOpener`.
-    package static func openTerminal(at url: URL) {
-        terminalOpener(url)
+    package static func openTerminal(at url: URL, perform: @Sendable (URL) -> Void = terminalOpener) {
+        perform(url)
     }
 
     /// Можно ли открыть файл во внутреннем браузере приложения.
@@ -236,22 +236,22 @@ package enum ChatFileOpenLogic {
 
     /// Открыть папку в Finder через шов `folderOpener`.
     ///
-    /// - Input: `url` — папка.
+    /// - Input: `url` — папка. `perform` — шов конкретного вызова.
     /// - Output: нет.
     /// - What: делегирует шву без собственной логики.
     /// - Dependencies: `folderOpener`.
-    package static func openFolder(_ url: URL) {
-        folderOpener(url)
+    package static func openFolder(_ url: URL, perform: @Sendable (URL) -> Void = folderOpener) {
+        perform(url)
     }
 
     /// Открыть файл через шов `fileOpener`.
     ///
-    /// - Input: `fileURL` — файл; `applicationURL` — приложение или nil.
+    /// - Input: `fileURL` — файл; `applicationURL` — приложение или nil. `perform` — шов конкретного вызова.
     /// - Output: нет.
     /// - What: делегирует шву без собственной логики.
     /// - Dependencies: `fileOpener`.
-    package static func open(fileURL: URL, applicationURL: URL?) {
-        fileOpener(fileURL, applicationURL)
+    package static func open(fileURL: URL, applicationURL: URL?, perform: @Sendable (URL, URL?) -> Void = fileOpener) {
+        perform(fileURL, applicationURL)
     }
 
     /// - Input: URL локального HTML-файла, выбранного в результатах хода.
@@ -266,21 +266,21 @@ package enum ChatFileOpenLogic {
 
     /// Показать файл в Finder через шов `revealer`.
     ///
-    /// - Input: `fileURL` — файл.
+    /// - Input: `fileURL` — файл. `perform` — шов конкретного вызова.
     /// - Output: нет.
     /// - What: делегирует шву без собственной логики.
     /// - Dependencies: `revealer`.
-    package static func revealInFinder(fileURL: URL) {
-        revealer(fileURL)
+    package static func revealInFinder(fileURL: URL, perform: @Sendable (URL) -> Void = revealer) {
+        perform(fileURL)
     }
 
     /// Выделить файл в Finder по пути через шов `fileSelector`.
     ///
-    /// - Input: `path` — абсолютный путь файла.
+    /// - Input: `path` — абсолютный путь файла. `perform` — шов конкретного вызова.
     /// - Output: нет.
     /// - What: делегирует шву без собственной логики.
     /// - Dependencies: `fileSelector`.
-    package static func selectFile(_ path: String) {
-        fileSelector(path)
+    package static func selectFile(_ path: String, perform: @Sendable (String) -> Void = fileSelector) {
+        perform(path)
     }
 }

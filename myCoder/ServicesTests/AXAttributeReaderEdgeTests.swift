@@ -9,51 +9,48 @@ import ApplicationServices
 /// Ветви `AppAccessibilityBridge` чтения атрибутов через DI-шов
 /// `attributeReader`: String/NSNumber/Bool/[AXUIElement], отказ и дефолты.
 /// Атрибуты подменяются без реального Accessibility-разрешения.
-@Suite("AX-атрибуты — ветви чтения", .serialized)
+@MainActor
+@Suite("AX-атрибуты — ветви чтения")
 struct AXAttributeReaderEdgeTests {
 
-    private let reader = AppAccessibilityBridge.attributeReader
-
-    private func withReader(_ value: Any?, _ test: () -> Void) {
-        let element = AXUIElementCreateApplication(getpid())
-        AppAccessibilityBridge.attributeReader = { _, _ in value }
-        defer { AppAccessibilityBridge.attributeReader = reader }
-        test()
-        _ = element
+    private func withReader(_ value: Any?, _ test: (AppAccessibilityBridge) -> Void) {
+        test(AppAccessibilityBridge(
+            activateApplication: {}, isTrusted: { false }, attributeReader: { _, _ in value }
+        ))
     }
 
     @Test("stringAttribute: String / NSNumber /不支持 тип / nil")
     func stringAttributeBranches() {
-        withReader("title") {
-            #expect(AppAccessibilityBridge.stringAttribute(
+        withReader("title") { bridge in
+            #expect(bridge.stringAttribute(
                 AXUIElementCreateApplication(getpid()), kAXTitleAttribute) == "title")
         }
-        withReader(NSNumber(value: 42)) {
-            #expect(AppAccessibilityBridge.stringAttribute(
+        withReader(NSNumber(value: 42)) { bridge in
+            #expect(bridge.stringAttribute(
                 AXUIElementCreateApplication(getpid()), kAXTitleAttribute) == "42")
         }
-        withReader(Data()) {
-            #expect(AppAccessibilityBridge.stringAttribute(
+        withReader(Data()) { bridge in
+            #expect(bridge.stringAttribute(
                 AXUIElementCreateApplication(getpid()), kAXTitleAttribute) == nil)
         }
-        withReader(nil) {
-            #expect(AppAccessibilityBridge.stringAttribute(
+        withReader(nil) { bridge in
+            #expect(bridge.stringAttribute(
                 AXUIElementCreateApplication(getpid()), kAXTitleAttribute) == nil)
         }
     }
 
     @Test("boolAttribute: Bool / не-Bool / nil")
     func boolAttributeBranches() {
-        withReader(true) {
-            #expect(AppAccessibilityBridge.boolAttribute(
+        withReader(true) { bridge in
+            #expect(bridge.boolAttribute(
                 AXUIElementCreateApplication(getpid()), kAXEnabledAttribute) == true)
         }
-        withReader("not bool") {
-            #expect(AppAccessibilityBridge.boolAttribute(
+        withReader("not bool") { bridge in
+            #expect(bridge.boolAttribute(
                 AXUIElementCreateApplication(getpid()), kAXEnabledAttribute) == nil)
         }
-        withReader(nil) {
-            #expect(AppAccessibilityBridge.boolAttribute(
+        withReader(nil) { bridge in
+            #expect(bridge.boolAttribute(
                 AXUIElementCreateApplication(getpid()), kAXEnabledAttribute) == nil)
         }
     }
@@ -61,16 +58,16 @@ struct AXAttributeReaderEdgeTests {
     @Test("childElements: массив / не-массив / nil")
     func childElementsBranches() {
         let child = AXUIElementCreateApplication(getpid())
-        withReader([child]) {
-            #expect(AppAccessibilityBridge.childElements(
+        withReader([child]) { bridge in
+            #expect(bridge.childElements(
                 AXUIElementCreateApplication(getpid())) == [child])
         }
-        withReader("bad") {
-            #expect(AppAccessibilityBridge.childElements(
+        withReader("bad") { bridge in
+            #expect(bridge.childElements(
                 AXUIElementCreateApplication(getpid())).isEmpty)
         }
-        withReader(nil) {
-            #expect(AppAccessibilityBridge.childElements(
+        withReader(nil) { bridge in
+            #expect(bridge.childElements(
                 AXUIElementCreateApplication(getpid())).isEmpty)
         }
     }

@@ -54,6 +54,28 @@ struct UndoRedoManagerTests {
         #expect(try mgr.undo(sessionId: "s1") == false)
     }
 
+    @Test("undo: malformed snapshot row is ignored without consuming another session")
+    func undoSkipsMalformedSnapshot() throws {
+        let (mgr, db, root) = try makeManager()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("target.txt")
+        try "original".write(to: file, atomically: true, encoding: .utf8)
+        try mgr.executeWithUndo(operation: "edit", filePath: file.path, sessionId: "other") {
+            try "changed".write(to: file, atomically: true, encoding: .utf8)
+        }
+        try db.exec("""
+            INSERT INTO undo_stack (id, session_id, action_type, target_path, snapshot_id, created_at, can_undo)
+            VALUES ('malformed', 'selected', 'edit', 'unused', NULL, 1000, 1)
+        """)
+
+        #expect(try mgr.undo(sessionId: "selected") == false)
+        #expect(try String(contentsOf: file, encoding: .utf8) == "changed")
+        let status = try db.query("SELECT can_undo FROM undo_stack WHERE id = 'malformed'")
+        #expect(status.first?.first as? Int64 == 1)
+        #expect(try mgr.undo(sessionId: "other") == true)
+        #expect(try String(contentsOf: file, encoding: .utf8) == "original")
+    }
+
     @Test("executeWithUndo: успех пишет запись, ошибка — удаляет snapshot")
     func executeWithUndoPaths() throws {
         let (mgr, db, root) = try makeManager()

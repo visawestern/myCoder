@@ -260,20 +260,20 @@ package enum RoutedTurnExecutor {
     /// Runs the whole graph for one send.
     ///
     /// Вход: снимок (конфигурация, каталог, запрос, вложения), progress-колбэк
-    /// «узел стартует», опциональный HTTP-транспорт (ТОЛЬКО тесты; в проде nil
+    /// «узел стартует», опциональный Sendable HTTP-транспорт (ТОЛЬКО тесты; в проде nil
     /// → реальный URLSession-транспорт).
     /// Выход: `RoutedTurnOutcome` — статус, финальный текст, журнал всех
     /// выполненных узлов, суммарный usage, chips и сырые ответы.
     /// Зависимости: `TurnRouteGraph`, `TurnRouteRunner`, `ModelRouteResolver`,
     /// `RoutedImagesPolicy`, `RoleRequestExecutor`, `RoleTransportResolver`.
-    /// - Input: `snapshot` — RoutedTurnSnapshot, `progress` — (@Sendable (ModelRole, ModelAssignment) -> Void)?, `transport` — DirectChatTransport?
+    /// - Input: `snapshot` — RoutedTurnSnapshot, `progress` — (@Sendable (ModelRole, ModelAssignment) -> Void)?, `transport` — (any DirectChatTransport & Sendable)?
     /// - Output: RoutedTurnOutcome
     /// - What: Runs the whole graph for one send.
     /// - Dependencies: `RoutedTurnSnapshot`, `ModelRole`, `ModelAssignment`, `DirectChatTransport`, `RoutedTurnOutcome`, `TurnRouteGraph.build`
     package static func run(
         snapshot: RoutedTurnSnapshot,
         progress: (@Sendable (ModelRole, ModelAssignment) -> Void)? = nil,
-        transport: DirectChatTransport? = nil
+        transport: (any DirectChatTransport & Sendable)? = nil
     ) async -> RoutedTurnOutcome {
         let graph = TurnRouteGraph.build(
             agentMode: snapshot.agentMode,

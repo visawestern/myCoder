@@ -7,43 +7,70 @@ import MyCoderStorage
 /// automation can press any button/menu item without hard-coded screen
 /// coordinates. If macOS has not trusted the app for Accessibility, the tree is
 /// empty and the error names the exact System Settings pane.
-package enum AppAccessibilityBridge {
+@MainActor
+package struct AppAccessibilityBridge {
     /// Дерево доступности как данные. Тип живёт в `AppAccessibilityMatcher`,
     /// чтобы правила выбора элемента были чистыми и покрытыми без AX:
     /// мост только наполняет и использует их.
     package typealias Entry = AppAccessibilityMatcher.Entry
 
-    /// - Input: нет.
-    /// - Output: нет.
-    /// - What: активирует приложение и все его окна; в headless (§тесты)
-    ///   NSApp равен nil — тогда только текущий процесс.
-    /// - Dependencies: `NSApp`, `NSRunningApplication`.
-    package static func activate() {
-        // Headless/CLI (SwiftPM-тесты): NSApp там nil — IUO ронял бы процесс
-        // (AX-suite крошила раннер, найдено тестом 2026-11-19).
-        if let app = NSApp {
-            // macOS 14+: «игнорировать другие приложения» устарело.
-            app.activate()
+    // Production and test instances never share mutable dependencies. The
+    // router keeps this immutable instance for requests from the existing API.
+    package static let system = AppAccessibilityBridge(
+        activateApplication: {
+            // The SwiftPM runner can have no NSApplication instance.
+            NSApp?.activate()
+            NSRunningApplication.current.activate(options: [.activateAllWindows])
+        },
+        isTrusted: { AXIsProcessTrusted() },
+        keyWindowProvider: { AppAccessibilityBridge.systemKeyWindow() },
+        applicationElementProvider: { AXUIElementCreateApplication(getpid()) },
+        performAction: { element, action in
+            AXUIElementPerformAction(element, action as CFString)
+        },
+        setAttributeValue: { element, attribute, value in
+            AXUIElementSetAttributeValue(element, attribute as CFString, value as CFTypeRef)
+        },
+        attributeReader: { element, attribute in
+            var value: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
+            return value
         }
-        NSRunningApplication.current.activate(options: [.activateAllWindows])
+    )
+
+    private let activateApplication: () -> Void
+    private let isTrusted: () -> Bool
+    private let keyWindowProvider: () -> AXUIElement?
+    private let applicationElementProvider: () -> AXUIElement?
+    private let performAction: (AXUIElement, String) -> AXError
+    private let setAttributeValue: (AXUIElement, String, Any) -> AXError
+    private let attributeReader: (AXUIElement, String) -> Any?
+
+    /// Creates an isolated bridge. Omitted callbacks do not access macOS AX.
+    package init(
+        activateApplication: @escaping () -> Void,
+        isTrusted: @escaping () -> Bool,
+        keyWindowProvider: @escaping () -> AXUIElement? = { nil },
+        applicationElementProvider: @escaping () -> AXUIElement? = { nil },
+        performAction: @escaping (AXUIElement, String) -> AXError = { _, _ in .failure },
+        setAttributeValue: @escaping (AXUIElement, String, Any) -> AXError = { _, _, _ in .failure },
+        attributeReader: @escaping (AXUIElement, String) -> Any? = { _, _ in nil }
+    ) {
+        self.activateApplication = activateApplication
+        self.isTrusted = isTrusted
+        self.keyWindowProvider = keyWindowProvider
+        self.applicationElementProvider = applicationElementProvider
+        self.performAction = performAction
+        self.setAttributeValue = setAttributeValue
+        self.attributeReader = attributeReader
     }
 
-    /// DI-швы для тестов обхода дерева без системного Accessibility-разрешения.
-    /// Дефолт — реальные вызовы, прод-поведение не меняется.
-    package static var isTrusted: @Sendable () -> Bool = { AXIsProcessTrusted() }
-    package static var keyWindowProvider: @Sendable () -> AXUIElement? = { keyWindow() }
-    /// DI-шов: корень AX-приложения (включая открытые меню). В headless
-    /// AXUIElementCreateApplication(getpid()) безопасен, но тесты подменяют
-    /// его детерминированным деревом.
-    package static var applicationElementProvider: @Sendable () -> AXUIElement? = {
-        AXUIElementCreateApplication(getpid())
-    }
-    /// DI-швы для AX-действий. Дефолт — реальные системные вызовы.
-    package static var performAction: @Sendable (AXUIElement, String) -> AXError = { element, action in
-        AXUIElementPerformAction(element, action as CFString)
-    }
-    package static var setAttributeValue: @Sendable (AXUIElement, String, Any) -> AXError = { element, attribute, value in
-        AXUIElementSetAttributeValue(element, attribute as CFString, value as CFTypeRef)
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: активирует приложение и его окна через зависимость моста.
+    /// - Dependencies: `activateApplication`.
+    package func activate() {
+        activateApplication()
     }
 
     /// - Input: `maxDepth` — глубина обхода; `limit` — максимум узлов.
@@ -51,7 +78,7 @@ package enum AppAccessibilityBridge {
     /// - What: активирует приложение, обходит AX-дерево ключевого окна и
     ///   собирает строки с кадрами элементов для REST-клиента.
     /// - Dependencies: `AppAccessibilityBridgeData`, `attributeReader`.
-    package static func tree(maxDepth: Int, limit: Int) -> [String: Any] {
+    package func tree(maxDepth: Int, limit: Int) -> [String: Any] {
         activate()
         guard isTrusted() else {
             return AppAccessibilityBridgeData.treeUntrustedPayload()
@@ -72,7 +99,7 @@ package enum AppAccessibilityBridge {
     /// - Output: результат действия.
     /// - What: активирует приложение, требует permission и кликает элемент.
     /// - Dependencies: `activate`, `isTrusted`, `AppActionError`.
-    package static func click(params: [String: Any]) throws -> [String: Any] {
+    package func click(params: [String: Any]) throws -> [String: Any] {
         activate()
         guard isTrusted() else {
             throw AppActionError.failed("Accessibility permission is not granted to myCoder")
@@ -96,7 +123,7 @@ package enum AppAccessibilityBridge {
     /// - Output: результат действия.
     /// - What: активирует приложение и ставит значение элементу.
     /// - Dependencies: `activate`, `AppActionError`.
-    package static func setValue(params: [String: Any]) throws -> [String: Any] {
+    package func setValue(params: [String: Any]) throws -> [String: Any] {
         guard let value = params["value"] as? String else {
             throw AppActionError.missingParameter("value")
         }
@@ -124,7 +151,7 @@ package enum AppAccessibilityBridge {
     /// - What: обходит AX-дерево ПРИЛОЖЕНИЯ (не окна): контекстное меню после
     ///   правого клика и выпадающие меню находятся именно там.
     /// - Dependencies: `applicationElementProvider`, `AppAccessibilityMenuLogic`.
-    package static func menu() throws -> [String: Any] {
+    package func menu() throws -> [String: Any] {
         activate()
         guard isTrusted() else {
             throw AppActionError.failed("Accessibility permission is not granted to myCoder")
@@ -140,7 +167,7 @@ package enum AppAccessibilityBridge {
     /// - What: находит пункт среди открытых меню и жмёт его через AXPress —
     ///   это и есть выбор действия из контекстного меню.
     /// - Dependencies: `AppAccessibilityMenuLogic`, `performAction`.
-    package static func menuClick(params: [String: Any]) throws -> [String: Any] {
+    package func menuClick(params: [String: Any]) throws -> [String: Any] {
         activate()
         guard isTrusted() else {
             throw AppActionError.failed("Accessibility permission is not granted to myCoder")
@@ -167,7 +194,7 @@ package enum AppAccessibilityBridge {
     /// - Output: плоский список Entry обхода приложения.
     /// - What: берёт корень приложения через DI-шов и обходит до 4000 узлов.
     /// - Dependencies: `applicationElementProvider`, `collect`.
-    private static func applicationEntries() throws -> [Entry] {
+    private func applicationEntries() throws -> [Entry] {
         guard let app = applicationElementProvider() else {
             throw AppActionError.failed("No application accessibility element")
         }
@@ -179,12 +206,12 @@ package enum AppAccessibilityBridge {
     // MARK: - Tree
 
     /// Первое окно приложения как AX-элемент. В headless (SwiftPM-процесс)
-    /// копировать окна неоткуда — честный nil, покрывается тестом.
+    /// копировать окна неоткуда — возвращается nil.
     /// - Input: нет
     /// - Output: AXUIElement?
-    /// - What: Первое окно приложения как AX-элемент. В headless (SwiftPM-процесс) копировать окна неоткуда — честный nil, покрывается тестом.
+    /// - What: Первое окно приложения как AX-элемент. В headless (SwiftPM-процесс) копировать окна неоткуда — возвращается nil.
     /// - Dependencies: `AXUIElement`, `AXUIElementCreateApplication`, `CFTypeRef`, `AXUIElementCopyAttributeValue`, `CFString`
-    package static func keyWindow() -> AXUIElement? {
+    private static func systemKeyWindow() -> AXUIElement? {
         let app = AXUIElementCreateApplication(getpid())
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
@@ -197,12 +224,12 @@ package enum AppAccessibilityBridge {
     /// - Output: записи дерева accessibility.
     /// - What: рекурсивно обходит элементы с ограничениями.
     /// - Dependencies: `attributeReader`, `Entry`.
-    private static func collect(_ element: AXUIElement,
-                                path: String,
-                                depth: Int,
-                                maxDepth: Int,
-                                limit: Int,
-                                into entries: inout [Entry]) {
+    private func collect(_ element: AXUIElement,
+                         path: String,
+                         depth: Int,
+                         maxDepth: Int,
+                         limit: Int,
+                         into entries: inout [Entry]) {
         guard entries.count < limit else { return }
         let role = stringAttribute(element, kAXRoleAttribute) ?? ""
         let title = stringAttribute(element, kAXTitleAttribute) ?? ""
@@ -241,9 +268,9 @@ package enum AppAccessibilityBridge {
     /// - Output: найденная запись или nil.
     /// - What: сначала ищет по path, затем по остальным критериям.
     /// - Dependencies: `resolve`, `Entry`.
-    private static func match(params: [String: Any],
-                              entries: [Entry],
-                              window: AXUIElement) -> Entry? {
+    private func match(params: [String: Any],
+                       entries: [Entry],
+                       window: AXUIElement) -> Entry? {
         if let rawPath = params["path"] as? String, !rawPath.isEmpty {
             return resolve(path: rawPath, window: window)
         }
@@ -255,7 +282,7 @@ package enum AppAccessibilityBridge {
     /// - Output: запись по пути или nil.
     /// - What: идёт по компонентам пути от окна.
     /// - Dependencies: `AppAccessibilityBridgeData.pathComponents`.
-    private static func resolve(path: String, window: AXUIElement) -> Entry? {
+    private func resolve(path: String, window: AXUIElement) -> Entry? {
         guard let components = AppAccessibilityBridgeData.pathComponents(path) else { return nil }
         var current = window
         for (offset, index) in components.enumerated() {
@@ -290,7 +317,7 @@ package enum AppAccessibilityBridge {
     /// - What: читает kAXPositionAttribute/kAXSizeAttribute через
     ///   AXValueGetValue; чужие типы значений молча дают nil.
     /// - Dependencies: `attributeReader` (DI-шов), ApplicationServices.
-    package static func frame(of element: AXUIElement) -> Entry.Frame? {
+    package func frame(of element: AXUIElement) -> Entry.Frame? {
         /// - Input: имя атрибута.
         /// - Output: точка или nil.
         /// - What: читает AXValue и проверяет тип .cgPoint.
@@ -325,21 +352,12 @@ package enum AppAccessibilityBridge {
         )
     }
 
-    /// DI-шов для чтения атрибута AX-элемента. Прод: реальный системный вызов.
-    /// Тесты подменяют детерминированным значением, чтобы покрыть обход дерева
-    /// без выданного macOS Accessibility-разрешения. Дефолт — прод-поведение.
-    package static var attributeReader: @Sendable (AXUIElement, String) -> Any? = { element, attribute in
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
-        return value
-    }
-
     /// Дочерние элементы: пусто, если AX не отдал список.
     /// - Input: `element` — AXUIElement
     /// - Output: [AXUIElement]
     /// - What: Дочерние элементы: пусто, если AX не отдал список.
     /// - Dependencies: `AXUIElement`
-    package static func childElements(_ element: AXUIElement) -> [AXUIElement] {
+    package func childElements(_ element: AXUIElement) -> [AXUIElement] {
         (attributeReader(element, kAXChildrenAttribute) as? [AXUIElement]) ?? []
     }
 
@@ -347,7 +365,7 @@ package enum AppAccessibilityBridge {
     /// - Output: строковое значение или nil.
     /// - What: принимает String и NSNumber.
     /// - Dependencies: `attributeReader`.
-    package static func stringAttribute(_ element: AXUIElement, _ attribute: String) -> String? {
+    package func stringAttribute(_ element: AXUIElement, _ attribute: String) -> String? {
         let value = attributeReader(element, attribute)
         if let string = value as? String { return string }
         if let number = value as? NSNumber { return number.stringValue }
@@ -358,7 +376,7 @@ package enum AppAccessibilityBridge {
     /// - Output: Bool или nil.
     /// - What: кастует значение атрибута.
     /// - Dependencies: `attributeReader`.
-    package static func boolAttribute(_ element: AXUIElement, _ attribute: String) -> Bool? {
+    package func boolAttribute(_ element: AXUIElement, _ attribute: String) -> Bool? {
         attributeReader(element, attribute) as? Bool
     }
 }

@@ -264,11 +264,12 @@ package class UndoRedoManager {
             package let filePath: String
         }
         
-        guard let item: UndoItem = try db.query("""
+        let rows = try db.query("""
             SELECT id, snapshot_id, target_path FROM undo_stack
             WHERE session_id = '\(sqlEscape(sessionId))' AND can_undo = 1
             ORDER BY created_at DESC LIMIT 1
-        """).compactMap({ row in
+        """)
+        guard let item = rows.compactMap({ row -> UndoItem? in
             guard row.count >= 3,
                   let undoId = row[0] as? String,
                   let snapshotId = row[1] as? String,

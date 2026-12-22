@@ -2,6 +2,8 @@ import SwiftUI
 import AppKit
 
 /// Loads a project's favicon/logo once and caches it by project path.
+/// Cache access belongs to the UI actor; discovery and loading stay detached.
+@MainActor
 package enum ProjectIconLoader {
     private static let cache = NSCache<NSString, NSImage>()
 

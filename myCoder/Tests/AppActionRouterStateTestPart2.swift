@@ -96,14 +96,11 @@ extension AppActionRouterStateTests {
             action: "goal.list", params: [:], appState: state)
         #expect(goalList["goals"] is [[String: Any]])
 
-        // Мост accessibility требует инициализированного NSApplication:
-        // `activate()` разыменовывает NSApp (fatal error при nil).
-        _ = NSApplication.shared
-        // Ответ ui.tree зависит от AX-разрешения раннера и от подмен
-        // параллельных тестов моста — фиксируем «доверенный, без окна».
-        let restoreBridge = AppAccessibilityBridgeTestLock.pinTrustedWithoutWindow()
-        defer { restoreBridge() }
-        let uiTree = try await AppActionRouter.shared.perform(
+        // Отдельный мост: ветка «доверенный, без окна», без системного AX.
+        let router = AppActionRouter(accessibility: AppAccessibilityBridge(
+            activateApplication: {}, isTrusted: { true }
+        ))
+        let uiTree = try await router.perform(
             action: "ui.tree", params: [:], appState: state)
         #expect(uiTree["trusted"] as? Bool == true)
         #expect(uiTree["nodes"] is [[String: Any]])

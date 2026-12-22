@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import Synchronization
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
@@ -10,14 +11,17 @@ import Foundation
 /// RoleModelTransportTests.swift.)
 private actor RoutedTurnScriptedTransport: DirectChatTransport {
     private let responses: [(status: Int, body: String)]
+    private let onPost: (@Sendable () -> Void)?
     private var next = 0
     private(set) var postedBodies: [String] = []
 
-    init(responses: [(Int, String)]) {
+    init(responses: [(Int, String)], onPost: (@Sendable () -> Void)? = nil) {
         self.responses = responses.map { (status: $0.0, body: $0.1) }
+        self.onPost = onPost
     }
 
     func post(url: String, headers: [String: String], body: Data) async -> (Int, Data)? {
+        onPost?()
         postedBodies.append(String(data: body, encoding: .utf8) ?? "")
         guard next < responses.count else { return nil }
         let response = responses[next]
@@ -161,9 +165,9 @@ struct RoutedTurnLogicTests {
         // PNG magic bytes: the only shape MessagePartsBuilder accepts as image.
         let pngPath = directory.appendingPathComponent("shot.png").path
         let pngBytes: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x01]
-        FileManager.default.createFile(atPath: pngPath, contents: Data(pngBytes))
+        try #require(FileManager.default.createFile(atPath: pngPath, contents: Data(pngBytes)))
         let textPath = directory.appendingPathComponent("notes.md").path
-        FileManager.default.createFile(atPath: textPath, contents: Data("hello".utf8))
+        try #require(FileManager.default.createFile(atPath: textPath, contents: Data("hello".utf8)))
 
         let images = RoutedTurnLogic.imageAttachments(files: [
             FileInfo(name: "shot.png", type: .unknown, path: pngPath),
@@ -400,25 +404,18 @@ struct RoutedTurnExecutorTests {
 
     @Test("Progress callback reports each node before it is sent")
     func executorReportsProgress() async {
+        let trace = Mutex<[String]>([])
         let transport = RoutedTurnScriptedTransport(responses: [
             openAIResponse("routed"), openAIResponse("worked"), openAIResponse("done"),
-        ])
+        ], onPost: { trace.withLock { $0.append("post") } })
         let snapshot = composeSnapshot(
             configuration: ModelRoutingConfiguration(mode: .perRole)
         )
-        let progressLog = ProgressLog()
-        _ = await RoutedTurnExecutor.run(snapshot: snapshot, progress: { role, assignment in
-            Task { await progressLog.add("\(role.rawValue)→\(assignment.modelID)") }
+        let outcome = await RoutedTurnExecutor.run(snapshot: snapshot, progress: { role, assignment in
+            trace.withLock { $0.append("\(role.rawValue)→\(assignment.modelID)") }
         }, transport: transport)
-        // Give the detached logging tasks a moment to land.
-        try? await Task.sleep(nanoseconds: 100_000_000)
-        let lines = await progressLog.lines
-        #expect(lines == ["dispatch→gemma4", "execution→gemma4", "finalResponse→gemma4"])
+        #expect(outcome.status == .completed)
+        let lines = trace.withLock { $0 }
+        #expect(lines == ["dispatch→gemma4", "post", "execution→gemma4", "post", "finalResponse→gemma4", "post"])
     }
-}
-
-/// TEST-ONLY helper: collects progress callbacks from @Sendable closures.
-private actor ProgressLog {
-    private(set) var lines: [String] = []
-    func add(_ line: String) { lines.append(line) }
 }

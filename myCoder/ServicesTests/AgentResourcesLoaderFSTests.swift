@@ -3,6 +3,7 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 /// Покрытие AgentResourcesLoader с реальной временной файловой системой:
 /// парсинг mcp.json, загрузка скиллов/плагинов, фильтрация.
@@ -112,10 +113,13 @@ struct AgentResourcesLoaderFSTests {
         try write(#"{"name": "My Plugin"}"#, to: plugins.appendingPathComponent("my-plugin/plugin.json"))
         try FileManager.default.createDirectory(at: plugins.appendingPathComponent("plain"), withIntermediateDirectories: true)
         try write("file", to: plugins.appendingPathComponent("not-a-plugin.txt"))
-        let loaded = AgentResourcesLoader.loadPlugins(homeDirectory: home)
+        let defaults = TestDefaults(#function)
+        let loaded = AgentResourcesLoader.loadPlugins(homeDirectory: home, defaults: defaults)
         let byID = Dictionary(uniqueKeysWithValues: loaded.map { ($0.id, $0) })
         #expect(byID["my-plugin"]?.name == "My Plugin")
+        #expect(byID["my-plugin"]?.isEnabled == true)
         #expect(byID["plain"]?.name == "plain", "нет манифеста → имя папки")
+        #expect(byID["plain"]?.isEnabled == false, "нет манифеста → отключён")
         #expect(!byID.keys.contains("not-a-plugin.txt"), "файлы не плагины")
     }
 
@@ -128,12 +132,24 @@ struct AgentResourcesLoaderFSTests {
         let dir = plugins.appendingPathComponent(id)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try write("{}", to: dir.appendingPathComponent("plugin.json"))
-        PluginEntry.togglePlugin(id: id)
-        defer { PluginEntry.togglePlugin(id: id) } // вернуть состояние
-        let loaded = AgentResourcesLoader.loadPlugins(homeDirectory: home)
-        let plugin = try #require(loaded.first { $0.id == id })
-        #expect(!plugin.isEnabled)
-        #expect(PluginEntry.isPluginDisabled(id: id))
+        let defaults = TestDefaults(#function)
+        let otherDefaults = TestDefaults("other-plugin-profile")
+        defaults.set(["already-disabled"], forKey: "disabledPlugins")
+        otherDefaults.set(["other-profile-disabled"], forKey: "disabledPlugins")
+
+        PluginEntry.togglePlugin(id: id, defaults: defaults)
+        let disabled = AgentResourcesLoader.loadPlugins(homeDirectory: home, defaults: defaults)
+        let unrelated = AgentResourcesLoader.loadPlugins(homeDirectory: home, defaults: otherDefaults)
+        #expect(disabled.first?.id == id)
+        #expect(disabled.first?.isEnabled == false)
+        #expect(unrelated.first?.isEnabled == true)
+        #expect(PluginEntry.isPluginDisabled(id: id, defaults: defaults))
+
+        PluginEntry.togglePlugin(id: id, defaults: defaults)
+        let restored = AgentResourcesLoader.loadPlugins(homeDirectory: home, defaults: defaults)
+        #expect(restored.first?.isEnabled == true)
+        #expect(defaults.stringArray(forKey: "disabledPlugins") == ["already-disabled"])
+        #expect(otherDefaults.stringArray(forKey: "disabledPlugins") == ["other-profile-disabled"])
     }
 
     // MARK: - filterEntries
