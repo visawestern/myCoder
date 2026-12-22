@@ -5,7 +5,7 @@ import Foundation
 /// testable — the view adapts its `Message` list into simple role/content
 /// tuples and passes them here.
 package enum ChatHistoryBuilder {
-    package struct Turn: Equatable {
+    package struct Turn: Equatable, Sendable {
         package let role: String       // "user" | "assistant" | "system"
         package let content: String
         package let isFinished: Bool

@@ -3,6 +3,9 @@ import Foundation
 import MyCoderCore
 import MyCoderStorage
 extension MyCoderAPIServer {
+    package typealias ContextPreviewCatalog = @Sendable (SendRoute) async
+        -> (tools: [MCPToolDescriptor], unavailable: [String])
+
     /// POST /api/context-preview {"message": "..."} — runs the REAL context
     /// pipeline for a message without sending it, and returns exactly what the
     /// model would receive, split into the viewer's tabs. This is the live
@@ -15,19 +18,30 @@ extension MyCoderAPIServer {
     /// - Dependencies: `JSONSerialization.jsonObject`, `ContextPreviewService`, `Request`, `ModelParameterResolver.parameters`, `SendRouteResolver.route`, `LocalProviderLogic.load`
     package func handleContextPreview(
         body: String,
-        catalog injected: ((SendRoute) async -> (tools: [MCPToolDescriptor], unavailable: [String]))? = nil
+        isolation: isolated (any Actor)? = #isolation,
+        catalog injected: ContextPreviewCatalog? = nil
     ) async -> String {
-        guard let appState = await Self.mainRead({ currentAppState() }) else {
-            return jsonResponse(["error": "app not ready"])
+        let payload = await Self.contextPreviewPayload(binding: appStateBinding, body: body, catalog: injected)
+        return jsonResponse(payload)
+    }
+
+    /// - Input: the read-only UI binding, requested JSON, and optional synthetic catalog.
+    /// - Output: the newly assembled response dictionary, transferred to the serializer.
+    /// - What: runs the preview without transferring the mutable API server between actors.
+    /// - Dependencies: ContextPreviewService, previewRequest, ChatPanelView.mcpCatalog.
+    private static func contextPreviewPayload(
+        binding: APIServerAppStateBinding,
+        body: String,
+        catalog injected: ContextPreviewCatalog?
+    ) async -> sending [String: Any] {
+        guard await binding.currentAppState() != nil else {
+            return ["error": "app not ready"]
         }
-        // MCP-каталог — из сервисов приложения (книга, п. 3.4); тесты подставляют свой.
-        let mcp = appState.environment.toolServices.mcp
-        let catalog = injected ?? { route in await ChatPanelView.mcpCatalog(for: route, mcp: mcp) }
         guard let data = body.data(using: .utf8),
               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let message = object["message"] as? String,
               !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return jsonResponse(["error": "message is required"])
+            return ["error": "message is required"]
         }
         // The request body may name the project to preview. Without it,
         // fall back to the currently selected workspace so the preview
@@ -36,8 +50,10 @@ extension MyCoderAPIServer {
         // selected workspace).
         let requestedProject = (object["projectPath"] as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard let preview = await previewRequest(message: message, requestedProject: requestedProject, catalog: catalog) else {
-            return jsonResponse(["error": "app not ready"])
+        guard let preview = await previewRequest(
+            binding: binding, message: message, requestedProject: requestedProject, catalog: injected
+        ) else {
+            return ["error": "app not ready"]
         }
         var payload = await ContextPreviewService.run(preview.request)
         // Expose the resolved context window for the selected model so a
@@ -51,21 +67,20 @@ extension MyCoderAPIServer {
         payload["contextWindow"] = windowModel == preview.model
             ? preview.limit : ContextWindowCatalog.limit(for: windowModel)
         payload["selectedModel"] = windowModel
-        return jsonResponse(payload)
+        return payload
     }
 
-    /// - Input: запрос, необязательный путь проекта и каталог MCP маршрута.
+    /// - Input: источник состояния, запрос, необязательный путь проекта и каталог MCP маршрута.
     /// - Output: параметры превью либо nil, если состояние уже недоступно.
     /// - What: снимает настройки до ожидания MCP. Флаг «все инструменты»
     ///   читает без сброса, отправка израсходует его ровно один раз.
     /// - Dependencies: ChatPanelView.turnInstruction, ContextPreviewService.
     @MainActor
-    private func previewRequest(
-        message: String,
-        requestedProject: String,
-        catalog: (SendRoute) async -> (tools: [MCPToolDescriptor], unavailable: [String])
+    private static func previewRequest(
+        binding: APIServerAppStateBinding, message: String, requestedProject: String,
+        catalog: ContextPreviewCatalog?
     ) async -> (request: ContextPreviewService.Request, model: String, limit: Int)? {
-        guard let appState = currentAppState() else { return nil }
+        guard let appState = binding.currentAppState() else { return nil }
         let projectPath = requestedProject.isEmpty
             ? (appState.selectedWorkspace?.path ?? "")
             : requestedProject
@@ -98,7 +113,13 @@ extension MyCoderAPIServer {
         let bridge = appState.databaseBridge
         let archive = appState.environment.promptArchive
         let sessionID = projectPath == (appState.selectedWorkspace?.path ?? "") ? appState.selectedSession?.id : nil
-        let discovery = await catalog(route)
+        // A window switch between the readiness check and this snapshot must
+        // not expose the earlier window's MCP catalog to the current route.
+        let discovery = if let catalog {
+            await catalog(route)
+        } else {
+            await ChatPanelView.mcpCatalog(for: route, mcp: appState.environment.toolServices.mcp)
+        }
         let history = await Task.detached(priority: .utility) { () -> [ChatHistoryBuilder.Turn] in
             guard let sessionID else { return [] }
             let messages = bridge.loadMessages(sessionId: sessionID)
@@ -111,7 +132,7 @@ extension MyCoderAPIServer {
                     isFinished: $0.isFinished
                 ) }
         }.value
-        let buildInstruction = { (plan: LocalQueryPlanResult?) -> String in
+        let buildInstruction: @Sendable (LocalQueryPlanResult?) -> String = { plan in
             ChatPanelView.turnInstruction(
                 route: route, userRules: rules, toolRoot: toolRoot,
                 isProject: isProject, agentMode: agentMode,

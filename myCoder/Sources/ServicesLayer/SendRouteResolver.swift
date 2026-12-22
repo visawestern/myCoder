@@ -6,7 +6,7 @@ import MyCoderStorage
 /// selected provider, so sending adapts to direct / ACP / serve
 /// providers instead of only the MiMo Serve path (fixes the "message sends
 /// nothing" bug). Pure/testable — the send code executes the resolved route.
-package enum SendRoute: Equatable {
+package enum SendRoute: Equatable, Sendable {
     /// ACP-compatible provider (handled by ACPClient).
     case acp
     /// Built-in MiMo Serve transport.

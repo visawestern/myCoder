@@ -20,7 +20,7 @@ package enum ContextPreviewService {
         package let semanticTerms: [String]
     }
 
-    package struct Request {
+    package struct Request: Sendable {
         package let message: String
         package let projectPath: String
         package let isEnabled: Bool
@@ -31,9 +31,9 @@ package enum ContextPreviewService {
         /// Пересобирает инструкцию после планирования: реальная отправка
         /// выбирает harness по «сообщение + план внутренней модели», и превью
         /// обязано показать тот же harness, а не черновик до планирования.
-        package var systemPromptForPlan: ((LocalQueryPlanResult?) -> String)?
+        package let systemPromptForPlan: (@Sendable (LocalQueryPlanResult?) -> String)?
 
-        package init(message: String, projectPath: String, isEnabled: Bool, isPlannerEnabled: Bool, systemPrompt: String, skillsDirectory: URL? = nil, isPlanMode: Bool, systemPromptForPlan: ((LocalQueryPlanResult?) -> String)? = nil) {
+        package init(message: String, projectPath: String, isEnabled: Bool, isPlannerEnabled: Bool, systemPrompt: String, skillsDirectory: URL? = nil, isPlanMode: Bool, systemPromptForPlan: (@Sendable (LocalQueryPlanResult?) -> String)? = nil) {
             self.message = message
             self.projectPath = projectPath
             self.isEnabled = isEnabled

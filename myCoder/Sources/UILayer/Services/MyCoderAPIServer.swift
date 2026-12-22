@@ -4,6 +4,24 @@ import os.log
 
 private let apiLog = OSLog(subsystem: "com.mycoder.app", category: "api")
 
+/// Owns the API server's UI-state lookup on the main actor, independently of
+/// its listener, authorization and connection state.
+@MainActor
+final class APIServerAppStateBinding {
+    var provider: (@MainActor () -> AppState?)?
+
+    nonisolated init() {}
+
+    /// - Input: the injected state provider, if installed.
+    /// - Output: that provider's result, or the production global when none is installed.
+    /// - What: does not replace an explicit nil from the provider with a different window.
+    /// - Dependencies: AppState, __myCoderAppState.
+    func currentAppState() -> AppState? {
+        if let provider { return provider() }
+        return __myCoderAppState
+    }
+}
+
 /// Local HTTP API server for myCoder testing and integration.
 /// Provides endpoints to list providers/models/chats and send messages.
 package final class MyCoderAPIServer {
@@ -44,11 +62,16 @@ package final class MyCoderAPIServer {
     /// nil — при `start()` токен берётся из `apiTokenProvider`
     /// (`MYCODER_API_TOKEN` или `~/.mycoder/api-token`).
     package var apiToken: String?
+    let appStateBinding = APIServerAppStateBinding()
     /// Источник `AppState` для хендлеров. nil — process-wide глобал
     /// `__myCoderAppState` (прод). Тесты подменяют замыканием: чужой suite не
     /// должен видеть и мутировать состояние этого сервера (DI-шов в стиле
     /// `apiTokenProvider`).
-    package var appStateProvider: (@MainActor () -> AppState?)?
+    @MainActor
+    package var appStateProvider: (@MainActor () -> AppState?)? {
+        get { appStateBinding.provider }
+        set { appStateBinding.provider = newValue }
+    }
     /// Состояние приложения, с которым работает этот сервер.
     @MainActor
     /// - Input: нет
@@ -56,8 +79,7 @@ package final class MyCoderAPIServer {
     /// - What: Состояние приложения, с которым работает этот сервер.
     /// - Dependencies: `AppState`
     package func currentAppState() -> AppState? {
-        if let appStateProvider { return appStateProvider() }
-        return __myCoderAppState
+        appStateBinding.currentAppState()
     }
     /// Источник токена для прода. nil из провайдера → все запросы 401.
     package var apiTokenProvider: () -> String? = {
