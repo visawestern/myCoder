@@ -260,12 +260,16 @@ all_domains() {
     defaults domains 2>/dev/null | tr ',' '\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
     if [[ -d "$PREFS_DIR" ]]; then
         # Keep file names intact and avoid spawning one basename process per plist.
-        local file
+        local file plist_pattern="${PREFIX}*.plist"
+        # Only legacy names require scanning every unrelated preference file.
+        if [[ $include_legacy -eq 1 ]]; then
+            plist_pattern='*.plist'
+        fi
         while IFS= read -r -d '' file; do
             file=${file##*/}
             [[ "$file" != *$'\n'* ]] || continue
             printf '%s\n' "${file%.plist}"
-        done < <(find "$PREFS_DIR" -maxdepth 1 -type f -name '*.plist' -print0)
+        done < <(find "$PREFS_DIR" -maxdepth 1 -name "$plist_pattern" -type f -print0)
     fi
 }
 
@@ -321,10 +325,14 @@ case "$answer" in
         ;;
 esac
 
+script_dir="$(cd "$(dirname "$0")" && pwd)"
 failed=0
 for domain in "${domains[@]}"; do
     if defaults delete "$domain" >/dev/null 2>&1; then
         echo "удалён: $domain"
+    elif [[ -f "${PREFS_DIR}/${domain}.plist" ]] &&
+         python3 -B "$script_dir/finish_test_defaults.py" --empty-only "$domain"; then
+        echo "удалён пустой файл: $domain"
     elif [[ -f "${PREFS_DIR}/${domain}.plist" ]]; then
         echo "не удалось удалить: $domain" >&2
         failed=$((failed + 1))

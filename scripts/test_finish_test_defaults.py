@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 import plistlib
 import tempfile
 import unittest
@@ -8,6 +11,22 @@ from finish_test_defaults import finish
 
 
 class CleanupTests(unittest.TestCase):
+    def test_manual_fallback_only_deletes_empty_uuid_plists(self):
+        with tempfile.TemporaryDirectory() as home:
+            prefs = Path(home) / 'Library/Preferences'
+            prefs.mkdir(parents=True)
+            script = Path(__file__).with_name('finish_test_defaults.py')
+            domain = f'com.mycoder.tests.manual.{str(uuid4()).upper()}'
+            for name, value, remove in [(domain, {}, True), (domain, {'key': 1}, False),
+                                        ('com.mycoder.tests.unknown', {}, False)]:
+                file = prefs / (name + '.plist')
+                file.write_bytes(plistlib.dumps(value))
+                result = subprocess.run([sys.executable, str(script), '--empty-only', name],
+                                        env={**os.environ, 'HOME': home})
+                self.assertEqual(result.returncode == 0, remove)
+                self.assertEqual(file.exists(), not remove)
+
+
     def test_only_registered_empty_test_domains_are_removed(self):
         with tempfile.TemporaryDirectory() as tmp:
             markers = Path(tmp) / 'markers'
