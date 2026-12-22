@@ -33,6 +33,7 @@ HEX_SHA = re.compile(r"[0-9a-f]{40}")
 CHUNK_FILE = re.compile(r"chunk-([0-9]{4})\.count")
 SWIFT_LOCATION = re.compile(r"(\([^()\s/]*\))/[^\r\n]+\.swift:[1-9]\d*:[1-9]\d*$")
 FRAMEWORKS = {"swift-testing", "xctest"}
+NATIVE_FEED = "myCoderTests.ChatFeedBodyIsolationTests/"
 # SwiftPM reads these inputs even if they are Git-ignored. Keep the
 # project and vendored package boundaries aligned with diff-coverage.sh.
 # Build and report directories are outside these paths.
@@ -217,11 +218,13 @@ def file_digest(path):
     return digest.hexdigest()
 
 
-def check_watchdog(report, stem, worker, kind, selector):
+def check_watchdog(report, stem, worker, kind, selector, *, isolated=False):
     path = report / (stem + ".log")
     watchdog = lines(report / (stem + ".watchdog"))
     framework = "--disable-xctest" if kind == "swift-testing" else "--disable-swift-testing"
     command_tail = f" {framework} --disable-sandbox --filter {selector}"
+    if isolated:
+        command_tail += " --no-parallel"
     if kind == "swift-testing":
         command_tail += f" --xunit-output {report / (stem + '.xml')}"
     start_prefix = r"watchdog: start pid=[1-9][0-9]* timeout=[0-9]+s stall=[0-9]+s log="
@@ -266,6 +269,10 @@ def inspect_report(report):
               "xctest_skipped": 0, "swift_testing_skipped": 0}
     planned = []
     skipped = set()
+    markers = set(report.glob("chunk-*.isolated"))
+    isolated_run = None
+    ordinary_workers = set()
+    last_ordinary_end = 0
     for count_file in count_files:
         chunk = CHUNK_FILE.fullmatch(count_file.name)[1]
         stem = f"chunk-{chunk}"
@@ -288,10 +295,26 @@ def inspect_report(report):
         if (len(timing) != 3 or any(not value.isdecimal() for value in timing)
                 or int(timing[0]) < 1 or int(timing[2]) < int(timing[1])):
             raise Incomplete(f"invalid timing: {chunk}")
-        check_watchdog(report, stem, int(timing[0]), kind, filters[0])
+        worker, started, finished = map(int, timing)
+        marker = report / (stem + ".isolated")
+        isolated = any(identity.startswith(NATIVE_FEED) for identity in plan)
+        if isolated:
+            if (isolated_run is not None or kind != "swift-testing"
+                    or not all(identity.startswith(NATIVE_FEED) for identity in plan)
+                    or marker not in markers or lines(marker) != ["native UI"]):
+                raise Incomplete(f"invalid or missing isolated native feed shard: {stem}")
+            isolated_run = worker, started
+            required.append(marker)
+            markers.remove(marker)
+        else:
+            ordinary_workers.add(worker)
+            last_ordinary_end = max(last_ordinary_end, finished)
+        check_watchdog(report, stem, worker, kind, filters[0], isolated=isolated)
         if kind == "swift-testing":
             path = report / (stem + ".xml")
             skipped_here = check_xml(path, plan)
+            if isolated and skipped_here:
+                raise Incomplete(f"isolated native feed test was skipped: {stem}")
             result["swift_testing_skipped"] += len(skipped_here)
             required.append(path)
         else:
@@ -300,6 +323,14 @@ def inspect_report(report):
         skipped.update(skipped_here)
         planned.extend(plan)
         result[kind] += len(plan)
+    if markers:
+        raise Incomplete("unexpected isolated shard marker")
+    if isolated_run is not None:
+        worker, started = isolated_run
+        # Receipts use whole seconds. The post-join worker may start in the
+        # same second as the last ordinary shard, but never before it.
+        if worker in ordinary_workers or started < last_ordinary_end:
+            raise Incomplete("isolated native feed shard did not follow ordinary workers")
     if Counter(discovered) != Counter(planned) or not all(result[kind] for kind in FRAMEWORKS):
         raise Incomplete("full discovery must match the shard plan in both frameworks")
     if result["xctest"] == result["xctest_skipped"] or result["swift-testing"] == result["swift_testing_skipped"]:

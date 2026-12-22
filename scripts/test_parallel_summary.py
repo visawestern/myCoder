@@ -13,6 +13,7 @@ from xml.etree import ElementTree
 DRIVER = Path(__file__).with_name("test-parallel.sh").read_text(encoding="utf-8")
 PLANNER = DRIVER.split("<<'PY' || exit 1\n", 1)[1].split("\nPY\n", 1)[0]
 WORKER = "run_chunk() {" + DRIVER.split("run_chunk() {", 1)[1].split("\npids=", 1)[0]
+SCHEDULER = "pids=" + DRIVER.split("\npids=", 1)[1].split("\ndefaults_cleanup_failed=", 1)[0]
 
 WIDTH_POLICY = 'swift_testing_width=""' + DRIVER.split(
     'swift_testing_width=""', 1
@@ -25,6 +26,7 @@ FIRST = "FixtureTests.First/one()"
 SECOND = "FixtureTests.Second/two(_:)"
 XC_FIRST = "FixtureTests.First/testA"
 XC_SECOND = "FixtureTests.Second/testB"
+NATIVE_FEED = "myCoderTests.ChatFeedBodyIsolationTests/providerConnectivityDoesNotRebuildFeed()"
 
 
 def xctest_case(event, status="passed", start="started."):
@@ -210,6 +212,104 @@ class ParallelTestSummaryTests(unittest.TestCase):
             self.assertEqual((root / "chunk-0002.ids").read_text().splitlines(),
                              ["FixtureTests.Mixed/testXCTest"])
             self.assertEqual((root / "chunk-0002.count").read_text(), "1")
+
+    def test_native_feed_planner_reserves_only_the_exact_suite_and_preserves_inventory(self):
+        foreign = NATIVE_FEED.replace("myCoderTests", "OthermyCoderTests", 1)
+        lookalike = NATIVE_FEED.replace("ChatFeedBodyIsolationTests/", "ChatFeedBodyIsolationTestsExtra/")
+        second_native = NATIVE_FEED.replace("providerConnectivityDoesNotRebuildFeed()", "futureCheck()")
+        inventory = (FIRST, NATIVE_FEED, SECOND, second_native, foreign, lookalike, XC_FIRST)
+        with tempfile.TemporaryDirectory(prefix="mycoder-feed-partition-") as directory:
+            root = Path(directory)
+            listing = root / "list.txt"
+            records = [item + "/Chat Feed.swift:23:6" if item == NATIVE_FEED else item for item in inventory]
+            listing.write_text("\n".join(records) + "\n", encoding="utf-8")
+            subprocess.run([sys.executable, "-B", "-c", PLANNER, str(listing), "1", "", directory],
+                           check=True, capture_output=True, text=True, timeout=10)
+            marker, = root.glob("chunk-*.isolated")
+            native = marker.stem.removeprefix("chunk-")
+            self.assertEqual(marker.read_text(), "native UI\n")
+            self.assertEqual((root / f"chunk-{native}.ids").read_text().splitlines(),
+                             [NATIVE_FEED, second_native])
+            self.assertEqual((root / f"chunk-{native}.count").read_text(), "2")
+            planned = [item for path in root.glob("chunk-*.ids") for item in path.read_text().splitlines()]
+            self.assertCountEqual(planned, inventory)
+            kind, native_filter = (root / "queue" / native).read_text().splitlines()
+            self.assertEqual(kind, "swift-testing")
+            self.assertEqual([value for value in inventory if re.search(native_filter, value)],
+                             [NATIVE_FEED, second_native])
+
+    def test_native_feed_has_later_standalone_receipt_and_cannot_be_skipped(self):
+        for outcome in ("passed", "skipped"):
+            with self.subTest(outcome=outcome), tempfile.TemporaryDirectory(
+                    prefix="mycoder-feed-standalone-") as directory:
+                root = Path(directory)
+                (root / "queue").mkdir()
+                (root / "claimed").mkdir()
+                (root / "chunk-0002.isolated").write_text("native UI\n", encoding="utf-8")
+                for index, identity, status in (("0001", FIRST, "passed"), ("0002", NATIVE_FEED, outcome)):
+                    selector = "^" + re.escape(identity.split("/", 1)[0] + "/")
+                    (root / "queue" / index).write_text(f"swift-testing\n{selector}\n", encoding="utf-8")
+                    (root / f"chunk-{index}.count").write_text("1", encoding="utf-8")
+                    (root / f"chunk-{index}.ids").write_text(identity + "\n", encoding="utf-8")
+                    (root / f"chunk-{index}.fixture.xml").write_text(xunit([(identity, status)]), encoding="utf-8")
+                command = root / "test-watchdog.sh"
+                command.write_text(
+                    '#!/bin/bash\nset -eu\n'
+                    'serial=0\n'
+                    'for arg in "$@"; do\n'
+                    '  xml="$arg"\n'
+                    '  if [ "$arg" = --no-parallel ]; then serial=$((serial + 1)); fi\n'
+                    'done\n'
+                    'if [ -f "${xml%.xml}.isolated" ]; then\n'
+                    '  test "$serial" -eq 1\n'
+                    '  test -f "$OUT/ordinary-finished"\n'
+                    '  test -f "$OUT/chunk-0001.time"\n'
+                    '  test -f "$OUT/chunk-0001.exit"\n'
+                    '  printf "isolated\n" >>"$OUT/stage-order"\n'
+                    'else\n'
+                    '  test "$serial" -eq 0\n'
+                    '  printf "parallel\n" >>"$OUT/stage-order"\n'
+                    '  : >"$OUT/ordinary-finished"\n'
+                    'fi\n'
+                    'printf "%s %s\n" "$WATCHDOG_STALL" "$WATCHDOG_TIMEOUT" >>"$OUT/timeouts"\n'
+                    'printf "fixture receipt\n" >"$WATCHDOG_LOG"\n'
+                    'cp "${xml%.xml}.fixture.xml" "$xml"\n',
+                    encoding="utf-8")
+                command.chmod(0o755)
+                env = {**os.environ, "OUT": directory, "TMPROOT": directory, "SCRIPT_DIR": directory,
+                       "MODE": "ignore-lock", "STALL": "180", "TIMEOUT": "1800"}
+                subprocess.run(
+                    ["bash", "-uc", WORKER + "\nworkers=1\n" + SCHEDULER],
+                    check=True, env=env, capture_output=True, text=True, timeout=10)
+                self.assertEqual((root / "stage-order").read_text().splitlines(), ["parallel", "isolated"])
+                self.assertEqual((root / "timeouts").read_text().splitlines(), ["180 1800", "180 1800"])
+                self.assertEqual(list((root / "queue").iterdir()), [])
+                self.assertEqual((root / "chunk-0001.time").read_text().split()[0], "1")
+                self.assertEqual((root / "chunk-0002.time").read_text().split()[0], "2")
+                self.assertTrue((root / "claimed/0002").is_file())
+                for index in ("0001", "0002"):
+                    self.assertEqual((root / f"chunk-{index}.exit").read_text().strip(), "0")
+                result = subprocess.run([sys.executable, "-B", "-c", SUMMARY, directory, "1", "1"],
+                                        capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0 if outcome == "passed" else 1, result.stdout)
+                if outcome == "skipped":
+                    self.assertIn("нативная проверка ленты пропущена", result.stdout)
+                else:
+                    native = root / "chunk-0002.isolated"
+                    for bad_name in ("chunk-0001.isolated", "chunk-9999.isolated", native.name):
+                        with self.subTest(marker=bad_name):
+                            bad_marker = root / bad_name
+                            if bad_marker == native:
+                                native.unlink()
+                            else:
+                                bad_marker.write_bytes(native.read_bytes())
+                            result = subprocess.run(
+                                [sys.executable, "-B", "-c", SUMMARY, directory, "1", "1"],
+                                capture_output=True, text=True, timeout=10)
+                            self.assertEqual(result.returncode, 1, result.stdout)
+                            self.assertIn("нативная проверка ленты не запланирована отдельно", result.stdout)
+                            if bad_marker != native:
+                                bad_marker.unlink()
 
     def test_planner_preserves_unicode_suite_and_global_test_ids(self):
         discovered = (

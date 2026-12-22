@@ -10,7 +10,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from verify_parallel_series import check_checkout, execute_series, Incomplete, inspect_report, run_driver
+from verify_parallel_series import (
+    check_checkout, execute_series, Incomplete, inspect_report, recheck_archive, run_driver,
+)
 
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -34,6 +36,8 @@ elif args[:3] == ["test", "list", "--skip-build"]:
     extra = "Other" if Path(".build/changed-census").exists() else "Fixture"
     print("FixtureTests.Demo/asyncTest()/Tests/Demo.swift:42:10")
     print(f"{extra}Tests.Demo/testSync")
+    if Path(".build/native-feed").exists():
+        print("myCoderTests.ChatFeedBodyIsolationTests/providerConnectivityDoesNotRebuildFeed()")
 else:
     raise SystemExit(f"unexpected Swift arguments: {args}")
 """
@@ -51,7 +55,22 @@ if Path(".build/timeout").exists():
     print("watchdog: TIMEOUT 1800s reached")
     raise SystemExit(124)
 skip_all = Path(".build/skip-all").exists()
-if "--disable-xctest" in sys.argv:
+selector = sys.argv[sys.argv.index("--filter") + 1]
+isolated = selector == r"^myCoderTests\.ChatFeedBodyIsolationTests/"
+assert sys.argv.count("--no-parallel") == int(isolated), sys.argv
+if isolated:
+    report = Path(sys.argv[sys.argv.index("--xunit-output") + 1])
+    assert len(list(report.parent.glob("chunk-*.time"))) == 2
+    assert len(list(report.parent.glob("chunk-*.exit"))) == 2
+    report.write_text(
+        '<testsuites><testsuite name="TestResults" tests="1" skipped="0" failures="0" errors="0">'
+        '<testcase classname="myCoderTests.ChatFeedBodyIsolationTests" '
+        'name="providerConnectivityDoesNotRebuildFeed()" time="0.001"/>'
+        '</testsuite></testsuites>'
+    )
+    log.write_text("◇ Test providerConnectivityDoesNotRebuildFeed() started.\n"
+                   "✔ Test providerConnectivityDoesNotRebuildFeed() passed after 0.001 seconds.\n")
+elif "--disable-xctest" in sys.argv:
     report = Path(sys.argv[sys.argv.index("--xunit-output") + 1])
     report.write_text(
         '<testsuites><testsuite name="TestResults" tests="0" skipped="1" failures="0" errors="0">'
@@ -146,6 +165,79 @@ class ParallelSeriesTests(unittest.TestCase):
             self.assertEqual((attempt["xctest"], attempt["swift-testing"]), (1, 1))
             self.assertEqual(attempt["driver_exit"], 0)
             self.assertIn("list.txt", attempt["evidence_sha256"])
+
+    def test_separate_native_feed_is_archived_and_cannot_certify_tampered_receipts(self):
+        (self.root / ".build/native-feed").touch()
+        with patch("verify_parallel_series.ATTEMPTS", 1):
+            archive, result = self.series()
+        self.assertEqual(result["status"], "passed", result)
+        attempt, = result["attempts"]
+        self.assertEqual((attempt["xctest"], attempt["swift-testing"], attempt["shards"]), (1, 2, 3))
+        report = archive / "attempt-01/report"
+        marker, = report.glob("chunk-*.isolated")
+        self.assertEqual(attempt["evidence_sha256"][marker.name], sha256(marker.read_bytes()).hexdigest())
+        xml, watchdog, timing = (marker.with_suffix(suffix) for suffix in (".xml", ".watchdog", ".time"))
+        ordinary = [path for path in sorted(report.glob("chunk-*.time")) if path != timing]
+        self.assertEqual(len(ordinary), 2)
+        worker, start, end = map(int, timing.read_text().split())
+        self.assertTrue(all(int(path.read_text().split()[0]) != worker for path in ordinary))
+        self.assertGreaterEqual(start, max(int(path.read_text().split()[2]) for path in ordinary))
+        self.assertTrue(all("--no-parallel" not in path.with_suffix(".watchdog").read_text()
+                            for path in ordinary))
+        self.assertIn("--no-parallel --xunit-output", watchdog.read_text())
+        recheck_archive(archive, result["attempts"])
+
+        old_marker, old_watchdog, old_xml, old_timing = (
+            path.read_bytes() for path in (marker, watchdog, xml, timing)
+        )
+        skipped_xml = old_xml.replace(b'tests="1" skipped="0"', b'tests="0" skipped="1"').replace(
+            b' time="0.001"/>', b'><skipped/></testcase>')
+        skipped_watchdog = old_watchdog.replace(sha256(old_xml).hexdigest().encode(),
+                                               sha256(skipped_xml).hexdigest().encode())
+        stray = ordinary[0].with_suffix(".isolated")
+        stale_worker = int(ordinary[0].read_text().split()[0])
+        stale_watchdog = old_watchdog.replace(f"/{worker}/build".encode(), f"/{stale_worker}/build".encode())
+        controls = (
+            ("missing marker", "isolated native feed shard", {marker: None}),
+            ("invalid marker", "isolated native feed shard", {marker: b"not native"}),
+            ("stray marker", "unexpected isolated shard marker", {stray: old_marker}),
+            ("orphan marker", "unexpected isolated shard marker", {report / "chunk-9999.isolated": old_marker}),
+            ("lost flag", "watchdog receipt", {watchdog: old_watchdog.replace(b" --no-parallel", b"")}),
+            ("skipped with valid digest", "native feed test was skipped", {xml: skipped_xml,
+                                                                           watchdog: skipped_watchdog}),
+            ("overlap", "did not follow ordinary workers", {timing: f"{worker} 0 {end}\n".encode()}),
+            ("same worker", "did not follow ordinary workers", {timing: f"{stale_worker} {start} {end}\n".encode(),
+                                                                  watchdog: stale_watchdog}),
+        )
+        for label, error, files in controls:
+            with self.subTest(label=label):
+                original = {path: path.read_bytes() if path.exists() else None for path in files}
+                try:
+                    for path, changed in files.items():
+                        if changed is None:
+                            path.unlink()
+                        else:
+                            path.write_bytes(changed)
+                    with self.assertRaisesRegex(Incomplete, error):
+                        inspect_report(report)
+                    with self.assertRaisesRegex(Incomplete, "attempt evidence changed"):
+                        recheck_archive(archive, result["attempts"])
+                finally:
+                    for path, before in original.items():
+                        if before is None:
+                            path.unlink()
+                        else:
+                            path.write_bytes(before)
+        self.assertEqual(timing.read_bytes(), old_timing)
+        # The same parsed marker with different bytes still cannot replace
+        # its previously archived receipt.
+        marker.write_bytes(old_marker.rstrip(b"\n"))
+        self.assertNotEqual(inspect_report(report)["evidence_sha256"][marker.name],
+                            attempt["evidence_sha256"][marker.name])
+        with self.assertRaisesRegex(Incomplete, "attempt evidence changed"):
+            recheck_archive(archive, result["attempts"])
+        marker.write_bytes(old_marker)
+        recheck_archive(archive, result["attempts"])
 
     def test_replay_refuses_existing_attempt_instead_of_overwriting(self):
         def replay(root, attempt, env):

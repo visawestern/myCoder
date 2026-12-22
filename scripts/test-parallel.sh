@@ -212,16 +212,22 @@ size = max(1, total // max(1, shards * 6))
 # Порция содержит тесты одной библиотеки: процесс запускает только её
 # (--disable-xctest / --disable-swift-testing). Иначе SwiftPM в каждой
 # порции перечисляет XCTest-классы и гоняет XCTest с пустым выбором.
+# This mounted AppKit suite asserts zero unexpected feed evaluations.
+# A dedicated process prevents unrelated suites from sharing its UI event loop.
+isolated = ("swift-testing", "myCoderTests.ChatFeedBodyIsolationTests/")
 chunks = []
 for kind in ("swift-testing", "xctest"):
     cur, n = [], 0
-    for key, cnt in sorted(((k, c) for k, c in groups.items() if k[0] == kind), key=lambda kv: -kv[1]):
+    for key, cnt in sorted(((k, c) for k, c in groups.items() if k[0] == kind and k != isolated),
+                           key=lambda kv: -kv[1]):
         cur.append(key); n += cnt
         if n >= size:
             chunks.append((n, kind, cur)); cur, n = [], 0
     if cur:
         chunks.append((n, kind, cur))
 chunks.sort(key=lambda c: -c[0])
+if isolated in groups:
+    chunks.append((groups[isolated], isolated[0], [isolated]))
 os.makedirs(f"{out}/queue", exist_ok=True)
 for i, (cnt, kind, keys) in enumerate(chunks, 1):
     with open(f"{out}/queue/{i:04d}", "w", encoding="utf-8") as f:
@@ -235,6 +241,9 @@ for i, (cnt, kind, keys) in enumerate(chunks, 1):
         f.write(str(cnt))
     with open(f"{out}/chunk-{i:04d}.ids", "w", encoding="utf-8") as f:
         f.writelines(test_id + "\n" for key in keys for test_id in ids[key])
+    if keys == [isolated]:
+        with open(f"{out}/chunk-{i:04d}.isolated", "w", encoding="utf-8") as f:
+            f.write("native UI\n")
 xc = sum(c for c, k, _ in chunks if k == "xctest")
 print(f"{total} тестов ({xc} XCTest) в {len(groups)} группах → {len(chunks)} порций на {shards} процессов")
 PY
@@ -243,13 +252,16 @@ PY
 # Не ждём старта и не клонируем .build для процессов без работы.
 chunk_count=0
 for count_file in "$OUT"/chunk-*.count; do
-    if [ -f "$count_file" ]; then chunk_count=$((chunk_count + 1)); fi
+    if [ -f "$count_file" ] && [ ! -f "${count_file%.count}.isolated" ]; then
+        chunk_count=$((chunk_count + 1))
+    fi
 done
 workers="$SHARDS"
 if [ "$workers" -gt "$chunk_count" ]; then workers="$chunk_count"; fi
-if [ "$workers" -gt 0 ] && [ "$workers" -lt "$SHARDS" ]; then
-    echo "━━━ Запуск $workers процессов вместо $SHARDS: порций $chunk_count"
+if [ "$workers" -lt "$SHARDS" ]; then
+    echo "━━━ Запуск $workers обычных процессов вместо $SHARDS: порций $chunk_count"
     SHARDS="$workers"
+    [ "$SHARDS" -gt 0 ] || SHARDS=1
 fi
 
 mkdir -p "$OUT/claimed"
@@ -302,8 +314,9 @@ run_chunk() {
 }
 
 run_attempt() {
-    local chunk="$1" xml="$OUT/chunk-$1.xml" chunk_tmp="$3"
-    if [ "$2" = "swift-testing" ]; then
+    local chunk="$1" kind="$2" xml="$OUT/chunk-$1.xml" chunk_tmp="$3"
+    shift 3
+    if [ "$kind" = "swift-testing" ]; then
         # Ordinary reruns clear an old report. The private series watchdog
         # instead refuses and preserves any pre-existing artifact.
         if [ -z "${series_attempt:-}" ] && ! rm -f -- "$xml"; then
@@ -311,20 +324,33 @@ run_attempt() {
             echo 1 >"$OUT/chunk-$chunk.exit"
             return
         fi
-        run_chunk "$chunk" "$chunk_tmp" --xunit-output "$xml"
+        run_chunk "$chunk" "$chunk_tmp" "$@" --xunit-output "$xml"
     else
         run_chunk "$chunk" "$chunk_tmp"
     fi
 }
 
+chunk_matches_phase() {
+    if [ -f "$OUT/chunk-$2.isolated" ]; then
+        [ "$1" = "isolated" ]
+    else
+        [ "$1" = "parallel" ]
+    fi
+}
+
 worker() {
-    local w="$1" c t0 kind
+    local w="$1" phase="${2:-parallel}" c t0 kind
     local extra only has_work=0
+    local -a test_flags=()
+    if [ "$phase" = "isolated" ]; then test_flags+=(--no-parallel); fi
     # Первый процесс запускается сразу, остальные по-прежнему разнесены
     # на секунду: одновременные cp -cR .build — шторм метаданных.
-    if [ "$w" -gt 1 ]; then sleep "$((w - 1))"; fi
+    if [ "$phase" = "parallel" ] && [ "$w" -gt 1 ]; then sleep "$((w - 1))"; fi
     for c in "$OUT"/queue/[0-9]*; do
-        if [ -f "$c" ]; then has_work=1; break; fi
+        if [ -f "$c" ] && chunk_matches_phase "$phase" "${c##*/}"; then
+            has_work=1
+            break
+        fi
     done
     [ "$has_work" -eq 1 ] || return 0
     local setup_log="$OUT/worker-$w.setup.log" build="$TMPROOT/$w/build"
@@ -344,6 +370,7 @@ worker() {
         extra="--scratch-path=$build"
     fi
     for c in $(ls "$OUT/queue"); do
+        chunk_matches_phase "$phase" "$c" || continue
         # mv атомарен: порцию получает ровно один процесс.
         mv "$OUT/queue/$c" "$OUT/claimed/$c" 2>/dev/null || continue
         t0=$(date +%s)
@@ -352,7 +379,7 @@ worker() {
         # Console output may be incomplete after a crash or forced stop.
         # A missing start line is not proof that no tests ran. Keep the
         # original exit code, test log and watchdog log for either framework.
-        run_attempt "$c" "$kind" "$TMPROOT/$w/$c"
+        run_attempt "$c" "$kind" "$TMPROOT/$w/$c" ${test_flags[@]+"${test_flags[@]}"}
         echo "$w $t0 $(date +%s)" >"$OUT/chunk-$c.time"
         echo "  порция $c: код $(cat "$OUT/chunk-$c.exit"), $(( $(date +%s) - t0 )) с, процесс $w"
     done
@@ -375,6 +402,9 @@ for p in $pids; do
     w=$((w + 1))
     wait "$p" || worker_errors="$worker_errors $w:$?"
 done
+# The native probe needs its own process with no other shard still running.
+isolated_worker=$((workers + 1))
+( worker "$isolated_worker" isolated ) || worker_errors="$worker_errors $isolated_worker:$?"
 scratch_cleanup_safe=1
 defaults_cleanup_failed=0
 if compgen -G "$TMPROOT/com.mycoder.tests.*" >/dev/null; then
@@ -392,6 +422,7 @@ import glob, math, os, re, sys
 from collections import Counter
 from xml.etree import ElementTree
 out, shards, wall = sys.argv[1], int(sys.argv[2]), max(1, int(sys.argv[3]))
+native_feed = "myCoderTests.ChatFeedBodyIsolationTests/"
 st_start = re.compile(r'^◇ Test (.+?) started\.')
 st_end = re.compile(r'^[✔✘➜↷] Test (.+) (?:passed|failed)(?: after [0-9.]+ seconds\b.*|\.?)$')
 st_skip = re.compile(r'^[✔✘➜↷] Test ("(?:\\.|[^"\\])*"|.+?) skipped(?:[.:].*)?$')
@@ -408,6 +439,7 @@ def swift_report(stem, expected_count):
     planned = read(stem + ".ids").splitlines()
     if not planned or str(len(planned)) != expected_count or len(set(planned)) != len(planned):
         return 0, 0, "отсутствует или повреждён план идентификаторов Swift Testing"
+    isolated = any(test.startswith(native_feed) for test in planned)
     try:
         root = ElementTree.parse(stem + ".xml").getroot()
     except (OSError, ElementTree.ParseError):
@@ -456,6 +488,8 @@ def swift_report(stem, expected_count):
         missing = list((plan - results).elements())[:3]
         extra = list((results - plan).elements())[:3]
         return completed, failed_cases, f"идентификаторы xUnit не совпадают с планом: нет {missing}, лишние {extra}"
+    if isolated and skipped:
+        return completed, failed_cases, "нативная проверка ленты пропущена"
     if (failed_cases or suite.get("tests") != str(completed - skipped) or suite.get("skipped") != str(skipped)
             or suite.get("failures") != "0" or suite.get("errors") != "0"):
         return completed, failed_cases, "счётчики xUnit Swift Testing не подтверждают полный успешный прогон"
@@ -633,6 +667,23 @@ for log in sorted(glob.glob(f"{out}/chunk-[0-9][0-9][0-9][0-9].log")):
 slow = [(t, n) for t, n in slow if not st_run.match(n)]
 left = len(os.listdir(f"{out}/queue")) if os.path.isdir(f"{out}/queue") else 0
 planned = {os.path.basename(p).split("-")[1].split(".")[0] for p in glob.glob(f"{out}/chunk-*.count")}
+required_markers = set()
+for c in sorted(planned):
+    stem = f"{out}/chunk-{c}"
+    ids = read(stem + ".ids").splitlines()
+    native_ids = [identity for identity in ids if identity.startswith(native_feed)]
+    if native_ids:
+        required_markers.add(stem + ".isolated")
+        claim = read(f"{out}/claimed/{c}").splitlines()
+        if native_ids != ids or claim[:1] != ["swift-testing"]:
+            bad = True
+            res.append(f"порция {c}: нативная проверка ленты не запланирована отдельно")
+actual_markers = set(glob.glob(f"{out}/chunk-*.isolated"))
+if len(required_markers) > 1 or actual_markers != required_markers or any(
+        os.path.islink(path) or not os.path.isfile(path) or read(path) != "native UI"
+        for path in required_markers):
+    bad = True
+    res.append("нативная проверка ленты не запланирована отдельно: отсутствует или лишняя метка порции")
 missing = sorted(planned - {c for _, c, _ in chunk_times})
 for c in missing:
     if not os.path.isfile(f"{out}/claimed/{c}"):
