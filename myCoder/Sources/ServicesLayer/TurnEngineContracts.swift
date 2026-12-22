@@ -56,7 +56,7 @@ package enum TurnApprovalVerdict: Equatable, Sendable {
 
 /// Одобрение вызовов инструментов (книга, п. 3.1): UI-реализация (карточка в
 /// чате) или авто-одобрение в тестах/API.
-package protocol TurnApprovalGate {
+package protocol TurnApprovalGate: Sendable {
     /// - Input: имя инструмента и нормализованные аргументы.
     /// - Output: разрешение или отказ с причиной для модели.
     /// - What: единственная точка решения об одобрении.
