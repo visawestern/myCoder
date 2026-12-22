@@ -65,12 +65,13 @@ extension ChatPanelView {
     /// - Input: панель.
     /// - Output: панель с алертом повторной отправки и шитом капчи.
     /// - What: показ модальных окон панели.
-    /// - Dependencies: `retryConfirmation`, `confirmRetrySend`, `WebCaptchaSolverView`.
+    /// - Dependencies: `retryDialog`, `confirmRetrySend`, `WebCaptchaSolverView`.
     package func chatPresentations<Content: View>(_ content: Content) -> some View {
+        let presentedRetry = retryDialog.current
         let resendAlertBinding = Binding<Bool>(
-            get: { retryConfirmation != nil },
+            get: { retryDialog.isPresenting(presentedRetry?.id) },
             set: { newValue in
-                if !newValue { retryConfirmation = nil }
+                if !newValue, let id = presentedRetry?.id { retryDialog.take(matching: id) }
             }
         )
         let limitAlertBinding = Binding<Bool>(
@@ -87,11 +88,16 @@ extension ChatPanelView {
             }
         )
         return content
-            .alert(L.t(AppLocalizationKey.locResendTitle), isPresented: resendAlertBinding) {
-                Button(L.t(AppLocalizationKey.locCancel), role: .cancel) { retryConfirmation = nil }
-                Button(L.t(AppLocalizationKey.locResendConfirm)) { confirmRetrySend() }
-            } message: {
-                Text(retryConfirmation?.prompt ?? "")
+            .alert(L.t(AppLocalizationKey.locResendTitle),
+                   isPresented: resendAlertBinding, presenting: presentedRetry) { presented in
+                Button(L.t(AppLocalizationKey.locCancel), role: .cancel) {
+                    retryDialog.take(matching: presented.id)
+                }
+                Button(L.t(AppLocalizationKey.locResendConfirm)) {
+                    confirmRetrySend(presentedID: presented.id)
+                }
+            } message: { presented in
+                Text(verbatim: presented.prompt)
             }
             .alert(L.t("Provider cuts replies"), isPresented: limitAlertBinding) {
                 Button(L.t("Later"), role: .cancel) { outputLimitWarningMessage = nil }

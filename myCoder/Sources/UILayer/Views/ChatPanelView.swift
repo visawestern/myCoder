@@ -81,7 +81,7 @@ package struct ChatPanelView: View {
     /// 2026-12-03: remove all auto-attachment from the chat).
     /// Ожидающее подтверждение повтора отправки (owner directive
     /// 2026-12-03: перед отправкой спрашиваем).
-    @State package var retryConfirmation: RetryConfirmation?
+    @State package var retryDialog = ChatRetryDialog()
     /// Текст карточки «провайдер режет ответы» (п. 1.1).
     @State package var outputLimitWarningMessage: String?
     @State package var outputLimitModelParametersScope: ModelParametersOpenScope?

@@ -77,8 +77,10 @@ extension ChatPanelView {
     /// - Output: нет
     /// - What: «Повторить отправку»: переспрашивает запрос, на который дан этот ответ. Перед отправкой — вопрос пользователю, и отправка идёт через ОЧЕРЕДЬ (owner directive 2026-12-03): повтор не должен начинать ход, пока идёт другой.
     /// - Dependencies: `MessageEditLogic.draft`, `MessageSendValidation.canSend`, `RetryConfirmation`
+    @MainActor
     package func retryAssistantMessage(messageID: String) {
-        guard let index = messageStore.messages.firstIndex(where: { $0.id == messageID }) else { return }
+        guard let visit = currentRetryDialogVisit(),
+              let index = messageStore.messages.firstIndex(where: { $0.id == messageID }) else { return }
         for i in (0..<index).reversed() where messageStore.messages[i].role == .user {
             let prompt = messageStore.messages[i]
             // Подтверждение перед отправкой: повтор тратит ход модели, а
@@ -89,31 +91,47 @@ extension ChatPanelView {
                 images: preview.images,
                 files: preview.files
             ) else { return }
-            retryConfirmation = RetryConfirmation(
+            retryDialog.offer(RetryConfirmation(
                 messageID: prompt.id,
+                visit: visit,
                 prompt: preview.text,
                 files: preview.files,
                 images: preview.images
-            )
+            ))
             return
         }
     }
 
+    /// - Input: the panel's current selection and visible feed.
+    /// - Output: comparable visit receipt while the writable chat agrees with the feed.
+    /// - What: rejects A → B → A and a replaced panel/workspace before an alert action can dispatch.
+    /// - Dependencies: MessageStore.partsHydrationVisitID, SessionRecordsState, WorkspaceTabsState.
+    @MainActor
+    private func currentRetryDialogVisit() -> RetryDialogVisit? {
+        guard let sessionID = messageStore.currentSessionID, !sessionID.isEmpty,
+              appState.selectedSessionID == sessionID,
+              SubagentChatAccessLogic.canCompose(appState.selectedSession) else { return nil }
+        return RetryDialogVisit(sessionID: sessionID, feed: ObjectIdentifier(messageStore),
+                               feedVisit: messageStore.partsHydrationVisitID,
+                               selectionEpoch: appState.sessionRecords.selectionEpoch,
+                               workspaceVisit: appState.tabs.workspaceSelectionGeneration)
+    }
+
     /// Подтверждённый повтор: отправляем запрос через очередь, а не мимо.
     @MainActor
-    /// - Input: нет
-    /// - Output: нет
-    /// - What: Подтверждённый повтор: отправляем запрос через очередь, а не мимо.
-    /// - Dependencies: `RetryPrompt`, `MessageType`
-    package func confirmRetrySend() {
-        guard let confirmation = retryConfirmation else { return }
-        retryConfirmation = nil
+    /// - Input: receipt of the modal the user confirmed.
+    /// - Output: none.
+    /// - What: accepts only the shown prompt, once, and preserves the send queue.
+    /// - Dependencies: `ChatRetryDialog.take`, `RetryPrompt`, `MessageType`.
+    package func confirmRetrySend(presentedID: RetryConfirmation.ID) {
+        let visit = currentRetryDialogVisit()
+        guard let confirmation = retryDialog.confirm(matching: presentedID, currentVisit: visit) else { return }
         let prompt = RetryPrompt(
             text: confirmation.prompt,
             files: confirmation.files,
             images: confirmation.images,
             type: MessageType(from: appState.agentMode),
-            sessionID: messageStore.currentSessionID ?? appState.selectedSession?.id
+            sessionID: confirmation.visit.sessionID
         )
         if appState.isLoading {
             // В очереди: повторить, не оборвав текущий ход, — это и есть
@@ -127,7 +145,7 @@ extension ChatPanelView {
             )
             return
         }
-        let targetSessionID = messageStore.currentSessionID ?? appState.selectedSession?.id
+        let targetSessionID = prompt.sessionID
         currentTask = Task.detached(priority: .userInitiated) {
             await sendDirectly(
                 text: prompt.text,
@@ -398,15 +416,6 @@ extension ChatPanelView {
         // нет работающей цели (запрос 2026-11-13).
         playCompletionSoundIfIdle(endedWithError: isEmptyCompletion)
     }
-}
-
-/// Запрос повтора, ожидающий подтверждения пользователя.
-package struct RetryConfirmation: Identifiable {
-    package let messageID: String
-    package let prompt: String
-    package let files: [FileInfo]
-    package let images: [ClipboardImage]
-    package var id: String { messageID }
 }
 
 /// Готовый к отправке запрос повтора.

@@ -56,7 +56,7 @@ struct ChatMarkdownCacheTests {
 
     @Test("Явная тема рендера не зависит от смены глобальной темы между build и cache")
     func explicitThemeIsStableAcrossGlobalThemeChanges() {
-        let originalTheme: AppTheme = Color.mimo.isLightTheme ? .lightGlass : .dark
+        let originalTheme = Color.mimo.appThemeNow
         defer { Color.mimo.setTheme(originalTheme) }
         let text = "theme-snapshot-\(UUID().uuidString)\n\n" + sampleText + "\n\n---\n\n1. шаг\n\n- [ ] задача"
         for isLight in [false, true] {
@@ -84,32 +84,52 @@ struct ChatMarkdownCacheTests {
         }
     }
 
-    @Test("Фоновый prewarm использует явную тему независимо от глобального переключателя")
-    func explicitPrewarmThemeIsStableAcrossGlobalThemeChanges() async {
-        let originalTheme: AppTheme = Color.mimo.isLightTheme ? .lightGlass : .dark
+    /// - Input: a light render profile and a temporarily dark process palette.
+    /// - Output: prewarm stores the same attributed result as direct rendering.
+    /// - What: compare opposite palette states without yielding the main actor.
+    /// - Dependencies: `Color.mimo`, `MarkdownAttributedStringBuilder`.
+    @Test("Явная тема prewarm не зависит от текущей глобальной палитры")
+    func explicitPrewarmThemeIsStableAcrossGlobalThemeChanges() throws {
+        let originalTheme = Color.mimo.appThemeNow
         defer { Color.mimo.setTheme(originalTheme) }
         let text = "prewarm-snapshot-\(UUID().uuidString)\n\n" + sampleText + "\n\n---"
+        // Another suite may run at an await and change this process palette.
+        // Keep this whole check (including exact restoration) on one actor turn.
         Color.mimo.setTheme(.dark)
-        let built = await Task.detached {
-            MarkdownAttributedStringBuilder.prewarm(
-                texts: [text], fontSize: 14, textColor: .black, projectRoot: nil,
-                codeSettings: .default, isLightInterface: true, threshold: 1
-            )
-        }.value
-        #expect(built == 1, "prewarm must build the explicit light profile even while the app theme is dark")
+        let built = MarkdownAttributedStringBuilder.prewarm(
+            texts: [text], fontSize: 14, textColor: .black, projectRoot: nil,
+            codeSettings: .default, isLightInterface: true, threshold: 1
+        )
+        #expect(built == 1)
+        let prewarmed = try #require(MarkdownAttributedStringBuilder.cachedAttributedString(
+            text: text, fontSize: 14, textColor: .black, projectRoot: nil,
+            codeSettings: .default, isLightInterface: true
+        ))
+
         Color.mimo.setTheme(.lightGlass)
         let direct = MarkdownAttributedStringBuilder.build(
             text: text, fontSize: 14, textColor: .black,
             codeSettings: .default, isLightInterface: true
         )
-        // The shared cache may legitimately evict this entry while parallel
-        // suites render, so compare the render result instead of requiring a
-        // surviving cache slot. A hit and a rebuild must both equal `direct`.
-        let cached = MarkdownAttributedStringBuilder.cachedBuild(
-            text: text, fontSize: 14, textColor: .black,
-            codeSettings: .default, isLightInterface: true
-        )
-        #expect(cached.isEqual(to: direct))
+        #expect(prewarmed.isEqual(to: direct))
+    }
+
+    /// - Input: the same markdown source rendered with light and dark profiles.
+    /// - Output: one newly built entry per distinct profile.
+    /// - What: exercise the detached producer without mutating the shared palette.
+    /// - Dependencies: `Task.detached`, `MarkdownAttributedStringBuilder`.
+    @Test("Фоновый prewarm различает явные профили, не меняя глобальную тему")
+    func detachedPrewarmBuildsBothProfiles() async {
+        let text = "detached-prewarm-\(UUID().uuidString)\n\n" + sampleText
+        let builds = await Task.detached {
+            [true, false].map { isLight in
+                MarkdownAttributedStringBuilder.prewarm(
+                    texts: [text], fontSize: 14, textColor: .black, projectRoot: nil,
+                    codeSettings: .default, isLightInterface: isLight, threshold: 1
+                )
+            }
+        }.value
+        #expect(builds == [1, 1])
     }
 
     @Test("Разные темы/настройки не путают кэш")
@@ -131,10 +151,13 @@ struct ChatMarkdownCacheTests {
         // Regression 2026-11-13: rows kept black surfaces / white text after
         // Dark → Light because the attributed strings and heights stayed in
         // the cache and the row bodies were not invalidated.
-        let state = AppState()
+        let defaults = TestDefaults("markdown-cache-theme")
+        let state = AppState(defaults: defaults, databaseBridge: DatabaseBridge(db: .createInMemory()))
         let original = state.appTheme
+        let originalPalette = Color.mimo.appThemeNow
         defer {
             state.appTheme = original
+            Color.mimo.setTheme(originalPalette)
             MarkdownAttributedStringBuilder.clearCaches()
         }
         MarkdownAttributedStringBuilder.clearCaches()
@@ -153,7 +176,9 @@ struct ChatMarkdownCacheTests {
         )
         #expect(seeded != nil)
 
-        state.appTheme = original == .dark ? .lightGlass : .dark
+        let changed: AppTheme = original == .dark ? .lightGlass : .dark
+        state.appTheme = changed
+        #expect(defaults.string(forKey: "com.mycoder.theme") == changed.rawValue)
 
         // The cache is process-wide and other suites render in parallel, so
         // assert on this exact render key instead of the global entry count.
