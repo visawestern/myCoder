@@ -112,8 +112,7 @@ package final class BrowserProcess {
     private static let probeTimeout: TimeInterval = 5
     private static let probeFailureThreshold = 3
 
-    /// Лог движка рядом с профилем: раньше stderr уходил в /dev/null, и
-    /// причина завершения браузера была невидима.
+    /// Журнал жизненного цикла рядом с профилем, без сырых stdout/stderr движка.
     private var engineLogURL: URL {
         config.profileDir.appendingPathComponent("antibrowser-engine.log")
     }
@@ -277,9 +276,11 @@ package final class BrowserProcess {
         // восстановление сессии — префсами профиля (prepareProfileForEngine).
         try prepareProfileForEngine()
         process.arguments = config.launchArguments
-        let handle = openEngineLog()
-        process.standardOutput = handle ?? FileHandle.nullDevice
-        process.standardError = handle ?? FileHandle.nullDevice
+        // Unframed engine output can contain credentials split across writes.
+        // Keep only redacted lifecycle events from this process.
+        _ = openEngineLog()
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
         try process.run()
         self.process = process
         writeLockFile(pid: process.processIdentifier)
@@ -471,10 +472,10 @@ package final class BrowserProcess {
     // MARK: - Лог движка
 
     /// Открывает лог движка на дозапись (переживает перезапуски — иначе
-    /// следы предыдущего падения теряются) и возвращает handle для stdout/stderr.
+    /// следы предыдущего падения теряются) и возвращает handle для событий приложения.
     /// - Input: нет
     /// - Output: FileHandle?
-    /// - What: Открывает лог движка на дозапись (переживает перезапуски — иначе следы предыдущего падения теряются) и возвращает handle для stdout/stderr.
+    /// - What: Открывает лог движка на дозапись (переживает перезапуски — иначе следы предыдущего падения теряются) и возвращает handle для событий приложения.
     /// - Dependencies: `FileHandle`, `FileManager.default`
     private func openEngineLog() -> FileHandle? {
         let fm = FileManager.default
@@ -502,7 +503,7 @@ package final class BrowserProcess {
     private func log(_ message: String) {
         guard let handle = engineLogHandle else { return }
         let stamp = ISO8601DateFormatter().string(from: Date())
-        let line = "[myCoder \(stamp)] \(message)\n"
+        let line = "[myCoder \(stamp)] \(SecretRedactor.redact(message))\n"
         if let data = line.data(using: .utf8) {
             try? handle.write(contentsOf: data)
         }

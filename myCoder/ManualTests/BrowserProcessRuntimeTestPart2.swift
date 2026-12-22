@@ -7,9 +7,12 @@ extension BrowserProcessRuntimeTests {
     @Test("ensureRunning: профиль, lock-файл и terminate")
     func launchAndTerminate() async throws {
         let sandbox = try makeSandbox()
-        try writeEngineScript(serverCommand(port: sandbox.port,
-                                           root: sandbox.root),
-                              to: sandbox)
+        let server = serverCommand(port: sandbox.port, root: sandbox.root)
+        try writeEngineScript("""
+        echo sk-fake-output-marker-0123456789
+        echo nvapi-fake-error-marker-0123456789 >&2
+        \(server)
+        """, to: sandbox)
 
         let process = makeProcess(sandbox)
         defer { cleanup(sandbox, process) }
@@ -24,8 +27,11 @@ extension BrowserProcessRuntimeTests {
             atPath: sandbox.profile.appendingPathComponent("Local State").path))
         #expect(FileManager.default.fileExists(
             atPath: sandbox.profile.appendingPathComponent("Default/Preferences").path))
-        #expect(FileManager.default.fileExists(
-            atPath: sandbox.profile.appendingPathComponent("antibrowser-engine.log").path))
+        let logURL = sandbox.profile.appendingPathComponent("antibrowser-engine.log")
+        let log = try String(contentsOf: logURL, encoding: .utf8)
+        #expect(log.contains("launch pid="))
+        #expect(!log.contains("fake-output-marker"))
+        #expect(!log.contains("fake-error-marker"))
 
         // PID запоминаем до terminate(): после него `self.process = nil`, и
         // `processIdentifier` вернул бы -1 (kill(-1, 0) традиционно успешен).
