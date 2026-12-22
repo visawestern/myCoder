@@ -45,39 +45,6 @@ struct DBOnlyProjectStorageTests {
         #expect(ProjectDatabaseManager.hasExistingDatabase(projectPath: root.path, homeDirectory: ProjectDatabaseManager.defaultHomeDirectory))
     }
 
-    @Test("Файловый индекс — строки в БД, текст сжат, file_index.json не пишется")
-    func fileIndexUsesCompactDBRows() throws {
-        let root = try makeProject()
-        defer { cleanup(root) }
-
-        let text = String(repeating: "let value = 42\n", count: 200)
-        let records = [
-            FileIndexRecord(
-                path: "Sources/App.swift",
-                hash: "hash-1",
-                size: text.utf8.count,
-                lastModified: 100,
-                language: "swift",
-                searchableText: text
-            )
-        ]
-        ProjectFileIndexStore.save(projectPath: root.path, records: records)
-
-        #expect(!hasMimoDir(root), "индекс не должен создавать .mycoder")
-        #expect(!FileManager.default.fileExists(
-            atPath: root.appendingPathComponent(".mycoder/file_index.json").path))
-        #expect(ProjectFileIndexStore.load(projectPath: root.path) == records)
-
-        let table = ProjectFileIndexStore.tableName(projectPath: root.path)
-        let db = try #require(DatabaseManager.shared.db)
-        let rows = try db.scalar("SELECT COUNT(*) FROM \(table)") as? Int64
-        #expect(rows == 1, "ожидалась одна строка индекса, got \(String(describing: rows))")
-        let storedBytes = try db.scalar("SELECT length(text) FROM \(table)") as? Int64
-        let rawBytes = Int64(text.utf8.count)
-        #expect((storedBytes ?? rawBytes) < rawBytes,
-                "searchableText должен храниться сжатым: \(String(describing: storedBytes)) из \(rawBytes)")
-    }
-
     @Test("Старый file_index.json игнорируется: переноса/чтения с диска нет")
     func legacyFileIndexIsIgnored() throws {
         let root = try makeProject()

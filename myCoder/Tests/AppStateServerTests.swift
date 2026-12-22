@@ -11,21 +11,21 @@ struct AppStateServerTests {
 
     @Test("AppState initializes with empty state")
     func emptyState() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         #expect(state.projects.isEmpty)
         #expect(state.serverConnected == false)
     }
 
     @Test("AppState has mimo client")
     func hasClient() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         #expect(state.serverHost == "127.0.0.1")
         #expect(state.serverPort == 4096)
     }
 
     @Test("AppState default server address")
     func defaultServerAddress() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         #expect(state.serverHost == "127.0.0.1")
         #expect(state.serverPort == 4096)
     }
@@ -34,7 +34,7 @@ struct AppStateServerTests {
 
     @Test("ServerConnected transitions correctly")
     func connectionState() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
 
         state.serverConnected = true
         #expect(state.serverConnected)
@@ -47,7 +47,7 @@ struct AppStateServerTests {
 
     @Test("AppState can hold server projects")
     func serverProjects() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         let project = Project(id: "test", name: "Test", path: "/test")
         state.projects = [project]
         #expect(state.projects.count == 1)
@@ -56,7 +56,7 @@ struct AppStateServerTests {
 
     @Test("AppState can hold sessions")
     func serverSessions() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         let session = ChatSession(id: "ses_1", title: "Test Session")
         state.sessions = [session]
         #expect(state.sessions.count == 1)
@@ -67,7 +67,7 @@ struct AppStateServerTests {
 
     @Test("Available models list merges server and custom")
     func modelList() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         state.serverProviders = [
             MimoProviderResponse(
                 id: "mimo",
@@ -90,13 +90,13 @@ struct AppStateServerTests {
 
     @Test("AppState has workspaces")
     func hasWorkspaces() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         #expect(state.workspaces.isEmpty)
     }
 
     @Test("AppState has settings")
     func hasSettings() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         #expect(state.settings.theme == .dark)
         #expect(state.accessLevel == .askBeforeChanges)
         #expect(state.selectedVariant == "high")
@@ -104,9 +104,28 @@ struct AppStateServerTests {
 
     @Test("AppState settings tab")
     func settingsTab() {
-        let state = AppState()
+        let state = AppState(defaults: TestDefaults(#function))
         state.settingsTab = .modelSettings
         #expect(state.settingsTab == .modelSettings)
+    }
+
+    @Test("Bootstrap backs up unreadable settings only in its own domain")
+    func startupBackupRemainsScoped() {
+        let own = TestDefaults(#function)
+        let neighbor = TestDefaults(#function)
+        let unreadable = Data("fixture unreadable settings".utf8)
+        let previousBackup = Data("neighbor backup".utf8)
+        own.set(unreadable, forKey: "com.mycoder.settings")
+        own.set("fixture-variant", forKey: "com.mycoder.selectedVariant")
+        neighbor.set(previousBackup, forKey: AppSettings.unreadableBackupKey)
+        neighbor.set("neighbor-variant", forKey: "com.mycoder.selectedVariant")
+
+        let state = AppState(defaults: own)
+
+        #expect(state.selectedVariant == "fixture-variant")
+        #expect(own.data(forKey: AppSettings.unreadableBackupKey) == unreadable)
+        #expect(neighbor.data(forKey: AppSettings.unreadableBackupKey) == previousBackup)
+        #expect(neighbor.string(forKey: "com.mycoder.selectedVariant") == "neighbor-variant")
     }
 }
 

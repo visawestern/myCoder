@@ -108,7 +108,7 @@ struct AppEnvironmentIndependenceTests {
             providerID: model.providerID, model: model.modelID, apiKey: nil,
             limits: limits, tokenEstimate: 1, now: now)
         primary.modelCooldowns.setCooldown(key, until: now.addingTimeInterval(60))
-        primary.providerHealth.record(.init(providerID: model.providerID, state: .ok, dispatchedAt: now))
+        primary.providerHealth.record(.init(providerID: model.providerID, state: .ok, dispatchedAt: .now))
         primary.internalModels.add(model)
 
         let current = try #require(openingScene?.quotaGate)

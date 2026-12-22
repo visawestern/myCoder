@@ -51,10 +51,7 @@ struct DBTests {
             #expect(!keys.hasAPIKey(for: "p6"))
         }
     }
-    @Test("7. No BinaryPlist cache") func t07() throws {
-        let pkg = try RepoRoot.sourceText("Package.swift")
-        #expect(!pkg.contains("PropertyListSerialization"))
-    }
+    // 7. Формат файлового кэша проверяется в FileIndexDiskFormatTests.
     @Test("8. JSON decode") func t08() throws {
         _ = try JSONDecoder().decode(MimoProvidersWrapper.self, from: "{\"providers\":[]}".data(using:.utf8)!)
     }
