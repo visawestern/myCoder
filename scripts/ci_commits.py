@@ -62,6 +62,10 @@ def matrix(root, event, head, base, pushed=None):
 
     if event not in ("push", "pull_request") or not all(is_sha(sha) for sha in (head, base)):
         raise ValueError("Для CI нужны push или pull_request и полные SHA")
+    # Both endpoint objects can exist in a shallow clone even when Git
+    # suppresses an intermediate commit or treats a boundary as a root.
+    if git("rev-parse", "--is-shallow-repository") != "false":
+        raise ValueError("Для плана CI нужна полная история Git (fetch-depth: 0)")
     if not known_commit(head):
         raise ValueError(f"Ревизии {head} нет в checkout")
 

@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
 import unittest
 from unittest.mock import patch
 
@@ -15,6 +16,7 @@ from diff_coverage import changed_lines, llvm_view_line_counts, native_line_veri
 
 
 PARSER = Path(__file__).with_name("diff_coverage.py").resolve()
+PROFILE_HELPER = Path(__file__).with_name("diff_coverage_profile.py").resolve()
 OLD_SWIFT = '''func measured(_ flag: Bool) -> Int {
     let label = """
 original
@@ -251,11 +253,13 @@ class DiffCoverageGitTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse_lcov(records, is_measured_path=lambda _: True, verify_measured_path=verifier)
 
-    def wrapper_fixture(self, lcov):
+    def wrapper_fixture(self, lcov, *, seed_receipt=True):
         wrapper = self.write(
             "scripts/diff-coverage.sh", Path(__file__).with_name("diff-coverage.sh").read_text()
         )
         self.write("scripts/diff_coverage.py", PARSER.read_text())
+        self.write("scripts/diff_coverage_profile.py", PROFILE_HELPER.read_text())
+        self.write("scripts/finish_test_defaults.py", "# Cleaner has a separate behavioral fixture.\n")
         vendor = Path(__file__).resolve().parents[1] / "vendor" / "SQLite.swift"
         shutil.copytree(vendor, self.root / "vendor" / "SQLite.swift")
         # Test fixture only: the real repository tracks its pinned vendor tree.
@@ -263,14 +267,29 @@ class DiffCoverageGitTests(unittest.TestCase):
         guard = Path(__file__).with_name("verify_vendor_sqlite.py").read_text()
         self.write("scripts/verify_vendor_sqlite.py", guard)
         profile_dir = ".build/debug/codecov"
-        self.write(f"{profile_dir}/default.profdata", "existing profile")
-        self.write(
-            ".build/debug/myCoderPackageTests.xctest/Contents/MacOS/myCoderPackageTests", ""
-        ).chmod(0o755)
+        profile = self.write(f"{profile_dir}/default.profdata", "existing profile")
+        binary = self.write(
+            ".build/debug/myCoderPackageTests.xctest/Contents/MacOS/myCoderPackageTests", "test input"
+        )
+        binary.chmod(0o755)
+        if seed_receipt:
+            proof = subprocess.check_output(
+                [sys.executable, "-B", str(PROFILE_HELPER), "receipt", str(self.root),
+                 self.git("rev-parse", "HEAD").strip(), str(profile), str(binary)],
+                text=True,
+            )
+            self.write(f"{profile_dir}/.mycoder-diff-coverage-receipt.json", proof)
         probe = self.write(
             "fixtures/swift",
-            '#!/bin/bash\n[ "$*" = "test --show-codecov-path" ] || exit 98\n'
-            'printf "%s\\n" "$FIXTURE_JSON"\nexit "$FIXTURE_PROBE_STATUS"\n',
+            '#!/bin/bash\n'
+            'case "$*" in\n'
+            '  "test --enable-code-coverage")\n'
+            '    if [ "${FIXTURE_REFRESH:-1}" = "1" ]; then\n'
+            '      printf "fresh fixture profile" >> "${FIXTURE_JSON%/*}/default.profdata" || exit 97\n'
+            '    fi\n'
+            '    exit "${FIXTURE_TEST_STATUS:-0}" ;;\n'
+            '  "test --show-codecov-path") printf "%s\\n" "$FIXTURE_JSON"; exit "$FIXTURE_PROBE_STATUS" ;;\n'
+            'esac\nexit 98\n',
         )
         exporter = self.write(
             "fixtures/xcrun",
@@ -278,6 +297,9 @@ class DiffCoverageGitTests(unittest.TestCase):
             'if [[ "$*" == *"-summary-only"* ]]; then\n'
             '    cat "$FIXTURE_LLVM_SUMMARY" || exit 97\n'
             '    exit "${FIXTURE_LLVM_SUMMARY_STATUS:-0}"\n'
+            'fi\n'
+            'if [ -n "${FIXTURE_REPLACE_ARTIFACT:-}" ]; then\n'
+            '    printf "other coverage artifact" > "$FIXTURE_REPLACE_ARTIFACT" || exit 96\n'
             'fi\ncat "$FIXTURE_LCOV"\n',
         )
         records = self.write("fixtures/coverage.lcov", lcov)
@@ -295,6 +317,142 @@ class DiffCoverageGitTests(unittest.TestCase):
             "GIT_CONFIG_GLOBAL": os.devnull,
         }
         return wrapper, env
+
+    def provenance_fixture(self):
+        source = self.write("Measure.swift", "func measure() -> Int { 0 }\n")
+        self.commit()
+        base = self.git("rev-parse", "HEAD").strip()
+        self.write("Measure.swift", "func measure() -> Int { 1 }\n")
+        self.commit()
+        wrapper, env = self.wrapper_fixture(
+            f"SF:{source}\nDA:1,1\nLF:1\nLH:1\nend_of_record\n", seed_receipt=False,
+        )
+
+        def run(**overrides):
+            return subprocess.run(
+                ["bash", str(wrapper), base], check=False, capture_output=True, text=True,
+                env={**env, **overrides},
+            )
+
+        profile_dir = Path(env["FIXTURE_JSON"]).parent
+        receipt = profile_dir / ".mycoder-diff-coverage-receipt.json"
+        binary = profile_dir.parent / "myCoderPackageTests.xctest/Contents/MacOS/myCoderPackageTests"
+        return run, receipt, profile_dir / "default.profdata", binary
+
+    def assert_unreportable_profile(self, result, reason):
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(reason, result.stderr)
+        self.assertNotIn("изменённых строк (порог", result.stdout)
+
+    def test_profile_reuse_requires_this_checkout_commit_and_both_artifact_bytes(self):
+        run, receipt, profile, binary = self.provenance_fixture()
+        self.assert_unreportable_profile(run(), "Профиль покрытия не подтверждён")
+        fresh = run(SKIP_TESTS="0")
+        self.assertEqual(fresh.returncode, 0, fresh.stdout + fresh.stderr)
+        self.assertIn("100.0% изменённых строк (порог 95%)", fresh.stdout)
+        stored = json.loads(receipt.read_text())
+        self.assertEqual(stored["commit"], self.git("rev-parse", "HEAD").strip())
+        self.assertEqual(stored["checkout"], str(self.root.resolve()))
+        self.assertEqual(run().returncode, 0)
+        for file in (profile, binary):
+            with self.subTest(file=file.name):
+                before = file.read_bytes()
+                file.write_bytes(b"different artifact")
+                self.assert_unreportable_profile(run(), "Профиль покрытия не подтверждён")
+                file.write_bytes(before)
+                self.assertEqual(run().returncode, 0)
+        # No Swift edits: earlier code accepted these exact files despite HEAD changing.
+        self.git("commit", "--allow-empty", "-qm", "new revision with identical Swift sources")
+        self.assert_unreportable_profile(run(), "Профиль покрытия не подтверждён")
+
+    def test_success_without_fresh_profile_invalidates_previous_receipt(self):
+        run, receipt, *_ = self.provenance_fixture()
+        self.assertEqual(run(SKIP_TESTS="0").returncode, 0)
+        self.assertTrue(receipt.exists())
+        stale = run(SKIP_TESTS="0", FIXTURE_REFRESH="0")
+        self.assert_unreportable_profile(stale, "Swift не записал новый профиль покрытия")
+        self.assertNotIn("llvm-cov export", stale.stdout)
+        self.assertFalse(receipt.exists())
+        self.assert_unreportable_profile(run(), "Профиль покрытия не подтверждён")
+
+    def test_artifact_changed_during_export_never_prints_a_percentage(self):
+        run, receipt, profile, binary = self.provenance_fixture()
+        for file in (profile, binary):
+            with self.subTest(file=file.name):
+                self.assertEqual(run(SKIP_TESTS="0").returncode, 0)
+                replaced = run(FIXTURE_REPLACE_ARTIFACT=str(file))
+                self.assert_unreportable_profile(replaced, "изменился во время проверки")
+                self.assertIn("llvm-cov export", replaced.stdout)
+                self.assertTrue(receipt.exists())
+                self.assert_unreportable_profile(run(), "Профиль покрытия не подтверждён")
+
+    def test_concurrent_reports_cannot_mix_different_base_diffs(self):
+        original = "func sample(_ flag: Bool) -> Int {\n    if flag { return 9 }\n    return 19\n}\n"
+        measured = self.write("Measure.swift", original)
+        self.commit()
+        older_base = self.git("rev-parse", "HEAD").strip()
+        measured.write_text(original.replace("return 19", "return 20"))
+        self.commit()
+        newer_base = self.git("rev-parse", "HEAD").strip()
+        measured.write_text(measured.read_text().replace("return 9", "return 10"))
+        self.commit()
+        wrapper, env = self.wrapper_fixture(f"SF:{measured}\nDA:2,1\nDA:3,0\nLF:2\nLH:1\nend_of_record\n")
+        # Hold A just before its parser opens change.diff. Both runs use the
+        # same genuine Git worktree and profile receipt; only their bases differ.
+        barrier = self.write("fixtures/barrier.py", (
+            "from pathlib import Path\nimport sys, time\n"
+            "entered, release = map(Path, sys.argv[1:])\n"
+            "entered.touch()\n"
+            "deadline = time.monotonic() + 15\n"
+            "while not release.exists():\n"
+            "    if time.monotonic() >= deadline: sys.exit('test barrier timed out')\n"
+            "    time.sleep(0.01)\n"
+        ))
+        shim = self.write("fixtures/python3", (
+            '#!/bin/bash\n'
+            'if [[ "$1" == */scripts/diff_coverage.py && "${FIXTURE_HOLD:-0}" == "1" ]]; then\n'
+            '    "$FIXTURE_PYTHON" "$FIXTURE_BARRIER" "$FIXTURE_ENTERED" "$FIXTURE_RELEASE" || exit 92\n'
+            'fi\n'
+            'exec "$FIXTURE_PYTHON" "$@"\n'
+        ))
+        shim.chmod(0o755)
+        entered = self.root / "entered"
+        release = self.root / "release"
+        env.update({
+            "FIXTURE_PYTHON": sys.executable, "FIXTURE_BARRIER": str(barrier),
+            "FIXTURE_ENTERED": str(entered), "FIXTURE_RELEASE": str(release),
+        })
+
+        def run_newer():
+            return subprocess.run(
+                ["bash", str(wrapper), newer_base], capture_output=True, text=True,
+                env={**env, "FIXTURE_HOLD": "0"}, timeout=10, check=False,
+            )
+
+        with subprocess.Popen(
+            ["bash", str(wrapper), older_base], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, env={**env, "FIXTURE_HOLD": "1"},
+        ) as older:
+            try:
+                deadline = time.monotonic() + 8
+                while not entered.exists() and older.poll() is None and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertTrue(entered.exists(), "Older-base report did not reach its parser")
+                newer = run_newer()
+            finally:
+                release.touch()
+                stdout, stderr = older.communicate(timeout=10)
+            self.assertEqual(older.returncode, 1, stdout + stderr + newer.stdout + newer.stderr)
+        self.assertIn("50.0% изменённых строк (порог 95%)", stdout)
+        self.assertIn("без покрытия: 3", stdout)
+        self.assertEqual(newer.returncode, 1, newer.stdout + newer.stderr)
+        self.assertIn("уже выполняется проверка покрытия", newer.stderr)
+        self.assertNotIn("llvm-cov export", newer.stdout)
+
+        # The advisory lock releases when the owning invocation finishes.
+        retried = run_newer()
+        self.assertEqual(retried.returncode, 0, retried.stdout + retried.stderr)
+        self.assertIn("100.0% изменённых строк (порог 95%)", retried.stdout)
 
     def test_coverage_cleans_only_registered_fixtures_and_preserves_primary_failure(self):
         import plistlib
@@ -325,7 +483,7 @@ class DiffCoverageGitTests(unittest.TestCase):
             '  "test --enable-code-coverage")\n'
             '    [[ -d "$MYCODER_DEFAULTS_MANIFEST" ]] || exit 98\n'
             '    touch "$MYCODER_DEFAULTS_MANIFEST/$FIXTURE_DOMAIN" || exit 99\n'
-            '    exit "$FIXTURE_TEST_STATUS" ;;\n'
+            '    exec "$PWD/fixtures/swift-original" "$@" ;;\n'
             '  "test --show-codecov-path")\n'
             '    [[ -z "${MYCODER_DEFAULTS_MANIFEST:-}" ]] || exit 97\n'
             '    exec "$PWD/fixtures/swift-original" "$@" ;;\n'
@@ -343,9 +501,9 @@ class DiffCoverageGitTests(unittest.TestCase):
         env.pop("MYCODER_DEFAULTS_MANIFEST", None)
         for test_status, contents, skip, expected in (
             (0, {}, False, 0),
+            (0, {}, True, 0),
             (23, {"sentinel": True}, False, 23),
             (0, {"sentinel": True}, False, 31),
-            (0, {}, True, 0),
         ):
             with self.subTest(test_status=test_status, contents=contents, skip=skip):
                 cleaned.unlink(missing_ok=True)
@@ -379,6 +537,7 @@ class DiffCoverageGitTests(unittest.TestCase):
         probe.write_text(
             '#!/bin/bash\n'
             'case "$*" in\n'
+            '  "test --show-codecov-path") printf "%s\\n" "$FIXTURE_JSON" ;;\n'
             '  "--version") printf "toolchain probe\\n" >&2; printf "%s\\n" "$FIXTURE_VERSION" ;;\n'
             '  "test --enable-code-coverage")\n'
             '    printf "exact coverage command; width=%s\\n" '

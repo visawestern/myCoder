@@ -98,6 +98,11 @@ package enum TurnPresentation {
 ///
 /// Ждём модель без таймаута. Сетевые ошибки повторяем до отмены хода.
 package enum InternalContextPlanner {
+    package static let assignedModelCompletion: @Sendable ([DirectChatMessage], TimeInterval?) async throws -> String = {
+        messages, timeout in
+        try await InternalModelRunner.complete(messages: messages, timeout: timeout)
+    }
+
     /// - Input: сообщение, контекст, параметры ожидания, внутренняя модель и
     ///   необязательное переопределение маршрута.
     /// - Output: результат локального плана.
@@ -105,10 +110,7 @@ package enum InternalContextPlanner {
     /// - Dependencies: `LocalPlannerPromptBuilder`, `LocalQueryPlanParser`, `LocalPlannerContext`.
     package static func plan(message: String, context: LocalPlannerContext,
                      retries: InternalReviewRetries = InternalReviewRetries(),
-                     defaultComplete: @Sendable ([DirectChatMessage], TimeInterval?) async throws -> String = {
-                         messages, timeout in
-                         try await InternalModelRunner.complete(messages: messages, timeout: timeout)
-                     },
+                     defaultComplete: @Sendable ([DirectChatMessage], TimeInterval?) async throws -> String = assignedModelCompletion,
                      complete: (@Sendable ([DirectChatMessage]) async throws -> String)? = nil) async -> LocalQueryPlanResult {
         let prompt = LocalPlannerPromptBuilder.build(message: message, context: context)
         let messages = [

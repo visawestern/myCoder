@@ -336,9 +336,6 @@ struct LocalQueryPlannerTests {
         let chatSource = try RepoRoot.chatPanelSourceText
         #expect(chatSource.contains("isLocalQueryPlannerEnabled"))
         #expect(chatSource.contains("TurnContextPlanningService.plan("))
-        let planningSource = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/TurnContextPlanningService.swift")
-        #expect(planningSource.contains("InternalContextPlanner.plan("))
-        #expect(planningSource.contains("LocalPlannerContextBuilder.build("))
         #expect(chatSource.contains("localPlan: localPlan"))
 
         // Every language the table supports has a non-empty translation.

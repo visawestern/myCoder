@@ -7,7 +7,7 @@
 #   ./scripts/diff-coverage.sh                 # база origin/main
 #   ./scripts/diff-coverage.sh <base-ref>      # своя база
 #   THRESHOLD=90 ./scripts/diff-coverage.sh    # свой порог
-#   SKIP_TESTS=1 ./scripts/diff-coverage.sh    # переиспользовать готовый прогон
+#   SKIP_TESTS=1 ./scripts/diff-coverage.sh    # только профиль полного прогона этого скрипта для HEAD
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -18,6 +18,25 @@ if ! TARGET="$(git rev-parse --verify 'HEAD^{commit}')"; then
     echo "Не удалось определить коммит для проверки покрытия" >&2
     exit 1
 fi
+
+# The SwiftPM artifacts and the two report intermediates belong to this
+# checkout. Serialize full and reuse runs from the probe through the receipt.
+# Git metadata is per worktree and isn't removed by a SwiftPM clean. Keep the
+# descriptor in Bash; the advisory lock dies with the owning invocation.
+lock_file="$(git rev-parse --git-path mycoder-diff-coverage.lock)" || exit 1
+exec 9>>"$lock_file" || exit 1
+python3 -B - 9>&9 <<'PY_LOCK' || exit 1
+import errno
+import fcntl
+import sys
+
+try:
+    fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except OSError as error:
+    if error.errno in (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK):
+        sys.exit("В этой рабочей копии уже выполняется проверка покрытия; дождись её завершения.")
+    sys.exit(f"Не удалось заблокировать отчёт покрытия: {error}")
+PY_LOCK
 
 # SwiftPM компилирует рабочее дерево (включая локальные тесты), а diff
 # сравнивает коммиты. Нельзя засчитать покрытие от правки вне проверяемого SHA.
@@ -62,29 +81,64 @@ run_coverage_tests() (
                 ;;
         esac
     fi
-    env "${swift_test_env[@]}" swift test --enable-code-coverage || test_status=$?
+    env "${swift_test_env[@]}" swift test --enable-code-coverage 9>&- || test_status=$?
     python3 -B "$ROOT/scripts/finish_test_defaults.py" "$manifest" || cleanup_status=$?
     if [ "$test_status" -ne 0 ]; then exit "$test_status"; fi
     exit "$cleanup_status"
 )
 
-if [ "${SKIP_TESTS:-0}" != "1" ]; then
-    echo "━━━ swift test --enable-code-coverage"
-    run_coverage_tests || exit "$?"
-fi
+# Query before testing; a zero exit from Swift is not sufficient evidence that
+# it produced new coverage (for example, the run may have no selected tests).
+coverage_path() {
+    local path
+    if ! path="$(swift test --show-codecov-path 2>/dev/null)" || [ -z "$path" ]; then
+        echo "Не удалось определить путь к данным покрытия" >&2
+        return 1
+    fi
+    printf '%s\n' "$path"
+}
 
-if ! CODECOV_JSON="$(swift test --show-codecov-path 2>/dev/null)" || [ -z "$CODECOV_JSON" ]; then
-    echo "Не удалось определить путь к данным покрытия" >&2
-    exit 1
-fi
+CODECOV_JSON="$(coverage_path)" || exit 1
 verify_coverage_checkout || exit 1
-
 CODECOV_DIR="$(dirname "$CODECOV_JSON")"
 PROFDATA="$CODECOV_DIR/default.profdata"
 BINARY="$(dirname "$CODECOV_DIR")/myCoderPackageTests.xctest/Contents/MacOS/myCoderPackageTests"
+RECEIPT="$CODECOV_DIR/.mycoder-diff-coverage-receipt.json"
+PROFILE_HELPER="$ROOT/scripts/diff_coverage_profile.py"
+SKIP="${SKIP_TESTS:-0}"
+if [ "$SKIP" != "1" ]; then
+    before="$(python3 -B "$PROFILE_HELPER" identity "$PROFDATA")" || exit 1
+    # An unsuccessful full run must not leave a prior receipt usable.
+    rm -f -- "$RECEIPT" || exit 1
+    echo "━━━ swift test --enable-code-coverage"
+    run_coverage_tests || exit "$?"
+    after_path="$(coverage_path)" || exit 1
+    if [ "$after_path" != "$CODECOV_JSON" ]; then
+        echo "Путь к профилю изменился во время тестов; запусти проверку заново" >&2
+        exit 1
+    fi
+    after="$(python3 -B "$PROFILE_HELPER" identity "$PROFDATA")" || exit 1
+    if [ "$before" = "$after" ] || [ "$after" = "missing" ]; then
+        echo "Swift не записал новый профиль покрытия" >&2
+        exit 1
+    fi
+fi
+verify_coverage_checkout || exit 1
+
 if [ ! -f "$PROFDATA" ] || [ ! -x "$BINARY" ]; then
     echo "нет данных покрытия: profdata=$PROFDATA binary=$BINARY"
     exit 1
+fi
+profile_receipt() {
+    python3 -B "$PROFILE_HELPER" receipt "$ROOT" "$TARGET" "$PROFDATA" "$BINARY"
+}
+
+proof="$(profile_receipt)" || exit 1
+if [ "$SKIP" = "1" ]; then
+    if [ ! -f "$RECEIPT" ] || ! existing_proof="$(cat "$RECEIPT")" || [ "$existing_proof" != "$proof" ]; then
+        echo "Профиль покрытия не подтверждён для $TARGET; запусти скрипт без SKIP_TESTS" >&2
+        exit 1
+    fi
 fi
 
 echo "━━━ llvm-cov export → $CODECOV_DIR/coverage.lcov"
@@ -111,10 +165,27 @@ git -c core.quotePath=false diff --unified=0 --inter-hunk-context=0 \
 
 verify_coverage_checkout || exit 1
 
-python3 "$ROOT/scripts/diff_coverage.py" \
+report_status=0
+report="$(python3 "$ROOT/scripts/diff_coverage.py" \
     --lcov "$CODECOV_DIR/coverage.lcov" \
     --diff "$CODECOV_DIR/change.diff" \
     --root "$ROOT" \
     --llvm-binary "$BINARY" \
     --llvm-profile "$PROFDATA" \
-    --threshold "$THRESHOLD"
+    --threshold "$THRESHOLD")" || report_status=$?
+
+# Don't emit a percentage if another build replaced either artifact while
+# LLVM and the verifier were reading it. A valid low score can still be
+# reused against a different base; an invalid report cannot.
+verify_coverage_checkout || exit 1
+if ! current_proof="$(profile_receipt)" || [ "$proof" != "$current_proof" ]; then
+    echo "Профиль или тестовый исполняемый файл изменился во время проверки" >&2
+    exit 1
+fi
+if [ "$SKIP" != "1" ] && [ "$report_status" -le 1 ]; then
+    receipt_tmp="$(mktemp "$CODECOV_DIR/.mycoder-coverage.XXXXXXXX")" || exit 1
+    trap 'rm -f -- "$receipt_tmp"' EXIT
+    printf '%s\n' "$proof" > "$receipt_tmp" && mv -f -- "$receipt_tmp" "$RECEIPT" || exit 1
+fi
+if [ -n "$report" ]; then printf '%s\n' "$report"; fi
+exit "$report_status"

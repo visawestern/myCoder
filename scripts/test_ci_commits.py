@@ -98,6 +98,38 @@ class CommitMatrixTests(GitFixture):
         rows = self.plan("push", self.code, self.docs)
         self.assertEqual(rows, [dict(sha=self.code, base=self.base, coverage=True)])
 
+    def test_shallow_checkout_with_both_tips_cannot_publish_an_incomplete_matrix(self):
+        self.git("branch", "previous-tip", self.base)
+        checkout = self.root / "shallow-checkout"
+        self.git("clone", "-q", "--no-local", "--depth", "1", str(self.root), str(checkout))
+        self.git("-C", str(checkout), "fetch", "-q", "--depth", "1", "origin",
+                 "previous-tip:refs/heads/previous-tip")
+        for tip in (self.base, self.docs):
+            self.assertEqual(self.git("-C", str(checkout), "cat-file", "-t", tip), "commit")
+        self.assertEqual(self.git("-C", str(checkout), "rev-parse", "--is-shallow-repository"), "true")
+        cli = Path(__file__).with_name("ci_commits.py")
+        env = dict(os.environ, GITHUB_EVENT_NAME="push", GITHUB_SHA=self.docs,
+                   BASE_SHA=self.base, PUSHED_SHAS=json.dumps([self.code, self.docs]))
+
+        def run():
+            return subprocess.run([sys.executable, "-B", str(cli)], cwd=checkout, env=env,
+                                  text=True, capture_output=True, timeout=10)
+
+        incomplete = run()
+        self.assertNotEqual(incomplete.returncode, 0, incomplete.stdout)
+        self.assertNotIn("matrix=", incomplete.stdout)
+        self.assertIn("fetch-depth: 0", incomplete.stderr)
+
+        # This is a local fixture remote. Once it has its full history, the
+        # same event/checkout must produce both rows against their real parent.
+        self.git("-C", str(checkout), "fetch", "-q", "--unshallow", "origin")
+        complete = run()
+        self.assertEqual(complete.returncode, 0, complete.stderr)
+        self.assertEqual(json.loads(complete.stdout.removeprefix("matrix=")), {"include": [
+            dict(sha=self.code, base=self.base, coverage=True),
+            dict(sha=self.docs, base=self.code, coverage=False),
+        ]})
+
     def test_force_push_with_known_before_reports_only_new_commits(self):
         self.git("checkout", "-q", "-b", "rewrite", self.code)
         replaced = self.commit("Replaced.swift", "let r = 1")

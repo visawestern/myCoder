@@ -15,19 +15,22 @@ package enum TurnContextPlanningService {
                                     priorTurns: [ChatHistoryBuilder.Turn],
                                     ledger: TaskLedger?,
                                     focusFiles: [String] = [],
+                                    skillsRoot: URL = MyCoderPaths.skillsDir(
+                                        homeDirectory: FileManager.default.homeDirectoryForCurrentUser
+                                    ),
                                     retries: InternalReviewRetries = InternalReviewRetries(),
+                                    defaultComplete: @Sendable ([DirectChatMessage], TimeInterval?) async throws -> String
+                                        = InternalContextPlanner.assignedModelCompletion,
                                     complete: (@Sendable ([DirectChatMessage]) async throws -> String)? = nil) async -> LocalQueryPlanResult {
         let context = buildContext(
             message: message, board: board, memories: memories, records: records,
             priorTurns: priorTurns, ledger: ledger, focusFiles: focusFiles,
-            skillsRoot: MyCoderPaths.skillsDir(homeDirectory: FileManager.default.homeDirectoryForCurrentUser))
+            skillsRoot: skillsRoot)
         // M1: per-role routing may inject the routed .planning transport; nil
         // keeps the default internal-model completion. Passthrough only — the
         // fallback semantics (catch → .fallback(reason:)) stay in the planner.
-        if let complete {
-            return await InternalContextPlanner.plan(message: message, context: context, retries: retries, complete: complete)
-        }
-        return await InternalContextPlanner.plan(message: message, context: context, retries: retries)
+        return await InternalContextPlanner.plan(message: message, context: context, retries: retries,
+                                                 defaultComplete: defaultComplete, complete: complete)
     }
 
     /// - Input: материалы хода, каталог навыков и источник графа кода.
