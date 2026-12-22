@@ -127,7 +127,7 @@ def matrix(root, event, head, base, pushed=None):
 
     rows = []
     for sha, parent in pairs:
-        swift = git("diff", "--name-only", parent, sha, "--", "*.swift")
+        swift = git("diff", "--no-renames", "--name-only", parent, sha, "--", "*.swift")
         rows.append(dict(sha=sha, base=parent, coverage=bool(swift)))
     return {"include": rows}
 

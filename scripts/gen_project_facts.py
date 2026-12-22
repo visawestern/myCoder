@@ -12,14 +12,18 @@
 (модули и версии — точно, счётчики — ±5%, как ProjectFactsTests) и проверяет,
 что README/ТЗ называют текущие swift-tools-version и минимальную macOS,
 архитектурная таблица ТЗ совпадает с манифестом, ссылки существуют, а
-scripts/run-tests-only.sh гоняет все автоматические тестовые цели.
+scripts/run-tests-only.sh гоняет все автоматические тестовые цели. Индекс
+корня docs/ сверяется со списком отслеживаемых путей Git (п. 9.4).
 """
 import json
 import os
+import posixpath
 import re
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = ROOT / "myCoder" / "Sources"
@@ -242,6 +246,51 @@ def check_test_runner(text, facts):
     return []
 
 
+def check_docs_index(root):
+    """Check the index against tracked paths, without opening its link targets."""
+    index = "docs/README.md"
+    try:
+        paths = subprocess.check_output(
+            ["git", "-C", os.fspath(root), "ls-files", "-z", "--full-name"],
+            stderr=subprocess.PIPE,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return [f"{index}: не удалось получить список файлов Git"]
+    tracked = {os.fsdecode(path) for path in paths.split(b"\0") if path}
+    if index not in tracked:
+        return [f"{index}: индекс не отслеживается Git"]
+    path = root / index
+    if path.is_symlink() or path.parent.is_symlink():
+        return [f"{index}: индекс должен быть обычным файлом"]
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return [f"{index}: не удалось прочитать индекс"]
+
+    indexed = set()
+    problems = []
+    # This index uses simple inline Markdown links; spaces in paths are %20.
+    for destination in re.findall(r"(?<!!)\[[^\]\n]+\]\(([^()\s]+)\)", text):
+        try:
+            url = urlsplit(destination)
+            path = unquote(url.path, errors="strict")
+        except (UnicodeError, ValueError):
+            problems.append(f"{index}: неверная ссылка: {destination}")
+            continue
+        if url.scheme or url.netloc or not path:
+            continue
+        target = posixpath.normpath(posixpath.join("docs", path))
+        if target in tracked and not path.endswith("/"):
+            indexed.add(target)
+        elif not any(name.startswith(target + "/") for name in tracked):
+            problems.append(f"{index}: цель ссылки не отслеживается: {destination}")
+
+    direct_files = {name for name in tracked if name.startswith("docs/") and name.count("/") == 1}
+    problems.extend(f"{index}: нет ссылки на {name}"
+                    for name in sorted(direct_files - indexed - {index}))
+    return problems
+
+
 def check():
     live = compute()
     if not FACTS.exists():
@@ -262,6 +311,7 @@ def check():
             problems += check_target_count(text, live)
             problems += check_architecture(text, live)
     problems += check_test_runner((ROOT / "scripts" / "run-tests-only.sh").read_text(), live)
+    problems += check_docs_index(ROOT)
     return problems
 
 
@@ -271,9 +321,9 @@ def main():
         for problem in problems:
             print(f"✗ {problem}")
         if problems:
-            print("Перегенерируй факты (--write) и поправь README/ТЗ.")
+            print("Поправь документацию; при изменении фактов обнови их через --write.")
             return 1
-        print("✓ README, ТЗ и docs/project-facts.json совпадают с кодом")
+        print("✓ README, ТЗ, индекс docs/ и факты проекта проверены")
         return 0
     facts = compute()
     text = json.dumps(facts, indent=2, ensure_ascii=False) + "\n"

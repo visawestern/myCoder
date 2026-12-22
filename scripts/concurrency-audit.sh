@@ -5,11 +5,14 @@
 # Запуск на Mac из корня репозитория:
 #   ./scripts/concurrency-audit.sh            # строгая проверка (Swift 5)
 #   ./scripts/concurrency-audit.sh --swift6   # то же в режиме языка Swift 6
-#   ./scripts/concurrency-audit.sh --gate     # Swift 6, все цели и тесты, без предупреждений
+#   ./scripts/concurrency-audit.sh --gate     # проверить реальный режим Swift 6 каждой цели
+# --swift6 принудительно проверяет готовность исходников к миграции;
+# --gate не подменяет режим манифеста и требует команды компилятора всех целей.
 # Результат: docs/fixes/concurrency-audit/<Цель>.log — уникальные
 # предупреждения и ошибки из исходников этой цели (пути от корня репозитория),
 # плюс summary.txt со счётчиками. Сборка идёт в отдельном кэше
-# (.build-concurrency-audit), основной .build не трогается.
+# (.build-concurrency-audit; --gate использует новый временный кэш),
+# основной .build не трогается.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -22,20 +25,29 @@ mode_name="strict-concurrency=complete"
 gate=0
 case "${1:-}" in
     "") ;;
-    --swift6|--gate)
+    --swift6)
         mode_flags+=(-Xswiftc -swift-version -Xswiftc 6)
         mode_name="$mode_name, swift-version 6"
-        if [[ "$1" == "--gate" ]]; then
-            gate=1
-            mode_flags+=(-Xswiftc -warnings-as-errors)
-            mode_name="$mode_name, warnings-as-errors, all manifest targets"
-            # A previous scoped test invocation must not omit other targets.
-            unset MYCODER_SCOPED_TEST_TARGET MYCODER_INCREMENTAL_RELEASE
-        fi
+        ;;
+    --gate)
+        gate=1
+        mode_flags+=(-v -Xswiftc -warnings-as-errors)
+        mode_name="$mode_name, manifest Swift 6, warnings-as-errors, all manifest targets"
+        # A previous scoped test invocation must not omit other targets.
+        unset MYCODER_SCOPED_TEST_TARGET MYCODER_INCREMENTAL_RELEASE
         ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
 esac
+
+scratch=.build-concurrency-audit
+if (( gate )); then
+    # A reused SwiftPM cache can skip all compiler commands for a target.
+    scratch="$(mktemp -d "${TMPDIR:-/tmp}/mycoder-concurrency.XXXXXXXX")"
+    trap 'rm -rf -- "$scratch"' EXIT
+    compiler_trace="$scratch/swiftc.commands"
+    : > "$compiler_trace"
+fi
 
 out="docs/fixes/concurrency-audit"
 mkdir -p "$out"
@@ -63,7 +75,7 @@ if (( gate )); then
     # Read the same manifest evaluated by SwiftPM; guessing directories silently
     # missed test targets when they were moved or added to the package.
     manifest_error="$out/manifest.log"
-    if ! manifest="$(swift package --scratch-path .build-concurrency-audit dump-package 2>"$manifest_error")"; then
+    if ! manifest="$(swift package --scratch-path "$scratch" dump-package 2>"$manifest_error")"; then
         echo "Could not enumerate SwiftPM targets. See $manifest_error." | tee -a "$summary" >&2
         exit 1
     fi
@@ -110,8 +122,15 @@ for entry in "${targets[@]}"; do
     log="$out/$target.log"
     echo "== $target"
     status=0
-    raw="$(swift build --scratch-path .build-concurrency-audit --target "$target" \
+    raw="$(swift build --scratch-path "$scratch" --target "$target" \
         "${mode_flags[@]}" 2>&1)" || status=$?
+    if (( gate )); then
+        # Commands from transitive targets can appear before their own build.
+        # Verify once against the complete graph, not once per build invocation.
+        while IFS= read -r line; do
+            printf '%s\n' "$line" >> "$compiler_trace"
+        done < <(grep -F -- '-module-name' <<< "$raw")
+    fi
     # Только диагностика из исходников этой цели, без дублей между проходами.
     printf '%s\n' "$raw" \
         | AUDIT_ROOT="$root" AUDIT_PREFIX="$root$dir/" awk '
@@ -145,5 +164,42 @@ for entry in "${targets[@]}"; do
     fi
     echo "$target: build status $status, warnings $warnings, errors $errors" | tee -a "$summary"
 done
+if (( gate )); then
+    if ! python3 - "$compiler_trace" "$target_rows" <<'PYMODE' | tee "$out/compiler-modes.txt" | tee -a "$summary"; then
+import shlex
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+trace, target_rows = sys.argv[1:]
+expected = [row.split(":", 1)[0] for row in target_rows.splitlines()]
+observed = defaultdict(set)
+for line in Path(trace).read_text(encoding="utf-8").splitlines():
+    try:
+        args = shlex.split(line)
+    except ValueError:
+        continue
+    if not args or Path(args[0]).name != "swiftc":
+        continue
+    modules = [right for left, right in zip(args, args[1:]) if left == "-module-name"]
+    if len(modules) != 1 or modules[0] not in expected:
+        continue
+    modes = tuple(right for left, right in zip(args, args[1:]) if left == "-swift-version")
+    observed[modules[0]].add(modes)
+
+failed = False
+for target in expected:
+    modes = observed[target]
+    if modes == {("6",)}:
+        print(f"{target}: actual swiftc mode 6")
+        continue
+    failed = True
+    detail = ", ".join(" ".join(seq) or "unspecified" for seq in sorted(modes))
+    print(f"{target}: cannot confirm Swift 6 (actual swiftc modes: {detail or 'no invocation'})")
+sys.exit(failed)
+PYMODE
+        failed=1
+    fi
+fi
 echo "Logs: $out (commit and push them for the fix pass)."
 exit "$failed"

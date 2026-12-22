@@ -1,11 +1,14 @@
 """Проверка стража фактов README/ТЗ (книга, п. 9.1) без Swift и сети."""
 
+import os
 import re
+import subprocess
+import tempfile
 import unittest
 from collections import Counter
 from pathlib import Path
 
-from gen_project_facts import (ARCH_END, ARCH_START, check_architecture, check_document,
+from gen_project_facts import (ARCH_END, ARCH_START, check_architecture, check_docs_index, check_document,
                                check_target_count, check_test_runner, compare_facts,
                                package_facts, readme_summary, refresh_architecture, refresh_summary)
 
@@ -140,6 +143,69 @@ class ProjectFactsTests(unittest.TestCase):
         live = dict(stored, sourceFiles=105)
         self.assertEqual(compare_facts(live, stored), [])
         self.assertEqual(len(compare_facts(dict(stored, sourceFiles=106), stored)), 1)
+
+
+class DocsIndexTests(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory(prefix="mycoder-docs-index-")
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.git("init", "-q")
+        self.put("README.md")
+        self.put("docs/Current Guide.md")
+        self.put("docs/archive/report.md")
+        self.put("docs/README.md", """# Project index
+
+| [Current](Current%20Guide.md#build) | Active |
+| [Archive](archive/) | Historical |
+| [Project](../README.md) | Root |
+[External](https://example.invalid/no-fetch), [Local section](#project-index).
+""")
+        self.git("add", "--", "README.md", "docs")
+
+    def git(self, *args):
+        env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        return subprocess.run(["git", "-C", str(self.root), *args], env=env,
+                              capture_output=True, text=True, check=True)
+
+    def put(self, name, text="File contents are not needed by the index checker"):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def test_tracked_root_files_and_relative_links_pass(self):
+        self.put("docs/local-notes.md")
+        self.assertEqual(check_docs_index(self.root), [])
+
+    def test_unindexed_staged_root_document_fails(self):
+        self.put("docs/unindexed-report.md")
+        self.git("add", "--", "docs/unindexed-report.md")
+        self.assertEqual(check_docs_index(self.root),
+                         ["docs/README.md: нет ссылки на docs/unindexed-report.md"])
+
+    def test_broken_relative_links_fail_even_if_local_files_exist(self):
+        self.put("docs/untracked.md")
+        with (self.root / "docs/README.md").open("a", encoding="utf-8") as index:
+            index.write("[Untracked](untracked.md) [Missing](archive/gone.md) "
+                        "[Not a directory](Current%20Guide.md/)\n")
+        self.assertCountEqual(check_docs_index(self.root), [
+            "docs/README.md: цель ссылки не отслеживается: untracked.md",
+            "docs/README.md: цель ссылки не отслеживается: archive/gone.md",
+            "docs/README.md: цель ссылки не отслеживается: Current%20Guide.md/",
+        ])
+
+    def test_symlink_index_is_refused_without_reading_its_target(self):
+        self.put("private-placeholder.md", "Synthetic unrelated file")
+        index = self.root / "docs/README.md"
+        index.unlink()
+        index.symlink_to("../private-placeholder.md")
+        self.assertEqual(check_docs_index(self.root),
+                         ["docs/README.md: индекс должен быть обычным файлом"])
+
+    def test_git_failure_is_not_a_clean_index(self):
+        with tempfile.TemporaryDirectory(prefix="mycoder-no-repo-") as outside:
+            problems = check_docs_index(Path(outside))
+        self.assertEqual(problems, ["docs/README.md: не удалось получить список файлов Git"])
 
 
 if __name__ == "__main__":

@@ -35,13 +35,34 @@ jobs:
             git rev-parse HEAD
             sw_vers
             swift --version
-            python3 -B scripts/verify_test_defaults.py --isolated-profile "$(id -un)"
+            python3 -B scripts/verify_test_defaults.py --isolated-profile "$(id -un)" --sha "$GITHUB_SHA"
           } 2>&1 | tee "$report"
       - name: Preserve the exact revision, counts and test verdict
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: native-test-defaults-${{ github.sha }}
-          path: ${{ runner.temp }}/native-test-defaults.log
+          # Upload only the verifier receipt and its named test evidence,
+          # never a build directory, preference plist, or test database.
+          path: |
+            ${{ runner.temp }}/native-test-defaults.log
+            logs/test-parallel-series/*/test-defaults-result.json
+            logs/test-parallel-series/*/normal/normal.log
+            logs/test-parallel-series/*/normal/normal*.xml
+            logs/test-parallel-series/*/normal/list.txt
+            logs/test-parallel-series/*/attempt-01/driver.log
+            logs/test-parallel-series/*/attempt-01/report/build.log
+            logs/test-parallel-series/*/attempt-01/report/list.txt
+            logs/test-parallel-series/*/attempt-01/report/list.err
+            logs/test-parallel-series/*/attempt-01/report/summary.txt
+            logs/test-parallel-series/*/attempt-01/report/claimed/[0-9][0-9][0-9][0-9]
+            logs/test-parallel-series/*/attempt-01/report/chunk-*.count
+            logs/test-parallel-series/*/attempt-01/report/chunk-*.ids
+            logs/test-parallel-series/*/attempt-01/report/chunk-*.exit
+            logs/test-parallel-series/*/attempt-01/report/chunk-*.time
+            logs/test-parallel-series/*/attempt-01/report/chunk-*.log
+            logs/test-parallel-series/*/attempt-01/report/chunk-*.watchdog
+            logs/test-parallel-series/*/attempt-01/report/chunk-*.isolated
+            logs/test-parallel-series/*/attempt-01/report/chunk-*.xml
           if-no-files-found: error
           retention-days: 7

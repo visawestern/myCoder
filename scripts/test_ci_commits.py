@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from textwrap import dedent
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -255,6 +256,99 @@ class CommitMatrixTests(GitFixture):
         for raw in ["", "null", "{}", "not json", "[1, null]"]:
             self.assertEqual(pushed_from_env(raw), [])
 
+
+class HostedCoverageStepTests(GitFixture):
+    """Run the exact workflow shell against a real commit history, without Swift."""
+
+    def setUp(self):
+        super().setUp()
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml"
+        coverage_job = workflow.read_text(encoding="utf-8").split("\n  diff-coverage:\n", 1)[1]
+        step = coverage_job.split("      - name: Diff coverage (", 1)[1]
+        self.script = dedent(step.split("        run: |\n", 1)[1].split("\n      - name:", 1)[0])
+        self.base = self.commit("README.md", "base")
+        self.swift = self.commit("Sources/Calc.swift", "let value = 1")
+        self.docs = self.commit("README.md", "new docs")
+        self.runner = self.root / "runner-temp"
+        self.runner.mkdir()
+        bins = self.runner / "bin"
+        bins.mkdir()
+        self.executable(bins / "swift", '#!/bin/sh\n[ "$*" = "--version" ]\n')
+        self.executable(self.root / "scripts/diff-coverage.sh", """#!/bin/sh
+printf '%s:%s\n' "$THRESHOLD" "$1" >> "$RUNNER_TEMP/measurement"
+echo 'fixture coverage result'
+exit "$FIXTURE_STATUS"
+""")
+
+    def executable(self, path, text):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        path.chmod(0o755)
+
+    def step(self, base, sha, changed, *, result=0, event="push"):
+        env = dict(os.environ, BASE_SHA=base, TARGET_SHA=sha, SWIFT_CHANGED=changed,
+                   GITHUB_EVENT_NAME=event, RUNNER_TEMP=str(self.runner),
+                   PATH=f"{self.runner / 'bin'}:{os.environ['PATH']}", FIXTURE_STATUS=str(result))
+        return subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", self.script],
+                              cwd=self.root, env=env, capture_output=True, text=True, timeout=10)
+
+    def assert_no_measurement(self, outcome):
+        self.assertNotEqual(outcome.returncode, 0, outcome.stdout + outcome.stderr)
+        self.assertFalse((self.runner / "measurement").exists())
+        self.assertNotIn("Покрытие не требуется.", outcome.stdout)
+
+    def test_wrong_checkout_cannot_claim_planned_sha(self):
+        # Actual checkout is the docs descendant, not the measured Swift SHA.
+        outcome = self.step(self.base, self.swift, "true")
+        self.assert_no_measurement(outcome)
+        self.assertIn("HEAD", outcome.stdout + outcome.stderr)
+
+    def test_wrong_push_parent_cannot_generate_report(self):
+        outcome = self.step(self.base, self.docs, "true")
+        self.assert_no_measurement(outcome)
+        self.assertIn("первым родителем HEAD", outcome.stdout + outcome.stderr)
+
+    def test_no_swift_claim_is_checked_against_exact_git_diff(self):
+        self.git("checkout", "-q", "--detach", self.swift)
+        outcome = self.step(self.base, self.swift, "false")
+        self.assert_no_measurement(outcome)
+        self.assertIn("Swift", outcome.stdout + outcome.stderr)
+
+    def test_real_docs_only_and_root_pair_can_attest_not_applicable(self):
+        for base, sha in ((self.swift, self.docs), (EMPTY_TREE, self.base)):
+            with self.subTest(sha=sha):
+                self.git("checkout", "-q", "--detach", sha)
+                outcome = self.step(base, sha, "false")
+                self.assertEqual(outcome.returncode, 0, outcome.stdout + outcome.stderr)
+                self.assertIn(f"{base} -> {sha}", outcome.stdout)
+                self.assertIn("Покрытие не требуется.", outcome.stdout)
+                self.assertFalse((self.runner / "measurement").exists())
+
+    def test_covered_step_keeps_threshold_and_cannot_hide_failure_behind_tee(self):
+        self.git("checkout", "-q", "--detach", self.swift)
+        outcome = self.step(self.base, self.swift, "true", result=1)
+        self.assertEqual(outcome.returncode, 1, outcome.stdout + outcome.stderr)
+        self.assertEqual((self.runner / "measurement").read_text(), f"95:{self.base}\n")
+        self.assertIn("fixture coverage result", (self.runner / "diff-coverage.txt").read_text())
+
+    def test_pr_keeps_explicit_base(self):
+        outcome = self.step(self.base, self.docs, "true", event="pull_request")
+        self.assertEqual(outcome.returncode, 0, outcome.stdout + outcome.stderr)
+        self.assertEqual((self.runner / "measurement").read_text(), f"95:{self.base}\n")
+
+
+    def test_pr_step_uses_planned_merge_parent_even_when_event_base_is_old(self):
+        self.git("checkout", "-q", "-b", "feature", self.docs)
+        feature = self.commit("Sources/Feature.swift", "let feature = 1")
+        self.git("checkout", "-q", "main")
+        expected_parent = self.commit("Sources/Base.swift", "let base = 1")
+        self.git("merge", "-q", "--no-ff", "-m", "synthetic merge", feature)
+        merged = self.git("rev-parse", "HEAD")
+        [planned] = matrix(self.root, "pull_request", merged, self.docs)["include"]
+        self.assertEqual(planned, dict(sha=merged, base=expected_parent, coverage=True))
+        outcome = self.step(planned["base"], planned["sha"], "true", event="pull_request")
+        self.assertEqual(outcome.returncode, 0, outcome.stdout + outcome.stderr)
+        self.assertEqual((self.runner / "measurement").read_text(), f"95:{expected_parent}\n")
 
 class DiffCoverageReportTests(GitFixture):
     """Намеренно непокрытая изменённая строка видна в отчёте и роняет порог."""

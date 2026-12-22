@@ -4,6 +4,7 @@
 Run in an isolated macOS checkout and test account:
     python3 scripts/verify_parallel_series.py --sha "$(git rev-parse HEAD)"
 
+For hosted macOS, dispatch the "Native test series" workflow on main.
 The private series directory retains the build cache and unmodified raw reports.
 The first failed, timed-out or interrupted attempt stops the series; it is not retried.
 """
@@ -49,6 +50,12 @@ XC_END = re.compile(r"^Test Case '(.+?)' (passed|failed|skipped) \(([0-9.]+) sec
 SAFE_ENV = {
     "PATH", "HOME", "CFFIXED_USER_HOME", "TMPDIR", "LANG", "LC_ALL", "DEVELOPER_DIR",
     "SHARDS", "STALL", "TIMEOUT",
+}
+# Reproduce the ordinary hosted ARM runner's Swift Testing admission policy.
+# Only forward these four fixed values together, not arbitrary CI variables.
+GITHUB_MACOS_ARM = {
+    "GITHUB_ACTIONS": "true", "RUNNER_OS": "macOS", "RUNNER_ARCH": "ARM64",
+    "RUNNER_ENVIRONMENT": "github-hosted",
 }
 
 
@@ -388,11 +395,15 @@ def run_driver(root, attempt, child_env):
 def execute_series(root, expected, *, host_probe=native_host, driver=run_driver):
     root = root.resolve()
     env = {key: value for key, value in os.environ.items() if key in SAFE_ENV}
+    hosted_arm = all(os.environ.get(key) == value for key, value in GITHUB_MACOS_ARM.items())
+    if hosted_arm:
+        env.update(GITHUB_MACOS_ARM)
     env.update(MIMO_TEST_MODE="1", GIT_ALLOW_PROTOCOL="file")
     series = archive_root(root)
     result_path = series / "result.json"
     result = {"schema": 1, "revision": expected, "expected_attempts": ATTEMPTS, "started_at": now(),
               "status": "running", "attempts": [],
+              "runner_profile": "github-hosted-macos-arm64" if hosted_arm else "native-default",
               "runner_limits": {key: env.get(key) for key in ("SHARDS", "STALL", "TIMEOUT")}}
     try:
         write_receipt(result_path, result)

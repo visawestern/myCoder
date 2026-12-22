@@ -24,6 +24,9 @@ assert os.environ["MIMO_TEST_MODE"] == "1"
 assert os.environ["GIT_ALLOW_PROTOCOL"] == "file"
 assert "MIMO_LIVE_TESTS" not in os.environ and "OPENAI_COMPAT_API_KEY" not in os.environ
 args = sys.argv[1:]
+if args == ["--version"]:
+    print("Apple Swift version 6.3.3 (synthetic fixture)")
+    raise SystemExit
 assert "--scratch-path" in args, args
 build = Path(args[args.index("--scratch-path") + 1])
 assert build.parent.name == os.environ["MYCODER_NATIVE_SERIES_ATTEMPT"].split("/")[0]
@@ -48,6 +51,11 @@ from pathlib import Path
 import sys
 log = Path(os.environ["WATCHDOG_LOG"])
 assert os.environ["WATCHDOG_SWEEP_ORPHANS"] == "0"
+hosted = os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+assert "GITHUB_TOKEN" not in os.environ and "GITHUB_SHA" not in os.environ
+assert os.environ.get("SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH") == (
+    "2" if hosted and "--disable-xctest" in sys.argv else None
+), sys.argv
 print("watchdog: orphan sweep disabled (isolated process group)")
 print("watchdog: start pid=1 timeout=1800s stall=180s log=" + str(log) + " cmd: " + " ".join(sys.argv[1:]))
 if Path(".build/timeout").exists():
@@ -165,6 +173,22 @@ class ParallelSeriesTests(unittest.TestCase):
             self.assertEqual((attempt["xctest"], attempt["swift-testing"]), (1, 1))
             self.assertEqual(attempt["driver_exit"], 0)
             self.assertIn("list.txt", attempt["evidence_sha256"])
+
+    def test_hosted_series_matches_the_normal_swift_testing_admission_policy(self):
+        labels = {"GITHUB_ACTIONS": "true", "RUNNER_OS": "macOS", "RUNNER_ARCH": "ARM64",
+                  "RUNNER_ENVIRONMENT": "github-hosted"}
+        forbidden = {"GITHUB_TOKEN": "synthetic-only", "GITHUB_SHA": self.sha,
+                     "SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH": "999"}
+        for profile in (labels, {**labels, "RUNNER_ENVIRONMENT": "self-hosted"}):
+            with (self.subTest(profile=profile), patch.dict(os.environ, {**profile, **forbidden}),
+                  patch("verify_parallel_series.ATTEMPTS", 1)):
+                archive, result = self.series()
+                self.assertEqual(result["status"], "passed", result)
+                hosted = profile == labels
+                self.assertEqual(result["runner_profile"],
+                                 "github-hosted-macos-arm64" if hosted else "native-default")
+                driver_log = (archive / "attempt-01/driver.log").read_text()
+                self.assertEqual("не более 2 активных тест-кейсов" in driver_log, hosted)
 
     def test_separate_native_feed_is_archived_and_cannot_certify_tampered_receipts(self):
         (self.root / ".build/native-feed").touch()

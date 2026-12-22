@@ -35,6 +35,17 @@ fi
 args="$*"
 while [[ "$1" != --target ]]; do shift; done
 target="$2"
+if [[ "$AUDIT_CASE" == gate_* && "$AUDIT_CASE" != gate_no_compiler ]]; then
+    # Capture stdout in the same shape as the SwiftPM verbose driver.
+    case "$AUDIT_CASE:$target" in
+        gate_mixed_mode:NewCoreTests) mode=5 ;;
+        *) mode=6 ;;
+    esac
+    printf '%s\n' "\"/fixture path/swiftc\" -module-name $target -swift-version $mode"
+    if [[ "$AUDIT_CASE" == gate_conflicting_mode && "$target" == NewCoreTests ]]; then
+        printf '%s\n' "/fixture/swiftc -module-name $target -swift-version 6 -swift-version 5"
+    fi
+fi
 printf '%s: %s\n' "$target" "$args" >> "$AUDIT_TRACE"
 if [[ "$AUDIT_CASE" == missing ]]; then
     echo "swift: command not found" >&2
@@ -102,7 +113,10 @@ class ConcurrencyAuditTests(unittest.TestCase):
                 rejected_graph = scenario in ("gate_bad_manifest", "gate_no_tests", "gate_manifest_warning")
                 expected = [] if rejected_graph else [target["name"] for target in MANIFEST_TARGETS]
             self.assertEqual([call.split(":", 1)[0] for call in calls], expected)
-            self.assertTrue(all("--scratch-path .build-concurrency-audit" in call for call in calls))
+            if "--gate" in arguments:
+                self.assertTrue(all("mycoder-concurrency." in call for call in calls))
+            else:
+                self.assertTrue(all("--scratch-path .build-concurrency-audit" in call for call in calls))
             return result, reports, calls
 
     def test_a_failed_target_does_not_hide_the_error_or_skip_later_targets(self):
@@ -138,10 +152,30 @@ class ConcurrencyAuditTests(unittest.TestCase):
     def test_gate_uses_the_manifest_including_new_test_targets(self):
         result, reports, calls = self.run_audit("gate_success", "--gate")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("swift-version 6, warnings-as-errors, all manifest targets", reports["summary.txt"])
+        self.assertIn("manifest Swift 6, warnings-as-errors, all manifest targets", reports["summary.txt"])
+        self.assertEqual(reports["compiler-modes.txt"].splitlines(), [
+            f"{target['name']}: actual swiftc mode 6" for target in MANIFEST_TARGETS
+        ])
         self.assertIn("ManualFixture: build status 0", reports["summary.txt"])
-        self.assertTrue(all("-Xswiftc -swift-version -Xswiftc 6 -Xswiftc -warnings-as-errors" in call
-                            for call in calls))
+        self.assertTrue(all("-v -Xswiftc -warnings-as-errors" in call
+                            and "-Xswiftc -swift-version" not in call for call in calls))
+
+    def test_gate_rejects_swift_five_even_when_every_build_exits_zero(self):
+        result, reports, _ = self.run_audit("gate_mixed_mode", "--gate")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("NewCoreTests: cannot confirm Swift 6 (actual swiftc modes: 5)",
+                      reports["compiler-modes.txt"])
+        self.assertIn("ManualFixture: actual swiftc mode 6", reports["compiler-modes.txt"])
+
+    def test_gate_fails_closed_if_a_verbose_build_does_not_show_compiler_commands(self):
+        result, reports, _ = self.run_audit("gate_no_compiler", "--gate")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(reports["compiler-modes.txt"].count("no invocation"), len(MANIFEST_TARGETS))
+
+    def test_gate_rejects_conflicting_overrides(self):
+        result, reports, _ = self.run_audit("gate_conflicting_mode", "--gate")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("actual swiftc modes: 6, 6 5", reports["compiler-modes.txt"])
 
     def test_gate_does_not_treat_an_exit_zero_dependency_warning_as_clean(self):
         result, reports, _ = self.run_audit("gate_warning", "--gate")

@@ -1,0 +1,42 @@
+name: Native test series
+
+# Book 6.1: ten full, sequential runs of one immutable main revision.
+# Deliberately opt-in: not a new per-push job or a required-CI replacement.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-test-series-main
+  cancel-in-progress: false
+
+jobs:
+  native-test-series:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: macos-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify ten sequential full runs
+        # Preserve time for archiving the first failure, even on a slow host.
+        timeout-minutes: 225
+        run: python3 -B scripts/verify_parallel_series.py --sha "$GITHUB_SHA"
+
+      - name: Archive series receipts and raw reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-test-series-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            logs/test-parallel-series/*/result.json
+            logs/test-parallel-series/*/attempt-*/result.json
+            logs/test-parallel-series/*/attempt-*/driver.log
+            logs/test-parallel-series/*/attempt-*/report/**
+          if-no-files-found: error
+          retention-days: 14

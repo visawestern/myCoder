@@ -552,6 +552,26 @@ def xctest_report(stem, expected_count, events):
 st_issue = re.compile(r'^✘ Test (.+?) recorded an issue at (.+)$')
 st_run = re.compile(r'^run with \d+ tests?')   # итог прогона, не тест
 err_line = re.compile(r'error|fatal|crash|signal|could not|cannot|unable', re.I)
+swift_helper_signal = re.compile(
+    r"error: Process '[^'\r\n]*\bswiftpm-testing-helper(?:[ \t][^'\r\n]*)?'"
+    r" exited with unexpected signal code ([1-9][0-9]{0,2})\s*$"
+)
+watchdog_stop = re.compile(
+    r"watchdog: (?:(?:STALL no output growth for ([1-9][0-9]{0,8})s)"
+    r"|(?:TIMEOUT ([1-9][0-9]{0,8})s reached)) — killing tree of [1-9][0-9]*"
+)
+
+
+def watchdog_tail(stem):
+    try:
+        with open(stem + ".watchdog", "rb") as stream:
+            stream.seek(0, os.SEEK_END)
+            stream.seek(max(0, stream.tell() - 4096))
+            return stream.read(4096).decode("utf-8", errors="replace").splitlines()[-4:]
+    except OSError:
+        return []
+
+
 res, bad, slow, chunk_times, busy = [], False, [], [], {}
 if os.environ.get("MYCODER_SHARD_DEFAULTS_CLEANUP_FAILED") == "1":
     bad = True
@@ -642,6 +662,21 @@ for log in sorted(glob.glob(f"{out}/chunk-[0-9][0-9][0-9][0-9].log")):
         res.append(f"порция {c}: {status}, {secs} с, {progress}, упало {failures}")
         if report_problem:
             res.append(f"    отчёт: {report_problem[:300]}")
+        # A process can die after printing test starts but before finishing
+        # xUnit. Report the exit reason, not its potentially sensitive command.
+        if kind == "swift-testing" and code not in {"0", "124"}:
+            signals = {int(match[1]) for line in text_lines
+                       if (match := swift_helper_signal.search(line)) and int(match[1]) <= 127}
+            if signals:
+                values = ", ".join(map(str, sorted(signals)[:3]))
+                res.append(f"    SwiftPM: тестовый процесс завершился по сигналу {values}")
+        if code == "124":
+            for line in reversed(watchdog_tail(stem)):
+                if match := watchdog_stop.fullmatch(line):
+                    reason = (f"нет роста журнала {match[1]} с" if match[1]
+                              else f"истёк общий лимит {match[2]} с")
+                    res.append(f"    watchdog: {reason}")
+                    break
         for t in sorted(failed):
             res.append(f"    упал: {t}")
             if t in issues: res.append(f"        {issues[t][:300]}")
@@ -700,13 +735,7 @@ for c in missing:
     if re.fullmatch(rb"[0-9]{1,3}\n?", raw_code) and int(raw_code) <= 255:
         status = f"код {int(raw_code)}"
     res.append(f"порция {c}: отсутствует журнал тестов, {status}")
-    try:
-        with open(f"{out}/chunk-{c}.watchdog", "rb") as stream:
-            stream.seek(0, os.SEEK_END)
-            stream.seek(max(0, stream.tell() - 4096))
-            tail = stream.read(4096).decode("utf-8", errors="replace").splitlines()[-4:]
-    except OSError:
-        tail = []
+    tail = watchdog_tail(f"{out}/chunk-{c}")
     res.extend(f"    watchdog: {line[:300]}" for line in tail if line.strip())
 if not planned or left or missing:
     bad = True

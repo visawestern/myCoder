@@ -20,6 +20,10 @@ from xml.etree import ElementTree
 import verify_parallel_series as series_proof
 
 
+PROOF_ERRORS = (ValueError, OSError, series_proof.Incomplete, ElementTree.ParseError,
+                subprocess.SubprocessError, KeyboardInterrupt)
+CLI_ERRORS = (KeyError,) + PROOF_ERRORS
+
 PREFIX = "com.mycoder.tests"
 ROOT = Path(__file__).resolve().parent.parent
 RUNS = (
@@ -172,7 +176,7 @@ def execute_mode(root, archive, script, args, env):
     return {**proof, "duration_seconds": round(time.monotonic() - started, 3)}
 
 
-def verify(home, root):
+def verify(home, root, expected=None):
     """Verify native results and observe no test domains across either run."""
     root = root.resolve()
     # Preserve the hosted-Mac concurrency hint and runtime identity, but
@@ -184,26 +188,42 @@ def verify(home, root):
     env = {key: value for key, value in os.environ.items() if key in accepted and key not in OPT_INS}
     env.update(WATCHDOG_SWEEP_ORPHANS="0", MIMO_TEST_MODE="1", GIT_ALLOW_PROTOCOL="file")
     revision = series_proof.command(["git", "rev-parse", "HEAD"], root, env)
+    if expected is not None and (not series_proof.HEX_SHA.fullmatch(expected) or revision != expected):
+        raise ValueError("HEAD не совпадает с ожидаемым полным SHA прогона.")
     series_proof.check_checkout(root, revision, env)
     host = series_proof.native_host(root, env)
     archive = series_proof.archive_root(root)
     result = {"kind": "test-defaults-isolation", "revision": revision, "host": host,
-              "status": "incomplete", "runners": []}
+              "status": "incomplete", "runners": [], "preference_observations": []}
     print(f"Отчёты двух прогонов: {archive}", flush=True)
     try:
         inventory = None
         for label, (script, *args) in RUNS:
-            require_empty(f"До прогона ({label})", preference_residues(home))
+            before = preference_residues(home)
+            observation = {"mode": label, "before_count": len(before), "after_counts": []}
+            result["preference_observations"].append(observation)
+            require_empty(f"До прогона ({label})", before)
+            runner_error = None
             try:
                 proof = execute_mode(root, archive, script, args, env)
+            except PROOF_ERRORS as error:
+                runner_error = error
+                raise
             finally:
-                # cfprefsd may finish a write after the test process exits.
-                observed = set()
-                for sample in range(5):
-                    if sample:
-                        time.sleep(0.5)
-                    observed.update(preference_residues(home))
-                require_empty(f"После прогона ({label})", observed)
+                try:
+                    # cfprefsd may finish a write after the test process exits.
+                    observed = set()
+                    for sample in range(5):
+                        if sample:
+                            time.sleep(0.5)
+                        names = preference_residues(home)
+                        observation["after_counts"].append(len(names))
+                        observed.update(names)
+                    require_empty(f"После прогона ({label})", observed)
+                except PROOF_ERRORS as error:
+                    if runner_error is not None:
+                        raise ValueError(f"{runner_error or 'прервано'}; проверка настроек: {error}") from runner_error
+                    raise
             series_proof.check_checkout(root, revision, env)
             if series_proof.native_host(root, env) != host:
                 raise ValueError("Среда или версия Swift изменилась между проверками.")
@@ -223,8 +243,7 @@ def verify(home, root):
             raise ValueError("Архив параллельного прогона изменился после проверки.")
         series_proof.check_checkout(root, revision, env)
         result["status"] = "passed"
-    except (ValueError, OSError, series_proof.Incomplete, ElementTree.ParseError,
-            subprocess.SubprocessError, KeyboardInterrupt) as error:
+    except PROOF_ERRORS as error:
         result["reason"] = str(error) or "прервано"
         raise
     finally:
@@ -237,11 +256,11 @@ def main(argv=None):
         "--isolated-profile", required=True, metavar="SHORT_NAME",
         help="короткое имя текущего одноразового пользователя macOS",
     )
+    parser.add_argument("--sha", help="ожидаемый полный SHA прогона")
     args = parser.parse_args(argv)
     try:
-        verify(validated_home(args.isolated_profile), ROOT)
-    except (KeyError, OSError, ValueError, series_proof.Incomplete, ElementTree.ParseError,
-            subprocess.SubprocessError, KeyboardInterrupt) as error:
+        verify(validated_home(args.isolated_profile), ROOT, args.sha)
+    except CLI_ERRORS as error:
         print(f"Проверка изоляции не пройдена: {error}", file=sys.stderr)
         return 1
     return 0

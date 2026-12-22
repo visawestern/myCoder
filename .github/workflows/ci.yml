@@ -256,7 +256,6 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-        if: matrix.coverage
         with:
           ref: ${{ matrix.sha }}
           fetch-depth: 0
@@ -269,9 +268,33 @@ jobs:
           SWIFT_CHANGED: ${{ matrix.coverage }}
         shell: bash
         run: |
+          set -euo pipefail
           report="$RUNNER_TEMP/diff-coverage.txt"
           echo "$BASE_SHA -> $TARGET_SHA" | tee "$report"
-          if [[ "$SWIFT_CHANGED" == "true" ]]; then
+          reject() {
+            echo "::error::$1" | tee -a "$report" >&2
+            exit 1
+          }
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]] ||
+            reject "План покрытия должен содержать полные SHA"
+          [[ "$(git rev-parse --verify 'HEAD^{commit}')" == "$TARGET_SHA" ]] ||
+            reject "HEAD не совпадает с SHA из плана покрытия"
+          [[ "$(git rev-parse --is-shallow-repository)" == false ]] ||
+            reject "Для проверки пары коммитов нужна полная история Git"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            parents="$(git rev-list --parents -n 1 "$TARGET_SHA")"
+            read -r _ first_parent _ <<< "$parents"
+            expected_base="${first_parent:-4b825dc642cb6eb9a060e54bf8d69288fbee4904}"
+            [[ "$BASE_SHA" == "$expected_base" ]] ||
+              reject "База покрытия должна совпадать с первым родителем HEAD"
+          fi
+          swift_changes="$(git diff --no-renames --name-only "$BASE_SHA" "$TARGET_SHA" -- '*.swift')" ||
+            reject "Git не смог сверить пару коммитов для покрытия"
+          actual=false
+          if [[ -n "$swift_changes" ]]; then actual=true; fi
+          [[ "$SWIFT_CHANGED" == "$actual" ]] ||
+            reject "План покрытия расходится с фактическими изменениями Swift"
+          if [[ "$actual" == true ]]; then
             swift --version
             THRESHOLD=95 ./scripts/diff-coverage.sh "$BASE_SHA" 2>&1 | tee -a "$report"
           else

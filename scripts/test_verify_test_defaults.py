@@ -141,6 +141,27 @@ class TestDefaultsGuardTests(unittest.TestCase):
         self.assertIn("После прогона (обычный): 0", output)
         self.assertIn("124", error)
 
+    def test_runner_failure_and_residue_are_both_reported(self):
+        command, _, error = self.run_verified(
+            [set()] * 5 + [{"com.mycoder.tests.late"}], exit_codes=(124,)
+        )
+        command.assert_called_once()
+        self.assertIn("124", error)
+        self.assertIn("com.mycoder.tests.late", error)
+
+    def test_wrong_or_short_expected_revision_fails_before_any_probe(self):
+        for expected in ("b" * 40, "a" * 7):
+            with self.subTest(expected=expected), \
+                    patch.object(guard.series_proof, "command", return_value="a" * 40), \
+                    patch.object(guard.series_proof, "check_checkout") as checkout, \
+                    patch.object(guard, "preference_residues") as preferences, \
+                    patch.object(guard, "execute_mode") as command:
+                with self.assertRaisesRegex(ValueError, "SHA"):
+                    guard.verify(Path("/fixture-profile"), Path("/fixture-checkout"), expected)
+                checkout.assert_not_called()
+                preferences.assert_not_called()
+                command.assert_not_called()
+
     def test_full_runner_preserves_swift_exit_and_does_not_ignore_cleanup_failure(self):
         with tempfile.TemporaryDirectory(prefix="mycoder-full-test-defaults-") as temp:
             root = Path(temp)
@@ -347,7 +368,9 @@ if "--scratch-path" in sys.argv and "normal" in Path(sys.argv[sys.argv.index("--
                         patch.object(guard.time, "sleep"), \
                         patch.object(guard.series_proof, "native_host", return_value={"synthetic": True}):
                     if mode == "complete":
-                        guard.verify(root, root)
+                        guard.verify(root, root, guard.series_proof.command(
+                            ["git", "rev-parse", "HEAD"], root, dict(os.environ)
+                        ))
                     else:
                         with self.assertRaises((ValueError, guard.series_proof.Incomplete)):
                             guard.verify(root, root)
@@ -358,6 +381,10 @@ if "--scratch-path" in sys.argv and "normal" in Path(sys.argv[sys.argv.index("--
                     self.assertEqual(result["status"], "passed")
                     self.assertEqual([proof["automatic_count"] for proof in result["runners"]], [2, 2])
                     self.assertEqual(text.getvalue().count("0 тестовых доменов"), 4)
+                    self.assertEqual(result["preference_observations"], [
+                        {"mode": "обычный", "before_count": 0, "after_counts": [0] * 5},
+                        {"mode": "параллельный", "before_count": 0, "after_counts": [0] * 5},
+                    ])
                     self.assertTrue((receipt.parent / "normal/normal-swift-testing.xml").is_file())
                     self.assertTrue((receipt.parent / "attempt-01/report/summary.txt").is_file())
                 else:

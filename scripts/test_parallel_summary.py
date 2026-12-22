@@ -54,7 +54,7 @@ def xunit(entries, *, failures="0", errors="0"):
 
 class ParallelTestSummaryTests(unittest.TestCase):
     def summarize(self, log, code=0, count=None, *, planned=(FIRST, SECOND),
-                  report=None, kind="swift-testing", first_log=None, broken_log=False):
+                  report=None, kind="swift-testing", first_log=None, broken_log=False, watchdog=None):
         with tempfile.TemporaryDirectory(prefix="mycoder-parallel-summary-") as directory:
             root = Path(directory)
             (root / "queue").mkdir()
@@ -76,6 +76,8 @@ class ParallelTestSummaryTests(unittest.TestCase):
                 (root / "chunk-0001.xml").write_text(report, encoding="utf-8")
             if first_log is not None:
                 (root / "chunk-0001.first.log").write_text(first_log, encoding="utf-8")
+            if watchdog is not None:
+                (root / "chunk-0001.watchdog").write_text(watchdog, encoding="utf-8")
             result = subprocess.run(
                 [sys.executable, "-B", "-c", SUMMARY, directory, "1", "1"],
                 capture_output=True, text=True, timeout=10,
@@ -184,6 +186,41 @@ class ParallelTestSummaryTests(unittest.TestCase):
                 result = self.summarize("", code=code, report=good)
                 self.assertEqual(result.returncode, 1)
                 self.assertIn(expected, result.stdout)
+
+    def test_swift_helper_signal_reported_even_after_test_starts_without_exposing_arguments(self):
+        result = self.summarize(
+            "◇ Test first() started.\n"
+            "✔ Test interleaved error: Process '/tool/swiftpm-testing-helper --fixture DO_NOT_PRINT' "
+            "exited with unexpected signal code 5\n",
+            code=1, report="<testsuites>",
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("тестовый процесс завершился по сигналу 5", result.stdout)
+        self.assertIn("нет полного отчёта xUnit", result.stdout)
+        self.assertNotIn("DO_NOT_PRINT", result.stdout)
+
+    def test_watchdog_keeps_stall_and_total_timeout_distinct(self):
+        for message, reason in (
+            ("STALL no output growth for 180s", "нет роста журнала 180 с"),
+            ("TIMEOUT 1800s reached", "истёк общий лимит 1800 с"),
+        ):
+            with self.subTest(message=message):
+                result = self.summarize(
+                    "◇ Test first() started.\n", code=124,
+                    watchdog="watchdog: start cmd: DO_NOT_PRINT\n"
+                             f"watchdog: {message} — killing tree of 999\n",
+                )
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"watchdog: {reason}", result.stdout)
+                self.assertNotIn("DO_NOT_PRINT", result.stdout)
+                self.assertNotIn("999", result.stdout)
+        no_receipt = self.summarize(
+            "◇ Test first() started.\n", code=124,
+            watchdog="test output: watchdog: STALL no output growth for 180s — killing tree of 999\n",
+        )
+        self.assertEqual(no_receipt.returncode, 1)
+        self.assertNotIn("нет роста журнала", no_receipt.stdout)
+        self.assertIn("ЗАВИСЛА (снята watchdog)", no_receipt.stdout)
 
     def test_global_nested_and_unicode_xml_ids_match_swift_discovery(self):
         planned = ("FixtureTests.globalTest()", "FixtureTests.Parent/Nested/факт()")
