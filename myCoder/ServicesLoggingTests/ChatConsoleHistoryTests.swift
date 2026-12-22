@@ -36,10 +36,16 @@ struct ChatConsoleHistoryTests {
     func bigFileTail() throws {
         let dir = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let lines = (0..<300_000).map { "14.12 13:24:05.123 → request #\($0) model=qwen payload=\(String(repeating: "x", count: 30))" }
-        let url = try write(lines, to: dir)
+        // Пишем блоками по 64 КиБ, чтобы сам тест держал в памяти только хвост.
+        let lines = (0..<2_001).map { "14.12 13:24:05.123 → request #\($0) model=qwen" }
+        let url = try write([], to: dir)
+        let file = try FileHandle(forWritingTo: url)
+        let block = Data(String(repeating: String(repeating: "x", count: 63) + "\n", count: 1024).utf8)
+        for _ in 0..<(50 * 16) { try file.write(contentsOf: block) }
+        try file.write(contentsOf: Data((lines.joined(separator: "\n") + "\n").utf8))
+        try file.close()
         let size = try #require(try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber).uint64Value
-        #expect(size > 20 * 1024 * 1024, "файл действительно большой: \(size)")
+        #expect(size > 50 * 1024 * 1024, "файл действительно большой: \(size)")
 
         let tail = try LogTail.read(url, maxLines: 2_000)
         #expect(tail.lines == Array(lines.suffix(2_000)))
