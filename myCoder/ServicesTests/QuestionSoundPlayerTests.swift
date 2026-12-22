@@ -7,7 +7,7 @@ import Testing
 /// Покрытие `QuestionSoundPlayer`: анти-спам-окно 2 секунды. Звук НЕ
 /// проигрывается в тестах — плеер инжектируется, а время передаётся явно,
 /// поэтому suite не «дзынькает» и не спит 2 секунды.
-@Suite("QuestionSoundPlayer — анти-спам 2с")
+@Suite("QuestionSoundPlayer — анти-спам 2с", .serialized)
 struct QuestionSoundPlayerTests {
 
     @Test("play: первый вызов в окне — играет, второй подавляется")

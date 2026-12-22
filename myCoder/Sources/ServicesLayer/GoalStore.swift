@@ -120,6 +120,22 @@ package enum GoalStore {
         }
     }
 
+    /// - Input: verified goal ID and optional blocking reason.
+    /// - Output: true only for the caller that persisted the transition.
+    /// - What: prevent stale reviewers from completing a paused goal or ringing twice.
+    /// - Dependencies: mutationLock, load, save.
+    package static func settleActive(id: UUID, reason: String?, homeDirectory: URL) throws -> Bool {
+        try mutationLock.withLock { _ in
+            var goals = load(homeDirectory: homeDirectory)
+            guard let i = goals.firstIndex(where: { $0.id == id && $0.state == .active }) else { return false }
+            goals[i].state = reason == nil ? .done : .paused
+            goals[i].lastError = reason
+            goals[i].updatedAt = Date()
+            try save(goals, homeDirectory: homeDirectory)
+            return true
+        }
+    }
+
     /// Update a goal's state and touch `updatedAt`.
     @discardableResult
     /// - Input: `id` — UUID, `state` — UserGoal.State, `homeDirectory` — URL, `fileManager` — FileManager

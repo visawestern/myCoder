@@ -185,6 +185,7 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
             finish: { view.appState.endGeneration($0, phase: terminal) })
         guard view.currentAssistantTurn == settledTurn,
               phases.turn(for: settledTurn.sessionID) == settledTurn, !phases.isActive(settledTurn) else { return }
+        if case .finished = terminal, writerAnswered { view.recordCompletion(settledTurn) }
         view.streamingText = ""
         view.currentAssistantMessageID = nil
         view.currentAssistantTurn = nil

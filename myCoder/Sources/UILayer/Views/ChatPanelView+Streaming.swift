@@ -187,6 +187,9 @@ extension ChatPanelView {
         switch type {
         case "question.asked":
             if let pending = PlanQuestionLogic.parseQuestionAskedEvent(properties: props) {
+                if appState.pendingQuestionRequest?.requestID != pending.requestID {
+                    QuestionSoundPlayer.play(sessionID: sessionID)
+                }
                 appState.pendingQuestionRequest = pending
                 pauseForPendingQuestion(turn)
                 messageStore.update(id: assistantID) { msg in
@@ -389,7 +392,7 @@ extension ChatPanelView {
         appState.scheduleGitRefresh(sessionID: turn.sessionID)
         // A superseded or unpresentable result must not announce completion.
         guard completion.isCurrent(for: turn, in: phases) else { return }
-        playCompletionSoundIfIdle(endedWithError: isEmptyCompletion)
+        if !isEmptyCompletion { recordCompletion(turn) }
     }
 }
 

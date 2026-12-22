@@ -35,6 +35,20 @@ package enum CompletionSoundDecision: Equatable {
 /// и нет активной цели / ошибки / остановки / ожидания пользователя
 /// (запрос 2026-11-13).
 package enum CompletionSoundLogic {
+    /// - Input: goals of the sending chat, optional confirmed terminal goal.
+    /// - Output: whether the chat can announce the end of work.
+    /// - What: ordinary turns stay silent for pending, paused or active goals.
+    /// - Dependencies: UserGoal.
+    package static func canAnnounce(_ goals: [UserGoal], terminalID: UUID? = nil) -> Bool {
+        if let terminalID {
+            guard let goal = goals.first(where: { $0.id == terminalID }),
+                  goal.state == .done || (goal.state == .paused && goal.lastError?.isEmpty == false)
+            else { return false }
+            return !goals.contains { $0.state == .active || $0.state == .pending }
+        }
+        return goals.allSatisfy { $0.state == .done }
+    }
+
 
     /// - Input: `context` — итог хода.
     /// - Output: `.play` или `.skip`.
@@ -84,7 +98,7 @@ package enum CompletionSoundLogic {
 package final class CompletionSoundPlayer {
 
     /// Момент последнего звука под `Mutex` (книга, п. 4.2).
-    private let lastPlayedAt = Mutex<Date?>(nil)
+    private let lastPlayedAt = Mutex<[String: Date]>([:])
     /// Минимальный интервал между звуками, чтобы дубли одного хода не
     /// проигрывались дважды.
     private let minInterval: TimeInterval
@@ -96,42 +110,35 @@ package final class CompletionSoundPlayer {
     package init(
         minInterval: TimeInterval = 2,
         now: @escaping () -> Date = Date.init,
-        playSound: @escaping () -> Void = { NSSound(named: "Glass")?.play() }
+        playSound: @escaping () -> Void = { ChatSound.completion.play() }
     ) {
         self.minInterval = minInterval
         self.now = now
         self.playSound = playSound
     }
 
-    /// Проигрывает звук, если с прошлого раза прошло не меньше `minInterval`.
-    /// Возвращает `true`, если звук действительно проигран.
-    /// - Input: нет.
-    /// - Output: true, если звук проигран.
-    /// - What: проверка интервала, отметка и звук — один `withLock`, как и раньше под замком.
-    /// - Dependencies: `Mutex`, `now`, `playSound`.
+    /// - Input: sending chat ID.
+    /// - Output: true for the first request within this chat's interval.
+    /// - What: claim the slot under lock and call the player outside it.
+    /// - Dependencies: Mutex, now, playSound.
     @discardableResult
-    /// - Input: нет
-    /// - Output: Bool
-    /// - What: Проигрывает звук, если с прошлого раза прошло не меньше `minInterval`. Возвращает `true`, если звук действительно проигран.
-    /// - Dependencies: нет
-    package func playIfNeeded() -> Bool {
-        lastPlayedAt.withLock { lastPlayedAt in
-            let current = now()
-            if let last = lastPlayedAt, current.timeIntervalSince(last) < minInterval {
-                return false
-            }
-            lastPlayedAt = current
-            playSound()
+    package func playIfNeeded(sessionID: String = "") -> Bool {
+        let current = now()
+        let ready = lastPlayedAt.withLock { times in
+            times = times.filter { current.timeIntervalSince($0.value) < minInterval }
+            guard times[sessionID] == nil else { return false }
+            times[sessionID] = current
             return true
         }
+        if ready { playSound() }
+        return ready
     }
 
-    /// Сброс дедупликации (для тестов и перезапуска сессии).
-    /// - Input: нет.
-    /// - Output: нет.
-    /// - What: забывает момент последнего звука под замком.
-    /// - Dependencies: `Mutex`.
+    /// - Input: none.
+    /// - Output: none.
+    /// - What: clear the deduplication window for all chats in this environment.
+    /// - Dependencies: Mutex.
     package func reset() {
-        lastPlayedAt.withLock { $0 = nil }
+        lastPlayedAt.withLock { $0.removeAll() }
     }
 }

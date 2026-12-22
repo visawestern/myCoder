@@ -526,6 +526,7 @@ extension ChatPanelView {
                     if completionAccepted, !Task.isCancelled,
                        turn.sessionID == sessionID, phases.turn(for: sessionID) == turn,
                        let session = self.appState.sessions.first(where: { $0.id == sessionID }) {
+                        self.recordCompletion(turn)
                         self.appState.notificationService.taskCompleted(
                             sessionTitle: session.title,
                             sessionID: session.id

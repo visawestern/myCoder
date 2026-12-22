@@ -30,19 +30,22 @@ extension ChatPanelView {
         if AnswerQualityGate.userOrderedNoStop(in: text) {
             NoStopOrderStore.setOrdered(sessionID: gateSessionID ?? "")
         }
-        await performDirectSend(
-            text: text,
-            files: files,
-            images: images,
-            agentModeOverride: agentModeOverride,
-            retryCount: retryCount,
-            retryPlan: retryPlan,
-            retryTurn: retryTurn,
-            existingUserMessageID: existingUserMessageID,
-            sessionID: explicitSessionID,
-            queuedSince: queuedSince,
-            retryTimeline: retryTimeline
-        )
+        let candidate = ChatCompletionCandidate()
+        await ChatCompletionCandidate.$current.withValue(candidate) {
+            await performDirectSend(
+                text: text,
+                files: files,
+                images: images,
+                agentModeOverride: agentModeOverride,
+                retryCount: retryCount,
+                retryPlan: retryPlan,
+                retryTurn: retryTurn,
+                existingUserMessageID: existingUserMessageID,
+                sessionID: explicitSessionID,
+                queuedSince: queuedSince,
+                retryTimeline: retryTimeline
+            )
+        }
         // Цель в оркестраторе создаётся только по явному запросу в задаче
         // (owner report 2026-12-07): обычное задание цель не плодит. План
         // существующей активной цели при этом достраивается при пустом плане.
@@ -56,6 +59,9 @@ extension ChatPanelView {
             sessionID: gateSessionID, request: text, depth: qualityGateDepth,
             goalVerifyDepth: goalVerifyDepth)
         guard !gateContinued else { return }
+        if let turn = candidate.turn, appState.environment.turnPhases.turn(for: turn.sessionID) == turn {
+            announceCompletion(sessionID: turn.sessionID)
+        }
         await runGoalVerification(sessionID: gateSessionID, noProgressCount: goalVerifyDepth)
     }
 
@@ -215,9 +221,16 @@ extension ChatPanelView {
             guard let last = messages.last(where: {
                 $0.role == .assistant && $0.isFinished && !$0.content.isEmpty
             }) else { return nil }
-            return (TurnToolEvidence.evidenceText(parts: last.parts, fallbackContent: last.content),
-                    GoalCyclePolicy.isFailedTurn(answer: last.content),
-                    GoalCyclePolicy.isStoppedTurn(answer: last.content))
+            let phases = appState.environment.turnPhases
+            let phase = phases.turn(for: sessionID)?.assistantID == last.id ? phases.phase(for: sessionID) : nil
+            let evidence = TurnToolEvidence.evidenceText(parts: last.parts, fallbackContent: last.content)
+            switch phase {
+            case .cancelled: return (evidence, false, true)
+            case .failed: return (evidence, true, false)
+            default:
+                return (evidence, GoalCyclePolicy.isFailedTurn(answer: last.content),
+                        GoalCyclePolicy.isStoppedTurn(answer: last.content))
+            }
         }
         guard let turn else { return }
 
@@ -348,7 +361,8 @@ extension ChatPanelView {
         if await assessGoalCompletionBeforeFinish(goal: goal, sessionID: sessionID) == false {
             return
         }
-        _ = try? GoalStore.setState(id: goal.id, state: .done, homeDirectory: home)
+        guard !Task.isCancelled,
+              (try? GoalStore.settleActive(id: goal.id, reason: nil, homeDirectory: home)) == true else { return }
         // UI обязан увидеть новое состояние сразу: иначе кнопки
         // паузы/стопа остаются «зависшими» у завершённой цели.
         GoalService.notifyChanged()
@@ -392,9 +406,7 @@ extension ChatPanelView {
                         to: sessionID)
                 }
             }
-            // Goal finalization must obey the same idle rule as every
-            // other completed turn: no click while another goal runs.
-            playCompletionSoundIfIdle()
+            announceCompletion(sessionID: goal.chatID ?? sessionID, terminalID: goal.id)
         }
     }
 
@@ -424,8 +436,11 @@ extension ChatPanelView {
                            reason: String = GoalCyclePolicy.stallReason,
                            announceInChat: Bool = true) async {
         guard let goal = goals.first(where: { $0.state == .active }) else { return }
-        _ = try? GoalStore.setState(id: goal.id, state: .paused, homeDirectory: home)
-        _ = try? GoalStore.setLastError(id: goal.id, error: reason, homeDirectory: home)
+        guard (try? GoalStore.settleActive(id: goal.id, reason: reason, homeDirectory: home)) == true else { return }
+        GoalService.notifyChanged()
+        if reason != GoalCyclePolicy.userStoppedReason {
+            announceCompletion(sessionID: goal.chatID ?? sessionID, terminalID: goal.id)
+        }
         let chatID = goal.chatID ?? sessionID
         guard announceInChat else { return }
         await MainActor.run {

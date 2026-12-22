@@ -46,11 +46,9 @@ extension ChatPanelView {
             // Оценщик не ответил или ответ не разобран: НЕ закрываем цель как
             // выполненную без оценки (F-GO-5) — пауза с честной причиной
             // в сторе И в чате (пользователю, не модели).
-            _ = try? GoalStore.setState(id: fresh.id, state: .paused, homeDirectory: home)
-            _ = try? GoalStore.setLastError(
-                id: fresh.id,
-                error: GoalCompletionReportLogic.assessmentUnavailableText(),
-                homeDirectory: home)
+            guard (try? GoalStore.settleActive(id: fresh.id, reason: GoalCompletionReportLogic.assessmentUnavailableText(),
+                                                homeDirectory: home)) == true else { return false }
+            announceCompletion(sessionID: fresh.chatID ?? sessionID, terminalID: fresh.id)
             let note = GoalCompletionReportLogic.assessmentPausedNote()
             if let sessionID { appState.environment.console.store.log(sessionID: sessionID, note) }
             await postCompletionReport(note, sessionID: sessionID)
@@ -83,11 +81,9 @@ extension ChatPanelView {
         projectGoalPlanToChat(goalID: fresh.id, home: home)
 
         if exhausted {
-            _ = try? GoalStore.setState(id: fresh.id, state: .paused, homeDirectory: home)
-            _ = try? GoalStore.setLastError(
-                id: fresh.id,
-                error: GoalCompletionReportLogic.exhaustedErrorText(),
-                homeDirectory: home)
+            guard (try? GoalStore.settleActive(id: fresh.id, reason: GoalCompletionReportLogic.exhaustedErrorText(),
+                                                homeDirectory: home)) == true else { return false }
+            announceCompletion(sessionID: fresh.chatID ?? sessionID, terminalID: fresh.id)
             GoalService.notifyChanged()
             projectGoalPlanToChat(goalID: fresh.id, home: home)
             return false

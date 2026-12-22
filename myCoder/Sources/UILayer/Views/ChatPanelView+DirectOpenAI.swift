@@ -225,7 +225,7 @@ extension ChatPanelView {
                 }
                 // A superseded attempt does not announce success for its successor.
                 guard committed, phases.turn(for: turn.sessionID) == turn else { return false }
-                self.playCompletionSoundIfIdle()
+                if finishesTurn && completion == .finalAnswer { self.recordCompletion(turn) }
                 return true
             }
             if let userTimeline { await recordDirectTiming(userTimeline, sessionID: sendSessionID, completed: settled) }

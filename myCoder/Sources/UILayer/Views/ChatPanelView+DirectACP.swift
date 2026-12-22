@@ -99,7 +99,7 @@ extension ChatPanelView {
                 )
                 // Успешный ответ ACP — звук завершения, если нет работающей
                 // цели (запрос 2026-11-13).
-                self.playCompletionSoundIfIdle()
+                self.recordCompletion(turn)
                 return appliedReply
             }
             await recordDirectTiming(userTimeline, sessionID: retrySessionID, completed: committed)

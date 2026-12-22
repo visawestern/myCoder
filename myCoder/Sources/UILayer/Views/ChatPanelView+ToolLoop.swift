@@ -93,7 +93,7 @@ extension ChatPanelView {
                 ?? ""
             let bound = pending.withSessionID(sessionID)
             appState.pendingQuestionRequest = bound
-            QuestionSoundPlayer.play()
+            QuestionSoundPlayer.play(sessionID: sessionID)
             let prompt = bound.questions.first?.prompt ?? ""
             appState.notificationService.add(AppNotification(
                 id: pending.requestID,
@@ -211,12 +211,8 @@ extension ChatPanelView {
     /// - Input: нет
     /// - Output: нет
     /// - What: Проигрывает звук для ожидающего approval.
-    /// - Dependencies: `NSSound`, `Name`, `Glass`, `NSSound.beep`
+    /// - Dependencies: `ChatSound.approval`
     package func playLocalApprovalSound() {
-        if let sound = NSSound(named: NSSound.Name("Glass")) {
-            sound.play()
-        } else {
-            NSSound.beep()
-        }
+        ChatSound.approval.play()
     }
 }
