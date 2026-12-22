@@ -8,9 +8,9 @@ import MyCoderTestSupport
 @Suite("Server health results belong to the requesting connection", .serialized)
 struct AppStateServeHealthOwnershipTests {
     private final class HealthRoute: Sendable {
-        let started = DispatchSemaphore(value: 0)
+        let started = Mutex(false)
         let release = DispatchSemaphore(value: 0)
-        let catalogueStarted = DispatchSemaphore(value: 0)
+        let catalogueStarted = Mutex(false)
         let releaseCatalogue = DispatchSemaphore(value: 0)
         let paths = Mutex<[String]>([])
         let fails: Bool
@@ -37,7 +37,7 @@ struct AppStateServeHealthOwnershipTests {
             let body: String
             switch url.path {
             case "/global/health":
-                route.started.signal()
+                route.started.withLock { $0 = true }
                 guard route.release.wait(timeout: .now() + 6) == .success else {
                     client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
                     return
@@ -49,7 +49,7 @@ struct AppStateServeHealthOwnershipTests {
                 body = #"{"healthy":true,"version":"fixture"}"#
             case "/config/providers":
                 if route.holdCatalogue {
-                    route.catalogueStarted.signal()
+                    route.catalogueStarted.withLock { $0 = true }
                     guard route.releaseCatalogue.wait(timeout: .now() + 6) == .success else {
                         client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
                         return
@@ -147,10 +147,10 @@ struct AppStateServeHealthOwnershipTests {
         #expect(state.notificationService.notifications.count == notifications + (change == .unchanged ? 1 : 0))
     }
 
-    private func waitForRequest(_ arrived: DispatchSemaphore) async throws {
+    private func waitForRequest(_ arrived: borrowing Mutex<Bool>) async throws {
         let deadline = ContinuousClock.now + .seconds(4)
         while ContinuousClock.now < deadline {
-            if arrived.wait(timeout: .now()) == .success { return }
+            if arrived.withLock({ $0 }) { return }
             try await Task.sleep(for: .milliseconds(5))
         }
         try #require(Bool(false), "Fixture never received the expected request")

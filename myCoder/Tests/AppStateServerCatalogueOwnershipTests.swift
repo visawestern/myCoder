@@ -8,7 +8,7 @@ import MyCoderTestSupport
 @Suite("The server catalogue belongs to the requester", .serialized)
 struct AppStateServerCatalogueOwnershipTests {
     private final class PendingCatalogue: Sendable {
-        let started = DispatchSemaphore(value: 0)
+        let started = Mutex(false)
         let release = DispatchSemaphore(value: 0)
         let requests = Mutex(0)
     }
@@ -27,7 +27,7 @@ struct AppStateServerCatalogueOwnershipTests {
                 return
             }
             route.requests.withLock { $0 += 1 }
-            route.started.signal()
+            route.started.withLock { $0 = true }
             guard route.release.wait(timeout: .now() + 6) == .success,
                   let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
                                                  headerFields: ["Content-Type": "application/json"]) else {
@@ -68,7 +68,7 @@ struct AppStateServerCatalogueOwnershipTests {
         let startDeadline = ContinuousClock.now + .seconds(4)
         var started = false
         while ContinuousClock.now < startDeadline {
-            if route.started.wait(timeout: .now()) == .success { started = true; break }
+            if route.started.withLock({ $0 }) { started = true; break }
             try await Task.sleep(for: .milliseconds(5))
         }
         try #require(started, "Fixture never received the original request")

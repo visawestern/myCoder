@@ -99,7 +99,14 @@ package class AppState: ObservableObject {
         didSet {
             guard !isSyncingAccessLevel else { return }
             defaults.set(accessLevel.rawValue, forKey: "com.mycoder.accessLevel")
-            Task { await applyAccessLevelToServer() }
+            server.accessConfigReadID = nil
+            guard serverConnected else { return }
+            let client = mimoClient
+            let level = accessLevel
+            Task {
+                guard mimoClient === client, accessLevel == level else { return }
+                await applyAccessLevelToServer()
+            }
         }
     }
     @Published package var selectedVariant: String = "high" {
@@ -211,10 +218,9 @@ package class AppState: ObservableObject {
             let raw = defaults.string(forKey: "com.mycoder.agentMode") ?? ""
             return AgentMode(rawValue: raw) ?? .build
         }()
-        accessLevel = {
-            let raw = defaults.string(forKey: "com.mycoder.accessLevel") ?? ""
-            return AccessLevel(rawValue: raw) ?? .askBeforeChanges
-        }()
+        // Restoring a preference must not schedule a PATCH against a future connection.
+        let accessPreference = defaults.string(forKey: "com.mycoder.accessLevel") ?? ""
+        _accessLevel = Published(initialValue: AccessLevel(rawValue: accessPreference) ?? .askBeforeChanges)
         pinnedSidebarItemIDs = SidebarPinStore.load(defaults: defaults)
         openProjectTabIDs = defaults.stringArray(forKey: windowPersistence.key(.openProjectTabs)) ?? []
         recentProjectTabIDs = defaults.stringArray(forKey: windowPersistence.key(.recentProjectTabs)) ?? []

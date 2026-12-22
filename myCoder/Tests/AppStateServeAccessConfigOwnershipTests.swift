@@ -8,7 +8,7 @@ import MyCoderTestSupport
 @Suite("Serve access config may apply only to its originating connection visit", .serialized)
 struct AppStateServeAccessConfigOwnershipTests {
     private final class ConfigRoute: Sendable {
-        let arrived = DispatchSemaphore(value: 0)
+        let arrived = Mutex(false)
         let release = DispatchSemaphore(value: 0)
         let requests = Mutex<[String]>([])
     }
@@ -31,7 +31,7 @@ struct AppStateServeAccessConfigOwnershipTests {
                 client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
                 return
             }
-            route.arrived.signal()
+            route.arrived.withLock { $0 = true }
             guard route.release.wait(timeout: .now() + 6) == .success,
                   let response = HTTPURLResponse(
                     url: url, statusCode: 200, httpVersion: "HTTP/1.1",
@@ -115,10 +115,10 @@ struct AppStateServeAccessConfigOwnershipTests {
         #expect(route.requests.withLock { $0 } == ["GET /global/config"])
     }
 
-    private func waitForConfig(_ arrived: DispatchSemaphore) async throws {
+    private func waitForConfig(_ arrived: borrowing Mutex<Bool>) async throws {
         let deadline = ContinuousClock.now + .seconds(4)
         while ContinuousClock.now < deadline {
-            if arrived.wait(timeout: .now()) == .success { return }
+            if arrived.withLock({ $0 }) { return }
             try await Task.sleep(for: .milliseconds(5))
         }
         try #require(Bool(false), "Fixture never received GET /global/config")
