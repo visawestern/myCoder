@@ -13,6 +13,7 @@
 
 | Документ | О чём |
 |---|---|
+| [Бизнес-план myCoder](mycoder-business-plan-2026.html) | Бюджет запуска и финансовая модель на шесть месяцев |
 | [`CODING_STANDARDS.md`](CODING_STANDARDS.md) | Правила стандартов кода, которые проверяет `swift run mycoder-lint`, и политика ратчета |
 | [`FEATURE_SPREADSHEET.csv`](FEATURE_SPREADSHEET.csv) | Канонический реестр user stories и статусов `PASS/PARTIAL/MISSING/FUTURE` |
 | [`FEATURE_REGISTRY.md`](FEATURE_REGISTRY.md) | Реестр возможностей по функциям (с пометкой о снятых провайдерах от 19.12.2026) |
