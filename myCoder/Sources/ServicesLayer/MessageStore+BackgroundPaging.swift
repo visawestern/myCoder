@@ -177,7 +177,7 @@ extension MessageStore {
     /// - Dependencies: `MessageHistoryBridging`, `InterruptedTurnRepairLogic`,
     ///   `MarkdownMediaSegmentLogic`, `MarkdownAttributedStringBuilder`,
     ///   `RenderedPairBuilder`.
-    package static func prepareOlderPage(bridge db: any MessageHistoryBridging,
+    package nonisolated static func prepareOlderPage(bridge db: any MessageHistoryBridging,
                                              sessionId: String,
                                              knownStart: Int?,
                                              loadedCount: Int,

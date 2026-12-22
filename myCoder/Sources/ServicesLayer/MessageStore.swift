@@ -11,6 +11,7 @@ import MyCoderStorage
 /// shows everything that streamed meanwhile. Writes are routed by message id,
 /// so a chunk that arrives after the user switched chats still lands in the
 /// conversation it belongs to — and is saved to that conversation's database.
+@MainActor
 package class MessageStore: ObservableObject {
     /// Loaded state of one conversation.
     ///

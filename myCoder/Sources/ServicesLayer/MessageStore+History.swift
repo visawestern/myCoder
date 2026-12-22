@@ -181,7 +181,7 @@ extension MessageStore {
     /// - Output: локальное сообщение.
     /// - What: маппит роли, части, reasoning и вложенные изображения.
     /// - Dependencies: `MimoMessageResponse`, `Message`, `MessagePartContent`, `ClipboardImage`.
-    package static func message(from serverMsg: MimoMessageResponse) -> Message {
+    package nonisolated static func message(from serverMsg: MimoMessageResponse) -> Message {
         let role: MessageRole = serverMsg.info?.role == "user" ? .user : .assistant
         var content = ""
         var reasoningText = ""
@@ -320,7 +320,7 @@ extension MessageStore {
     /// - Output: true, если отображаемые поля изменились.
     /// - What: сравнивает content, reasoning и число частей.
     /// - Dependencies: `Message`.
-    package static func hasDisplayChanges(existing: Message, incoming: Message) -> Bool {
+    package nonisolated static func hasDisplayChanges(existing: Message, incoming: Message) -> Bool {
         existing.content != incoming.content
             || existing.reasoning != incoming.reasoning
             || existing.parts.count != incoming.parts.count

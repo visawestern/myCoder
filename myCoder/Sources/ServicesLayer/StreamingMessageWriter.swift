@@ -33,25 +33,28 @@ package enum StreamingWritePolicy {
 
 /// Коалесцирует записи: хранит последний снимок по паре «чат, id сообщения»,
 /// пишет по переднему фронту, а для «хвоста» (если чанки внезапно кончились)
-/// планирует один отложенный сброс. Вся работа происходит на главном потоке.
+/// планирует один отложенный сброс. И таймер, и синхронные вызовы владельца
+/// из MessageStore меняют очереди только на главном акторе.
+@MainActor
 package final class StreamingMessageWriter {
+    package typealias ScheduledFlush = @MainActor @Sendable () -> Void
 
     private struct WriteKey: Hashable {
         let sessionID: String
         let messageID: String
     }
 
-    private let write: (Message, String) -> Void
+    private let write: @MainActor (Message, String) -> Void
     private let clock: () -> TimeInterval
-    private let schedule: (TimeInterval, @escaping () -> Void) -> Void
+    private let schedule: (TimeInterval, @escaping ScheduledFlush) -> Void
     private var pending: [WriteKey: Message] = [:]
     private var lastWrite: [WriteKey: TimeInterval] = [:]
     private var trailingFlushID: UUID?
 
-    package init(write: @escaping (Message, String) -> Void,
+    package init(write: @escaping @MainActor (Message, String) -> Void,
          clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-         schedule: @escaping (TimeInterval, @escaping () -> Void) -> Void = { delay, work in
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+         schedule: @escaping (TimeInterval, @escaping ScheduledFlush) -> Void = { delay, work in
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { work() }
          }) {
         self.write = write
         self.clock = clock

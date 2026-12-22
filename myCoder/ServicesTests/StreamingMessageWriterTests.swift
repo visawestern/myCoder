@@ -17,17 +17,18 @@ struct StreamingMessageWriterTests {
         var now: TimeInterval = 100
     }
 
+    @MainActor
     private final class Scheduler {
         private struct Job {
             let clock: Clock
             let deadline: TimeInterval
-            let work: () -> Void
+            let work: StreamingMessageWriter.ScheduledFlush
         }
 
         private var pending: [Job] = []
         private(set) var scheduledCount = 0
 
-        func enqueue(after delay: TimeInterval, clock: Clock, work: @escaping () -> Void) {
+        func enqueue(after delay: TimeInterval, clock: Clock, work: @escaping StreamingMessageWriter.ScheduledFlush) {
             scheduledCount += 1
             pending.append(Job(clock: clock, deadline: clock.now + delay, work: work))
         }
@@ -330,6 +331,41 @@ struct StreamingMessageWriterTests {
         #expect(spy.writes.filter { $0.sessionID == "c" }.map(\.content) == ["c0"])
         scheduler.fire()
         #expect(spy.writes.filter { $0.sessionID == "c" }.map(\.content) == ["c0", "c1"])
+    }
+
+    @Test("The default scheduler drains only the latest preview on the main actor")
+    func defaultSchedulerPreservesTheLatestOwner() async {
+        let (spy, clock) = (Spy(), Clock())
+        let (results, publish) = AsyncStream.makeStream(of: String.self)
+        let writer = StreamingMessageWriter(write: { message, sessionID in
+            MainActor.preconditionIsolated()
+            spy.record(message, sessionID: sessionID)
+            publish.yield("\(sessionID):\(message.content)")
+        }, clock: { clock.now })
+        writer.note(streaming("first"), sessionID: "owner")
+        writer.note(streaming("middle"), sessionID: "owner")
+        writer.note(streaming("latest"), sessionID: "owner")
+        #expect(spy.writes.map(\.content) == ["first"])
+        clock.now += StreamingWritePolicy.interval
+
+        let observed = await withTaskGroup(of: [String]?.self) { group in
+            group.addTask {
+                var iterator = results.makeAsyncIterator()
+                guard let initial = await iterator.next(), let trailing = await iterator.next() else { return nil }
+                return [initial, trailing]
+            }
+            group.addTask {
+                do { try await Task.sleep(for: .seconds(3)) }
+                catch { return nil }
+                return nil
+            }
+            let value = await group.next() ?? nil
+            group.cancelAll()
+            return value
+        }
+
+        #expect(observed == ["owner:first", "owner:latest"])
+        withExtendedLifetime(writer) {}
     }
 
     @Test("Политика: финал всегда пишется, стриминг — только по интервалу")

@@ -13,6 +13,7 @@ struct ScopedMessageUpdateTests {
         let interrupted: Bool
     }
 
+    @MainActor
     private final class Fixture {
         let store: MessageStore
         private let recording: Recording
