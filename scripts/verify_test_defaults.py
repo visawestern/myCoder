@@ -54,7 +54,7 @@ def preference_residues(home):
 
 
 def validated_home(account_name):
-    """Reject root, a different user, or a cosmetic HOME redirection."""
+    """Reject root, another user, or either home redirection."""
     if platform.system() != "Darwin":
         raise ValueError("Для этой проверки необходим macOS с реальным UserDefaults.")
     uid = os.getuid()
@@ -64,8 +64,16 @@ def validated_home(account_name):
     expected = Path(account.pw_dir).resolve()
     if account.pw_name != account_name or not os.environ.get("HOME"):
         raise ValueError("Укажите короткое имя текущего отдельного пользователя macOS.")
-    if Path(os.environ["HOME"]).resolve() != expected:
+    home = Path(os.environ["HOME"])
+    if not home.is_absolute() or home.resolve() != expected:
         raise ValueError("Подмена HOME не изолирует cfprefsd. Войдите в отдельного пользователя.")
+    # Foundation can use a separate home override. Do not let the Swift
+    # runners or cleanup inspect a different profile than the verifier.
+    fixed_home = os.environ.get("CFFIXED_USER_HOME")
+    if fixed_home is not None:
+        fixed = Path(fixed_home)
+        if not fixed.is_absolute() or fixed.resolve() != expected:
+            raise ValueError("CFFIXED_USER_HOME должен указывать на профиль текущего отдельного пользователя macOS.")
     return expected
 
 

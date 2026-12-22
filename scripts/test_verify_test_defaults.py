@@ -214,6 +214,73 @@ class TestDefaultsGuardTests(unittest.TestCase):
                     self.assertEqual(list(caller_tmp.iterdir()), [])
                     self.assertEqual(list(caller_storage.iterdir()), [])
 
+    def test_foundation_home_cannot_write_outside_the_measured_profile(self):
+        # Execute harmless stand-in test runners, not the native suite. They
+        # model a Foundation subprocess following CFFIXED_USER_HOME rather
+        # than HOME. A passwd-home-only scan sees neither write.
+        with tempfile.TemporaryDirectory(prefix="mycoder-profile-proof-") as directory:
+            root = Path(directory)
+            profile, redirected = root / "profile", root / "alternate"
+            for home in (profile, redirected):
+                (home / "Library" / "Preferences").mkdir(parents=True)
+            for _, (name, *_) in guard.RUNS:
+                script = root / name
+                script.parent.mkdir(exist_ok=True)
+                script.write_text(
+                    '#!/usr/bin/env python3\n'
+                    'import os\n'
+                    'from pathlib import Path\n'
+                    'home = Path(os.environ["CFFIXED_USER_HOME"])\n'
+                    'prefs = home / "Library" / "Preferences"\n'
+                    '(prefs / ("com.mycoder.tests." + Path(__file__).stem + ".plist")).touch()\n',
+                    encoding="utf-8",
+                )
+                script.chmod(0o755)
+
+            def files_only(home):
+                return {
+                    path.stem for path in (home / "Library" / "Preferences").glob("*.plist")
+                    if guard.matches_prefix(path.stem)
+                }
+
+            output, errors = StringIO(), StringIO()
+            account = SimpleNamespace(pw_dir=str(profile), pw_name="synthetic")
+            with patch.object(guard, "ROOT", root), \
+                    patch.object(guard.platform, "system", return_value="Darwin"), \
+                    patch.object(guard.os, "getuid", return_value=501), \
+                    patch.object(guard.os, "geteuid", return_value=501), \
+                    patch.object(guard.pwd, "getpwuid", return_value=account), \
+                    patch.dict(os.environ, {"HOME": str(profile), "CFFIXED_USER_HOME": str(redirected)}), \
+                    patch.object(guard, "preference_residues", side_effect=files_only) as probe, \
+                    patch.object(guard.time, "sleep"), contextlib.redirect_stdout(output), \
+                    contextlib.redirect_stderr(errors):
+                result = guard.main(["--isolated-profile", "synthetic"])
+            outcome = (result, probe.call_count, len(files_only(redirected)))
+            self.assertEqual(outcome, (1, 0, 0), output.getvalue())
+            self.assertIn("CFFIXED_USER_HOME", errors.getvalue())
+
+    def test_home_variables_must_resolve_from_a_fixed_location(self):
+        with tempfile.TemporaryDirectory(prefix="mycoder-profile-path-") as directory:
+            profile = Path(directory).resolve()
+            account = SimpleNamespace(pw_dir=str(profile), pw_name="synthetic")
+            with patch.object(guard.platform, "system", return_value="Darwin"), \
+                    patch.object(guard.os, "getuid", return_value=501), \
+                    patch.object(guard.os, "geteuid", return_value=501), \
+                    patch.object(guard.pwd, "getpwuid", return_value=account):
+                with patch.dict(os.environ, {"HOME": str(profile), "CFFIXED_USER_HOME": str(profile)}):
+                    self.assertEqual(guard.validated_home("synthetic"), profile)
+                    os.environ.pop("CFFIXED_USER_HOME")
+                    self.assertEqual(guard.validated_home("synthetic"), profile)
+                relative_home = os.path.relpath(profile)
+                for key, value in (("HOME", relative_home),
+                                   ("CFFIXED_USER_HOME", relative_home),
+                                   ("CFFIXED_USER_HOME", "")):
+                    with self.subTest(key=key, value=value):
+                        env = {"HOME": str(profile), "CFFIXED_USER_HOME": str(profile)}
+                        env[key] = value
+                        with patch.dict(os.environ, env), self.assertRaisesRegex(ValueError, key):
+                            guard.validated_home("synthetic")
+
     def test_platform_and_user_guards(self):
         with patch.object(guard.platform, "system", return_value="Linux"):
             with self.assertRaisesRegex(ValueError, "macOS"):
@@ -223,7 +290,7 @@ class TestDefaultsGuardTests(unittest.TestCase):
                 patch.object(guard.os, "getuid", return_value=501), \
                 patch.object(guard.os, "geteuid", return_value=501), \
                 patch.object(guard.pwd, "getpwuid", return_value=account):
-            with patch.dict(os.environ, {"HOME": "/Users/testing"}):
+            with patch.dict(os.environ, {"HOME": "/Users/testing"}, clear=True):
                 self.assertEqual(guard.validated_home("testing"), Path("/Users/testing"))
                 with self.assertRaisesRegex(ValueError, "имя"):
                     guard.validated_home("different")

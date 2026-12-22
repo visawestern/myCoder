@@ -1,6 +1,7 @@
 import SwiftUI
 import Foundation
 import AppKit
+import Combine
 
 /// Правая панель «Терминал»: только активные фоновые команды открытого чата
 /// (директива 2026-12-13; раньше показывались и завершённые). Команда модели
@@ -11,48 +12,90 @@ package struct TerminalSection: View {
     @EnvironmentObject package var appState: AppState
     /// Свёрнутость секции и клик по её заголовку.
     package let spoiler: RightPanelSpoilerBinding
-    @State private var tasks: [BackgroundCommandTask] = []
+    private let notifications: NotificationCenter
+    private let readSnapshot: (@Sendable (String) async -> [BackgroundCommandTask])?
+    @State private var snapshot: TerminalActivitySnapshot?
+    @State private var latestRead: TerminalActivityRead?
+    @State private var isMounted = false
     @State private var expandedID: String?
     @State private var copiedCommandID: String?
     @State private var copiedOutputID: String?
 
-    package var body: some View {
-        Group {
-        if !tasks.isEmpty {
-        VStack(alignment: .leading, spacing: 10) {
-            RightPanelSpoilerHeader(
-                section: .terminal,
-                title: L.t(AppLocalizationKey.locTerminalTitle),
-                icon: "terminal",
-                tint: Color.mimo.violet,
-                isCollapsed: spoiler.isCollapsed(.terminal),
-                count: tasks.count,
-                onToggle: { spoiler.toggle(.terminal) }
-            ) {
-                Button(action: { appState.showTerminal = true }) {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                        .interfaceFont(size: 10)
-                        .foregroundColor(Color.mimo.textMuted)
-                }
-                .buttonStyle(HandCursorButtonStyle())
-                .help(L.t(AppLocalizationKey.locTerminalOpen))
-            }
+    /// - Input: section disclosure state and the optional offline display fixture.
+    /// - Output: a section using the owning app's command center by default.
+    /// - What: the fixture supplies only rows and notifications; it cannot execute commands.
+    /// - Dependencies: RightPanelSpoilerBinding, NotificationCenter.
+    init(spoiler: RightPanelSpoilerBinding, notifications: NotificationCenter = .default,
+         readSnapshot: (@Sendable (String) async -> [BackgroundCommandTask])? = nil) {
+        self.spoiler = spoiler
+        self.notifications = notifications
+        self.readSnapshot = readSnapshot
+    }
 
-            RightPanelSpoilerBody(isCollapsed: spoiler.isCollapsed(.terminal)) {
-                terminalBody
+    private var activityScope: TerminalActivityScope? {
+        guard let session = appState.selectedSession, !session.id.isEmpty else { return nil }
+        return TerminalActivityScope(
+            owner: ObjectIdentifier(appState), sessionID: session.id, sessionDirectory: session.directory,
+            selectionEpoch: appState.sessionRecords.selectionEpoch,
+            workspaceVisit: appState.tabs.workspaceSelectionGeneration
+        )
+    }
+
+    package var body: some View {
+        let scope = activityScope
+        let tasks = snapshot?.visibleTasks(in: scope) ?? []
+        // Keep a real layout node mounted while there are no rows. An
+        // empty conditional Group does not own a reliable appearance callback.
+        VStack(spacing: 0) {
+            Color.clear.frame(height: 0)
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+            if !tasks.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    RightPanelSpoilerHeader(
+                        section: .terminal,
+                        title: L.t(AppLocalizationKey.locTerminalTitle),
+                        icon: "terminal",
+                        tint: Color.mimo.violet,
+                        isCollapsed: spoiler.isCollapsed(.terminal),
+                        count: tasks.count,
+                        onToggle: { spoiler.toggle(.terminal) }
+                    ) {
+                        Button(action: { appState.showTerminal = true }) {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .interfaceFont(size: 10)
+                                .foregroundColor(Color.mimo.textMuted)
+                        }
+                        .buttonStyle(HandCursorButtonStyle())
+                        .help(L.t(AppLocalizationKey.locTerminalOpen))
+                    }
+
+                    RightPanelSpoilerBody(isCollapsed: spoiler.isCollapsed(.terminal)) {
+                        terminalBody(tasks)
+                    }
+                }
+                .padding(RightPanelLayout.sectionInset)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(RightPanelLayout.sectionInset)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        }
-        .onAppear(perform: refresh)
-        .onReceive(NotificationCenter.default.publisher(for: .backgroundCommandChanged)) { _ in
+        .frame(height: tasks.isEmpty ? 0 : nil)
+        .onAppear {
+            isMounted = true
             refresh()
         }
-        .onChange(of: appState.selectedSession?.id) { _, _ in
-            // The panel belongs to one chat: switching chats must immediately
-            // replace the list and close a row expanded in the previous chat.
+        .onDisappear {
+            isMounted = false
+            latestRead = nil
+            snapshot = nil
+        }
+        // The command actor posts these off the main actor; the view owns its snapshot.
+        .onReceive(notifications.publisher(for: .backgroundCommandChanged)
+            .receive(on: DispatchQueue.main)) { _ in
+                refresh()
+            }
+        .onChange(of: scope) { _, _ in
+            // The body already hides rows owned by the previous visit, including
+            // A → B → A before SwiftUI runs this refresh.
             expandedID = nil
             refresh()
         }
@@ -60,11 +103,12 @@ package struct TerminalSection: View {
 
     /// Содержимое секции: строки команд либо пустое состояние.
     ///
-    /// Входы: `tasks` и `expandedID`.
-    /// Выходы: список строк, до десяти команд.
-    /// Зависимости: `row(_:)` и его кнопки.
+    /// - Input: the visible visit's rows and the current expanded row.
+    /// - Output: the list of active command rows.
+    /// - What: renders only the snapshot admitted and presented by this visit.
+    /// - Dependencies: row(_:).
     @ViewBuilder
-    private var terminalBody: some View {
+    private func terminalBody(_ tasks: [BackgroundCommandTask]) -> some View {
         ForEach(tasks) { task in
             row(task)
         }
@@ -249,24 +293,26 @@ package struct TerminalSection: View {
         .clipShape(RoundedRectangle(cornerRadius: 5))
     }
 
-    /// Reload the visible list for the OPEN chat: only active commands.
-    /// Input: none. Output: none; updates `tasks` only if the same chat is
-    /// still selected after the await (a slow snapshot must not leak another
-    /// chat's commands). Depends on `AppState.selectedSession` and
-    /// `BackgroundCommandCenter.activeSnapshot` (owner 2026-12-13: completed
-    /// tasks leave the panel, the chat result injection keeps using
-    /// `snapshot`).
-    /// - Input: нет
-    /// - Output: нет
-    /// - What: Reload the visible list for the OPEN chat: only active commands. still selected after the await (a slow snapshot must not leak another chat's commands). Depends on `AppState.selectedSession` and `BackgroundCommandCenter.activeSnapshot` (owner 2026-12-13: completed tasks leave the panel, the chat result injection keeps using `snapshot`).
-    /// - Dependencies: `AppEnvironment.toolServices.backgroundCommands`
+    /// - Input: the currently mounted section and its selected chat visit.
+    /// - Output: the latest active command list for that visit, if still current.
+    /// - What: keeps the existing notification-driven read; never displays a
+    ///   former visit or lets an older read replace a newer snapshot.
+    /// - Dependencies: AppEnvironment.toolServices.backgroundCommands.
     private func refresh() {
-        let sessionID = appState.selectedSession?.id
+        guard isMounted, let scope = activityScope else { return }
+        let request = TerminalActivityRead(scope: scope)
+        latestRead = request
         let commands = appState.environment.toolServices.backgroundCommands
         Task {
-            let visible = await commands.activeSnapshot(sessionID: sessionID)
-            guard appState.selectedSession?.id == sessionID else { return }
-            tasks = visible
+            let visible: [BackgroundCommandTask]
+            if let readSnapshot {
+                visible = await readSnapshot(scope.sessionID)
+            } else {
+                visible = await commands.activeSnapshot(sessionID: scope.sessionID)
+            }
+            guard let received = request.delivered(visible, latest: latestRead, liveScope: activityScope),
+                  snapshot != received else { return }
+            snapshot = received
         }
     }
 
