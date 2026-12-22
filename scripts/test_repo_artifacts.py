@@ -65,6 +65,35 @@ class RepoArtifactTests(unittest.TestCase):
         self.assertIn(b"fixture payload", data)
         return data
 
+    def rollback_journal_bytes(self, page_size):
+        with tempfile.TemporaryDirectory(dir=self.root) as tmp:
+            source = Path(tmp) / "runtime"
+            connection = sqlite3.connect(source)
+            try:
+                connection.execute(f"PRAGMA page_size = {page_size}")
+                self.assertEqual(connection.execute("PRAGMA journal_mode = DELETE").fetchone(), ("delete",))
+                self.assertEqual(connection.execute("PRAGMA page_size").fetchone(), (page_size,))
+                connection.execute("PRAGMA synchronous = FULL")
+                connection.execute("PRAGMA cache_size = 4")
+                connection.execute("PRAGMA cache_spill = ON")
+                connection.execute("CREATE TABLE fixture_marker (value BLOB)")
+                marker = b"fixture payload should never be printed"
+                payload = marker.ljust(page_size // 2, b"p")
+                connection.executemany("INSERT INTO fixture_marker VALUES (?)", [(payload,)] * 32)
+                connection.commit()
+                connection.execute("BEGIN IMMEDIATE")
+                # Dirty more pages than the cache to flush a complete journal
+                # header before capturing the synthetic transaction's preimages.
+                connection.execute("UPDATE fixture_marker SET value = zeroblob(length(value))")
+                data = source.with_name("runtime-journal").read_bytes()
+                connection.rollback()
+                self.assertEqual(connection.execute("SELECT value FROM fixture_marker LIMIT 1").fetchone(), (payload,))
+            finally:
+                connection.close()
+        self.assertGreater(len(data), page_size)
+        self.assertIn(marker, data)
+        return data
+
     def git(self, *args):
         return subprocess.check_output(["git", *args], cwd=self.root, env=self.env, text=True)
 
@@ -127,6 +156,32 @@ class RepoArtifactTests(unittest.TestCase):
         for name, data in zip(names, lookalikes):
             self.put(name, data)
         self.commit("Benign header snippets for documentation", *names)
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_sqlite_rollback_journal_with_database_pages_is_rejected(self):
+        paths = ("test-fixture/runtime-journal", "docs/snapshot")
+        for name, page_size in zip(paths, (1024, 4096)):
+            self.put(name, self.rollback_journal_bytes(page_size))
+        self.commit("Accidentally included SQLite rollback snapshots", *paths)
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        for name in paths:
+            self.assertIn(f"бинарный журнал отката SQLite: {name!r}", result.stderr)
+        self.assertNotIn("fixture payload", result.stdout + result.stderr)
+
+    def test_rollback_header_examples_without_database_pages_are_allowed(self):
+        journal = self.rollback_journal_bytes(1024)
+        sector_size = int.from_bytes(journal[20:24], "big")
+        self.assertGreaterEqual(sector_size, 32)
+        # The incomplete samples are docs examples, not saved database pages.
+        # Pad the invalid-field examples to exercise field and size checks separately.
+        header_sector = journal[:sector_size]
+        invalid_sector = header_sector[:20] + (33).to_bytes(4, "big") + header_sector[24:] + bytes(2048)
+        invalid_page = header_sector[:24] + (768).to_bytes(4, "big") + header_sector[28:] + bytes(2048)
+        for idx, sample in enumerate((header_sector[:24], header_sector, invalid_sector, invalid_page)):
+            self.put(f"docs/journal-header-sample-{idx}.bin", sample)
+        self.commit("Documented incomplete header samples", "docs")
         result = self.check()
         self.assertEqual(result.returncode, 0, result.stderr)
 

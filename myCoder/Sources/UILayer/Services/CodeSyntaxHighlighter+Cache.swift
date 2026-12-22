@@ -1,36 +1,6 @@
 import AppKit
+import Foundation
 import SwiftUI
-
-/// Process-local storage for `CodeSyntaxHighlighter.cachedAttributed`.
-///
-/// Lives outside the highlighter enum because Swift extensions cannot hold
-/// stored properties. Everything here is RAM-only: the entries die with the
-/// process, nothing is written to disk.
-///
-/// Inputs: written only through `CodeSyntaxHighlighter.cachedAttributed`.
-/// Outputs: dictionary lookups guarded by `lock`.
-/// Dependencies: `AttributedString`, `NSLock`.
-private enum CodeHighlightCacheStore {
-    /// Highlighted runs keyed by (code, language, palette signature).
-    package static var entries: [CodeHighlightKey: AttributedString] = [:]
-    /// Recency order, oldest first. A hit moves its key to the end.
-    package static var order: [CodeHighlightKey] = []
-    /// Number of lookups served from memory.
-    package static var hits = 0
-    /// Number of full tokenize+colour passes performed.
-    package static var builds = 0
-    /// Guards every field above; the highlighter is usable from any thread.
-    package static let lock = NSLock()
-}
-
-/// Identity of one highlighted block: same source text, same fence language
-/// and same colours produce the same attributed string, so the renderer may
-/// reuse the previous result instead of re-tokenizing on every `body` pass.
-private struct CodeHighlightKey: Hashable {
-    package let code: String
-    package let language: String
-    package let palette: String
-}
 
 extension CodeSyntaxHighlighter {
 
@@ -38,6 +8,7 @@ extension CodeSyntaxHighlighter {
     /// fuse: one chat screen shows far fewer code blocks than this, and the
     /// LRU order drops the coldest entry first.
     package static let highlightCacheLimit = 512
+    private static let highlightCache = CodeHighlightCache(capacity: highlightCacheLimit)
 
     /// Highlighted attributed string, reused when the exact same block was
     /// highlighted before.
@@ -53,7 +24,7 @@ extension CodeSyntaxHighlighter {
     /// - Input: `code` — String, `language` — String, `palette` — CodePalette
     /// - Output: AttributedString
     /// - What: Highlighted attributed string, reused when the exact same block was highlighted before.
-    /// - Dependencies: `CodePalette`, `AttributedString`, `CodeHighlightKey`, `CodeHighlightCacheStore.lock`, `CodeHighlightCacheStore.entries`, `CodeHighlightCacheStore.hits`
+    /// - Dependencies: `CodePalette`, `AttributedString`, `CodeHighlightKey`, `CodeHighlightCache`
     package static func cachedAttributed(
         _ code: String,
         language: String,
@@ -70,82 +41,23 @@ extension CodeSyntaxHighlighter {
             palette: paletteSignature(palette)
         )
 
-        CodeHighlightCacheStore.lock.lock()
-        if let cached = CodeHighlightCacheStore.entries[key] {
-            CodeHighlightCacheStore.hits += 1
-            touchLocked(key)
-            CodeHighlightCacheStore.lock.unlock()
-            return cached
-        }
-        CodeHighlightCacheStore.lock.unlock()
-
-        let built = attributed(code, language: language, palette: palette)
-
-        CodeHighlightCacheStore.lock.lock()
-        CodeHighlightCacheStore.builds += 1
-        if CodeHighlightCacheStore.entries[key] == nil {
-            CodeHighlightCacheStore.entries[key] = built
-            CodeHighlightCacheStore.order.append(key)
-            evictLocked()
-        }
-        CodeHighlightCacheStore.lock.unlock()
-        return built
+        return highlightCache.value(for: key) { attributed(code, language: language, palette: palette) }
     }
 
     /// Number of highlighted blocks served from memory since the last reset.
-    package static var highlightHits: Int {
-        CodeHighlightCacheStore.lock.lock()
-        defer { CodeHighlightCacheStore.lock.unlock() }
-        return CodeHighlightCacheStore.hits
-    }
+    package static var highlightHits: Int { highlightCache.hits }
 
-    /// Number of full highlight passes performed since the last reset.
-    package static var highlightBuilds: Int {
-        CodeHighlightCacheStore.lock.lock()
-        defer { CodeHighlightCacheStore.lock.unlock() }
-        return CodeHighlightCacheStore.builds
-    }
+    /// Number of full highlight passes completed in the current cache generation.
+    package static var highlightBuilds: Int { highlightCache.builds }
 
     /// Drops every cached block and zeroes both counters. Used by tests and
     /// after a theme change that makes old palettes unreachable.
-    /// - Input: нет
-    /// - Output: нет
-    /// - What: Drops every cached block and zeroes both counters. Used by tests and after a theme change that makes old palettes unreachable.
-    /// - Dependencies: `CodeHighlightCacheStore.lock`, `CodeHighlightCacheStore.entries`, `CodeHighlightCacheStore.order`, `CodeHighlightCacheStore.hits`, `CodeHighlightCacheStore.builds`
+    /// - Input: none.
+    /// - Output: none.
+    /// - What: retires all entries and in-flight builds from the former theme.
+    /// - Dependencies: CodeHighlightCache.reset.
     package static func resetHighlightCache() {
-        CodeHighlightCacheStore.lock.lock()
-        CodeHighlightCacheStore.entries.removeAll()
-        CodeHighlightCacheStore.order.removeAll()
-        CodeHighlightCacheStore.hits = 0
-        CodeHighlightCacheStore.builds = 0
-        CodeHighlightCacheStore.lock.unlock()
-    }
-
-    // MARK: - Private
-
-    /// Marks `key` as the most recently used entry. Caller holds the lock.
-    /// - Input: `key` — CodeHighlightKey
-    /// - Output: нет
-    /// - What: Marks `key` as the most recently used entry. Caller holds the lock.
-    /// - Dependencies: `CodeHighlightKey`, `CodeHighlightCacheStore.order`
-    private static func touchLocked(_ key: CodeHighlightKey) {
-        if let index = CodeHighlightCacheStore.order.firstIndex(of: key) {
-            CodeHighlightCacheStore.order.remove(at: index)
-        }
-        CodeHighlightCacheStore.order.append(key)
-    }
-
-    /// Drops the coldest entries until the cache fits `highlightCacheLimit`.
-    /// Caller holds the lock.
-    /// - Input: нет
-    /// - Output: нет
-    /// - What: Drops the coldest entries until the cache fits `highlightCacheLimit`. Caller holds the lock.
-    /// - Dependencies: `CodeHighlightCacheStore.order`, `CodeHighlightCacheStore.entries`
-    private static func evictLocked() {
-        while CodeHighlightCacheStore.order.count > highlightCacheLimit {
-            let victim = CodeHighlightCacheStore.order.removeFirst()
-            CodeHighlightCacheStore.entries.removeValue(forKey: victim)
-        }
+        highlightCache.reset()
     }
 
     /// Stable textual fingerprint of a palette.

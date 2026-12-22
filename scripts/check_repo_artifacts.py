@@ -23,6 +23,9 @@ SQLITE_HEADER = b"SQLite format 3\x00"
 WAL_HEADER_SIZE = 32
 WAL_MAGICS = {b"\x37\x7f\x06\x82", b"\x37\x7f\x06\x83"}
 WAL_FORMAT = 3007000
+# https://sqlite.org/fileformat2.html#the_rollback_journal
+ROLLBACK_HEADER_SIZE = 28
+ROLLBACK_MAGIC = bytes.fromhex("d9 d5 05 f9 20 a1 63 d7")
 CHUNK_SIZE = 65536
 
 
@@ -67,6 +70,15 @@ def sqlite_artifact_reason(process, oid, size):
         page_size = int.from_bytes(head[8:12], "big")
         if version == WAL_FORMAT and 512 <= page_size <= 65536 and (page_size & (page_size - 1)) == 0:
             return "бинарный журнал SQLite (WAL)"
+    if len(head) >= ROLLBACK_HEADER_SIZE and head.startswith(ROLLBACK_MAGIC):
+        sector_size = int.from_bytes(head[20:24], "big")
+        page_size = int.from_bytes(head[24:28], "big")
+        # A modern journal containing database data has a complete header
+        # sector and at least one page record (page number, page, checksum).
+        if (32 <= sector_size <= 65536 and (sector_size & (sector_size - 1)) == 0
+                and 512 <= page_size <= 65536 and (page_size & (page_size - 1)) == 0
+                and size >= sector_size + page_size + 8):
+            return "бинарный журнал отката SQLite"
     return None
 
 
