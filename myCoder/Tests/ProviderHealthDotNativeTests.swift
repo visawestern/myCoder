@@ -113,6 +113,7 @@ struct ProviderHealthDotNativeTests {
         var labels: [String] = []
         while let element = pending.popLast() {
             guard let object = element as? NSObject, seen.insert(ObjectIdentifier(object)).inserted else { continue }
+            if let view = object as? NSView { pending.append(contentsOf: view.subviews) }
             if object.responds(to: labelSelector),
                let label = object.perform(labelSelector)?.takeUnretainedValue() as? String {
                 labels.append(label)

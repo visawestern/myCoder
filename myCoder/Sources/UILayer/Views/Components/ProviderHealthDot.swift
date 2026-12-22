@@ -63,9 +63,9 @@ package struct ProviderHealthDot: View {
                 ? (fallbackConnected == true ? Color.mimo.success : Color.mimo.error)
                 : level.color)
             .frame(width: size, height: size)
+            .accessibilityHidden(true)
+            .background(HealthIndicatorLabel(label: label))
             .help(label)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: label))
     }
 
     /// - Input: состояние провайдера и момент обновления точки.
@@ -76,5 +76,30 @@ package struct ProviderHealthDot: View {
         if let state { return ProviderHealthLogic.label(for: state, now: now, language: language) }
         let key: AppLocalizationKey = fallbackConnected == true ? .locConnected : .locDisconnected
         return AppLocalization.string(key, language: language)
+    }
+}
+
+/// AppKit can query the current label even while the SwiftUI host is offscreen.
+private struct HealthIndicatorLabel: NSViewRepresentable {
+    let label: String
+
+    /// - Input: SwiftUI host context.
+    /// - Output: an accessibility image behind the visible dot.
+    /// - What: expose exactly one native element for the status indicator.
+    /// - Dependencies: NSView, NSAccessibility.
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.setAccessibilityElement(true)
+        view.setAccessibilityRole(.image)
+        view.setAccessibilityLabel(label)
+        return view
+    }
+
+    /// - Input: mounted label and SwiftUI context.
+    /// - Output: the same element with current provider status.
+    /// - What: refresh text on response, selection and expiry.
+    /// - Dependencies: NSAccessibility.
+    func updateNSView(_ view: NSView, context: Context) {
+        view.setAccessibilityLabel(label)
     }
 }
