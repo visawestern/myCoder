@@ -38,7 +38,7 @@ in one native SwiftUI application.
 
 ## Status
 
-<!-- project-facts --> 18 SwiftPM targets · 1,099 Swift source files · 181,356 source lines · 8,691 `@Test` and 1,236 `@Suite` occurrences
+<!-- project-facts --> 18 SwiftPM targets · 1,135 Swift source files · 185,106 source lines · 8,949 `@Test` and 1,306 `@Suite` occurrences
 
 The full product capability set is described by activity in
 [`TECHNICAL_SPECIFICATION.md`](TECHNICAL_SPECIFICATION.md). The canonical user-story/status
@@ -61,10 +61,9 @@ macOS for compilation and final runtime testing. Linux can run the Python docume
 
 - macOS 26 (Tahoe) or later.
 - Xcode with the macOS 26 SDK and its Swift 6.x toolchain (`build-app.sh` also needs
-  `xcodebuild`). The manifest is `swift-tools-version: 5.9`; Swift 5 is the
-  package default. The standalone linter and its tests opt into `-swift-version 6`
-  on Swift 6 toolchains. Of the Swift 5 targets, `MyCoderServicesLogging` and
-  `MyCoderServicesExecution` enable complete strict concurrency checking.
+  `xcodebuild`). The manifest uses `swift-tools-version: 6.0`. Core, Storage,
+  ServicesLogging, ServicesExecution, MyCoderTestSupport, the linter and its tests
+  use Swift 6 language mode. The remaining targets default to Swift 5.
 - Python 3 on `PATH` for the packaging checksum and test helper scripts.
 - A configured direct API provider (or a local STRATA server) for chat generation.
 - GitHub CLI (`gh`) only for GitHub publish/PR workflows.

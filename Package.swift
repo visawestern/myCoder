@@ -1,13 +1,7 @@
-// swift-tools-version: 5.9
+// swift-tools-version: 6.0
 import PackageDescription
 
-// PackageDescription 5.9 has no .swiftLanguageMode. Opt in independently
-// verified targets while retaining Swift 5 for other modules.
-#if compiler(>=6.0)
-let swift6OptInSettings: [SwiftSetting] = [.unsafeFlags(["-swift-version", "6"])]
-#else
-let swift6OptInSettings: [SwiftSetting] = []
-#endif
+let swift6OptInSettings: [SwiftSetting] = [.swiftLanguageMode(.v6)]
 
 let package = Package(
     name: "myCoder",
@@ -33,7 +27,8 @@ let package = Package(
         // отдельно от приложения.
         .target(
             name: "MyCoderCore",
-            path: "myCoder/Sources/Core"
+            path: "myCoder/Sources/Core",
+            swiftSettings: swift6OptInSettings
         ),
         // Модуль 2 (раунд модулизации, план Клода): SQLite-слой —
         // единственная зависимость от SQLite в пакете.
@@ -46,7 +41,8 @@ let package = Package(
             path: "myCoder/Sources/Storage",
             resources: [
                 .process("Resources")
-            ]
+            ],
+            swiftSettings: swift6OptInSettings
         ),
         // Нижний модуль Services: консоль генерации, файловые логи чатов
         // и аудит хранилища. Не зависит от остального Services.
@@ -60,7 +56,7 @@ let package = Package(
             // Книга улучшений, п. 4.1: строгая проверка конкурентности
             // включается по модулям, начиная с самого маленького (Swift 6
             // language mode недоступен при manifest 5.9).
-            swiftSettings: [.unsafeFlags(["-strict-concurrency=complete"])]
+            swiftSettings: swift6OptInSettings
         ),
         // Фоновые задачи, concurrency-примитивы, защита shell-команд и
         // базовые примитивы инструментов. Не зависит от остального Services.
@@ -73,7 +69,7 @@ let package = Package(
             path: "myCoder/Sources/ServicesExecution",
             // Книга улучшений, п. 4.1: строгая проверка конкурентности
             // включается по модулям.
-            swiftSettings: [.unsafeFlags(["-strict-concurrency=complete"])]
+            swiftSettings: swift6OptInSettings
         ),
         // Модуль 3 (раунд модулизации, план Клода): сеть, инструменты,
         // оркестратор, браузерный движок. Папка ServicesLayer — чтобы не
@@ -218,7 +214,8 @@ let package = Package(
             dependencies: ["myCoder", .byName(name: "MyCoderCore"), .byName(name: "MyCoderStorage"), .byName(name: "MyCoderServices"), .byName(name: "MyCoderUI")],
             path: "myCoder/ManualTests"
         )
-    ]
+    ],
+    swiftLanguageModes: [.v5]
 )
 // Optional, isolated graph for scripts/test-module.sh. Keep the package name
 // stable so Bundle.module paths and test discovery identities do not change.

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-21",
+  "generatedAt": "2026-12-22",
   "modules": [
     "MyCoderCore",
     "MyCoderCoreTests",
@@ -206,9 +206,9 @@
       ]
     }
   ],
-  "swiftToolsVersion": "5.9",
+  "swiftToolsVersion": "6.0",
   "minimumMacOS": "26.0",
-  "swiftLanguageMode": null,
+  "swiftLanguageMode": ".v5",
   "automaticTestTargets": [
     "MyCoderCoreTests",
     "MyCoderLintTests",
@@ -219,11 +219,16 @@
     "myCoderTests"
   ],
   "strictConcurrencyTargets": [
+    "MyCoderCore",
+    "MyCoderLint",
+    "MyCoderLintTests",
     "MyCoderServicesExecution",
-    "MyCoderServicesLogging"
+    "MyCoderServicesLogging",
+    "MyCoderStorage",
+    "MyCoderTestSupport"
   ],
-  "sourceFiles": 1099,
-  "sourceLines": 181356,
-  "testAttributes": 8691,
-  "testSuites": 1236
+  "sourceFiles": 1135,
+  "sourceLines": 185106,
+  "testAttributes": 8949,
+  "testSuites": 1306
 }

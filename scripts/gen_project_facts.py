@@ -89,6 +89,10 @@ def package_facts(text):
     macos = re.search(r'\.macOS\("([0-9.]+)"\)', text) or re.search(r"\.macOS\(\.v([0-9_]+)\)", text)
     language = re.search(r"swiftLanguage(?:Modes|Versions):\s*\[([^\]]*)\]", text)
     blocks = target_blocks(text)
+    shared_v6 = re.search(r"let\s+swift6OptInSettings[^=]*=\s*\[\s*\.swiftLanguageMode\(\.v6\)", text)
+    def strict(body):
+        return ("-strict-concurrency=complete" in body or ".swiftLanguageMode(.v6)" in body
+                or (shared_v6 and re.search(r"swiftSettings:\s*swift6OptInSettings\b", body)))
     return {
         "modules": sorted({name for _, name, _ in blocks}),
         "targetGraph": [target_definition(kind, name, body) for kind, name, body in blocks],
@@ -99,7 +103,7 @@ def package_facts(text):
         "automaticTestTargets": sorted(name for kind, name, _ in blocks
                                        if kind == "testTarget" and name != MANUAL_TEST_TARGET),
         "strictConcurrencyTargets": sorted(name for _, name, body in blocks
-                                           if "-strict-concurrency=complete" in body),
+                                           if strict(body)),
     }
 
 

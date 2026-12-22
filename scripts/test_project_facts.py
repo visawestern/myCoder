@@ -37,6 +37,12 @@ class ProjectFactsTests(unittest.TestCase):
         self.assertEqual(self.facts["automaticTestTargets"], ["CoreTests"])
         self.assertEqual(self.facts["strictConcurrencyTargets"], ["Core"])
 
+    def test_swift6_targets_include_only_enabled_settings(self):
+        manifest = PACKAGE.replace('path: "b"', 'path: "b", swiftSettings: swift6OptInSettings')
+        self.assertEqual(package_facts(manifest)["strictConcurrencyTargets"], ["Core"])
+        shared = "let swift6OptInSettings: [SwiftSetting] = [.swiftLanguageMode(.v6)]\n"
+        self.assertEqual(package_facts(shared + manifest)["strictConcurrencyTargets"], ["Core", "UI"])
+
     def test_current_document_passes(self):
         self.assertEqual(check_document("README.md", GOOD_DOC, self.facts, lambda _: True), [])
 

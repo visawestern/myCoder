@@ -413,11 +413,11 @@ extension WebToolProtocolEmulator {
     package static func resolvedPath(_ path: String) -> String {
         var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
         if path.withCString({ realpath($0, &buffer) }) != nil {
-            return String(cString: buffer)
+            return String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
         }
         let lexical = lexicallyResolved(path)
         if lexical.withCString({ realpath($0, &buffer) }) != nil {
-            return String(cString: buffer)
+            return String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
         }
         // Split into the longest existing ancestor + missing tail.
         var components = Array(
@@ -428,7 +428,7 @@ extension WebToolProtocolEmulator {
         while !components.isEmpty {
             let ancestor = "/" + components.joined(separator: "/")
             if ancestor.withCString({ realpath($0, &buffer) }) != nil {
-                resolvedAncestor = String(cString: buffer)
+                resolvedAncestor = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
                 break
             }
             missingTail.insert(components.removeLast(), at: 0)
