@@ -218,7 +218,8 @@ let package = Package(
         .testTarget(
             name: "myCoderManualTests",
             dependencies: ["myCoder", .byName(name: "MyCoderCore"), .byName(name: "MyCoderStorage"), .byName(name: "MyCoderServices"), .byName(name: "MyCoderUI")],
-            path: "myCoder/ManualTests"
+            path: "myCoder/ManualTests",
+            swiftSettings: swift6OptInSettings
         )
     ],
     swiftLanguageModes: [.v5]

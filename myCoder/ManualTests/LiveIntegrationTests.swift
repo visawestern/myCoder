@@ -2,7 +2,6 @@ import Testing
 import Foundation
 @testable import myCoder
 
-@MainActor
 @Suite("MimoServeClient Live Integration", .enabled(if: ManualTestGate.isEnabled && ProcessInfo.processInfo.environment["MIMO_LIVE_TESTS"] == "1"))
 struct LiveIntegrationTests {
 

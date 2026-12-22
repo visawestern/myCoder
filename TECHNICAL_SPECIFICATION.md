@@ -12,9 +12,9 @@
 
 - Дата: 2026-12-20
 - Платформа: macOS 26+ (SwiftUI / AppKit), Xcode с SDK macOS 26 и его toolchain Swift 6.x;
-  манифест `swift-tools-version: 6.0`. В режиме Swift 6 собираются 13 целей.
+  манифест `swift-tools-version: 6.0`. В режиме Swift 6 собираются 14 целей.
   В Swift 5 остались MyCoderServices, MyCoderUI,
-  MyCoderServicesTests, myCoderTests и myCoderManualTests (пункт 4.1).
+  MyCoderServicesTests и myCoderTests (пункт 4.1).
 - Лицензия: MIT
 - Версия сборки: `CFBundleShortVersionString`/`CFBundleVersion` в `myCoder/Resources/Info.plist`
   (`./build-app.sh --bump` меняет их явно, поэтому номер здесь не дублируется).

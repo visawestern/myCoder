@@ -1,3 +1,4 @@
+import Synchronization
 import Testing
 import Foundation
 @testable import myCoder
@@ -11,7 +12,6 @@ import Foundation
 ///
 /// Без этих переменных Suite отключена. STRATA сознательно не поддержана
 /// (пользователь: «мой ноутбук не потянет»).
-@MainActor
 @Suite("Live: OpenAI-совместимый провайдер",
        .enabled(if: ManualTestGate.isEnabled
                     && ProcessInfo.processInfo.environment["OPENAI_COMPAT_BASE_URL"] != nil
@@ -46,7 +46,7 @@ struct LiveOpenAICompatibleModelTests {
 
     @Test("Стриминг отдаёт контент")
     func streamReturnsContent() async throws {
-        var received = 0
+        let received = Mutex(0)
         let result = try await DirectChatStreamer.stream(
             baseURL: baseURL,
             apiKey: apiKey,
@@ -54,10 +54,11 @@ struct LiveOpenAICompatibleModelTests {
             messages: [DirectChatMessage(role: "user", content: "Посчитай от 1 до 3")],
             quotaGate: nil
         ) { update in
-            if !update.content.isEmpty { received += 1 }
+            if !update.content.isEmpty { received.withLock { $0 += 1 } }
         }
         #expect(!result.content.isEmpty)
-        #expect(received >= 1)
+        let count = received.withLock { $0 }
+        #expect(count >= 1)
     }
 
     @Test("Пустой ответ провайдера ретраится и завершается честно")

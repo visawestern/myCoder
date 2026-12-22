@@ -61,9 +61,9 @@ macOS for compilation and final runtime testing. Linux can run the Python docume
 
 - macOS 26 (Tahoe) or later.
 - Xcode with the macOS 26 SDK and its Swift 6.x toolchain (`build-app.sh` also needs
-  `xcodebuild`). The manifest uses `swift-tools-version: 6.0`. Thirteen targets use Swift 6.
-  MyCoderServices, MyCoderUI, MyCoderServicesTests,
-  myCoderTests and myCoderManualTests still use Swift 5.
+  `xcodebuild`). The manifest uses `swift-tools-version: 6.0`. Fourteen targets use Swift 6.
+  MyCoderServices, MyCoderUI, MyCoderServicesTests and
+  myCoderTests still use Swift 5.
 - Python 3 on `PATH` for the packaging checksum and test helper scripts.
 - A configured direct API provider (or a local STRATA server) for chat generation.
 - GitHub CLI (`gh`) only for GitHub publish/PR workflows.
