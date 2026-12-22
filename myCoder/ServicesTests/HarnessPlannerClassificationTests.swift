@@ -29,7 +29,7 @@ struct HarnessPlannerClassificationTests {
         let context = LocalPlannerContext(
             entities: [.init(kind: .file, path: "A.swift", name: "A.swift")],
             memoryTags: [])
-        return await InternalContextPlanner.plan(message: message, context: context) { _ in json }
+        return await InternalContextPlanner.plan(message: message, context: context, complete: { _ in json })
     }
 
     // MARK: - Словарь и промпт

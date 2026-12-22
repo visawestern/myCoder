@@ -185,7 +185,7 @@ struct EditAutomaticallyScopeTests {
         #expect(patch["external_directory"] == "ask")
         #expect(patch["bash"] == nil)
         #expect(AccessLevelPermissionLogic.accessLevel(
-            from: patch.compactMapValues { $0 as? String }
+            from: patch
         ) == .editAutomatically)
     }
 
@@ -194,7 +194,7 @@ struct EditAutomaticallyScopeTests {
         let patch = AccessLevelPermissionLogic.permissionPatch(for: .fullAccess)
         #expect(patch["external_directory"] == "allow")
         #expect(AccessLevelPermissionLogic.accessLevel(
-            from: patch.compactMapValues { $0 as? String }
+            from: patch
         ) == .fullAccess)
     }
 }

@@ -35,17 +35,17 @@ struct TurnRevisionTests {
     }
     @Test func internalPlannerValidatesModelOutput() async {
         let context = LocalPlannerContext(entities: [.init(kind: .file, path: "Real.swift", name: "Real")], memoryTags: [])
-        let result = await InternalContextPlanner.plan(message: "fix", context: context) { messages in
+        let result = await InternalContextPlanner.plan(message: "fix", context: context, complete: { messages in
             #expect(messages.count == 2)
             return "{\"files\":[\"Real.swift\",\"invented.swift\"]}"
-        }
+        })
         #expect(result.plan?.files == ["Real.swift"])
         #expect(result.dropped == ["file:invented.swift"])
     }
     @Test func internalFailureIsVisible() async {
-        let result = await InternalContextPlanner.plan(message: "fix", context: .init(entities: [], memoryTags: [])) { _ in
+        let result = await InternalContextPlanner.plan(message: "fix", context: .init(entities: [], memoryTags: []), complete: { _ in
             throw InternalModelRunner.NoModelError()
-        }
+        })
         // The reason is user-facing (Russian UI): it names the setup fact,
         // not a transport error.
         if case .fallback(let reason) = result.status {

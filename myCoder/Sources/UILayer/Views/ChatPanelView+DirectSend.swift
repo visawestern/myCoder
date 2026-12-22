@@ -473,7 +473,8 @@ extension ChatPanelView {
             }
 
             await MainActor.run {
-                guard appState.environment.turnPhases.isActive(turn) else { return }
+                let phases = appState.environment.turnPhases
+                guard phases.isActive(turn) else { return }
                 let hasPendingQuestion = self.appState.pendingQuestionRequest?.sessionID == sessionID
                 let mergedParts = messageStore.message(id: assistantID)?.parts ?? []
                 let waitingForQuestion = hasPendingQuestion || PlanQuestionLogic.hasPendingQuestions(in: mergedParts)
@@ -492,7 +493,6 @@ extension ChatPanelView {
                 }
 
                 if let firstResponse {
-                    let phases = appState.environment.turnPhases
                     let ownsBuffer = self.currentAssistantMessageID == assistantID && self.currentAssistantTurn == turn
                     if let merged = self.messageStore.applyServeHTTPResponse(
                         firstResponse, streamingText: ownsBuffer ? self.streamingText : "",
@@ -507,11 +507,13 @@ extension ChatPanelView {
                 }
 
                 if self.currentAssistantMessageID == assistantID { self.appState.isLoading = false }
+                let completionAccepted: Bool
                 if waitingForQuestion {
                     directTimeline.beginServerWait()
-                    appState.environment.turnPhases.move(to: .awaitingApproval(tool: "question"), for: turn)
+                    phases.move(to: .awaitingApproval(tool: "question"), for: turn)
+                    completionAccepted = false
                 } else {
-                    self.appState.endGeneration(turn)
+                    completionAccepted = self.appState.endGeneration(turn)
                 }
                 if !waitingForQuestion {
                     if self.currentAssistantMessageID == assistantID {
@@ -519,9 +521,11 @@ extension ChatPanelView {
                         self.currentAssistantMessageID = nil
                     }
                     self.appState.scheduleGitRefresh(sessionID: sendSessionID)
-                    // Notify: task complete. The turn belongs to its own chat,
-                    // which may not be the one currently on screen.
-                    if let session = self.appState.sessions.first(where: { $0.id == sessionID }) {
+                    // A terminal/status observer may already have started the next
+                    // attempt. Announce only a finished receipt still owned by this nonce.
+                    if completionAccepted, !Task.isCancelled,
+                       turn.sessionID == sessionID, phases.turn(for: sessionID) == turn,
+                       let session = self.appState.sessions.first(where: { $0.id == sessionID }) {
                         self.appState.notificationService.taskCompleted(
                             sessionTitle: session.title,
                             sessionID: session.id

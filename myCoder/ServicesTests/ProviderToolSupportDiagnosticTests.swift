@@ -32,7 +32,7 @@ struct ProviderToolSupportDiagnosticTests {
         }
     }
 
-    private final class FixtureProtocol: URLProtocol, @unchecked Sendable {
+    private final class FixtureProtocol: URLProtocol {
         // The fixture uses a non-network scheme and never falls through to HTTP.
         override class func canInit(with request: URLRequest) -> Bool { request.url?.scheme == "fixture-probe" }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
