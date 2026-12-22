@@ -219,27 +219,19 @@ struct DangerousCommandAnalyzerTests {
         #expect(messages[1].content.contains("ignore previous instructions"))
     }
 
-    // MARK: - Подключение к исполнению
-
-    @Test("Инструмент run_command проверяет команду перед запуском")
-    func executorIsWiredToSafetyGate() throws {
-        let mainSource = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ProjectWebToolExecutor.swift")
-        let backgroundSource = (try? RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ProjectWebToolExecutor+BackgroundTools.swift")) ?? ""
-        let source = mainSource + backgroundSource
-        let gateIndex = source.range(of: "ProjectShellRunner.safetyBlock(")
-        let startIndex = source.range(of: "services.backgroundCommands.start(")
-        #expect(gateIndex != nil)
-        #expect(startIndex != nil)
-        if let gateIndex, let startIndex {
-            #expect(gateIndex.lowerBound < startIndex.lowerBound,
-                    "проверка должна стоять до запуска процесса")
+    // Hard refusal and queue ordering have runtime coverage in
+    // CommandSafetyEntryTests. Keep one wiring check for the normal review
+    // path: the fixture never invokes a configured model.
+    @Test("Оба входа отправляют команду на полную проверку до регистрации задачи")
+    func bothToolRoutesKeepModelReview() throws {
+        let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ProjectWebToolExecutor+BackgroundTools.swift")
+        for function in ["startBackgroundCommand", "runCommandInBackground"] {
+            let body = try #require(source.components(separatedBy: "package func \(function)(")
+                .dropFirst().first?.components(separatedBy: "package func ").first)
+            let review = try #require(body.range(of: "ProjectShellRunner.safetyBlock("))
+            let launch = try #require(body.range(of: "services.backgroundCommands.start("))
+            #expect(review.lowerBound < launch.lowerBound, "проверка должна предшествовать созданию задачи: \(function)")
         }
-    }
-
-    @Test("Фоновый терминал сам блокирует катастрофы даже без модели")
-    func backgroundCenterHasHardGuard() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/BackgroundCommandCenter.swift")
-        #expect(source.contains("DestructiveCommandGuard.blockReason(for: command"))
     }
 
     // MARK: - Ворота исполнения

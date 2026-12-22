@@ -122,6 +122,7 @@ package actor BackgroundCommandCenter {
             blocked.output = "error: \(reason)"
             blocked.exitCode = 2
             blocked.finishedAt = Date()
+            blocked.outputSettled = true
             tasks[task.id] = blocked
             NotificationCenter.default.post(name: .backgroundCommandChanged, object: nil)
             return task.id

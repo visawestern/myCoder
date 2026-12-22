@@ -209,14 +209,18 @@ extension ChatPanelView {
         attachmentStore.replaceFiles(draft.files)
     }
 
-    /// - Input: `message`.
+    @MainActor
+    /// - Input: строка повтора из видимого чата.
     /// - Output: нет.
-    /// - What: при возможности переотправки заново шлёт черновик сообщения.
-    /// - Dependencies: `MessageEditLogic.canResend`, `MessageSendValidation`.
+    /// - What: откладывает повтор только для исходного посещения, не выбирая чат заново.
+    /// - Dependencies: `MessageEditLogic`, `MessageSendValidation`, `visibleResendStillMatches`.
     package func resendMessage(_ message: Message) {
-        guard MessageEditLogic.canResend(message) else { return }
+        guard let sessionID = messageStore.currentSessionID, !sessionID.isEmpty,
+              let session = appState.selectedSession, session.id == sessionID,
+              SubagentChatAccessLogic.canCompose(session),
+              MessageEditLogic.canResend(message) else { return }
         let draft = MessageEditLogic.draft(from: message)
-        guard MessageSendValidation.canSend(
+        guard visibleResendStillMatches(message, draft: draft), MessageSendValidation.canSend(
             text: draft.text,
             images: draft.images,
             files: draft.files
@@ -228,20 +232,45 @@ extension ChatPanelView {
                 files: draft.files,
                 images: draft.images,
                 type: MessageType(from: appState.agentMode),
-                sessionID: messageStore.currentSessionID ?? appState.selectedSession?.id
+                sessionID: sessionID
             )
             return
         }
 
-        // Tracked in `currentTask` so Stop cancels a resend too (audit
-        // 2026-12-11, F11).
-        currentTask = Task {
-            await sendDirectly(
-                text: draft.text,
-                files: draft.files,
-                images: draft.images,
-                sessionID: messageStore.currentSessionID ?? appState.selectedSession?.id
-            )
+        let visitID = messageStore.partsHydrationVisitID
+        let selectionEpoch = appState.sessionRecords.selectionEpoch
+        let workspaceGeneration = appState.tabs.workspaceSelectionGeneration
+        // The scheduled action may not take a destination or payload from
+        // a later chat visit. This is a UI admission check, not a DB lease.
+        currentTask = Task { @MainActor in
+            guard !Task.isCancelled, messageStore.currentSessionID == sessionID,
+                  messageStore.partsHydrationVisitID == visitID,
+                  appState.sessionRecords.selectionEpoch == selectionEpoch,
+                  appState.tabs.workspaceSelectionGeneration == workspaceGeneration,
+                  let selected = appState.selectedSession, selected.id == sessionID,
+                  selected.directory == session.directory, SubagentChatAccessLogic.canCompose(selected),
+                  visibleResendStillMatches(message, draft: draft) else { return }
+            await sendDirectly(text: draft.text, files: draft.files, images: draft.images, sessionID: sessionID)
         }
+    }
+
+    @MainActor
+    /// - Input: исходная строка и её точные данные для отправки.
+    /// - Output: true только для единственной такой строки в ленте окна-владельца.
+    /// - What: сверяет данные для отправки, а не служебные изменения отображения.
+    /// - Dependencies: `MessageStore.exportSnapshot`, `MessageEditLogic.draft`.
+    private func visibleResendStillMatches(_ message: Message, draft: MessageEditLogic.Draft) -> Bool {
+        guard let visible = messageStore.exportSnapshot(ownedBy: appState.databaseBridge) else { return false }
+        let matches = visible.filter { $0.id == message.id }
+        guard matches.count == 1, let current = matches.first, current.role == message.role,
+              current.timestamp == message.timestamp, !current.isStreaming else { return false }
+        let payload = MessageEditLogic.draft(from: current)
+        return payload.text == draft.text
+            && payload.files.elementsEqual(draft.files, by: { lhs, rhs in
+                lhs.name == rhs.name && lhs.type == rhs.type && lhs.path == rhs.path
+            })
+            && payload.images.elementsEqual(draft.images, by: { lhs, rhs in
+                lhs.mimeType == rhs.mimeType && lhs.base64 == rhs.base64
+            })
     }
 }

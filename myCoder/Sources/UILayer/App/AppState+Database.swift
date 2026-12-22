@@ -74,7 +74,8 @@ extension AppState {
     /// - What: refreshes the current workspace without overwriting it with a stale projection.
     /// - Dependencies: DatabaseBridge, WorkspaceSelectionLogic, WorkspaceTask.
     package func loadSessionsFromDatabase(projectId: String, selectionGeneration: UUID? = nil) async {
-        if let selectionGeneration, selectionGeneration != tabs.workspaceSelectionGeneration { return }
+        let visit = tabs.workspaceSelectionGeneration
+        if let selectionGeneration, selectionGeneration != visit { return }
 
         guard projectId != ChatSession.standaloneProjectKey,
               let targetWorkspace = workspaces.first(where: { $0.id == projectId || $0.path == projectId }) else {
@@ -84,6 +85,7 @@ extension AppState {
             if selectedWorkspace == nil || selectedWorkspace?.id == ChatSession.standaloneProjectKey {
                 sessions = standalone
             }
+            guard tabs.workspaceSelectionGeneration == visit else { return }
             updateSidebarProjectlessSessions(standalone)
             return
         }
@@ -108,14 +110,18 @@ extension AppState {
             !loadedSessions.contains(where: { loaded in loaded.id == stored.id })
         }
         self.sessions = loadedSessions + standalone
+        // Synchronous observers can relink or leave and return before the next projection.
+        guard tabs.workspaceSelectionGeneration == visit else { return }
         // Keep the sidebar tree cache in sync: the selected project's chats
         // are already loaded, and the project-less chats live in the global
         // store (F71).
         self.updateSidebarSessions(projectID: targetWorkspace.id, sessions: loadedSessions)
+        guard tabs.workspaceSelectionGeneration == visit else { return }
         self.updateSidebarProjectlessSessions(standalone)
 
-        // Convert sessions to workspace tasks
-        if let index = workspaces.firstIndex(where: { $0.id == targetWorkspace.id }) {
+        // Convert sessions only while the original workspace still owns this projection.
+        guard tabs.workspaceSelectionGeneration == visit else { return }
+        if let index = workspaces.firstIndex(where: { $0.id == targetWorkspace.id && $0.path == targetWorkspace.path }) {
             let tasks = loadedSessions.map { session in
                 WorkspaceTask(
                     id: session.id,
