@@ -108,7 +108,8 @@ let package = Package(
                 .byName(name: "MyCoderServicesLogging"),
                 .byName(name: "MyCoderUI")
             ],
-            path: "myCoder/Sources/AppEntry"
+            path: "myCoder/Sources/AppEntry",
+            swiftSettings: swift6OptInSettings
         ),
         .executableTarget(
             name: "MyCoderLint",
@@ -130,7 +131,8 @@ let package = Package(
                 .byName(name: "MyCoderCore"),
                 .byName(name: "MyCoderStorage")
             ],
-            path: "myCoder/TestSupport/Storage"
+            path: "myCoder/TestSupport/Storage",
+            swiftSettings: swift6OptInSettings
         ),
         // Тесты по модулям (2026-12-15): каждая цель собирается только со
         // своим модулем и модулями ниже, без UI и приложения.
@@ -151,7 +153,8 @@ let package = Package(
                 .byName(name: "MyCoderTestSupport"),
                 .byName(name: "MyCoderStorageTestSupport")
             ],
-            path: "myCoder/StorageTests"
+            path: "myCoder/StorageTests",
+            swiftSettings: swift6OptInSettings
         ),
         .testTarget(
             name: "MyCoderServicesLoggingTests",
@@ -161,7 +164,8 @@ let package = Package(
                 .byName(name: "MyCoderServicesLogging"),
                 .byName(name: "MyCoderTestSupport")
             ],
-            path: "myCoder/ServicesLoggingTests"
+            path: "myCoder/ServicesLoggingTests",
+            swiftSettings: swift6OptInSettings
         ),
         .testTarget(
             name: "MyCoderServicesExecutionTests",
@@ -171,7 +175,8 @@ let package = Package(
                 .byName(name: "MyCoderServicesExecution"),
                 .byName(name: "MyCoderTestSupport")
             ],
-            path: "myCoder/ServicesExecutionTests"
+            path: "myCoder/ServicesExecutionTests",
+            swiftSettings: swift6OptInSettings
         ),
         .testTarget(
             name: "MyCoderServicesTests",

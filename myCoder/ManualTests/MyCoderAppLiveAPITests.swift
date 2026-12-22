@@ -18,9 +18,9 @@ struct MyCoderAppLiveAPITests {
     /// Токен API (аудит C4): `MYCODER_API_TOKEN` или `~/.mycoder/api-token`.
     private let token: String = (try? MyCoderAPIToken.loadOrCreate()) ?? ""
 
-    private func getJSON(_ path: String) throws -> [String: Any] {
+    private func getJSON(_ path: String) async throws -> [String: Any] {
         guard let url = URL(string: base + path) else { throw URLError(.badURL) }
-        let (data, resp) = try URLSession.shared.dataTaskSync(url, token: token)
+        let (data, resp) = try await URLSession.shared.liveData(url, token: token)
         guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
             throw URLError(.badServerResponse)
         }
@@ -28,42 +28,31 @@ struct MyCoderAppLiveAPITests {
     }
 
     @Test("GET /api/state возвращает словарь")
-    func stateLive() throws {
-        let json = try getJSON("/api/state")
+    func stateLive() async throws {
+        let json = try await getJSON("/api/state")
         #expect(!json.isEmpty)
     }
 
     @Test("GET /api/providers возвращает словарь/массив")
-    func providersLive() throws {
+    func providersLive() async throws {
         guard let url = URL(string: base + "/api/providers") else { return }
-        let (data, resp) = try URLSession.shared.dataTaskSync(url, token: token)
+        let (data, resp) = try await URLSession.shared.liveData(url, token: token)
         #expect((resp as? HTTPURLResponse)?.statusCode == 200)
         #expect(!data.isEmpty)
     }
 
     @Test("GET /api/chats отвечает 200")
-    func chatsLive() throws {
+    func chatsLive() async throws {
         guard let url = URL(string: base + "/api/chats") else { return }
-        let (_, resp) = try URLSession.shared.dataTaskSync(url, token: token)
+        let (_, resp) = try await URLSession.shared.liveData(url, token: token)
         #expect((resp as? HTTPURLResponse)?.statusCode == 200)
     }
 }
 
 private extension URLSession {
-    func dataTaskSync(_ url: URL, token: String) throws -> (Data, URLResponse) {
-        var result: (Data, URLResponse)?
-        var error: Error?
-        let sem = DispatchSemaphore(value: 0)
-        var request = URLRequest(url: url)
+    func liveData(_ url: URL, token: String) async throws -> (Data, URLResponse) {
+        var request = URLRequest(url: url, timeoutInterval: 5)
         request.setValue(token, forHTTPHeaderField: MyCoderAPIToken.headerName)
-        dataTask(with: request) { data, resp, err in
-            error = err
-            if let data, let resp { result = (data, resp) }
-            sem.signal()
-        }.resume()
-        _ = sem.wait(timeout: .now() + 5)
-        if let error { throw error }
-        guard let result else { throw URLError(.timedOut) }
-        return result
+        return try await data(for: request)
     }
 }

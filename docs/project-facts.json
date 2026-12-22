@@ -223,9 +223,14 @@
     "MyCoderLint",
     "MyCoderLintTests",
     "MyCoderServicesExecution",
+    "MyCoderServicesExecutionTests",
     "MyCoderServicesLogging",
+    "MyCoderServicesLoggingTests",
     "MyCoderStorage",
-    "MyCoderTestSupport"
+    "MyCoderStorageTestSupport",
+    "MyCoderStorageTests",
+    "MyCoderTestSupport",
+    "myCoder"
   ],
   "sourceFiles": 1135,
   "sourceLines": 185106,
