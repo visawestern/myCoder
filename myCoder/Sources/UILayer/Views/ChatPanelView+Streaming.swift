@@ -350,70 +350,45 @@ extension ChatPanelView {
     }
 
     @MainActor
-    /// - Input: нет.
-    /// - Output: нет.
-    /// - What: завершает стриминг своего чата, не реагируя на вопрос другого.
-    /// - Dependencies: `messageStore`, `appState.selectedSession`, `currentAssistantMessageID`.
+    /// - Input: exact Serve stream turn and optional turn timeline.
+    /// - Output: no return value.
+    /// - What: finalizes only the owning assistant, then retires the exact accepted panel.
+    /// - Dependencies: MessageStore.deliverServeIdleCompletion, AppState.endGeneration.
     package func finishStreaming(_ turn: TurnPhaseCenter.Turn, userTimeline: TurnTimeline? = nil) {
-        guard let assistantID = turn.assistantID,
-              appState.environment.turnPhases.isActive(turn) else { return }
-        let turnSessionID = turn.sessionID
-        // A question pauses only its own chat. Another chat's question must not
-        // keep this turn marked as streaming forever.
-        guard appState.pendingQuestionRequest?.sessionID != turnSessionID else { return }
+        let phases = appState.environment.turnPhases
+        guard let assistantID = turn.assistantID, phases.isActive(turn),
+              appState.pendingQuestionRequest?.sessionID != turn.sessionID else { return }
         userTimeline?.beginDelivery()
-        let ownsBuffers = currentAssistantMessageID == assistantID
-        if ownsBuffers {
+        let ownsPanel = { self.currentAssistantTurn == turn && self.currentAssistantMessageID == assistantID }
+        let lastStream = ownsPanel() ? streamingText : ""
+        // The idle frame is already being delivered by this reader. Revoke
+        // only its exact panel owner, before publishing anything that may
+        // synchronously install a successor.
+        if ownsPanel() { sseClient.disconnect() }
+        guard let completion = messageStore.deliverServeIdleCompletion(
+            for: turn, phases: phases, streamingText: lastStream,
+            completionText: L.t(AppLocalizationKey.locTaskCompletedMessage),
+            finish: { appState.endGeneration($0, phase: $1) }
+        ) else { return }
+
+        // Phase/row observers may have installed the next panel turn.
+        if ownsPanel(), completion.isCurrent(for: turn, in: phases) {
+            streamingText = ""
+            currentAssistantMessageID = nil
+            currentAssistantTurn = nil
             appState.isLoading = false
-            sseClient.disconnect()
         }
-
-        let currentMessage = messageStore.message(id: assistantID)
-        let hasToolActivity = currentMessage?.parts.contains { part in
-            switch part {
-            case .toolCall, .stepStart, .stepFinish:
-                return true
-            case .text, .reasoning, .image, .routeInfo, .compiledContext, .orchestratorNote, .contextAssembly:
-                return false
-            }
-        } ?? false
-        let lastStream = ownsBuffers ? streamingText : ""
-        let completedText = ProviderResponseValidationLogic.serveCompletionText(
-            message: currentMessage, streamingText: lastStream)
-        let isEmptyCompletion = ProviderResponseValidationLogic.shouldReportEmptyCompletion(
-            text: completedText,
-            reasoning: currentMessage?.reasoning,
-            hasToolActivity: hasToolActivity
-        )
-
-        appState.endGeneration(turn, phase: isEmptyCompletion
-            ? .failed(reason: ProviderResponseValidationLogic.emptyCompletionMessage) : .finished)
-        messageStore.setFinished(id: assistantID)
-        if let sid = turnSessionID {
+        guard let isEmptyCompletion = completion.isEmptyResponse,
+              completion.isCurrent(for: turn, in: phases) else { return }
+        if let sid = turn.sessionID {
             appState.environment.console.store.log(
                 sessionID: sid,
                 "finish streaming (empty=\(isEmptyCompletion))")
         }
-        if isEmptyCompletion {
-            messageStore.update(id: assistantID) { msg in
-                msg.content = ProviderResponseValidationLogic.emptyCompletionMessage
-                msg.isFinished = true
-                msg.setStreaming(false)
-            }
-        } else if lastStream.isEmpty {
-            messageStore.update(id: assistantID) { msg in
-                if msg.content.isEmpty {
-                    msg.content = L.t(AppLocalizationKey.locTaskCompletedMessage)
-                }
-            }
-        }
-        if ownsBuffers {
-            streamingText = ""
-            currentAssistantMessageID = nil
-        }
-        appState.scheduleGitRefresh(sessionID: turnSessionID)
-        // Ход закончился: звук играет только если это был успешный ответ и
-        // нет работающей цели (запрос 2026-11-13).
+        guard completion.isCurrent(for: turn, in: phases) else { return }
+        appState.scheduleGitRefresh(sessionID: turn.sessionID)
+        // A superseded or unpresentable result must not announce completion.
+        guard completion.isCurrent(for: turn, in: phases) else { return }
         playCompletionSoundIfIdle(endedWithError: isEmptyCompletion)
     }
 }
