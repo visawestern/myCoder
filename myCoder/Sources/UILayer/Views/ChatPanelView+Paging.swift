@@ -17,13 +17,13 @@ extension ChatPanelView {
     package func stopGeneration(cancelQueued: Bool) {
         if let visible = messageStore.currentSessionID ?? appState.selectedSession?.id,
            appState.environment.headlessTurns.stop(visible) { return }
-        // A running goal wave stops after its current step.
+        // A message ID can occur in multiple chats. Only the captured attempt
+        // may stop its row, clear approvals or end a phase.
+        let phases = appState.environment.turnPhases
+        let turn = currentAssistantTurn.flatMap { phases.isActive($0) ? $0 : nil }
+        if currentAssistantMessageID != nil && turn == nil { return }
+        let turnSessionID = turn == nil ? (messageStore.currentSessionID ?? appState.selectedSession?.id) : turn?.sessionID
         appState.environment.goalDispatcher.cancel()
-        // The running turn belongs to the chat it was started in; stopping it
-        // must abort that session even if the user is reading another one.
-        let turnSessionID = messageStore.sessionID(owningMessageID: currentAssistantMessageID ?? "")
-            ?? messageStore.currentSessionID
-            ?? appState.selectedSession?.id
         currentTask?.cancel()
         currentTask = nil
         // A direct-model turn may be suspended on queued approvals. Deny
@@ -34,7 +34,6 @@ extension ChatPanelView {
             for id in pendingIDs {
                 appState.notificationService.remove(id)
             }
-            messageStore.setPendingApprovals([:])
             if appState.pendingQuestionRequest?.sessionID == sessionID {
                 appState.pendingQuestionRequest = nil
             }
@@ -45,32 +44,24 @@ extension ChatPanelView {
             messageQueue.resume()
         }
 
-
+        if let turn {
+            guard phases.isActive(turn), currentAssistantTurn == turn else { return }
+            messageStore.stopAssistantReply(
+                for: turn, phases: phases, streamingText: streamingText,
+                placeholder: L.t(AppLocalizationKey.locGenerationStopped),
+                finish: { appState.endGeneration($0, phase: .cancelled) })
+            guard phases.turn(for: turnSessionID) == turn, currentAssistantTurn == turn else { return }
+        }
         if let sessionID = turnSessionID {
+            let client = appState.mimoClient
             Task {
-                try? await appState.mimoClient.abortSession(id: sessionID)
+                guard phases.turn(for: sessionID) == turn else { return }
+                try? await client.abortSession(id: sessionID)
             }
         }
-
         appState.isLoading = false
-        // Фаза закрывается у остановленного хода, а не у открытого чата.
-        if let turn = appState.environment.turnPhases.turn(
-            for: turnSessionID, assistantID: currentAssistantMessageID) {
-            appState.endGeneration(turn, phase: .cancelled)
-        }
-        // Строка повтора с обратным отсчётом уходит вместе с ходом (книга, п. 1.2):
-        // после «Стоп» пауза уже прервана, и отсчёт не должен висеть в статусе.
         clearProviderRetry(sessionID: turnSessionID)
-        
-        if let id = currentAssistantMessageID {
-            let streamedText = streamingText
-            messageStore.update(id: id) { msg in
-                // Preserve partial prose and export Stop even after discarding the tool draft.
-                MessageResponseMergeLogic.finalizeStoppedResponse(
-                    &msg, streamingText: streamedText, placeholder: L.t(AppLocalizationKey.locGenerationStopped))
-            }
-        }
-        
+        currentAssistantTurn = nil
         currentAssistantMessageID = nil
         streamingText = ""
         appState.notificationService.generationStopped()

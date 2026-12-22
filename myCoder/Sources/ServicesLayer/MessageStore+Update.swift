@@ -30,6 +30,22 @@ private struct MessageUpdateOrigin {
 }
 
 extension MessageStore {
+    /// - Input: originating turn, its live phase owner and any unflushed text.
+    /// - Output: whether that exact reply was persisted and cancellation retained ownership.
+    /// - What: commit the interrupted row before observers can start a retry on the same ID.
+    /// - Dependencies: deliverTerminalAssistantReply, MessageResponseMergeLogic.
+    @MainActor @discardableResult
+    package func stopAssistantReply(for turn: TurnPhaseCenter.Turn, phases: TurnPhaseCenter,
+                                    streamingText: String, placeholder: String,
+                                    finish: (TurnPhaseCenter.Turn) -> Bool) -> Bool {
+        deliverTerminalAssistantReply(for: turn, phases: phases, finish: finish) { row in
+            row.pendingApprovals.removeAll()
+            MessageResponseMergeLogic.finalizeStoppedResponse(
+                &row, streamingText: streamingText, placeholder: placeholder)
+        }
+    }
+
+
     /// - Input: the requested message ID and its mutation.
     /// - Output: no result; only the same row in the original chat is updated or queued.
     /// - What: keeps the original publication schedule, but discards offsets invalidated by synchronous observers.

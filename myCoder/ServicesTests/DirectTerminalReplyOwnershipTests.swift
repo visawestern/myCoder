@@ -52,6 +52,27 @@ struct DirectTerminalReplyOwnershipTests {
         var foreignContent: String? { store.feeds["other"]?.messages.first?.content }
     }
 
+    @Test("Stop commits only the captured chat before same-ID retry", arguments: [false, true])
+    func stoppedTurnIsScoped(detached: Bool) {
+        let fixture = Fixture(detached: detached)
+        var next: TurnPhaseCenter.Turn?
+        let installed = fixture.phases.observeTerminal(for: fixture.owner) { phase in
+            #expect(phase == .cancelled)
+            #expect(fixture.writes.first?.interrupted == true)
+            next = fixture.phases.begin(sessionID: "owner", assistantID: "same")
+        }
+        #expect(installed)
+        let retained = fixture.store.stopAssistantReply(
+            for: fixture.owner, phases: fixture.phases, streamingText: "own partial", placeholder: "Stopped",
+            finish: { fixture.phases.move(to: .cancelled, for: $0) })
+        #expect(!retained)
+        #expect(next != nil)
+        #expect(fixture.writes.map(\.chat) == ["owner"])
+        #expect(fixture.foreignContent == "foreign draft")
+        #expect(fixture.phases.isActive(fixture.other))
+        #expect(fixture.phases.turn(for: "owner") == next)
+    }
+
     @Test("Failure releases its own phase only after writing the terminal row", arguments: [false, true])
     func terminalFailureWritesBeforeObservers(detached: Bool) {
         let fixture = Fixture(detached: detached)
