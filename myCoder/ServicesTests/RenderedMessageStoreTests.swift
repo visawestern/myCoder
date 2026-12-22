@@ -63,6 +63,30 @@ struct RenderedMessageStoreTests {
         #expect(imagePaths.stats.resolves == 0, "Способ отрисовки не пересобрал строку")
     }
 
+    @Test("Горячая строка не перечитывает уже прогретый кэш путей")
+    func visibleWarmRowDoesNotTouchWarmImageCache() {
+        let key = RenderedMessageKey(sessionID: "chat", pairIndex: 4)
+        let message = Message(id: "answer", role: .assistant, content: "./chart.png")
+        let root = "/fixture/project"
+        let imagePath = root + "/chart.png"
+        let imagePaths = ChatImagePathExtractionCache(
+            now: { Date(timeIntervalSince1970: 0) },
+            resolve: { token, _ in token == "./chart.png" ? imagePath : nil }
+        )
+        let prewarmed = RenderedPairBuilder.buildRow(message: message, projectRoot: root, imagePaths: imagePaths)
+        _ = store.row(sessionID: key.sessionID, pairIndex: key.pairIndex, messageID: message.id,
+                      contentHash: prewarmed.contentHash) { prewarmed }
+        let pathStats = imagePaths.stats
+        #expect(pathStats.misses == 1, "Сначала прогреты кэш путей и строка")
+
+        let visible = store.row(for: message, at: key, projectRoot: root, imagePaths: imagePaths)
+        #expect(visible.inlineImagePaths == [imagePath])
+        #expect(store.stats.hits == 1)
+        #expect(imagePaths.stats.resolves == pathStats.resolves)
+        #expect(imagePaths.stats.hits == pathStats.hits && imagePaths.stats.misses == pathStats.misses,
+                "Повторный разбор не должен даже обращаться к уже прогретому кэшу путей")
+    }
+
     @Test("Строка перестраивается при смене корня или редактировании сообщения")
     func visibleRowRebuildsWhenRootOrTextChanges() {
         let key = RenderedMessageKey(sessionID: "chat", pairIndex: 3)

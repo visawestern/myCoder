@@ -86,12 +86,6 @@ struct AppStateGitGuardTests {
         #expect(!state.isGitBusy)
     }
 
-    @Test("remote Git context still revalidates the selected session (F-AMT-2)")
-    func remoteGitContextRevalidatesSelection() throws {
-        let ctx = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState+Context.swift")
-        #expect(ctx.contains("selectedSession?.id == sessionID"))
-    }
-
     /// Creates one commit and one uncommitted change inside the disposable fixture.
     private func gitFixture(in root: URL, branch: String) throws -> Workspace {
         let repo = root.appendingPathComponent(branch, isDirectory: true)

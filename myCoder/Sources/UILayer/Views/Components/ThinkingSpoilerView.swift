@@ -55,18 +55,10 @@ package struct ThinkingSpoilerView: View {
         !reasoning.isEmpty || onExpand != nil
     }
 
-    /// Первая строка рассуждения для закрытой шапки.
-    ///
-    /// - Input: `reasoning` — свой текст (уже в памяти).
-    /// - Output: первая непустая строка или nil.
-    /// - What: только из уже загруженного текста, загрузку ради превью
-    ///   не запускаем.
-    /// - Dependencies: `SpoilerHeaderPreviewLogic`.
-    private var headerPreview: String? {
-        SpoilerHeaderPreviewLogic.firstLine(of: reasoning)
-    }
-
     package var body: some View {
+        let presentation = ThinkingSpoilerPresentation(
+            reasoning: reasoning, isExpanded: isExpanded, canExpand: canExpand
+        )
         VStack(alignment: .leading, spacing: 0) {
             Button(action: {
                 guard canExpand else { return }
@@ -93,9 +85,7 @@ package struct ThinkingSpoilerView: View {
 
                     // Закрыт: название + первая строка до конца шапки.
                     // Открыт: только название (и длительность, как раньше).
-                    Text(L.t(AppLocalizationKey.locThinking)
-                        + SpoilerHeaderPreviewLogic.headerSuffix(
-                            isExpanded: isExpanded, preview: headerPreview))
+                    Text(L.t(AppLocalizationKey.locThinking) + presentation.headerSuffix)
                         .interfaceFont(size: 12, weight: .medium)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -119,8 +109,8 @@ package struct ThinkingSpoilerView: View {
 
             // Закрытый спойлер не рендерит тело вовсе: ни парсинга
             // markdown, ни 4-строчного среза (owner report 2026-12-06).
-            if canExpand, isExpanded {
-                MarkdownText(text: reasoning, fontSize: 12, textColor: Color.mimo.thinking)
+            if let markdownText = presentation.markdownText {
+                MarkdownText(text: markdownText, fontSize: 12, textColor: Color.mimo.thinking)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 12)
                     .padding(.top, 2)

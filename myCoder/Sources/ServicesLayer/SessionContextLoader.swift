@@ -55,6 +55,38 @@ package enum SessionContextLoader {
         return current != nil && current == captured
     }
 
+    package enum RemoteGitUpdate {
+        case diff(files: [MimoVcsFileDiff], totals: SessionGitTotals)
+        case summary(SessionGitTotals)
+    }
+
+    /// - Input: владелец запроса, сохранённая сводка и границы получения/публикации.
+    /// - Output: изменение выбранного чата или только диагностика сбоя.
+    /// - What: сверяет владельца после ожидания, а не до; при ошибке не стирает дифф.
+    /// - Dependencies: `gitTotals`, источник диффа, текущий выбор, обработчики.
+    @MainActor
+    package static func refreshRemoteGit(
+        sessionID: String,
+        summary: MimoSessionSummary?,
+        selectedSessionID: () -> String?,
+        fetchDiff: () async throws -> [MimoVcsFileDiff],
+        apply: (RemoteGitUpdate) -> Void,
+        reportFailure: (any Error) -> Void
+    ) async {
+        do {
+            let files = try await fetchDiff()
+            let totals = gitTotals(vcsFiles: files, sessionSummary: summary)
+            // F-AMT-2: проверка владельца и запись идут на MainActor без await.
+            guard selectedSessionID() == sessionID else { return }
+            apply(.diff(files: files, totals: totals))
+        } catch {
+            if selectedSessionID() == sessionID, let summary {
+                apply(.summary(gitTotals(vcsFiles: [], sessionSummary: summary)))
+            }
+            reportFailure(error)
+        }
+    }
+
     /// - Input: диффы VCS и сводка сессии.
     /// - Output: суммарные additions/deletions.
     /// - What: суммирует VCS-данные, иначе берёт из сводки сессии.
