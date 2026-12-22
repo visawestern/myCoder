@@ -30,6 +30,9 @@ OPT_INS = (
     "MYCODER_QA_NATIVE_DIRECT_CONSOLE", "MYCODER_QA_FIXTURE_ROOT",
     # Keep database and report artifacts out of inherited directories.
     "MYCODER_TEST_TMP", "MYCODER_PROMPT_MEASURE_DIR", "KEEP_FAKE_SANDBOX",
+    # Let both runners allocate private scratch space, even when invoked
+    # from another test process with an inherited manifest or temporary root.
+    "TMPDIR", "MYCODER_DEFAULTS_MANIFEST",
 )
 
 

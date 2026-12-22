@@ -78,6 +78,8 @@ class TestDefaultsGuardTests(unittest.TestCase):
             "MYCODER_QA_NATIVE_DIRECT_CONSOLE": "1",
             "MYCODER_QA_FIXTURE_ROOT": "/synthetic/old-run",
             "MYCODER_TEST_TMP": "/synthetic/shared-db",
+            "TMPDIR": "/synthetic/shared-root",
+            "MYCODER_DEFAULTS_MANIFEST": "/synthetic/shared-manifest",
             "MYCODER_PROMPT_MEASURE_DIR": "/synthetic/measurement",
             "KEEP_FAKE_SANDBOX": "1",
         }
