@@ -39,6 +39,7 @@ jobs:
           python3 -B scripts/test_parallel_scratch_isolation.py
           python3 -B scripts/test_parallel_summary.py
           python3 -B scripts/test_native_acceptance_report.py
+          python3 -B scripts/test_hosted_mounted_qa.py
           python3 -B scripts/test_repo_artifacts.py
           python3 -B scripts/diff_coverage.py --selftest
       # Книга, п. 6.5: отчёт diff-coverage у каждого SHA. push — каждый
@@ -222,6 +223,12 @@ jobs:
           for owner, expected in selected.items():
               print(f"{owner.rsplit('.', 1)[-1]}: {len(expected)} discovered test method(s) passed")
           PY
+
+      - name: Optional mounted UI evidence for the current hosted revision
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.sha == github.sha && steps.test-build.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 10
+        run: python3 -B scripts/run_hosted_mounted_qa.py
 
       - name: Tests (parallel shards)
         if: ${{ !cancelled() && steps.test-build.outcome == 'success' }}
