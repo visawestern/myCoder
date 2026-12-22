@@ -97,22 +97,33 @@ struct ToolInspectorHistoryOwnershipTests {
 
     @Test func replacedPartAndMovedMessageNeverFallBackToAnotherCall() throws {
         let a = try database(result: "alpha fixture", persistedCallID: callID)
+        try #require(a.db.isInMemory)
         let store = MessageStore(bridge: a)
         let records = try show(a, in: store)
-        try a.db.insertMessage(id: "other-message", sessionId: otherSession, role: "assistant", content: "fixture")
-        try a.db.insertMessagePart(id: persistedPart, messageId: "other-message", type: "tool_call",
+        #expect(load(store, owner: a, records: records) == "alpha fixture")
+        let otherMessage = "other-message"
+        try a.db.insertMessage(id: otherMessage, sessionId: otherSession, role: "assistant", content: "fixture")
+        // Replace the synthetic part, rather than asking the protected upsert to move its owner.
+        try a.db.deleteMessageParts(messageId: message)
+        try a.db.insertMessagePart(id: persistedPart, messageId: otherMessage, type: "tool_call",
                                    toolName: "read_file", toolArgs: "{}", toolResult: "other fixture",
                                    toolCallId: callID, sequenceOrder: 0)
+        #expect(try a.db.getOwnedToolResult(partID: persistedPart, callID: callID, toolName: "read_file",
+                                            messageID: otherMessage, sessionID: otherSession) == "other fixture")
         #expect(load(store, owner: a, records: records) == nil)
+        try a.db.deleteMessageParts(messageId: otherMessage)
         try a.db.insertMessagePart(id: persistedPart, messageId: message, type: "tool_call",
                                    toolName: "read_file", toolArgs: "{}", toolResult: "updated fixture",
                                    toolCallId: callID, sequenceOrder: 0)
+        #expect(load(store, owner: a, records: records) == "updated fixture")
         // Only the fixture moves the physical row; the production writer
         // must still refuse attempts to save a message to a different chat.
         let connection = try #require(a.db.db)
         try connection.run("UPDATE messages SET session_id = ? WHERE id = ? AND session_id = ?",
                            otherSession, message, session)
         try #require(connection.changes == 1)
+        #expect(try a.db.getOwnedToolResult(partID: persistedPart, callID: callID, toolName: "read_file",
+                                            messageID: message, sessionID: otherSession) == "updated fixture")
         #expect(load(store, owner: a, records: records) == nil)
     }
 

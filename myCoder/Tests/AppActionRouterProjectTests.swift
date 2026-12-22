@@ -267,9 +267,25 @@ struct AppActionRouterProjectTests {
 
     @Test("wizard.spec.edit + декомпозиция: узлы, ревизии, next-runnable")
     func wizardWithDecomposition() async throws {
-        let state = makeState()
-        let project = try makeTempDir("wizard-decomp")
-        defer { cleanup(projectPath: project.path, directories: [project]) }
+        try #require(TestRunDetector.isRunningTests)
+        let scratch = try makeTempDir("wizard-decomp")
+        let project = scratch.appendingPathComponent("project", isDirectory: true)
+        let home = scratch.appendingPathComponent("db-home", isDirectory: true)
+        defer {
+            ProjectDatabaseManager.evictProject(projectPath: project.path, homeDirectory: home)
+            try? FileManager.default.removeItem(at: scratch)
+        }
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: false)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
+        let defaults = TestDefaults("wizard-decomp-owner")
+        defer { defaults.removeDomain() }
+        let database = DatabaseBridge(db: .createInMemory(), projectHomeDirectory: home)
+        let state = AppState(defaults: defaults, databaseBridge: database)
+        try #require(state.databaseBridge === database && database.db.isInMemory)
+        let owner = try database.openProjectDatabase(for: project.path)
+        let file = owner.databaseFileURL.resolvingSymlinksInPath()
+        try #require(file.path.hasPrefix(home.resolvingSymlinksInPath().path + "/"),
+                     "Wizard storage must belong to the injected scratch home")
         state.workspaces = [Workspace(id: "ws1", name: "Notes", path: project.path)]
         state.activeSpecWizardProjectPath = project.path
 
@@ -291,7 +307,8 @@ struct AppActionRouterProjectTests {
 
         // Настоящая декомпозиция в БД проекта: два узла и одно ребро.
         let projectID = ProjectIdentityLogic.projectID(for: session.projectPath)
-        let store = try TestDatabaseScratch.manager(forProjectPath: project.path).makeSpecStore()
+        // Node dependencies must be seeded in the same store used by the wizard.
+        let store = session.store
         let first = ProjectSpecNode(
             id: "n1", projectID: projectID, revisionID: revision.id,
             externalKey: "T1", title: "First", description: "Do first",
@@ -309,7 +326,7 @@ struct AppActionRouterProjectTests {
             ProjectSpecEdge(id: "e1", projectID: projectID, fromNodeID: first.id,
                             toNodeID: second.id, kind: "depends_on", createdAt: 1)
         ])
-        session.nodes = (try? store.nodes(revisionID: revision.id)) ?? []
+        session.nodes = try store.nodes(revisionID: revision.id)
 
         // Снапшот wizard: ревизии, узлы, зависимости, следующий узел.
         let wizard = AppActionRouter.shared.wizardState(session: session, appState: state)

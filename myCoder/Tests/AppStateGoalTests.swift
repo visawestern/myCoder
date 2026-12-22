@@ -1,7 +1,8 @@
 import Foundation
 import Testing
 @testable import myCoder
-import MyCoderStorageTestSupport
+import MyCoderCore
+import MyCoderStorage
 import MyCoderTestSupport
 
 /// Покрытие `AppState+Goal`: `projectUndoManager` (nil без workspace,
@@ -126,24 +127,85 @@ struct AppStateGoalTests {
 
     @Test("undoLastAction: сломанная запись стека — failed с текстом ошибки")
     func undoBrokenEntry() throws {
-        let state = makeState()
-        let project = try tempProjectRoot()
-        defer { try? FileManager.default.removeItem(at: project) }
+        try #require(TestRunDetector.isRunningTests)
+        let environment = ProcessInfo.processInfo.environment
+        let testTemp = (environment["MYCODER_TEST_TMP"] ?? environment["TMPDIR"])
+            .flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0, isDirectory: true) : nil }
+            ?? FileManager.default.temporaryDirectory
+        let fileManager = FileManager.default
+        let runTemp = testTemp.resolvingSymlinksInPath()
+        let realHome = fileManager.homeDirectoryForCurrentUser.resolvingSymlinksInPath()
+        var isDirectory: ObjCBool = false
+        try #require(fileManager.fileExists(atPath: runTemp.path, isDirectory: &isDirectory)
+            && isDirectory.boolValue && runTemp.path != "/")
+        try #require(runTemp.path != realHome.path && !runTemp.path.hasPrefix(realHome.path + "/"))
+
+        // Resolve the existing prefix even when SQLite has not created its
+        // parent directories yet. A dangling symlink is not a missing directory.
+        func resolvedDatabasePath(_ url: URL) throws -> String {
+            var ancestor = url.standardizedFileURL
+            var suffix: [String] = []
+            while !fileManager.fileExists(atPath: ancestor.path) {
+                let link = try? fileManager.destinationOfSymbolicLink(atPath: ancestor.path)
+                try #require(link == nil)
+                let parent = ancestor.deletingLastPathComponent()
+                try #require(parent.path != ancestor.path)
+                suffix.append(ancestor.lastPathComponent)
+                ancestor = parent
+            }
+            return suffix.reversed().reduce(ancestor.resolvingSymlinksInPath()) {
+                $0.appendingPathComponent($1)
+            }.path
+        }
+
+        let testHome = ProjectDatabaseManager.defaultHomeDirectory
+        let expectedFile = ProjectDatabaseManager.currentDatabaseURL(homeDirectory: testHome)
+        let fixtureDatabasePath = try resolvedDatabasePath(expectedFile)
+        let realFile = MyCoderPaths.globalDatabaseURL(homeDirectory: realHome)
+        let actualUserDatabasePath = try resolvedDatabasePath(realFile)
+        try #require(fixtureDatabasePath.hasPrefix(runTemp.path + "/"))
+        try #require(fixtureDatabasePath != actualUserDatabasePath)
+
+        let project = runTemp.appendingPathComponent("undo-broken-\(UUID().uuidString)", isDirectory: true)
+        try fileManager.createDirectory(at: project, withIntermediateDirectories: false)
+        defer {
+            ProjectDatabaseManager.evictProject(projectPath: project.path, homeDirectory: testHome)
+            try? FileManager.default.removeItem(at: project)
+        }
+        let defaults = TestDefaults("goal-undo-broken")
+        defer { defaults.removeDomain() }
+        let bridge = DatabaseBridge(db: .createInMemory())
+        let state = AppState(defaults: defaults, databaseBridge: bridge)
+        state.updateSettings {
+            $0.indexRepositories = false
+            $0.indexNewFolders = false
+        }
         state.selectedWorkspace = Workspace(name: "Undo ws", path: project.path)
-        let session = state.createStandaloneSession(title: "Undo chat")
+        try #require(state.projectFileIndexWatcher == nil)
+        let session = ChatSession(id: "undo-session-\(UUID().uuidString)",
+                                  title: "Undo chat", directory: project.path)
+        let entryID = "undo-entry-\(UUID().uuidString)"
         state.selectedSession = session
 
-        // Запись без снапшота: undoEntry бросит missingSnapshot → .failed.
-        let db = try TestDatabaseScratch.manager(forProjectPath: project.path)
-        try db.insertUndoEntry(
-            id: "u-broken", sessionId: session.id,
-            actionType: "write_file", targetPath: "/tmp/x.swift",
+        // Seed the exact project database that the UI reads. TestDatabaseScratch
+        // deliberately uses a different per-project home/file, even for this path.
+        let manager = try #require(state.projectUndoManager)
+        try #require(try resolvedDatabasePath(manager.db.databaseFileURL) == fixtureDatabasePath)
+        let target = project.appendingPathComponent("untouched.swift")
+        try manager.db.insertSession(id: session.id, title: session.title, directory: project.path)
+        try manager.db.insertUndoEntry(
+            id: entryID, sessionId: session.id,
+            actionType: "write_file", targetPath: target.path,
             snapshotId: nil)
+        try #require(try manager.history(sessionId: session.id).map(\.id) == [entryID])
 
         state.undoLastAction()
+
+        let result = UndoActionResult.failed(ProjectUndoError.missingSnapshot.localizedDescription)
         #expect(state.shellActionNoticeTone == .error)
-        #expect((state.shellActionNotice ?? "").contains("undo") || (state.shellActionNotice ?? "").contains("Undo")
-                || !(state.shellActionNotice ?? "").isEmpty)
+        #expect(state.shellActionNotice == UndoActionFeedbackLogic.message(for: result))
+        #expect(try manager.db.getUndoEntry(id: entryID)?.canUndo == true)
+        #expect(!FileManager.default.fileExists(atPath: target.path))
     }
 
     @Test("publishShellActionNotice: авто-очистка через 2.5с (и не чужая)")
