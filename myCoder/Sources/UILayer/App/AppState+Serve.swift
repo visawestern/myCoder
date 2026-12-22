@@ -52,37 +52,39 @@ extension AppState {
     /// - Input: хост, порт и необязательный транспорт для изолированных проверок.
     /// - Output: нет.
     /// - What: использует прежний транспорт для обычного подключения, подставляя сессию только при явном вызове.
-    /// - Dependencies: MimoServeClient, MainActor.
+    /// - Dependencies: MimoServeClient, serverConnectionEnabled.
     package func connectToServeUsingSession(hostname: String, port: Int, session: URLSession?) async {
         let newClient = MimoServeClient(host: hostname, port: port, session: session)
-        
-        await MainActor.run {
-            self.serverHost = hostname
-            self.serverPort = port
-            self.mimoClient = newClient
-            ServerProviderCatalogStore.saveConnection(host: hostname, port: port, defaults: self.defaults)
-            // An explicit connection opts into the startup probe from now on.
-            self.defaults.set(true, forKey: "com.mycoder.serverConnectionEnabled")
+        let ownerDefaults = defaults
+        serverHost = hostname
+        serverPort = port
+        mimoClient = newClient
+        ServerProviderCatalogStore.saveConnection(host: hostname, port: port, defaults: ownerDefaults)
+        // An explicit connection opts into the startup probe from now on.
+        ownerDefaults.set(true, forKey: "com.mycoder.serverConnectionEnabled")
+        let ownsProbe = {
+            self.mimoClient === newClient && self.defaults === ownerDefaults
+                && Self.serverConnectionEnabled(defaults: ownerDefaults)
         }
-        
+
         do {
             let health = try await newClient.health()
-            await MainActor.run {
-                self.serverConnected = health.healthy
-                if health.healthy {
-                    self.notificationService.serverConnected()
-                }
-            }
-            if health.healthy {
-                await loadModelsFromServer()
-                await syncAccessLevelFromServer()
-            }
+            // A reconnect installs a new client even at the same address.
+            // Stop retains the client object but revokes this opt-in.
+            guard ownsProbe() else { return }
+            serverConnected = health.healthy
+            guard health.healthy, ownsProbe() else { return }
+            notificationService.serverConnected()
+            guard ownsProbe() else { return }
+            await loadModelsFromServer()
+            guard ownsProbe() else { return }
+            await syncAccessLevelFromServer()
         } catch {
+            guard ownsProbe() else { return }
             MyCoderAPIServer.appendLog("Connection failed: \(error)")
-            await MainActor.run {
-                self.serverConnected = false
-                self.notificationService.serverDisconnected()
-            }
+            serverConnected = false
+            guard ownsProbe() else { return }
+            notificationService.serverDisconnected()
         }
     }
 

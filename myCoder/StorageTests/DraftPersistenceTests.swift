@@ -1,65 +1,87 @@
-import XCTest
-@testable import MyCoderCore
+import Foundation
+import Testing
 @testable import MyCoderStorage
+import MyCoderStorageTestSupport
 
-/// TDD: draft (unsent) message text must persist per session and survive
-/// a session switch. On send, the draft is cleared.
-final class DraftPersistenceTests: XCTestCase {
+/// Text drafts persist across connection lifetimes and stay scoped to their
+/// sessions. Each test owns its SQLite file and never uses the process database.
+@Suite("Text draft persistence — isolated SQLite")
+struct DraftPersistenceTests {
+    @Test("Editing a draft keeps the latest text after reopening SQLite")
+    func draftIsSavedWhenTextChanges() throws {
+        try withDatabase { db, url in
+            let id = "draft-test-session"
+            try insertSession(id, in: db, at: url)
+            try db.setSessionDraftText(sessionId: id, text: "first draft")
+            let edited = "This is my unsent message — привет"
+            try db.setSessionDraftText(sessionId: id, text: edited)
+            db.disconnectForReset()
 
-    func testDraftIsSavedWhenTextChanges() throws {
-        // Given: a session and some draft text
-        let sessionID = "draft-test-session"
-        let draftText = "This is my unsent message"
-        try DatabaseManager.shared.insertSession(id: sessionID, projectId: "p", title: "T", directory: "/tmp/p")
-
-        // When: the draft is saved
-        try DatabaseManager.shared.setSessionDraftText(sessionId: sessionID, text: draftText)
-
-        // Then: it can be read back
-        let loaded = try DatabaseManager.shared.getSessionDraftText(sessionId: sessionID)
-        XCTAssertEqual(loaded, draftText, "Draft should be persisted")
+            let reopened = DatabaseManager(preparingAt: url)
+            defer { reopened.disconnectForReset() }
+            #expect(try reopened.getSessionDraftText(sessionId: id) == edited)
+        }
     }
 
-    func testDraftIsClearedOnSend() throws {
-        // Given: a session with a draft
-        let sessionID = "draft-clear-session"
-        try DatabaseManager.shared.insertSession(id: sessionID, projectId: "p", title: "T", directory: "/tmp/p")
-        try DatabaseManager.shared.setSessionDraftText(sessionId: sessionID, text: "to be cleared")
+    @Test("Clearing the draft on send leaves the session intact")
+    func draftIsClearedOnSend() throws {
+        try withDatabase { db, url in
+            let id = "draft-clear-session"
+            try insertSession(id, in: db, at: url)
+            try db.setSessionDraftText(sessionId: id, text: "to be cleared")
+            try #require(try db.getSessionDraftText(sessionId: id) == "to be cleared")
 
-        // When: the draft is cleared (e.g., on send)
-        try DatabaseManager.shared.setSessionDraftText(sessionId: sessionID, text: nil)
+            try db.setSessionDraftText(sessionId: id, text: nil)
 
-        // Then: reading back returns nil
-        let loaded = try DatabaseManager.shared.getSessionDraftText(sessionId: sessionID)
-        XCTAssertNil(loaded, "Draft should be cleared")
+            #expect(try db.getSessionDraftText(sessionId: id) == nil)
+            #expect(try db.hasSession(id: id))
+        }
     }
 
-    func testDraftSurvivesSessionSwitch() throws {
-        // Given: two sessions with different drafts
-        let sessionA = "session-A"
-        let sessionB = "session-B"
-        try DatabaseManager.shared.insertSession(id: sessionA, projectId: "p", title: "A", directory: "/tmp/p")
-        try DatabaseManager.shared.insertSession(id: sessionB, projectId: "p", title: "B", directory: "/tmp/p")
-        try DatabaseManager.shared.setSessionDraftText(sessionId: sessionA, text: "draft A")
-        try DatabaseManager.shared.setSessionDraftText(sessionId: sessionB, text: "draft B")
+    @Test("Switching sessions preserves separate drafts")
+    func draftSurvivesSessionSwitch() throws {
+        try withDatabase { db, url in
+            try insertSession("session-A", in: db, at: url)
+            try insertSession("session-B", in: db, at: url)
+            try db.setSessionDraftText(sessionId: "session-A", text: "draft A")
+            try db.setSessionDraftText(sessionId: "session-B", text: "draft B")
 
-        // When: switching from A to B and back
-        let draftB = try DatabaseManager.shared.getSessionDraftText(sessionId: sessionB)
-        let draftA = try DatabaseManager.shared.getSessionDraftText(sessionId: sessionA)
-
-        // Then: each session retains its own draft
-        XCTAssertEqual(draftA, "draft A", "Session A draft should be preserved")
-        XCTAssertEqual(draftB, "draft B", "Session B draft should be preserved")
+            #expect(try db.getSessionDraftText(sessionId: "session-B") == "draft B")
+            #expect(try db.getSessionDraftText(sessionId: "session-A") == "draft A")
+        }
     }
 
-    func testDraftIsEmptyByDefault() throws {
-        // Given: a session that never had a draft
-        let sessionID = "fresh-session"
+    @Test("An existing new session starts without a draft")
+    func draftIsEmptyByDefault() throws {
+        try withDatabase { db, url in
+            let id = "fresh-session"
+            try insertSession(id, in: db, at: url)
+            try #require(try db.hasSession(id: id))
+            #expect(try db.getSessionDraftText(sessionId: id) == nil)
+            #expect(try db.getSessionDraftText(sessionId: "unknown-session") == nil)
+        }
+    }
 
-        // When: reading the draft
-        let loaded = try DatabaseManager.shared.getSessionDraftText(sessionId: sessionID)
+    /// - Input: a test body.
+    /// - Output: test assertions; the SQLite connection and files are released.
+    /// - What: gives each case a separate database and its explicit reopen URL.
+    /// - Dependencies: `TestDatabaseScratch`, `DatabaseManager`.
+    private func withDatabase(_ body: (DatabaseManager, URL) throws -> Void) throws {
+        let root = try TestDatabaseScratch.directory("draft-persistence")
+        defer { TestDatabaseScratch.cleanup(root) }
+        let url = root.appendingPathComponent("drafts.sqlite")
+        let db = DatabaseManager(preparingAt: url)
+        defer { db.disconnectForReset() }
+        try #require(db.db != nil)
+        try body(db, url)
+    }
 
-        // Then: it's nil
-        XCTAssertNil(loaded, "Fresh session should have no draft")
+    /// - Input: session ID, database and explicit SQLite URL.
+    /// - Output: a session in the fixture project.
+    /// - What: both project ID and directory are private to the fixture.
+    /// - Dependencies: `DatabaseManager.insertSession`.
+    private func insertSession(_ id: String, in db: DatabaseManager, at url: URL) throws {
+        let project = url.deletingLastPathComponent().path
+        try db.insertSession(id: id, projectId: project, title: id, directory: project)
     }
 }

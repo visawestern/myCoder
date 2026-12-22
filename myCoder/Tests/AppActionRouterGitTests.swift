@@ -84,7 +84,7 @@ struct AppActionRouterGitTests {
                 == localHead.trimmingCharacters(in: .whitespacesAndNewlines))
 
         // Ветка + checkout.
-        try await RouterGitFixture.run(["branch", "feature"], in: root)
+        _ = try await RouterGitFixture.run(["branch", "feature"], in: root)
         let checkout = try await AppActionRouter.shared.perform(
             action: "git.branch.checkout", params: ["branch": "feature"], appState: state)
         #expect(checkout["branch"] as? String == "feature")

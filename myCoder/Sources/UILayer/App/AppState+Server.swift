@@ -23,27 +23,32 @@ extension AppState {
         // The startup probe runs only for an explicitly enabled connection.
         // Without it the app stays offline until the user connects from the
         // Remote connection sheet — no foreign provider catalog appears.
-        guard Self.serverConnectionEnabled(defaults: defaults) else {
+        let ownerDefaults = defaults
+        guard Self.serverConnectionEnabled(defaults: ownerDefaults) else {
             serverConnected = false
             return
+        }
+        let client = mimoClient
+        let manager = serverConnectionManager
+        let ownsProbe = {
+            self.mimoClient === client && self.serverConnectionManager === manager && self.defaults === ownerDefaults
         }
         // Complete the health check before deciding whether server-backed
-        // models may load. Previously the manager became connected while this
-        // AppState boolean stayed false, so ContentView skipped model loading
-        // on a healthy server during the first startup task.
-        await serverConnectionManager?.checkAvailability()
+        // models may load. Never publish a completed probe for a new owner.
+        await manager?.checkAvailability()
+        guard ownsProbe() else { return }
         // The user can disconnect while health is in flight. A late healthy
         // reply must not restore readiness or start the config read.
-        guard Self.serverConnectionEnabled(defaults: defaults) else {
+        guard Self.serverConnectionEnabled(defaults: ownerDefaults) else {
             serverConnected = false
             return
         }
-        let managerConnected = serverConnectionManager?.isConnected == true
+        let managerConnected = manager?.isConnected == true
         serverConnected = ServerConnectionReadinessLogic.appStateConnectionState(
             isConnected: serverConnected,
             healthHealthy: managerConnected
         )
-        if serverConnected {
+        if serverConnected, ownsProbe(), Self.serverConnectionEnabled(defaults: ownerDefaults) {
             await syncAccessLevelFromServer()
         }
     }

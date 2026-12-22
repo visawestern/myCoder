@@ -63,32 +63,43 @@ struct NativeDirectConsoleAcceptanceTests {
         #expect(resultA.contains(.text("ALPHAMOCKANSWER")))
         #expect(resultB.contains(.text("BETAMOCKANSWER")))
         #expect(resultA.contains(.finish(reason: "ALPHAPROVIDER")))
-        #expect(resultB.contains(.finish(reason: "BETAPROVIDER")))
+        #expect(resultB.contains(.finish(reason: "stop")))
+        // Wire reasons are retained, but only allowlisted labels reach user logs.
+        let aFinish = "finish_reason=other"
+        let bFinish = "finish_reason=stop"
         let recorded = await until {
-            panelA.allEntries.contains { !$0.fromPreviousRun && $0.text.contains("ALPHAPROVIDER") }
-                && panelB.allEntries.contains { !$0.fromPreviousRun && $0.text.contains("BETAPROVIDER") }
+            panelA.allEntries.contains { !$0.fromPreviousRun && $0.text.contains(aFinish) }
+                && panelB.allEntries.contains { !$0.fromPreviousRun && $0.text.contains(bFinish) }
         }
         try #require(recorded)
+        #expect(panelA.allEntries.allSatisfy { !$0.text.contains("ALPHAPROVIDER") && !$0.text.contains(bFinish) })
+        #expect(panelB.allEntries.allSatisfy { !$0.text.contains("ALPHAPROVIDER") && !$0.text.contains(aFinish) })
         a.environment.console.store.setStatus(sessionID: sessionID, "ALPHARETRYMARKER")
         b.environment.console.store.setStatus(sessionID: sessionID, "BETARETRYMARKER")
         #expect(panelA.allEntries.count == 2 && panelA.allEntries.first?.text == "ALPHAOLDMARKER")
         #expect(panelB.allEntries.count == 2 && panelB.allEntries.first?.text == "BETAOLDMARKER")
         let aFile = try #require(a.environment.console.logURL(sessionID: sessionID))
         let bFile = try #require(b.environment.console.logURL(sessionID: sessionID))
-        expectText(try String(contentsOf: aFile, encoding: .utf8), includes: ["ALPHAOLDMARKER", "ALPHAPROVIDER"], excludes: ["BETA"])
-        expectText(try String(contentsOf: bFile, encoding: .utf8), includes: ["BETAOLDMARKER", "BETAPROVIDER"], excludes: ["ALPHA"])
+        expectText(try String(contentsOf: aFile, encoding: .utf8), includes: ["ALPHAOLDMARKER", aFinish],
+                   excludes: ["BETA", bFinish, "ALPHAPROVIDER"])
+        expectText(try String(contentsOf: bFile, encoding: .utf8), includes: ["BETAOLDMARKER", bFinish],
+                   excludes: ["ALPHA", aFinish])
         let aBefore = try await renderText(aWindow)
         let bBefore = try await renderText(bWindow)
-        expectText(aBefore, includes: ["ALPHAOLDMARKER", "ALPHAPROVIDER", "ALPHARETRYMARKER"], excludes: ["BETA"])
-        expectText(bBefore, includes: ["BETAOLDMARKER", "BETAPROVIDER", "BETARETRYMARKER"], excludes: ["ALPHA"])
+        expectText(aBefore, includes: ["ALPHAOLDMARKER", "reason=other", "ALPHARETRYMARKER"],
+                   excludes: ["BETA", "reason=stop", "ALPHAPROVIDER"])
+        expectText(bBefore, includes: ["BETAOLDMARKER", "reason=stop", "BETARETRYMARKER"],
+                   excludes: ["ALPHA", "reason=other"])
 
         // Exercise the scoped retry-state mutation that the Stop/retry
         // path uses, not the Stop network abort itself.
         a.environment.console.store.setStatus(sessionID: sessionID, nil)
         let aAfter = try await renderText(aWindow)
         let bAfter = try await renderText(bWindow)
-        expectText(aAfter, includes: ["ALPHAOLDMARKER", "ALPHAPROVIDER"], excludes: ["ALPHARETRYMARKER", "BETA"])
-        expectText(bAfter, includes: ["BETAOLDMARKER", "BETAPROVIDER", "BETARETRYMARKER"], excludes: ["ALPHA"])
+        expectText(aAfter, includes: ["ALPHAOLDMARKER", "reason=other"],
+                   excludes: ["ALPHARETRYMARKER", "BETA", "reason=stop", "ALPHAPROVIDER"])
+        expectText(bAfter, includes: ["BETAOLDMARKER", "reason=stop", "BETARETRYMARKER"],
+                   excludes: ["ALPHA", "reason=other"])
     }
 
     // The real Direct transport writes into the injected console after
@@ -128,10 +139,11 @@ struct NativeDirectConsoleAcceptanceTests {
                 return
             }
             let marker = host.hasPrefix("alpha.") ? "ALPHA" : "BETA"
+            let finishReason = marker == "ALPHA" ? "ALPHAPROVIDER" : "stop"
             let body = """
             data: {"choices":[{"delta":{"content":"\(marker)MOCKANSWER"}}]}
 
-            data: {"choices":[{"delta":{},"finish_reason":"\(marker)PROVIDER"}]}
+            data: {"choices":[{"delta":{},"finish_reason":"\(finishReason)"}]}
 
             """ + "\n"
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

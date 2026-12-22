@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
@@ -222,28 +223,42 @@ struct ExpectedTaskDispatcherTests {
         #expect(await tracker.peak == 1)
     }
 
-    /// Детерминированный гейт воркера: тест отпускает continuation вручную,
-    /// поэтому отмена гарантированно происходит ДО возврата воркера —
-    /// без гонок на sleeps под нагрузкой полного прогона.
-    private final class WorkerGate: @unchecked Sendable {
-        private let lock = NSLock()
-        private var continuation: CheckedContinuation<Void, Never>?
+    /// An early release must not get lost if the worker has not yet registered.
+    private final class WorkerGate: Sendable {
+        private struct State: Sendable {
+            var open = false
+            var waiters: [CheckedContinuation<Void, Never>] = []
+        }
+
+        private let state = Mutex(State())
 
         func wait() async {
             await withCheckedContinuation { continuation in
-                lock.lock()
-                self.continuation = continuation
-                lock.unlock()
+                let open = state.withLock { state in
+                    guard !state.open else { return true }
+                    state.waiters.append(continuation)
+                    return false
+                }
+                if open { continuation.resume() }
             }
         }
 
         func open() {
-            lock.lock()
-            let pending = continuation
-            continuation = nil
-            lock.unlock()
-            pending?.resume()
+            let pending = state.withLock { state in
+                state.open = true
+                let pending = state.waiters
+                state.waiters.removeAll()
+                return pending
+            }
+            for continuation in pending { continuation.resume() }
         }
+    }
+
+    @Test("The worker fixture remembers release before wait", .timeLimit(.minutes(1)))
+    func earlyWorkerGateRelease() async {
+        let gate = WorkerGate()
+        gate.open()
+        await gate.wait()
     }
 
     @Test("store-only cancel mid-run: no verification, no finish note (F-ET-1)")
