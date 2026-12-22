@@ -6,8 +6,7 @@ import MyCoderTestSupport
 /// Round 23 (E26/E27/E28 — Раздел 13 п.7/п.11 + Раздел 1 п.7 + clean-slate rule):
 /// user-facing "MiMo" brand strings must be gone, the overview sheet must not
 /// be titled "Workspaces", and dead production code must be removed, not kept.
-/// Source-inspection tests match the existing repo pattern (Round 7 B6) —
-/// they fail on the current state and pass after the fixes.
+/// Commit-message behavior is covered separately by CommitMessageComposerTests.
 @MainActor
 @Suite("E26/E27/E28 — rebrand strings, overview title, dead code (Round 23)")
 struct E26E27E28RebrandAndCleanupTests {
@@ -33,13 +32,6 @@ struct E26E27E28RebrandAndCleanupTests {
         let s = try Self.settingsSources()
         #expect(!s.contains("MiMo CLI/Serve"),
                 "Settings still advertises the old 'MiMo CLI/Serve' brand")
-    }
-
-    @Test("auto-commit message no longer says 'from MiMo'")
-    func noMiMoCommitMessage() throws {
-        let s = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/BottomPanelView.swift")
-        #expect(!s.contains("Auto-commit from MiMo"),
-                "BottomPanelView still stamps commits with the old brand")
     }
 
     // MARK: - E27 (Раздел 13 п.7): overview sheet title

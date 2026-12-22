@@ -41,6 +41,36 @@ package final class LayoutState {
         }
     }
 
+    package enum ConsoleActivation {
+        case toolbar(hasSelectedChat: Bool)
+        case generationIndicator
+    }
+
+    /// - Input: the control the user activated.
+    /// - Output: the same exclusive right-pane transition as a console visibility write.
+    /// - What: the toolbar toggles for a selected chat; the indicator only opens, even on repeat.
+    /// - Dependencies: consoleVisible.
+    package func activateConsole(_ control: ConsoleActivation) {
+        switch control {
+        case .toolbar(let hasSelectedChat):
+            guard hasSelectedChat else { return }
+            consoleVisible.toggle()
+        case .generationIndicator:
+            consoleVisible = true
+        }
+    }
+
+    /// - Input: a layout slot and a lazy read of the live selected chat identity.
+    /// - Output: the chat's identity in exactly one slot, or no console.
+    /// - What: keeps inactive slots from observing changes to chat selection.
+    /// - Dependencies: consoleVisible, consolePlacement.
+    package func consoleSessionID(
+        at slot: ConsolePlacement, selectedSessionID: @autoclosure () -> String?
+    ) -> String? {
+        guard consoleVisible, consolePlacement == slot else { return nil }
+        return selectedSessionID()
+    }
+
     /// - Input: правая панель, которую нужно показать, либо скрытое состояние.
     /// - Output: одно изменение, видимое наблюдателям раскладки.
     /// - What: переключает панели без промежуточного состояния «открыты обе».

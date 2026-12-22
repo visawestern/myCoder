@@ -410,15 +410,6 @@ package struct MessageRow: View {
         )
     }
 
-    /// Хэш строки для кэша рендера — с тем же корнем проекта, с которым
-    /// строку собирает `RenderedPairBuilder.buildRow`. Раньше хэш считался
-    /// без корня, а сохранённая строка — с ним: хэши никогда не совпадали,
-    /// кэш не попадал ни разу, и каждый проход `body` заново разбирал
-    /// markdown строки (до трёх раз за проход; owner 2026-12-12).
-    private var renderedContentHash: Int {
-        RenderedPairBuilder.contentHash(message: message, projectRoot: projectRoot)
-    }
-
     /// - Input: ключ пары.
     /// - Output: данные рендера строки из кэша окна (на промах — собранные).
     /// - What: одна точка доступа к кэшу строк для текста, картинок и сегментов.
@@ -428,11 +419,8 @@ package struct MessageRow: View {
         guard let environment else {
             return RenderedPairBuilder.buildRow(message: message, projectRoot: projectRoot)
         }
-        return environment.renderedRows.row(sessionID: key.sessionID, pairIndex: key.pairIndex,
-                                            messageID: message.id, contentHash: renderedContentHash) {
-            RenderedPairBuilder.buildRow(message: message, projectRoot: projectRoot,
-                                         imagePaths: environment.imagePaths)
-        }
+        return environment.renderedRows.row(for: message, at: key, projectRoot: projectRoot,
+                                            imagePaths: environment.imagePaths)
     }
 
     /// Ключ кэша пары, когда известны сессия и номер пары.

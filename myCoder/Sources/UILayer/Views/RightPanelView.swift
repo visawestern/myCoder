@@ -59,10 +59,14 @@ package struct GitToolsSection: View {
     @State private var hasRemote = false
     
     private var language: AppLanguage { appState.appLanguage }
-    private var hasChanges: Bool {
-        appState.sessionGitTotals.additions > 0
-            || appState.sessionGitTotals.deletions > 0
-            || !appState.vcsChanges.isEmpty
+    private var repositoryDetails: RightPanelGitPresentation? {
+        RightPanelGitPresentation.visible(isInitialized: isGitInitialized) {
+            let totals = appState.sessionGitTotals
+            return RightPanelGitPresentation(
+                branch: appState.gitBranch, branches: appState.gitBranches,
+                additions: totals.additions, deletions: totals.deletions, files: appState.vcsChanges
+            )
+        }
     }
     private var autoSummary: String {
         CommitMessageComposer.summary(
@@ -144,6 +148,7 @@ package struct GitToolsSection: View {
     /// оставались независимыми и файл не превышал лимит строк.
     @ViewBuilder
     private var gitBody: some View {
+        let details = repositoryDetails
         VStack(alignment: .leading, spacing: 12) {
             if let status = appState.gitStatusMessage, !status.isEmpty,
                isGitInitialized || status.lowercased().contains("error") || status.contains("fatal") {
@@ -156,7 +161,7 @@ package struct GitToolsSection: View {
                     .background(Color.mimo.backgroundAlt)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
-            if isGitInitialized {
+            if let details {
             HStack(spacing: 8) {
                 Image(systemName: RightPanelLayout.changesIcon)
                     .interfaceFont(size: 13)
@@ -166,12 +171,12 @@ package struct GitToolsSection: View {
                     .foregroundColor(Color.mimo.textPrimary)
                 Spacer()
 
-                if hasChanges {
+                if details.hasChanges {
                     HStack(spacing: 8) {
-                        Text("+\(appState.sessionGitTotals.additions)")
+                        Text("+\(details.additions)")
                             .interfaceFont(size: 12, weight: .medium)
                             .foregroundColor(Color.mimo.success)
-                        Text("-\(appState.sessionGitTotals.deletions)")
+                        Text("-\(details.deletions)")
                             .interfaceFont(size: 12, weight: .medium)
                             .foregroundColor(Color.mimo.error)
                     }
@@ -182,10 +187,10 @@ package struct GitToolsSection: View {
                 }
             }
 
-            if !appState.vcsChanges.isEmpty {
+            if !details.files.isEmpty {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
-                        ForEach(appState.vcsChanges, id: \.path) { file in
+                        ForEach(details.files, id: \.path) { file in
                             HStack(spacing: 6) {
                                 Text((file.path as NSString).lastPathComponent)
                                     .interfaceFont(size: 11, design: .monospaced)
@@ -221,18 +226,18 @@ package struct GitToolsSection: View {
                 Spacer()
 
                 Menu {
-                    ForEach(appState.gitBranches, id: \.self) { branch in
+                    ForEach(details.branches, id: \.self) { branch in
                         Button(action: { checkout(branch) }) {
                             HStack {
                                 Text(branch)
-                                if branch == appState.gitBranch {
+                                if branch == details.branch {
                                     Image(systemName: "checkmark")
                                 }
                             }
                         }
                     }
                 } label: {
-                    Text(appState.gitBranch)
+                    Text(details.branch)
                         .interfaceFont(size: 12, design: .monospaced)
                         .foregroundColor(Color.mimo.textPrimary)
                 }
@@ -240,7 +245,7 @@ package struct GitToolsSection: View {
             }
             }
 
-            if isGitInitialized {
+            if let details {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
                         Image(systemName: RightPanelLayout.commitIcon)
@@ -257,7 +262,7 @@ package struct GitToolsSection: View {
                             title: AppLocalization.string(.gitCommit, language: language),
                             systemImage: "checkmark.circle.fill",
                             isBusy: appState.isGitBusy,
-                            isEnabled: hasChanges
+                            isEnabled: details.hasChanges
                         ) {
                             showCommitDialog = true
                         }

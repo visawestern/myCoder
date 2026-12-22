@@ -38,25 +38,10 @@ struct ModelSwitchCompactionWiringTests {
         #expect(source.contains("ModelSwitchCompactionLogic.blocksSend("))
     }
 
-    @Test("Баннер показывает стоп, откат, повтор и выбор модели")
-    func bannerHasAllActions() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/ModelSwitchCompactionBanner.swift")
-        #expect(source.contains("onStop"))
-        #expect(source.contains("onRollback"))
-        #expect(source.contains("onRetry"))
-        #expect(source.contains("onChooseModel"))
-        #expect(source.contains("notice.alternatives"))
-    }
-
-    @Test("Выход с большим окном ищется во всех провайдерах, а не только в текущем")
-    func alternativesAreCollectedAcrossProviders() throws {
+    @Test("Панель чата использует общий список альтернатив")
+    func panelUsesCompactionCandidates() throws {
         let panel = try RepoRoot.chatPanelSourceText
         #expect(panel.contains("appState.modelSwitchCompactionCandidates"))
-
-        let state = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState+ModelSwitchCandidates.swift")
-        #expect(state.contains("var modelSwitchCompactionCandidates"))
-        #expect(state.contains("serverProviders"))
-        #expect(state.contains("customProviders"))
     }
 
     @Test("Выбор модели с большим окном переключает провайдера вместе с моделью")

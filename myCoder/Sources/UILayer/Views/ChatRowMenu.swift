@@ -105,41 +105,42 @@ private struct ChatRowContextMenuModifier: ViewModifier {
     @ViewBuilder
     /// - Input: пункт меню.
     /// - Output: кнопка или разделитель.
-    /// - What: подпись через L.t и действие из `actions`.
-    /// - Dependencies: `ChatRowMenuActions`.
+    /// - What: подпись из модели пункта и действие из `actions`.
+    /// - Dependencies: `ChatRowMenuItem.buttonTitle`, `ChatRowMenuActions`.
     private func menuItem(_ item: ChatRowMenuItem) -> some View {
+        let title = item.buttonTitle(isPinned: actions.isPinned)
         switch item {
         case .rename:
-            Button(L.t("Rename…")) {
+            Button(title) {
                 renameText = actions.title
                 isRenaming = true
             }
         case .shareTranscript:
-            Button(L.t("Share transcript")) { actions.onShare() }
+            Button(title) { actions.onShare() }
         case .copyID:
-            Button(actions.copyID.title()) {
+            Button(title) {
                 actions.copyID.perform { copyChatIDToClipboard($0) }
             }
         case .exportTranscript:
-            Button(L.t("Export transcript…")) { actions.onExport() }
+            Button(title) { actions.onExport() }
         case .divider:
             Divider()
         case .showInFinder:
             if let action = actions.onShowInFinder {
-                Button(L.t(AppLocalizationKey.locShowInFinder)) { action() }
+                Button(title) { action() }
             }
         case .newTask:
             if let action = actions.onNewTask {
-                Button(L.t(AppLocalizationKey.locNewTaskSidebar)) { action() }
+                Button(title) { action() }
             }
         case .archive:
-            Button(L.t(AppLocalizationKey.locArchive)) { actions.onArchive() }
+            Button(title) { actions.onArchive() }
         case .pin:
             if let action = actions.onTogglePin {
-                Button(L.t(actions.isPinned ? "Unpin chat" : "Pin chat to top")) { action() }
+                Button(title) { action() }
             }
         case .delete:
-            Button(L.t("Delete…"), role: .destructive) {
+            Button(title, role: .destructive) {
                 showingDeleteConfirm = true
             }
         }

@@ -44,6 +44,69 @@ struct RenderedMessageStoreTests {
         ) { stubRow(contentHash: hash) }
     }
 
+    @Test("Строка чата использует прогретый рендер с тем же корнем")
+    func visibleRowUsesPrewarmedRendering() {
+        let key = RenderedMessageKey(sessionID: "chat", pairIndex: 3)
+        let message = Message(id: "answer", role: .assistant, content: "**готово**")
+        let root = "/fixture/project"
+        let imagePaths = ChatImagePathExtractionCache(resolve: { _, _ in nil })
+        let prewarmed = RenderedPairBuilder.buildRow(message: message, projectRoot: root)
+        _ = store.row(sessionID: key.sessionID, pairIndex: key.pairIndex, messageID: message.id,
+                      contentHash: prewarmed.contentHash) { prewarmed }
+
+        let visible = store.row(for: message, at: key, projectRoot: root, imagePaths: imagePaths)
+
+        #expect(visible.displayTexts == ["**готово**"])
+        #expect(visible.segmentsByText["**готово**"] == [.prose("**готово**")])
+        #expect(store.stats.hits == 1)
+        #expect(store.stats.misses == 1, "Рендер был собран только при прогреве")
+        #expect(imagePaths.stats.resolves == 0, "Способ отрисовки не пересобрал строку")
+    }
+
+    @Test("Строка перестраивается при смене корня или редактировании сообщения")
+    func visibleRowRebuildsWhenRootOrTextChanges() {
+        let key = RenderedMessageKey(sessionID: "chat", pairIndex: 3)
+        let message = Message(id: "answer", role: .assistant, content: "./chart.png")
+        let imagePaths = ChatImagePathExtractionCache(resolve: { token, root in
+            guard let root, token.hasPrefix("./") else { return nil }
+            return root + "/" + token.dropFirst(2)
+        })
+
+        let first = store.row(for: message, at: key, projectRoot: "/fixture/a", imagePaths: imagePaths)
+        let moved = store.row(for: message, at: key, projectRoot: "/fixture/b", imagePaths: imagePaths)
+        var edited = message
+        edited.content = "./diagram.png"
+        let changed = store.row(for: edited, at: key, projectRoot: "/fixture/b", imagePaths: imagePaths)
+        let reread = store.row(for: edited, at: key, projectRoot: "/fixture/b", imagePaths: imagePaths)
+
+        #expect(first.inlineImagePaths == ["/fixture/a/chart.png"])
+        #expect(moved.inlineImagePaths == ["/fixture/b/chart.png"])
+        #expect(changed.inlineImagePaths == ["/fixture/b/diagram.png"])
+        #expect(reread.displayTexts == ["./diagram.png"])
+        #expect(store.stats.misses == 3)
+        #expect(store.stats.hits == 1)
+        #expect(store.totalPairs == 1)
+        #expect(imagePaths.stats.resolves == 3, "Окно разрешает путь один раз для каждого промаха")
+    }
+
+    @Test("Одинаковые сообщения кэшируются отдельно по чату, паре и ID строки")
+    func visibleRowRetainsChatPairAndMessageIdentity() {
+        let first = RenderedMessageKey(sessionID: "chat-a", pairIndex: 3)
+        let second = RenderedMessageKey(sessionID: "chat-b", pairIndex: 3)
+        let anotherPair = RenderedMessageKey(sessionID: "chat-a", pairIndex: 4)
+        let message = Message(id: "answer", role: .assistant, content: "готово")
+        let sibling = Message(id: "different", role: .assistant, content: "готово")
+        let imagePaths = ChatImagePathExtractionCache(resolve: { _, _ in nil })
+
+        for (message, key) in [(message, first), (message, second), (message, anotherPair), (sibling, first)] {
+            _ = store.row(for: message, at: key, projectRoot: "/fixture", imagePaths: imagePaths)
+        }
+
+        #expect(store.stats.hits == 0)
+        #expect(store.stats.misses == 4)
+        #expect(store.totalPairs == 3)
+    }
+
     @Test("row возвращает данные; повторный запрос с тем же хэшем не строит заново")
     func rowIsIdempotentPerHash() {
         // Статистика кэша глобальная: соседние suites тоже рендерят пары,

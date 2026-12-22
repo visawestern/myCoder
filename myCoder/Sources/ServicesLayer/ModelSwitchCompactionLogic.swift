@@ -66,6 +66,43 @@ package enum ModelSwitchCompactionLogic {
         }
     }
 
+    /// - Input: provider catalogs, existing eligibility checks and window lookup.
+    /// - Output: the candidates from every supported provider, grouped as before.
+    /// - What: builds the banner's alternatives from eligible models only.
+    /// - Dependencies: ProviderModels, candidates(from:).
+    package static func catalogCandidates(
+        serverProviders: [MimoProviderResponse],
+        customProviders: [CustomProvider],
+        localProviders: () -> [LocalProviderConfig],
+        isProviderEnabled: (String) -> Bool,
+        isModelEnabled: (String, String) -> Bool,
+        contextWindow: (String, String) -> Int
+    ) -> [Candidate] {
+        /// - Input: provider identity, display name and advertised models.
+        /// - Output: eligible models with context windows, sorted by model ID.
+        /// - What: normalizes one catalog before joining the provider groups.
+        /// - Dependencies: isModelEnabled, contextWindow.
+        func catalog(_ providerID: String, _ name: String, _ modelIDs: [String]) -> ProviderModels {
+            let models = modelIDs
+                .filter { isModelEnabled(providerID, $0) }
+                .sorted()
+                .map { ProviderModels.Model(id: $0, window: contextWindow(providerID, $0)) }
+            return ProviderModels(providerID: providerID, providerName: name, models: models)
+        }
+
+        var catalogs: [ProviderModels] = []
+        for provider in serverProviders where isProviderEnabled(provider.id) {
+            catalogs.append(catalog(provider.id, provider.name, Array(provider.models.keys)))
+        }
+        for provider in customProviders where provider.type.supportsDirectAPI && provider.isEnabled {
+            catalogs.append(catalog(provider.id, provider.name, provider.models))
+        }
+        for provider in localProviders() where provider.kind.supportsDirectAPI && provider.isEnabled {
+            catalogs.append(catalog(provider.id, provider.displayName, provider.models))
+        }
+        return candidates(from: catalogs)
+    }
+
     /// Flatten provider catalogs into the candidate list the decision uses.
     /// - Input: `providers` — [ProviderModels]
     /// - Output: [Candidate]

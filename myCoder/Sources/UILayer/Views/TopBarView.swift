@@ -182,14 +182,18 @@ package struct TopBarView: View {
             )
             .help(L.t(AppLocalizationKey.locTerminal))
 
-            // Консоль чата (owner 2026-12-15): отдельная панель у правого
-            // края; взаимоисключающая с сайдбаром «Проекты» (см. AppState).
+            // Консоль и правая панель «Проекты» взаимоисключающие;
+            // левый сайдбар не зависит от этого переключателя.
             TopBarButton(
                 icon: "sparkle",
                 label: L.t("Generation log"),
                 isActive: appState.consoleVisible,
                 showsLabel: false,
-                action: { withAnimation { appState.consoleVisible.toggle() } }
+                action: {
+                    withAnimation {
+                        appState.layout.activateConsole(.toolbar(hasSelectedChat: appState.selectedSession != nil))
+                    }
+                }
             )
             .keyboardShortcut("c", modifiers: [.command, .option])
             .disabled(appState.selectedSession == nil)

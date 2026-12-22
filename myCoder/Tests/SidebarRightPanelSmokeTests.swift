@@ -178,12 +178,6 @@ struct SidebarRightPanelSmokeTests {
             source.components(separatedBy: "struct SessionTaskRow").dropFirst().first)
         #expect(session.contains("chatRowContextMenu("))
         #expect(session.contains("deleteSessionInDatabaseUI(id: session.id)"))
-
-        let menu = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatRowMenu.swift")
-        for title in ["Rename…", "Share transcript", "Export transcript…", "Delete…"] {
-            #expect(menu.contains(title), "в общем меню нет пункта \(title)")
-        }
-        #expect(menu.contains("ChatRowMenuLogic.items("), "меню строится из тестируемой логики")
     }
 
     @Test("Строки чатов: меню-кнопки нет, действия — в contextMenu (owner 2026-12-13)")
@@ -202,6 +196,9 @@ struct SidebarRightPanelSmokeTests {
 
         let menu = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatRowMenu.swift")
         #expect(menu.contains(".contextMenu"), "меню строится общим модификатором")
+        #expect(menu.contains("ChatRowMenuLogic.items("), "меню строится из тестируемой логики")
+        #expect(menu.contains(".alert(") && menu.contains("showingDeleteConfirm = true"),
+                "разрушительное действие остаётся за нативным подтверждением")
     }
 
     @Test("Копирование id выбирает общий буфер и заменяет старые данные только в целевом буфере")

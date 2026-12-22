@@ -106,4 +106,26 @@ struct CommitMessageComposerTests {
     func composeWithSummaryFallback() {
         #expect(CommitMessageComposer.compose(userComment: "", summary: "") == "Update project files")
     }
+
+    @Test("Automatic dialog message uses file changes, or the neutral fallback without a summary")
+    func dialogAutomaticMessage() {
+        let summary = CommitMessageComposer.summary(fileNames: ["Panel.swift"], insertions: 7, deletions: 1)
+        #expect(CommitMessageComposer.dialogMessage(customMessage: nil, summary: summary)
+                == "Update Panel.swift (+7 -1)")
+        #expect(CommitMessageComposer.dialogMessage(customMessage: nil, summary: "")
+                == "Update project files")
+    }
+
+    @Test("The dialog trims custom text but never replaces it with a generated summary")
+    func dialogCustomMessageIsPreserved() {
+        #expect(CommitMessageComposer.dialogMessage(customMessage: "  Замени панель  \n", summary: "Update A.swift")
+                == "Замени панель")
+    }
+
+    @Test("Blank custom mode does not silently become automatic mode")
+    func dialogBlankCustomMessageStaysEmpty() {
+        for text in ["", " \n\t"] {
+            #expect(CommitMessageComposer.dialogMessage(customMessage: text, summary: "Update A.swift").isEmpty)
+        }
+    }
 }

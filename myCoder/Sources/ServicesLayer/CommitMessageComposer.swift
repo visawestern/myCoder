@@ -85,6 +85,17 @@ package enum CommitMessageComposer {
         }
     }
 
+    /// - Input: custom message (nil means automatic mode) and generated summary.
+    /// - Output: the text submitted by the commit dialog, or empty for a blank custom message.
+    /// - What: preserves explicit custom mode without silently substituting an automatic commit.
+    /// - Dependencies: Foundation trimming, compose.
+    package static func dialogMessage(customMessage: String?, summary: String) -> String {
+        if let customMessage {
+            return customMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return compose(userComment: "", summary: summary)
+    }
+
     /// - Input: `pattern` — regex; `line` — строка.
     /// - Output: первое число сразу после совпадения или nil.
     /// - What: ищет паттерн и читает цифры в начале найденного фрагмента.

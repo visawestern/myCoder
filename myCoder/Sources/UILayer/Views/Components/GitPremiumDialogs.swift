@@ -504,10 +504,9 @@ package struct CommitDialogView: View {
     @State private var customMessage = ""
 
     private var resolvedMessage: String {
-        if useCustomMessage {
-            return customMessage.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        return autoSummary.isEmpty ? CommitMessageComposer.fallbackMessage : autoSummary
+        CommitMessageComposer.dialogMessage(
+            customMessage: useCustomMessage ? customMessage : nil, summary: autoSummary
+        )
     }
 
     package var body: some View {

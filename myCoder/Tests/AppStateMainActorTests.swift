@@ -30,10 +30,21 @@ struct AppStateMainActorTests {
     @Test("Каждый запрос обслуживается отдельной задачей")
     func eachRequestGetsItsOwnTask() throws {
         let source = try RepoRoot.apiServerSourceText
-        #expect(source.contains("Task(priority: priority)"))
-        #expect(source.contains("await self.routeRequest("))
-        #expect(source.contains("func routeRequest("))
-        #expect(source.contains(") async -> String {"))
+        let taskStart = try #require(source.range(of: "Task(priority: priority) {"))
+        let taskEnd = try #require(source.range(
+            of: "\n                }", range: taskStart.upperBound..<source.endIndex))
+        let task = source[taskStart.upperBound..<taskEnd.lowerBound]
+        #expect(task.contains("let response = await self.performRoutedRequest(request)"))
+        #expect(task.contains("self.sendResponse(response, on: connection)"))
+
+        let handlerStart = try #require(source.range(of: "func performRoutedRequest("))
+        let handlerEnd = try #require(source.range(
+            of: "\n    }", range: handlerStart.upperBound..<source.endIndex))
+        let handler = source[handlerStart.upperBound..<handlerEnd.lowerBound]
+        #expect(handler.contains("return await routeRequest("))
+        let route = try #require(source.range(of: "func routeRequest("))
+        let signature = source[route.lowerBound...].prefix { $0 != "{" }
+        #expect(signature.contains("async -> String"))
     }
 
     @Test("Чтение состояния с фоновой задачи попадает на главный поток")

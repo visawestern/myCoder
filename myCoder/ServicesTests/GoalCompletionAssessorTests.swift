@@ -107,7 +107,38 @@ struct GoalCompletionAssessorTests {
     @Test("the completion gate fails closed when assessment is unavailable (F-GO-5)")
     func gateFailsClosed() throws {
         let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+GoalCompletion.swift")
-        #expect(source.contains("assessmentUnavailableText()"))
-        #expect(source.contains("state: .paused"))
+        let start = try #require(source.range(of: "guard let report else {"))
+        let end = try #require(source.range(of: "let evaluation =", range: start.upperBound..<source.endIndex))
+        let unavailable = source[start.upperBound..<end.lowerBound]
+        #expect(unavailable.contains(
+            "GoalStore.settleActive(id: fresh.id, reason: GoalCompletionReportLogic.assessmentUnavailableText()"))
+        #expect(unavailable.contains("== true else { return false }"))
+        #expect(!unavailable.contains("return true"))
+        let statements = unavailable.split(separator: "\n").map {
+            $0.trimmingCharacters(in: .whitespaces)
+        }.filter { !$0.isEmpty }
+        #expect(Array(statements.suffix(2)) == ["return false", "}"])
+    }
+
+    @Test("an unavailable assessment persists a pause and blocks stale completion")
+    func unavailableAssessmentPausesOnlyItsGoal() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("completion-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        var active = goal()
+        active.state = .active
+        var other = goal()
+        other.state = .active
+        try GoalStore.save([active, other], homeDirectory: home)
+
+        let reason = GoalCompletionReportLogic.assessmentUnavailableText()
+        #expect(try GoalStore.settleActive(id: active.id, reason: reason, homeDirectory: home))
+        #expect(try !GoalStore.settleActive(id: active.id, reason: nil, homeDirectory: home))
+        let reloaded = GoalStore.load(homeDirectory: home)
+        let paused = try #require(reloaded.first { $0.id == active.id })
+        #expect(paused.state == .paused)
+        #expect(paused.lastError == reason)
+        let neighbor = try #require(reloaded.first { $0.id == other.id })
+        #expect(neighbor.state == .active)
+        #expect(neighbor.lastError == nil)
     }
 }

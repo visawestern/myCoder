@@ -50,12 +50,29 @@ package enum AppTerminationLogic {
             : "Stopped on app exit"
     }
 
+    package struct AlertAction: Equatable, Sendable {
+        package let title: String
+        package let choice: Choice
+    }
+
     /// Тексты диалога выхода.
     package struct AlertText: Equatable, Sendable {
         package var title: String
         package var message: String
         package var stopTitle: String
         package var cancelTitle: String
+
+        package var actions: [AlertAction] {
+            [AlertAction(title: stopTitle, choice: .stop), AlertAction(title: cancelTitle, choice: .cancel)]
+        }
+
+        /// - Input: whether the sheet returned its first-button response.
+        /// - Output: confirmed stop, or cancel for all other responses.
+        /// - What: only the explicit first button can confirm termination.
+        /// - Dependencies: actions.
+        package func choice(firstButtonSelected: Bool) -> Choice {
+            firstButtonSelected ? (actions.first?.choice ?? .cancel) : .cancel
+        }
 
         package init(title: String, message: String, stopTitle: String, cancelTitle: String) {
             self.title = title

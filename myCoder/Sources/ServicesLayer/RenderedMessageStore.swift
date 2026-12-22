@@ -128,6 +128,18 @@ package final class RenderedMessageStore {
         return built
     }
 
+    /// - Input: сообщение строки, ключ пары, корень проекта и кэш путей окна.
+    /// - Output: готовая строка; при попадании разбор markdown не запускается.
+    /// - What: использует один корень для поиска и для построения строки.
+    /// - Dependencies: `RenderedPairBuilder`, `row(sessionID:pairIndex:messageID:contentHash:build:)`.
+    package func row(for message: Message, at key: RenderedMessageKey, projectRoot: String,
+                     imagePaths: ChatImagePathExtractionCache) -> RenderedRowData {
+        row(sessionID: key.sessionID, pairIndex: key.pairIndex, messageID: message.id,
+            contentHash: RenderedPairBuilder.contentHash(message: message, projectRoot: projectRoot)) {
+            RenderedPairBuilder.buildRow(message: message, projectRoot: projectRoot, imagePaths: imagePaths)
+        }
+    }
+
     /// Достать запись пары целиком (для диагностики и тестов). Считает
     /// попадание/промах и отмечает обращение к чату (LRU).
     ///

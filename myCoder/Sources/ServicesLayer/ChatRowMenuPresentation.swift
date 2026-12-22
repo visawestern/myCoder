@@ -26,7 +26,7 @@ package struct ChatRowMenuCopyAction: Sendable {
     /// - What: both row types present the same copy action.
     /// - Dependencies: `LocalizationRuntime.t`.
     package func title(language: AppLanguage = LocalizationRuntime.currentLanguage) -> String {
-        LocalizationRuntime.t("Copy chat ID", language: language)
+        ChatRowMenuItem.copyID.buttonTitle(isPinned: false, language: language)
     }
 
     /// - Input: the caller's existing clipboard writer.
@@ -52,6 +52,27 @@ package enum ChatRowMenuItem: Equatable, Hashable {
     case archive
     case pin
     case delete
+
+    /// - Input: current pin state and the sidebar language.
+    /// - Output: the localized caption, or no text for a divider.
+    /// - What: resolves the caption for the actual menu item without invoking its action.
+    /// - Dependencies: `LocalizationRuntime`, `AppLocalizationKey`.
+    package func buttonTitle(isPinned: Bool, language: AppLanguage = LocalizationRuntime.currentLanguage) -> String {
+        let key: String
+        switch self {
+        case .rename: key = "Rename…"
+        case .shareTranscript: key = "Share transcript"
+        case .copyID: key = "Copy chat ID"
+        case .exportTranscript: key = "Export transcript…"
+        case .divider: return ""
+        case .showInFinder: key = AppLocalizationKey.locShowInFinder.rawValue
+        case .newTask: key = AppLocalizationKey.locNewTaskSidebar.rawValue
+        case .archive: key = AppLocalizationKey.locArchive.rawValue
+        case .pin: key = isPinned ? "Unpin chat" : "Pin chat to top"
+        case .delete: key = "Delete…"
+        }
+        return LocalizationRuntime.t(key, language: language)
+    }
 }
 
 /// Состав меню: один список для обеих строк сайдбара. Owner report

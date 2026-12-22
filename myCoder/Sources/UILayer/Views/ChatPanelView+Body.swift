@@ -212,7 +212,7 @@ extension ChatPanelView {
                 Button {
                     // Без анимации: раскладка не должна «плыть» при открытии
                     // консоли (живой отчёт 17.12).
-                    appState.consoleVisible = true
+                    appState.layout.activateConsole(.generationIndicator)
                 } label: {
                     Image(systemName: "sparkle")
                         .interfaceFont(size: 12)

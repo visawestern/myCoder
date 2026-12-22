@@ -63,8 +63,9 @@ package struct ContentView: View {
                 // не сжимает чат и не вызывает тяжёлую переверстку всей ленты
                 // (живой отчёт 17.12 «долго открывается и всё плывёт»).
                 .overlay(alignment: .trailing) {
-                    if appState.consoleVisible, appState.consolePlacement == .rightSidebar,
-                       let sessionID = appState.selectedSession?.id {
+                    if let sessionID = appState.layout.consoleSessionID(
+                        at: .rightSidebar, selectedSessionID: appState.selectedSession?.id
+                    ) {
                         HStack(spacing: 0) {
                             // Ширина меняется перетаскиванием ручки слева от
                             // консоли (двойной щелчок — по умолчанию).
@@ -82,8 +83,9 @@ package struct ContentView: View {
 
                 // Консоль внизу, вместе с терминалом (владелец 17.12):
                 // положение выбирается кнопкой в шапке консоли.
-                if appState.consoleVisible, appState.consolePlacement == .bottomPanel,
-                   let sessionID = appState.selectedSession?.id {
+                if let sessionID = appState.layout.consoleSessionID(
+                    at: .bottomPanel, selectedSessionID: appState.selectedSession?.id
+                ) {
                     Rectangle()
                         .fill(Color.mimo.border)
                         .frame(height: 1)

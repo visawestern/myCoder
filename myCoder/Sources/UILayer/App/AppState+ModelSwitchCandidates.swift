@@ -13,68 +13,16 @@ extension AppState {
     /// on the server and report no context window, so offering them would be
     /// a guess.
     package var modelSwitchCompactionCandidates: [ModelSwitchCompactionLogic.Candidate] {
-        var catalogs: [ModelSwitchCompactionLogic.ProviderModels] = []
-
-        for provider in serverProviders where isProviderEnabled(provider.id) {
-            catalogs.append(ModelSwitchCompactionLogic.ProviderModels(
-                providerID: provider.id,
-                providerName: provider.name,
-                models: provider.models.keys
-                    .filter { isModelEnabled(providerID: provider.id, modelID: $0) }
-                    .sorted()
-                    .map { modelID in
-                        ModelSwitchCompactionLogic.ProviderModels.Model(
-                            id: modelID,
-                            window: ModelCapabilityLogic.effectiveContextWindow(
-                                for: modelID,
-                                in: serverProviders,
-                                providerID: provider.id
-                            )
-                        )
-                    }
-            ))
-        }
-
-        for provider in customProviders where provider.type.supportsDirectAPI && provider.isEnabled {
-            catalogs.append(ModelSwitchCompactionLogic.ProviderModels(
-                providerID: provider.id,
-                providerName: provider.name,
-                models: provider.models
-                    .filter { isModelEnabled(providerID: provider.id, modelID: $0) }
-                    .sorted()
-                    .map { modelID in
-                        ModelSwitchCompactionLogic.ProviderModels.Model(
-                            id: modelID,
-                            window: ModelCapabilityLogic.effectiveContextWindow(
-                                for: modelID,
-                                in: serverProviders,
-                                providerID: provider.id
-                            )
-                        )
-                    }
-            ))
-        }
-
-        for provider in LocalProviderLogic.load(defaults: defaults) where provider.kind.supportsDirectAPI && provider.isEnabled {
-            catalogs.append(ModelSwitchCompactionLogic.ProviderModels(
-                providerID: provider.id,
-                providerName: provider.displayName,
-                models: provider.models
-                    .filter { isModelEnabled(providerID: provider.id, modelID: $0) }
-                    .sorted()
-                    .map { modelID in
-                        ModelSwitchCompactionLogic.ProviderModels.Model(
-                            id: modelID,
-                            window: ModelCapabilityLogic.effectiveContextWindow(
-                                for: modelID,
-                                in: serverProviders,
-                                providerID: provider.id
-                            )
-                        )
-                    }
-            ))
-        }
-
-        return ModelSwitchCompactionLogic.candidates(from: catalogs)
+        ModelSwitchCompactionLogic.catalogCandidates(
+            serverProviders: serverProviders,
+            customProviders: customProviders,
+            localProviders: { LocalProviderLogic.load(defaults: self.defaults) },
+            isProviderEnabled: { self.isProviderEnabled($0) },
+            isModelEnabled: { self.isModelEnabled(providerID: $0, modelID: $1) },
+            contextWindow: { providerID, modelID in
+                ModelCapabilityLogic.effectiveContextWindow(
+                    for: modelID, in: self.serverProviders, providerID: providerID)
+            }
+        )
     }
 }

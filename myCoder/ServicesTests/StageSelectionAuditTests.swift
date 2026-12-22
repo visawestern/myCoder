@@ -48,8 +48,8 @@ struct StageSelectionAuditTests {
         #expect(entry?.request.contains("символов") == true)
     }
 
-    @Test("Видимые технические подписи убраны с главного экрана: суть — в тултипах")
-    func technicalLabelsMovedToTooltips() throws {
+    @Test("Статус-бар и журнал подключают подсказки вместо технических подписей")
+    func technicalLabelWiring() throws {
         // Статус-бар: соединения — точка с тултипом, а не слово.
         let statusBar = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/StatusBarView.swift")
         #expect(!statusBar.contains("Text(appState.selectedProviderConnected"))
@@ -62,13 +62,54 @@ struct StageSelectionAuditTests {
         // Журнал сборки: сводка — тултип кнопки, не видимый текст.
         let inputViews = try RepoRoot.inputViewsSourceText
         #expect(inputViews.contains(".help(log.summary.isEmpty"))
+    }
 
-        // Терминал без команд — пустой секции нет вовсе.
-        let terminal = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/TerminalSection.swift")
-        #expect(!terminal.contains("locTerminalEmpty"))
+    @Test("Папка без Git не читает прежние изменения и ветку")
+    func noRepositoryDoesNotReadPreviousDetails() {
+        let projected = RightPanelGitPresentation.visible(isInitialized: false) {
+            Issue.record("Неинициализированная папка не должна читать снимок другого проекта")
+            return RightPanelGitPresentation(
+                branch: "previous-branch", branches: ["previous-branch"],
+                additions: 12, deletions: 3, files: [changedFile]
+            )
+        }
+        #expect(projected == nil)
+    }
 
-        // Git без репозитория: строки изменений/ветки не рендерятся.
-        let rightPanel = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/RightPanelView.swift")
-        #expect(rightPanel.contains("if isGitInitialized {\n            HStack(spacing: 8) {\n                Image(systemName: RightPanelLayout.changesIcon)"))
+    @Test("Репозиторий передаёт в строки панели ветки и счётчики изменений")
+    func repositoryRowsKeepSnapshotData() throws {
+        let projected = try #require(RightPanelGitPresentation.visible(isInitialized: true) {
+            RightPanelGitPresentation(
+                branch: "topic", branches: ["main", "topic"], additions: 12, deletions: 3,
+                files: [changedFile]
+            )
+        })
+        #expect(projected.branch == "topic")
+        #expect(projected.branches == ["main", "topic"])
+        #expect(projected.additions == 12)
+        #expect(projected.deletions == 3)
+        #expect(projected.files == [changedFile])
+        #expect(projected.hasChanges)
+    }
+
+    @Test("Чистый репозиторий показывает ветку без изменений, а новый пустой файл — изменение")
+    func cleanAndChangeOnlyRepositoriesAreDistinct() throws {
+        let clean = try #require(RightPanelGitPresentation.visible(isInitialized: true) {
+            RightPanelGitPresentation(branch: "main", branches: ["main"], additions: 0, deletions: 0, files: [])
+        })
+        #expect(clean.branch == "main")
+        #expect(clean.files.isEmpty)
+        #expect(!clean.hasChanges)
+
+        let untracked = MimoVcsFileDiff(path: "new.swift", status: "untracked", additions: 0, deletions: 0)
+        let withFile = try #require(RightPanelGitPresentation.visible(isInitialized: true) {
+            RightPanelGitPresentation(branch: "main", branches: ["main"], additions: 0, deletions: 0, files: [untracked])
+        })
+        #expect(withFile.files == [untracked])
+        #expect(withFile.hasChanges)
+    }
+
+    private var changedFile: MimoVcsFileDiff {
+        MimoVcsFileDiff(path: "fixture.swift", status: "modified", additions: 12, deletions: 3)
     }
 }

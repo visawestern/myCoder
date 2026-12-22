@@ -192,20 +192,6 @@ struct ChatWindowTests {
             == RenderedPairBuilder.contentHash(message: page.fresh[0], projectRoot: ""))
     }
 
-    /// - Input: сообщение и корень проекта.
-    /// - Output: хэши сборки и поиска равны.
-    /// - What: кэш рендера строки снова попадает.
-    /// - Dependencies: `RenderedPairBuilder`, исходник `MessageRow`.
-    @Test("Хэш строки совпадает с хэшем сохранённого рендера (кэш попадает)")
-    func renderedRowHashMatchesLookup() throws {
-        let message = Message(id: "x", role: .assistant, content: "**hi**")
-        let built = RenderedPairBuilder.buildRow(message: message, projectRoot: "/p")
-        #expect(built.contentHash == RenderedPairBuilder.contentHash(message: message, projectRoot: "/p"))
-        let row = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/MessageRowView.swift")
-        #expect(row.contains("RenderedPairBuilder.contentHash(message: message, projectRoot: projectRoot)"))
-        #expect(!row.contains("contentHash: RenderedPairBuilder.contentHash(message: message)\n"))
-    }
-
     @Test("Корень кэша markdown при прогреве совпадает с корнем строки ленты")
     func markdownCacheRootMatchesRow() {
         #expect(MessageStore.markdownCacheRoot(nil) == nil)

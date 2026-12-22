@@ -3,11 +3,9 @@ import Foundation
 @testable import myCoder
 import MyCoderTestSupport
 
-/// Консоль чата (owner 2026-12-15): отдельная панель у ПРАВОГО края окна,
-/// правая панель Git/План/Цель не меняется; консоль и левый сайдбар
-/// «Проекты» взаимоисключающие — открыл одно, другое закрылось. Стиль —
-/// «хакерский» терминал. Плюс временный статус ошибки/повтора рядом с
-/// «Генерация...».
+/// Консоль чата имеет отдельное место справа или внизу. Она закрывает
+/// правую панель «Проекты», не меняя левый сайдбар. В ленте остаётся
+/// временный статус ошибки/повтора рядом с «Генерация...».
 @MainActor
 @Suite("Консоль чата: отдельная правая панель")
 struct ChatConsolePanelTests {
@@ -59,22 +57,12 @@ struct ChatConsolePanelTests {
         #expect(state.consoleVisible && state.sidebarVisible)
     }
 
-    @Test("консоль рисуется справа или снизу по выбору пользователя")
-    func layoutWiring() throws {
-        let content = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ContentView.swift")
-        #expect(content.contains("appState.consolePlacement == .rightSidebar"))
-        #expect(content.contains("appState.consolePlacement == .bottomPanel"))
-        // Правая панель «Проекты» не содержит консоль: её рисует ContentView
-        // отдельным оверлеем (проверено выше по placement).
-    }
-
-    @Test("кнопки консоли переключают consoleVisible, а не правую панель")
-    func buttonsToggleConsole() throws {
-        let top = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/TopBarView.swift")
-        #expect(top.contains("appState.consoleVisible.toggle()"))
+    @Test("лента передаёт статусу повтора идентификатор текущего чата")
+    func generationStatusRemainsInFeed() throws {
+        // Отдельная проверка композиции SwiftUI: состояние панели не
+        // доказывает, что живой индикатор встроен в ленту.
         let body = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Body.swift")
-        #expect(body.contains("appState.consoleVisible = true"))
-        #expect(body.contains("GenerationStatusText("))
+        #expect(body.contains("GenerationStatusText(sessionID: messageStore.currentSessionID"))
     }
 
     @Test("Две консоли и индикаторы читают только журнал своего окружения")

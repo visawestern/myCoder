@@ -26,6 +26,15 @@ package struct ModelSwitchCompactionNotice: Equatable, Sendable {
         case rolledBack
     }
 
+    /// The ordered action slots in the banner (excluding the header's close button).
+    package enum Control: Hashable, Sendable {
+        case stop
+        case rollback
+        case retry
+        case chooseModel
+        case noAlternative
+    }
+
     package let previousModel: String
     package let newModel: String
     /// Tokens the chat occupied when the model was switched.
@@ -49,6 +58,15 @@ package struct ModelSwitchCompactionNotice: Equatable, Sendable {
     /// Whether running the compaction again can help. A provider that keeps
     /// the history on the server will fail the same way every time.
     package var retryable: Bool = true
+
+    package var controls: [Control] {
+        var controls: [Control] = []
+        if canStop { controls.append(.stop) }
+        if canRollback { controls.append(.rollback) }
+        if canRetry { controls.append(.retry) }
+        controls.append(alternatives.isEmpty ? .noAlternative : .chooseModel)
+        return controls
+    }
 
     /// The compaction can be stopped while it is pending or running.
     package var canStop: Bool { phase == .pending || phase == .running }

@@ -3,7 +3,6 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
-import MyCoderTestSupport
 
 /// Выход из приложения при живой генерации/активной цели и честная пауза
 /// целей после перезапуска (owner report 2026-12-07): цель не должна
@@ -36,7 +35,7 @@ struct AppTerminationLogicTests {
     // MARK: - Applying the choice
 
     @Test("Диалог выхода без кнопки паузы: только остановка и отмена")
-    func alertHasNoPauseButton() throws {
+    func alertHasNoPauseButton() {
         // Owner 2026-12-08: «Пауза и выйти» дублировала «Остановить и выйти» —
         // обе ставили цели на паузу, разница была лишь в отметке-причине.
         let ru = AppTerminationLogic.alertText(activeGoalCount: 1, isStreaming: true, language: .russian)
@@ -48,9 +47,13 @@ struct AppTerminationLogicTests {
         #expect(en.stopTitle == "Stop and quit")
         #expect(!en.message.contains("Pause and quit"))
 
-        let delegate = try RepoRoot.sourceText("myCoder/Sources/AppEntry/MyCoderAppDelegate.swift")
-        #expect(!delegate.contains("pauseTitle"))
-        #expect(delegate.contains("onChoice(.stop)"))
+        #expect(ru.actions.map(\.title) == ["Остановить и выйти", "Отмена"])
+        #expect(en.actions.map(\.title) == ["Stop and quit", "Cancel"])
+        for text in [ru, en] {
+            #expect(text.actions.map(\.choice) == [.stop, .cancel])
+            #expect(text.choice(firstButtonSelected: true) == .stop)
+            #expect(text.choice(firstButtonSelected: false) == .cancel)
+        }
     }
 
     @Test("Остановка: активные цели на паузе с причиной")

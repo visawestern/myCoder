@@ -61,52 +61,52 @@ package struct ModelSwitchCompactionBanner: View {
 
     private var actions: some View {
         HStack(spacing: 8) {
-            if notice.canStop {
-                actionButton(
-                    L.t(AppLocalizationKey.locModelSwitchCompactionStop),
-                    icon: "stop.circle"
-                ) {
-                    onStop()
-                }
-            }
-            if notice.canRollback {
-                actionButton(
-                    L.t(AppLocalizationKey.locModelSwitchCompactionRollback),
-                    icon: "arrow.uturn.backward.circle"
-                ) {
-                    onRollback()
-                }
-            }
-            if notice.canRetry {
-                actionButton(
-                    L.t(AppLocalizationKey.locModelSwitchCompactionRetry),
-                    icon: "arrow.clockwise.circle"
-                ) {
-                    onRetry()
-                }
-            }
-            if !notice.alternatives.isEmpty {
-                Menu {
-                    ForEach(notice.alternatives, id: \.key) { candidate in
-                        Button(modelLabel(for: candidate)) {
-                            onChooseModel(candidate)
+            ForEach(notice.controls, id: \.self) { control in
+                switch control {
+                case .stop:
+                    actionButton(
+                        L.t(AppLocalizationKey.locModelSwitchCompactionStop),
+                        icon: "stop.circle"
+                    ) {
+                        onStop()
+                    }
+                case .rollback:
+                    actionButton(
+                        L.t(AppLocalizationKey.locModelSwitchCompactionRollback),
+                        icon: "arrow.uturn.backward.circle"
+                    ) {
+                        onRollback()
+                    }
+                case .retry:
+                    actionButton(
+                        L.t(AppLocalizationKey.locModelSwitchCompactionRetry),
+                        icon: "arrow.clockwise.circle"
+                    ) {
+                        onRetry()
+                    }
+                case .chooseModel:
+                    Menu {
+                        ForEach(notice.alternatives, id: \.key) { candidate in
+                            Button(modelLabel(for: candidate)) {
+                                onChooseModel(candidate)
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .interfaceFont(size: 10)
+                            Text(L.t(AppLocalizationKey.locModelSwitchCompactionChooseModel))
+                                .interfaceFont(size: 11)
                         }
                     }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .interfaceFont(size: 10)
-                        Text(L.t(AppLocalizationKey.locModelSwitchCompactionChooseModel))
-                            .interfaceFont(size: 11)
-                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                case .noAlternative:
+                    Text(L.t(AppLocalizationKey.locModelSwitchCompactionNoAlternative))
+                        .interfaceFont(size: 10)
+                        .foregroundColor(Color.mimo.textMuted)
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-            } else {
-                Text(L.t(AppLocalizationKey.locModelSwitchCompactionNoAlternative))
-                    .interfaceFont(size: 10)
-                    .foregroundColor(Color.mimo.textMuted)
             }
         }
     }
