@@ -23,13 +23,22 @@ struct MessageQueueTests {
         #expect(queue.pendingMessages.first?.expectedTaskID == taskID)
     }
 
-    @Test("inline expected tasks complete on process and requeue after relaunch (F-ET-5)")
-    func inlineTaskLifecycleWiring() throws {
-        let lifecycle = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Lifecycle.swift")
-        #expect(lifecycle.contains("expectedTaskID"))
-        let expected = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+ExpectedTasks.swift")
-        #expect(expected.contains("queuedInline"))
-        #expect(expected.contains("expectedTaskID: task.id"))
+    @Test("Повторное открытие чата восстанавливает только потерянные директивы без дублей")
+    func inlineTaskLifecycle() throws {
+        let task = ExpectedTask(sessionID: "s1", text: "do it", status: .queuedInline)
+        let done = ExpectedTask(sessionID: "s1", text: "old", status: .done)
+        let queue = MessageQueue()
+        #expect(queue.restoreInline([done, task, task], type: .build))
+        #expect(!queue.restoreInline([task], type: .build))
+        #expect(queue.pendingMessages.count == 1)
+        var processed: QueuedMessage?
+        queue.setOnProcess { processed = $0 }
+        queue.processNext()
+        let sent = try #require(processed)
+        #expect(sent.expectedTaskID == task.id)
+        #expect(sent.sessionID == task.sessionID)
+        #expect(sent.text == task.text)
+        #expect(queue.isEmpty)
     }
 
     @Test("Снятые без отправки сообщения уходят в onDiscard (P1, ревью 2026-12-13)")
@@ -56,18 +65,38 @@ struct MessageQueueTests {
         #expect(queue.isEmpty)
     }
 
-    @Test("Force-send, редактирование и снятие директивы закрывают её задачу (P1)")
+    @Test("Force-send закрывает директиву до Stop, повтор и отмена не создают дублей")
     func queuedDirectiveIsSettledOnEveryExit() throws {
-        let send = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Send.swift")
-        #expect(send.contains("settleQueuedDirective(queued, as: .done)"))
-        #expect(send.contains("settleQueuedDirective(queued, as: .cancelled)"))
-        let lifecycle = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Lifecycle.swift")
-        #expect(lifecycle.contains("messageQueue.setOnDiscard"))
-        // Задача закрывается ДО Stop: Stop переоценивает очередь директив.
-        let force = send.components(separatedBy: "func forceSendQueued").last ?? ""
-        let settle = force.range(of: "settleQueuedDirective")
-        let stop = force.range(of: "stopGeneration(cancelQueued: false)")
-        #expect(settle != nil && stop != nil && settle!.lowerBound < stop!.lowerBound)
+        let db = DatabaseManager(inMemory: true)
+        try db.insertProject(id: "p1", name: "P", path: "/tmp/p1")
+        try db.insertSession(id: "s1", projectId: "p1", title: "Chat", directory: "/tmp/p1")
+        let bridge = DatabaseBridge(db: db)
+        let store = ExpectedTaskStore(bridge: bridge, markInterrupted: false)
+        let queue = MessageQueue()
+        let sent = ExpectedTask(sessionID: "s1", text: "first", status: .queuedInline)
+        let cancelled = ExpectedTask(sessionID: "s1", text: "last", status: .queuedInline)
+        store.add(sent)
+        store.add(cancelled)
+        #expect(queue.restoreInline([sent, cancelled], type: .build))
+        let id = try #require(queue.pendingMessages.first?.id)
+        var stops = 0
+        let started = queue.beginForcedSend(id: id, store: store) {
+            stops += 1
+            #expect(queue.isPaused)
+            #expect(store.task(id: sent.id)?.status == .done)
+            #expect(!queue.restoreInline(store.tasks(for: "s1"), type: .build))
+        }
+        #expect(started)
+        let repeated = queue.beginForcedSend(id: id, store: store) { stops += 1 }
+        #expect(!repeated)
+        #expect(stops == 1)
+        queue.setOnDiscard { store.settleQueuedDirective($0, as: .cancelled) }
+        queue.cancelAll()
+        let reopened = ExpectedTaskStore(bridge: bridge, markInterrupted: false)
+        reopened.load(sessionID: "s1")
+        #expect(reopened.task(id: sent.id)?.status == .done)
+        #expect(reopened.task(id: cancelled.id)?.status == .cancelled)
+        #expect(!queue.restoreInline(reopened.tasks(for: "s1"), type: .build))
     }
 
     private func makeQueue() -> MessageQueue { MessageQueue() }

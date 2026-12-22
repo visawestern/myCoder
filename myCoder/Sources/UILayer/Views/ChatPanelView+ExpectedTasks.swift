@@ -279,19 +279,7 @@ extension ChatPanelView {
         // F-ET-5: очередь in-memory, после рестарта queuedInline-директивы
         // потеряны из очереди, но живы в БД — переоцениваем в очередь
         // (дубль не плодим: уже стоящая в очереди не переоценивается).
-        var requeued = false
-        for task in tasks where task.status == .queuedInline {
-            guard !messageQueue.pendingMessages.contains(where: { $0.expectedTaskID == task.id }) else { continue }
-            messageQueue.enqueue(
-                text: task.text,
-                files: task.files,
-                images: task.images,
-                type: MessageType(from: appState.agentMode),
-                sessionID: task.sessionID,
-                expectedTaskID: task.id
-            )
-            requeued = true
-        }
+        let requeued = messageQueue.restoreInline(tasks, type: MessageType(from: appState.agentMode))
         if requeued, !appState.streamingSessionIDs.contains(sessionID) { messageQueue.processNext() }
     }
 
@@ -400,27 +388,6 @@ extension ChatPanelView {
             return .init(verified: true, summary: note)
         case .keepOpen(let note):
             return .init(verified: false, summary: note)
-        }
-    }
-
-    /// Закрыть ожидаемую задачу, чья директива ушла из очереди.
-    ///
-    /// - Input: снятое сообщение очереди; итоговый статус (`.done` — ушло
-    ///   на отправку вне очереди, `.cancelled` — снято или перенесено в
-    ///   редактор).
-    /// - Output: нет.
-    /// - What: P1 (ревью 2026-12-13). Force-send, крестик, Stop и
-    ///   «Редактировать» убирали директиву из очереди, но задача оставалась
-    ///   `queuedInline`; `reevaluateDeferredExpectedTasks` (он вызывается и
-    ///   из Stop) ставил её в очередь снова — директива уходила второй раз.
-    /// - Dependencies: `ExpectedTaskStore`, `ExpectedTaskStatusLogic`.
-    @MainActor
-    package func settleQueuedDirective(_ queued: QueuedMessage, as status: ExpectedTask.Status) {
-        guard let taskID = queued.expectedTaskID,
-              let sessionID = queued.sessionID
-                ?? appState.environment.expectedTasks.task(id: taskID)?.sessionID else { return }
-        appState.environment.expectedTasks.update(id: taskID, sessionID: sessionID) { stored in
-            _ = ExpectedTaskStatusLogic.transition(&stored, to: status)
         }
     }
 }

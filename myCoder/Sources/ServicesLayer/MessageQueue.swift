@@ -32,6 +32,21 @@ package struct QueuedMessage: Identifiable {
 }
 
 package class MessageQueue: ObservableObject {
+    /// - Input: persisted tasks of the selected session and its message type.
+    /// - Output: whether at least one lost inline directive was restored.
+    /// - What: rebuilds the in-memory queue once per task, retaining attachments.
+    /// - Dependencies: ExpectedTask and enqueue.
+    package func restoreInline(_ tasks: [ExpectedTask], type: MessageType) -> Bool {
+        var restored = false
+        for task in tasks where task.status == .queuedInline {
+            guard !pendingMessages.contains(where: { $0.expectedTaskID == task.id }) else { continue }
+            enqueue(text: task.text, files: task.files, images: task.images, type: type,
+                    sessionID: task.sessionID, expectedTaskID: task.id)
+            restored = true
+        }
+        return restored
+    }
+
     @Published package var pendingMessages: [QueuedMessage] = []
     /// While paused, completions do not auto-drain the queue. Force-send uses
     /// this so the interrupted turn cannot start the next item concurrently.
@@ -162,5 +177,44 @@ package class MessageQueue: ObservableObject {
         let removed = pendingMessages
         pendingMessages.removeAll()
         removed.forEach { onDiscard?($0) }
+    }
+}
+
+extension ExpectedTaskStore {
+    /// Закрыть ожидаемую задачу, чья директива ушла из очереди.
+    ///
+    /// - Input: снятое сообщение очереди; итоговый статус (`.done` — ушло
+    ///   на отправку вне очереди, `.cancelled` — снято или перенесено в
+    ///   редактор).
+    /// - Output: нет.
+    /// - What: P1 (ревью 2026-12-13). Force-send, крестик, Stop и
+    ///   «Редактировать» убирали директиву из очереди, но задача оставалась
+    ///   `queuedInline`; `reevaluateDeferredExpectedTasks` (он вызывается и
+    ///   из Stop) ставил её в очередь снова — директива уходила второй раз.
+    /// - Dependencies: `ExpectedTaskStore`, `ExpectedTaskStatusLogic`.
+    @MainActor
+    package func settleQueuedDirective(_ queued: QueuedMessage, as status: ExpectedTask.Status) {
+        guard let taskID = queued.expectedTaskID,
+              let sessionID = queued.sessionID
+                ?? self.task(id: taskID)?.sessionID else { return }
+        self.update(id: taskID, sessionID: sessionID) { stored in
+            _ = ExpectedTaskStatusLogic.transition(&stored, to: status)
+        }
+    }
+}
+
+extension MessageQueue {
+    /// - Input: queued ID, directive store and callback to interrupt the previous turn.
+    /// - Output: false if the message has already left the queue.
+    /// - What: finish the directive before Stop can restore pending messages.
+    /// - Dependencies: ExpectedTaskStore, remove and pause.
+    @MainActor
+    package func beginForcedSend(id: UUID, store: ExpectedTaskStore, stop: () -> Void) -> Bool {
+        guard pendingMessages.contains(where: { $0.id == id }) else { return false }
+        pause()
+        guard let queued = remove(id: id) else { return false }
+        store.settleQueuedDirective(queued, as: .done)
+        stop()
+        return true
     }
 }

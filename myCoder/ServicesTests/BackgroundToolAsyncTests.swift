@@ -65,7 +65,15 @@ struct BackgroundToolAsyncTests {
         let id = extractBackgroundID(started)
         #expect(id != nil)
         guard let id else { return }
-        await exec.services.backgroundCommands.cancel(id: id)
+        // Дождаться вывода дочернего процесса до отмены, включая медленный старт shell.
+        let center = exec.services.backgroundCommands
+        let deadline = ContinuousClock.now + .seconds(5)
+        while ContinuousClock.now < deadline {
+            guard let task = await center.task(id: id),
+                  !task.isCompleted, !task.liveOutput.contains("bg-hello") else { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        await center.cancel(id: id)
         let waited = await exec.execute(WebToolCall(
             name: "wait_background", arguments: ["id": id]))
         #expect(waited.contains("bg-hello"), "wait_background должен вернуть вывод: \(waited)")

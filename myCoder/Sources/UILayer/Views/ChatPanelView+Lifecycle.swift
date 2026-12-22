@@ -91,7 +91,7 @@ extension ChatPanelView {
     ///   `reloadModelRouting`, `syncBackgroundActivity`.
     package func handleViewAppear() {
         messageQueue.setOnDiscard { queued in
-            settleQueuedDirective(queued, as: .cancelled)
+            appState.environment.expectedTasks.settleQueuedDirective(queued, as: .cancelled)
         }
         messageQueue.setOnProcess { queued in
             let target = queued.sessionID.flatMap { id in

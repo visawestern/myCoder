@@ -110,9 +110,16 @@ struct UntrustedToolOutputGateTests {
         let root = try makeRoot()
         defer { discard(root) }
         let executor = ProjectWebToolExecutor(projectRoot: root, accessLevel: .fullAccess)
+        #expect(!executor.untrustedSources.hasExternalRead)
         _ = await executor.execute(WebToolCall(name: "run_command", arguments: ["command": "touch ok.txt"]))
         #expect(FileManager.default.fileExists(atPath: (root as NSString).appendingPathComponent("ok.txt")))
-        #expect(!executor.untrustedSources.hasExternalRead)
+        // Only simple local reads have trusted output. A successful mutation
+        // must not implicitly authorize the next command in the same turn.
+        #expect(executor.untrustedSources.firstSource == "run_command")
+        let followUp = await executor.execute(WebToolCall(
+            name: "run_command", arguments: ["command": "touch next.txt"]))
+        #expect(followUp.contains("requires the user's approval"))
+        #expect(!FileManager.default.fileExists(atPath: (root as NSString).appendingPathComponent("next.txt")))
     }
 
     @Test("Явное одобрение пользователя исполняет мутацию и после внешнего чтения")

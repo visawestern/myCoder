@@ -285,7 +285,7 @@ extension ChatPanelView {
     /// - Dependencies: `QueuedMessage`, `ComposerDraftSnapshot`, `MessageType`
     package func editQueuedMessage(_ queued: QueuedMessage) {
         guard messageQueue.remove(id: queued.id) != nil else { return }
-        settleQueuedDirective(queued, as: .cancelled)
+        appState.environment.expectedTasks.settleQueuedDirective(queued, as: .cancelled)
         let current = ComposerDraftSnapshot(
             text: messageText,
             files: attachmentStore.attachedFiles,
@@ -327,12 +327,11 @@ extension ChatPanelView {
             appState.shellActionNotice = L.t(AppLocalizationKey.locSubagentChatReadOnly)
             return
         }
-        guard messageQueue.pendingMessages.contains(where: { $0.id == queued.id }) else { return }
         let previousTask = currentTask
-        messageQueue.pause()
-        messageQueue.remove(id: queued.id)
-        settleQueuedDirective(queued, as: .done)
-        stopGeneration(cancelQueued: false)
+        guard messageQueue.beginForcedSend(
+            id: queued.id, store: appState.environment.expectedTasks,
+            stop: { stopGeneration(cancelQueued: false) }
+        ) else { return }
         currentTask = Task { @MainActor in
             // Пузырь показывается до обрыва прошлого хода: иначе лента
             // оставалась пустой, пока старый ответ дописывался, и пользователь

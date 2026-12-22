@@ -139,19 +139,6 @@ struct BackgroundCommandLogicTests {
         #expect(active.map(\.id) == (4..<14).reversed().map(String.init))
     }
 
-    @Test("Правая панель читает активный срез, инъекция чата — полный (owner 2026-12-13)")
-    func terminalReadsActiveSuffixOnly() throws {
-        let terminal = try RepoRoot.sourceText(
-            "myCoder/Sources/UILayer/Views/Components/TerminalSection.swift")
-        #expect(terminal.contains("activeSnapshot(sessionID:"))
-        #expect(!terminal.contains("snapshot(sessionID: sessionID)"))
-        // Инъекция фонового результата в чат обязана видеть завершённые
-        // задачи: её вызов snapshot(sessionID:) не переключаем.
-        let chat = try RepoRoot.sourceText(
-            "myCoder/Sources/UILayer/Views/ChatPanelView+DirectOpenAI.swift")
-        #expect(chat.contains("snapshot(sessionID:"))
-    }
-
     @Test("Живая команда видна в активном срезе панели, завершённая — нет")
     func activeSnapshotDropsCompletedLiveTask() async {
         let center = BackgroundCommandCenter()
@@ -171,7 +158,7 @@ struct BackgroundCommandLogicTests {
         await center.cancel(id: id)
         var finished = false
         for _ in 0..<200 {
-            if await center.snapshot().first(where: { $0.id == id })?.isCompleted == true {
+            if let task = await center.task(id: id), task.isCompleted && task.outputSettled {
                 finished = true
                 break
             }
@@ -185,6 +172,13 @@ struct BackgroundCommandLogicTests {
         // Полный снимок для инъекции в чат: завершённая строка остаётся.
         let full = await center.snapshot(sessionID: sessionID)
         #expect(full.contains { $0.id == id })
+        let state = DirectTurnEngineState()
+        let input = DirectTurnService.completedBackgroundInput(full, state: state)
+        #expect(input.messages.count == 1)
+        #expect(input.firstExternalSource == UntrustedToolOutput.backgroundSource)
+        let repeated = DirectTurnService.completedBackgroundInput(full, state: state)
+        #expect(repeated.messages.isEmpty)
+        #expect(repeated.firstExternalSource == nil)
     }
 
     @Test("Заголовок задачи для сайдбара содержит команду")

@@ -224,25 +224,24 @@ struct ContextAssemblyChatPartTests {
         }
     }
 
-    @Test("Отправка прикрепляет отчёт о сборке к ответу, а обновления таймлайна его сохраняют")
-    func wiring() throws {
-        let directSend = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+DirectSend.swift")
-        #expect(directSend.contains("ContextAssemblyLogLogic.report(from:"))
-        #expect(directSend.contains("preservingContextAssemblyParts("))
-        // Создание assistant-сообщения со спойлером вынесено в SendBootstrap.
-        let bootstrap = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+SendBootstrap.swift")
-        #expect(bootstrap.contains("upsertContextAssemblyPart("))
-        #expect(directSend.contains("beginAssistantMessage("))
-
-        // Thin callers still need a wiring guard; replacement behavior is
-        // exercised by MessageDisplayTimelineMergeTests against the service.
-        let direct = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+DirectOpenAI.swift")
-        #expect(direct.contains("mergedDisplayParts(existing:"))
-        let toolLoop = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+ToolLoop.swift")
-        #expect(toolLoop.contains("MessageResponseMergeLogic.mergedDisplayParts("))
-        #expect(toolLoop.contains("msg.parts = mergedDisplayParts(existing:"))
-
-        let rowParts = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/MessageRowView+Parts.swift")
-        #expect(rowParts.contains("ContextAssemblySpoilerView("))
+    @Test("При повторе новый отчёт остаётся первым и единственным после обновлений потока")
+    func retryTimeline() throws {
+        let report = sampleReport()
+        var parts: [MessagePartContent] = [.contextAssembly(report), .text("черновик")]
+        var replacement = report
+        replacement.summary = "повтор"
+        MessageResponseMergeLogic.upsertContextAssemblyPart(&parts, report: replacement)
+        for text in ["начало", "готовый ответ"] {
+            parts = MessageResponseMergeLogic.mergedDisplayParts(existing: parts, into: [.text(text)])
+            let segments = MessageContentSegment.build(from: parts)
+            try #require(segments.count == 2)
+            guard case .part(.contextAssembly(let parsed)) = segments[0],
+                  case .text(let answer) = parts.last else {
+                Issue.record("Ожидались отчёт и текст ответа")
+                return
+            }
+            #expect(parsed == replacement)
+            #expect(answer == text)
+        }
     }
 }
