@@ -53,6 +53,7 @@ private final class RegistrationView: NSView {
     private weak var registry: AppWindowRegistry?
     private weak var state: AppState?
     private weak var attachedWindow: NSWindow?
+    private var visibility: NSKeyValueObservation?
     private weak var closedWindow: NSWindow?
     private var closedLease: AppWindowRegistry.Lease?
     private var lease: AppWindowRegistry.Lease?
@@ -97,7 +98,15 @@ private final class RegistrationView: NSView {
                                                        name: NSWindow.willCloseNotification, object: window)
                 NotificationCenter.default.addObserver(self, selector: #selector(windowBecameKey(_:)),
                                                        name: NSWindow.didBecomeKeyNotification, object: window)
-                if window.isKeyWindow { resumeClosedWindow(window) }
+                // Reopening while inactive orders the window on screen without a key event.
+                visibility = window.observe(\.isVisible, options: [.new]) { [weak self] observed, change in
+                    guard change.newValue == true else { return }
+                    MainActor.assumeIsolated {
+                        guard let self, observed === self.attachedWindow, observed === self.window else { return }
+                        self.resumeClosedWindow(observed)
+                    }
+                }
+                if window.isKeyWindow || window.isVisible { resumeClosedWindow(window) }
             }
         }
         guard lease == nil, let window = attachedWindow, window !== closedWindow,
@@ -167,6 +176,7 @@ private final class RegistrationView: NSView {
     /// - What: unhooks the old native window; a close receipt may survive temporary host detachment.
     /// - Dependencies: NotificationCenter, relinquishLease.
     private func detachAttachment() {
+        visibility = nil
         if let attachedWindow {
             NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification,
                                                        object: attachedWindow)

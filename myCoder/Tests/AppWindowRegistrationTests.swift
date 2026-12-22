@@ -57,6 +57,12 @@ struct AppWindowRegistrationTests {
 
         // Reopen the same NSWindow with the same host, not a fresh registration.
         if first.contentView !== retainedHost { first.contentView = retainedHost }
+        first.orderBack(nil)
+        try await waitForOwner(a, in: first, registry: registry, stage: "reopened without key focus")
+        #expect(registry.state(for: second) === b)
+        first.close()
+        #expect(registry.state(for: first) == nil)
+        if first.contentView !== retainedHost { first.contentView = retainedHost }
         first.makeKeyAndOrderFront(nil)
         try await waitForOwner(a, in: first, registry: registry, stage: "same window reopened")
         #expect(first.contentView === retainedHost)
