@@ -60,25 +60,26 @@ struct ModelSwitchCompactionWiringTests {
         #expect(banner.lowerBound < composer.lowerBound)
     }
 
-    @Test("Подписи сжатия переведены на все языки")
-    func compactionLabelsAreLocalized() throws {
-        let source = try RepoRoot.localizationSourceText
-        for key in ["locModelSwitchCompactionTitle",
-                    "locModelSwitchCompactionStop",
-                    "locModelSwitchCompactionRollback",
-                    "locModelSwitchCompactionRetry",
-                    "locModelSwitchCompactionChooseModel",
-                    "locModelSwitchCompactionDismiss",
-                    "locModelSwitchCompactionPending",
-                    "locModelSwitchCompactionRunning",
-                    "locModelSwitchCompactionCompacted",
-                    "locModelSwitchCompactionCancelled",
-                    "locModelSwitchCompactionFailed",
-                    "locModelSwitchCompactionRolledBack",
-                    "locModelSwitchCompactionDetails",
-                    "locModelSwitchCompactionNoAlternative",
-                    "locModelSwitchCompactionModelFormat"] {
-            #expect(source.contains("\"\(key)\""))
+    @Test("Подписи сжатия переведены на все языки", arguments: AppLanguage.allCases)
+    func compactionLabelsAreLocalized(language: AppLanguage) throws {
+        let keys: [AppLocalizationKey] = [
+            .locModelSwitchCompactionTitle, .locModelSwitchCompactionStop,
+            .locModelSwitchCompactionRollback, .locModelSwitchCompactionRetry,
+            .locModelSwitchCompactionChooseModel, .locModelSwitchCompactionDismiss,
+            .locModelSwitchCompactionPending, .locModelSwitchCompactionRunning,
+            .locModelSwitchCompactionCompacted, .locModelSwitchCompactionCancelled,
+            .locModelSwitchCompactionFailed, .locModelSwitchCompactionRolledBack,
+            .locModelSwitchCompactionDetails, .locModelSwitchCompactionNoAlternative,
+            .locModelSwitchCompactionModelFormat
+        ]
+        let code = String(language.localeIdentifier.prefix { $0 != "_" && $0 != "-" })
+        for key in keys {
+            // English fallback must not conceal a missing catalog entry.
+            let configured = try #require(AppLocalization.translations[key.rawValue]?[code],
+                                          "Нет перевода \(key.rawValue) для \(code)")
+            #expect(!configured.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            #expect(configured != key.rawValue)
+            #expect(LocalizationRuntime.t(key.rawValue, language: language) == configured)
         }
     }
 

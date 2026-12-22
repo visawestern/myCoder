@@ -50,11 +50,19 @@ struct SendContextWiringTests {
         #expect(source.contains("rememberProjectFact"))
     }
 
-    @Test("Ключи памяти переведены на все языки")
-    func memoryKeysAreLocalized() throws {
-        let source = try RepoRoot.localizationSourceText
-        for key in ["locMemorySaved", "locMemoryFailed", "locMemoryUsage", "locMemoryLoadFailed"] {
-            #expect(source.contains("\"\(key)\""))
+    @Test("Ключи памяти переведены на все языки", arguments: AppLanguage.allCases)
+    func memoryKeysAreLocalized(language: AppLanguage) throws {
+        let keys: [AppLocalizationKey] = [
+            .locMemorySaved, .locMemoryFailed, .locMemoryUsage, .locMemoryLoadFailed
+        ]
+        let code = String(language.localeIdentifier.prefix { $0 != "_" && $0 != "-" })
+        for key in keys {
+            // English fallback must not conceal a missing catalog entry.
+            let configured = try #require(AppLocalization.translations[key.rawValue]?[code],
+                                          "Нет перевода \(key.rawValue) для \(code)")
+            #expect(!configured.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            #expect(configured != key.rawValue)
+            #expect(LocalizationRuntime.t(key.rawValue, language: language) == configured)
         }
     }
 
