@@ -101,7 +101,7 @@ extension ModelSettingsProviderColumns {
                 // Selection is performed by clicking the full model row.
                 // Keep the menu for parameters and secondary actions only.
                 Button(action: {
-                    openParameters(modelID: modelID, providerID: providerID)
+                    openParameters(modelID: modelID, providerID: providerID, defaults: .standard)
                 }) {
                     Label(L.t(AppLocalizationKey.locParameters), systemImage: "slider.horizontal.3")
                 }

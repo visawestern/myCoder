@@ -42,7 +42,7 @@ package struct ModelSettingsView: View {
 
 }
 
-package struct ModelSettingsProviderColumns: View {
+package struct ModelSettingsProviderColumns: View, ModelParameterEditorOpening {
     @EnvironmentObject package var appState: AppState
     @Binding package var showAddProvider: Bool
     package let availableWidth: CGFloat

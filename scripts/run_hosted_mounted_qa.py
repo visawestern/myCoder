@@ -18,11 +18,16 @@ from verify_parallel_series import SWIFT_LOCATION
 
 
 ROOT = Path(__file__).resolve().parents[1]
+VISUAL_GEOMETRY_SUITE = (
+    "NativeHostedVisualGeometryTests", "MYCODER_QA_NATIVE_HOSTED_VISUAL_GEOMETRY",
+    ("journalPresentationFloatsWithExplicitAppearance()",),
+)
 SUITES = (
     ("NativeContextAssemblyOverlayTests", "MYCODER_QA_NATIVE_CONTEXT_GEOMETRY",
      ("journalViewportFloatsWithoutMovingComposer()",)),
     ("NativeSidebarChatRowMenuTests", "MYCODER_QA_NATIVE_SIDEBAR_MENU",
      ("menusReachPaddingAndBlankSpace(width:)", "routesSafeMenuItems()")),
+    VISUAL_GEOMETRY_SUITE,
 )
 HOSTED_CONTEXT = {
     "GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "push",
@@ -69,6 +74,19 @@ def child_environment(environment, account, home, fixture, work, opt_in):
         "MYCODER_QA_ISOLATED_ACCOUNT": account, "MYCODER_QA_ISOLATED_HOME": str(home),
         "MYCODER_QA_FIXTURE_ROOT": str(fixture), opt_in: "1",
     }
+
+
+def hosted_geometry_metadata(environment, revision, suite, opt_in):
+    # Only the immutable visual scope gets this attestation. Its sibling
+    # uses the existing full mounted host check, with no new bypass switch.
+    geometry, geometry_opt_in, _ = VISUAL_GEOMETRY_SUITE
+    if (suite, opt_in) != (geometry, geometry_opt_in):
+        return {}
+    if (any(environment.get(key) != value for key, value in HOSTED_CONTEXT.items())
+            or environment.get("GITHUB_SHA") != revision
+            or not re.fullmatch(r"[0-9a-f]{40}", revision)):
+        return {}
+    return {**HOSTED_CONTEXT, "MYCODER_QA_HOSTED_GEOMETRY_REVISION": revision}
 
 
 def verify_discovery(text, suite, methods):
@@ -151,6 +169,7 @@ def run_suite(out, environment, account, home, revision, suite, opt_in, methods)
         work = fixture / "tmp"
         work.mkdir(mode=0o700)
         env = child_environment(environment, account, home, fixture, work, opt_in)
+        env.update(hosted_geometry_metadata(environment, revision, suite, opt_in))
         try:
             run_swift((*SWIFT, "list", *SWIFT_FLAGS), env, discovery, out / "discovery.log")
             # Fail before running an empty, duplicate or widened selection.

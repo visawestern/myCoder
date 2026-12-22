@@ -13,7 +13,8 @@ from unittest.mock import MagicMock, patch
 from xml.etree import ElementTree as ET
 
 from run_hosted_mounted_qa import (
-    HOSTED_CONTEXT, SUITES, child_environment, hosted_identity, publish_receipt,
+    HOSTED_CONTEXT, SUITES, VISUAL_GEOMETRY_SUITE, child_environment,
+    hosted_geometry_metadata, hosted_identity, publish_receipt,
     run_suite, run_swift_process, terminate, verify_discovery, verify_suite,
 )
 from test_native_acceptance_report import report
@@ -77,6 +78,49 @@ class HostedMountedQATests(unittest.TestCase):
         self.assertEqual(env["MYCODER_TEST_TMP"], str(work))
         self.assertEqual(env["MYCODER_DEFAULTS_MANIFEST"], str(work))
         self.assertEqual(env["GIT_ALLOW_PROTOCOL"], "file")
+
+    def test_visual_scope_metadata_requires_exact_host_suite_and_revision(self):
+        suite, opt_in, _ = VISUAL_GEOMETRY_SUITE
+        full, full_opt_in, _ = SUITES[0]
+        sidebar, sidebar_opt_in, _ = SUITES[1]
+        env = {**HOSTED_CONTEXT, "GITHUB_SHA": self.revision, "SECRET": "not inherited"}
+        metadata = hosted_geometry_metadata(env, self.revision, suite, opt_in)
+        self.assertEqual(metadata, {**HOSTED_CONTEXT, "MYCODER_QA_HOSTED_GEOMETRY_REVISION": self.revision})
+        controls = (
+            (env, "b" * 40, suite, opt_in),
+            ({**env, "RUNNER_ENVIRONMENT": "self-hosted"}, self.revision, suite, opt_in),
+            ({**env, "GITHUB_EVENT_NAME": "pull_request"}, self.revision, suite, opt_in),
+            ({**env, "GITHUB_REF": "refs/heads/other"}, self.revision, suite, opt_in),
+            (env, self.revision, sidebar, sidebar_opt_in),
+            (env, self.revision, full, full_opt_in),
+            (env, self.revision, suite, sidebar_opt_in),
+        )
+        for candidate in controls:
+            with self.subTest(candidate=candidate):
+                self.assertEqual(hosted_geometry_metadata(*candidate), {})
+
+    def test_original_mounted_report_cannot_count_as_visual_receipt_or_vice_versa(self):
+        full, _, full_methods = SUITES[0]
+        visual, _, visual_methods = VISUAL_GEOMETRY_SUITE
+        full_id = f"myCoderTests.{full}/{full_methods[0]}"
+        visual_id = f"myCoderTests.{visual}/{visual_methods[0]}"
+        verify_discovery(full_id, full, full_methods)
+        verify_discovery(visual_id, visual, visual_methods)
+        with self.assertRaisesRegex(ValueError, "fixed test census differs"):
+            verify_discovery(full_id, visual, visual_methods)
+        with self.assertRaisesRegex(ValueError, "fixed test census differs"):
+            verify_discovery(visual_id, full, full_methods)
+
+        with tempfile.TemporaryDirectory() as directory:
+            discovery = Path(directory) / "discovered.txt"
+            xunit = Path(directory) / "focused.xml"
+            for expected_suite, expected_methods, expected_id, wrong_id in (
+                (full, full_methods, full_id, visual_id), (visual, visual_methods, visual_id, full_id)
+            ):
+                discovery.write_text(expected_id + "\n", encoding="utf-8")
+                ET.ElementTree(report([wrong_id])).write(xunit, encoding="utf-8")
+                with self.assertRaises(subprocess.CalledProcessError):
+                    verify_suite(discovery, xunit, expected_suite, expected_methods, {})
 
     def test_fixed_discovery_cannot_shrink_expand_or_repeat_a_method(self):
         _, _, methods = SUITES[1]

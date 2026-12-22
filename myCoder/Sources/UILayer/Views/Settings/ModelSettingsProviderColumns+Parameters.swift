@@ -105,21 +105,6 @@ extension ModelSettingsProviderColumns {
     }
 
 
-    /// - Input: id модели и провайдера.
-    /// - Output: нет.
-    /// - What: запоминает цель и заполняет поля сохранёнными параметрами.
-    /// - Dependencies: `ModelCallParametersStore`.
-    package func openParameters(modelID: String, providerID: String) {
-        parameterModelID = modelID
-        parameterProviderID = providerID
-        let fields = ModelCallParametersStore.parameters(for: modelID).editorFields
-        parameterTemperature = fields.temperature
-        parameterMaxTokens = fields.maxTokens
-        parameterTopP = fields.topP
-        parameterSystemPrompt = fields.systemPrompt
-        parameterError = nil
-    }
-
     /// - Input: нет.
     /// - Output: нет.
     /// - What: очищает все поля параметров.

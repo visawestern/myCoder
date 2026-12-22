@@ -30,7 +30,7 @@ struct ModelSettingsPremiumTests {
     @Test("Model parameters menu opens a real editable panel")
     func parametersActionIsNotEmpty() throws {
         let source = try RepoRoot.modelSettingsSourceText
-        #expect(source.contains("openParameters(modelID: modelID, providerID: providerID)"))
+        #expect(source.contains("openParameters(modelID: modelID, providerID: providerID, defaults: .standard)"))
         #expect(source.contains("ModelCallParametersStore.set"))
         #expect(source.contains("saveParameters"))
     }

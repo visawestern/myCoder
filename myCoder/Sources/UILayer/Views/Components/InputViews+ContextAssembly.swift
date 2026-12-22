@@ -1,5 +1,56 @@
 import SwiftUI
 import AppKit
+import Foundation
+import MyCoderCore
+import MyCoderServices
+
+/// Appearance of the composer and chat journal. Explicit snapshots never use
+/// the app globals; the default retains live theme/language lookups.
+package struct ContextAssemblyAppearance {
+    private let palette: ThemePalette?
+    private let language: AppLanguage?
+
+    package init(theme: AppTheme, language: AppLanguage) {
+        palette = ThemePalette.palette(for: theme)
+        self.language = language
+    }
+
+    private init() {
+        palette = nil
+        language = nil
+    }
+
+    fileprivate static var application: Self { Self() }
+
+    /// - Input: a color token of the injected palette.
+    /// - Output: the corresponding SwiftUI color.
+    /// - What: transforms the same RGB triple used by the application theme.
+    /// - Dependencies: none.
+    fileprivate func color(_ key: KeyPath<ThemePalette, ThemeRGB>) -> Color {
+        let resolved = palette ?? ThemePalette.palette(for: Color.mimo.appThemeNow)
+        let (red, green, blue) = resolved[keyPath: key]
+        return Color(red: red, green: green, blue: blue)
+    }
+
+    /// - Input: a localization key, with optional printf arguments.
+    /// - Output: text rendered in the supplied language.
+    /// - What: uses the fixed language when supplied and the current language otherwise.
+    /// - Dependencies: `LocalizationRuntime.t(_:language:)`.
+    fileprivate func text(_ key: AppLocalizationKey, _ arguments: CVarArg...) -> String {
+        let language = language ?? LocalizationRuntime.currentLanguage
+        let text = LocalizationRuntime.t(key.rawValue, language: language)
+        return arguments.isEmpty ? text : String(format: text, arguments: arguments)
+    }
+
+    /// - Input: elapsed time of one synthetic or ordinary journal action.
+    /// - Output: localized millisecond text.
+    /// - What: matches the existing untyped duration translation.
+    /// - Dependencies: `LocalizationRuntime.t(_:language:)`.
+    fileprivate func duration(_ milliseconds: Int) -> String {
+        let language = language ?? LocalizationRuntime.currentLanguage
+        return String(format: LocalizationRuntime.t("%d ms", language: language), milliseconds)
+    }
+}
 
 /// The composer status line, turned into an upward spoiler over the full
 /// context-assembly journal (user directive 2026-11-07). One line shows what
@@ -11,20 +62,20 @@ package struct ContextAssemblyStatusPanel: View {
     package var isCompiling: Bool = false
     package var currentStage: String = ""
     package var isLoadingMessages: Bool = false
+    private let appearance: ContextAssemblyAppearance
     @State private var isExpanded: Bool
     @State private var expandedEntryID: UUID?
 
     /// `startsExpanded` нужен регрессионному тесту раскладки: раскрытый
     /// журнал не должен увеличивать высоту панели.
-    package init(log: ContextAssemblyLogLogic.Log,
-         isCompiling: Bool = false,
-         currentStage: String = "",
-         isLoadingMessages: Bool = false,
-         startsExpanded: Bool = false) {
+    package init(log: ContextAssemblyLogLogic.Log, isCompiling: Bool = false,
+                 currentStage: String = "", isLoadingMessages: Bool = false,
+                 startsExpanded: Bool = false, appearance: ContextAssemblyAppearance? = nil) {
         self.log = log
         self.isCompiling = isCompiling
         self.currentStage = currentStage
         self.isLoadingMessages = isLoadingMessages
+        self.appearance = appearance ?? .application
         _isExpanded = State(initialValue: startsExpanded)
     }
 
@@ -65,9 +116,9 @@ package struct ContextAssemblyStatusPanel: View {
     private var statusLine: some View {
         if showsJournal {
             header
-                .background(Color.mimo.surface.opacity(0.5))
+                .background(appearance.color(\.surface).opacity(0.5))
                 .overlay(alignment: .top) {
-                    Rectangle().fill(Color.mimo.border.opacity(0.5)).frame(height: 0.5)
+                    Rectangle().fill(appearance.color(\.border).opacity(0.5)).frame(height: 0.5)
                 }
                 // Журнал — всплывающий слой НАД чатом, а не ещё одна строка
                 // в стеке композера (owner report 2026-12-12). Раскрытие не
@@ -85,9 +136,9 @@ package struct ContextAssemblyStatusPanel: View {
                 ProgressView()
                     .controlSize(.small)
                     .scaleEffect(0.7)
-                Text(L.t(AppLocalizationKey.locLoadingMessages))
+                Text(appearance.text(.locLoadingMessages))
                     .interfaceFont(size: 11)
-                    .foregroundColor(Color.mimo.textMuted)
+                    .foregroundColor(appearance.color(\.textMuted))
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12)
@@ -114,15 +165,15 @@ package struct ContextAssemblyStatusPanel: View {
                     Text(headerText)
                         .lineLimit(1)
                         .interfaceFont(size: 11)
-                        .foregroundColor(Color.mimo.textMuted)
+                        .foregroundColor(appearance.color(\.textMuted))
                 }
                 Spacer(minLength: 4)
-                Text(L.t(AppLocalizationKey.locContextActionsCount, log.entries.count))
+                Text(appearance.text(.locContextActionsCount, log.entries.count))
                     .interfaceFont(size: 10)
-                    .foregroundColor(Color.mimo.textMuted)
+                    .foregroundColor(appearance.color(\.textMuted))
                 Image(systemName: isExpanded ? "chevron.down" : "chevron.up")
                     .interfaceFont(size: 9, weight: .semibold)
-                    .foregroundColor(Color.mimo.textMuted)
+                    .foregroundColor(appearance.color(\.textMuted))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 4)
@@ -130,26 +181,26 @@ package struct ContextAssemblyStatusPanel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(HandCursorButtonStyle())
-        .help(log.summary.isEmpty ? L.t(AppLocalizationKey.locContextAssemblyLog) : log.summary)
+        .help(log.summary.isEmpty ? appearance.text(.locContextAssemblyLog) : log.summary)
     }
 
     private var headerText: String {
         if isCompiling {
-            return currentStage.isEmpty ? L.t(AppLocalizationKey.locCompilingPointContext) : currentStage
+            return currentStage.isEmpty ? appearance.text(.locCompilingPointContext) : currentStage
         }
         if !log.summary.isEmpty { return log.summary }
-        return currentStage.isEmpty ? L.t(AppLocalizationKey.locCompilingPointContext) : currentStage
+        return currentStage.isEmpty ? appearance.text(.locCompilingPointContext) : currentStage
     }
 
     /// Всплывающая карточка журнала над строкой состояния. Живёт в overlay,
     /// поэтому не участвует в раскладке нижней панели.
     private var floatingJournal: some View {
         journal
-            .background(Color.mimo.surface)
+            .background(appearance.color(\.surface))
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(
                 RoundedRectangle(cornerRadius: 10)
-                    .stroke(Color.mimo.border, lineWidth: 1)
+                    .stroke(appearance.color(\.border), lineWidth: 1)
             )
             .shadow(color: .black.opacity(0.22), radius: 14, y: 5)
     }
@@ -160,7 +211,8 @@ package struct ContextAssemblyStatusPanel: View {
                 ForEach(log.entries) { entry in
                     ContextAssemblyEntryRow(
                         entry: entry,
-                        isExpanded: expandedEntryID == entry.id
+                        isExpanded: expandedEntryID == entry.id,
+                        appearance: appearance
                     ) {
                         expandedEntryID = expandedEntryID == entry.id ? nil : entry.id
                     }
@@ -181,6 +233,15 @@ package struct ContextAssemblyEntryRow: View {
     package let entry: ContextAssemblyLogLogic.Entry
     package var isExpanded: Bool = false
     package let onToggle: () -> Void
+    private let appearance: ContextAssemblyAppearance
+
+    package init(entry: ContextAssemblyLogLogic.Entry, isExpanded: Bool = false,
+                 appearance: ContextAssemblyAppearance? = nil, onToggle: @escaping () -> Void) {
+        self.entry = entry
+        self.isExpanded = isExpanded
+        self.appearance = appearance ?? .application
+        self.onToggle = onToggle
+    }
 
     package var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -191,19 +252,19 @@ package struct ContextAssemblyEntryRow: View {
                         .foregroundColor(statusColor)
                     Text(entry.title)
                         .interfaceFont(size: 11, weight: .medium)
-                        .foregroundColor(Color.mimo.textPrimary)
+                        .foregroundColor(appearance.color(\.textPrimary))
                     Text(statusLabel)
                         .interfaceFont(size: 10)
                         .foregroundColor(statusColor)
                     Spacer(minLength: 4)
                     if let duration = entry.durationMilliseconds {
-                        Text(L.t("%d ms", duration))
+                        Text(appearance.duration(duration))
                             .interfaceFont(size: 10)
-                            .foregroundColor(Color.mimo.textMuted)
+                            .foregroundColor(appearance.color(\.textMuted))
                     }
                     Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
                         .interfaceFont(size: 8, weight: .semibold)
-                        .foregroundColor(Color.mimo.textMuted)
+                        .foregroundColor(appearance.color(\.textMuted))
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 3)
@@ -214,9 +275,9 @@ package struct ContextAssemblyEntryRow: View {
 
             if isExpanded {
                 VStack(alignment: .leading, spacing: 6) {
-                    detail(L.t(AppLocalizationKey.locContextRequestLabel), entry.request)
-                    detail(L.t(AppLocalizationKey.locContextProcessingLabel), entry.processing)
-                    detail(L.t(AppLocalizationKey.locContextResultLabel), entry.result.isEmpty ? "—" : entry.result)
+                    detail(appearance.text(.locContextRequestLabel), entry.request)
+                    detail(appearance.text(.locContextProcessingLabel), entry.processing)
+                    detail(appearance.text(.locContextResultLabel), entry.result.isEmpty ? "—" : entry.result)
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 6)
@@ -234,26 +295,26 @@ package struct ContextAssemblyEntryRow: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
                 .interfaceFont(size: 10, weight: .semibold)
-                .foregroundColor(Color.mimo.textMuted)
+                .foregroundColor(appearance.color(\.textMuted))
             Text(body)
                 .interfaceFont(size: 10, design: .monospaced)
-                .foregroundColor(Color.mimo.textSecondary)
+                .foregroundColor(appearance.color(\.textSecondary))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(6)
-        .background(Color.mimo.codeBg.opacity(0.55))
+        .background(appearance.color(\.codeBg).opacity(0.55))
         .clipShape(RoundedRectangle(cornerRadius: 4))
     }
 
     private var statusLabel: String {
         switch entry.status {
-        case .running: return L.t(AppLocalizationKey.locContextStatusRunning)
-        case .done: return L.t(AppLocalizationKey.locContextStatusDone)
-        case .warning: return L.t(AppLocalizationKey.locContextStatusWarning)
-        case .failed: return L.t(AppLocalizationKey.locContextStatusFailed)
-        case .skipped: return L.t(AppLocalizationKey.locContextStatusSkipped)
+        case .running: return appearance.text(.locContextStatusRunning)
+        case .done: return appearance.text(.locContextStatusDone)
+        case .warning: return appearance.text(.locContextStatusWarning)
+        case .failed: return appearance.text(.locContextStatusFailed)
+        case .skipped: return appearance.text(.locContextStatusSkipped)
         }
     }
 
@@ -269,11 +330,11 @@ package struct ContextAssemblyEntryRow: View {
 
     private var statusColor: Color {
         switch entry.status {
-        case .running: return Color.mimo.brand
+        case .running: return appearance.color(\.brand)
         case .done: return Color.mimo.success
         case .warning: return Color.mimo.warning
         case .failed: return Color.mimo.error
-        case .skipped: return Color.mimo.textMuted
+        case .skipped: return appearance.color(\.textMuted)
         }
     }
 }

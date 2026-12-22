@@ -109,6 +109,46 @@ struct AppStateSessionsTests {
         #expect(state.sessions.contains { $0.id == titled })
     }
 
+    @Test("Подготовка чата сохраняет его в БД проекта до выбора и потом переиспользует")
+    func prepareProjectSessionBeforeSelection() throws {
+        try #require(TestRunDetector.isRunningTests)
+        let defaults = TestDefaults("project-session-bootstrap")
+        var settings = AppSettings()
+        settings.indexRepositories = false
+        settings.save(to: defaults)
+        let db = DatabaseManager.createInMemory()
+        let state = AppState(defaults: defaults, databaseBridge: DatabaseBridge(db: db))
+        try #require(!state.settings.indexRepositories)
+
+        let path = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bootstrap-project-\(UUID().uuidString)").path
+        let workspace = Workspace(name: "Fixture project", path: path, branch: "fixture-branch")
+        let owner = ChatSession.normalizedPath(path)
+        try db.insertProject(id: owner, name: workspace.name, path: path)
+        state.workspaces = [workspace]
+        state.selectedWorkspace = workspace
+        #expect(state.projectFileIndexWatcher == nil)
+        #expect(try db.getSessionsByProject(projectId: owner).isEmpty)
+
+        let title = "Проверка записи"
+        let mode = state.contextMode.rawValue
+        let id = try #require(state.prepareLocalSessionForSend(title: title))
+        let row = try #require(try db.getSessionsByProject(projectId: owner).first)
+        #expect(row.id == id && row.projectId == owner)
+        #expect(row.title == title && row.directory == path && row.branch == workspace.branch)
+        #expect(row.contextMode == mode)
+        #expect(state.selectedSessionID == nil)
+        let prepared = try #require(state.sessions.first { $0.id == id })
+
+        state.selectedSession = prepared
+        #expect(state.prepareLocalSessionForSend(title: "Другая строка") == id)
+        #expect(state.selectedSessionID == id)
+        let afterReuse = try db.getSessionsByProject(projectId: owner)
+        #expect(afterReuse.map(\.id) == [id])
+        #expect(afterReuse.first?.title == title)
+        #expect(!FileManager.default.fileExists(atPath: path))
+    }
+
     // MARK: - applySessionPlan
 
     @Test("applySessionPlan: сообщения сервера применяются")
