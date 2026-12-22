@@ -90,13 +90,6 @@ extension ChatPanelView {
     ///   `ExpectedTaskStore`, `sendDirectly`, `loadSessionMessages`,
     ///   `reloadModelRouting`, `syncBackgroundActivity`.
     package func handleViewAppear() {
-        appState.uiServices.paste.register(store: attachmentStore) { text in
-            if messageText.isEmpty {
-                messageText = text
-            } else {
-                messageText += text
-            }
-        }
         messageQueue.setOnDiscard { queued in
             settleQueuedDirective(queued, as: .cancelled)
         }

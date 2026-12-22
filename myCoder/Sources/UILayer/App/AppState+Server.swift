@@ -99,20 +99,30 @@ extension AppState {
         }
     }
 
-    /// - Input: нет.
-    /// - Output: нет.
-    /// - What: запрашивает провайдеров у сервера, сохраняет каталог и обновляет состояние.
-    /// - Dependencies: `mimoClient.providers`, `ServerProviderCatalogStore`, `MainActor.run`.
+    /// - Input: none.
+    /// - Output: none.
+    /// - What: publishes a catalogue only to the window and client that requested it.
+    /// - Dependencies: mimoClient.providers, serverConnectionEnabled, ServerProviderCatalogStore.
     package func loadModelsFromServer() async {
+        let client = mimoClient
+        let ownerDefaults = defaults
+        let wasOptedIn = Self.serverConnectionEnabled(defaults: ownerDefaults)
+        // An address can be re-used with a new client. A stopped connection
+        // keeps its client object, so don't revive an opted-in catalogue after Stop.
+        let ownsCatalogue = {
+            self.mimoClient === client && self.defaults === ownerDefaults
+                && (!wasOptedIn || Self.serverConnectionEnabled(defaults: ownerDefaults))
+        }
         do {
-            let providers = try await mimoClient.providers()
-            await MainActor.run {
-                self.serverProviders = providers
-                ServerProviderCatalogStore.save(providers, defaults: self.defaults)
-                self.validateAndReconcileSelections()
-            }
+            let providers = try await client.providers()
+            guard ownsCatalogue() else { return }
+            serverProviders = providers
+            guard ownsCatalogue() else { return }
+            ServerProviderCatalogStore.save(providers, defaults: ownerDefaults)
+            guard ownsCatalogue() else { return }
+            validateAndReconcileSelections()
         } catch {
-           AppLog.append("Failed to load models: \(error)")
+            AppLog.append("Failed to load models: \(error)")
         }
     }
 }

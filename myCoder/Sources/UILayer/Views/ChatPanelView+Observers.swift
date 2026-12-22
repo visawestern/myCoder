@@ -180,6 +180,13 @@ extension ChatPanelView {
             .onAppear {
                 handleViewAppear()
             }
+            .modifier(ChatPanelPasteRegistration(coordinator: appState.uiServices.paste, store: attachmentStore) { text in
+                if messageText.isEmpty {
+                    messageText = text
+                } else {
+                    messageText += text
+                }
+            })
     }
 
     /// The panel must still display the same selected session at delivery.

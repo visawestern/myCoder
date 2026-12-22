@@ -61,20 +61,39 @@ struct ModelRoutingWiringTests {
         #expect(source.contains("recordRouteJournalEntry"))
     }
 
+    private enum UnexpectedPlannerRoute: Error {
+        case defaultCompletion
+    }
+
+    /// - Input: mocked replies with and without search terms.
+    /// - Output: the routed completion alone receives the prompt and controls the result.
+    /// - What: exercises the planner entry point without user settings, skills or network.
+    /// - Dependencies: `TurnContextPlanningService`, isolated temporary skills.
     @Test("Routed planner consumes the injected request and reply", arguments: [false, true])
     func planningServiceUsesInjectedComplete(emptyReply: Bool) async throws {
-        // Even if production stops forwarding the injected closure, do not
-        // allow this test to select a real configured provider.
-        try #require(InternalModelStore().models.isEmpty)
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("routing-planner-\(UUID().uuidString)", isDirectory: true)
+        let skills = root.appendingPathComponent("skills", isDirectory: true)
+        let skill = skills.appendingPathComponent("routing-fixture", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: skill, withIntermediateDirectories: true)
+        try "Synthetic routing skill 20827".write(
+            to: skill.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+
         let capture = PlannerRequestCapture()
         let message = "Locate the synthetic index entry"
         let result = await TurnContextPlanningService.plan(
             message: message,
-            board: ContextBoard(projectPath: "/nonexistent-routing-test", entries: [], builtAt: Date()),
+            board: ContextBoard(projectPath: root.path, entries: [], builtAt: Date()),
             memories: [],
             records: [],
             priorTurns: [],
             ledger: nil,
+            skillsRoot: skills,
+            defaultComplete: { _, _ in
+                Issue.record("The explicit routed completion must not fall back to an internal model")
+                throw UnexpectedPlannerRoute.defaultCompletion
+            },
             complete: { messages in
                 await capture.record(roles: messages.map(\.role), userPrompt: messages.last?.content ?? "")
                 return emptyReply ? "{}" : #"{"terms":["fixture anchor"]}"#
@@ -85,6 +104,7 @@ struct ModelRoutingWiringTests {
         #expect(roles == [["system", "user"]])
         let userPrompt = try #require(prompts.first)
         #expect(userPrompt.contains(message))
+        #expect(userPrompt.contains("Skill routing-fixture: Synthetic routing skill 20827"))
         if emptyReply {
             #expect(result.status == .fallback(reason: "empty internal plan"))
             #expect(result.plan == nil)
