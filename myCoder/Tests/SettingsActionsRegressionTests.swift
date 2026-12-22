@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import myCoder
+import MyCoderTestSupport
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Round 10 — Settings action regressions + localization coverage.
@@ -18,7 +19,7 @@ struct SettingsActionsRegressionTests {
 
     @Test("clearInMemoryState executes without crashing after a normal navigation history")
     func clearAfterNavigation() {
-        let appState = AppState()
+        let appState = AppState(defaults: TestDefaults(#function))
         let w1 = Workspace(id: "w1", name: "A", path: "/tmp/a", tasks: [])
         let w2 = Workspace(id: "w2", name: "B", path: "/tmp/b", tasks: [])
         appState.selectedWorkspace = w1
@@ -31,7 +32,7 @@ struct SettingsActionsRegressionTests {
 
     @Test("clearInMemoryState clears session, workspace, sessions, projects")
     func clearClearsState() {
-        let appState = AppState()
+        let appState = AppState(defaults: TestDefaults(#function))
         appState.selectedWorkspace = Workspace(id: "w1", name: "A", path: "/tmp/a", tasks: [])
         appState.clearInMemoryState()
         #expect(appState.selectedSession == nil)
@@ -41,7 +42,7 @@ struct SettingsActionsRegressionTests {
 
     @Test("clearInMemoryState works when history is empty")
     func clearWithEmptyHistory() {
-        let appState = AppState()
+        let appState = AppState(defaults: TestDefaults(#function))
         appState.selectedSession = ChatSession(id: "s1", title: "Chat")
         #expect(appState.selectedSession != nil)
         appState.clearInMemoryState()
@@ -52,7 +53,7 @@ struct SettingsActionsRegressionTests {
 
     @Test("navigation history stays consistent after a reset")
     func navigationConsistencyAfterReset() {
-        let appState = AppState()
+        let appState = AppState(defaults: TestDefaults(#function))
         appState.selectedWorkspace = Workspace(id: "w1", name: "A", path: "/tmp/a", tasks: [])
         appState.selectedWorkspace = Workspace(id: "w2", name: "B", path: "/tmp/b", tasks: [])
         appState.clearInMemoryState()
@@ -63,11 +64,33 @@ struct SettingsActionsRegressionTests {
 
     @Test("clearInMemoryState does not mutate settings")
     func clearLeavesSettings() {
-        let appState = AppState()
+        let appState = AppState(defaults: TestDefaults(#function))
         let before = appState.settings
         appState.clearInMemoryState()
         #expect(appState.settings.httpProxy == before.httpProxy)
         #expect(appState.settings.language == before.language)
+    }
+
+    @Test("Reset clears tab snapshots in the owning test domain only")
+    func clearOnlyOwningTabPreferences() {
+        let own = TestDefaults(#function)
+        let other = TestDefaults(#function)
+        let appState = AppState(defaults: own)
+        let open = WorkspaceWindowPersistenceScope.primary.key(.openChatTabs)
+        let recent = WorkspaceWindowPersistenceScope.primary.key(.recentlyClosedChatTabs)
+        let openSnapshot = Data("fixture open tabs".utf8)
+        let recentSnapshot = Data("fixture recent tabs".utf8)
+        for defaults in [own, other] {
+            defaults.set(openSnapshot, forKey: open)
+            defaults.set(recentSnapshot, forKey: recent)
+        }
+
+        appState.clearInMemoryState()
+
+        #expect(own.data(forKey: open) == nil)
+        #expect(own.data(forKey: recent) == nil)
+        #expect(other.data(forKey: open) == openSnapshot)
+        #expect(other.data(forKey: recent) == recentSnapshot)
     }
 }
 

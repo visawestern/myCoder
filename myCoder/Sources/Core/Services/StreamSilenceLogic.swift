@@ -171,7 +171,9 @@ package enum StreamSilenceLogic {
                                   socketError: String? = nil) -> String {
         if cancelled { return "cancelled by user" }
         if done { return "EOF after [DONE]" }
-        if let finishReason, !finishReason.isEmpty { return "EOF after finish_reason=\(finishReason)" }
+        if let finish = StreamFinishDiagnostic(providerValue: finishReason) {
+            return "EOF after finish_reason=\(finish.rawValue)"
+        }
         if reconnectRequested { return "reconnect requested by user (socket was still open)" }
         if let socketError { return "connection lost: \(socketError) (treated as interrupted stream)" }
         return "EOF without [DONE] (treated as interrupted stream)"

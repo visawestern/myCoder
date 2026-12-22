@@ -459,7 +459,9 @@ package enum DirectChatStreamer {
                 await MainActor.run { onUpdate(final) }
                 continuationCount += 1
                 lastFragment = part.content
-                let line = "finish=\(part.finishReason ?? "length") continuation=\(continuationCount) bytes=\(byteCount)"
+                let line = StreamFinishDiagnostic.continuationLine(
+                    providerValue: part.finishReason, phase: .continuing,
+                    count: continuationCount, bytes: byteCount)
                 await MainActor.run { onConsole?(line) }
                 let notice = StreamContinuationLogic.noticeText(
                     continuation: continuationCount, characters: combinedContent.count)
@@ -474,8 +476,9 @@ package enum DirectChatStreamer {
 
             // Always deliver the final state, even if the throttle skipped it.
             if cut || continuationCount > 0 {
-                let stop = cut && previousBytes == byteCount ? " no-progress" : ""
-                let line = "finish=\(part.finishReason ?? "DONE") continuations=\(continuationCount) bytes=\(byteCount)\(stop)"
+                let line = StreamFinishDiagnostic.continuationLine(
+                    providerValue: part.finishReason, phase: .finished(noProgress: cut && previousBytes == byteCount),
+                    count: continuationCount, bytes: byteCount)
                 await MainActor.run { onConsole?(line) }
             }
             if let gate = quotaGate, let usage = final.usage {
