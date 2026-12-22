@@ -171,12 +171,12 @@ struct SettingsTabNavigationTests {
 
     @Test("Оркестратор и режимы контекста живут в Agent, а не в Indexing (owner 2026-12-14)")
     func orchestratorNotInIndexing() throws {
-        let indexing = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Settings/IndexingSettingsView.swift")
-        #expect(!indexing.contains("locContextModeOrchestrator"))
-        #expect(!indexing.contains("ContextMode.allCases"))
-        let agent = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Settings/AgentSettingsView.swift")
-        #expect(agent.contains("locContextModeOrchestrator"))
-        #expect(agent.contains("ContextMode.allCases"))
+        #expect(ContextConfigurationPane.forTab(.indexing) == .indexing)
+        guard case .agent(let rows)? = ContextConfigurationPane.forTab(.agent) else {
+            Issue.record("The mode chooser belongs on the Agent tab")
+            return
+        }
+        #expect(rows.map(\.mode) == [.normal, .pointContext, .orchestrator])
     }
 
     @Test("SettingsTab each case has unique id matching rawValue")

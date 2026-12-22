@@ -49,9 +49,19 @@ PY_LOCK
 # SwiftPM компилирует рабочее дерево (включая локальные тесты), а diff
 # сравнивает коммиты. Нельзя засчитать покрытие от правки вне проверяемого SHA.
 verify_coverage_checkout() {
-    local head untracked ignored
+    local head index_hidden untracked ignored
     if ! head="$(git rev-parse --verify 'HEAD^{commit}')" || [ "$head" != "$TARGET" ]; then
         echo "HEAD изменился при проверке покрытия; запусти её заново" >&2
+        return 1
+    fi
+    # git diff can ignore changed on-disk bytes under these index flags.
+    # Refuse them instead of interpreting a silent diff as exact source proof.
+    if ! index_hidden="$(git ls-files --cached -v -- '*.swift' | LC_ALL=C awk '/^[a-zS] / { print }')"; then
+        echo "Не удалось проверить флаги индекса Git для Swift" >&2
+        return 1
+    fi
+    if [ -n "$index_hidden" ]; then
+        echo "В индексе Swift есть assume-unchanged/skip-worktree; отчёт по $TARGET недостоверен" >&2
         return 1
     fi
     if ! git diff --quiet --no-ext-diff --no-textconv --no-renames "$TARGET" -- '*.swift'; then

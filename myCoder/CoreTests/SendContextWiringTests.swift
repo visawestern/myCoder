@@ -32,10 +32,12 @@ struct SendContextWiringTests {
 
     @Test("В настройках есть переключатели трёх режимов контекста")
     func settingsExposeToggle() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Settings/AgentSettingsView.swift")
-        #expect(source.contains("locPointContext"))
-        #expect(source.contains("binding(for: mode)"))
-        #expect(source.contains("ContextMode.allCases"))
+        guard case .agent(let rows)? = ContextConfigurationPane.forTab(.agent) else {
+            Issue.record("The Agent settings tab must contain its context mode rows")
+            return
+        }
+        #expect(rows.map(\.mode) == [.normal, .pointContext, .orchestrator])
+        #expect(rows.map(\.titleKey) == [.locContextModeNormal, .locPointContext, .locContextModeOrchestrator])
     }
 
     @Test("Память проекта загружается перед компиляцией и передаётся в пакет")

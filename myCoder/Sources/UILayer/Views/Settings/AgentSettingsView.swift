@@ -6,6 +6,11 @@ import SwiftUI
 /// the stored settings and their defaults are unchanged.
 package struct AgentSettingsView: View {
     @EnvironmentObject package var appState: AppState
+    package let modeRows: [ContextConfigurationPane.ModeRow]
+
+    package init(modeRows: [ContextConfigurationPane.ModeRow]) {
+        self.modeRows = modeRows
+    }
     /// B3: the banner must disappear the moment a model is assigned, so the
     /// store is observed, not read once.
     /// Модели внутренних запросов (`@Observable`: баннер реагирует на список).
@@ -68,30 +73,6 @@ package struct AgentSettingsView: View {
         )
     }
 
-    /// - Input: `mode` — режим контекста.
-    /// - Output: подпись строки настроек на языке интерфейса.
-    /// - What: три режима из директивы владельца 2026-12-05.
-    /// - Dependencies: таблица локализации.
-    private func title(for mode: ContextMode) -> String {
-        switch mode {
-        case .normal: return L.t(AppLocalizationKey.locContextModeNormal)
-        case .pointContext: return L.t(AppLocalizationKey.locPointContext)
-        case .orchestrator: return L.t(AppLocalizationKey.locContextModeOrchestrator)
-        }
-    }
-
-    /// - Input: `mode` — режим контекста.
-    /// - Output: описание строки настроек.
-    /// - What: объясняет, кто собирает контекст и кто ведёт ход.
-    /// - Dependencies: таблица локализации.
-    private func description(for mode: ContextMode) -> String {
-        switch mode {
-        case .normal: return L.t(AppLocalizationKey.locContextModeNormalDescription)
-        case .pointContext: return L.t(AppLocalizationKey.locPointContextDescription)
-        case .orchestrator: return L.t(AppLocalizationKey.locContextModeOrchestratorDescription)
-        }
-    }
-
     package var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             Text(L.t(AppLocalizationKey.settingsTabAgent))
@@ -103,13 +84,14 @@ package struct AgentSettingsView: View {
                 // точечный, оркестратор. Точечный сам включает внутреннюю
                 // модель, поэтому отдельного переключателя планировщика
                 // больше нет; без модели точечный и оркестратор недоступны.
-                ForEach(ContextMode.allCases, id: \.self) { mode in
+                ForEach(modeRows, id: \.mode) { row in
+                    let mode = row.mode
                     Toggle(isOn: binding(for: mode)) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(title(for: mode))
+                            Text(L.t(row.titleKey))
                                 .interfaceFont(size: 13, weight: .medium)
                                 .foregroundColor(Color.mimo.textPrimary)
-                            Text(description(for: mode))
+                            Text(L.t(row.descriptionKey))
                                 .interfaceFont(size: 11)
                                 .foregroundColor(Color.mimo.textMuted)
                                 .fixedSize(horizontal: false, vertical: true)

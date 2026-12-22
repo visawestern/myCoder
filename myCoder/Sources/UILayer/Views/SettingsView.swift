@@ -110,10 +110,13 @@ package struct SettingsContent: View {
                         PluginsSettingsView()
                     case .commands:
                         CommandsSettingsView()
-                    case .indexing:
-                        IndexingSettingsView()
-                    case .agent:
-                        AgentSettingsView()
+                    case .indexing, .agent:
+                        if let pane = ContextConfigurationPane.forTab(appState.settingsTab) {
+                            switch pane {
+                            case .indexing: IndexingSettingsView()
+                            case .agent(let rows): AgentSettingsView(modeRows: rows)
+                            }
+                        }
                     case .storage:
                         StorageSettingsView()
                     case .usage:

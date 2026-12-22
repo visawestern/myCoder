@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from verify_parallel_series import execute_series, Incomplete, inspect_report, run_driver
+from verify_parallel_series import check_checkout, execute_series, Incomplete, inspect_report, run_driver
 
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -72,6 +72,12 @@ else:
         f"Test Case '-[{module}.Demo testSync]' {outcome} (0.001 seconds).\n"
     )
 print("watchdog: child-log-sha256 " + sha256(log.read_bytes()).hexdigest())
+if "--disable-xctest" in sys.argv:
+    assert os.environ.get("WATCHDOG_SERIES_SWIFT_XUNIT") == "1"
+    if report.exists():
+        print("watchdog: child-xunit-sha256 " + sha256(report.read_bytes()).hexdigest())
+else:
+    assert os.environ.get("WATCHDOG_SERIES_SWIFT_XUNIT") == "0"
 print("watchdog: command exited code=0 elapsed=0s")
 """
 
@@ -158,6 +164,50 @@ class ParallelSeriesTests(unittest.TestCase):
         self.assertEqual(result["status"], "incomplete")
         self.assertEqual(len(result["attempts"]), 1)
 
+    def test_driver_never_removes_xml_planted_during_discovery(self):
+        scripts = self.root / "scripts"
+        actual_watchdog = SCRIPTS / "test-watchdog.sh"
+        # Exercise the actual driver and watchdog safely: no process-table
+        # scanning, real Swift, or waiting on host-owned processes.
+        self.command_file(scripts / "test-watchdog.sh", f"""#!/bin/bash
+pgrep() {{ return 1; }}
+sleep() {{ command sleep 0.02; }}
+source {str(actual_watchdog)!r} "$@"
+""")
+        child_or_plant = r"""
+if "--disable-xctest" in args:
+    (Path(".build") / "swift-child-ran").touch()
+    report = Path(args[args.index("--xunit-output") + 1])
+    report.write_text(
+        '<testsuites><testsuite name="TestResults" tests="1" skipped="0" failures="0" errors="0">'
+        '<testcase classname="FixtureTests.Demo" name="asyncTest()" time="0.001"/>'
+        '</testsuite></testsuites>'
+    )
+    print("◇ Test asyncTest() started.\n✔ Test asyncTest() passed after 0.001 seconds.")
+    raise SystemExit(0)
+if "--disable-swift-testing" in args:
+    print("Test Case '-[FixtureTests.Demo testSync]' started.")
+    print("Test Case '-[FixtureTests.Demo testSync]' passed (0.001 seconds).")
+    raise SystemExit(0)
+if args[:3] == ["test", "list", "--skip-build"]:
+    attempt = Path("logs/test-parallel-series") / os.environ["MYCODER_NATIVE_SERIES_ATTEMPT"]
+    (attempt / "report/chunk-0001.xml").write_bytes(b"pre-existing fixture receipt\n")
+"""
+        self.command_file(self.root / ".build/bin/swift",
+                          SWIFT.replace("args = sys.argv[1:]", "args = sys.argv[1:]\n" + child_or_plant, 1))
+        self.git("add", str(scripts / "test-watchdog.sh"))
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "-c", "commit.gpgSign=false", "commit", "-qm", "exercise actual owned watchdog")
+        self.sha = self.git("rev-parse", "HEAD")
+
+        archive, result = self.series()
+        self.assertEqual(result["status"], "incomplete", result)
+        self.assertEqual(len(result["attempts"]), 1)
+        report = archive / "attempt-01/report"
+        self.assertEqual((report / "chunk-0001.xml").read_bytes(), b"pre-existing fixture receipt\n")
+        self.assertIn("owned series output already exists", (report / "chunk-0001.watchdog").read_text())
+        self.assertFalse((self.root / ".build/swift-child-ran").exists())
+
     def test_dirty_or_wrong_checkout_has_terminal_failure_without_launch(self):
         def no_launch(*_args):
             self.fail("preflight must not start tests")
@@ -169,6 +219,82 @@ class ParallelSeriesTests(unittest.TestCase):
         _, result = self.series(no_launch)
         self.assertEqual(result["status"], "incomplete")
         self.assertIn("not clean", result["reason"])
+
+    def test_ignored_swiftpm_inputs_are_not_part_of_the_attested_sha(self):
+        exclude = self.root / ".git/info/exclude"
+        with exclude.open("a", encoding="utf-8") as stream:
+            stream.write("/Package@swift-6.3.swift\n/vendor/SQLite.swift/Package@swift-6.3.swift\n")
+        generated = (".build/generated/Allowed.swift", "logs/test-parallel-series/Allowed.swift",
+                     "docs/tmp/Example.swift")
+        for name in generated:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("// not compiled SwiftPM input\n")
+        self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all"), "")
+        check_checkout(self.root, self.sha, os.environ.copy())
+
+        inputs = ("myCoder/CoreTests/tmp/Extra.swift", "myCoder/Sources/Core/tmp/Extra.swift",
+                  "myCoder/Tests/tmp/CaseVariant.SWIFT", "Package@swift-6.3.swift",
+                  "vendor/SQLite.swift/Package@swift-6.3.swift",
+                  "vendor/SQLite.swift/Sources/SQLite/tmp/Extra.swift")
+        for name in inputs:
+            with self.subTest(name=name):
+                path = self.root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("// ignored SwiftPM input, not part of HEAD\n")
+                try:
+                    self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all"), "")
+                    def no_launch(*_args):
+                        self.fail("ignored SwiftPM input must not launch tests")
+
+                    _, result = self.series(no_launch)
+                    self.assertEqual(result["status"], "incomplete")
+                    self.assertEqual(result["attempts"], [])
+                    self.assertIn("ignored SwiftPM input", result["reason"])
+                finally:
+                    path.unlink()
+
+    def test_index_flags_cannot_hide_changed_swiftpm_inputs(self):
+        inputs = {"myCoder/CoreTests/Checked In.swift": ("--assume-unchanged",),
+                  "Package.swift": ("--skip-worktree",),
+                  "vendor/SQLite.swift/Package.swift": ("--skip-worktree", "--assume-unchanged"),
+                  "vendor/SQLite.swift/Sources/SQLite/Checked.swift": ("--assume-unchanged",)}
+        for name in (*inputs, "docs/Reference.swift"):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("// exact tracked content\n")
+        self.git("add", ".")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "-c", "commit.gpgSign=false", "commit", "-qm", "tracked SwiftPM inputs")
+        self.sha = self.git("rev-parse", "HEAD")
+        self.git("update-index", "--assume-unchanged", "docs/Reference.swift")
+        check_checkout(self.root, self.sha, os.environ.copy())
+
+        for name, flags in inputs.items():
+            with self.subTest(name=name, flags=flags):
+                path = self.root / name
+                original = path.read_bytes()
+                for flag in flags:
+                    self.git("update-index", flag, "--", name)
+                path.write_text("// hidden modification, outside HEAD\n")
+                try:
+                    self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all"), "")
+                    index = self.git("ls-files", "-v", "--", name)
+                    self.assertIn(index[0], "hSs")
+
+                    def no_launch(*_args):
+                        self.fail("Git-hidden SwiftPM input must not start tests")
+
+                    _, result = self.series(no_launch)
+                    self.assertEqual(result["status"], "incomplete")
+                    self.assertEqual(result["attempts"], [])
+                    self.assertIn("Git index flags", result["reason"])
+                    self.assertEqual(self.git("ls-files", "-v", "--", name), index)
+                finally:
+                    path.write_bytes(original)
+                    for flag in flags:
+                        self.git("update-index", "--no-" + flag[2:], "--", name)
+                check_checkout(self.root, self.sha, os.environ.copy())
 
     def test_preflight_between_attempts_has_terminal_result(self):
         real_git = shutil.which("git")
@@ -251,6 +377,36 @@ exec '{real_git}' "$@"
                 _, result = self.series(invalidate)
                 self.assertEqual(result["status"], "incomplete", result)
                 self.assertEqual(len(result["attempts"]), 1)
+
+    def test_valid_xunit_from_an_earlier_attempt_cannot_replace_current_receipt(self):
+        watchdog = self.root / "scripts/test-watchdog.sh"
+        source = watchdog.read_text()
+        marker = '    log.write_text("↷ Test asyncTest() skipped.'
+        insert = source.index(marker)
+        watchdog.write_text(source[:insert] + """
+    number = os.environ["MYCODER_NATIVE_SERIES_ATTEMPT"][-2:]
+    report.write_text(report.read_text().replace('time="0.001"', 'time="0.' + number + '"'))
+""" + source[insert:])
+        self.git("add", str(watchdog))
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "-c", "commit.gpgSign=false", "commit", "-qm", "distinct xUnit per fixture attempt")
+        self.sha = self.git("rev-parse", "HEAD")
+
+        def replace_with_prior_xml(root, attempt, env):
+            code = run_driver(root, attempt, env)
+            self.assertEqual(code, 0)
+            if attempt.name == "attempt-02":
+                current, = (attempt / "report").glob("chunk-*.xml")
+                prior, = (attempt.parent / "attempt-01/report").glob("chunk-*.xml")
+                self.assertIn(b'time="0.02"', current.read_bytes())
+                self.assertIn(b'time="0.01"', prior.read_bytes())
+                current.write_bytes(prior.read_bytes())
+            return code
+
+        _, result = self.series(replace_with_prior_xml)
+        self.assertEqual(result["status"], "incomplete", result)
+        self.assertEqual([item["status"] for item in result["attempts"]], ["passed", "incomplete"])
+        self.assertIn("watchdog", result["reason"])
 
     def test_interrupt_records_current_attempt_and_keeps_earlier_evidence(self):
         def interrupt(root, attempt, env):
@@ -379,6 +535,44 @@ time.sleep(5)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(log.read_bytes(), b"fixture")
         self.assertIn(f"watchdog: child-log-sha256 {sha256(b'fixture').hexdigest()}", result.stdout)
+
+    def test_actual_scoped_watchdog_binds_its_swift_xunit_and_refuses_redirect(self):
+        wrapper = 'pgrep() { exit 90; }; sleep() { command sleep 0.02; }; source "$@"'
+        report = self.root / "logs/test-parallel-series" / ("a" * 32) / "attempt-01/report"
+        report.mkdir(parents=True)
+        for case, success in (("present", True), ("missing", False), ("linked", False), ("foreign", False)):
+            with self.subTest(case=case):
+                log = (self.root / ".build/foreign.log" if case == "foreign"
+                       else report / f"chunk-{1 + ('present', 'missing', 'linked').index(case):04d}.log")
+                expected = log.with_suffix(".xml")
+                fixture = b"<testsuites/>"
+                if case in {"present", "foreign"}:
+                    command = [sys.executable, "-c",
+                               "from pathlib import Path; import sys; Path(sys.argv[1]).write_bytes(b'<testsuites/>'); print('fixture')",
+                               str(expected)]
+                else:
+                    command = ["printf", "fixture"]
+                if case == "linked":
+                    unrelated = self.root / ".build/unrelated.xml"
+                    unrelated.write_bytes(fixture)
+                    expected.symlink_to(unrelated)
+                env = {**os.environ, "WATCHDOG_SWEEP_ORPHANS": "0", "WATCHDOG_SERIES_SWIFT_XUNIT": "1",
+                       "WATCHDOG_LOG": str(log)}
+                result = subprocess.run(
+                    ["bash", "-c", wrapper, "fixture", str(SCRIPTS / "test-watchdog.sh"), *command],
+                    cwd=self.root, env=env, capture_output=True, text=True, timeout=5,
+                )
+                self.assertEqual(result.returncode, 0 if success else 1, result.stdout + result.stderr)
+                if success:
+                    self.assertIn("watchdog: child-xunit-sha256 " + sha256(fixture).hexdigest(), result.stdout)
+                    self.assertIn("watchdog: command exited code=0", result.stdout)
+                else:
+                    self.assertNotIn("watchdog: child-xunit-sha256", result.stdout)
+                    self.assertNotIn("watchdog: command exited code=0", result.stdout)
+                    if case in {"linked", "foreign"}:
+                        self.assertFalse(log.exists(), "rejected child must not start")
+                    if case == "foreign":
+                        self.assertFalse(expected.exists())
 
     def test_outer_timeout_only_signals_its_own_driver_process_group(self):
         (self.root / "scripts/test-parallel.sh").write_text(

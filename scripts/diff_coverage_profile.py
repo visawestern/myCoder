@@ -29,10 +29,10 @@ def artifact(path):
 
 def receipt(root, target, profile, binary):
     return {
-        # v1 allowed a pruned graph; v2 did not check ignored Swift sources.
-        # Neither can attest a new report when reused, even if the ignored
-        # source has since been removed and the old profile/binary still match.
-        "version": 3,
+        # v1 allowed a pruned graph, v2 missed ignored sources, and v3
+        # could miss tracked Swift edits hidden by Git index flags.
+        # A fresh run must establish all three checkout guarantees.
+        "version": 4,
         "swiftpm_graph": "unscoped",
         "checkout": str(root.resolve(strict=True)),
         "commit": target,

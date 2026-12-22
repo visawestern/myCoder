@@ -288,7 +288,9 @@ run_chunk() {
     scoped_env=("TMPDIR=$chunk_tmp/" "MYCODER_TEST_TMP=$chunk_tmp"
         "WATCHDOG_LOG=$OUT/chunk-$chunk.log" "WATCHDOG_STALL=$STALL" "WATCHDOG_TIMEOUT=$TIMEOUT")
     if [ -n "${series_attempt:-}" ]; then
-        scoped_env+=("WATCHDOG_SWEEP_ORPHANS=0")
+        local bind_xunit=0
+        if [ "$only" = "--disable-xctest" ]; then bind_xunit=1; fi
+        scoped_env+=("WATCHDOG_SWEEP_ORPHANS=0" "WATCHDOG_SERIES_SWIFT_XUNIT=$bind_xunit")
     fi
     if [ "$only" = "--disable-xctest" ] && [ -n "${swift_testing_width:-}" ]; then
         scoped_env+=("SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=$swift_testing_width")
@@ -302,8 +304,9 @@ run_chunk() {
 run_attempt() {
     local chunk="$1" xml="$OUT/chunk-$1.xml" chunk_tmp="$3"
     if [ "$2" = "swift-testing" ]; then
-        # Do not accept a report left by a prior attempt.
-        if ! rm -f -- "$xml"; then
+        # Ordinary reruns clear an old report. The private series watchdog
+        # instead refuses and preserves any pre-existing artifact.
+        if [ -z "${series_attempt:-}" ] && ! rm -f -- "$xml"; then
             echo "Не удалось очистить отчёт Swift Testing." >"$OUT/chunk-$chunk.log"
             echo 1 >"$OUT/chunk-$chunk.exit"
             return

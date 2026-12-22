@@ -325,13 +325,14 @@ struct LocalQueryPlannerTests {
         let appSource = try RepoRoot.appStateSourceText
         #expect(appSource.contains("var isLocalQueryPlannerEnabled: Bool"))
 
-        let settingsSource = try RepoRoot.sourceText(
-            "myCoder/Sources/UILayer/Views/Settings/AgentSettingsView.swift"
-        )
-        // Планировщик больше не отдельный переключатель: его включает режим
-        // контекста (точечный/оркестратор) — директива 2026-12-05.
-        #expect(settingsSource.contains("ContextMode.allCases"))
-        #expect(settingsSource.contains("binding(for: mode)"))
+        // The chooser exposes the two modes that already include planning,
+        // not a separate local-planner switch (owner 2026-12-05).
+        guard case .agent(let rows)? = ContextConfigurationPane.forTab(.agent) else {
+            Issue.record("The planner-enabled modes belong on the Agent tab")
+            return
+        }
+        let plannerModes = rows.map(\.mode).filter(ContextModeLogic.usesInternalPlanner)
+        #expect(plannerModes == [.pointContext, .orchestrator])
 
         let chatSource = try RepoRoot.chatPanelSourceText
         #expect(chatSource.contains("isLocalQueryPlannerEnabled"))

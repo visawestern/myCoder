@@ -13,6 +13,7 @@ import unittest
 from unittest.mock import patch
 
 import verify_test_defaults as guard
+import test_verify_parallel_series as shard_fixture
 
 
 class TestDefaultsGuardTests(unittest.TestCase):
@@ -39,6 +40,23 @@ class TestDefaultsGuardTests(unittest.TestCase):
                 text=True, timeout=10,
             )
 
+    def test_preference_names_never_follow_symlinked_directories_or_files(self):
+        for part in ("Library", "Library/Preferences", "Library/Preferences/ByHost",
+                     "Library/Preferences/synthetic.plist"):
+            with self.subTest(part=part), tempfile.TemporaryDirectory(prefix="mc-pref-link-") as folder:
+                scratch = Path(folder)
+                profile, outside = scratch / "profile", scratch / "outside"
+                profile.mkdir()
+                outside.mkdir()
+                link = profile / part
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(outside, target_is_directory=True)
+                with patch.object(guard.subprocess, "run", return_value=SimpleNamespace(stdout="")) as defaults:
+                    with self.assertRaisesRegex(ValueError, "перенаправлен|является ссылкой"):
+                        guard.preference_residues(profile)
+                    defaults.assert_not_called()
+                self.assertEqual(list(outside.iterdir()), [])
+
     def test_a_failing_defaults_probe_cannot_be_seen_as_empty(self):
         with patch.object(guard.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "defaults")):
             with self.assertRaises(subprocess.CalledProcessError):
@@ -46,29 +64,38 @@ class TestDefaultsGuardTests(unittest.TestCase):
 
     def run_verified(self, observations, exit_codes=(0, 0)):
         output = StringIO()
-        root = Path("/synthetic-checkout")
         env = dict.fromkeys(guard.OPT_INS, "1")
-        with contextlib.redirect_stdout(output), patch.dict(os.environ, env), \
-                patch.object(guard, "preference_residues", side_effect=observations), \
-                patch.object(guard.subprocess, "run", side_effect=[
-                    SimpleNamespace(returncode=code) for code in exit_codes
-                ]) as command, patch.object(guard.time, "sleep"):
-            try:
-                guard.verify(Path("/synthetic-home"), root)
-            except ValueError as error:
-                return command, output.getvalue(), str(error)
+        modes = [{"automatic_sha256": "f", "automatic_count": 42, "evidence_sha256": {}} if not code else
+                 ValueError(f"код выхода {code}") for code in exit_codes]
+        with tempfile.TemporaryDirectory(prefix="mc-defaults-verify-") as root_path:
+            root = Path(root_path).resolve()
+            with contextlib.redirect_stdout(output), patch.dict(os.environ, env), \
+                    patch.object(guard, "preference_residues", side_effect=observations), \
+                    patch.object(guard, "inspect_normal", return_value={"evidence_sha256": {}}), \
+                    patch.object(guard.series_proof, "inspect_report", return_value={"evidence_sha256": {}}), \
+                    patch.object(guard, "execute_mode", side_effect=modes) as command, \
+                    patch.object(guard.series_proof, "command", return_value="a" * 40), \
+                    patch.object(guard.series_proof, "check_checkout"), \
+                    patch.object(guard.series_proof, "native_host", return_value={"synthetic": True}), \
+                    patch.object(guard.time, "sleep"):
+                try:
+                    guard.verify(Path("/synthetic-home"), root)
+                except ValueError as error:
+                    return command, output.getvalue(), str(error)
         return command, output.getvalue(), None
 
     def test_clean_both_runs_use_full_entry_points_and_disable_opt_ins(self):
         command, output, error = self.run_verified([set()] * 12)
         self.assertIsNone(error)
-        self.assertEqual([call.args[0] for call in command.call_args_list], [
-            ["/synthetic-checkout/scripts/run-tests-only.sh", "--all"],
-            ["/synthetic-checkout/scripts/test-parallel.sh"],
+        self.assertEqual([call.args[2:4] for call in command.call_args_list], [
+            ("scripts/run-tests-only.sh", ["--all"]),
+            ("scripts/test-parallel.sh", []),
         ])
         for call in command.call_args_list:
-            self.assertEqual(call.kwargs["cwd"], Path("/synthetic-checkout"))
-            self.assertTrue(set(guard.OPT_INS).isdisjoint(call.kwargs["env"]))
+            env = call.args[4]
+            self.assertTrue((set(guard.OPT_INS) - {"WATCHDOG_SWEEP_ORPHANS"}).isdisjoint(env))
+            self.assertEqual(env["WATCHDOG_SWEEP_ORPHANS"], "0")
+            self.assertEqual(env["GIT_ALLOW_PROTOCOL"], "file")
         self.assertEqual(output.count("0 тестовых доменов"), 4)
 
     def test_inherited_qa_and_artifact_paths_cannot_change_either_run(self):
@@ -88,7 +115,7 @@ class TestDefaultsGuardTests(unittest.TestCase):
         self.assertIsNone(error)
         self.assertEqual(command.call_count, 2)
         for call in command.call_args_list:
-            env = call.kwargs["env"]
+            env = call.args[4]
             self.assertEqual(env["DEVELOPER_DIR"], "/synthetic/Swift")
             self.assertEqual(set(overrides).intersection(env), set())
 
@@ -215,6 +242,132 @@ class TestDefaultsGuardTests(unittest.TestCase):
                         self.assertFalse(Path(storage).exists())
                     self.assertEqual(list(caller_tmp.iterdir()), [])
                     self.assertEqual(list(caller_storage.iterdir()), [])
+
+    def test_real_shell_entry_points_require_full_evidence_and_keep_existing_logs(self):
+        # The actual wrappers run; only Swift/watchdog and domain reads use
+        # deterministic synthetic fixtures. This is not a macOS receipt.
+        normal_swift = r"""
+if "--scratch-path" in sys.argv and "normal" in Path(sys.argv[sys.argv.index("--scratch-path") + 1]).parts:
+    args = sys.argv[1:]
+    build = Path(args[args.index("--scratch-path") + 1])
+    assert os.environ["WATCHDOG_SWEEP_ORPHANS"] == "0"
+    assert "MYCODER_NATIVE_SERIES_ATTEMPT" not in os.environ
+    if args[:3] == ["test", "list", "--skip-build"]:
+        assert (build / "marker").is_file()
+        print("FixtureTests.Demo/testSync")
+        print("FixtureTests.Demo/asyncTest()/Tests/Demo.swift:42:10")
+        print("myCoderManualTests.Excluded/manual()")
+        if Path(".build/mode").read_text() == "different-revision":
+            import subprocess
+            Path("Package.swift").write_text("// second isolated fixture revision\n")
+            subprocess.run(["git", "add", "Package.swift"], check=True)
+            subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                            "-c", "commit.gpgSign=false", "commit", "-qm", "drift"], check=True)
+        raise SystemExit(0)
+    assert args[:4] == ["test", "--jobs", "8", "--disable-sandbox"], args
+    assert args[args.index("--skip") + 1] == r"^myCoderManualTests\."
+    xunit = Path(args[args.index("--xunit-output") + 1])
+    build.mkdir()
+    (build / "marker").touch()
+    mode = Path(".build/mode").read_text()
+    print("Test Case '-[FixtureTests.Demo testSync]' started.")
+    if mode != "torn-normal":
+        print("Test Case '-[FixtureTests.Demo testSync]' passed (0.001 seconds).")
+    if mode != "missing-normal":
+        xunit.with_name(xunit.stem + "-swift-testing.xml").write_text(
+            '<testsuites><testsuite name="TestResults" tests="1" skipped="0" failures="0" errors="0">'
+            '<testcase classname="FixtureTests.Demo" name="asyncTest()" time="0.001"/>'
+            '</testsuite></testsuites>'
+        )
+    raise SystemExit(0)
+"""
+        # Insert after common fixture's imports and environment assertions;
+        # all other operations run exactly the parallel-series fixture.
+        swift_source = shard_fixture.SWIFT.replace("args = sys.argv[1:]", normal_swift + "\nargs = sys.argv[1:]", 1)
+        script_path = Path(__file__).resolve().parent
+        scenarios = ("complete", "missing-normal", "torn-normal", "missing-parallel", "different-inventory",
+                     "rewritten-normal", "different-revision", "late-removal-parallel", "late-change-parallel")
+        for mode in scenarios:
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory(prefix="mc-defaults-evidence-") as folder:
+                root = Path(folder).resolve()
+                scripts = root / "scripts"
+                scripts.mkdir()
+                for name in ("run-tests-only.sh", "test-parallel.sh"):
+                    shutil.copy2(script_path / name, scripts)
+                (scripts / "finish_test_defaults.py").write_text("pass\n")
+                watchdog = scripts / "test-watchdog.sh"
+                watchdog.write_text(shard_fixture.WATCHDOG.replace(
+                    'print("watchdog: child-log-sha256 ',
+                    'if Path(".build/mode").read_text() == "missing-parallel" and "--disable-xctest" in sys.argv:\n'
+                    '    report.unlink()\n'
+                    'if Path(".build/mode").read_text() == "rewritten-normal":\n'
+                    '    normal = report.parent.parent.parent / "normal/normal.log" if "--disable-xctest" in sys.argv else None\n'
+                    '    if normal is not None:\n'
+                    '        normal.write_text(normal.read_text() + "extra log after verification\\n")\n'
+                    'print("watchdog: child-log-sha256 '
+                ))
+                watchdog.chmod(0o755)
+                (root / "Package.swift").write_text("// fixture\n")
+                shutil.copy2(script_path.parent / ".gitignore", root)
+                subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+                subprocess.run(["git", "add", "."], cwd=root, check=True)
+                subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                                "-c", "commit.gpgSign=false", "commit", "-qm", "fixture"], cwd=root, check=True)
+
+                binaries = root / ".build/bin"
+                binaries.mkdir(parents=True)
+                (binaries.parent / "mode").write_text(mode)
+                if mode == "different-inventory":
+                    (binaries.parent / "changed-census").touch()
+                swift = binaries / "swift"
+                swift.write_text(swift_source)
+                swift.chmod(0o755)
+                canonical = root / "logs/test-parallel"
+                canonical.mkdir(parents=True)
+                (canonical / "marker").write_text("keep")
+                options = {"PATH": f"{binaries}:{os.environ['PATH']}", "SHARDS": "1",
+                           "MYCODER_NATIVE_SERIES_ATTEMPT": "foreign/attempt-10", "PAR_IGNORE_LOCK": "1",
+                           "SKIP_BUILD": "1", "WATCHDOG_SWEEP_ORPHANS": "1"}
+                text = StringIO()
+                execute_mode = guard.execute_mode
+
+                def execute_and_alter(root, archive, script, args, env):
+                    proof = execute_mode(root, archive, script, args, env)
+                    if script == "scripts/test-parallel.sh" and mode.startswith("late-"):
+                        xml, = (archive / "attempt-01/report").glob("chunk-*.xml")
+                        if mode == "late-removal-parallel":
+                            xml.unlink()
+                        else:
+                            xml.write_text(xml.read_text().replace('time="0.001"', 'time="0.002"'))
+                    return proof
+
+                with patch.dict(os.environ, options), contextlib.redirect_stdout(text), \
+                        patch.object(guard, "execute_mode", side_effect=execute_and_alter), \
+                        patch.object(guard, "preference_residues", return_value=set()), \
+                        patch.object(guard.time, "sleep"), \
+                        patch.object(guard.series_proof, "native_host", return_value={"synthetic": True}):
+                    if mode == "complete":
+                        guard.verify(root, root)
+                    else:
+                        with self.assertRaises((ValueError, guard.series_proof.Incomplete)):
+                            guard.verify(root, root)
+                receipt, = (root / "logs/test-parallel-series").glob("*/test-defaults-result.json")
+                result = json.loads(receipt.read_text())
+                self.assertEqual((canonical / "marker").read_text(), "keep")
+                if mode == "complete":
+                    self.assertEqual(result["status"], "passed")
+                    self.assertEqual([proof["automatic_count"] for proof in result["runners"]], [2, 2])
+                    self.assertEqual(text.getvalue().count("0 тестовых доменов"), 4)
+                    self.assertTrue((receipt.parent / "normal/normal-swift-testing.xml").is_file())
+                    self.assertTrue((receipt.parent / "attempt-01/report/summary.txt").is_file())
+                else:
+                    self.assertEqual(result["status"], "incomplete")
+                    self.assertTrue(result["reason"])
+                    if mode in {"missing-normal", "torn-normal", "different-revision"}:
+                        self.assertFalse((receipt.parent / "attempt-01").exists())
+                    if mode.startswith("late-"):
+                        self.assertEqual(len(result["runners"]), 2)
+                        self.assertEqual(text.getvalue().count("0 тестовых доменов"), 4)
 
     def test_foundation_home_cannot_write_outside_the_measured_profile(self):
         # Execute harmless stand-in test runners, not the native suite. They

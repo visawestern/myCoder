@@ -119,32 +119,48 @@ struct ModelSwitchCompactionLogicTests {
     }
 
     @Test("Отменённое сжатие не возвращает сводку")
-    func cancelledSummarizationThrows() async {
-        let summarizer = ConversationSummarizer(transport: { _ in
-            try? await Task.sleep(nanoseconds: 200_000_000)
-            return "- summary"
-        })
-        let messages = (0..<4).map { index in
-            Message(role: index % 2 == 0 ? .user : .assistant, content: "turn \(index)", isFinished: true)
-        }
-        let task = Task { try await summarizer.summarize(messages: messages) }
-        task.cancel()
-        await #expect(throws: CancellationError.self) {
-            _ = try await task.value
-        }
+    nonisolated func cancelledSummarizationThrows() async throws {
+        try await expectCancellationDuringTransport { "- summary" }
     }
 
     @Test("Отмена во время запроса даёт отмену, а не ошибку транспорта")
-    func cancellationWinsOverTransportError() async {
-        let summarizer = ConversationSummarizer(transport: { _ in
-            try? await Task.sleep(nanoseconds: 100_000_000)
+    nonisolated func cancellationWinsOverTransportError() async throws {
+        try await expectCancellationDuringTransport {
             throw DirectChatError.transport("connection closed")
-        })
+        }
+    }
+
+    private nonisolated func expectCancellationDuringTransport(
+        reply: @escaping @Sendable () throws -> String
+    ) async throws {
+        let (entered, signalEntry) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let (released, signalRelease) = AsyncStream<Void>.makeStream()
         let messages = (0..<4).map { index in
             Message(role: index % 2 == 0 ? .user : .assistant, content: "turn \(index)", isFinished: true)
         }
-        let task = Task { try await summarizer.summarize(messages: messages) }
+        let task = Task {
+            // Keep the non-Sendable summarizer local to the task that uses it.
+            defer { signalEntry.finish() }
+            let summarizer = ConversationSummarizer(transport: { _ in
+                signalEntry.yield(())
+                var release = released.makeAsyncIterator()
+                _ = await release.next()
+                return try reply()
+            })
+            return try await summarizer.summarize(messages: messages)
+        }
+        defer {
+            task.cancel()
+            signalRelease.finish()
+        }
+
+        // The original immediate cancellation could hit only the preflight
+        // check and never exercise handling of a late reply or transport error.
+        var arrival = entered.makeAsyncIterator()
+        let started = await arrival.next() != nil
+        try #require(started, "The synthetic transport must start before cancellation")
         task.cancel()
+        signalRelease.finish()
         await #expect(throws: CancellationError.self) {
             _ = try await task.value
         }

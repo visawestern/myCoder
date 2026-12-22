@@ -7,63 +7,92 @@ import Foundation
 @MainActor
 @Suite("ForcedSendOrderingLogic")
 struct ForcedSendOrderingLogicTests {
+    @MainActor
+    private final class Recorder {
+        var steps: [String] = []
+        var sentID: String? = "unset"
+    }
+
+    @MainActor
+    private final class HeldTurn {
+        private var continuation: CheckedContinuation<Void, Never>?
+        private(set) var finished = false
+
+        func run(entered: AsyncStream<Void>.Continuation) async {
+            await withCheckedContinuation {
+                continuation = $0
+                entered.yield(())
+                entered.finish()
+            }
+            finished = true
+        }
+
+        func release() {
+            let pending = continuation
+            continuation = nil
+            pending?.resume()
+        }
+    }
+
     @Test("порядок: show → wait → send")
     func order() async {
-        var steps: [String] = []
+        let recorder = Recorder()
         let bubble = await ForcedSendOrderingLogic.run(
-            showUserMessage: { steps.append("show"); return "b1" },
-            abortPreviousTurn: { steps.append("abort") },
-            send: { id in steps.append("send:\(id ?? "nil")") }
+            showUserMessage: { @MainActor @Sendable in
+                recorder.steps.append("show")
+                return "b1"
+            },
+            abortPreviousTurn: { @MainActor @Sendable in recorder.steps.append("abort") },
+            send: { @MainActor @Sendable id in recorder.steps.append("send:\(id ?? "nil")") }
         )
         #expect(bubble == "b1")
-        #expect(steps == ["show", "abort", "send:b1"])
+        #expect(recorder.steps == ["show", "abort", "send:b1"])
     }
 
     @Test("отмена: send не вызывается")
     func cancellation() async {
-        // Task.isCancelled check: run inside a cancelled task
-        var steps: [String] = []
+        let recorder = Recorder()
         let task = Task { @MainActor in
             await ForcedSendOrderingLogic.run(
-                showUserMessage: { steps.append("show"); return "b1" },
-                abortPreviousTurn: { steps.append("abort") },
-                send: { _ in steps.append("send") }
+                showUserMessage: { @MainActor @Sendable in
+                    recorder.steps.append("show")
+                    return "b1"
+                },
+                abortPreviousTurn: { @MainActor @Sendable in
+                    recorder.steps.append("abort")
+                    withUnsafeCurrentTask { $0?.cancel() }
+                },
+                send: { @MainActor @Sendable _ in recorder.steps.append("send") }
             )
         }
-        task.cancel()
-        _ = await task.result
-        // cancellation may or may not be observed; at minimum show+wait happened
-        #expect(steps.contains("show"))
+        let bubble = await task.value
+        #expect(bubble == "b1")
+        #expect(recorder.steps == ["show", "abort"])
     }
 
     @Test("abort: отменяет задачу и не блокирует отправку при hung-задаче")
     func abortCancelsAndDoesNotWaitForTurn() async {
-        // Ход, который игнорирует отмену: continuation отмене не подчиняется,
-        // поэтому ход реально висит, пока тест его не отпустит. Проверка не
-        // зависит от времени (планировщик под полным прогоном растягивает
-        // sleep в разы): abort обязан вернуться, НЕ дождавшись хода.
-        final class Gate {
-            private var continuation: CheckedContinuation<Void, Never>?
-            func wait() async {
-                await withCheckedContinuation { continuation = $0 }
-            }
-            func open() { continuation?.resume() }
+        let (readiness, entered) = AsyncStream<Void>.makeStream()
+        let turn = HeldTurn()
+        let task = Task { @MainActor in await turn.run(entered: entered) }
+        var iterator = readiness.makeAsyncIterator()
+        #expect(await iterator.next() != nil, "the old turn must already be suspended")
+
+        // A broken abort must fail the unfinished assertion, not hang this suite.
+        let watchdog = Task { @MainActor in
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            turn.release()
         }
-        final class Flag { var value = false }
-        let gate = Gate()
-        let finished = Flag()
-        let task: Task<Void, Never> = Task { @MainActor in
-            await gate.wait()
-            finished.value = true
-        }
+        defer { watchdog.cancel() }
+
+        // Cancellation does not open the continuation. Abort must return before release.
         await ForcedSendOrderingLogic.abort(task, grace: .milliseconds(50))
-        // Отправка уже продолжает работу, а ход ещё жив.
-        #expect(!finished.value)
+        #expect(!turn.finished)
         #expect(task.isCancelled)
-        // Отпускаем ход, чтобы он не тек в другие тесты.
-        gate.open()
-        _ = await task.value
-        #expect(finished.value)
+
+        turn.release()
+        await task.value
+        #expect(turn.finished)
     }
 
     @Test("abort без задачи — no-op")
@@ -73,13 +102,13 @@ struct ForcedSendOrderingLogicTests {
 
     @Test("show возвращает nil")
     func nilBubble() async {
-        var sentID: String? = "unset"
+        let recorder = Recorder()
         let bubble = await ForcedSendOrderingLogic.run(
-            showUserMessage: { nil },
-            abortPreviousTurn: {},
-            send: { id in sentID = id }
+            showUserMessage: { @MainActor @Sendable in nil },
+            abortPreviousTurn: { @MainActor @Sendable in },
+            send: { @MainActor @Sendable id in recorder.sentID = id }
         )
         #expect(bubble == nil)
-        #expect(sentID == nil)
+        #expect(recorder.sentID == nil)
     }
 }

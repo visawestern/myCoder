@@ -388,7 +388,7 @@ class DiffCoverageGitTests(unittest.TestCase):
         self.assertEqual(run(SKIP_TESTS="0").returncode, 0)
         proof = json.loads(receipt.read_text())
         self.assertEqual(proof["swiftpm_graph"], "unscoped")
-        self.assertEqual(proof["version"], 3)
+        self.assertEqual(proof["version"], 4)
         proof["version"] = 1
         del proof["swiftpm_graph"]
         receipt.write_text(json.dumps(proof, sort_keys=True) + "\n")
@@ -431,13 +431,40 @@ class DiffCoverageGitTests(unittest.TestCase):
             self.assertEqual(self.git("check-ignore", generated).strip(), generated)
         self.assertEqual(run().returncode, 0)
 
-    def test_receipt_without_ignored_swift_check_cannot_be_reused(self):
+    def test_git_index_hidden_swift_edits_cannot_attest_head(self):
+        run, receipt, profile, binary = self.provenance_fixture()
+        self.assertEqual(run(SKIP_TESTS="0").returncode, 0)
+        artifacts = (receipt, profile, binary)
+        before = [path.read_bytes() for path in artifacts]
+        tracked = self.root / "Measure.swift"
+        original = tracked.read_text()
+        for flag in ("assume-unchanged", "skip-worktree"):
+            self.git("update-index", f"--{flag}", "--", "Measure.swift")
+            try:
+                tracked.write_text("func measure() -> Int { 100 }\n", encoding="utf-8")
+                self.assertEqual(self.git("status", "--porcelain", "--", "Measure.swift").strip(), "")
+                self.assertEqual(self.git("diff", "HEAD", "--", "Measure.swift").strip(), "")
+                for skip in ("0", "1"):
+                    with self.subTest(flag=flag, skip=skip):
+                        result = run(SKIP_TESTS=skip)
+                        self.assert_unreportable_profile(result, "assume-unchanged/skip-worktree")
+                        self.assertNotIn("swift test", result.stdout)
+                        self.assertNotIn("llvm-cov export", result.stdout)
+                        self.assertEqual([path.read_bytes() for path in artifacts], before)
+            finally:
+                tracked.write_text(original, encoding="utf-8")
+                self.git("update-index", f"--no-{flag}", "--", "Measure.swift")
+        self.assertEqual(run().returncode, 0)
+
+    def test_receipt_without_current_checkout_proof_cannot_be_reused(self):
         run, receipt, *_ = self.provenance_fixture()
         self.assertEqual(run(SKIP_TESTS="0").returncode, 0)
         proof = json.loads(receipt.read_text())
-        proof["version"] = 2
-        receipt.write_text(json.dumps(proof, sort_keys=True) + "\n")
-        self.assert_unreportable_profile(run(), "Профиль покрытия не подтверждён")
+        for version in (2, 3):
+            with self.subTest(version=version):
+                proof["version"] = version
+                receipt.write_text(json.dumps(proof, sort_keys=True) + "\n")
+                self.assert_unreportable_profile(run(), "Профиль покрытия не подтверждён")
         self.assertEqual(run(SKIP_TESTS="0").returncode, 0)
         self.assertEqual(run().returncode, 0)
 

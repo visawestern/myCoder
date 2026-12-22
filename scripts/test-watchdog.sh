@@ -19,7 +19,31 @@ set -uo pipefail
 TIMEOUT="${WATCHDOG_TIMEOUT:-1200}"
 STALL="${WATCHDOG_STALL:-240}"
 LOG="${WATCHDOG_LOG:-logs/watchdog-run.log}"
-mkdir -p "$(dirname "$LOG")"
+sweep_orphans="${WATCHDOG_SWEEP_ORPHANS:-1}"
+series_xunit="${WATCHDOG_SERIES_SWIFT_XUNIT:-0}"
+if [ "$series_xunit" = "1" ]; then
+    # Refuse a foreign or stale report before creating logs or launching tests.
+    if [ "$sweep_orphans" != "0" ] ||
+        [[ ! "$LOG" =~ ^/.*/logs/test-parallel-series/[0-9a-f]{32}/attempt-(0[1-9]|10)/report/chunk-[0-9]{4}\.log$ ]]; then
+        echo "watchdog: Swift xUnit requires an owned series report path" >&2
+        exit 1
+    fi
+    owner="${LOG%/*}"
+    for level in report attempt series archive; do
+        if [ ! -d "$owner" ] || [ -L "$owner" ]; then
+            echo "watchdog: invalid owned series directory ($level)" >&2
+            exit 1
+        fi
+        owner="${owner%/*}"
+    done
+    xml="${LOG%.log}.xml"
+    if [ -e "$LOG" ] || [ -L "$LOG" ] || [ -e "$xml" ] || [ -L "$xml" ]; then
+        echo "watchdog: owned series output already exists" >&2
+        exit 1
+    fi
+else
+    mkdir -p "$(dirname "$LOG")"
+fi
 
 descendants() {
     local p
@@ -43,7 +67,6 @@ kill_tree() {
 # An isolated series has its own build and process group. Do not inspect
 # or signal unrelated orphan processes in that mode. Its own child tree
 # is still monitored and terminated on timeout below.
-sweep_orphans="${WATCHDOG_SWEEP_ORPHANS:-1}"
 if [ "$sweep_orphans" != "0" ]; then
     for pid in $(pgrep -f "swift-test|myCoderPackageTests" 2>/dev/null); do
         ppid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
@@ -104,17 +127,43 @@ done
 wait "$run_pid"
 code=$?
 if [ "$sweep_orphans" = "0" ] && [ "$code" = "0" ]; then
-    # Bind the successful child's output before returning control to the
-    # shard driver; the series archiver rechecks the exact file and hash.
-    python3 - "$LOG" <<'PY_LOG' || exit 1
+    # Bind the successful child's own raw receipts before returning control
+    # to the shard driver. Swift xUnit is a sibling, never an external path.
+    python3 - "$LOG" "$series_xunit" <<'PY_LOG' || exit 1
 from hashlib import sha256
+import os
+from pathlib import Path
+import re
+import stat
 import sys
 
-digest = sha256()
-with open(sys.argv[1], "rb") as stream:
-    for block in iter(lambda: stream.read(1024 * 1024), b""):
-        digest.update(block)
-print(f"watchdog: child-log-sha256 {digest.hexdigest()}")
+log = Path(sys.argv[1])
+evidence = [("child-log", log)]
+if sys.argv[2] == "1":
+    parents = log.parents
+    if (len(parents) < 4 or parents[0].name != "report"
+            or not re.fullmatch(r"attempt-(0[1-9]|10)", parents[1].name)
+            or not re.fullmatch(r"[0-9a-f]{32}", parents[2].name)
+            or parents[3].name != "test-parallel-series"
+            or any(parents[index].is_symlink() for index in range(4))
+            or not re.fullmatch(r"chunk-[0-9]{4}\.log", log.name)):
+        sys.exit("watchdog: Swift xUnit path is not owned by an isolated series attempt")
+    evidence.append(("child-xunit", log.with_suffix(".xml")))
+
+proof = []
+for name, path in evidence:
+    digest = sha256()
+    try:
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or (name == "child-xunit" and info.st_size == 0):
+                sys.exit(f"watchdog: invalid receipt {path.name}")
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(block)
+    except OSError as error:
+        sys.exit(f"watchdog: no usable receipt {path.name}: {error.strerror}")
+    proof.append(f"watchdog: {name}-sha256 {digest.hexdigest()}")
+print("\n".join(proof))
 PY_LOG
 fi
 echo "watchdog: command exited code=$code elapsed=$(( $(date +%s) - start ))s"

@@ -33,6 +33,15 @@ HEX_SHA = re.compile(r"[0-9a-f]{40}")
 CHUNK_FILE = re.compile(r"chunk-([0-9]{4})\.count")
 SWIFT_LOCATION = re.compile(r"(\([^()\s/]*\))/[^\r\n]+\.swift:[1-9]\d*:[1-9]\d*$")
 FRAMEWORKS = {"swift-testing", "xctest"}
+# SwiftPM reads these inputs even if they are Git-ignored. Keep the
+# project and vendored package boundaries aligned with diff-coverage.sh.
+# Build and report directories are outside these paths.
+SWIFTPM_INPUT_PATHS = (
+    ":(top,glob,icase)myCoder/**/*.swift",
+    ":(top,glob,icase)Package*.swift",
+    ":(top,glob,icase)vendor/SQLite.swift/Package*.swift",
+    ":(top,glob,icase)vendor/SQLite.swift/Sources/SQLite/**/*.swift",
+)
 XC_START = re.compile(r"^Test Case '(.+?)' started(?:\.| at .+)$")
 XC_END = re.compile(r"^Test Case '(.+?)' (passed|failed|skipped) \(([0-9.]+) seconds\)")
 # Do not inherit live-provider flags, keys, debug fixtures or build bypasses.
@@ -76,8 +85,8 @@ def write_receipt(path, value):
         finally:
             temporary.unlink(missing_ok=True)
 
-def command(args, root, env):
-    return subprocess.run(args, cwd=root, env=env, check=True, text=True,
+def command(args, root, env, *, text=True):
+    return subprocess.run(args, cwd=root, env=env, check=True, text=text,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30).stdout.strip()
 
 
@@ -89,6 +98,17 @@ def check_checkout(root, expected, env):
     status = command(["git", "status", "--porcelain=v1", "--untracked-files=all"], root, env)
     if status:
         raise Incomplete("checkout is not clean")
+    # A clean status can hide changes to tracked compiler input. Git marks
+    # skip-worktree S and lowercases the tag for assume-unchanged under -v.
+    # NUL framing keeps unusual paths from looking like status records.
+    indexed = command(["git", "ls-files", "--cached", "-v", "-z", "--", *SWIFTPM_INPUT_PATHS],
+                      root, env, text=False)
+    if any(re.match(rb"[a-zS] ", row) for row in indexed.split(b"\0")):
+        raise Incomplete("Git index flags hide SwiftPM inputs from checkout verification")
+    ignored = command(["git", "ls-files", "--others", "--ignored", "--exclude-standard",
+                       "--", *SWIFTPM_INPUT_PATHS], root, env)
+    if ignored:
+        raise Incomplete("ignored SwiftPM input is outside the committed checkout")
     if not command(["git", "check-ignore", "logs/test-parallel-series/"], root, env):
         raise Incomplete("series archive must be ignored by git")
 
@@ -208,12 +228,15 @@ def check_watchdog(report, stem, worker, kind, selector):
     private_build = rf"/tmp/mycoder-par\.[A-Za-z0-9]+/{worker}/build"
     start = (start_prefix + re.escape(f"{path} cmd: swift test --skip-build --scratch-path=")
              + private_build + re.escape(command_tail))
-    digest = "watchdog: child-log-sha256 " + file_digest(path)
-    if (len(watchdog) != 4
+    digests = ["watchdog: child-log-sha256 " + file_digest(path)]
+    if kind == "swift-testing":
+        xml = require_file(report / (stem + ".xml"))
+        digests.append("watchdog: child-xunit-sha256 " + file_digest(xml))
+    if (len(watchdog) != len(digests) + 3
             or watchdog[0] != "watchdog: orphan sweep disabled (isolated process group)"
             or not re.fullmatch(start, watchdog[1])
-            or watchdog[2] != digest
-            or not re.fullmatch(r"watchdog: command exited code=0 elapsed=[0-9]+s", watchdog[3])):
+            or watchdog[2:-1] != digests
+            or not re.fullmatch(r"watchdog: command exited code=0 elapsed=[0-9]+s", watchdog[-1])):
         raise Incomplete(f"invalid or mismatched watchdog receipt: {stem}")
 
 
