@@ -107,6 +107,26 @@ package enum DirectChatStreamer {
     /// (owner directive 2026-12-03).
     package static let defaultTimeout: TimeInterval = ChatNetworkTimeouts.noTimeout
 
+    /// - Input: URL, лимит, явная сессия и при необходимости отдельная очередь прокси.
+    /// - Output: сессия для запроса и выбранный прокси, если он есть.
+    /// - What: явная сессия в приоритете; иначе прокси из списка или прямая сессия.
+    /// - Dependencies: ModelProxyRotation, URLSessionConfiguration, URLSession.
+    static func routedSession(
+        for url: URL, timeout: TimeInterval, overrideSession: URLSession?,
+        rotation: ModelProxyRotation? = nil
+    ) -> (URLSession, ModelProxyEndpoint?) {
+        // Do not read the shared rotation when the caller supplies a session.
+        if let overrideSession { return (overrideSession, nil) }
+        if let routed = (rotation ?? .shared).session(
+            for: url, requestTimeout: timeout, resourceTimeout: timeout) {
+            return (routed.session, routed.endpoint)
+        }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = timeout
+        config.timeoutIntervalForResource = timeout
+        return (URLSession(configuration: config), nil)
+    }
+
     /// Stream a chat completion. The callback receives throttled, cumulative
     /// text so the message can be redrawn while tokens arrive; the returned
     /// result is the complete answer for the turn.
@@ -196,22 +216,7 @@ package enum DirectChatStreamer {
             }
         )
 
-        let activeSession: URLSession
-        var proxy: ModelProxyEndpoint?
-        if let session {
-            activeSession = session
-        } else if let routed = ModelProxyRotation.shared.session(
-            for: requestURL, requestTimeout: timeout, resourceTimeout: timeout) {
-            // Список прокси из настроек (owner 2026-12-13): облачные модели
-            // идут по кругу через разные прокси.
-            activeSession = routed.session
-            proxy = routed.endpoint
-        } else {
-            let config = URLSessionConfiguration.ephemeral
-            config.timeoutIntervalForRequest = timeout
-            config.timeoutIntervalForResource = timeout
-            activeSession = URLSession(configuration: config)
-        }
+        let (activeSession, proxy) = routedSession(for: requestURL, timeout: timeout, overrideSession: session)
 
         var combinedContent = ""
         var combinedReasoning = ""

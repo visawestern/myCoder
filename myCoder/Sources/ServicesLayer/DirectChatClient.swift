@@ -440,8 +440,10 @@ package struct URLSessionDirectChatTransport: DirectChatTransport {
     /// - What: облачные модели идут по кругу через прокси из настройки,
     ///   локальные и пустой список — напрямую своей сессией.
     /// - Dependencies: `ModelProxyRotation`.
-    private func routedSession(for url: URL) -> (URLSession, ModelProxyEndpoint?) {
-        if let routed = ModelProxyRotation.shared.session(
+    func routedSession(
+        for url: URL, rotation: ModelProxyRotation = .shared
+    ) -> (URLSession, ModelProxyEndpoint?) {
+        if let routed = rotation.session(
             for: url, requestTimeout: requestTimeout, resourceTimeout: resourceTimeout) {
             return (routed.session, routed.endpoint)
         }

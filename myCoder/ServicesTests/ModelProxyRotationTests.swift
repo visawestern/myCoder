@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
@@ -69,13 +72,61 @@ struct ModelProxyRotationTests {
         #expect(rotation.next(for: remote) == nil)
     }
 
-    @Test("Запросы к моделям берут сессию из списка прокси")
-    func transportsUseRotation() throws {
-        let client = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/DirectChatClient.swift")
-        let streamer = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/DirectChatStreamer.swift")
+    @Test("Сетевые пути используют очередность прокси и правильные лимиты URLSession")
+    func directAndStreamShareRotation() throws {
+        // Resolve sessions only: no data tasks, sockets, settings or live keys.
+        let rotation = ModelProxyRotation(text: "first.invalid:8010\nsecond.invalid:8020")
+        let direct = URLSessionDirectChatTransport(requestTimeout: 17, resourceTimeout: 83)
+        let (directSession, first) = direct.routedSession(for: remote, rotation: rotation)
+        let (streamSession, second) = DirectChatStreamer.routedSession(
+            for: remote, timeout: 61, overrideSession: nil, rotation: rotation)
+        let (reused, again) = direct.routedSession(for: remote, rotation: rotation)
+        #expect(first?.host == "first.invalid")
+        #expect(second?.host == "second.invalid")
+        #expect(again == first)
+        #expect(directSession !== direct.session)
+        #expect(reused === directSession)
+        #expect(directSession.configuration.timeoutIntervalForRequest == 17)
+        #expect(directSession.configuration.timeoutIntervalForResource == 83)
+        #expect(streamSession.configuration.timeoutIntervalForRequest == 61)
+        #expect(streamSession.configuration.timeoutIntervalForResource == 61)
+
+        let (differentBudget, sameProxy) = DirectChatStreamer.routedSession(
+            for: remote, timeout: 62, overrideSession: nil, rotation: rotation)
+        #expect(sameProxy == second)
+        #expect(differentBudget !== streamSession)
+        #expect(differentBudget.configuration.timeoutIntervalForRequest == 62)
+        #expect(differentBudget.configuration.timeoutIntervalForResource == 62)
+    }
+
+    @Test("Явная сессия и локальный адрес не расходуют следующий прокси")
+    func explicitAndLocalStayDirect() throws {
+        let rotation = ModelProxyRotation(text: "first.invalid:8010\nsecond.invalid:8020")
+        let local = try #require(URL(string: "http://127.0.0.1:1"))
+        let transport = URLSessionDirectChatTransport(timeout: 35)
+        let explicit = URLSession(configuration: .ephemeral)
+        let (chosen, unexpectedProxy) = DirectChatStreamer.routedSession(
+            for: remote, timeout: 52, overrideSession: explicit, rotation: rotation)
+        #expect(chosen === explicit)
+        #expect(unexpectedProxy == nil)
+        let (localSession, localProxy) = transport.routedSession(for: local, rotation: rotation)
+        #expect(localSession === transport.session)
+        #expect(localProxy == nil)
+        let (localStream, streamProxy) = DirectChatStreamer.routedSession(
+            for: local, timeout: 52, overrideSession: nil, rotation: rotation)
+        #expect(streamProxy == nil)
+        #expect(localStream.configuration.timeoutIntervalForRequest == 52)
+        #expect(localStream.configuration.timeoutIntervalForResource == 52)
+        #expect(transport.routedSession(for: remote, rotation: rotation).1?.host == "first.invalid")
+        rotation.update(text: "")
+        let (fallback, removedProxy) = transport.routedSession(for: remote, rotation: rotation)
+        #expect(fallback === transport.session)
+        #expect(removedProxy == nil)
+    }
+
+    @Test("Настройки модели обновляют общую очередь прокси")
+    func settingsApplyRotationList() throws {
         let state = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState+Settings.swift")
-        #expect(client.contains("ModelProxyRotation.shared.session("))
-        #expect(streamer.contains("ModelProxyRotation.shared.session("))
         #expect(state.contains("ModelProxyRotation.shared.update(text: newValue.httpProxy)"))
     }
 }

@@ -8,22 +8,83 @@ import Synchronization
 @MainActor
 @Suite("Центр фазы хода")
 struct TurnPhaseCenterTests {
-    @Test("Подготовка, запрос, поток и финал — из одной фазы")
-    func projectsUserVisibleActivity() {
-        let center = TurnPhaseCenter()
+    @Test("The live owner projects active phases, accepts only valid transitions and never revives a retired receipt")
+    func projectsUserVisibleActivity() throws {
         let moment = Date(timeIntervalSince1970: 42)
-        let turn = center.begin(sessionID: "a", assistantID: "message")
-        #expect(center.phase(for: "a") == .preparing)
-        #expect(center.hasActiveTurn)
-        #expect(center.activeSessionIDs == ["a"])
-        #expect(center.move(to: .requesting, for: turn))
-        #expect(center.receive(.text("first"), for: turn, now: moment))
-        #expect(center.phase(for: "a") == .streaming(lastByteAt: moment))
-        #expect(center.label(for: "a") == TurnPhase.streaming(lastByteAt: moment).label)
-        #expect(center.receive(.finished(finishReason: "stop"), for: turn))
-        #expect(center.phase(for: "a") == .finished)
-        #expect(center.label(for: "a") == nil)
-        #expect(!center.hasActiveTurn && center.activeSessionIDs.isEmpty)
+        let all: [TurnPhase] = [
+            .idle, .preparing, .requesting, .streaming(lastByteAt: moment),
+            .awaitingApproval(tool: "question"), .executingTool(tool: "read_file"),
+            .retrying(attempt: 2, at: moment), .finished, .failed(reason: "offline"), .cancelled,
+        ]
+        var acceptedPairs = 0
+        for from in all {
+            for to in all {
+                // The machine table has its own exhaustive test. Verify the
+                // separate ownership rule and observation at the public center.
+                let center = TurnPhaseCenter()
+                let own = center.begin(sessionID: "a", assistantID: "same-row")
+                let sibling = center.begin(sessionID: "b", assistantID: "same-row")
+                try #require(center.receive(.requestStarted, for: sibling))
+                try prepare(from, for: own, in: center)
+                let before: TurnPhase? = from == .idle ? nil : from
+                try #require(center.phase(for: "a") == before)
+                let ownChanges = observePhase(in: center, sessionID: "a")
+                let siblingChanges = observePhase(in: center, sessionID: "b")
+                let activityChanges = Mutex(0)
+                withObservationTracking {
+                    _ = center.activeSessionIDs
+                    _ = center.hasActiveTurn
+                } onChange: {
+                    activityChanges.withLock { $0 += 1 }
+                }
+
+                let shouldAccept = from.isActive && TurnPhaseMachine.canMove(from: from, to: to)
+                let accepted = center.move(to: to, for: own)
+                let expected = shouldAccept ? to : before
+                let active = expected?.isActive == true
+                let pair = "\(from) → \(to)"
+                #expect(accepted == shouldAccept, "\(pair)")
+                #expect(center.phase(for: "a") == expected, "\(pair)")
+                #expect(center.label(for: "a") == expected?.label, "\(pair)")
+                #expect(center.activeSessionIDs == (active ? ["a", "b"] : ["b"]), "\(pair)")
+                #expect(ownChanges.count.withLock { $0 } == (before == expected ? 0 : 1), "\(pair)")
+                #expect(activityChanges.withLock { $0 } == (from.isActive == active ? 0 : 1), "\(pair)")
+                #expect(siblingChanges.count.withLock { $0 } == 0, "\(pair)")
+                #expect(center.turn(for: "b") == sibling && center.phase(for: "b") == .requesting, "\(pair)")
+                center.remove(sessionID: "b")
+                #expect(center.hasActiveTurn == active, "\(pair)")
+                if accepted { acceptedPairs += 1 }
+            }
+        }
+        #expect(acceptedPairs == 39)
+    }
+
+    // Use real center inputs to reach every available source phase. The
+    // effective idle case uses a removed receipt, not an invented live turn.
+    private func prepare(_ phase: TurnPhase, for turn: TurnPhaseCenter.Turn,
+                         in center: TurnPhaseCenter) throws {
+        switch phase {
+        case .idle:
+            center.remove(sessionID: "a")
+        case .preparing:
+            break
+        default:
+            try #require(center.receive(.requestStarted, for: turn))
+            switch phase {
+            case .requesting: break
+            case .streaming(let moment):
+                let byteAt = try #require(moment)
+                try #require(center.receive(.text("fixture"), for: turn, now: byteAt))
+            case .retrying(let attempt, let at):
+                try #require(center.receive(.retryWaiting(attempt: attempt, until: at), for: turn))
+            case .executingTool(let name):
+                try #require(center.receive(.toolStarted(tool: name, arguments: [:], callID: "fixture"), for: turn))
+            case .finished:
+                try #require(center.receive(.finished(finishReason: "stop"), for: turn))
+            default:
+                try #require(center.move(to: phase, for: turn))
+            }
+        }
     }
 
     @Test("Поздние текст, ошибка и финал не меняют текущую попытку с тем же id")
