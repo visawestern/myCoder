@@ -3,12 +3,21 @@ import SwiftUI
 /// Скопировать строку в общий буфер — id чата из меню строки.
 /// Раньше жил private в `SidebarChatRows.swift`; теперь меню общее для
 /// проектного и безпроектного чата, поэтому хелпер тоже общий.
-/// - Input: строка (id чата).
+/// - Input: id чата и операция записи в выбранный буфер.
 /// - Output: none.
 /// - What: заменяет содержимое общего буфера строкой.
 /// - Dependencies: `NSPasteboard`.
-func copyChatIDToClipboard(_ string: String) {
-    let pasteboard = NSPasteboard.general
+@MainActor
+func copyChatIDToClipboard(_ string: String, pasteboard: NSPasteboard = .general,
+                           write: (NSPasteboard, String) -> Void = replaceChatID) {
+    write(pasteboard, string)
+}
+
+/// - Input: целевой буфер и id чата.
+/// - Output: none.
+/// - What: очищает старые форматы и записывает id без преобразований.
+/// - Dependencies: NSPasteboard.
+private func replaceChatID(_ pasteboard: NSPasteboard, _ string: String) {
     pasteboard.clearContents()
     pasteboard.setString(string, forType: .string)
 }

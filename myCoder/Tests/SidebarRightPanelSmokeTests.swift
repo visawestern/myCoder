@@ -231,15 +231,22 @@ struct SidebarRightPanelSmokeTests {
         #expect(menu.contains(".contextMenu"), "меню строится общим модификатором")
     }
 
-    @Test("copyChatIDToClipboard пишет строку в общий буфер")
+    @Test("Копирование id выбирает общий буфер и заменяет старые данные только в целевом буфере")
     func copyChatIDHelperUsesPasteboard() throws {
-        // Хелпер переехал в общий ChatRowMenu.swift вместе с меню.
-        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatRowMenu.swift")
-        let helper = try #require(
-            source.range(of: "func copyChatIDToClipboard"))
-        let body = source[helper.lowerBound...].prefix(500)
-        #expect(body.contains("NSPasteboard.general"))
-        #expect(body.contains("setString"))
+        let id = "Чат-🧭-" + UUID().uuidString
+        var destinations: [NSPasteboard.Name] = []
+        copyChatIDToClipboard(id) { board, text in
+            destinations.append(board.name)
+            #expect(text == id)
+        }
+        #expect(destinations == [NSPasteboard.general.name])
+
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        try #require(board.setData(Data([1]), forType: .rtf))
+        copyChatIDToClipboard(id, pasteboard: board)
+        #expect(board.string(forType: .string) == id)
+        #expect(board.data(forType: .rtf) == nil)
     }
 
     // MARK: - Правая панель
