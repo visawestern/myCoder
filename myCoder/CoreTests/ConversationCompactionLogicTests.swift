@@ -1,3 +1,4 @@
+import Synchronization
 import Testing
 import Foundation
 @testable import MyCoderCore
@@ -5,7 +6,6 @@ import Foundation
 /// Compaction keeps the conversation usable inside a smaller window: earlier
 /// turns are replaced for the model by one factual summary, while the user
 /// still sees the full chat.
-@MainActor
 @Suite("Conversation compaction")
 struct ConversationCompactionLogicTests {
 
@@ -163,10 +163,9 @@ struct ConversationCompactionLogicTests {
 
     @Test("Суммаризатор режет транскрипт по заданному бюджету")
     func summarizerBoundsTheTranscriptByTheRequestedBudget() async throws {
-        final class Box: @unchecked Sendable { var prompt = "" }
-        let box = Box()
+        let captured = Mutex("")
         let summarizer = ConversationSummarizer(transport: { prompt in
-            box.prompt = prompt
+            captured.withLock { $0 = prompt }
             return "- summary"
         })
         let messages = (0..<40).map { index in
@@ -176,10 +175,11 @@ struct ConversationCompactionLogicTests {
         _ = try await summarizer.summarize(messages: messages, maxCharacters: 1_000)
 
         // The newest turn survives, the oldest ones do not.
-        #expect(box.prompt.contains("turn 39 payload"))
-        #expect(!box.prompt.contains("turn 0 payload"))
+        let recorded = captured.withLock { $0 }
+        #expect(recorded.contains("turn 39 payload"))
+        #expect(!recorded.contains("turn 0 payload"))
         // The transcript is bounded; the rest of the prompt is the fixed
         // instruction block.
-        #expect(box.prompt.count < 5_000)
+        #expect(recorded.count < 5_000)
     }
 }

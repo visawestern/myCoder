@@ -1,3 +1,4 @@
+import Synchronization
 import Foundation
 import Testing
 @testable import MyCoderCore
@@ -14,20 +15,18 @@ struct URLSessionProviderProbeTests {
     }
 
     private final class FakeProbeProtocol: URLProtocol {
-        private static let lock = NSLock()
-        private static var scenarios: [String: Scenario] = [:]
-        private static var seenHeaders: [String: [String: String]] = [:]
+        private struct State {
+            var scenarios: [String: Scenario] = [:]
+            var seenHeaders: [String: [String: String]] = [:]
+        }
+        private static let state = Mutex(State())
 
         static func register(host: String, status: Int, body: Data) {
-            lock.lock()
-            scenarios[host] = Scenario(status: status, body: body)
-            lock.unlock()
+            state.withLock { $0.scenarios[host] = Scenario(status: status, body: body) }
         }
 
         static func headers(for host: String) -> [String: String]? {
-            lock.lock()
-            defer { lock.unlock() }
-            return seenHeaders[host]
+            state.withLock { $0.seenHeaders[host] }
         }
 
         override class func canInit(with request: URLRequest) -> Bool {
@@ -36,12 +35,11 @@ struct URLSessionProviderProbeTests {
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
         override func startLoading() {
             let host = request.url?.host ?? ""
-            var hdrs: [String: String] = [:]
-            for (k, v) in request.allHTTPHeaderFields ?? [:] { hdrs[k] = v }
-            Self.lock.lock()
-            Self.seenHeaders[host] = hdrs
-            let scenario = Self.scenarios[host]
-            Self.lock.unlock()
+            let headers = request.allHTTPHeaderFields ?? [:]
+            let scenario = Self.state.withLock { state in
+                state.seenHeaders[host] = headers
+                return state.scenarios[host]
+            }
             let response = HTTPURLResponse(
                 url: request.url!, statusCode: scenario?.status ?? 200,
                 httpVersion: "HTTP/1.1", headerFields: nil)!

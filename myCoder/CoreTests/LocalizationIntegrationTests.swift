@@ -1,3 +1,4 @@
+import Synchronization
 import XCTest
 @testable import MyCoderCore
 
@@ -74,12 +75,13 @@ final class LocalizationIntegrationTests: XCTestCase {
 
     func testConcurrentLookupsAreConsistent() {
         LocalizationRuntime.currentLanguage = .russian
-        let resultsLock = NSLock()
-        var results: [String] = []
+        let results = Mutex<[String]>([])
         DispatchQueue.concurrentPerform(iterations: 200) { _ in
             let value = L.t("Search")
-            resultsLock.lock(); results.append(value); resultsLock.unlock()
+            results.withLock { $0.append(value) }
         }
-        XCTAssertTrue(results.allSatisfy { $0 == "Поиск" })
+        let snapshot = results.withLock { $0 }
+        XCTAssertEqual(snapshot.count, 200)
+        XCTAssertTrue(snapshot.allSatisfy { $0 == "Поиск" })
     }
 }

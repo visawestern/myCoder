@@ -220,6 +220,7 @@
   ],
   "strictConcurrencyTargets": [
     "MyCoderCore",
+    "MyCoderCoreTests",
     "MyCoderLint",
     "MyCoderLintTests",
     "MyCoderServicesExecution",

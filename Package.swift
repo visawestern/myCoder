@@ -142,7 +142,8 @@ let package = Package(
                 .byName(name: "MyCoderCore"),
                 .byName(name: "MyCoderTestSupport")
             ],
-            path: "myCoder/CoreTests"
+            path: "myCoder/CoreTests",
+            swiftSettings: swift6OptInSettings
         ),
         .testTarget(
             name: "MyCoderStorageTests",
@@ -243,5 +244,6 @@ if let scope = Context.environment["MYCODER_SCOPED_TEST_TARGET"] {
         }
     }
     package.targets.removeAll { !reachable.contains($0.name) }
+    if !reachable.contains("MyCoderStorage") { package.dependencies = [] }
     package.products = []
 }
