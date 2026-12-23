@@ -4,6 +4,7 @@ package struct SkillsSettingsView: View {
     @EnvironmentObject package var appState: AppState
     @State private var searchQuery = ""
     @State private var skills: [SkillEntry] = []
+    @State private var showReferenceCatalog = false
 
     private var filtered: [SkillEntry] {
         AgentResourcesLoader.filterSkills(skills, query: searchQuery)
@@ -15,38 +16,48 @@ package struct SkillsSettingsView: View {
                 .interfaceFont(size: 24, weight: .bold)
                 .foregroundColor(Color.mimo.textPrimary)
 
-            Text(L.t(AppLocalizationKey.locBrowseTheLibraryAndInstallSkillsOneClickManageL))
-                .interfaceFont(size: 14)
-                .foregroundColor(Color.mimo.textSecondary)
+            Toggle(L.t(.locSkillCatalogReferenceOnly), isOn: $showReferenceCatalog)
 
-            if !appState.supportsToolcallForSelection {
-                Text(L.t(AppLocalizationKey.locToolsUnavailableForTheCurrentModelProvider))
-                    .interfaceFont(size: 12)
-                    .foregroundColor(Color.mimo.warning)
-            }
-
-            TextField(L.t(AppLocalizationKey.locSearchSkills), text: $searchQuery)
-                .zcodeTextFieldStyle()
-
-            AgentResourceLibraryView(
-                mode: .skills,
-                searchQuery: searchQuery,
-                onInstalled: reloadSkills
-            )
-
-            Text(L.t(AppLocalizationKey.locInstalledCount).replacingOccurrences(of: "{0}", with: "\(filtered.count)"))
-                .interfaceFont(size: 12, weight: .semibold)
-                .foregroundColor(Color.mimo.textMuted)
-
-            if filtered.isEmpty {
-                settingsEmptyState(L.t(AppLocalizationKey.locNoSkillsInstalledYet), subtitle: L.t(AppLocalizationKey.locPickSkillFromTheLibraryAboveAndTapInstall))
+            if showReferenceCatalog {
+                // This read-only branch never mounts management rows, which
+                // evaluate local runtime dependencies.
+                SkillCatalogReferenceView()
             } else {
-                ForEach(filtered) { skill in
-                    InstalledSkillRow(skill: skill, record: record(for: skill.id), onChanged: reloadSkills)
+                VStack(alignment: .leading, spacing: 24) {
+                    Text(L.t(AppLocalizationKey.locBrowseTheLibraryAndInstallSkillsOneClickManageL))
+                        .interfaceFont(size: 14)
+                        .foregroundColor(Color.mimo.textSecondary)
+
+                    if !appState.supportsToolcallForSelection {
+                        Text(L.t(AppLocalizationKey.locToolsUnavailableForTheCurrentModelProvider))
+                            .interfaceFont(size: 12)
+                            .foregroundColor(Color.mimo.warning)
+                    }
+
+                    TextField(L.t(AppLocalizationKey.locSearchSkills), text: $searchQuery)
+                        .zcodeTextFieldStyle()
+
+                    AgentResourceLibraryView(
+                        mode: .skills,
+                        searchQuery: searchQuery,
+                        onInstalled: reloadSkills
+                    )
+
+                    Text(L.t(AppLocalizationKey.locInstalledCount).replacingOccurrences(of: "{0}", with: "\(filtered.count)"))
+                        .interfaceFont(size: 12, weight: .semibold)
+                        .foregroundColor(Color.mimo.textMuted)
+
+                    if filtered.isEmpty {
+                        settingsEmptyState(L.t(AppLocalizationKey.locNoSkillsInstalledYet), subtitle: L.t(AppLocalizationKey.locPickSkillFromTheLibraryAboveAndTapInstall))
+                    } else {
+                        ForEach(filtered) { skill in
+                            InstalledSkillRow(skill: skill, record: record(for: skill.id), onChanged: reloadSkills)
+                        }
+                    }
                 }
+                .onAppear(perform: reloadSkills)
             }
         }
-        .onAppear(perform: reloadSkills)
     }
 
     @State private var records: [InstalledSkillRecord] = []

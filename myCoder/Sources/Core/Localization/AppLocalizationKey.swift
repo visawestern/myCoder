@@ -270,4 +270,8 @@ package enum AppLocalizationKey: String, CaseIterable {
     case locGoalVerdictIndependenceUnestablished, locGoalVerdictShowDetails
     case locGoalVerdictReportedGaps, locGoalVerdictReportedReason
     case locDestructiveCommandTitle, locDestructiveCommandWarning, locDestructiveRunAnyway
+    case locSkillCatalogCategory, locSkillCatalogUpdated, locSkillCatalogVersion, locSkillCatalogSource
+    case locSkillCatalogNotRecorded, locSkillCatalogVerificationNotRecorded
+    case locSkillCatalogReferenceOnly, locSkillCatalogReferenceDescription
+    case locSkillCatalogMatches, locSkillCatalogNoMatches, locSkillCatalogReferenceUnavailable
 }
