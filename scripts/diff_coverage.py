@@ -234,7 +234,11 @@ def diff_target_path(raw):
     else:
         # Git separates a literal filename containing spaces from any metadata by TAB.
         path = raw.partition("\t")[0]
-    return path[2:] if path.startswith("b/") else None
+    if path == "/dev/null":
+        return None
+    if not path.startswith("b/") or len(path) == 2:
+        raise ValueError("Git diff destination needs the b/ prefix (or /dev/null)")
+    return path[2:]
 
 
 def changed_lines(diff_text):
@@ -243,6 +247,7 @@ def changed_lines(diff_text):
     - What: tracks both hunk counts; only reads file headers outside hunks."""
     result = {}
     current = None
+    has_destination = False
     new_line = old_left = new_left = 0
     # Unrelated Unicode line separators inside source text are not diff records.
     for line in diff_text.split("\n"):
@@ -261,15 +266,21 @@ def changed_lines(diff_text):
                 raise ValueError("Unexpected data inside Git diff hunk")
         elif line.startswith("diff --git "):
             current = None
+            has_destination = False
         elif line.startswith("+++ "):
             current = diff_target_path(line[4:])
+            has_destination = True
         elif line.startswith("@@ "):
+            if not has_destination:
+                raise ValueError("Git diff hunk has no destination header")
             match = _HUNK_HEADER.fullmatch(line)
             if not match:
                 raise ValueError("Invalid Git diff hunk header")
             old_left = int(match[1] or 1)
             new_line = int(match[2])
             new_left = int(match[3] or 1)
+            if current is None and new_left:
+                raise ValueError("Deleted Git diff destination has new lines")
     if old_left or new_left:
         raise ValueError("Incomplete Git diff hunk")
     return result

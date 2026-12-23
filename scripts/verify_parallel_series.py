@@ -166,6 +166,9 @@ def check_xml(path, expected):
         actual[identity] += 1
         tags = [child.tag for child in case]
         if tags == ["skipped"] and len(case[0]) == 0:
+            # Swift Testing writes time only for a case that has ended.
+            if "time" in case.attrib:
+                raise Incomplete(f"skipped xUnit case has an end time: {identity}")
             skipped.add(identity)
         else:
             try:

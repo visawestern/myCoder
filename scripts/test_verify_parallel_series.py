@@ -126,6 +126,26 @@ class SwiftXUnitTests(unittest.TestCase):
                 check_xml(xml, expected)
 
 
+    def test_skipped_case_cannot_have_an_end_time(self):
+        with tempfile.TemporaryDirectory(prefix="mycoder-series-xunit-") as scratch:
+            xml = Path(scratch) / "skipped.xml"
+            expected = ["FixtureTests.Demo/finished()", "FixtureTests.Demo/skipped()"]
+            valid = (
+                '<testsuites><testsuite name="TestResults" tests="1" skipped="1" failures="0" errors="0">'
+                '<testcase classname="FixtureTests.Demo" name="finished()" time="0.001"/>'
+                '<testcase classname="FixtureTests.Demo" name="skipped()"><skipped/></testcase>'
+                '</testsuite></testsuites>'
+            )
+            xml.write_text(valid, encoding="utf-8")
+            self.assertEqual(check_xml(xml, expected), {"FixtureTests.Demo/skipped()"})
+            for duration in ("-0.001", "nan", "0.001"):
+                with self.subTest(duration=duration):
+                    xml.write_text(valid.replace(
+                        'name="skipped()">', f'name="skipped()" time="{duration}">'), encoding="utf-8")
+                    with self.assertRaisesRegex(Incomplete, "skipped xUnit case has an end time"):
+                        check_xml(xml, expected)
+
+
 class ParallelSeriesTests(unittest.TestCase):
     def setUp(self):
         fixture = tempfile.TemporaryDirectory(prefix="mycoder-series-fixture-")

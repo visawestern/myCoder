@@ -46,6 +46,74 @@ class LLVMViewLineTests(unittest.TestCase):
                     self.assertIsNone(llvm_view_line_counts(view.replace("    2|", "    3|"), source))
 
 
+class DiffDestinationTests(unittest.TestCase):
+    def test_unmapped_hunks_fail_closed_at_cli(self):
+        patch = ("diff --git a/Measure.swift b/Measure.swift\n"
+                 "--- a/Measure.swift\n+++ b/Measure.swift\n"
+                 "@@ -1 +1 @@\n-old\n+new\n")
+        cases = (
+            ("no-prefix", patch.replace("a/Measure.swift", "Measure.swift")
+                               .replace("b/Measure.swift", "Measure.swift"),
+             "Git diff destination needs the b/ prefix"),
+            ("missing destination", patch.replace("+++ b/Measure.swift\n", ""),
+             "Git diff hunk has no destination header"),
+            ("empty destination", patch.replace("+++ b/Measure.swift", "+++ b/"),
+             "Git diff destination needs the b/ prefix"),
+            ("added line to deleted destination", patch.replace("+++ b/Measure.swift", "+++ /dev/null"),
+             "Deleted Git diff destination has new lines"),
+        )
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            diff = root / "change.diff"
+            lcov = root / "coverage.lcov"
+            lcov.write_text(f"SF:{root / 'Measure.swift'}\nDA:1,0\nLF:1\nLH:0\nend_of_record\n",
+                            encoding="utf-8")
+            args = [sys.executable, str(PARSER), "--lcov", str(lcov), "--diff", str(diff),
+                    "--root", str(root), "--threshold", "95"]
+            for name, malformed, message in cases:
+                with self.subTest(name=name):
+                    diff.write_text(malformed, encoding="utf-8")
+                    result = subprocess.run(args, capture_output=True, text=True, check=False)
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn(message, result.stderr)
+                    self.assertEqual(result.stdout, "")
+
+            diff.write_text(patch, encoding="utf-8")
+            result = subprocess.run(args, capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn("0.0% изменённых строк (порог 95%)", result.stdout)
+            deletion = patch.replace("+++ b/Measure.swift", "+++ /dev/null")
+            deletion = deletion.replace("@@ -1 +1 @@\n-old\n+new\n", "@@ -1 +0,0 @@\n-old\n")
+            diff.write_text(deletion, encoding="utf-8")
+            result = subprocess.run(args, capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("100.0% изменённых строк (порог 95%)", result.stdout)
+
+
+    def test_supported_destinations_and_patch_without_hunks(self):
+        quoted_rename = (r'diff --git "a/Old\011name.swift" "b/New\011name.swift"' + "\n"
+                         + r'--- "a/Old\011name.swift"' + "\n"
+                         + r'+++ "b/New\011name.swift"' + "\n"
+                         + "@@ -4 +4 @@\n-old\n+new\n")
+        spaced = ("diff --git a/A B.swift b/A B.swift\n"
+                  "--- a/A B.swift\t\n+++ b/A B.swift\t\n"
+                  "@@ -1 +1 @@\n-old\n+new\n")
+        binary = ("diff --git a/asset.bin b/asset.bin\n"
+                  "Binary files a/asset.bin and b/asset.bin differ\n")
+        rename_only = ("diff --git a/Old.swift b/New.swift\nsimilarity index 100%\n"
+                       "rename from Old.swift\nrename to New.swift\n")
+        for patch, expected in (
+            (quoted_rename, {"New\tname.swift": {4}}),
+            (spaced, {"A B.swift": {1}}),
+            (binary, {}),
+            (rename_only, {}),
+            ("", {}),
+        ):
+            with self.subTest(patch=patch):
+                self.assertEqual(changed_lines(patch), expected)
+
+
+
 class DiffCoverageGitTests(unittest.TestCase):
     def setUp(self):
         temp = TemporaryDirectory()
