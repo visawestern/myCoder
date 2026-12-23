@@ -100,36 +100,38 @@ extension DatabaseManager {
         return count > 0
     }
 
-    /// Recompute and persist `tokens_used` / `cost_usd` for a session from the
-    /// usage of its assistant messages. Call after any message usage change.
-    /// - Input: `id` — String
-    /// - Output: нет
-    /// - What: Recompute and persist `tokens_used` / `cost_usd` for a session from the usage of its assistant messages. Call after any message usage change.
-    /// - Dependencies: `SQLiteSafeQuery.rows`, `AppLog.append`
+    /// Recompute the displayed usage totals from this chat's assistant rows.
+    /// - Input: `id` — session ID.
+    /// - Output: none.
+    /// - What: reads one aggregate row, not a Swift array of message rows.
+    /// - Dependencies: SQLite aggregate queries, `updateSessionTimestamp`, `AppLog.append`.
     package func recalculateSessionUsage(id: String) throws {
         guard let db = db else { return }
-        var tokens: Int64 = 0
-        var cost: Double = 0
-        var hasCost = false
-        for row in try SQLiteSafeQuery.rows(db.prepareRowIterator(
-            messages.select(messagePromptTokens, messageCompletionTokens, messageCostUsd)
-                .filter(messageSessionId == id && messageRole == "assistant"))) {
-            tokens += (row[messagePromptTokens] ?? 0) + (row[messageCompletionTokens] ?? 0)
-            if let c = row[messageCostUsd] {
-                cost += c
-                hasCost = true
-            }
+        let sql = """
+            SELECT COALESCE(SUM(COALESCE(prompt_tokens, 0) + COALESCE(completion_tokens, 0)), 0),
+                   CAST(COALESCE(SUM(cost_usd), 0.0) AS REAL)
+            FROM messages
+            WHERE session_id = ? AND role = 'assistant'
+        """
+        // The integer SUM stays exact while representable. SQLite can promote
+        // an overflowing per-row addition to REAL; don't persist a rounded
+        // token total if that happens.
+        guard let totals = try db.prepare(sql, id).failableNext(),
+              totals.count == 2,
+              let tokens = totals[0] as? Int64,
+              let cost = totals[1] as? Double else {
+            throw DatabaseError.invalidData
         }
         do {
             let count = try db.run(sessions.filter(sessionId == id).update(
                 sessionTokensUsed <- tokens,
-                sessionCostUsd <- hasCost ? cost : 0
+                sessionCostUsd <- cost
             ))
             if count > 0 {
                 try updateSessionTimestamp(id: id)
             }
         } catch {
-           AppLog.append("❌ recalculateSessionUsage failed for \(id): \(error)")
+            AppLog.append("❌ recalculateSessionUsage failed for \(id): \(error)")
         }
     }
 
