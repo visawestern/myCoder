@@ -1,17 +1,16 @@
 import SwiftUI
 
-/// Вердикт проверки цели в чате: компактный чип со статусом, по клику —
-/// спойлер с конкретными невыполненными пунктами и причиной.
-///
-/// Сырой JSON (`{"complete":false,"notDone":[…]}`) в пузыре читать
-/// невозможно; это тот же вердикт, но в понятном виде.
+/// Сообщённый вердикт в чате: компактный чип и исходные замечания.
+/// Сами поля JSON не доказывают независимость проверяющего или выполнение
+/// работы. Это представление сообщения, а не состояние приёмки.
 package struct GoalVerdictCard: View {
     package let presentation: GoalVerdictPresentationLogic.Presentation
     @State private var expanded = false
 
-    private var tint: Color {
-        presentation.complete ? Color.green : Color.orange
-    }
+    private var tint: Color { Color.mimo.textSecondary }
+
+    private var title: String { presentation.title(language: LocalizationRuntime.currentLanguage) }
+    private var sourceNotice: String { presentation.sourceNotice(language: LocalizationRuntime.currentLanguage) }
 
     package var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -19,16 +18,14 @@ package struct GoalVerdictCard: View {
                 withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() }
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: presentation.complete
-                          ? "checkmark.seal.fill"
-                          : "exclamationmark.triangle.fill")
+                    Image(systemName: "text.bubble.fill")
                         .interfaceFont(size: 13)
                         .foregroundColor(tint)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(presentation.title)
+                        Text(title)
                             .interfaceFont(size: 12, weight: .semibold)
                             .foregroundColor(Color.mimo.textPrimary)
-                        Text(presentation.subtitle)
+                        Text(sourceNotice)
                             .interfaceFont(size: 11)
                             .foregroundColor(Color.mimo.textSecondary)
                     }
@@ -48,12 +45,14 @@ package struct GoalVerdictCard: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .help(expanded ? L.t("Collapse verdict") : L.t("Show what is not ready"))
+            .accessibilityLabel(Text(verbatim: "\(title). \(sourceNotice)"))
+            .accessibilityHint(Text(expanded ? L.t("Collapse verdict") : L.t(.locGoalVerdictShowDetails)))
+            .help(expanded ? L.t("Collapse verdict") : L.t(.locGoalVerdictShowDetails))
 
             if expanded {
                 VStack(alignment: .leading, spacing: 8) {
                     if !presentation.notDone.isEmpty {
-                        Text(L.t("Not ready"))
+                        Text(L.t(.locGoalVerdictReportedGaps))
                             .interfaceFont(size: 11, weight: .semibold)
                             .foregroundColor(Color.mimo.textSecondary)
                         ForEach(Array(presentation.notDone.enumerated()), id: \.offset) { _, item in
@@ -69,7 +68,7 @@ package struct GoalVerdictCard: View {
                         }
                     }
                     if !presentation.reason.isEmpty {
-                        Text(L.t("Reason"))
+                        Text(L.t(.locGoalVerdictReportedReason))
                             .interfaceFont(size: 11, weight: .semibold)
                             .foregroundColor(Color.mimo.textSecondary)
                             .padding(.top, presentation.notDone.isEmpty ? 0 : 2)

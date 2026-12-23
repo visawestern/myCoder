@@ -266,5 +266,8 @@ package enum AppLocalizationKey: String, CaseIterable {
     case locFreeModelSwitched, locTaskComplete, locResponseStopped, locLocalAgentConnectionLost
     case locConnectedLocalAgent, locSessionBusyMessage, locFind, locActive
     case locClear, locHide, locShow
+    case locGoalVerdictReportedComplete, locGoalVerdictReportedIncomplete
+    case locGoalVerdictIndependenceUnestablished, locGoalVerdictShowDetails
+    case locGoalVerdictReportedGaps, locGoalVerdictReportedReason
     case locDestructiveCommandTitle, locDestructiveCommandWarning, locDestructiveRunAnyway
 }

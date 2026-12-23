@@ -17,8 +17,8 @@ struct GoalVerdictPresentationLogicTests {
         #expect(presentation?.complete == false)
         #expect(presentation?.notDone == ["пункт 1", "пункт 2"])
         #expect(presentation?.reason == "не всё готово")
-        #expect(presentation?.title == "Цель не выполнена")
-        #expect(presentation?.subtitle.contains("2") == true)
+        #expect(presentation?.title(language: .russian) == "Сообщено: цель не выполнена")
+        #expect(presentation?.sourceNotice(language: .russian) == "Независимость оценки не подтверждена")
     }
 
     @Test("JSON в ```json-фенсе распознаётся")
@@ -30,7 +30,8 @@ struct GoalVerdictPresentationLogicTests {
         """
         let presentation = GoalVerdictPresentationLogic.presentation(in: text)
         #expect(presentation?.complete == true)
-        #expect(presentation?.title == "Цель выполнена")
+        #expect(presentation?.title(language: .russian) == "Сообщено: цель выполнена")
+        #expect(presentation?.sourceNotice(language: .russian) == "Независимость оценки не подтверждена")
         #expect(presentation?.reason == "всё сделано")
     }
 
@@ -46,10 +47,36 @@ struct GoalVerdictPresentationLogicTests {
         #expect(GoalVerdictPresentationLogic.presentation(in: "просто ответ") == nil)
     }
 
-    @Test("Один невыполненный пункт — корректная подпись")
-    func singleItemSubtitle() {
-        let json = #"{"complete": false, "notDone": ["тест не написан"], "reason": "нет теста"}"#
-        let presentation = GoalVerdictPresentationLogic.presentation(in: json)
-        #expect(presentation?.subtitle == "Не готов 1 пункт")
+    @Test("JSON claims without evidence never turn into independent verification")
+    func claimsAreNotIndependentVerification() throws {
+        let affirmative = try #require(GoalVerdictPresentationLogic.presentation(
+            in: #"{"complete": true, "notDone": [], "reason": "I checked everything"}"#))
+        let incomplete = try #require(GoalVerdictPresentationLogic.presentation(
+            in: #"{"complete": false, "notDone": ["missing test"], "reason": "not checked"}"#))
+        for language in AppLanguage.allCases {
+            #expect(affirmative.title(language: language) != incomplete.title(language: language))
+            #expect(affirmative.sourceNotice(language: language) == incomplete.sourceNotice(language: language))
+            #expect(affirmative.sourceNotice(language: language) == AppLocalization.string(
+                .locGoalVerdictIndependenceUnestablished, language: language))
+        }
+        #expect(affirmative.title(language: .english) == "Reported complete")
+        #expect(affirmative.sourceNotice(language: .english) == "Independent review not established")
+        #expect(incomplete.notDone == ["missing test"])
+        #expect(incomplete.reason == "not checked")
+    }
+
+    @Test("All existing app languages have explicit card labels")
+    func localizedCardCopy() {
+        let keys: [AppLocalizationKey] = [
+            .locGoalVerdictReportedComplete, .locGoalVerdictReportedIncomplete,
+            .locGoalVerdictIndependenceUnestablished, .locGoalVerdictShowDetails,
+            .locGoalVerdictReportedGaps, .locGoalVerdictReportedReason
+        ]
+        for key in keys {
+            let expected: Set<String> = ["en", "ru", "es", "fr", "de", "zh", "ja", "ko", "pt", "ar"]
+            let values = AppLocalization.translations[key.rawValue] ?? [:]
+            #expect(Set(values.keys) == expected)
+            #expect(values.values.allSatisfy { !$0.isEmpty })
+        }
     }
 }

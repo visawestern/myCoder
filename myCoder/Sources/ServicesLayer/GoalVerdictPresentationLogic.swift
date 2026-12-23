@@ -12,14 +12,21 @@ package enum GoalVerdictPresentationLogic {
         package let notDone: [String]
         package let reason: String
 
-        package var title: String {
-            complete ? "Цель выполнена" : "Цель не выполнена"
+        /// - Input: display language.
+        /// - Output: the message's reported status, not a host-verified result.
+        /// - What: this JSON alone supplies no reviewer identity or evidence.
+        /// - Dependencies: AppLocalization.
+        package func title(language: AppLanguage) -> String {
+            AppLocalization.string(complete ? .locGoalVerdictReportedComplete
+                                            : .locGoalVerdictReportedIncomplete, language: language)
         }
 
-        package var subtitle: String {
-            if complete { return "Проверка адвоката дьявола: замечаний нет" }
-            let count = notDone.count
-            return count == 1 ? "Не готов 1 пункт" : "Не готово пунктов: \(count)"
+        /// - Input: display language.
+        /// - Output: the same provenance limitation for either reported status.
+        /// - What: neither a true nor a false model claim establishes independence.
+        /// - Dependencies: AppLocalization.
+        package func sourceNotice(language: AppLanguage) -> String {
+            AppLocalization.string(.locGoalVerdictIndependenceUnestablished, language: language)
         }
     }
 
