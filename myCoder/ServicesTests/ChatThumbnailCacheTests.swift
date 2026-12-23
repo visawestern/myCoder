@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Synchronization
 import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
@@ -43,35 +44,31 @@ struct ChatThumbnailCacheTests {
 
     @Test("First request loads once, second request hits cache")
     func firstLoadsThenCaches() async throws {
-        let store = ChatThumbnailCache()
-        var loads = 0
-        store.loader = { _ in
-            loads += 1
+        let loads = FixtureValue(0)
+        let store = ChatThumbnailCache(loader: { _ in
+            loads.update { $0 += 1 }
             return Self.makeImage(width: 60, height: 40)
-        }
-        store.scaler = { image, _ in image }
+        }, scaler: { image, _ in image })
         let file = try makeTempImageFile()
         defer { try? FileManager.default.removeItem(at: file) }
 
         let first = await store.thumbnail(for: file.path, side: 150)
         #expect(first != nil)
-        #expect(loads == 1)
+        #expect(loads.current == 1)
 
         let second = await store.thumbnail(for: file.path, side: 150)
         #expect(second != nil)
-        #expect(loads == 1, "повторный запрос не должен декодировать снова")
+        #expect(loads.current == 1, "повторный запрос не должен декодировать снова")
         #expect(store.stats.hits >= 1)
     }
 
     @Test("Concurrent requests for the same path share one load")
     func concurrentRequestsShareOneLoad() async throws {
-        let store = ChatThumbnailCache()
-        var loads = 0
-        store.loader = { _ in
-            loads += 1
+        let loads = FixtureValue(0)
+        let store = ChatThumbnailCache(loader: { _ in
+            loads.update { $0 += 1 }
             return Self.makeImage(width: 60, height: 40)
-        }
-        store.scaler = { image, _ in image }
+        }, scaler: { image, _ in image })
         let file = try makeTempImageFile()
         defer { try? FileManager.default.removeItem(at: file) }
 
@@ -81,72 +78,72 @@ struct ChatThumbnailCacheTests {
         let b = await second
         #expect(a != nil)
         #expect(b != nil)
-        #expect(loads == 1)
+        #expect(loads.current == 1)
     }
 
     @Test("Missing file returns nil without crashing")
     func missingFileReturnsNil() async {
-        let store = ChatThumbnailCache()
-        var loads = 0
-        store.loader = { _ in loads += 1; return nil }
+        let loads = FixtureValue(0)
+        let store = ChatThumbnailCache(loader: { _ in
+            loads.update { $0 += 1 }
+            return nil
+        })
         let image = await store.thumbnail(for: "/nonexistent/path.png", side: 150)
         #expect(image == nil)
-        #expect(loads == 1)
+        #expect(loads.current == 1)
     }
 
     @Test("Same file after TTL refreshes without reloading")
     func ttlRefreshKeepsDecode() async throws {
-        let store = ChatThumbnailCache()
-        store.ttl = 2
-        var now = Date()
-        store.now = { now }
-        var loads = 0
-        store.loader = { _ in loads += 1; return Self.makeImage(width: 20, height: 20) }
-        store.scaler = { image, _ in image }
+        let now = FixtureValue(Date())
+        let loads = FixtureValue(0)
+        let store = ChatThumbnailCache(ttl: 2, now: { now.current }, loader: { _ in
+            loads.update { $0 += 1 }
+            return Self.makeImage(width: 20, height: 20)
+        }, scaler: { image, _ in image })
         let file = try makeTempImageFile()
         defer { try? FileManager.default.removeItem(at: file) }
 
         _ = await store.thumbnail(for: file.path, side: 150)
-        #expect(loads == 1)
+        #expect(loads.current == 1)
 
-        now = now.addingTimeInterval(10) // TTL истёк, файл не менялся
+        now.update { $0 = $0.addingTimeInterval(10) } // TTL истёк, файл не менялся
         let again = await store.thumbnail(for: file.path, side: 150)
         #expect(again != nil)
-        #expect(loads == 1, "неизменный файл не должен декодироваться повторно")
+        #expect(loads.current == 1, "неизменный файл не должен декодироваться повторно")
         #expect(store.stats.refreshes >= 1)
     }
 
     @Test("Changed file after TTL is reloaded")
     func ttlChangedFileReloads() async throws {
-        let store = ChatThumbnailCache()
-        store.ttl = 2
-        var now = Date()
-        store.now = { now }
-        var loads = 0
-        store.loader = { _ in loads += 1; return Self.makeImage(width: 20, height: 20) }
-        store.scaler = { image, _ in image }
+        let now = FixtureValue(Date())
+        let loads = FixtureValue(0)
+        let store = ChatThumbnailCache(ttl: 2, now: { now.current }, loader: { _ in
+            loads.update { $0 += 1 }
+            return Self.makeImage(width: 20, height: 20)
+        }, scaler: { image, _ in image })
         let file = try makeTempImageFile()
         defer { try? FileManager.default.removeItem(at: file) }
 
         _ = await store.thumbnail(for: file.path, side: 150)
-        #expect(loads == 1)
+        #expect(loads.current == 1)
 
         try Data("different-size".utf8).write(to: file) // размер/содержимое изменились
-        now = now.addingTimeInterval(10)
+        now.update { $0 = $0.addingTimeInterval(10) }
         _ = await store.thumbnail(for: file.path, side: 150)
-        #expect(loads == 2, "изменённый файл должен декодироваться заново")
+        #expect(loads.current == 2, "изменённый файл должен декодироваться заново")
         // Новая миниатюра закэширована: следующий запрос не грузит файл (F52).
         _ = await store.thumbnail(for: file.path, side: 150)
-        #expect(loads == 2, "после перезагрузки новая миниатюра должна попасть в кэш")
+        #expect(loads.current == 2, "после перезагрузки новая миниатюра должна попасть в кэш")
     }
 
     @Test("LRU eviction drops the oldest entry")
     func lruEvictsOldest() async throws {
-        let store = ChatThumbnailCache()
-        store.maxEntries = 4
-        var loads = 0
-        store.loader = { _ in loads += 1; return Self.makeImage(width: 10, height: 10) }
-        store.scaler = { image, _ in image }
+        let loads = FixtureValue(0)
+        let store = ChatThumbnailCache(maxEntries: 4, loader: { _ in
+            loads.update { $0 += 1 }
+            return Self.makeImage(width: 10, height: 10)
+        }, scaler: { image, _ in image })
 
         var files: [URL] = []
         defer { for file in files { try? FileManager.default.removeItem(at: file) } }
@@ -155,12 +152,82 @@ struct ChatThumbnailCacheTests {
             files.append(file)
             _ = await store.thumbnail(for: file.path, side: 150)
         }
-        #expect(loads == 5)
+        #expect(loads.current == 5)
 
         // Самая старая запись вытеснена → повторный запрос снова декодирует.
         _ = await store.thumbnail(for: files[0].path, side: 150)
-        #expect(loads == 6)
+        #expect(loads.current == 6)
         #expect(store.stats.evictions >= 1)
+    }
+
+    @MainActor
+    @Test("UI caller loads and scales off the main actor")
+    func uiCallerRemainsOffMain() async throws {
+        let wasMain = FixtureValue<[Bool]>([])
+        let store = ChatThumbnailCache(loader: { _ in
+            wasMain.update { $0.append(Thread.isMainThread) }
+            return Self.makeImage(width: 40, height: 20)
+        }, scaler: { image, side in
+            wasMain.update { $0.append(Thread.isMainThread) }
+            return ChatThumbnailScaler.scaled(image: image, toMaximumSide: side)
+        })
+        let file = try makeTempImageFile()
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let thumbnail = try #require(await store.thumbnail(for: file.path, side: 20))
+        #expect(thumbnail.size == NSSize(width: 20, height: 10))
+        #expect(wasMain.current == [false, false])
+    }
+
+    @MainActor
+    @Test("A retired thumbnail load cannot repopulate a reset cache")
+    func retiredLoadCannotPopulateResetCache() async throws {
+        let started = DispatchSemaphore(value: 0)
+        let proceed = DispatchSemaphore(value: 0)
+        let loads = FixtureValue(0)
+        let store = ChatThumbnailCache(loader: { _ in
+            loads.update { $0 += 1 }
+            if loads.current == 1 {
+                started.signal()
+                guard proceed.wait(timeout: .now() + .seconds(20)) == .success else { return nil }
+                return Self.makeImage(width: 24, height: 12)
+            }
+            return Self.makeImage(width: 12, height: 24)
+        }, scaler: { image, _ in image })
+        let file = try makeTempImageFile()
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let pending = Task { await store.thumbnail(for: file.path, side: 150) }
+        let entered = await withCheckedContinuation { (ready: CheckedContinuation<Bool, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                ready.resume(returning: started.wait(timeout: .now() + .seconds(10)) == .success)
+            }
+        }
+        if entered { store.resetForTesting() }
+        proceed.signal()
+        let retired = await pending.value
+        try #require(entered, "the first decode must be active before reset")
+        #expect(retired?.size == NSSize(width: 24, height: 12))
+        #expect(store.cachedThumbnail(for: file.path, side: 150) == nil)
+
+        let current = await store.thumbnail(for: file.path, side: 150)
+        #expect(current?.size == NSSize(width: 12, height: 24))
+        #expect(loads.current == 2)
+        #expect(store.stats.stores == 1)
+    }
+
+    private final class FixtureValue<Value: Sendable>: Sendable {
+        private let storage: Mutex<Value>
+
+        init(_ value: Value) {
+            storage = Mutex(value)
+        }
+
+        var current: Value { storage.withLock { $0 } }
+
+        func update(_ body: (inout Value) -> Void) {
+            storage.withLock { value in body(&value) }
+        }
     }
 
     // MARK: - Helpers

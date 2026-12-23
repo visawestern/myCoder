@@ -228,10 +228,10 @@ package struct ModelPickerDropdown: View {
                         .frame(width: 12)
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 5) {
-                            Text(ModelGroupingLogic.splitModelID(modelID).name)
-                                .interfaceFont(size: 11, weight: meta.isSelected ? .semibold : .regular, design: .monospaced)
-                                .foregroundColor(meta.isSelected ? Color.mimo.brand : Color.mimo.textPrimary)
-                                .fixedSize(horizontal: false, vertical: true)
+                            ModelPickerRowName(
+                                name: ModelGroupingLogic.splitModelID(modelID).name,
+                                isSelected: meta.isSelected,
+                                foreground: meta.isSelected ? Color.mimo.brand : Color.mimo.textPrimary)
                             // Здоровье провайдера рядом с моделью (книга, п. 7.3).
                             ProviderHealthDot(
                                 providerID: appState.selectedProviderID,
@@ -365,3 +365,16 @@ package struct ModelPickerDropdown: View {
     }
 }
 
+/// A dropdown row shows the full model name even under a short height proposal.
+package struct ModelPickerRowName: View {
+    package let name: String
+    package let isSelected: Bool
+    package let foreground: Color
+
+    package var body: some View {
+        Text(name)
+            .interfaceFont(size: 11, weight: isSelected ? .semibold : .regular, design: .monospaced)
+            .foregroundColor(foreground)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}

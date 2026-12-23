@@ -28,7 +28,9 @@ struct ComposerDropdownPresentationTests {
         let row = source.components(separatedBy: "private func modelRow").dropFirst().first ?? ""
         #expect(!row.isEmpty)
         #expect(!row.contains(".lineLimit(1)"))
-        #expect(row.contains(".fixedSize(horizontal: false, vertical: true)"))
+        // The label's behavior is covered by native ModelPickerRowNameLayoutTests.
+        #expect(row.contains("ModelPickerRowName("))
+        #expect(row.contains("name: ModelGroupingLogic.splitModelID(modelID).name"))
     }
 }
 
