@@ -121,8 +121,21 @@ extension DatabaseBridge {
     /// - What: Load messages from the program database. `offset` counts from the oldest row (ASC). The initial history load uses `loadMessageTail` — oldest-first + limit hides new messages as soon as a session outgrows the page size.
     /// - Dependencies: `Message`, `MessageMetadataCodec.decode`, `MessagePartContent`, `ToolResultMeta`, `AppLog.append`, `Failed`
     package func loadMessages(sessionId: String, limit: Int? = nil, offset: Int = 0) -> [Message] {
+        loadLiteMessageRows(sessionId: sessionId, limit: limit, offset: offset, takeTail: false)
+    }
+
+    /// - Input: сессия и окно; takeTail выбирает ограниченное чтение с конца.
+    /// - Output: лайт-строки в порядке отображения.
+    /// - What: оба пути применяют одинаковую пакетную проекцию частей.
+    /// - Dependencies: DatabaseManager, MessageMetadataCodec.
+    private func loadLiteMessageRows(sessionId: String, limit: Int?, offset: Int, takeTail: Bool) -> [Message] {
         do {
-            let records = try db.getMessagesBySession(sessionId: sessionId, limit: limit, offset: offset)
+            let records: [MessageRecord]
+            if takeTail, let limit {
+                records = try db.getMessageTail(sessionId: sessionId, take: limit)
+            } else {
+                records = try db.getMessagesBySession(sessionId: sessionId, limit: limit, offset: offset)
+            }
             // Одним пакетом на всё окно, а не запросом на каждое сообщение.
             let partsByMessage = AppLog.attempt("Load message parts of \(sessionId)") {
                 try db.getMessagePartsLite(messageIds: records.map(\.id))
@@ -352,10 +365,8 @@ extension DatabaseBridge {
     /// - Dependencies: `Message`
     package func loadMessageTail(sessionId: String, take: Int?) -> [Message] {
         guard let take else { return loadMessages(sessionId: sessionId, limit: nil) }
-        let total = messageCount(sessionId: sessionId)
-        let bounded = min(max(take, 0), total)
-        guard bounded > 0 else { return [] }
-        return loadMessages(sessionId: sessionId, limit: bounded, offset: total - bounded)
+        guard take > 0 else { return [] }
+        return loadLiteMessageRows(sessionId: sessionId, limit: take, offset: 0, takeTail: true)
     }
 
     /// Полный хвост истории (со всеми результатами тулов) — для экспорта

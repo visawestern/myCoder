@@ -133,20 +133,38 @@ extension DatabaseManager {
         }
     }
 
-    /// - Input: id сессии, лимит, смещение.
-    /// - Output: записи сообщений.
-    /// - What: фильтрует по сессии и сортирует по created_at+rowid, применяя limit/offset.
+    /// - Input: id сессии, лимит и смещение от начала.
+    /// - Output: записи сообщений в порядке отображения.
+    /// - What: читает произвольное окно в порядке created_at+rowid.
     /// - Dependencies: `db`, `messages`, `DatabaseError`.
     package func getMessagesBySession(sessionId: String, limit: Int? = nil, offset: Int = 0) throws -> [MessageRecord] {
+        try readMessageRows(sessionId: sessionId, limit: limit, offset: offset, newestFirst: false)
+    }
+
+    /// - Input: id сессии и размер хвоста.
+    /// - Output: последние строки в порядке отображения (от старых к новым).
+    /// - What: читает ограниченный хвост с конца индекса, не отсчитывая старые строки.
+    /// - Dependencies: readMessageRows.
+    package func getMessageTail(sessionId: String, take: Int) throws -> [MessageRecord] {
+        guard take > 0 else { return [] }
+        return Array(try readMessageRows(sessionId: sessionId, limit: take, offset: 0, newestFirst: true).reversed())
+    }
+
+    /// - Input: id сессии, окно чтения и направление обхода индекса.
+    /// - Output: строки в порядке SQL-запроса.
+    /// - What: оба направления используют один полный порядок created_at+rowid.
+    /// - Dependencies: `db`, `messages`, `DatabaseError`.
+    private func readMessageRows(sessionId: String, limit: Int?, offset: Int, newestFirst: Bool) throws -> [MessageRecord] {
         guard let db = db else { throw DatabaseError.notInitialized }
         
         // created_at has one-second resolution; rowid keeps messages saved in
         // the same second in insertion order. Every paging query must use this
         // exact total order or a window boundary can skip a row.
         var query = messages.filter(messageSessionId == sessionId)
-            .order(messageCreatedAt.asc, messageRowID.asc)
+            .order(newestFirst ? messageCreatedAt.desc : messageCreatedAt.asc,
+                   newestFirst ? messageRowID.desc : messageRowID.asc)
         if let limit = limit {
-            query = query.limit(limit, offset: offset)
+            query = newestFirst ? query.limit(limit) : query.limit(limit, offset: offset)
         }
         
         var results: [MessageRecord] = []

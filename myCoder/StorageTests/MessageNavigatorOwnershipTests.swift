@@ -39,6 +39,36 @@ struct MessageNavigatorOwnershipTests {
         #expect(after.hasOlder && after.hasNewer)
     }
 
+    @Test func limitedTailAndOlderPagesUseTheSameTotalOrder() throws {
+        let (db, bridge) = try fixture()
+        let tail = bridge.loadMessageTail(sessionId: "chat-a", take: 2)
+        #expect(tail.map(\.id) == ["m2", "b3"])
+        let position = try db.messagePosition(sessionId: "chat-a", messageID: "m2")
+        let start = try #require(position)
+        #expect(start == 3)
+
+        // A newly appended same-second message does not move the previous
+        // tail's first row. History above that boundary is still contiguous.
+        try db.insertMessage(id: "newer", sessionId: "chat-a", role: "user", content: "later")
+        let sql = try #require(db.db)
+        try sql.execute("UPDATE messages SET created_at = 120 WHERE id = 'newer'")
+        let recent = bridge.loadOlderPage(sessionId: "chat-a", beforeIndex: start, pageSize: 2)
+        #expect(recent.messages.map(\.id) == ["z0", "a1"])
+        #expect(recent.hasMore)
+        let beginning = bridge.loadOlderPage(sessionId: "chat-a", beforeIndex: start - recent.messages.count, pageSize: 2)
+        #expect(!beginning.hasMore)
+        #expect((beginning.messages + recent.messages + tail).map(\.id) == ["first", "z0", "a1", "m2", "b3"])
+
+        #expect(bridge.loadMessageTail(sessionId: "chat-a", take: 1).map(\.id) == ["newer"])
+        #expect(bridge.loadMessageTail(sessionId: "chat-a", take: 99).map(\.id) ==
+                bridge.loadMessages(sessionId: "chat-a").map(\.id))
+        #expect(bridge.loadMessageTail(sessionId: "chat-a", take: nil).map(\.id) ==
+                bridge.loadMessages(sessionId: "chat-a").map(\.id))
+        #expect(bridge.loadMessageTail(sessionId: "chat-a", take: 0).isEmpty)
+        #expect(bridge.loadMessageTail(sessionId: "chat-a", take: -1).isEmpty)
+        #expect(bridge.loadMessageTail(sessionId: "does-not-exist", take: 2).isEmpty)
+    }
+
     private func fixture() throws -> (DatabaseManager, DatabaseBridge) {
         let db = DatabaseManager(inMemory: true)
         let sql = try #require(db.db)
