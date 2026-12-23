@@ -1,4 +1,6 @@
 import Foundation
+import SQLite
+import Synchronization
 import Testing
 import MyCoderStorage
 import MyCoderStorageTestSupport
@@ -65,6 +67,80 @@ struct StorageDatabaseFileSetTests {
         var inventory = StorageDatabaseFileSet()
         #expect(database.persistentDatabaseURL == nil)
         #expect(inventory.uncountedBytes(for: database.persistentDatabaseURL) == 0)
+    }
+
+    // The actual VACUUM statements (not only claims) are counted with SQLite's
+    // trace hook, and physical compaction must also preserve both namespaces.
+    @Test("SQLite compacts once per backing file and keeps both project histories", arguments: [false, true])
+    func vacuumsSharedDatabaseOnce(appFails: Bool) throws {
+        let home = try TestDatabaseScratch.directory("shared-database-compaction")
+        defer { TestDatabaseScratch.cleanup(home) }
+        let shared = home.appendingPathComponent("shared.sqlite")
+        let distinct = home.appendingPathComponent("distinct.sqlite")
+        let app = try Connection(shared.path)
+        let first = try ProjectDatabaseManager.openConnection(
+            atFileURL: shared, projectPath: home.appendingPathComponent("one").path,
+            tablePrefix: "p_0000000000000001"
+        )
+        let second = try ProjectDatabaseManager.openConnection(
+            atFileURL: shared, projectPath: home.appendingPathComponent("two").path,
+            tablePrefix: "p_0000000000000002"
+        )
+        let other = try ProjectDatabaseManager.openConnection(
+            atFileURL: distinct, projectPath: home.appendingPathComponent("three").path,
+            tablePrefix: "p_0000000000000003"
+        )
+        try first.insertSession(id: "same-id", title: "First", directory: home.path)
+        try second.insertSession(id: "same-id", title: "Second", directory: home.path)
+        try other.insertSession(id: "same-id", title: "Third", directory: home.path)
+        try makeFreePages(on: app)
+        try makeFreePages(on: other.db)
+        let sharedFreePages = try freePages(on: app)
+        let otherFreePages = try freePages(on: other.db)
+        try #require(sharedFreePages > 0 && otherFreePages > 0)
+        let statements = Mutex<[String]>([])
+        for (connection, owner) in [(app, "app"), (first.db, "first"), (second.db, "second"), (other.db, "other")] {
+            connection.trace { sql in
+                guard sql.trimmingCharacters(in: .whitespacesAndNewlines) == "VACUUM" else { return }
+                statements.withLock { $0.append(owner) }
+            }
+        }
+        defer {
+            for connection in [app, first.db, second.db, other.db] {
+                connection.trace(nil)
+            }
+        }
+        // SQLite rejects VACUUM inside this transaction. The other file must
+        // still compact, and neither alias may retry the shared file.
+        if appFails { try app.execute("BEGIN") }
+        var failures: [String] = []
+        StorageDatabaseCompaction.run(
+            appURL: shared, appVacuum: { try app.execute("VACUUM") }, projects: [first, second, other]
+        ) { label, _ in
+            failures.append(label)
+        }
+        if appFails { try app.execute("ROLLBACK") }
+
+        #expect(statements.withLock { $0 } == ["app", "other"])
+        #expect(failures == (appFails ? ["vacuum"] : []))
+        #expect(try freePages(on: app) == (appFails ? sharedFreePages : 0))
+        #expect(try freePages(on: other.db) == 0)
+        #expect(try first.getAllSessions().map(\.title) == ["First"])
+        #expect(try second.getAllSessions().map(\.title) == ["Second"])
+        #expect(try other.getAllSessions().map(\.title) == ["Third"])
+    }
+
+    private func makeFreePages(on db: Connection) throws {
+        try db.execute("""
+            CREATE TABLE compaction_fixture (payload BLOB);
+            INSERT INTO compaction_fixture VALUES (zeroblob(1048576));
+            DROP TABLE compaction_fixture;
+            """)
+    }
+
+    private func freePages(on db: Connection) throws -> Int64 {
+        let value = try db.scalar("PRAGMA freelist_count")
+        return try #require(value as? Int64)
     }
 
     private func fileBytes(_ url: URL) throws -> UInt64 {

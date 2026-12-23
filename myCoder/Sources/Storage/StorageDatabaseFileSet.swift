@@ -58,6 +58,41 @@ package struct StorageDatabaseFileSet {
     }
 }
 
+/// One compaction pass, shared by the settings action and bulk chat cleanup.
+package enum StorageDatabaseCompaction {
+    /// - Input: the app handle first, project handles and a failure reporter.
+    /// - Output: none; compacts each physical database at most once.
+    /// - What: claims the file before calling SQLite, so no later namespace retries a failure.
+    /// - Dependencies: StorageDatabaseFileSet, ProjectDatabaseManager.
+    package static func run(
+        appURL: URL?, appVacuum: () throws -> Void, projects: [ProjectDatabaseManager],
+        onFailure: (String, any Error) -> Void
+    ) {
+        var files = StorageDatabaseFileSet()
+        vacuum(appURL, label: "vacuum", using: appVacuum, files: &files, onFailure: onFailure)
+        for project in projects {
+            vacuum(project.databaseFileURL, label: "project vacuum", using: project.vacuum,
+                   files: &files, onFailure: onFailure)
+        }
+    }
+
+    /// - Input: a handle's URL, operation label, and the current pass's file claims.
+    /// - Output: none; any failure is reported without retrying through another handle.
+    /// - What: ties the actual SQLite operation to its physical-file claim.
+    /// - Dependencies: StorageDatabaseFileSet.claimVacuum.
+    private static func vacuum(
+        _ url: URL?, label: String, using operation: () throws -> Void,
+        files: inout StorageDatabaseFileSet, onFailure: (String, any Error) -> Void
+    ) {
+        guard files.claimVacuum(for: url) else { return }
+        do {
+            try operation()
+        } catch {
+            onFailure(label, error)
+        }
+    }
+}
+
 extension DatabaseManager {
     /// Persistent location, if any, without opening or replacing the database.
     package var persistentDatabaseURL: URL? {

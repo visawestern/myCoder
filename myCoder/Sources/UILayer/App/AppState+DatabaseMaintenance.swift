@@ -36,16 +36,12 @@ extension AppState {
     /// - Input: project handles involved in this action, after any deletes finish.
     /// - Output: none.
     /// - What: attempts VACUUM once per backing file; the app handle goes first.
-    /// - Dependencies: StorageDatabaseFileSet and both owners' vacuum methods.
+    /// - Dependencies: StorageDatabaseCompaction and both owners' vacuum methods.
     func compactDatabaseFiles(projects: [ProjectDatabaseManager]) {
         let appDatabase = databaseBridge.db
-        var files = StorageDatabaseFileSet()
-        if files.claimVacuum(for: appDatabase.persistentDatabaseURL) {
-            bestEffortStorage("vacuum") { try appDatabase.vacuum() }
-        }
-        for project in projects {
-            guard files.claimVacuum(for: project.databaseFileURL) else { continue }
-            bestEffortStorage("project vacuum") { try project.vacuum() }
+        StorageDatabaseCompaction.run(appURL: appDatabase.persistentDatabaseURL,
+                                      appVacuum: appDatabase.vacuum, projects: projects) { action, error in
+            AppLog.append("⚠️ storage maintenance \(action) failed: \(error)")
         }
     }
 
