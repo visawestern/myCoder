@@ -108,6 +108,30 @@ class DiffCoverageGitTests(unittest.TestCase):
                 self.assertIn("rename from Sources/old.swift", diff)
                 self.assertEqual(changed_lines(diff), {new: {5}})
 
+    def test_lcov_preserves_unicode_separators_inside_swift_paths(self):
+        path = "Sources/A\u2028B.swift"
+        neighbor = "Sources/A\u2028C.swift"
+        source = self.write(path, "let value = 0\n")
+        other = self.write(neighbor, "let value = 0\n")
+        self.commit()
+        self.write(path, "let value = 1\n")
+        self.git("add", ".")
+        for quote in (True, False):
+            diff = self.diff(quote=quote)
+            self.assertEqual(changed_lines(diff), {path: {1}})
+            for eol in ("\n", "\r\n"):
+                for hit in (0, 1):
+                    with self.subTest(quote=quote, eol=eol, hit=hit):
+                        records = (
+                            f"SF:{source}\nDA:1,{hit}\nLF:1\nLH:{hit}\nend_of_record\n"
+                            f"SF:{other}\nDA:1,{1 - hit}\nLF:1\nLH:{1 - hit}\nend_of_record\n"
+                        ).replace("\n", eol)
+                        result = self.report(diff, records)
+                        self.assertEqual(result.returncode, 0 if hit else 1,
+                                         result.stdout + result.stderr)
+                        self.assertIn(f"  {path}: {hit}/1", result.stdout)
+                        self.assertNotIn(neighbor, result.stdout)
+
     def test_c_quoted_path_decodes_escaped_tab_and_quote(self):
         path = 'Sources/note\t"one".swift'
         self.write(path, "let a = 0\n")

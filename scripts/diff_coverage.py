@@ -30,7 +30,9 @@ def parse_lcov(text, *, is_measured_path=None, verify_measured_path=None):
     current = None
     executable = {}
     totals = {}
-    for position, line in enumerate(text.splitlines(), 1):
+    # LCOV uses LF (or CRLF) record delimiters. Unicode separators in
+    # a source path are part of that path, not the start of a new record.
+    for position, line in enumerate(text.replace("\r\n", "\n").split("\n"), 1):
         if line.startswith("SF:"):
             if current is not None:
                 raise ValueError(f"строка {position}: предыдущая запись SF не завершена")
