@@ -212,25 +212,12 @@ extension AppState {
         guard let workspace = selectedWorkspace else { return }
 
         navigationLock.lock()
-        guard !isNavigatingHistory else {
-            navigationLock.unlock()
+        defer { navigationLock.unlock() }
+        guard !isNavigatingHistory,
+              let visit = ProjectNavigationBranch.visit(workspace, in: navigationHistory, at: navigationIndex) else {
             return
         }
-        if navigationHistory.isEmpty || navigationHistory.last?.id != workspace.id {
-            // Atomically recompute the safe truncation point under the lock:
-            // both the bounds check AND the mutation now happen on the same
-            // thread, so a concurrent didSet can't interleave.
-            if navigationIndex >= 0 && navigationIndex < navigationHistory.count {
-                let cutoff = navigationIndex + 1
-                if cutoff < navigationHistory.count {
-                    navigationHistory.removeSubrange(cutoff..<navigationHistory.count)
-                } else {
-                    navigationHistory = [navigationHistory[navigationIndex]]
-                }
-            }
-            navigationHistory.append(workspace)
-            navigationIndex = navigationHistory.count - 1
-        }
-        navigationLock.unlock()
+        navigationHistory = visit.history
+        if navigationIndex != visit.index { navigationIndex = visit.index }
     }
 }

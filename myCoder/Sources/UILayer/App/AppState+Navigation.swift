@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import AppKit
+import MyCoderCore
 
 /// История переходов по рабочим областям.
 extension AppState {
@@ -69,5 +70,28 @@ extension AppState {
         navigationLock.lock()
         defer { navigationLock.unlock() }
         return navigationIndex < navigationHistory.count - 1 && navigationIndex >= 0 && navigationHistory.count > 0
+    }
+}
+
+/// Records a user visit relative to the current entry, not to the old forward tail.
+package enum ProjectNavigationBranch {
+    /// - Input: selected project, ordered visits, and cursor (−1 when empty).
+    /// - Output: updated visits and cursor, or nil when nothing changes.
+    /// - What: preserves the past and replaces only the forward branch; refreshing
+    ///   the current project does not create a visit or discard the forward branch.
+    /// - Dependencies: Workspace.
+    package static func visit(
+        _ workspace: Workspace, in history: [Workspace], at index: Int
+    ) -> (history: [Workspace], index: Int)? {
+        guard history.indices.contains(index) else { return ([workspace], 0) }
+        var visits = history
+        if history[index].id == workspace.id {
+            guard history[index] != workspace else { return nil }
+            visits[index] = workspace
+            return (visits, index)
+        }
+        // At the end this is an empty range: all existing visits are kept.
+        visits.replaceSubrange((index + 1)..<visits.count, with: [workspace])
+        return (visits, visits.count - 1)
     }
 }
