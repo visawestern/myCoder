@@ -164,12 +164,11 @@ extension ProjectDatabaseManager {
         return deleted
     }
 
-    /// - Input: id чата.
+    /// - Input: id чата и тот же предикат для пакетного удаления.
     /// - Output: true, если строка чата была удалена.
-    /// - What: удаляет чат проекта со всеми зависимыми строками; вызывается
-    ///   внутри транзакции `deleteSession`.
+    /// - What: удаляет зависимые строки и чат; вызывается только внутри транзакции.
     /// - Dependencies: таблицы проекта с префиксом `tablePrefix`.
-    private func deleteSessionRows(id: String) throws -> Bool {
+    private func deleteSessionRows(id: String, guardedSession: Table? = nil) throws -> Bool {
         let messageIDs = try SQLiteSafeQuery.rows(
             db.prepareRowIterator(messages.filter(messageSessionId == id).select(messageId))
         ).map { $0[messageId] }
@@ -186,7 +185,8 @@ extension ProjectDatabaseManager {
         }
         try db.run(undoStack.filter(undoSessionId == id).delete())
         try db.run(requestHistory.filter(requestHistorySessionId == id).delete())
-        return try db.run(sessions.filter(sessionId == id).delete()) > 0
+        let row = guardedSession ?? sessions.filter(sessionId == id)
+        return try db.run(row.delete()) > 0
     }
 
     /// - Input: `id`.
@@ -232,40 +232,31 @@ extension ProjectDatabaseManager {
         return try db.run(oldActive.update(sessionIsArchived <- true))
     }
 
-    /// Permanently deletes every archived session in this project DB, with
-    /// all dependents. Foreign keys are OFF by default on the pooled
-    /// connection (F-R5-1), so each session goes through `deleteSession(id:)`.
     @discardableResult
-    /// - Input: нет
-    /// - Output: Int
-    /// - What: Permanently deletes every archived session in this project DB, with all dependents. Foreign keys are OFF by default on the pooled connection (F-R5-1), so each session goes through `deleteSession(id:)`.
-    /// - Dependencies: `SQLiteSafeQuery.rows`
+    /// - Input: нет.
+    /// - Output: число чатов, удалённых после успешной транзакции.
+    /// - What: удаляет всё ещё архивные чаты проекта и их зависимые записи; при сбое откатывает пакет.
+    /// - Dependencies: SessionBulkDeletion.
     package func deleteArchivedSessions() throws -> Int {
         touch()
-        let ids = try SQLiteSafeQuery.rows(
-            db.prepareRowIterator(sessions.filter(sessionIsArchived == true).select(sessionId))
-        ).map { $0[sessionId] }
-        var count = 0
-        for id in ids where try deleteSession(id: id) { count += 1 }
-        return count
+        return try SessionBulkDeletion.run(on: db, eligible: sessions.filter(sessionIsArchived == true),
+                                           idColumn: sessionId) { id, row in
+            try deleteSessionRows(id: id, guardedSession: row)
+        }
     }
 
-    /// Permanently deletes sessions older than the supplied age in this
-    /// project DB, with all dependents (see `deleteArchivedSessions`).
     @discardableResult
-    /// - Input: `days` — Int, `now` — Date
-    /// - Output: Int
-    /// - What: Permanently deletes sessions older than the supplied age in this project DB, with all dependents (see `deleteArchivedSessions`).
-    /// - Dependencies: `SQLiteSafeQuery.rows`
+    /// - Input: срок хранения в днях и время для расчёта границы.
+    /// - Output: число чатов, удалённых после успешной транзакции.
+    /// - What: удаляет только чаты старше рассчитанной даты, не меняя исходное условие.
+    /// - Dependencies: SessionBulkDeletion.
     package func deleteSessionsOlderThan(days: Int, now: Date = Date()) throws -> Int {
         touch()
         let cutoff = Int64(now.timeIntervalSince1970) - Int64(max(0, days) * 86400)
-        let ids = try SQLiteSafeQuery.rows(
-            db.prepareRowIterator(sessions.filter(sessionUpdatedAt < cutoff).select(sessionId))
-        ).map { $0[sessionId] }
-        var count = 0
-        for id in ids where try deleteSession(id: id) { count += 1 }
-        return count
+        return try SessionBulkDeletion.run(on: db, eligible: sessions.filter(sessionUpdatedAt < cutoff),
+                                           idColumn: sessionId) { id, row in
+            try deleteSessionRows(id: id, guardedSession: row)
+        }
     }
 
     /// - Input: строка SQLite.

@@ -105,23 +105,16 @@ extension DatabaseManager {
         )
     }
     
-    /// Hard delete all archived sessions and their dependents. Foreign keys
-    /// are OFF by SQLite default, so declared schema cascades never fire
-    /// (F-R5-1): every session goes through `deleteSession(id:)`, which
-    /// removes messages, parts, tool calls, file changes, undo rows,
-    /// expected tasks and routes explicitly.
-    /// - Input: нет
-    /// - Output: Int
-    /// - What: Hard delete all archived sessions and their dependents. Foreign keys are OFF by SQLite default, so declared schema cascades never fire (F-R5-1): every session goes through `deleteSession(id:)`, which removes messages, parts, tool calls, file changes, undo rows, expected tasks and routes explicitly.
-    /// - Dependencies: `DatabaseError.notInitialized`, `SQLiteSafeQuery.rows`
+    /// - Input: нет.
+    /// - Output: число чатов, удалённых после успешной транзакции.
+    /// - What: удаляет всё ещё архивные чаты и их зависимые записи; при сбое откатывает пакет.
+    /// - Dependencies: DatabaseError.notInitialized, SessionBulkDeletion.
     package func deleteArchivedSessions() throws -> Int {
         guard let db = db else { throw DatabaseError.notInitialized }
-        let archivedIDs = try SQLiteSafeQuery.rows(
-            db.prepareRowIterator(sessions.filter(sessionIsArchived == true).select(sessionId))
-        ).map { $0[sessionId] }
-        var count = 0
-        for id in archivedIDs where try deleteSession(id: id) { count += 1 }
-        return count
+        return try SessionBulkDeletion.run(on: db, eligible: sessions.filter(sessionIsArchived == true),
+                                           idColumn: sessionId) { id, row in
+            try deleteSessionRows(id: id, db: db, guardedSession: row)
+        }
     }
 
     /// Hard delete one session and its messages. Foreign keys are OFF by
@@ -152,13 +145,12 @@ extension DatabaseManager {
         try db.transaction { try body() }
     }
 
-    /// - Input: id чата и открытое соединение.
+    /// - Input: id чата, открытое соединение и тот же предикат для пакетного удаления.
     /// - Output: true, если строка чата была удалена.
-    /// - What: удаляет чат со всеми зависимыми строками; вызывается внутри
-    ///   транзакции `deleteSession`.
+    /// - What: удаляет зависимые строки и чат; вызывается только внутри транзакции.
     /// - Dependencies: таблицы сообщений, частей, вызовов, изменений файлов,
     ///   undo, ожидаемых задач и маршрутов.
-    private func deleteSessionRows(id: String, db: Connection) throws -> Bool {
+    private func deleteSessionRows(id: String, db: Connection, guardedSession: Table? = nil) throws -> Bool {
         let messageIDs = try SQLiteSafeQuery.rows(
             db.prepareRowIterator(messages.filter(messageSessionId == id).select(messageId))
         ).map { $0[messageId] }
@@ -179,24 +171,21 @@ extension DatabaseManager {
         // could block commits forever.
         try db.run(expectedTasks.filter(expectedTaskSessionId == id).delete())
         try db.run(sessionRoutes.filter(sessionRouteSessionId == id).delete())
-        return try db.run(sessions.filter(sessionId == id).delete()) > 0
+        let row = guardedSession ?? sessions.filter(sessionId == id)
+        return try db.run(row.delete()) > 0
     }
     
-    /// Hard delete sessions older than N days, with all dependents (see
-    /// `deleteArchivedSessions` — FK cascades are inert with foreign_keys OFF).
-    /// - Input: `days` — Int
-    /// - Output: Int
-    /// - What: Hard delete sessions older than N days, with all dependents (see `deleteArchivedSessions` — FK cascades are inert with foreign_keys OFF).
-    /// - Dependencies: `DatabaseError.notInitialized`, `SQLiteSafeQuery.rows`
+    /// - Input: срок хранения в днях.
+    /// - Output: число чатов, удалённых после успешной транзакции.
+    /// - What: удаляет только чаты старше рассчитанной даты, не меняя исходное условие.
+    /// - Dependencies: DatabaseError.notInitialized, SessionBulkDeletion.
     package func deleteSessionsOlderThan(days: Int) throws -> Int {
         guard let db = db else { throw DatabaseError.notInitialized }
         let cutoff = Int64(Date().timeIntervalSince1970) - Int64(max(0, days) * 86400)
-        let oldIDs = try SQLiteSafeQuery.rows(
-            db.prepareRowIterator(sessions.filter(sessionUpdatedAt < cutoff).select(sessionId))
-        ).map { $0[sessionId] }
-        var count = 0
-        for id in oldIDs where try deleteSession(id: id) { count += 1 }
-        return count
+        return try SessionBulkDeletion.run(on: db, eligible: sessions.filter(sessionUpdatedAt < cutoff),
+                                           idColumn: sessionId) { id, row in
+            try deleteSessionRows(id: id, db: db, guardedSession: row)
+        }
     }
     
     /// Count messages in the database
