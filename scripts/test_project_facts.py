@@ -208,6 +208,33 @@ class DocsIndexTests(unittest.TestCase):
             index.write("<!-- [Removed](archive/gone.md) -->\n")
         self.assertEqual(check_docs_index(self.root), [])
 
+    def test_fenced_root_link_does_not_count(self):
+        index = self.root / "docs/README.md"
+        original = index.read_text(encoding="utf-8")
+        row = "| [Current](Current%20Guide.md#build) | Active |"
+        for example in (
+            "````markdown\n```\n~~~\n" + row + "\n````",
+            "  ~~~markdown\n" + row + "\n  ~~~~",
+            "~~~markdown\n" + row,
+        ):
+            with self.subTest(example=example):
+                # Move the example to EOF so the unclosed fence does not hide
+                # unrelated links used by the fixture.
+                index.write_text(original.replace(row + "\n", "") + "\n" + example,
+                                 encoding="utf-8")
+                self.assertEqual(check_docs_index(self.root),
+                                 ["docs/README.md: нет ссылки на docs/Current Guide.md"])
+
+    def test_stale_example_links_do_not_hide_or_add_visible_errors(self):
+        index = self.root / "docs/README.md"
+        with index.open("a", encoding="utf-8") as stream:
+            stream.write("\n```markdown\n[Removed](archive/gone.md)\n<!--\n```\n"
+                         "\n<!--\n~~~markdown\n-->\n"
+                         "[Visible](archive/still-missing.md)\n")
+        self.assertEqual(check_docs_index(self.root), [
+            "docs/README.md: цель ссылки не отслеживается: archive/still-missing.md",
+        ])
+
     def test_symlink_index_is_refused_without_reading_its_target(self):
         self.put("private-placeholder.md", "Synthetic unrelated file")
         index = self.root / "docs/README.md"

@@ -267,8 +267,17 @@ def check_docs_index(root):
     except (OSError, UnicodeError):
         return [f"{index}: не удалось прочитать индекс"]
 
-    # Hidden Markdown rows are not part of the rendered index.
-    text = re.sub(r"<!--.*?(?:-->|\Z)", " ", text, flags=re.DOTALL)
+    # Comments and top-level fenced examples may contain literal link syntax.
+    # Match them together so a fence in a comment (or vice versa) stays inert.
+    inert_markup = re.compile(
+        r"<!--.*?(?:-->|\Z)"
+        r"|^ {0,3}(?P<backticks>`{3,})(?!`)[^`\n]*(?:\n|\Z)"
+        r".*?(?:^ {0,3}(?P=backticks)`*[ \t]*(?:\n|\Z)|\Z)"
+        r"|^ {0,3}(?P<tildes>~{3,})(?!~)[^\n]*(?:\n|\Z)"
+        r".*?(?:^ {0,3}(?P=tildes)~*[ \t]*(?:\n|\Z)|\Z)",
+        re.MULTILINE | re.DOTALL,
+    )
+    text = inert_markup.sub(lambda match: " " + "\n" * match[0].count("\n"), text)
     indexed = set()
     problems = []
     # This index uses simple inline Markdown links; spaces in paths are %20.
