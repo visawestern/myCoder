@@ -22,10 +22,10 @@ extension AppState {
     /// - Dependencies: DatabaseBridge, ProjectStorageStatsLogic, FileSnapshotManager.
     package func loadStorageStats(homeDirectory: URL? = nil) -> StorageStats {
         let projectHome = homeDirectory ?? databaseBridge.projectHomeDirectory
-        var files = StorageDatabaseFileSet()
+        var databaseURLs = [databaseBridge.db.persistentDatabaseURL].compactMap { $0 }
         let globalCounts = (try? databaseBridge.db.sessionCountsByProject()) ?? []
         let globalSnapshot = ProjectStorageStatsLogic.Snapshot(
-            databaseSize: files.uncountedBytes(for: databaseBridge.db.persistentDatabaseURL),
+            databaseSize: 0,
             messageCount: (try? databaseBridge.db.messageCount()) ?? 0,
             active: globalCounts.reduce(0) { $0 + $1.active },
             archived: globalCounts.reduce(0) { $0 + $1.archived },
@@ -36,13 +36,20 @@ extension AppState {
                   let sessions = try? projectDB.getAllSessions(includeArchived: true) else {
                 return nil
             }
+            databaseURLs.append(projectDB.databaseFileURL)
             return ProjectStorageStatsLogic.Snapshot(
-                databaseSize: files.uncountedBytes(for: projectDB.databaseFileURL),
+                databaseSize: 0,
                 messageCount: (try? projectDB.messageCount()) ?? 0,
                 active: sessions.filter { !$0.isArchived }.count,
                 archived: sessions.filter(\.isArchived).count,
                 projectID: path
             )
+        }
+        // Opening a missing project namespace can grow the shared WAL.
+        // Measure each physical file only after all namespace opens above.
+        var files = StorageDatabaseFileSet()
+        let databaseSize = databaseURLs.reduce(into: UInt64(0)) { size, url in
+            size += files.uncountedBytes(for: url)
         }
         let aggregate = ProjectStorageStatsLogic.aggregate(
             global: globalSnapshot,
@@ -50,7 +57,7 @@ extension AppState {
             snapshotSize: FileSnapshotManager.snapshotsSizeBytes(homeDirectory: projectHome)
         )
         return StorageStats(
-            databaseSize: aggregate.databaseSize,
+            databaseSize: databaseSize,
             snapshotSize: aggregate.snapshotSize,
             messageCount: aggregate.messageCount,
             sessionCountsByProject: aggregate.sessionCounts.map {
@@ -108,7 +115,7 @@ extension AppState {
     /// - What: deletes chats that remain archived, with one transaction per section.
     /// - Dependencies: deleteChats, DatabaseManager, ProjectDatabaseManager.
     package func deleteArchivedSessions(
-        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+        homeDirectory: URL? = nil
     ) -> BulkChatDeletionSummary {
         deleteChats(action: "sessions.delete_archived", detail: "all", homeDirectory: homeDirectory,
                     fromApp: { try $0.deleteArchivedSessions() },
@@ -120,7 +127,7 @@ extension AppState {
     /// - What: deletes chats that still meet the existing age condition.
     /// - Dependencies: deleteChats, DatabaseManager, ProjectDatabaseManager.
     package func deleteSessionsOlderThan(
-        days: Int, homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+        days: Int, homeDirectory: URL? = nil
     ) -> BulkChatDeletionSummary {
         deleteChats(action: "sessions.delete_older", detail: "days=\(days)", homeDirectory: homeDirectory,
                     fromApp: { try $0.deleteSessionsOlderThan(days: days) },
@@ -132,18 +139,19 @@ extension AppState {
     /// - What: keeps the prior scope and refreshes only for committed deletions.
     /// - Dependencies: BulkChatDeletionSummary, ProjectDatabaseManager, compactDatabaseFiles.
     private func deleteChats(
-        action: String, detail: String, homeDirectory: URL,
+        action: String, detail: String, homeDirectory: URL?,
         fromApp: (DatabaseManager) throws -> Int, fromProject: (ProjectDatabaseManager) throws -> Int
     ) -> BulkChatDeletionSummary {
+        let projectHome = homeDirectory ?? databaseBridge.projectHomeDirectory
         bestEffortStorage("record chat cleanup") {
-            try StorageAuditLog.append(action: action, detail: detail, homeDirectory: homeDirectory)
+            try StorageAuditLog.append(action: action, detail: detail, homeDirectory: projectHome)
         }
         var summary = BulkChatDeletionSummary()
         summary.attempt { try fromApp(databaseBridge.db) }
         var changedProjects: [ProjectDatabaseManager] = []
         for path in projectPathsForMaintenance {
             summary.attempt {
-                let projectDB = try ProjectDatabaseManager.manager(forProjectPath: path, homeDirectory: homeDirectory)
+                let projectDB = try ProjectDatabaseManager.manager(forProjectPath: path, homeDirectory: projectHome)
                 let deleted = try fromProject(projectDB)
                 if deleted > 0 { changedProjects.append(projectDB) }
                 return deleted

@@ -43,13 +43,27 @@ struct StorageMaintenanceIsolatedDBTests {
         defer { ProjectDatabaseManager.evictProject(projectPath: otherProject.path) }
         try otherDB.insertSession(id: "s3", title: "Other", directory: otherProject.path)
 
+        let freshProject = try makeProject("stats-z-fresh")
+        defer { try? FileManager.default.removeItem(at: freshProject) } // Test-owned scratch.
+        defer { ProjectDatabaseManager.evictProject(projectPath: freshProject.path) }
+        #expect(!ProjectDatabaseManager.hasExistingDatabase(projectPath: freshProject.path, homeDirectory: home))
         state.selectedWorkspace = Workspace(id: "ws", name: "P", path: project.path)
-        state.workspaces = [Workspace(id: "ws-other", name: "Other", path: otherProject.path)]
+        state.workspaces = [
+            Workspace(id: "ws-other", name: "Other", path: otherProject.path),
+            Workspace(id: "ws-fresh", name: "Fresh", path: freshProject.path)
+        ]
+        // Pin a read snapshot on this fixture so the first DDL of the third
+        // namespace must grow the WAL instead of recycling its frames.
+        try db.db.execute("BEGIN DEFERRED")
+        defer { try? db.db.execute("ROLLBACK") } // Release only this test's read snapshot.
+        _ = try db.db.scalar("SELECT COUNT(*) FROM sqlite_schema")
+        let bytesBeforeOpening = db.databaseFileSizeBytes()
         let stats = state.loadStorageStats(homeDirectory: home)
         let byProject = stats.sessionCountsByProject.first { $0.projectId == project.path }
         let byOtherProject = stats.sessionCountsByProject.first { $0.projectId == otherProject.path }
         let physicalBytes = db.databaseFileSizeBytes()
-        #expect(physicalBytes > 0)
+        #expect(ProjectDatabaseManager.hasExistingDatabase(projectPath: freshProject.path, homeDirectory: home))
+        #expect(physicalBytes > bytesBeforeOpening)
         #expect(otherDB.databaseFileURL == db.databaseFileURL)
         #expect(stats.databaseSize == physicalBytes)
         #expect(byProject?.active == 1)
@@ -58,7 +72,7 @@ struct StorageMaintenanceIsolatedDBTests {
         #expect(byOtherProject?.archived == 0)
     }
 
-    @Test("archiveOldSessions/deleteArchivedSessions: обход projectDB с данными")
+    @Test("deleteArchivedSessions без явного home использует базу окна")
     func archiveAndDeleteWithProjectSessions() throws {
         let home = try TestDatabaseScratch.directory("iso-arch-home")
         defer { TestDatabaseScratch.cleanup(home) }
@@ -73,7 +87,7 @@ struct StorageMaintenanceIsolatedDBTests {
 
         state.selectedWorkspace = Workspace(id: "ws", name: "P", path: project.path)
         state.archiveOldSessions(days: 3650, homeDirectory: home)
-        let result = state.deleteArchivedSessions(homeDirectory: home)
+        let result = state.deleteArchivedSessions()
         #expect(result.committedChats == 1)
         #expect(result.failedScopes == 0)
     }
