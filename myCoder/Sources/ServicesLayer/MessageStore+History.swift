@@ -56,23 +56,31 @@ extension MessageStore {
     /// Грузит ХВОСТ (новейшие `limit`) — oldest-first прятал бы все новые
     /// сообщения, как только сессия перерастает страницу.
     @MainActor
-    /// - Input: `sessionId` — String, `limit` — Int?
+    /// - Input: сессия, лимит и выбор отложенной загрузки навигатора.
     /// - Output: нет
     /// - What: Загрузить сообщения сессии из локальной БД (вместо API). Грузит ХВОСТ (новейшие `limit`) — oldest-first прятал бы все новые сообщения, как только сессия перерастает страницу.
     /// - Dependencies: `recoverHistoryTail`, `protectedHistoryIDs`, `SessionFeed`, `UserMessageIndexLogic.merging`
-    package func loadFromDatabase(sessionId: String, limit: Int? = nil) {
+    package func loadFromDatabase(sessionId: String, limit: Int? = nil, deferNavigator: Bool = false) {
+        cancelOpeningNavigatorRead()
         // История читается из БД — сначала сбросим отложенные записи, иначе
         // БД может оказаться старше уже показанного в памяти ответа.
         streamingWriter.flushAll()
         self.currentSessionID = sessionId
+        let visit = partsHydrationVisitID
         // F-R3-7: активное СРЕДНЕЕ окно (прыжок навигатора) не перезагружаем
         // хвостом: подмешивание хвоста рвало непрерывность окна, а
         // пересчёт windowStart как для хвоста делал новые строки недостижимыми.
-        if feeds[sessionId]?.hasNewerMessages == true { return }
+        if let feed = feeds[sessionId], feed.hasNewerMessages {
+            if feed.navigatorPresentation == .pendingLocal {
+                loadOpeningNavigatorInBackground(sessionID: sessionId)
+            }
+            return
+        }
         let rawMessages = dbBridge.loadMessageTail(sessionId: sessionId, take: limit)
         let (loadedMessages, protectedAtRead) = recoverHistoryTail(rawMessages, sessionID: sessionId)
 
         objectWillChange.send()
+        if deferNavigator, currentSessionID != sessionId || partsHydrationVisitID != visit { return }
         let retainIDs = protectedAtRead.union(protectedHistoryIDs(sessionID: sessionId))
         var feed = feeds[sessionId] ?? SessionFeed()
         if feed.messages.isEmpty {
@@ -113,23 +121,32 @@ extension MessageStore {
 
         let totalCount = dbBridge.messageCount(sessionId: sessionId)
         let start = max(0, totalCount - feed.messages.count)
+        let previousStart = feed.windowStart
         feed.windowStart = start
         feed.hasMoreMessages = start > 0
         feed.hasNewerMessages = false
-        feed.olderUserMessageCount = dbBridge.userMessageCountBefore(
-            sessionId: sessionId,
-            index: start
-        )
-        // Build the session-wide navigator list once per chat load. The DB
-        // query reads only a short prefix of each user message.
-        let storedIndex = dbBridge.loadNavigatorIndex(sessionId: sessionId)
-        feed.navigatorIndex = UserMessageIndexLogic.merging(
-            messages: feed.messages,
-            into: storedIndex
-        )
+        if deferNavigator {
+            // Tail rows and the numeric page boundary are ready. The
+            // session-wide index must not delay their first publication.
+            if start != previousStart { feed.olderUserMessageCount = 0 }
+            if feed.navigatorPresentation != .complete {
+                feed.navigatorPresentation = .pendingLocal
+                feed.navigatorIndex = UserMessageIndexLogic.entries(fromMessages: feed.messages)
+            }
+        } else {
+            feed.olderUserMessageCount = dbBridge.userMessageCountBefore(sessionId: sessionId, index: start)
+            feed.navigatorIndex = UserMessageIndexLogic.merging(
+                messages: feed.messages,
+                into: dbBridge.loadNavigatorIndex(sessionId: sessionId)
+            )
+            feed.navigatorPresentation = .complete
+        }
         feeds[sessionId] = feed
         refreshStreamingSessions()
         scheduleMarkdownPrewarm(for: feed.messages)
+        if deferNavigator, currentSessionID == sessionId, partsHydrationVisitID == visit, !feed.messages.isEmpty {
+            loadOpeningNavigatorInBackground(sessionID: sessionId)
+        }
     }
 
     /// Догрузить одну страницу более старых сообщений из локальной БД

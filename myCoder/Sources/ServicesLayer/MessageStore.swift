@@ -31,6 +31,7 @@ package class MessageStore: ObservableObject {
         /// Every user message of the session, numbered 1…n. Built once per
         /// chat load and kept in memory, independent of the loaded page.
         package var navigatorIndex: [UserMessageIndexEntry] = []
+        var navigatorPresentation: NavigatorPresentation = .legacy
         /// Живые стримы, вытесненные прыжком навигатора из видимого окна
         /// (F-R7-2): `update(id:)` находит их здесь; loadFromDatabase и
         /// resetToTail возвращают их поверх DB-копий. В пагинацию и
@@ -47,6 +48,7 @@ package class MessageStore: ObservableObject {
         didSet {
             if oldValue != currentSessionID {
                 partsHydrationVisitID = UUID()
+                cancelOpeningNavigatorRead()
                 objectWillChange.send()
                 // W1: ушедший из вида чат больше не на экране — его голову
                 // можно срезать до окна, не двигая ничьих строк.
@@ -142,6 +144,9 @@ package class MessageStore: ObservableObject {
     /// to the same ID must not accept the completion from its earlier visit.
     @MainActor package var openingHistory: Task<Void, Never>?
     @MainActor package var openingHistoryID: UUID?
+    /// Optional navigator work does not own the visibility of the history rows.
+    var openingNavigatorRead: Task<Void, Never>?
+    var openingNavigatorMutationID = UUID()
 
     package init(maxVisible: Int = 100,
          pruneBuffer: Int = 30,
@@ -326,6 +331,7 @@ package class MessageStore: ObservableObject {
         // Keep the session-wide navigator list in sync without re-querying the
         // database on every streamed chunk.
         if message.role == .user {
+            if key == currentSessionID { invalidateOpeningNavigatorSnapshot() }
             feed.navigatorIndex = UserMessageIndexLogic.appending(
                 message,
                 to: feed.navigatorIndex
@@ -358,9 +364,10 @@ package class MessageStore: ObservableObject {
     package func remove(id: String, includingUnloaded: Bool = false) -> Bool {
         guard let key = feeds.first(where: { $0.value.messages.contains { $0.id == id } })?.key,
               let index = feeds[key]?.messages.firstIndex(where: { $0.id == id }) else {
-            return includingUnloaded && dbBridge.deleteMessage(id: id)
+            return includingUnloaded && removeUnloadedHistoryRowFencingNavigator(id: id)
         }
         guard key.isEmpty || dbBridge.deleteMessage(id: id) else { return false }
+        if key == currentSessionID { invalidateOpeningNavigatorSnapshot() }
         objectWillChange.send()
         // Read-modify-write through a local feed: evaluating the RHS while a
         // mutating subscript access to `feeds` is open is an exclusivity

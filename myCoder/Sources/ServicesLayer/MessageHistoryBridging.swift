@@ -74,6 +74,27 @@ package protocol MessageHistoryBridging: AnyObject, Sendable {
 
 extension DatabaseBridge: MessageHistoryBridging {}
 
+/// Optional ability to rank a persisted row in its exact local chat.
+protocol LocalHistoryMessagePositionReading: MessageHistoryBridging {
+    /// - Input: chat and message ID in the local store.
+    /// - Output: its rank in history order or nil when not owned by that chat.
+    /// - What: exposes the same total order used by the navigator.
+    /// - Dependencies: DatabaseManager.messagePosition.
+    func localMessagePosition(sessionID: String, messageID: String) -> Int?
+}
+
+extension DatabaseBridge: LocalHistoryMessagePositionReading {
+    /// - Input: chat and message ID in the local store.
+    /// - Output: its owning chat's stable rank, or nil.
+    /// - What: reads only the row position, without loading any message parts.
+    /// - Dependencies: DatabaseManager.messagePosition.
+    func localMessagePosition(sessionID: String, messageID: String) -> Int? {
+        AppLog.attempt("Find local history row position") {
+            try db.messagePosition(sessionId: sessionID, messageID: messageID)
+        } ?? nil
+    }
+}
+
 /// Optional durable outcome for the chat writer, separate from history repair.
 package protocol MessagePersistenceReporting: MessageHistoryBridging {
     /// - Input: снимок сообщения и id чата.

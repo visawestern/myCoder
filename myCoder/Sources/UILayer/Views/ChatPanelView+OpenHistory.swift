@@ -29,7 +29,7 @@ extension ChatPanelView {
             await historyOpening.read(
                 isCurrent: { ownsOpeningHistory(openingID, sessionID: sessionID) },
                 local: { chat, limit in
-                    applyLocalHistory(sessionID: chat, limit: limit)
+                    applyLocalHistory(sessionID: chat, limit: limit, deferNavigator: true)
                     finishOpeningHistory(sessionID: chat)
                 },
                 server: { chat, limit in
@@ -128,14 +128,14 @@ extension ChatPanelView {
             && attachmentStore.attachedFiles.isEmpty && attachmentStore.attachedImages.isEmpty
     }
 
-    /// - Input: id сессии и предел первой страницы.
-    /// - Output: локальная история на прежнем пути загрузки.
-    /// - What: сохраняет существующее восстановление при пустом серверном кеше
-    ///   и диагностический замер обычного локального чата.
+    /// - Input: id сессии, предел первой страницы и флаг отложенного навигатора.
+    /// - Output: локальная история.
+    /// - What: при обычном открытии публикует хвост до полного индекса;
+    ///   путь восстановления при пустом серверном кеше не меняется.
     /// - Dependencies: MessageStore.loadFromDatabase, MyCoderAPIServer.appendLog.
-    private func applyLocalHistory(sessionID: String, limit: Int) {
+    private func applyLocalHistory(sessionID: String, limit: Int, deferNavigator: Bool = false) {
         let started = Date()
-        messageStore.loadFromDatabase(sessionId: sessionID, limit: limit)
+        messageStore.loadFromDatabase(sessionId: sessionID, limit: limit, deferNavigator: deferNavigator)
         let elapsed = Int(Date().timeIntervalSince(started) * 1000)
         MyCoderAPIServer.appendLog("⏱ open chat from DB: \(messageStore.messages.count) msgs in \(elapsed) ms, id=\(sessionID)")
     }

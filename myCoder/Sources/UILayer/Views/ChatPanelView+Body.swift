@@ -334,7 +334,7 @@ extension ChatPanelView {
             }
             .overlay(alignment: .trailing) {
                 UserMessageNavigator(
-                    entries: messageStore.navigatorIndex,
+                    entries: messageStore.presentedNavigatorIndex,
                     currentMessageID: currentUserMessageID
                 ) { messageID in
                     jumpToNavigatorMessage(messageID, proxy: proxy)

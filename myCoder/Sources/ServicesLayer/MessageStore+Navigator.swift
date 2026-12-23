@@ -38,13 +38,15 @@ extension MessageStore {
     /// - Dependencies: `Message`, `UserMessageIndexLogic.merging`
     package func refreshNavigatorIndex(sessionId: String, using extra: [Message] = []) {
         guard var feed = feeds[sessionId] else { return }
+        if currentSessionID == sessionId { cancelOpeningNavigatorRead() }
         let merged = UserMessageIndexLogic.merging(
             messages: feed.messages + extra,
             into: dbBridge.loadNavigatorIndex(sessionId: sessionId)
         )
-        guard merged != feed.navigatorIndex else { return }
+        guard merged != feed.navigatorIndex || feed.navigatorPresentation != .complete else { return }
         objectWillChange.send()
         feed.navigatorIndex = merged
+        feed.navigatorPresentation = .complete
         feeds[sessionId] = feed
     }
 
