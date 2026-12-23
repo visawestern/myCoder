@@ -19,7 +19,7 @@ def _prepare_file(source, target, scratch, prepared):
     prepared.append((pending, target, previous))
 
 
-def publish_app(staged, target, stamp, stamp_target, version=None):
+def publish_app(staged, target, stamp, stamp_target, version=None, *, on_commit=None):
     previous_app = staged.parent / "previous.app"
     scratch, prepared, preserve = [], [], set()
     try:
@@ -34,6 +34,8 @@ def publish_app(staged, target, stamp, stamp_target, version=None):
         os.replace(staged, target)
         for pending, destination, _ in prepared:
             os.replace(pending, destination)
+        if on_commit is not None:
+            on_commit()
     except BaseException:
         for pending, destination, previous in reversed(prepared):
             if pending.exists():  # This file was never installed.
@@ -64,13 +66,20 @@ def publish_app(staged, target, stamp, stamp_target, version=None):
 
 
 def _interrupted(signum, _frame):
+    # Let rollback finish even if another cancellation arrives.
+    signal.signal(signum, signal.SIG_IGN)
     raise InterruptedError(f"publication interrupted by signal {signum}")
+
+
+def _committed():
+    # All names are installed. Cancellation during private cleanup is too late.
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
 
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, _interrupted)
     staged, target, stamp, stamp_target, *version = map(Path, sys.argv[1:])
     try:
-        publish_app(staged, target, stamp, stamp_target, version or None)
+        publish_app(staged, target, stamp, stamp_target, version or None, on_commit=_committed)
     except (OSError, KeyboardInterrupt) as error:
         sys.exit(f"Could not publish the prepared app: {error}")

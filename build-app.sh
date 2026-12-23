@@ -394,7 +394,38 @@ set -- "$NEXT_BUNDLE" "$APP_BUNDLE" "$STAGE/stamp" "$STAMP"
 if [ -n "$BUMP_KIND" ]; then
     set -- "$@" "$STAGE/version.plist" "$INFO_PLIST"
 fi
-python3 "$SCRIPT_DIR/scripts/publish_app_bundle.py" "$@"
+# Wait on a tracked publisher so TERM sent only to this shell reaches it.
+# An interrupted wait is not the publisher's exit status; reap it before
+# the EXIT trap is allowed to clean up the previous or staged app.
+PUBLISH_PID=
+PUBLISH_CANCEL=0
+cancel_publish() {
+    [ "$PUBLISH_CANCEL" -eq 0 ] || return 0
+    PUBLISH_CANCEL="$1"
+    if [ -n "$PUBLISH_PID" ]; then
+        kill -TERM "$PUBLISH_PID" 2>/dev/null || :
+    fi
+}
+trap 'cancel_publish 130' INT
+trap 'cancel_publish 143' TERM
+[ "$PUBLISH_CANCEL" -eq 0 ] || exit "$PUBLISH_CANCEL"
+python3 "$SCRIPT_DIR/scripts/publish_app_bundle.py" "$@" &
+PUBLISH_PID=$!
+if [ "$PUBLISH_CANCEL" -ne 0 ]; then
+    kill -TERM "$PUBLISH_PID" 2>/dev/null || :
+fi
+publish_status=0
+wait "$PUBLISH_PID" || publish_status=$?
+if [ "$PUBLISH_CANCEL" -ne 0 ] && [ "$publish_status" -ge 128 ]; then
+    trap '' INT TERM
+    publish_status=0
+    wait "$PUBLISH_PID" || publish_status=$?
+fi
+PUBLISH_PID=
+if [ "$publish_status" -ne 0 ]; then
+    [ "$PUBLISH_CANCEL" -eq 0 ] || exit "$PUBLISH_CANCEL"
+    exit "$publish_status"
+fi
 PUBLISHED=1
 if [ -n "$BUMP_KIND" ]; then
     echo "━━━ Version set: v$NEW_SHORT (build $NEW_BUILD)"

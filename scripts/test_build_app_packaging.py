@@ -3,8 +3,10 @@ from pathlib import Path
 import os
 import plistlib
 import shutil
+import signal
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -106,13 +108,76 @@ fi
         file.write_text("#!/bin/sh\n" + body + "\n")
         file.chmod(0o700)
 
-    def run_build(self, *flags, **overrides):
+    def build_environment(self, **overrides):
         env = dict(HOME=str(self.root), PATH=str(self.stubs) + os.pathsep + os.environ["PATH"],
                    CODESIGN_IDENTITY="Fake Build Test", FAIL_RESOURCES="0",
                    SIGN_RESULT="0", VERIFY_RESULT="0")
         env.update(overrides)
+        return env
+
+    def run_build(self, *flags, **overrides):
         return subprocess.run(["bash", "build-app.sh", *flags], cwd=self.root,
-                              env=env, text=True, capture_output=True, timeout=20)
+                              env=self.build_environment(**overrides), text=True,
+                              capture_output=True, timeout=20)
+
+    def terminate_parent_at_publish(self, pause_at):
+        # The fixture pauses an OS operation without changing either production entry point.
+        # Only this synthetic build shell receives TERM; the child must be coordinated by it.
+        (self.stubs / "sitecustomize.py").write_text("""
+import os
+from pathlib import Path
+import shutil
+import time
+
+root = Path(os.environ["HOME"])
+point = os.environ["FIXTURE_PAUSE"]
+replace, rmtree = os.replace, shutil.rmtree
+
+def pause():
+    ready = root / "publisher-ready"
+    if ready.exists():
+        return
+    ready.touch()
+    deadline = time.monotonic() + 10
+    while not (root / "publisher-continue").exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+def replace_fixture(source, target):
+    replace(source, target)
+    if point == "incomplete" and Path(source).name == "next" and Path(target).name == "Info.plist":
+        pause()
+
+def rmtree_fixture(path, *args, **kwargs):
+    if point == "committed" and Path(path).name.startswith(".mycoder-publish."):
+        pause()
+    return rmtree(path, *args, **kwargs)
+
+os.replace, shutil.rmtree = replace_fixture, rmtree_fixture
+""")
+        env = self.build_environment(PYTHONPATH=str(self.stubs), FIXTURE_PAUSE=pause_at)
+        command = ["bash", "build-app.sh", "--bump"]
+        with subprocess.Popen(command, cwd=self.root, env=env, text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+            deadline = time.monotonic() + 10
+            ready = self.root / "publisher-ready"
+            go = self.root / "publisher-continue"
+            try:
+                while not ready.exists() and process.poll() is None and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertTrue(ready.exists(), "publisher did not reach the requested fixture operation")
+                process.send_signal(signal.SIGTERM)
+                if pause_at == "committed":
+                    go.touch()
+                try:
+                    stdout, stderr = process.communicate(timeout=3)
+                except subprocess.TimeoutExpired:
+                    # The pre-fix shell never forwards TERM. Release the
+                    # blocked fixture so its wrong final state is observable.
+                    go.touch()
+                    stdout, stderr = process.communicate(timeout=10)
+            finally:
+                go.touch()
+            return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
     def assert_preserved(self, result, error=None):
         self.assertNotEqual(result.returncode, 0)
@@ -159,6 +224,23 @@ fi
         self.assertEqual((self.root / "sign-calls").read_text(), "--force\n--verify\n")
         self.assertFalse(list(self.root.glob(".mycoder-package.*")))
         self.assertEqual((self.root / "live-at-signing").read_text(), "old-binary\n")
+
+    def test_parent_term_during_publication_rolls_back_app_and_metadata(self):
+        result = self.terminate_parent_at_publish("incomplete")
+        self.assertEqual(result.returncode, 143, result.stdout + result.stderr)
+        self.assert_preserved(result)
+        self.assertIn("publication interrupted by signal", result.stderr)
+
+    def test_parent_term_after_publication_reports_committed_success(self):
+        result = self.terminate_parent_at_publish("committed")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("✅ Built v1.2.4 (build 43)", result.stdout)
+        self.assertEqual(self.binary.read_text(), "new-binary\n")
+        self.assertEqual(plistlib.loads(self.source.read_bytes()),
+                         {"CFBundleShortVersionString": "1.2.4", "CFBundleVersion": "43"})
+        self.assertEqual((self.app / "Contents/Info.plist").read_bytes(), self.source.read_bytes())
+        self.assertRegex(self.stamp.read_text(), r"^[a-f0-9]{64} [a-f0-9]{64}\n$")
+        self.assertFalse(list(self.root.glob(".mycoder-package.*")))
 
     def test_no_identity_still_publishes_unsigned_build(self):
         result = self.run_build(CODESIGN_IDENTITY="")
