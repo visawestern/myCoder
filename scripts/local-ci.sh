@@ -15,7 +15,7 @@ base=$(git rev-parse --verify 'HEAD^1^{commit}')
 changed=$(git diff --no-renames --name-only "$base" "$target" -- '*.swift')
 printf '%s -> %s\n' "$base" "$target"
 if [[ -n "$changed" ]]; then
-    echo "Swift changed. Required diff coverage >= 95%."
+    echo "Swift changed. Eligible added lines require diff coverage >= 95%."
 else
     echo "No Swift changes. Diff coverage not applicable."
 fi
@@ -89,7 +89,11 @@ stage() {
     if "$@" >"$out/$name.log" 2>&1 &&
        { [[ "$name" != build ]] || ! grep -Eq 'warning:|error:' "$out/build.log"; } &&
        { [[ "$name" != parallel ]] || archive_parallel_summary; }; then
-        echo "$name PASS" >> "$out/stages.txt"
+        if [[ "$name" == coverage && $(<"$out/coverage.log") == "Diff coverage N/A: no eligible added Swift lines." ]]; then
+            echo "coverage N/A" >> "$out/stages.txt"
+        else
+            echo "$name PASS" >> "$out/stages.txt"
+        fi
     else
         echo "$name FAIL" | tee -a "$out/stages.txt" >&2
         tail -n 12 "$out/$name.log" >&2

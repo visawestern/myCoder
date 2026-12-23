@@ -241,7 +241,7 @@ def diff_target_path(raw):
     return path[2:]
 
 
-def changed_lines(diff_text):
+def changed_lines(diff_text, *, canonical=False):
     """- Input: unified diff (git diff --unified=0).
     - Output: {path: {added line numbers}}.
     - What: tracks both hunk counts; only reads file headers outside hunks."""
@@ -250,6 +250,10 @@ def changed_lines(diff_text):
     has_destination = False
     new_line = old_left = new_left = 0
     # Unrelated Unicode line separators inside source text are not diff records.
+    # A skip decision must not turn unknown patch output into zero additions.
+    metadata = ("--- ", "index ", "old mode ", "new mode ", "deleted file mode ",
+                "new file mode ", "similarity index ", "dissimilarity index ",
+                "rename from ", "rename to ", "copy from ", "copy to ")
     for line in diff_text.split("\n"):
         if line.startswith("\\ "):
             continue  # Git's no-newline marker has no source line number.
@@ -281,6 +285,8 @@ def changed_lines(diff_text):
             new_left = int(match[3] or 1)
             if current is None and new_left:
                 raise ValueError("Deleted Git diff destination has new lines")
+        elif canonical and line and not line.startswith(metadata):
+            raise ValueError("Unexpected metadata in canonical Git diff")
     if old_left or new_left:
         raise ValueError("Incomplete Git diff hunk")
     return result
@@ -435,17 +441,21 @@ def main(argv=None):
     parser.add_argument("--llvm-profile", help="тот же profdata, что использовал llvm-cov export")
     parser.add_argument("--threshold", type=float, default=95.0)
     parser.add_argument("--selftest", action="store_true")
+    parser.add_argument("--count-added-lines", action="store_true")
     args = parser.parse_args(argv)
     if args.selftest:
         selftest()
         return 0
-    if not args.lcov or not args.diff:
-        parser.error("нужны --lcov и --diff (или --selftest)")
+    if not args.diff or (not args.count_added_lines and not args.lcov):
+        parser.error("нужны --diff и --lcov (или --count-added-lines / --selftest)")
     try:
-        with Path(args.diff).open(errors="ignore", newline="") as diff:
-            changed = changed_lines(diff.read())
-    except ValueError as error:
+        with Path(args.diff).open(encoding="utf-8", errors="surrogateescape", newline="") as diff:
+            changed = changed_lines(diff.read(), canonical=args.count_added_lines)
+    except (OSError, ValueError) as error:
         parser.error(str(error))
+    if args.count_added_lines:
+        print(sum(len(lines) for path, lines in changed.items() if path.endswith(".swift")))
+        return 0
     measured = {path for path in changed if path.endswith(".swift")}
     if (args.llvm_binary is None) != (args.llvm_profile is None):
         parser.error("--llvm-binary и --llvm-profile требуются вместе")

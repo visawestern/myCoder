@@ -109,6 +109,51 @@ PY_LOCK
 verify_swift_checkout "$TARGET" || exit 1
 
 # Swift may leave empty macOS preference files after clearing a test suite.
+# Resolve the immutable pair and build one canonical patch before SwiftPM.
+# A first publication compares against Git's empty tree instead of a merge base.
+if [ "$BASE" = "4b825dc642cb6eb9a060e54bf8d69288fbee4904" ]; then
+    diff_base="$BASE"
+else
+    if ! base_commit="$(git rev-parse --verify --end-of-options "$BASE^{commit}")"; then
+        echo "Unable to resolve coverage base commit." >&2
+        exit 1
+    fi
+    diff_base="$(git merge-base --all "$base_commit" "$TARGET")" || exit 1
+    if ! [[ "$diff_base" =~ ^[0-9a-f]{40}$ ]]; then
+        echo "Не удалось однозначно определить базу покрытия" >&2
+        exit 1
+    fi
+fi
+# Manifests are not instrumented by swift test. Verify the pinned SQLite
+# sources before omitting them, even when no project lines are left.
+python3 -B "$ROOT/scripts/verify_vendor_sqlite.py" >/dev/null || exit 1
+plan_diff="$(mktemp "${TMPDIR:-/tmp}/mycoder-coverage-diff.XXXXXXXX")" || exit 1
+receipt_tmp=
+cleanup_diff() {
+    rm -f -- "$plan_diff"
+    if [ -n "$receipt_tmp" ]; then rm -f -- "$receipt_tmp"; fi
+}
+trap cleanup_diff EXIT
+# Raw Git-patch format: attributes, text converters, ANSI escapes and altered
+# path prefixes must not hide hunks from either the plan or the report.
+git -c core.quotePath=false diff --unified=0 --inter-hunk-context=0 \
+    --text --no-textconv --no-ext-diff --no-color --src-prefix=a/ --dst-prefix=b/ \
+    "$diff_base" "$TARGET" -- '*.swift' \
+    ':(top,exclude,literal)Package.swift' \
+    ':(top,exclude,literal)vendor/SQLite.swift/Package.swift' \
+    ':(top,exclude)vendor/SQLite.swift/Sources/SQLite/**' > "$plan_diff" || exit 1
+added="$(python3 -B "$ROOT/scripts/diff_coverage.py" --count-added-lines --diff "$plan_diff")" || exit 1
+if ! [[ "$added" =~ ^[0-9]+$ ]]; then
+    echo "Некорректный результат проверки изменённых строк Swift" >&2
+    exit 1
+fi
+verify_swift_checkout "$TARGET" || exit 1
+if [ "$added" = "0" ]; then
+    echo "Diff coverage N/A: no eligible added Swift lines."
+    exit 0
+fi
+echo "━━━ git diff $diff_base $TARGET: $added added Swift lines"
+
 # Reuse the registered-fixture sweep, without changing coverage flags or scope.
 run_coverage_tests() (
     manifest=$(mktemp -d "${TMPDIR:-/tmp}/mc-coverage-defaults.XXXXXXXX") || exit 1
@@ -190,31 +235,14 @@ fi
 echo "━━━ llvm-cov export → $CODECOV_DIR/coverage.lcov"
 xcrun llvm-cov export -instr-profile "$PROFDATA" "$BINARY" -format=lcov > "$CODECOV_DIR/coverage.lcov" || exit 1
 
-if [ "$BASE" = "4b825dc642cb6eb9a060e54bf8d69288fbee4904" ]; then
-    # Пустое дерево при первой публикации не имеет общего коммита с HEAD.
-    range=("$BASE" "$TARGET")
-else
-    range=("$BASE...$TARGET")
-fi
-echo "━━━ git diff ${range[*]}"
-# Manifests are evaluated by SwiftPM, not instrumented by swift test.
-# Verify the pinned bytes before omitting this third-party library from coverage.
-python3 -B "$ROOT/scripts/verify_vendor_sqlite.py" || exit 1
-# Coverage consumes a raw patch, not Git's configurable display. Attributes,
-# text converters, ANSI escapes and altered path prefixes must not hide hunks.
-git -c core.quotePath=false diff --unified=0 --inter-hunk-context=0 \
-    --text --no-textconv --no-ext-diff --no-color --src-prefix=a/ --dst-prefix=b/ \
-    "${range[@]}" -- '*.swift' \
-    ':(top,exclude,literal)Package.swift' \
-    ':(top,exclude,literal)vendor/SQLite.swift/Package.swift' \
-    ':(top,exclude)vendor/SQLite.swift/Sources/SQLite/**' > "$CODECOV_DIR/change.diff" || exit 1
+cp "$plan_diff" "$CODECOV_DIR/change.diff" || exit 1
 
 verify_swift_checkout "$TARGET" || exit 1
 
 report_status=0
 report="$(python3 "$ROOT/scripts/diff_coverage.py" \
     --lcov "$CODECOV_DIR/coverage.lcov" \
-    --diff "$CODECOV_DIR/change.diff" \
+    --diff "$plan_diff" \
     --root "$ROOT" \
     --llvm-binary "$BINARY" \
     --llvm-profile "$PROFDATA" \
@@ -230,7 +258,6 @@ if ! current_proof="$(profile_receipt)" || [ "$proof" != "$current_proof" ]; the
 fi
 if [ "$SKIP" != "1" ] && [ "$report_status" -le 1 ]; then
     receipt_tmp="$(mktemp "$CODECOV_DIR/.mycoder-coverage.XXXXXXXX")" || exit 1
-    trap 'rm -f -- "$receipt_tmp"' EXIT
     printf '%s\n' "$proof" > "$receipt_tmp" && mv -f -- "$receipt_tmp" "$RECEIPT" || exit 1
 fi
 if [ -n "$report" ]; then printf '%s\n' "$report"; fi

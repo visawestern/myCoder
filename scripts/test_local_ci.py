@@ -142,6 +142,43 @@ exit "$COVERAGE_RESULT"
         self.assertEqual(self.report("result.txt"), f"PASS {target}\n")
         self.assertFalse((self.root / ".git/mycoder-diff-coverage.lock").exists())
 
+    def test_deletion_only_preserves_tests_and_records_coverage_na(self):
+        self.docs_only_checkout()
+        shutil.copyfile(Path(__file__).with_name("diff_coverage.py"),
+                        self.root / "scripts/diff_coverage.py")
+        # Stub only non-coverage Python stages; execute the real patch parser
+        # in the coverage wrapper. The sentinels detect an expensive probe.
+        python = shutil.which("python3")
+        self.stub("python3", f"""
+if [ "$1" = -B ] && [ "$(basename "$2")" = diff_coverage.py ]; then
+    exec "{python}" "$@"
+fi
+exit 0
+""")
+        self.stub("swift", """
+if [ "$1" = test ]; then
+    echo "Unexpected coverage probe" >&2
+    exit 71
+fi
+""")
+        self.real_git("add", "scripts/diff_coverage.py", "python3", "swift")
+        self.real_git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                      "commit", "-qm", "configure fixture")
+        (self.root / "myCoder/Sources/Model.swift").unlink()
+        self.real_git("add", "-u", "myCoder/Sources/Model.swift")
+        self.real_git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                      "commit", "-qm", "deletion only")
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        stages = self.report("stages.txt").splitlines()
+        self.assertIn("build PASS", stages)
+        self.assertIn("native PASS", stages)
+        self.assertIn("parallel PASS", stages)
+        self.assertIn("changed-lint PASS", stages)
+        self.assertIn("coverage N/A", stages)
+        self.assertNotIn("coverage PASS", stages)
+        self.assertIn("no eligible added Swift lines", self.report("diff-coverage.txt"))
+
     def test_docs_only_rejects_ignored_swift_before_creating_reports(self):
         self.docs_only_checkout()
         self.write_ignored_swift("myCoder/Sources/tmp/Local.swift")

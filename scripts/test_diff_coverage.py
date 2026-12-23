@@ -90,6 +90,28 @@ class DiffDestinationTests(unittest.TestCase):
             self.assertIn("100.0% изменённых строк (порог 95%)", result.stdout)
 
 
+    def test_added_line_count_rejects_ambiguous_patch_before_coverage(self):
+        good = ("diff --git a/Measure.swift b/Measure.swift\n"
+                "--- a/Measure.swift\n+++ b/Measure.swift\n"
+                "@@ -1 +1 @@\n-old\n+new\n")
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "change.diff"
+            args = [sys.executable, str(PARSER), "--diff", str(path), "--count-added-lines"]
+            for patch, count in ((good, "1"), ("", "0")):
+                with self.subTest(count=count):
+                    path.write_text(patch)
+                    result = subprocess.run(args, capture_output=True, text=True, check=False)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.strip(), count)
+            for patch in (good.replace("+new\n", ""), "not a Git patch\n",
+                          "diff --git a/Measure.swift b/Measure.swift\n"
+                          "Binary files a/Measure.swift and b/Measure.swift differ\n"):
+                with self.subTest(patch=patch):
+                    path.write_text(patch)
+                    result = subprocess.run(args, capture_output=True, text=True, check=False)
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertEqual(result.stdout, "")
+
     def test_supported_destinations_and_patch_without_hunks(self):
         quoted_rename = (r'diff --git "a/Old\011name.swift" "b/New\011name.swift"' + "\n"
                          + r'--- "a/Old\011name.swift"' + "\n"
@@ -454,6 +476,47 @@ class DiffCoverageGitTests(unittest.TestCase):
         self.assertIn(reason, result.stderr)
         self.assertNotIn("изменённых строк (порог", result.stdout)
 
+    def test_proven_empty_added_lines_do_not_invoke_swift_or_touch_coverage_artifacts(self):
+        source = self.write("Measure.swift", "let keep = true\nlet remove = true\n")
+        self.write("Package.swift", "// original manifest\n")
+        self.commit()
+        for change in ("deletion-only", "manifest-only", "mode-only"):
+            with self.subTest(change=change):
+                base = self.git("rev-parse", "HEAD").strip()
+                if change == "deletion-only":
+                    source.write_text("let keep = true\n")
+                elif change == "manifest-only":
+                    self.write("Package.swift", "// changed manifest\n")
+                else:
+                    source.chmod(0o755)
+                self.commit()
+                wrapper, env = self.wrapper_fixture("Must not read coverage.\n")
+                codecov = Path(env["FIXTURE_JSON"]).parent
+                receipt = codecov / ".mycoder-diff-coverage-receipt.json"
+                profile = codecov / "default.profdata"
+                before = receipt.read_bytes(), profile.read_bytes()
+                result = subprocess.run(
+                    ["bash", str(wrapper), base], capture_output=True, text=True, check=False,
+                    env={**env, "SKIP_TESTS": "0", "FIXTURE_PROBE_STATUS": "71"},
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(result.stdout.strip(), "Diff coverage N/A: no eligible added Swift lines.")
+                self.assertEqual((receipt.read_bytes(), profile.read_bytes()), before)
+                self.assertFalse((codecov / "coverage.lcov").exists())
+
+    def test_unresolved_coverage_base_is_not_an_empty_diff(self):
+        self.write("Measure.swift", "let eligible = true\n")
+        self.commit()
+        wrapper, env = self.wrapper_fixture("Must not read coverage.\n")
+        result = subprocess.run(
+            ["bash", str(wrapper), "missing-fixture-base"], capture_output=True, text=True, check=False,
+            env={**env, "SKIP_TESTS": "0", "FIXTURE_PROBE_STATUS": "71"},
+        )
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("base", result.stderr)
+        self.assertNotIn("N/A", result.stdout)
+        self.assertNotIn("Не удалось определить путь к данным покрытия", result.stderr)
+
     def test_profile_reuse_requires_this_checkout_commit_and_both_artifact_bytes(self):
         run, receipt, profile, binary = self.provenance_fixture()
         self.assert_unreportable_profile(run(), "Профиль покрытия не подтверждён")
@@ -743,6 +806,9 @@ class DiffCoverageGitTests(unittest.TestCase):
 
     def test_coverage_width_is_limited_only_on_verified_hosted_swift(self):
         self.commit()
+        base = self.git("rev-parse", "HEAD").strip()
+        self.write("Measure.swift", "let added = 1\n")
+        self.commit()
         wrapper, env = self.wrapper_fixture("unused\n")
         self.write("scripts/finish_test_defaults.py", "# Cleaner is covered by the adjacent fixture.\n")
         probe = self.root / "fixtures/swift"
@@ -780,7 +846,7 @@ class DiffCoverageGitTests(unittest.TestCase):
             with self.subTest(overrides=overrides):
                 observed.unlink(missing_ok=True)
                 result = subprocess.run(
-                    ["bash", str(wrapper)], check=False, capture_output=True, text=True,
+                    ["bash", str(wrapper), base], check=False, capture_output=True, text=True,
                     env={**hosted, **overrides},
                 )
                 self.assertEqual(result.returncode, 37, result.stdout + result.stderr)
