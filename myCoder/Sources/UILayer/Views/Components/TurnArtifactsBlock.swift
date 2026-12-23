@@ -20,6 +20,8 @@ package struct TurnArtifactsBlock: View {
         // чтобы пути из shell проверялись на диске, а абсолютные пути внутри
         // проекта не дублировали относительные.
         let artifacts = TurnArtifactsLogic.artifacts(from: parts, projectRoot: projectRoot)
+        let labels = ReportedFilePathLabels.labels(
+            for: artifacts.map(\.path), projectRoot: projectRoot, preferRelativePaths: true)
         if !artifacts.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 Text(L.t("Reported files"))
@@ -33,7 +35,7 @@ package struct TurnArtifactsBlock: View {
                     // External moves do not change the message. Refresh only
                     // visible rows without re-parsing the entire turn.
                     TimelineView(.periodic(from: .now, by: 3)) { _ in
-                        row(artifact)
+                        row(artifact, displayPath: labels[artifact.path] ?? "…")
                     }
                 }
             }
@@ -41,22 +43,23 @@ package struct TurnArtifactsBlock: View {
         }
     }
 
-    /// - Input: артефакт (путь из аргументов вызова).
+    /// - Input: артефакт (исходный путь для действий) и безопасная подпись.
     /// - Output: строка с именем файла и доступными действиями.
     /// - What: доступный файл можно открыть/сохранить; недоступность
     ///   сама по себе не доказывает удаление.
     /// - Dependencies: `TurnArtifactsLogic`, `ChatFileOpenLogic`,
     ///   `SheetModalSupport`.
-    private func row(_ artifact: TurnArtifact) -> some View {
+    private func row(_ artifact: TurnArtifact, displayPath: String) -> some View {
         let exists = TurnArtifactActionLogic.availableURL(for: artifact, projectRoot: projectRoot) != nil
         return HStack(spacing: 6) {
             Image(systemName: exists ? "doc.text" : "doc.questionmark")
                 .interfaceFont(size: 10)
                 .foregroundColor(exists ? Color.mimo.brand : Color.mimo.textMuted)
-            Text(artifact.path)
+            Text(verbatim: displayPath)
                 .interfaceFont(size: 11, design: .monospaced)
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .help(Text(verbatim: displayPath))
                 .foregroundColor(exists ? Color.mimo.textPrimary : Color.mimo.textMuted)
             Spacer(minLength: 0)
             if exists {

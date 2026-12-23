@@ -7,6 +7,7 @@ package struct GitReportSnapshotContent: View {
     package let language: AppLanguage
 
     package var body: some View {
+        let labels = ReportedFilePathLabels.labels(for: details.files.map(\.path))
         Group {
             HStack(spacing: 8) {
                 Image(systemName: RightPanelLayout.changesIcon)
@@ -45,11 +46,14 @@ package struct GitReportSnapshotContent: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(details.files, id: \.path) { file in
+                            let label = labels[file.path] ?? "…"
                             HStack(spacing: 6) {
-                                Text((file.path as NSString).lastPathComponent)
+                                Text(verbatim: label)
                                     .interfaceFont(size: 11, design: .monospaced)
                                     .foregroundColor(Color.mimo.textPrimary)
                                     .lineLimit(1)
+                                    .truncationMode(.middle)
+                                    .help(Text(verbatim: label))
                                 Spacer()
                                 if file.additions > 0 {
                                     Text("+\(file.additions)")
