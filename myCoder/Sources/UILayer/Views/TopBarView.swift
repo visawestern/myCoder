@@ -20,13 +20,7 @@ package struct TopBarView: View {
     package var body: some View {
         HStack(spacing: 12) {
             // Sidebar toggle — always visible
-            Button(action: { withAnimation { appState.sidebarVisible.toggle() } }) {
-                Image(systemName: "sidebar.left")
-                    .interfaceFont(size: 14)
-                    .foregroundColor(appState.sidebarVisible ? Color.mimo.brand : Color.mimo.textSecondary)
-            }
-            .buttonStyle(HandCursorButtonStyle())
-            .help(L.t(AppLocalizationKey.workspacesTitle))
+            WorkspaceSidebarToggle()
 
             // Session title — only when session is selected
             if let session = appState.selectedSession {
@@ -319,18 +313,38 @@ package struct HeaderGoalChecklistBadge: View {
     }
 }
 
+/// Both chrome variants toggle the same scene-owned visibility that
+/// ContentView reads. Standalone previews retain their AppState fallback.
+private struct WorkspaceSidebarToggle: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(WorkspaceSidebarVisibility.self) private var sidebarVisibility: WorkspaceSidebarVisibility?
+
+    var body: some View {
+        Button {
+            withAnimation {
+                if let sidebarVisibility {
+                    sidebarVisibility.isVisible.toggle()
+                } else {
+                    appState.sidebarVisible.toggle()
+                }
+            }
+        } label: {
+            Image(systemName: "sidebar.left")
+                .interfaceFont(size: 14)
+                .foregroundColor((sidebarVisibility?.isVisible ?? appState.sidebarVisible)
+                                 ? Color.mimo.brand : Color.mimo.textSecondary)
+        }
+        .buttonStyle(HandCursorButtonStyle())
+        .help(L.t(AppLocalizationKey.workspacesTitle))
+    }
+}
+
 package struct ChatPanelCompactHeader: View {
     @EnvironmentObject package var appState: AppState
 
     package var body: some View {
         HStack(spacing: 12) {
-            Button(action: { withAnimation { appState.sidebarVisible.toggle() } }) {
-                Image(systemName: "sidebar.left")
-                    .interfaceFont(size: 14)
-                    .foregroundColor(appState.sidebarVisible ? Color.mimo.brand : Color.mimo.textSecondary)
-            }
-            .buttonStyle(HandCursorButtonStyle())
-            .help(L.t(AppLocalizationKey.workspacesTitle))
+            WorkspaceSidebarToggle()
 
             Spacer()
 

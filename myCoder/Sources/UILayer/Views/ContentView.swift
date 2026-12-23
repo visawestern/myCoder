@@ -15,6 +15,7 @@ package struct ContentView: View {
     package init() {}
 
     @EnvironmentObject package var appState: AppState
+    @Environment(WorkspaceSidebarVisibility.self) private var sidebarVisibility: WorkspaceSidebarVisibility?
     @State private var apiPendingMessage: String?
     @State private var chatExportWindowID = UUID()
     /// Стартовый сплеш (1.5 с): ток по дорожкам логотипа, затем растворение.
@@ -30,7 +31,7 @@ package struct ContentView: View {
 
     package var body: some View {
         HStack(spacing: 0) {
-            if appState.sidebarVisible {
+            if sidebarVisibility?.isVisible ?? appState.sidebarVisible {
                 SidebarView()
                     .frame(width: sidebarWidth)
 

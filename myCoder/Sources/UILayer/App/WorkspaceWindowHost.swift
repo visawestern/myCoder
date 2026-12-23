@@ -1,4 +1,15 @@
+import Observation
 import SwiftUI
+
+/// Passive visibility of the left sidebar. It belongs to one mounted
+/// window, never to persistence or the process-wide project/chat selection.
+@MainActor
+@Observable
+package final class WorkspaceSidebarVisibility {
+    package var isVisible = true
+
+    package init() {}
+}
 
 /// The shared root for an ordinary Workspace WindowGroup scene. SwiftUI
 /// evaluates the state factory once for that mounted scene; the same state
@@ -6,6 +17,7 @@ import SwiftUI
 @MainActor
 package struct WorkspaceWindowHost<Content: View>: View {
     @StateObject private var state: AppState
+    @State private var sidebarVisibility = WorkspaceSidebarVisibility()
     private let registry: AppWindowRegistry
     private let content: @MainActor (AppState) -> Content
 
@@ -23,6 +35,7 @@ package struct WorkspaceWindowHost<Content: View>: View {
     package var body: some View {
         content(state)
             .environmentObject(state)
+            .environment(sidebarVisibility)
             .environment(state.environment)
             .environment(state.uiServices)
             .focusedSceneObject(state)
