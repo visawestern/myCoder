@@ -183,7 +183,7 @@ package struct SettingsToggleRow: View {
     
     package var body: some View {
         SettingsRow(title: title, description: description) {
-            Toggle("", isOn: $isOn)
+            Toggle(title, isOn: $isOn)
                 .toggleStyle(.switch)
                 .labelsHidden()
         }
@@ -238,7 +238,9 @@ package struct SettingsNumberRow: View {
     private func rowControl(_ control: SettingsNumberLogic.Control) -> some View {
         switch control {
         case .decrement:
-            stepButton(control, icon: "minus", label: "−", identifier: "settingsNumberMinus")
+            stepButton(
+                control, icon: "minus", label: .settingsNumberDecreaseAccessibility, identifier: "settingsNumberMinus"
+            )
         case .field:
             TextField("", text: $edit.text)
                 .textFieldStyle(.roundedBorder)
@@ -251,19 +253,22 @@ package struct SettingsNumberRow: View {
                 .onChange(of: focused) { _, isFocused in
                     if !isFocused { commit() }
                 }
+                .accessibilityLabel(Text(verbatim: title))
                 .accessibilityIdentifier("settingsNumberField")
         case .increment:
-            stepButton(control, icon: "plus", label: "+", identifier: "settingsNumberPlus")
+            stepButton(
+                control, icon: "plus", label: .settingsNumberIncreaseAccessibility, identifier: "settingsNumberPlus"
+            )
         }
     }
 
-    /// - Input: a direction, icon, accessibility label and id.
+    /// - Input: a direction, icon, localized label format key and id.
     /// - Output: a button enabled only when the current value can step.
     /// - What: rewrites the draft after stepping, even when the field stays focused,
     ///   so a later submit or focus loss cannot undo the click with stale text.
     /// - Dependencies: `SettingsNumberEditState.step` and the value binding.
     private func stepButton(
-        _ control: SettingsNumberLogic.Control, icon: String, label: String, identifier: String
+        _ control: SettingsNumberLogic.Control, icon: String, label: AppLocalizationKey, identifier: String
     ) -> some View {
         Button {
             if let stepped = edit.step(control, current: value, focused: focused, in: range) {
@@ -277,7 +282,7 @@ package struct SettingsNumberRow: View {
         .buttonStyle(.bordered)
         .controlSize(.small)
         .disabled(edit.nextValue(control, current: value, focused: focused, in: range) == nil)
-        .accessibilityLabel(label)
+        .accessibilityLabel(Text(verbatim: String(format: L.t(label), title)))
         .accessibilityIdentifier(identifier)
     }
 }

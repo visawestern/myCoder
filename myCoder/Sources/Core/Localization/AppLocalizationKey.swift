@@ -13,6 +13,7 @@ package enum AppLocalizationKey: String, CaseIterable {
     case settingsTabCommands, settingsTabIndexing, settingsTabAgent, settingsTabUsage, settingsCodePreviewTitle
     case settingsLightCodeThemeTitle, settingsLightCodeThemeDescription, settingsDarkCodeThemeTitle, settingsDarkCodeThemeDescription
     case settingsShowLineNumbersTitle, settingsShowLineNumbersDescription, settingsWrapLongLinesTitle, settingsWrapLongLinesDescription
+    case settingsNumberDecreaseAccessibility, settingsNumberIncreaseAccessibility
     case settingsCodeFontSizeTitle, settingsCodeFontSizeDescription, settingsModelSettingsTitle, settingsModelSettingsDescription
     case settingsSkillsTitle, settingsSkillsDescription, settingsSearchSkillsPlaceholder, settingsNoSkillsInstalled
     case settingsNoSkillsInstalledSubtitle, settingsMCPServersTitle, settingsMCPServersDescription, settingsSearchMCPServersPlaceholder
