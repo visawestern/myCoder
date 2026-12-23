@@ -14,6 +14,7 @@ package struct CodeBlockSpoilerView: View {
     /// Выборы пользователя по спойлерам окна (книга, п. 3.4); nil — без памяти
     /// (вью вне окна приложения).
     private let spoilers: ChatSpoilerStore?
+    private let spoilerID: String?
     package let language: String
     package let code: String
 
@@ -21,30 +22,24 @@ package struct CodeBlockSpoilerView: View {
     @State private var isExpanded: Bool
     @State private var copied = false
 
-    /// Ключ выбора пользователя в `ChatSpoilerStore`: язык + префикс кода
-    /// (префикс стабилен при стриминге роста блока). Без store `@State`
-    /// терялся при ресайкле строки в LazyVStack — открытый код-блок сам
-    /// закрывался при скролле (независимый ревью D2).
-    ///
-    /// - Input: `language`, `code` — содержимое блока.
-    /// - Output: стабильный ID раскрытия.
-    /// - What: общий helper, чтобы тестовая фикстура и вью не разъезжались.
+    /// - Input: стабильный ID текстовой части сообщения и позиция блока в ней.
+    /// - Output: отдельный ключ раскрытия блока на время визита в чат.
+    /// - What: одинаковый код в разных местах не делит состояние; дописывание
+    ///   текста не меняет позицию существующего блока.
     /// - Dependencies: нет.
-    package static func spoilerID(language: String, code: String) -> String {
-        "code-\(language)-\(code.prefix(64).hashValue)"
+    package static func spoilerID(textPartID: String, segmentIndex: Int) -> String {
+        "\(textPartID)#code\(segmentIndex)"
     }
 
-    private var spoilerKey: String {
-        Self.spoilerID(language: language, code: code)
-    }
-
-    package init(language: String, code: String, startsExpanded: Bool = false, spoilers: ChatSpoilerStore? = nil) {
+    package init(language: String, code: String, startsExpanded: Bool = false,
+                 spoilers: ChatSpoilerStore? = nil, spoilerID: String? = nil) {
         self.spoilers = spoilers
+        self.spoilerID = spoilerID
         self.language = language
         self.code = code
-        let key = Self.spoilerID(language: language, code: code)
+        let savedValue = spoilerID.flatMap { spoilers?.userValue(for: $0) }
         _isExpanded = State(initialValue: ChatSpoilerStateLogic.isExpanded(
-            userValue: spoilers?.userValue(for: key),
+            userValue: savedValue,
             isActiveDefault: startsExpanded
         ))
     }
@@ -96,7 +91,9 @@ package struct CodeBlockSpoilerView: View {
         HStack(spacing: 6) {
             Button {
                 let newValue = !isExpanded
-                spoilers?.setExpanded(newValue, spoilerID: spoilerKey)
+                if let spoilerID {
+                    spoilers?.setExpanded(newValue, spoilerID: spoilerID)
+                }
                 withAnimation(SpoilerExpandLogic.animation) {
                     isExpanded = newValue
                 }

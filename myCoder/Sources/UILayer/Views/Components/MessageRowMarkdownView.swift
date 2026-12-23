@@ -60,10 +60,10 @@ package struct MessageRowMarkdownView: View {
     package var isUser: Bool = false
     package var projectRoot: String? = nil
     package var isLightInterface: Bool? = nil
+    package var textPartID: String? = nil
+    package var spoilers: ChatSpoilerStore? = nil
 
     @Environment(\.colorScheme) private var colorScheme
-    /// Сервисы окна: выборы пользователя по спойлерам кода.
-    @Environment(AppEnvironment.self) private var environment: AppEnvironment?
 
     private var resolvedIsLight: Bool {
         MessageRowMarkdownLogic.resolvedIsLight(
@@ -88,7 +88,7 @@ package struct MessageRowMarkdownView: View {
 
     private var bubble: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
+            ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
                 switch segment {
                 case .prose(let prose):
                     SelectableMarkdownTextView(
@@ -99,7 +99,11 @@ package struct MessageRowMarkdownView: View {
                         prefersFullWidth: !isUser
                     )
                 case .code(let language, let code):
-                    CodeBlockSpoilerView(language: language, code: code, spoilers: environment?.spoilers)
+                    let spoilerID = textPartID.map {
+                        CodeBlockSpoilerView.spoilerID(textPartID: $0, segmentIndex: index)
+                    }
+                    CodeBlockSpoilerView(language: language, code: code, spoilers: spoilers, spoilerID: spoilerID)
+                        .id(spoilerID)
                 case .image(let alt, let source):
                     MarkdownImageMessageView(
                         source: source,

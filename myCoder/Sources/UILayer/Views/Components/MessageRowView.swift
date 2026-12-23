@@ -447,12 +447,12 @@ package struct MessageRow: View {
     /// Markdown-пузырь текстовой части сообщения (вынесен в отдельный
     /// компонент `MessageRowMarkdownView` — см. его документацию).
     ///
-    /// Вход: `text` — очищенная проза.
+    /// Вход: `text` — очищенная проза, `textPartID` — ID части сообщения.
     /// Выход: пузырь с прозой, кодом и инлайн-картинками.
     /// Зависимости: `MessageRowMarkdownView`, `RenderedMessageStore`.
     @MainActor
     /// - What: берёт готовые сегменты из кэша отрендеренных строк (или парсит) и рисует пузырь.
-    package func markdownBubble(_ text: String) -> some View {
+    package func markdownBubble(_ text: String, textPartID: String) -> some View {
         // Сегменты из кэша отрендеренных строк (без повторного парсинга);
         // при отсутствии кэша — прямой разбор.
         let segments: [MarkdownMediaSegment]
@@ -465,7 +465,9 @@ package struct MessageRow: View {
             segments: segments,
             isUser: message.role == .user,
             projectRoot: projectRoot.isEmpty ? nil : projectRoot,
-            isLightInterface: colorScheme == .light
+            isLightInterface: colorScheme == .light,
+            textPartID: textPartID,
+            spoilers: environment?.spoilers
         )
     }
 }

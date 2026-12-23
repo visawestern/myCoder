@@ -148,14 +148,13 @@ final class CodeBlockSpoilerLayoutTests: XCTestCase {
             parts: [.text("Here you go:\n\n```python\n\(code)\n```\n")],
             isFinished: true
         )
-        // MessageRow builds the spoiler without an explicit startsExpanded;
-        // represent a user-expanded history spoiler through the same store
-        // the view reads. spoilerID is shared with the view.
+        // The leading prose is markdown segment 0; the first fence is 1.
+        // Seed the same window store that the real MessageRow reads on mount.
         // Своё окружение теста (книга, п. 3.4): стор спойлеров не общий.
         let environment = MainActor.assumeIsolated { AppEnvironment() }
         environment.spoilers.setExpanded(
             true,
-            spoilerID: CodeBlockSpoilerView.spoilerID(language: "python", code: code)
+            spoilerID: CodeBlockSpoilerView.spoilerID(textPartID: "\(message.id)#seg0", segmentIndex: 1)
         )
         let chat = ScrollView {
             LazyVStack(spacing: 16) {
@@ -173,6 +172,64 @@ final class CodeBlockSpoilerLayoutTests: XCTestCase {
             minimumBodyHeight,
             "chat spoiler must render all \(lineCount) lines"
         )
+    }
+
+    func testSimilarFencesDoNotShareDisclosureAcrossMessagesOrWithinOnePart() {
+        let store = ChatSpoilerStore()
+        let first = "message-a#seg0"
+        let neighborPart = "message-a#seg1"
+        let second = "message-b#seg0"
+        let line = "// " + String(repeating: "same text ", count: 12)
+        let fence = "\(fenceStart)\(line)\n```"
+        let doubleFence = "\(fence)\n\(fence)"
+
+        XCTAssertEqual(disclosureDocuments(doubleFence, textPartID: first, store: store), 0)
+        store.setExpanded(true, spoilerID: CodeBlockSpoilerView.spoilerID(textPartID: first, segmentIndex: 0))
+
+        // Each call mounts a fresh view, as happens when revisiting a recycled row.
+        XCTAssertEqual(disclosureDocuments(doubleFence, textPartID: first, store: store), 1)
+        XCTAssertEqual(disclosureDocuments(fence, textPartID: neighborPart, store: store), 0)
+        XCTAssertEqual(disclosureDocuments(fence, textPartID: second, store: store), 0)
+
+        // Positive control: both blocks really render if both have been opened.
+        store.setExpanded(true, spoilerID: CodeBlockSpoilerView.spoilerID(textPartID: first, segmentIndex: 1))
+        XCTAssertEqual(disclosureDocuments(doubleFence, textPartID: first, store: store), 2)
+    }
+
+    func testRecreatedFenceKeepsDisclosureWhenItsInitialPrefixGrows() {
+        let store = ChatSpoilerStore()
+        let textPartID = "streaming-message#seg0"
+        let key = CodeBlockSpoilerView.spoilerID(textPartID: textPartID, segmentIndex: 1)
+        // The incomplete first snapshot is shorter than the previous 64-character
+        // key prefix; growing it used to invalidate that key.
+        let initial = "Prose\n\(fenceStart)// \(String(repeating: "x", count: 52))"
+        let completed = initial + String(repeating: "y", count: 40) + "\n```"
+
+        store.setExpanded(true, spoilerID: key)
+        XCTAssertEqual(disclosureDocuments(initial, textPartID: textPartID, store: store), 1)
+        XCTAssertEqual(disclosureDocuments(completed, textPartID: textPartID, store: store), 1)
+        store.setExpanded(false, spoilerID: key)
+        XCTAssertEqual(disclosureDocuments(completed, textPartID: textPartID, store: store), 0)
+    }
+
+    private var fenceStart: String { "```swift\n" }
+
+    /// - Input: markdown, owning text part and per-window disclosure store.
+    /// - Output: number of mounted wide code scroll documents.
+    /// - What: exercises the production parser and Markdown view after recreation.
+    /// - Dependencies: MessageRowMarkdownLogic, NSHostingView fixture.
+    private func disclosureDocuments(_ markdown: String, textPartID: String, store: ChatSpoilerStore) -> Int {
+        let hosted = host(
+            MessageRowMarkdownView(
+                segments: MessageRowMarkdownLogic.segments(from: markdown),
+                textPartID: textPartID,
+                spoilers: store
+            )
+            .environment(\.codeDisplaySettings, CodeDisplaySettings(showLineNumbers: false, wrapLongLines: false)),
+            width: 250,
+            height: 450
+        )
+        return horizontalScrollDocumentHeights(in: hosted).count
     }
 }
 

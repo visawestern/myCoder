@@ -32,7 +32,7 @@ extension MessageRow {
         switch part {
         case .text(let text):
             if let sanitized = MessageContentSanitizerLogic.sanitizedTextPart(text) {
-                markdownBubble(sanitized)
+                markdownBubble(sanitized, textPartID: spoilerID)
             }
         case .reasoning(let text):
             if !text.isEmpty {
