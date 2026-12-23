@@ -5,10 +5,9 @@ import MyCoderStorage
 /// Read-only reference cards from the Storage resource bundle.
 /// No management rows, dependency probes, installed skill files or source links.
 package struct SkillCatalogReferenceView: View {
-    @State private var catalog: AgentResourceCatalogDocument?
+    @State private var inventory: SkillCatalogManualInventory?
     @State private var unavailable = false
-    @State private var query = ""
-    @State private var category: String?
+    @State private var selection = SkillCatalogManualBrowseSelection()
 
     package var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -20,8 +19,8 @@ package struct SkillCatalogReferenceView: View {
                 Text(L.t(.locSkillCatalogReferenceUnavailable))
                     .interfaceFont(size: 12)
                     .foregroundColor(Color.mimo.error)
-            } else if let catalog {
-                browse(catalog)
+            } else if let inventory {
+                browse(inventory)
             } else {
                 ProgressView()
                     .controlSize(.small)
@@ -30,38 +29,50 @@ package struct SkillCatalogReferenceView: View {
         .onAppear(perform: load)
     }
 
-    /// - Input: only the descriptive catalog read from the Storage bundle.
-    /// - Output: the user's search/category and matching plain cards.
-    /// - What: exposes declared metadata without dependency checks or installation controls.
-    /// - Dependencies: SkillCatalogManualBrowseLogic, AppLocalizationKey.
-    private func browse(_ catalog: AgentResourceCatalogDocument) -> some View {
-        let matches = SkillCatalogManualBrowseLogic.filter(catalog.skills, query: query, category: category)
+    /// - Input: the compact, validated catalogue projection.
+    /// - Output: manual search/category, stable match count and one bounded page.
+    /// - What: the user navigates reference pages explicitly; filters reset page index.
+    /// - Dependencies: SkillCatalogManualInventory, AppLocalizationKey.
+    private func browse(_ inventory: SkillCatalogManualInventory) -> some View {
+        let page = inventory.page(for: selection)
         return VStack(alignment: .leading, spacing: 8) {
-            TextField(L.t(.locSearchSkills), text: $query)
-                .zcodeTextFieldStyle()
-            Picker(L.t(.locSkillCatalogCategory), selection: $category) {
+            TextField(L.t(.locSearchSkills), text: Binding(
+                get: { selection.query }, set: { selection.setQuery($0) }
+            ))
+            .zcodeTextFieldStyle()
+            Picker(L.t(.locSkillCatalogCategory), selection: Binding(
+                get: { selection.category }, set: { selection.setCategory($0) }
+            )) {
                 Text(L.t(.locAll)).tag(Optional<String>.none)
-                ForEach(SkillCatalogManualBrowseLogic.categories(catalog.skills), id: \.self) { value in
-                    Text(value).tag(Optional(value))
+                ForEach(inventory.categories, id: \.self) { value in
+                    Text(verbatim: value).tag(Optional(value))
                 }
             }
-            Text(verbatim: "\(L.t(.locSkillCatalogUpdated)): \(SkillCatalogManualBrowseLogic.nonEmpty(catalog.updatedAt) ?? L.t(.locSkillCatalogNotRecorded))")
+            Text(verbatim: "\(L.t(.locSkillCatalogUpdated)): \(inventory.updatedAt ?? L.t(.locSkillCatalogNotRecorded))")
                 .interfaceFont(size: 11)
                 .foregroundColor(Color.mimo.textMuted)
             Text(L.t(.locSkillCatalogVerificationNotRecorded))
                 .interfaceFont(size: 11)
                 .foregroundColor(Color.mimo.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(verbatim: L.t(.locSkillCatalogMatches).replacingOccurrences(of: "{0}", with: String(matches.count)))
+            if inventory.invalidCount > 0 {
+                Text(verbatim: L.t(.locSkillCatalogInvalidCards)
+                    .replacingOccurrences(of: "{0}", with: String(inventory.invalidCount)))
+                    .interfaceFont(size: 11)
+                    .foregroundColor(Color.mimo.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(verbatim: L.t(.locSkillCatalogMatches).replacingOccurrences(of: "{0}", with: String(page.totalMatches)))
                 .interfaceFont(size: 12)
                 .foregroundColor(Color.mimo.textMuted)
-            if matches.isEmpty {
+            if page.cards.isEmpty {
                 Text(L.t(.locSkillCatalogNoMatches))
                     .interfaceFont(size: 12)
                     .foregroundColor(Color.mimo.textSecondary)
             } else {
+                pageControls(page)
                 LazyVStack(alignment: .leading, spacing: 8) {
-                    ForEach(matches) { skill in
+                    ForEach(page.cards) { skill in
                         referenceCard(skill)
                     }
                 }
@@ -69,17 +80,43 @@ package struct SkillCatalogReferenceView: View {
         }
     }
 
+    /// - Input: the currently presented reference slice and total count.
+    /// - Output: explicit local navigation buttons and displayed range.
+    /// - What: changes only the in-memory page position when requested by the user.
+    /// - Dependencies: SkillCatalogManualBrowseSelection, AppLocalizationKey.
+    private func pageControls(_ page: SkillCatalogManualPage) -> some View {
+        let range = L.t(.locSkillCatalogPageRange)
+            .replacingOccurrences(of: "{0}", with: String(page.firstDisplayed))
+            .replacingOccurrences(of: "{1}", with: String(page.lastDisplayed))
+            .replacingOccurrences(of: "{2}", with: String(page.totalMatches))
+        return HStack(spacing: 10) {
+            Button(L.t(.locSkillCatalogPreviousPage)) {
+                selection.selectPage(page.pageIndex - 1, pageCount: page.pageCount)
+            }
+            .disabled(page.pageIndex == 0)
+            Text(verbatim: range)
+                .interfaceFont(size: 11)
+                .foregroundColor(Color.mimo.textSecondary)
+            Spacer(minLength: 0)
+            Button(L.t(.locSkillCatalogNextPage)) {
+                selection.selectPage(page.pageIndex + 1, pageCount: page.pageCount)
+            }
+            .disabled(page.pageIndex + 1 >= page.pageCount)
+        }
+        .controlSize(.small)
+    }
+
     /// - Input: one catalog skill's descriptive fields.
     /// - Output: plain text displaying the card's declared provenance.
     /// - What: unknown version/source remain unknown; no link or action inferred from source text.
     /// - Dependencies: SkillCatalogManualBrowseLogic, Color.mimo.
-    private func referenceCard(_ skill: CatalogSkillItem) -> some View {
-        let provenance = SkillCatalogManualBrowseLogic.provenance(for: skill)
+    private func referenceCard(_ skill: SkillCatalogReferenceCard) -> some View {
+        let provenance = skill.provenance
         return VStack(alignment: .leading, spacing: 5) {
             Text(verbatim: skill.name)
                 .interfaceFont(size: 13, weight: .semibold)
                 .foregroundColor(Color.mimo.textPrimary)
-            Text(verbatim: skill.category)
+            Text(verbatim: skill.category ?? L.t(.locSkillCatalogNotRecorded))
                 .interfaceFont(size: 11)
                 .foregroundColor(Color.mimo.textMuted)
             Text(verbatim: skill.description)
@@ -108,10 +145,11 @@ package struct SkillCatalogReferenceView: View {
     ///   bundle fallback, user directories, dependency checks or error logging.
     /// - Dependencies: AgentResourceCatalog.catalogBundle, AgentResourceCatalog.load(from:).
     private func load() {
-        catalog = nil
+        inventory = nil
         unavailable = true
         guard let decoded = SkillCatalogReferenceBundleLogic.read(AgentResourceCatalog.catalogBundle) else { return }
-        catalog = decoded
+        selection = SkillCatalogManualBrowseSelection()
+        inventory = SkillCatalogManualInventory(skills: decoded.skills, updatedAt: decoded.updatedAt)
         unavailable = false
     }
 }

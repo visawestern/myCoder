@@ -27,12 +27,21 @@ package enum SkillCatalogManualBrowseLogic {
         let words = query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
         return skills.filter { skill in
             guard category == nil || nonEmpty(skill.category) == category else { return false }
+            guard !words.isEmpty else { return true }
             let declared = provenance(for: skill)
             let fields = [skill.id, skill.name, skill.description, skill.category,
                           declared.version ?? "", declared.declaredSource ?? ""]
-            return words.allSatisfy { word in
-                fields.contains { $0.localizedCaseInsensitiveContains(word) }
-            }
+            return matchesWords(words, fields: fields)
+        }
+    }
+
+    /// - Input: typed words and displayed descriptive fields.
+    /// - Output: true when every word appears in at least one field.
+    /// - What: preserves the manual, case-insensitive text filter for reference pages.
+    /// - Dependencies: String.localizedCaseInsensitiveContains.
+    fileprivate static func matchesWords(_ words: [String], fields: [String]) -> Bool {
+        words.allSatisfy { word in
+            fields.contains { $0.localizedCaseInsensitiveContains(word) }
         }
     }
 
@@ -53,6 +62,141 @@ package enum SkillCatalogManualBrowseLogic {
         guard let text else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
+/// Compact, passive row data. Resource bodies, paths, and management fields
+/// are deliberately not retained by the reference list.
+package struct SkillCatalogReferenceCard: Equatable, Identifiable {
+    package let id: String
+    package let name: String
+    package let description: String
+    package let category: String?
+    package let provenance: SkillCatalogDeclaredProvenance
+}
+
+/// The user's manual browse position. Changes to the filter reset pagination
+/// before the next render rather than showing an old page of a new result.
+package struct SkillCatalogManualBrowseSelection: Equatable {
+    package private(set) var query = ""
+    package private(set) var category: String?
+    package private(set) var pageIndex = 0
+
+    package init() {}
+
+    /// - Input: text typed in the reference search field.
+    /// - Output: updated selection.
+    /// - What: a changed query returns to the first reference page.
+    /// - Dependencies: none.
+    package mutating func setQuery(_ value: String) {
+        guard query != value else { return }
+        query = value
+        pageIndex = 0
+    }
+
+    /// - Input: the user's chosen category, nil means all.
+    /// - Output: updated selection.
+    /// - What: selecting a different category returns to the first page.
+    /// - Dependencies: none.
+    package mutating func setCategory(_ value: String?) {
+        guard category != value else { return }
+        category = value
+        pageIndex = 0
+    }
+
+    /// - Input: explicitly selected zero-based page and last known page count.
+    /// - Output: bounded reference page index.
+    /// - What: clamps manual navigation without affecting the active filter.
+    /// - Dependencies: Swift min/max.
+    package mutating func selectPage(_ requested: Int, pageCount: Int) {
+        pageIndex = min(max(0, requested), pageCount > 0 ? pageCount - 1 : 0)
+    }
+}
+
+/// A single reference page and the exact total over the same manual filter.
+package struct SkillCatalogManualPage: Equatable {
+    package let cards: [SkillCatalogReferenceCard]
+    package let totalMatches: Int
+    package let pageIndex: Int
+    package let pageCount: Int
+
+    package var firstDisplayed: Int { cards.isEmpty ? 0 : pageIndex * SkillCatalogManualInventory.pageSize + 1 }
+    package var lastDisplayed: Int { cards.isEmpty ? 0 : firstDisplayed + cards.count - 1 }
+}
+
+/// An immutable projection of the locally bundled descriptive metadata.
+/// Invalid identities are not silently resolved to an arbitrary card.
+package struct SkillCatalogManualInventory {
+    package static let pageSize = 100
+    package let updatedAt: String?
+    package let categories: [String]
+    package let invalidCount: Int
+    private let validCards: [SkillCatalogReferenceCard]
+
+    /// - Input: decoded bundle records and the declared catalog update date.
+    /// - Output: stable ordered cards and the count excluded for invalid or ambiguous identities.
+    /// - What: excludes blank IDs/names and every conflicting duplicate ID.
+    ///   Blank category, version or source remain explicitly unknown.
+    /// - Dependencies: SkillCatalogManualBrowseLogic metadata projection.
+    package init(skills: [CatalogSkillItem], updatedAt: String? = nil) {
+        var counts: [String: Int] = [:]
+        for skill in skills {
+            if let id = SkillCatalogManualBrowseLogic.nonEmpty(skill.id) {
+                counts[id, default: 0] += 1
+            }
+        }
+        let cards: [SkillCatalogReferenceCard] = skills.compactMap { item in
+            guard let id = SkillCatalogManualBrowseLogic.nonEmpty(item.id), counts[id] == 1,
+                  let name = SkillCatalogManualBrowseLogic.nonEmpty(item.name) else { return nil }
+            return SkillCatalogReferenceCard(
+                id: id, name: name, description: item.description,
+                category: SkillCatalogManualBrowseLogic.nonEmpty(item.category),
+                provenance: SkillCatalogManualBrowseLogic.provenance(for: item)
+            )
+        }
+        validCards = cards
+        invalidCount = skills.count - cards.count
+        categories = Set(cards.compactMap(\.category)).sorted()
+        self.updatedAt = SkillCatalogManualBrowseLogic.nonEmpty(updatedAt)
+    }
+
+    /// - Input: the user's reference filter and requested page index.
+    /// - Output: at most pageSize matching cards, exact result count, canonical page.
+    /// - What: scans only already projected metadata in catalog order, keeping
+    ///   the requested slice and a bounded final slice (for out-of-range requests).
+    ///   No all-matches array is materialized; no sort or ranking changes order.
+    /// - Dependencies: matches, pageSize.
+    package func page(for selection: SkillCatalogManualBrowseSelection) -> SkillCatalogManualPage {
+        let words = selection.query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        let requested = max(0, selection.pageIndex)
+        var requestedCards: [SkillCatalogReferenceCard] = []
+        var trailingCards: [SkillCatalogReferenceCard] = []
+        requestedCards.reserveCapacity(Self.pageSize)
+        trailingCards.reserveCapacity(Self.pageSize)
+        var count = 0
+        for card in validCards where matches(card, words: words, category: selection.category) {
+            let current = count / Self.pageSize
+            if count % Self.pageSize == 0 { trailingCards.removeAll(keepingCapacity: true) }
+            trailingCards.append(card)
+            if current == requested { requestedCards.append(card) }
+            count += 1
+        }
+        let pageCount = count == 0 ? 0 : (count - 1) / Self.pageSize + 1
+        let canonical = min(requested, pageCount > 0 ? pageCount - 1 : 0)
+        return SkillCatalogManualPage(cards: canonical == requested ? requestedCards : trailingCards,
+                                      totalMatches: count, pageIndex: canonical, pageCount: pageCount)
+    }
+
+    /// - Input: a compact reference card, user's query words and optional category.
+    /// - Output: whether the card matches every word and the exact category.
+    /// - What: preserves the manual case-insensitive descriptive filter.
+    /// - Dependencies: String.localizedCaseInsensitiveContains.
+    private func matches(_ card: SkillCatalogReferenceCard, words: [String], category: String?) -> Bool {
+        guard category == nil || card.category == category else { return false }
+        guard !words.isEmpty else { return true }
+        let fields = [card.id, card.name, card.description, card.category ?? "",
+                      card.provenance.version ?? "", card.provenance.declaredSource ?? ""]
+        return SkillCatalogManualBrowseLogic.matchesWords(words, fields: fields)
     }
 }
 

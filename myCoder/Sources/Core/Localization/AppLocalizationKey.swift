@@ -274,4 +274,5 @@ package enum AppLocalizationKey: String, CaseIterable {
     case locSkillCatalogNotRecorded, locSkillCatalogVerificationNotRecorded
     case locSkillCatalogReferenceOnly, locSkillCatalogReferenceDescription
     case locSkillCatalogMatches, locSkillCatalogNoMatches, locSkillCatalogReferenceUnavailable
+    case locSkillCatalogPageRange, locSkillCatalogPreviousPage, locSkillCatalogNextPage, locSkillCatalogInvalidCards
 }

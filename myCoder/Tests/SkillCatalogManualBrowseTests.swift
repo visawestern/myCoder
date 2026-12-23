@@ -52,6 +52,118 @@ struct SkillCatalogManualBrowseTests {
         #expect(SkillCatalogManualBrowseLogic.nonEmpty(" ") == nil)
     }
 
+    @Test("Manual pages of 5,000 and 20,000 cards have fixed slices and exact total counts",
+          arguments: [5_000, 20_000])
+    func largeManualPages(size: Int) {
+        let records = syntheticRecords(size)
+        let inventory = SkillCatalogManualInventory(skills: records, updatedAt: "fixture-date")
+        var selection = SkillCatalogManualBrowseSelection()
+        let limit = SkillCatalogManualInventory.pageSize
+        let first = inventory.page(for: selection)
+        #expect(inventory.invalidCount == 0)
+        #expect(first.totalMatches == size && first.pageCount == size / limit)
+        #expect(first.cards.map(\.id) == Array(records.prefix(limit)).map(\.id))
+        #expect(first.firstDisplayed == 1 && first.lastDisplayed == limit)
+
+        let middleIndex = first.pageCount / 2
+        selection.selectPage(middleIndex, pageCount: first.pageCount)
+        let middle = inventory.page(for: selection)
+        #expect(middle.totalMatches == size && middle.cards.count <= limit)
+        #expect(middle.cards.map(\.id)
+                == Array(records[(middleIndex * limit)..<((middleIndex + 1) * limit)]).map(\.id))
+        selection.selectPage(middleIndex + 1, pageCount: first.pageCount)
+        let next = inventory.page(for: selection)
+        #expect(next.totalMatches == size && next.cards.count == limit)
+        #expect(Set(middle.cards.map(\.id)).isDisjoint(with: Set(next.cards.map(\.id))))
+
+        selection.selectPage(Int.max, pageCount: Int.max) // Stale or invalid navigation request.
+        let last = inventory.page(for: selection)
+        #expect(last.pageIndex == first.pageCount - 1 && last.totalMatches == size)
+        #expect(last.cards.map(\.id) == Array(records.suffix(limit)).map(\.id))
+        #expect(last.lastDisplayed == size)
+        selection.selectPage(Int.min, pageCount: first.pageCount)
+        #expect(inventory.page(for: selection) == first)
+    }
+
+    @Test("Query and category reset paging and filtered final page has no gaps",
+          arguments: [5_000, 20_000])
+    func manualFilterResetsPage(size: Int) {
+        let records = syntheticRecords(size)
+        let inventory = SkillCatalogManualInventory(skills: records)
+        var selection = SkillCatalogManualBrowseSelection()
+        let limit = SkillCatalogManualInventory.pageSize
+        selection.selectPage(8, pageCount: 10)
+        selection.setQuery("swiftui  MACOS")
+        #expect(selection.pageIndex == 0)
+        let expected = (0..<size).filter { $0 % 3 == 0 }.map { "fixture-\($0)" }
+        let first = inventory.page(for: selection)
+        #expect(first.totalMatches == expected.count)
+        #expect(first.cards.map(\.id) == Array(expected.prefix(limit)))
+
+        selection.selectPage(1, pageCount: first.pageCount)
+        selection.setQuery("swiftui  MACOS")
+        #expect(selection.pageIndex == 1) // unchanged input should not jump.
+        let second = inventory.page(for: selection)
+        #expect(second.totalMatches == expected.count)
+        #expect(second.cards.map(\.id) == Array(expected.dropFirst(limit).prefix(limit)))
+
+        selection.selectPage(first.pageCount - 1, pageCount: first.pageCount)
+        let last = inventory.page(for: selection)
+        let offset = (last.pageCount - 1) * limit
+        #expect(last.cards.map(\.id) == Array(expected.dropFirst(offset)))
+        #expect(last.cards.count == expected.count - offset && last.lastDisplayed == expected.count)
+        selection.setCategory("Web")
+        #expect(selection.pageIndex == 0)
+        let none = inventory.page(for: selection)
+        #expect(none.cards.isEmpty && none.totalMatches == 0 && none.pageCount == 0)
+        #expect(none.firstDisplayed == 0 && none.lastDisplayed == 0)
+        selection.setQuery("")
+        let web = inventory.page(for: selection)
+        let expectedWeb = (0..<size).filter { $0 % 3 != 0 }.map { "fixture-\($0)" }
+        #expect(web.totalMatches == expectedWeb.count)
+        #expect(web.cards.map(\.id) == Array(expectedWeb.prefix(limit)))
+    }
+
+    @Test("Empty catalog, malformed card identities, conflicting duplicates and unknown metadata stay distinct")
+    func invalidAndEmptyCards() {
+        let records = [
+            CatalogSkillItem(id: "duplicate", name: "First choice", description: "Fixture", category: "Unknown"),
+            CatalogSkillItem(id: " duplicate ", name: "Conflicting choice", description: "Fixture", category: "Unknown"),
+            CatalogSkillItem(id: " ", name: "Blank ID", description: "Fixture", category: "Unknown"),
+            CatalogSkillItem(id: "blank-name", name: " ", description: "Fixture", category: "Unknown"),
+            CatalogSkillItem(id: "allowed", name: "No metadata", description: "Fixture",
+                             category: " ", version: " ", sourceRepo: nil),
+            entries[0]
+        ]
+        let inventory = SkillCatalogManualInventory(skills: records, updatedAt: " ")
+        let page = inventory.page(for: SkillCatalogManualBrowseSelection())
+        #expect(inventory.invalidCount == 4)
+        #expect(inventory.updatedAt == nil && inventory.categories == ["Desktop"])
+        #expect(page.cards.map(\.id) == ["allowed", "swift-example"])
+        #expect(page.cards.first?.category == nil && page.cards.first?.provenance.version == nil)
+        #expect(page.totalMatches == 2 && page.pageCount == 1)
+        var selection = SkillCatalogManualBrowseSelection()
+        selection.setCategory("Unknown")
+        #expect(inventory.page(for: selection).totalMatches == 0)
+
+        let empty = SkillCatalogManualInventory(skills: [])
+        let emptyPage = empty.page(for: SkillCatalogManualBrowseSelection())
+        #expect(empty.invalidCount == 0 && emptyPage.cards.isEmpty && emptyPage.totalMatches == 0)
+        #expect(emptyPage.pageIndex == 0 && emptyPage.pageCount == 0)
+    }
+
+    private func syntheticRecords(_ size: Int) -> [CatalogSkillItem] {
+        (0..<size).map { index in
+            CatalogSkillItem(
+                id: "fixture-\(index)",
+                name: index % 3 == 0 ? "SwiftUI fixture" : "Web fixture",
+                description: index % 3 == 0 ? "macOS sample" : "HTML sample",
+                category: index % 3 == 0 ? "Desktop" : "Web",
+                version: "1.0", sourceRepo: "example/fixture"
+            )
+        }
+    }
+
     @Test("The Storage reference uses its bundled JSON and never treats a missing bundle resource as an empty catalog")
     func bundledMetadata() throws {
         let actual = try #require(SkillCatalogReferenceBundleLogic.read(AgentResourceCatalog.catalogBundle))
@@ -79,7 +191,9 @@ struct SkillCatalogManualBrowseTests {
                                           .locSkillCatalogNotRecorded, .locSkillCatalogVerificationNotRecorded,
                                           .locSkillCatalogReferenceOnly, .locSkillCatalogReferenceDescription,
                                           .locSkillCatalogMatches, .locSkillCatalogNoMatches,
-                                          .locSkillCatalogReferenceUnavailable]
+                                          .locSkillCatalogReferenceUnavailable, .locSkillCatalogPageRange,
+                                          .locSkillCatalogPreviousPage, .locSkillCatalogNextPage,
+                                          .locSkillCatalogInvalidCards]
         let languages = ["en", "ru", "es", "fr", "de", "zh", "ja", "ko", "pt", "ar"]
         let table = AppLocalization.translationsPart3()
         for key in keys {
