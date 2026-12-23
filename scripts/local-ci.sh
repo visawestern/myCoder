@@ -57,11 +57,19 @@ archive_parallel_summary() {
                 report[1] !~ /^Порций: [1-9][0-9]*, не взято: 0, общее время [1-9][0-9]* с$/ ||
                 report[2] !~ /^Загрузка процессов: / ||
                 report[3] != "Упавших и зависших нет." || report[4] != "" ||
-                report[5] !~ /^Самые долгие порции [(]/) exit 1
-            for (i = 6; i <= size; i++) {
-                if (report[i] ~ /^Самые медленные тесты [(]/) complete = 1
+                report[5] != "Самые долгие порции (с, номер, тестов):") exit 1
+            split(report[1], header, " ")
+            portions = header[2] + 0
+            shown = portions < 8 ? portions : 8
+            for (i = 6; i < 6 + shown; i++) {
+                if (report[i] !~ /^ +[0-9]+ с  порция [0-9][0-9][0-9][0-9]  [(][1-9][0-9]* тестов[)]$/)
+                    exit 1
+                split(report[i], row, " ")
+                id = row[4] + 0
+                if (id < 1 || id > portions || seen[id]++) exit 1
             }
-            if (!complete) exit 1
+            if (report[6 + shown] != "Самые медленные тесты (у @MainActor-тестов время включает очередь к главному потоку процесса):")
+                exit 1
             for (i = 1; i <= size; i++) print report[i]
         }
     ' "$out/parallel.log" > "$temporary" &&

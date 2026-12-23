@@ -16,7 +16,8 @@ FRESH_PARALLEL_REPORT = """Порций: 2, не взято: 0, общее вр�
 Упавших и зависших нет.
 
 Самые долгие порции (с, номер, тестов):
-        4 с  порция 001  (2 тестов)
+        4 с  порция 0001  (2 тестов)
+        2 с  порция 0002  (1 тестов)
 Самые медленные тесты (у @MainActor-тестов время включает очередь к главному потоку процесса):
         4.00 с  ExampleTest
 """
@@ -138,6 +139,31 @@ printf '%s' "$OWN_REPORT"
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("parallel FAIL", self.report("stages.txt"))
         self.assertIn("FAILED", self.report("result.txt"))
+
+    def test_parallel_portion_rows_must_match_the_summary_header(self):
+        row1 = "        4 с  порция 0001  (2 тестов)\n"
+        row2 = "        2 с  порция 0002  (1 тестов)\n"
+        for damaged in (
+            FRESH_PARALLEL_REPORT.replace(row1 + row2, ""),
+            FRESH_PARALLEL_REPORT.replace(row2, ""),
+            FRESH_PARALLEL_REPORT.replace("порция 0002", "порция 0001"),
+            FRESH_PARALLEL_REPORT.replace("порция 0002", "порция 0003"),
+            FRESH_PARALLEL_REPORT.replace("(1 тестов)", "(0 тестов)"),
+            FRESH_PARALLEL_REPORT.replace("Самые медленные тесты (", "Самые медленные тесты (неполный "),
+        ):
+            with self.subTest(report=damaged):
+                result = self.run_gate(OWN_REPORT=damaged)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("parallel FAIL", self.report("stages.txt"))
+                self.assertFalse(any((self.root / "Library").rglob("parallel-summary.txt")))
+
+    def test_parallel_portion_listing_is_capped_at_eight_empty_slow_list_allowed(self):
+        head, rest = FRESH_PARALLEL_REPORT.split("        4 с", 1)
+        slow_header = "Самые медленные тесты" + rest.split("Самые медленные тесты", 1)[1].splitlines()[0]
+        portions = "".join(f"        1 с  порция {i:04d}  (1 тестов)\n" for i in range(1, 9))
+        report = head.replace("Порций: 2", "Порций: 12") + portions + slow_header + "\n"
+        self.assertEqual(self.run_gate(OWN_REPORT=report).returncode, 0)
+        self.assertEqual(self.report("parallel-summary.txt"), report)
 
     def test_parallel_failure_cannot_archive_success_shaped_stdout(self):
         result = self.run_gate(PARALLEL_RESULT="1")
