@@ -39,15 +39,18 @@ package final class TestDefaults: UserDefaults {
         TestDefaultsRegistry.register(name)
     }
 
+    // Keep room in a 255-byte filename for the prefix, UUID and plist suffix.
+    private static let maximumLabelLength = 128
+
     /// Label reduced to characters that are safe in a domain / plist name.
     ///
     /// - Input: `label` — free text, often `#function` (`name(arg:)`).
-    /// - Output: the label with every character outside `A–Z a–z 0–9 - _`
-    ///   replaced by `-`; `suite` for an empty label.
+    /// - Output: up to 128 ASCII characters, with every character outside
+    ///   `A–Z a–z 0–9 - _` replaced by `-`; `suite` for an empty label.
     /// - What: keeps `~/Library/Preferences/<domain>.plist` a plain file name.
     /// - Dependencies: none.
     package static func domainSafe(_ label: String) -> String {
-        let safe = String(label.map { character -> Character in
+        let safe = String(label.prefix(maximumLabelLength).map { character -> Character in
             character.isASCII && (character.isLetter || character.isNumber
                 || character == "-" || character == "_") ? character : "-"
         })

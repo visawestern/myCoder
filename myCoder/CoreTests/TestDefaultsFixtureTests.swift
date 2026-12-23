@@ -177,6 +177,28 @@ struct TestDefaultsFixtureTests {
         #expect(TestDefaults.domainSafe("a b/ü") == "a-b--")
     }
 
+    @Test("Длинная метка помещается в имя файла домена и не мешает уборке")
+    func longLabelsFitPersistentDomainNames() throws {
+        let label = String(repeating: "nested label/", count: 80)
+        let safeLabel = TestDefaults.domainSafe(label)
+        let domainLength = TestDefaults.domainPrefix.utf8.count + safeLabel.utf8.count
+            + 1 + UUID().uuidString.utf8.count
+        // Fail before registration on a regression, not by trapping on file creation.
+        try #require(domainLength + ".plist".utf8.count <= 255)
+        #expect(safeLabel.hasPrefix("nested-label-"))
+
+        let name = withTestDefaults(label) { fixture in
+            #expect(fixture.suiteName.hasPrefix(TestDefaults.domainPrefix + safeLabel + "."))
+            #expect(fixture.suiteName.utf8.count == domainLength)
+            fixture.set(true, forKey: "com.mycoder.test.long-label")
+            #expect(TestDefaults.domainHasData(fixture.suiteName))
+            #expect(TestDefaults.liveSuiteNames.contains(fixture.suiteName))
+            return fixture.suiteName
+        }
+        #expect(!TestDefaults.domainHasData(name))
+        #expect(!TestDefaults.liveSuiteNames.contains(name))
+    }
+
     @Test("Новый домен пуст и не видит значений другого теста")
     func freshSuiteIsEmptyAndIsolated() {
         withTestDefaults("guard-isolation-a") { first in
