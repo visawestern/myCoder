@@ -11,10 +11,10 @@ struct ChatBase64ImageCacheTests {
     func coldDecodeIsOffMain() async {
         let decodedOnMain = Mutex<Bool?>(nil)
         let cache = ChatBase64ImageCache(decode: { _ in
-            decodedOnMain.withLock { $0 = Thread.isMainThread }
+            decodedOnMain.withLock { $0 = Self.isOnMainThread() }
             return Self.makeImage()
         })
-        #expect(Thread.isMainThread)
+        #expect(Self.isOnMainThread())
         #expect(await cache.image(forBase64: "cold") != nil)
         #expect(decodedOnMain.withLock { $0 } == false)
     }
@@ -123,6 +123,9 @@ struct ChatBase64ImageCacheTests {
             waiters.removeAll()
         }
     }
+
+    // Observe the OS thread synchronously; the async check itself need not suspend.
+    private static func isOnMainThread() -> Bool { Thread.isMainThread }
 
     private static func png(width: Int, height: Int) -> Data? {
         guard let cg = bitmap(width: width, height: height) else { return nil }
