@@ -9,14 +9,14 @@ struct StorageResetLogicTests {
 
     private let home = URL(fileURLWithPath: "/home/user")
 
-    @Test func appCacheOnlyClearsTheAppDatabase() {
+    @Test func appCacheOnlyNeverPlansDatabaseFileRemoval() {
         let plan = StorageResetLogic.plan(for: .appCacheOnly, homeDirectory: home)
-        #expect(plan.deletesPaths == ["/home/user/.mycoder/mycoder.db"])
+        #expect(plan.deletesPaths.isEmpty)
         #expect(plan.scope == .appCacheOnly)
     }
 
     @Test func summaryMentionsDeletedPaths() {
-        let plan = StorageResetLogic.plan(for: .appCacheOnly, homeDirectory: home)
+        let plan = StorageResetLogic.plan(for: .fullDatabase, homeDirectory: home)
         let s = StorageResetLogic.summary(for: plan)
         #expect(s.contains("mycoder.db"))
     }

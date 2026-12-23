@@ -45,7 +45,7 @@ struct AppStateStorageMaintenanceTests {
         }
         var resets = 0
         let state = AppState(defaults: TestDefaults("reset"))
-        state.resetStorage(scope: .appCacheOnly, homeDirectory: home,
+        state.resetStorage(scope: .fullDatabase, homeDirectory: home,
                            projectPaths: [], resetDatabase: { resets += 1 })
 
         #expect(resets == 1)

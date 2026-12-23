@@ -1,4 +1,8 @@
+import Foundation
 import XCTest
+import MyCoderCore
+import MyCoderStorage
+import MyCoderTestSupport
 @testable import myCoder
 
 @MainActor
@@ -27,9 +31,14 @@ final class StorageResetCrashTests: XCTestCase {
         return dir
     }
 
+    private func makeState(sandbox: URL, database: DatabaseManager = .createInMemory()) -> AppState {
+        AppState(defaults: TestDefaults("storage-reset"),
+                 databaseBridge: DatabaseBridge(db: database, projectHomeDirectory: sandbox))
+    }
+
     private func sandboxedReset(_ appState: AppState, sandbox: URL) {
         appState.resetStorage(
-            scope: .appCacheOnly,
+            scope: .fullDatabase,
             homeDirectory: sandbox,
             resetDatabase: { /* no-op: never touch the real DatabaseManager.shared */ }
         )
@@ -38,7 +47,7 @@ final class StorageResetCrashTests: XCTestCase {
     func testNavigationIndexBoundsAfterResetStorage() throws {
         let sandbox = makeSandbox()
         defer { try? FileManager.default.removeItem(at: sandbox) }
-        let appState = AppState()
+        let appState = makeState(sandbox: sandbox)
         let ws1 = Workspace(id: "w1", name: "One", path: "/tmp/one", tasks: [])
         let ws2 = Workspace(id: "w2", name: "Two", path: "/tmp/two", tasks: [])
         // Simulate browsing back/forward.
@@ -57,7 +66,7 @@ final class StorageResetCrashTests: XCTestCase {
     func testResetStorageMultipleTimes() throws {
         let sandbox = makeSandbox()
         defer { try? FileManager.default.removeItem(at: sandbox) }
-        let appState = AppState()
+        let appState = makeState(sandbox: sandbox)
         appState.selectedWorkspace = Workspace(id: "w1", name: "A", path: "/tmp/a", tasks: [])
         // Call twice — second call must not crash.
         sandboxedReset(appState, sandbox: sandbox)
@@ -66,13 +75,46 @@ final class StorageResetCrashTests: XCTestCase {
         XCTAssertEqual(appState.navigationIndex, -1)
     }
 
-    func testResetStorageLeavesSettingsIntact() throws {
+    func testCacheClearKeepsDatabaseFilesChatsSettingsAndSelectionEvenOnFailure() throws {
         let sandbox = makeSandbox()
         defer { try? FileManager.default.removeItem(at: sandbox) }
-        let appState = AppState()
-        let settings = appState.settings
-        sandboxedReset(appState, sandbox: sandbox)
-        XCTAssertEqual(appState.settings.httpProxy, settings.httpProxy)
-        XCTAssertEqual(appState.settings.language, settings.language)
+        let db = DatabaseManager.createInMemory()
+        let appState = makeState(sandbox: sandbox, database: db)
+        let workspace = Workspace(id: "w1", name: "One", path: sandbox.path, tasks: [])
+        appState.selectedWorkspace = workspace
+        try db.insertProject(id: workspace.id, name: "One", path: sandbox.path)
+        try db.insertSession(id: "fixture-chat", projectId: workspace.id, title: "Keep", directory: sandbox.path)
+        _ = try db.loadOrInitializeInterfaceLayout()
+        let layout = try db.updateInterfaceLayout(.sidebar, width: 315)
+        let base = MyCoderPaths.globalDatabaseURL(homeDirectory: sandbox)
+        try FileManager.default.createDirectory(at: base.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let markers = try StorageResetDatabaseMember.allCases.map { member in
+            let url = URL(fileURLWithPath: base.path + member.rawValue)
+            let contents = Data(("fixture" + member.rawValue).utf8)
+            try contents.write(to: url)
+            return (url, contents)
+        }
+        var cacheCalls = 0
+        var reopenCalls = 0
+        for shouldFail in [true, false] {
+            AppLog.$failureSink.withValue({ _ in }) {
+                appState.resetStorage(
+                    scope: .appCacheOnly, homeDirectory: sandbox, resetDatabase: { reopenCalls += 1 },
+                    clearCache: {
+                        cacheCalls += 1
+                        if shouldFail { throw CocoaError(.fileWriteNoPermission) }
+                    }
+                )
+            }
+            XCTAssertEqual(appState.presentation.storageResetObservation.isIncomplete, shouldFail)
+            XCTAssertEqual(appState.selectedWorkspace?.id, workspace.id)
+            XCTAssertTrue(try db.hasSession(id: "fixture-chat"))
+            XCTAssertEqual(try db.readInterfaceLayoutIfPresent(), layout)
+            for (url, contents) in markers {
+                XCTAssertEqual(try Data(contentsOf: url), contents)
+            }
+        }
+        XCTAssertEqual(cacheCalls, 2)
+        XCTAssertEqual(reopenCalls, 0)
     }
 }

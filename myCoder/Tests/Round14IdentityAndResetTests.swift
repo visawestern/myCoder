@@ -25,14 +25,14 @@ struct Round14IdentityAndResetTests {
         try FileManager.default.createDirectory(at: mimoDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: sandbox) }
 
-        // Place fake "data" files — only the app DB is a reset target now
-        // (HTTP-only, no CLI history: the reset clears the app cache).
+        // Only the disposable DB exists among the full-reset targets.
+        // The unrelated marker must remain in place.
         let fakeAppDB = mimoDir.appendingPathComponent("mycoder.db")
         let unrelated = sandbox.appendingPathComponent("keep.txt")
         try Data("app".utf8).write(to: fakeAppDB)
         try Data("keep".utf8).write(to: unrelated)
 
-        let plan = StorageResetLogic.plan(for: .appCacheOnly, homeDirectory: sandbox)
+        let plan = StorageResetLogic.plan(for: .fullDatabase, homeDirectory: sandbox)
         // Execute the exact planned deletions (what resetStorage does, but
         // WITHOUT touching DatabaseManager.shared which is the real user DB).
         for path in plan.deletesPaths {

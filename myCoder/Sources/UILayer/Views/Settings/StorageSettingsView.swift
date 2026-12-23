@@ -221,9 +221,7 @@ package struct StorageSettingsView: View {
                     
                     Divider()
                     
-                    // Explicit reset scenario (plan Раздел 8 Блок 1 п.10):
-                    // clear the app database. No CLI-history options — the
-                    // app is HTTP-only (clean slate).
+                    // Rendering cache and permanent database reset are separate actions.
             VStack(alignment: .leading, spacing: 8) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(AppLocalization.string(.resetStorageTitle, language: appState.appLanguage))
@@ -233,7 +231,7 @@ package struct StorageSettingsView: View {
                         pendingResetScope = .appCacheOnly
                         showResetConfirmation = true
                     }
-                    .buttonStyle(HandCursorButtonStyle()).foregroundColor(Color.mimo.error).interfaceFont(size: 12)
+                    .buttonStyle(HandCursorButtonStyle()).foregroundColor(Color.mimo.textPrimary).interfaceFont(size: 12)
                     .help(AppLocalization.string(.resetAppCacheWarning, language: appState.appLanguage))
 
                     Button {
@@ -290,12 +288,14 @@ package struct StorageSettingsView: View {
             }
             .alert(resetAlertTitle, isPresented: $showResetConfirmation) {
                 Button(L.t(AppLocalizationKey.locCancel), role: .cancel) {}
-                Button(L.t(AppLocalizationKey.locResetButton), role: .destructive) {
+                Button(L.t(AppLocalizationKey.locResetButton), role: pendingResetScope == .fullDatabase ? .destructive : nil) {
                     appState.resetStorage(
                         scope: pendingResetScope,
                         projectPaths: projectEntries.map(\.path)
                     )
-                    refreshStats()
+                    if pendingResetScope == .fullDatabase {
+                        refreshStats()
+                    }
                 }
             } message: {
                 Text(resetAlertMessage)
@@ -384,15 +384,16 @@ package struct StorageSettingsView: View {
     }
 
     package var resetAlertMessage: String {
+        if pendingResetScope == .appCacheOnly {
+            return AppLocalization.string(.resetAppCacheWarning, language: appState.appLanguage)
+        }
         let home = FileManager.default.homeDirectoryForCurrentUser
         let plan = StorageResetLogic.plan(
             for: pendingResetScope,
             homeDirectory: home,
             projectPaths: projectEntries.map(\.path)
         )
-        let warning = pendingResetScope == .fullDatabase
-            ? AppLocalization.string(.resetFullDatabaseWarning, language: appState.appLanguage)
-            : AppLocalization.string(.resetAppCacheWarning, language: appState.appLanguage)
+        let warning = AppLocalization.string(.resetFullDatabaseWarning, language: appState.appLanguage)
         let heading = AppLocalization.string(.resetPlanPathsTitle, language: appState.appLanguage)
         return warning + "\n\n" + heading + "\n" + StorageResetLogic.summary(for: plan)
     }

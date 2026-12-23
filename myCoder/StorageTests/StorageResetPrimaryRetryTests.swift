@@ -8,7 +8,7 @@ import MyCoderCore
 struct StorageResetPrimaryRetryTests {
     private let home = URL(fileURLWithPath: "/synthetic-primary-retry", isDirectory: true)
     private var path: String { MyCoderPaths.globalDatabaseURL(homeDirectory: home).path }
-    private var plan: StorageResetPlan { StorageResetLogic.plan(for: .appCacheOnly, homeDirectory: home) }
+    private var plan: StorageResetPlan { StorageResetLogic.plan(for: .fullDatabase, homeDirectory: home) }
 
     @Test(arguments: ["removed", "cocoa-not-found", "posix-not-found"])
     func confirmedMatchingRetryClearsInitialFailure(action: String) {

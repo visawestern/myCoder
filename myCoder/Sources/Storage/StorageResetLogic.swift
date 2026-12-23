@@ -2,12 +2,10 @@ import Foundation
 import MyCoderCore
 
 /// Pure logic for the explicit storage-reset scenarios (plan Раздел 8 Блок 1 п.10).
-/// The app is HTTP-only (no local CLI): the cache-only scope clears the global
-/// app database, while the full scope also removes the (legacy) project
-/// registry file and every known per-project database. Decoupled from the UI so
-/// it is unit-testable without touching real databases.
+/// Only the explicit full-database scope removes persistent data. Cache-only
+/// clearing is handled by the UI's reconstructible rendering caches.
 package enum StorageResetScope: Equatable {
-    /// Clear the app database (`~/.mycoder/mycoder.db`).
+    /// Clear discardable chat rendering caches, not the database.
     case appCacheOnly
     /// Wipe the app database, the project registry and the fallback project
     /// data folder. Per-project `<project>/.mycoder/project.db` files are NOT
@@ -85,7 +83,21 @@ package struct StorageResetObservation: Equatable, Sendable {
 
     package init() {}
 
-    package var isIncomplete: Bool { legacyRemovalFailed || databaseRemovalFailed || reopenFailed }
+    package fileprivate(set) var cacheClearFailed = false
+
+    package var isIncomplete: Bool {
+        legacyRemovalFailed || databaseRemovalFailed || reopenFailed || cacheClearFailed
+    }
+
+    /// - Input: whether clearing the rendering caches failed.
+    /// - Output: updated observation preserving any previous full-reset warning.
+    /// - What: the cache action cannot resolve a failure from a different action.
+    /// - Dependencies: StorageResetObservation.
+    package func recordingCacheClearFailure(_ failed: Bool) -> StorageResetObservation {
+        var result = self
+        result.cacheClearFailed = failed
+        return result
+    }
 
     /// - Input: latest observation and the reset scope that produced it.
     /// - Output: persistent observation for the Storage panel.
@@ -126,6 +138,7 @@ package enum StorageResetLogic {
         reopen: (inout StorageResetRetryObservation) throws -> Void
     ) -> StorageResetObservation {
         var observation = StorageResetObservation()
+        guard plan.scope == .fullDatabase else { return observation }
         var initialFailures: Set<StorageResetDatabaseMember> = []
         for path in plan.deletesPaths {
             for member in StorageResetDatabaseMember.allCases {
@@ -177,7 +190,7 @@ package enum StorageResetLogic {
         let dbURL = MyCoderPaths.globalDatabaseURL(homeDirectory: homeDirectory)
         switch scope {
         case .appCacheOnly:
-            return StorageResetPlan(scope: scope, deletesPaths: [dbURL.path])
+            return StorageResetPlan(scope: scope, deletesPaths: [])
         case .fullDatabase:
             var paths = [
                 dbURL.path,

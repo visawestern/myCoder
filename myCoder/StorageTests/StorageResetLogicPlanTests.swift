@@ -11,12 +11,11 @@ struct StorageResetLogicPlanTests {
 
     private let home = URL(fileURLWithPath: "/tmp/fake-home")
 
-    @Test("appCacheOnly удаляет только глобальную БД")
-    func appCacheOnlyDeletesGlobalDB() {
+    @Test("appCacheOnly не удаляет файлы базы")
+    func appCacheOnlyDoesNotDeleteDatabaseFiles() {
         let plan = StorageResetLogic.plan(for: .appCacheOnly, homeDirectory: home)
         #expect(plan.scope == .appCacheOnly)
-        #expect(plan.deletesPaths.contains(MyCoderPaths.globalDatabaseURL(homeDirectory: home).path))
-        #expect(plan.deletesPaths.count == 1)
+        #expect(plan.deletesPaths.isEmpty)
     }
 
     @Test("fullDatabase удаляет только единую базу, реестр и папку projects")
@@ -50,9 +49,12 @@ struct StorageResetLogicPlanTests {
 
     @Test("Сводка перечисляет все пути")
     func summaryListsPaths() {
-        let plan = StorageResetLogic.plan(for: .appCacheOnly, homeDirectory: home)
+        let plan = StorageResetLogic.plan(for: .fullDatabase, homeDirectory: home)
         let summary = StorageResetLogic.summary(for: plan)
-        #expect(summary.contains("  - \(plan.deletesPaths[0])"))
+        #expect(summary.split(separator: "\n").count == 3)
+        for path in plan.deletesPaths {
+            #expect(summary.contains("  - \(path)"))
+        }
     }
 
     @Test("Идентификатор проекта канонизирует путь")

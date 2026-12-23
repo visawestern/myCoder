@@ -174,8 +174,8 @@ extension AppState {
     }
 
     /// Reset storage by explicit scope (plan Раздел 8 Блок 1 п.10).
-    /// Honest, predictable behavior: deletes exactly the planned paths and
-    /// clears selection/navigation.
+    /// Cache clearing leaves persistent storage and navigation untouched.
+    /// Only the full reset deletes the planned paths and clears navigation.
     ///
     /// Round 14 (test-safety): `homeDirectory` is injectable so tests sandbox
     /// the reset to a temp dir instead of the REAL user home (the old
@@ -183,14 +183,20 @@ extension AppState {
     /// `resetDatabase` is a closure so tests can substitute a no-op and never
     /// touch `databaseBridge.db`.
     @MainActor
-    /// - Input: `scope` — StorageResetScope, `homeDirectory` — URL, `projectPaths` — [String], `resetDatabase` — (() -> Void)?
+    /// - Input: reset scope and its workspace, optional injected database and cache actions.
     /// - Output: нет
-    /// - What: Reset storage by explicit scope (plan Раздел 8 Блок 1 п.10). Honest, predictable behavior: deletes exactly the planned paths and clears selection/navigation.
+    /// - What: separate the in-memory cache action from the existing full database reset.
     /// - Dependencies: `StorageResetScope`, `FileManager.default`, `StorageResetLogic.plan`, `StorageAuditLog.append`, `ProjectDatabaseManager.evictAll`
     package func resetStorage(scope: StorageResetScope,
                       homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
                       projectPaths: [String] = [],
-                      resetDatabase: (() -> Void)? = nil) {
+                      resetDatabase: (() -> Void)? = nil,
+                      clearCache: (() throws -> Void)? = nil) {
+        if scope == .appCacheOnly {
+            clearChatRenderingCache(using: clearCache)
+            return
+        }
+
         let home = homeDirectory
         let plan = StorageResetLogic.plan(
             for: scope,
@@ -235,6 +241,26 @@ extension AppState {
 
         Task { @MainActor in
             await loadProjectsFromDatabase()
+        }
+    }
+
+    /// - Input: an optional cache operation for an isolated test.
+    /// - Output: none; only the storage panel's failure observation is updated.
+    /// - What: discards generation-safe Markdown render/height and code highlight caches.
+    /// - Dependencies: MarkdownAttributedStringBuilder, CodeSyntaxHighlighter, AppLog.
+    @MainActor
+    private func clearChatRenderingCache(using clearCache: (() throws -> Void)?) {
+        let completed: Void? = AppLog.attempt("Clear chat rendering cache") {
+            if let clearCache {
+                try clearCache()
+            } else {
+                MarkdownAttributedStringBuilder.clearCaches()
+                CodeSyntaxHighlighter.resetHighlightCache()
+            }
+        }
+        let observation = presentation.storageResetObservation.recordingCacheClearFailure(completed == nil)
+        if presentation.storageResetObservation != observation {
+            presentation.storageResetObservation = observation
         }
     }
 

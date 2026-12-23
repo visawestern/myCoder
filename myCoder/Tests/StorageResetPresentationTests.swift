@@ -40,15 +40,7 @@ struct StorageResetPresentationTests {
 
         presentation.showSearch = true
         #expect(warningChanges.count == 0)
-        let home = URL(fileURLWithPath: "/synthetic-storage-notice", isDirectory: true)
-        let plan = StorageResetLogic.plan(for: .appCacheOnly, homeDirectory: home)
-        let observedFailure = StorageResetLogic.executeObservingFailures(
-            plan,
-            databasePath: MyCoderPaths.globalDatabaseURL(homeDirectory: home).path,
-            remove: { _ in },
-            reopen: { throw CocoaError(.fileWriteNoPermission) }
-        )
-        presentation.storageResetObservation = presentation.storageResetObservation.applying(observedFailure, for: .appCacheOnly)
+        presentation.storageResetObservation = presentation.storageResetObservation.recordingCacheClearFailure(true)
 
         #expect(warningChanges.count == 1)
         #expect(presentation.storageResetObservation.isIncomplete)

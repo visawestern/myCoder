@@ -9,9 +9,8 @@ struct StorageResetObservationTests {
     private let fixtureHome = URL(fileURLWithPath: "/synthetic-reset-observation", isDirectory: true)
     private var mainPath: String { MyCoderPaths.globalDatabaseURL(homeDirectory: fixtureHome).path }
 
-    @Test(arguments: [StorageResetScope.appCacheOnly, .fullDatabase])
-    func observesTheExistingActionsOnceAndInOrder(scope: StorageResetScope) {
-        let plan = StorageResetLogic.plan(for: scope, homeDirectory: fixtureHome)
+    @Test func observesTheExistingFullResetActionsOnceAndInOrder() {
+        let plan = StorageResetLogic.plan(for: .fullDatabase, homeDirectory: fixtureHome)
         var effects: [String] = []
         let result = StorageResetLogic.executeObservingFailures(plan, databasePath: mainPath) {
             effects.append($0)
@@ -22,6 +21,19 @@ struct StorageResetObservationTests {
             [target, target + "-journal", target + "-wal", target + "-shm"]
         }
         #expect(effects == expected + ["reopen"])
+        #expect(!result.isIncomplete)
+    }
+
+    @Test("Cache scope cannot route to file removal or reopen, even with an invalid plan")
+    func cacheScopeIgnoresUnsafeFilesystemPlan() {
+        let plan = StorageResetPlan(scope: .appCacheOnly, deletesPaths: [mainPath])
+        var effects: [String] = []
+        let result = StorageResetLogic.executeObservingFailures(plan, databasePath: mainPath) {
+            effects.append($0)
+        } reopen: {
+            effects.append("reopen")
+        }
+        #expect(effects.isEmpty)
         #expect(!result.isIncomplete)
     }
 
@@ -61,7 +73,12 @@ struct StorageResetObservationTests {
         } reopen: {}
         #expect(legacyFailure.legacyRemovalFailed)
         let noObservedFailure = StorageResetObservation()
-        #expect(legacyFailure.applying(noObservedFailure, for: .appCacheOnly).isIncomplete)
+        let failedCache = legacyFailure.recordingCacheClearFailure(true)
+        #expect(failedCache.cacheClearFailed && failedCache.isIncomplete)
+        let clearedCache = failedCache.recordingCacheClearFailure(false)
+        #expect(clearedCache.legacyRemovalFailed && clearedCache.databaseRemovalFailed)
+        #expect(!clearedCache.cacheClearFailed && clearedCache.isIncomplete)
+        #expect(StorageResetObservation().recordingCacheClearFailure(true).isIncomplete)
         #expect(!legacyFailure.applying(noObservedFailure, for: .fullDatabase).isIncomplete)
     }
 
@@ -87,7 +104,7 @@ struct StorageResetObservationTests {
 
     @Test("SQLite read-only and locked failures each surface from the existing reopen callback")
     func reportsActualSQLiteFailures() throws {
-        let plan = StorageResetLogic.plan(for: .appCacheOnly, homeDirectory: fixtureHome)
+        let plan = StorageResetLogic.plan(for: .fullDatabase, homeDirectory: fixtureHome)
         let readonly = try Connection(.inMemory)
         try readonly.execute("PRAGMA query_only=ON")
         let readonlyFailure = try observeSQLiteFailure(plan, db: readonly, expected: "readonly")
@@ -111,7 +128,7 @@ struct StorageResetObservationTests {
 
     @Test("Not-found while reopening still means the database could not be opened")
     func missingReopenIsNotTreatedAsAnAbsentOptionalFile() {
-        let plan = StorageResetLogic.plan(for: .appCacheOnly, homeDirectory: fixtureHome)
+        let plan = StorageResetLogic.plan(for: .fullDatabase, homeDirectory: fixtureHome)
         let result = StorageResetLogic.executeObservingFailures(plan, databasePath: mainPath, remove: { _ in }) {
             throw CocoaError(.fileNoSuchFile)
         }

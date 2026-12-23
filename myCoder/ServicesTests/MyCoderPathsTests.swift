@@ -80,7 +80,11 @@ struct MyCoderPathsTests {
 
     @Test func storageResetPlanUsesMycoder() {
         let home = URL(fileURLWithPath: "/tmp/fake-home")
-        let plan = StorageResetLogic.plan(for: .appCacheOnly, homeDirectory: home)
-        #expect(plan.deletesPaths == ["/tmp/fake-home/.mycoder/mycoder.db"])
+        let plan = StorageResetLogic.plan(for: .fullDatabase, homeDirectory: home)
+        #expect(plan.deletesPaths == [
+            "/tmp/fake-home/.mycoder/mycoder.db",
+            "/tmp/fake-home/.mycoder/projects.json",
+            "/tmp/fake-home/.mycoder/projects",
+        ])
     }
 }
