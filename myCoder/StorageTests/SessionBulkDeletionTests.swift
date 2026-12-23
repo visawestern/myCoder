@@ -1,3 +1,6 @@
+import Foundation
+import MyCoderCore
+import MyCoderStorageTestSupport
 import SQLite
 import Testing
 @testable import MyCoderStorage
@@ -63,6 +66,45 @@ struct SessionBulkDeletionTests {
         try fixture.expectRows(["a", "b", "keep"])
     }
 
+    @Test("Committed and rolled-back namespaces on the same file produce one truthful status",
+          arguments: Rule.allCases)
+    func sharedFileReportsActualMixedTransactionOutcome(rule: Rule) throws {
+        let home = try TestDatabaseScratch.directory("mixed-bulk-cleanup")
+        defer { TestDatabaseScratch.cleanup(home) }
+        let url = home.appendingPathComponent("synthetic.sqlite")
+        let first = try openScope("one", prefix: "p_0000000000000001", file: url)
+        let blocked = try openScope("two", prefix: "p_0000000000000002", file: url)
+        let later = try openScope("three", prefix: "p_0000000000000003", file: url)
+        try blocked.db.execute("""
+            CREATE TRIGGER fixture_abort_second_chat BEFORE DELETE ON \(blocked.sessions)
+            WHEN old.id = 'b'
+            BEGIN
+                SELECT RAISE(ABORT, 'fixture: roll back only this namespace');
+            END
+            """)
+
+        var summary = BulkChatDeletionSummary()
+        for fixture in [first, blocked, later] {
+            summary.attempt { try fixture.remove(rule) }
+        }
+        try first.expectRows(["keep"])
+        try blocked.expectRows(["a", "b", "keep"])
+        try later.expectRows(["keep"])
+
+        #expect(summary.committedChats == 4)
+        #expect(summary.failedScopes == 1)
+        #expect(summary.statusText(language: .russian)
+                == "Удалено чатов: 4.\nРазделов с ошибкой: 1. В них чаты не удалены.")
+    }
+
+    private func openScope(_ name: String, prefix: String, file: URL) throws -> Fixture {
+        let path = file.deletingLastPathComponent().appendingPathComponent(name).path
+        let db = try ProjectDatabaseManager.openConnection(atFileURL: file, projectPath: path, tablePrefix: prefix)
+        let fixture = try populateProject(db, path: path)
+        try updateEligibility(fixture)
+        return fixture
+    }
+
     private struct Fixture {
         let db: Connection
         let sessions: String
@@ -99,25 +141,34 @@ struct SessionBulkDeletionTests {
                 }
             }
         case .project:
-            let db = try ProjectDatabaseManager.createInMemory(projectPath: "/synthetic-delete")
-            for id in ids {
-                try db.insertSession(id: id, title: id, directory: "/synthetic-delete")
-                try db.insertMessage(id: "msg-\(id)", sessionId: id, role: "user", content: "fixture")
-                try db.insertMessagePart(id: "part-\(id)", messageId: "msg-\(id)", type: "text",
-                                         content: "fixture", sequenceOrder: 0)
-            }
-            fixture = Fixture(db: db.db, sessions: db.tableName(base: "sessions"),
-                              messages: db.tableName(base: "messages"), parts: db.tableName(base: "message_parts")) { rule in
-                switch rule {
-                case .archived: try db.deleteArchivedSessions()
-                case .old: try db.deleteSessionsOlderThan(days: 30)
-                }
+            let path = "/synthetic-delete"
+            let db = try ProjectDatabaseManager.createInMemory(projectPath: path)
+            fixture = try populateProject(db, path: path)
+        }
+        try updateEligibility(fixture)
+        return fixture
+    }
+
+    private func populateProject(_ db: ProjectDatabaseManager, path: String) throws -> Fixture {
+        for id in ["a", "b", "keep"] {
+            try db.insertSession(id: id, title: id, directory: path)
+            try db.insertMessage(id: "msg-\(id)", sessionId: id, role: "user", content: "fixture")
+            try db.insertMessagePart(id: "part-\(id)", messageId: "msg-\(id)", type: "text",
+                                     content: "fixture", sequenceOrder: 0)
+        }
+        return Fixture(db: db.db, sessions: db.tableName(base: "sessions"),
+                       messages: db.tableName(base: "messages"), parts: db.tableName(base: "message_parts")) { rule in
+            switch rule {
+            case .archived: try db.deleteArchivedSessions()
+            case .old: try db.deleteSessionsOlderThan(days: 30)
             }
         }
+    }
+
+    private func updateEligibility(_ fixture: Fixture) throws {
         try fixture.db.execute("""
             UPDATE \(fixture.sessions) SET is_archived = 1, updated_at = 1 WHERE id IN ('a', 'b');
             UPDATE \(fixture.sessions) SET is_archived = 0, updated_at = 4102444800 WHERE id = 'keep';
             """)
-        return fixture
     }
 }
