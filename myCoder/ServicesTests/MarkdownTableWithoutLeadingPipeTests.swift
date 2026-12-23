@@ -31,7 +31,9 @@ struct MarkdownTableWithoutLeadingPipeTests {
     func tableStopsAtPlainLine() {
         let text = "A | B\n--|--\n1 | 2\nplain text"
         let blocks = MarkdownDocumentParser.parse(text)
-        #expect(blocks.first == .table([["A", "B"], ["1", "2"]]))
-        #expect(blocks.count == 2)
+        #expect(blocks == [
+            .table([["A", "B"], ["1", "2"]]),
+            .paragraph("plain text")
+        ])
     }
 }

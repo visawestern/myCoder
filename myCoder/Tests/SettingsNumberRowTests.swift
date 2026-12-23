@@ -10,7 +10,7 @@ struct SettingsNumberRowTests {
             "myCoder/Sources/UILayer/Views/Settings/AgentSettingsView.swift")
         #expect(!source.contains("Stepper(value:"))
         #expect(source.contains("SettingsNumberRow("))
-        #expect(source.contains("range: 1...5"))
-        #expect(source.contains("range: 1...50"))
+        #expect(source.contains("value: maxParallelBinding, range: 1...5)"))
+        #expect(source.contains("value: maxPerChatBinding, range: 1...50)"))
     }
 }

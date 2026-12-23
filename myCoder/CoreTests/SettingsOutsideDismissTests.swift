@@ -11,7 +11,8 @@ struct SettingsOutsideDismissTests {
     func settingsIsOverlay() throws {
         let source = try sourceText("myCoder/Sources/UILayer/Views/ContentView.swift")
         #expect(!source.contains(".sheet(isPresented: $appState.showSettings)"))
-        #expect(source.contains("settingsOverlay"))
+        let attachment = #"\.overlay\s*\{\s*settingsOverlay\s*\}"#
+        #expect(source.range(of: attachment, options: .regularExpression) != nil)
     }
 
     @Test("Clicking the dimmed backdrop closes settings")
@@ -23,7 +24,8 @@ struct SettingsOutsideDismissTests {
     @Test("Escape still closes settings after leaving sheet presentation")
     func escapeCloses() throws {
         let source = try sourceText("myCoder/Sources/UILayer/Views/ContentView.swift")
-        #expect(source.contains(".keyboardShortcut(.cancelAction)"))
+        let dismissal = #"\bButton\(""\)\s*\{\s*appState\.showSettings\s*=\s*false\s*\}\s*\.keyboardShortcut\(\.cancelAction\)"#
+        #expect(source.range(of: dismissal, options: .regularExpression) != nil)
     }
 
     private func sourceText(_ relativePath: String) throws -> String {

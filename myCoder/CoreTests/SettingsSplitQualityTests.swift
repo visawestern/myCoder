@@ -22,14 +22,16 @@ struct SettingsSplitQualityTests {
         // The shared helper must live in the root file (where SettingsCard and
         // SettingsRow live) and must NOT be re-declared per sub-view.
         let root = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/SettingsView.swift")
-        let rootDefs = root.ranges(of: "func settingsEmptyState(").count
+        let rootPattern = try Regex(#"\bfunc\s+settingsEmptyState\s*\("#)
+        let rootDefs = root.matches(of: rootPattern).count
         #expect(rootDefs == 1,
                 "settingsEmptyState must be defined exactly once in SettingsView.swift (found \(rootDefs))")
 
         let sources = try Self.settingsSwiftSources()
+        let folderPattern = try Regex(#"\bfunc\s+(?:settingsEmptyState|emptyState)\s*\("#)
         var folderDefs: [String] = []
         for (url, content) in sources {
-            if content.contains("func settingsEmptyState(") || content.contains("func emptyState(") {
+            if content.firstMatch(of: folderPattern) != nil {
                 folderDefs.append(url.lastPathComponent)
             }
         }
@@ -40,11 +42,11 @@ struct SettingsSplitQualityTests {
     @Test("no dead selectedProjectFilter state survives the split")
     func noDeadSelectedProjectFilter() throws {
         let sources = try Self.settingsSwiftSources()
+        let identifier = try Regex(#"\bselectedProjectFilter\b"#)
         for (url, content) in sources {
-            // A live @State var is referenced at least twice: its declaration
-            // AND at least one read/write in body/functions. Exactly one
-            // occurrence means declared-but-never-used = dead code.
-            let uses = content.ranges(of: "selectedProjectFilter").count
+            // Count complete identifiers, not longer names with the same prefix.
+            // This is a lexical check, not Swift reference analysis.
+            let uses = content.matches(of: identifier).count
             #expect(uses != 1,
                     "\(url.lastPathComponent) references selectedProjectFilter \(uses) time(s) — a @State var used only at its declaration is dead")
         }

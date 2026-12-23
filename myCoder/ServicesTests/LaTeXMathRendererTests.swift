@@ -64,25 +64,28 @@ struct LaTeXMathRendererTests {
     @Test("Parser recognizes $$ display math blocks")
     func displayMathBlocks() {
         let blocks = MarkdownDocumentParser.parse("Intro text\n\n$$\\frac{a}{b}$$\n\nMore text")
-        #expect(blocks.count == 3)
-        #expect(blocks[1] == .math("\\frac{a}{b}"))
+        #expect(blocks == [
+            .paragraph("Intro text"),
+            .math("\\frac{a}{b}"),
+            .paragraph("More text")
+        ])
     }
 
     @Test("Parser recognizes multiline $$ blocks")
     func multilineMath() {
         let markdown = "Before\n$$\na + b\n\\frac{c}{d}\n$$\nAfter"
         let blocks = MarkdownDocumentParser.parse(markdown)
-        guard case let .math(latex) = blocks[1] else {
-            Issue.record("expected math block, got \(blocks)")
-            return
-        }
-        #expect(latex.contains("a + b"))
+        #expect(blocks == [
+            .paragraph("Before"),
+            .math("a + b\n\\frac{c}{d}"),
+            .paragraph("After")
+        ])
     }
 
     @Test("Parser recognizes \\[ … \\] display math")
     func bracketMath() {
         let blocks = MarkdownDocumentParser.parse("Text\n\\[ x^2 \\]\nTail")
-        #expect(blocks[1] == .math("x^2"))
+        #expect(blocks == [.paragraph("Text"), .math("x^2"), .paragraph("Tail")])
     }
 
     @Test("Inline math tokens are parsed from the three delimiter forms")

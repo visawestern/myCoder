@@ -35,8 +35,4 @@ struct MessageRowLayoutTests {
         // Old detached action bar pattern (Spacer pushing actions to the far edge) must be gone.
         #expect(!source.contains("Spacer(minLength: 0)\n                        messageActions"))
     }
-
-    private func sourceText(_ relativePath: String) throws -> String {
-        try RepoRoot.sourceText(relativePath)
-    }
 }
