@@ -103,51 +103,57 @@ extension AppState {
         refreshProjectSessionUI()
     }
 
-    /// Permanently delete archived sessions from the legacy store and every
-    /// loaded project database.
-    /// - Input: `homeDirectory` — URL
-    /// - Output: Int
-    /// - What: Permanently delete archived sessions from the legacy store and every loaded project database.
-    /// - Dependencies: `FileManager.default`, `StorageAuditLog.append`, `ProjectDatabaseManager.manager`
-    package func deleteArchivedSessions(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> Int {
-        try? StorageAuditLog.append(action: "sessions.delete_archived",
-                                    detail: "all",
-                                    homeDirectory: homeDirectory)
-        var count = (try? databaseBridge.db.deleteArchivedSessions()) ?? 0
-        var changedProjects: [ProjectDatabaseManager] = []
-        for path in projectPathsForMaintenance {
-            guard let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path, homeDirectory: homeDirectory) else { continue }
-            let deleted = (try? projectDB.deleteArchivedSessions()) ?? 0
-            count += deleted
-            if deleted > 0 { changedProjects.append(projectDB) }
-        }
-        if count > 0 { compactDatabaseFiles(projects: changedProjects) }
-        if count > 0 { refreshProjectSessionUI() }
-        return count
+    /// - Input: project storage home.
+    /// - Output: actual committed chat count and any failed storage sections.
+    /// - What: deletes chats that remain archived, with one transaction per section.
+    /// - Dependencies: deleteChats, DatabaseManager, ProjectDatabaseManager.
+    package func deleteArchivedSessions(
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> BulkChatDeletionSummary {
+        deleteChats(action: "sessions.delete_archived", detail: "all", homeDirectory: homeDirectory,
+                    fromApp: { try $0.deleteArchivedSessions() },
+                    fromProject: { try $0.deleteArchivedSessions() })
     }
 
-    /// Permanently delete sessions older than N days from the legacy store and
-    /// every loaded project database.
-    /// - Input: `days` — Int, `homeDirectory` — URL
-    /// - Output: Int
-    /// - What: Permanently delete sessions older than N days from the legacy store and every loaded project database.
-    /// - Dependencies: `FileManager.default`, `StorageAuditLog.append`, `ProjectDatabaseManager.manager`
-    package func deleteSessionsOlderThan(days: Int,
-                                 homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> Int {
-        try? StorageAuditLog.append(action: "sessions.delete_older",
-                                    detail: "days=\(days)",
-                                    homeDirectory: homeDirectory)
-        var count = (try? databaseBridge.db.deleteSessionsOlderThan(days: days)) ?? 0
+    /// - Input: age in days and project storage home.
+    /// - Output: actual committed chat count and any failed storage sections.
+    /// - What: deletes chats that still meet the existing age condition.
+    /// - Dependencies: deleteChats, DatabaseManager, ProjectDatabaseManager.
+    package func deleteSessionsOlderThan(
+        days: Int, homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> BulkChatDeletionSummary {
+        deleteChats(action: "sessions.delete_older", detail: "days=\(days)", homeDirectory: homeDirectory,
+                    fromApp: { try $0.deleteSessionsOlderThan(days: days) },
+                    fromProject: { try $0.deleteSessionsOlderThan(days: days) })
+    }
+
+    /// - Input: audit metadata, the existing project home and one operation per storage section.
+    /// - Output: committed counts and failed sections, without claiming a cross-section rollback.
+    /// - What: keeps the prior scope and refreshes only for committed deletions.
+    /// - Dependencies: BulkChatDeletionSummary, ProjectDatabaseManager, compactDatabaseFiles.
+    private func deleteChats(
+        action: String, detail: String, homeDirectory: URL,
+        fromApp: (DatabaseManager) throws -> Int, fromProject: (ProjectDatabaseManager) throws -> Int
+    ) -> BulkChatDeletionSummary {
+        bestEffortStorage("record chat cleanup") {
+            try StorageAuditLog.append(action: action, detail: detail, homeDirectory: homeDirectory)
+        }
+        var summary = BulkChatDeletionSummary()
+        summary.attempt { try fromApp(databaseBridge.db) }
         var changedProjects: [ProjectDatabaseManager] = []
         for path in projectPathsForMaintenance {
-            guard let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path, homeDirectory: homeDirectory) else { continue }
-            let deleted = (try? projectDB.deleteSessionsOlderThan(days: days)) ?? 0
-            count += deleted
-            if deleted > 0 { changedProjects.append(projectDB) }
+            summary.attempt {
+                let projectDB = try ProjectDatabaseManager.manager(forProjectPath: path, homeDirectory: homeDirectory)
+                let deleted = try fromProject(projectDB)
+                if deleted > 0 { changedProjects.append(projectDB) }
+                return deleted
+            }
         }
-        if count > 0 { compactDatabaseFiles(projects: changedProjects) }
-        if count > 0 { refreshProjectSessionUI() }
-        return count
+        if summary.committedChats > 0 {
+            compactDatabaseFiles(projects: changedProjects)
+            refreshProjectSessionUI()
+        }
+        return summary
     }
 
     /// Clears in-memory selection/navigation/sessions/projects (no DB I/O).

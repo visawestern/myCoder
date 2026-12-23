@@ -8,6 +8,7 @@ package struct StorageSettingsView: View {
     // alert, which crashed / ran the wrong action (P2).
     @State package var showDeleteOlderConfirmation = false
     @State package var showDeleteArchivedConfirmation = false
+    @State package var bulkDeletionSummary: BulkChatDeletionSummary?
     @State package var showRemoveOrphansConfirmation = false
     @State package var showResetConfirmation = false
     @State package var pendingResetScope: StorageResetScope = .appCacheOnly
@@ -208,6 +209,8 @@ package struct StorageSettingsView: View {
                     .interfaceFont(size: 12)
                     .help(L.t(AppLocalizationKey.deleteAllArchivedChats))
 
+                    bulkDeletionStatus
+
                     Divider()
 
                     Button(L.t(AppLocalizationKey.compressDatabase)) {
@@ -261,7 +264,7 @@ package struct StorageSettingsView: View {
             .alert(L.t(AppLocalizationKey.locAlertDeleteOldChats), isPresented: $showDeleteOlderConfirmation) {
                 Button(L.t(AppLocalizationKey.locCancel), role: .cancel) {}
                 Button(L.t(AppLocalizationKey.locDelete), role: .destructive) {
-                    _ = appState.deleteSessionsOlderThan(days: Int(deleteDays))
+                    bulkDeletionSummary = appState.deleteSessionsOlderThan(days: Int(deleteDays))
                     refreshStats()
                 }
             } message: {
@@ -270,7 +273,7 @@ package struct StorageSettingsView: View {
             .alert(L.t(AppLocalizationKey.locAlertDeleteArchivedChats), isPresented: $showDeleteArchivedConfirmation) {
                 Button(L.t(AppLocalizationKey.locCancel), role: .cancel) {}
                 Button(L.t(AppLocalizationKey.locDelete), role: .destructive) {
-                    _ = appState.deleteArchivedSessions()
+                    bulkDeletionSummary = appState.deleteArchivedSessions()
                     refreshStats()
                 }
             } message: {
@@ -371,6 +374,16 @@ package struct StorageSettingsView: View {
         .onDisappear {
             deletionCancellation?.cancel()
             deletionTask?.cancel()
+        }
+    }
+
+    @ViewBuilder
+    private var bulkDeletionStatus: some View {
+        if let summary = bulkDeletionSummary {
+            Text(summary.statusText(language: appState.appLanguage))
+                .interfaceFont(size: 12)
+                .foregroundColor(summary.failedScopes > 0 ? Color.mimo.error : Color.mimo.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

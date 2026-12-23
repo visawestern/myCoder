@@ -11,8 +11,9 @@ import MyCoderTestSupport
 @Suite("Обслуживание хранилища — изолированная БД", .serialized)
 struct StorageMaintenanceIsolatedDBTests {
 
-    private func makeState() -> AppState {
-        AppState(defaults: TestDefaults("storage-iso"))
+    private func makeState(home: URL) -> AppState {
+        AppState(defaults: TestDefaults("storage-iso"),
+                 databaseBridge: DatabaseBridge(db: .createInMemory(), projectHomeDirectory: home))
     }
 
     private func makeProject(_ label: String) throws -> URL {
@@ -59,9 +60,9 @@ struct StorageMaintenanceIsolatedDBTests {
 
     @Test("archiveOldSessions/deleteArchivedSessions: обход projectDB с данными")
     func archiveAndDeleteWithProjectSessions() throws {
-        let state = makeState()
         let home = try TestDatabaseScratch.directory("iso-arch-home")
         defer { TestDatabaseScratch.cleanup(home) }
+        let state = makeState(home: home)
         let project = try makeProject("arch")
         defer { try? FileManager.default.removeItem(at: project) }
 
@@ -72,15 +73,16 @@ struct StorageMaintenanceIsolatedDBTests {
 
         state.selectedWorkspace = Workspace(id: "ws", name: "P", path: project.path)
         state.archiveOldSessions(days: 3650, homeDirectory: home)
-        let deleted = state.deleteArchivedSessions(homeDirectory: home)
-        #expect(deleted >= 0)
+        let result = state.deleteArchivedSessions(homeDirectory: home)
+        #expect(result.committedChats == 1)
+        #expect(result.failedScopes == 0)
     }
 
     @Test("deleteSessionsOlderThan: обход projectDB с данными (изолированный home)")
     func deleteOlderWithProjectSessions() throws {
-        let state = makeState()
         let home = try TestDatabaseScratch.directory("iso-older-home")
         defer { TestDatabaseScratch.cleanup(home) }
+        let state = makeState(home: home)
         let project = try makeProject("older")
         defer { try? FileManager.default.removeItem(at: project) }
 
@@ -89,7 +91,8 @@ struct StorageMaintenanceIsolatedDBTests {
         ProjectDatabaseManager.evictProject(projectPath: project.path)
 
         state.selectedWorkspace = Workspace(id: "ws", name: "P", path: project.path)
-        let deleted = state.deleteSessionsOlderThan(days: 3650, homeDirectory: home)
-        #expect(deleted >= 0)
+        let result = state.deleteSessionsOlderThan(days: 3650, homeDirectory: home)
+        #expect(result.committedChats == 0)
+        #expect(result.failedScopes == 0)
     }
 }

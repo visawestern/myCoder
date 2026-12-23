@@ -244,6 +244,7 @@ package enum AppLocalizationKey: String, CaseIterable {
     case locAnonymousNoKey, locRateLimitOrFailures, locOpenCodeZenDescription, locOnlineFreeModels
     case locOfflineCatalogUnavailable, locLoadingLiveCatalog, locFreeBadge, locStorageImportReplace
     case locStorageImportWarning, locStorageExportConfiguration, locStorageImportConfiguration, locCancelDeletion
+    case locStorageBulkDeletedChats, locStorageBulkDeleteFailedScopes
     case locProjectRegistryDeletionWarning, locOK, locAllWorkspaces, locProjectFiles
     case locSearchTasks, locCollapseWorkspaces, locExpandWorkspaces, locWorkspaceActions
     case locSortWorkspaces, locHideWorkspaceSearch, locShowWorkspaceSearch, locShowGrid

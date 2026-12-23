@@ -124,12 +124,16 @@ struct AppStateStorageMaintenanceTests {
 
     @Test("archiveOldSessions/deleteSessionsOlderThan: большой период ничего не удаляет")
     func archiveAndDeleteOldSessions() throws {
-        let state = makeState()
+        let home = try TestDatabaseScratch.directory("storage-maint-fresh")
+        defer { TestDatabaseScratch.cleanup(home) }
+        let state = AppState(defaults: TestDefaults("storage-maint-fresh"),
+                             databaseBridge: DatabaseBridge(db: .createInMemory(), projectHomeDirectory: home))
         let session = state.createStandaloneSession(title: "Fresh chat")
 
-        state.archiveOldSessions(days: 3650)
-        let deletedOld = state.deleteSessionsOlderThan(days: 3650)
-        #expect(deletedOld >= 0)
+        state.archiveOldSessions(days: 3650, homeDirectory: home)
+        let result = state.deleteSessionsOlderThan(days: 3650, homeDirectory: home)
+        #expect(result.committedChats == 0)
+        #expect(result.failedScopes == 0)
 
         // Свежая сессия на месте.
         #expect(state.sessions.contains { $0.id == session.id })
