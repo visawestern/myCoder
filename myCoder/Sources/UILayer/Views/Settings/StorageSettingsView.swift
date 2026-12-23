@@ -47,52 +47,7 @@ package struct StorageSettingsView: View {
 
             // Statistics card
             SettingsCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(L.t(AppLocalizationKey.locUsage))
-                        .interfaceFont(size: 13, weight: .semibold)
-                        .foregroundColor(Color.mimo.textPrimary)
-                    
-                    HStack(spacing: 16) {
-                        StorageStatView(title: L.t(AppLocalizationKey.locDatabase), value: stats.databaseSizeFormatted, icon: "externaldrive")
-                        StorageStatView(title: L.t(AppLocalizationKey.locSnapshots), value: stats.snapshotSizeFormatted, icon: "clock.arrow.circlepath")
-                        StorageStatView(title: L.t(AppLocalizationKey.locTotal), value: stats.totalSizeFormatted, icon: "externaldrive.fill")
-                    }
-                    
-                    Divider()
-                    
-                    HStack(spacing: 16) {
-                        StorageStatView(title: L.t(AppLocalizationKey.locMessages), value: "\(stats.messageCount)", icon: "message")
-                        StorageStatView(title: L.t(AppLocalizationKey.locActiveChats), value: "\(stats.totalActiveSessions)", icon: "bubble.left")
-                        StorageStatView(title: L.t(AppLocalizationKey.locArchived), value: "\(stats.totalArchivedSessions)", icon: "archivebox")
-                    }
-                    
-                    if !stats.sessionCountsByProject.isEmpty {
-                        Divider()
-                        Text(L.t(AppLocalizationKey.locPerProject))
-                            .interfaceFont(size: 11, weight: .medium)
-                            .foregroundColor(Color.mimo.textMuted)
-                        
-                        ForEach(stats.sessionCountsByProject, id: \.projectId) { item in
-                            HStack(spacing: 8) {
-                                Image(systemName: "folder.fill")
-                                    .interfaceFont(size: 10)
-                                    .foregroundColor(Color.mimo.textMuted)
-                                Text(item.projectId)
-                                    .interfaceFont(size: 11, design: .monospaced)
-                                    .lineLimit(1)
-                                    .foregroundColor(Color.mimo.textSecondary)
-                                Spacer()
-                                Text(L.t(AppLocalizationKey.locActiveCount, item.active))
-                                    .interfaceFont(size: 10)
-                                    .foregroundColor(Color.mimo.success)
-                                Text(L.t(AppLocalizationKey.locArchivedCount, item.archived))
-                                    .interfaceFont(size: 10)
-                                    .foregroundColor(Color.mimo.textMuted)
-                            }
-                        }
-                    }
-                }
-                .padding(4)
+                StorageUsageContent(presentation: maintenancePresentation, palette: .current)
             }
 
             // Резервные копии миграций сохраняются до явного удаления.
@@ -170,96 +125,12 @@ package struct StorageSettingsView: View {
                 .padding(4)
             }
             
-            // Cleanup card
+            // Cleanup card; only the root owns confirmation and storage actions.
             SettingsCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(L.t(AppLocalizationKey.locCleanup))
-                        .interfaceFont(size: 13, weight: .semibold)
-                        .foregroundColor(Color.mimo.textPrimary)
-                    
-                    HStack(spacing: 8) {
-                        Text(L.t(AppLocalizationKey.locDeleteChatsOlderThan))
-                            .interfaceFont(size: 12)
-                            .foregroundColor(Color.mimo.textSecondary)
-                        Picker("", selection: $deleteDays) {
-                            Text(L.t(AppLocalizationKey.locDays3)).tag(7.0)
-                            Text(L.t(AppLocalizationKey.locDays2)).tag(30.0)
-                            Text(L.t(AppLocalizationKey.locDays4)).tag(90.0)
-                            Text(L.t(AppLocalizationKey.loc180Days)).tag(180.0)
-                            Text(L.t(AppLocalizationKey.locYear)).tag(365.0)
-                        }
-                        .pickerStyle(.menu)
-                        .frame(width: 120)
-                        
-                        Button(L.t(AppLocalizationKey.locDelete), role: .destructive) {
-                            showDeleteOlderConfirmation = true
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .help(L.t(AppLocalizationKey.locDeleteChatsOlderThan))
-                    }
-
-                    Divider()
-
-                    Button(L.t(AppLocalizationKey.deleteAllArchivedChats)) {
-                        showDeleteArchivedConfirmation = true
-                    }
-                    .buttonStyle(HandCursorButtonStyle())
-                    .foregroundColor(Color.mimo.error)
-                    .interfaceFont(size: 12)
-                    .help(L.t(AppLocalizationKey.deleteAllArchivedChats))
-
-                    bulkDeletionStatus
-
-                    Divider()
-
-                    Button(L.t(AppLocalizationKey.compressDatabase)) {
-                        appState.vacuumDatabase()
-                        refreshStats()
-                    }
-                    .buttonStyle(HandCursorButtonStyle())
-                    .foregroundColor(Color.mimo.brand)
-                    .interfaceFont(size: 12)
-                    .help(L.t(AppLocalizationKey.compressDatabase))
-                    
-                    Divider()
-                    
-                    // Rendering cache and permanent database reset are separate actions.
-            VStack(alignment: .leading, spacing: 8) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(AppLocalization.string(.resetStorageTitle, language: appState.appLanguage))
-                        .interfaceFont(size: 12, weight: .semibold)
-                        .foregroundColor(Color.mimo.textPrimary)
-                    Button(AppLocalization.string(.resetAppCache, language: appState.appLanguage)) {
-                        pendingResetScope = .appCacheOnly
-                        showResetConfirmation = true
-                    }
-                    .buttonStyle(HandCursorButtonStyle()).foregroundColor(Color.mimo.textPrimary).interfaceFont(size: 12)
-                    .help(AppLocalization.string(.resetAppCacheWarning, language: appState.appLanguage))
-
-                    Button {
-                        pendingResetScope = .fullDatabase
-                        showResetConfirmation = true
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                            Text(AppLocalization.string(.resetFullDatabase, language: appState.appLanguage))
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(Color.mimo.error)
-                    .controlSize(.small)
-                    .help(AppLocalization.string(.resetFullDatabaseWarning, language: appState.appLanguage))
-                    if appState.presentation.storageResetObservation.isIncomplete {
-                        Label(AppLocalization.string(.resetStorageIncomplete, language: appState.appLanguage),
-                              systemImage: "exclamationmark.triangle")
-                            .interfaceFont(size: 12)
-                            .foregroundColor(Color.mimo.error)
-                    }
-                }
-            }
-                }
-                .padding(4)
+                StorageCleanupContent(
+                    presentation: maintenancePresentation, palette: .current, deleteDays: $deleteDays,
+                    onRequest: maintenanceRequested
+                )
             }
             .alert(L.t(AppLocalizationKey.locAlertDeleteOldChats), isPresented: $showDeleteOlderConfirmation) {
                 Button(L.t(AppLocalizationKey.locCancel), role: .cancel) {}
@@ -377,13 +248,29 @@ package struct StorageSettingsView: View {
         }
     }
 
-    @ViewBuilder
-    private var bulkDeletionStatus: some View {
-        if let summary = bulkDeletionSummary {
-            Text(summary.statusText(language: appState.appLanguage))
-                .interfaceFont(size: 12)
-                .foregroundColor(summary.failedScopes > 0 ? Color.mimo.error : Color.mimo.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
+    private var maintenancePresentation: StorageMaintenancePresentation {
+        StorageMaintenancePresentation(
+            stats: stats, bulkDeletionSummary: bulkDeletionSummary,
+            resetObservation: appState.presentation.storageResetObservation, language: appState.appLanguage
+        )
+    }
+
+    /// - Input: a request made by the corresponding storage control.
+    /// - Output: the existing confirmation or compaction action is invoked.
+    /// - What: preserves the previous root handlers; the presentation has no database owner.
+    /// - Dependencies: AppState.vacuumDatabase, refreshStats.
+    private func maintenanceRequested(_ request: StorageMaintenanceRequest) {
+        switch request {
+        case .deleteOlder:
+            showDeleteOlderConfirmation = true
+        case .deleteArchived:
+            showDeleteArchivedConfirmation = true
+        case .vacuum:
+            appState.vacuumDatabase()
+            refreshStats()
+        case .reset(let scope):
+            pendingResetScope = scope
+            showResetConfirmation = true
         }
     }
 
@@ -423,20 +310,38 @@ package struct StorageStatView: View {
     package let title: String
     package let value: String
     package let icon: String
-    
+    private let explicitTextColors: (primary: Color, muted: Color)?
+
+    package init(title: String, value: String, icon: String) {
+        self.title = title
+        self.value = value
+        self.icon = icon
+        self.explicitTextColors = nil
+    }
+
+    package init(title: String, value: String, icon: String, textPrimary: Color, textMuted: Color) {
+        self.title = title
+        self.value = value
+        self.icon = icon
+        self.explicitTextColors = (textPrimary, textMuted)
+    }
+
+    private var textPrimary: Color { explicitTextColors?.primary ?? Color.mimo.textPrimary }
+    private var textMuted: Color { explicitTextColors?.muted ?? Color.mimo.textMuted }
+
     package var body: some View {
         HStack(spacing: 8) {
             Image(systemName: icon)
                 .interfaceFont(size: 12)
-                .foregroundColor(Color.mimo.textMuted)
+                .foregroundColor(textMuted)
                 .frame(width: 16)
             VStack(alignment: .leading, spacing: 2) {
                 Text(value)
                     .interfaceFont(size: 13, weight: .semibold)
-                    .foregroundColor(Color.mimo.textPrimary)
+                    .foregroundColor(textPrimary)
                 Text(title)
                     .interfaceFont(size: 10)
-                    .foregroundColor(Color.mimo.textMuted)
+                    .foregroundColor(textMuted)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
