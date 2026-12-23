@@ -28,6 +28,14 @@ struct ThemePaletteTests {
         #expect(ratio >= 3, "\(theme.rawValue): \(ratio)")
     }
 
+    @Test("мелкие описания в настройках на поверхности карточки: контраст ≥ 4.5", arguments: AppTheme.allCases)
+    func smallSettingsDescription(theme: AppTheme) {
+        let ratio = ThemeColorLuminance.contrastRatio(
+            foreground: .settingsDescription, background: .surface, theme: theme
+        )
+        #expect(ratio >= 4.5, "\(theme.rawValue): \(ratio)")
+    }
+
     @Test("поверхность, рамка и код отличаются от фона", arguments: AppTheme.allCases)
     func separation(theme: AppTheme) {
         let background = ThemeColorLuminance.average(for: .background, theme: theme)

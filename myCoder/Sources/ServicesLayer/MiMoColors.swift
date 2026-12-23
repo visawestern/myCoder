@@ -84,6 +84,18 @@ package struct ThemePalette: Sendable {
         }
     }
 
+    /// - Input: current appearance.
+    /// - Output: foreground RGB for small descriptions on settings cards.
+    /// - What: raises contrast only for the two palettes where muted text falls below 4.5:1.
+    /// - Dependencies: `palette(for:)`, `AppTheme`.
+    package static func settingsDescription(for theme: AppTheme) -> ThemeRGB {
+        let palette = palette(for: theme)
+        switch theme {
+        case .dark, .graphite: return palette.textSecondary
+        default: return palette.textMuted
+        }
+    }
+
     package static let dark = ThemePalette(
         isLight: false,
         background: (0.051, 0.067, 0.09), backgroundAlt: (0.086, 0.106, 0.133),
@@ -221,6 +233,7 @@ extension Color {
         package static var textPrimary: Color { Color(p.textPrimary) }
         package static var textSecondary: Color { Color(p.textSecondary) }
         package static var textMuted: Color { Color(p.textMuted) }
+        package static var settingsDescription: Color { Color(ThemePalette.settingsDescription(for: appThemeNow)) }
 
         // Status
         package static let success = Color(red: 0.20, green: 0.82, blue: 0.72)
@@ -253,6 +266,7 @@ package enum ThemeColorLuminance {
         case border
         case textPrimary
         case textMuted
+        case settingsDescription
         case codeBg
     }
 
@@ -296,6 +310,7 @@ package enum ThemeColorLuminance {
         case .border: return p.border
         case .textPrimary: return p.textPrimary
         case .textMuted: return p.textMuted
+        case .settingsDescription: return ThemePalette.settingsDescription(for: theme)
         case .codeBg: return p.codeBg
         }
     }

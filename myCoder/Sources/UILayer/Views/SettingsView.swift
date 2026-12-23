@@ -162,7 +162,7 @@ package struct SettingsRow<Trailing: View>: View {
                         .foregroundColor(Color.mimo.textPrimary)
                     Text(description)
                         .interfaceFont(size: 12)
-                        .foregroundColor(Color.mimo.textMuted)
+                        .foregroundColor(Color.mimo.settingsDescription)
                 }
                 
                 Spacer()
