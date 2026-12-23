@@ -55,7 +55,8 @@ struct StorageDatabaseFileSetTests {
         let attempts = [primary, symlink, hardlink, primary, secondary].filter { pass.claimVacuum(for: $0) }
         #expect(attempts == [primary, secondary])
         // No success acknowledgement was supplied: a repeat after failure is still skipped.
-        #expect(!pass.claimVacuum(for: primary))
+        let retried = pass.claimVacuum(for: primary)
+        #expect(!retried)
     }
 
     @Test("An in-memory database adds no disk usage")
