@@ -119,6 +119,7 @@ package struct CodeBlockSpoilerView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(HandCursorButtonStyle())
+            .accessibilityIdentifier("chatCodeBlockDisclosure")
 
             Spacer(minLength: 0)
 
@@ -206,6 +207,7 @@ package struct CodeBlockSpoilerView: View {
             .multilineTextAlignment(.trailing)
             .fixedSize(horizontal: true, vertical: true)
             .padding(.trailing, 8)
+            .accessibilityIdentifier("chatCodeLineNumberGutter")
     }
 
     /// - Input: нет.
