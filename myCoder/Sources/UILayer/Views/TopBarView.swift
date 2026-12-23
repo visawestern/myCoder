@@ -320,22 +320,61 @@ private struct WorkspaceSidebarToggle: View {
     @Environment(WorkspaceSidebarVisibility.self) private var sidebarVisibility: WorkspaceSidebarVisibility?
 
     var body: some View {
+        if let sidebarVisibility {
+            @Bindable var visibility = sidebarVisibility
+            control(visibility: $visibility.isVisible)
+        } else {
+            control(visibility: $appState.sidebarVisible)
+        }
+    }
+
+    /// - Input: the scene binding, or the existing standalone fallback.
+    /// - Output: the same passive control in either window header.
+    /// - What: resolves the live appearance and label only at the app boundary.
+    /// - Dependencies: Color.mimo, localization.
+    private func control(visibility: Binding<Bool>) -> WorkspaceSidebarVisibilityControl {
+        WorkspaceSidebarVisibilityControl(visibility: visibility,
+                                          visibleColor: Color.mimo.brand,
+                                          hiddenColor: Color.mimo.textSecondary,
+                                          helpText: L.t(AppLocalizationKey.workspacesTitle))
+    }
+}
+
+/// Presentation-only control for the left sidebar; the binding supplied by
+/// the caller is the sole writable state. It never switches a project/chat.
+@MainActor
+package struct WorkspaceSidebarVisibilityControl: View {
+    @Binding private var isVisible: Bool
+    private let visibleColor: Color
+    private let hiddenColor: Color
+    private let helpText: String
+
+    package init(visibility: Binding<Bool>, visibleColor: Color,
+                 hiddenColor: Color, helpText: String) {
+        _isVisible = visibility
+        self.visibleColor = visibleColor
+        self.hiddenColor = hiddenColor
+        self.helpText = helpText
+    }
+
+    /// - Input: the control's existing visibility binding.
+    /// - Output: the opposite visibility in that binding only.
+    /// - What: handles the sidebar button without any other window state.
+    /// - Dependencies: Binding.
+    package func toggleVisibility() {
+        isVisible.toggle()
+    }
+
+    package var body: some View {
         Button {
-            withAnimation {
-                if let sidebarVisibility {
-                    sidebarVisibility.isVisible.toggle()
-                } else {
-                    appState.sidebarVisible.toggle()
-                }
-            }
+            withAnimation { toggleVisibility() }
         } label: {
             Image(systemName: "sidebar.left")
                 .interfaceFont(size: 14)
-                .foregroundColor((sidebarVisibility?.isVisible ?? appState.sidebarVisible)
-                                 ? Color.mimo.brand : Color.mimo.textSecondary)
+                .foregroundColor(isVisible ? visibleColor : hiddenColor)
         }
         .buttonStyle(HandCursorButtonStyle())
-        .help(L.t(AppLocalizationKey.workspacesTitle))
+        .help(helpText)
     }
 }
 
