@@ -267,21 +267,50 @@ def check_docs_index(root):
     except (OSError, UnicodeError):
         return [f"{index}: не удалось прочитать индекс"]
 
-    # Comments and top-level fenced examples may contain literal link syntax.
-    # Match them together so a fence in a comment (or vice versa) stays inert.
-    inert_markup = re.compile(
+    # Use lexical order so examples inside comments, fences and same-line
+    # code spans stay inert. A real link consumes its raw destination before
+    # looking for the next span (a destination may itself contain backticks).
+    inline_code = (r"(?<![\\`])(?:\\\\)*(?P<code_ticks>`+)(?!`)"
+                   r"[^\n]*?(?<!`)(?P=code_ticks)(?!`)")
+    token = re.compile(
         r"<!--.*?(?:-->|\Z)"
         r"|^ {0,3}(?P<backticks>`{3,})(?!`)[^`\n]*(?:\n|\Z)"
         r".*?(?:^ {0,3}(?P=backticks)`*[ \t]*(?:\n|\Z)|\Z)"
         r"|^ {0,3}(?P<tildes>~{3,})(?!~)[^\n]*(?:\n|\Z)"
-        r".*?(?:^ {0,3}(?P=tildes)~*[ \t]*(?:\n|\Z)|\Z)",
+        r".*?(?:^ {0,3}(?P=tildes)~*[ \t]*(?:\n|\Z)|\Z)"
+        r"|" + inline_code + r"|\\[\\\[\]]"
+        r"|(?P<link_start>!?\[)|(?P<link_end>\])|\n",
         re.MULTILINE | re.DOTALL,
     )
-    text = inert_markup.sub(lambda match: " " + "\n" * match[0].count("\n"), text)
+    destination_token = re.compile(r"\(([^()\s]+)\)")
     indexed = set()
     problems = []
-    # This index uses simple inline Markdown links; spaces in paths are %20.
-    for destination in re.findall(r"(?<!!)\[[^\]\n]+\]\(([^()\s]+)\)", text):
+    # Scan once through the simple inline-link grammar. An unescaped next
+    # opener supersedes an unfinished label; code/escaped brackets are inert.
+    offset = 0
+    label = None
+    while match := token.search(text, offset):
+        offset = match.end()
+        if match["link_start"] is not None:
+            label = (offset, match["link_start"] == "![")
+            continue
+        if match["link_end"] is None:
+            if "\n" in match[0]:
+                label = None
+            continue
+        if label is None:
+            continue
+        label_start, is_image = label
+        label = None
+        if label_start == match.start():
+            continue
+        target_token = destination_token.match(text, offset)
+        if target_token is None:
+            continue
+        offset = target_token.end()
+        if is_image:
+            continue
+        destination = target_token[1]
         try:
             url = urlsplit(destination)
             path = unquote(url.path, errors="strict")

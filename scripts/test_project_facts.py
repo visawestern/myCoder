@@ -235,6 +235,70 @@ class DocsIndexTests(unittest.TestCase):
             "docs/README.md: цель ссылки не отслеживается: archive/still-missing.md",
         ])
 
+    def test_inline_code_link_does_not_count(self):
+        index = self.root / "docs/README.md"
+        original = index.read_text(encoding="utf-8")
+        row = "| [Current](Current%20Guide.md#build) | Active |"
+        for example in (
+            "| `[Current](Current%20Guide.md#build)` | Example |",
+            "| ```[Current](Current%20Guide.md#build) `x` ``y````z``` | Example |",
+        ):
+            with self.subTest(example=example):
+                index.write_text(original.replace(row, example), encoding="utf-8")
+                self.assertEqual(check_docs_index(self.root),
+                                 ["docs/README.md: нет ссылки на docs/Current Guide.md"])
+
+    def test_inline_examples_do_not_hide_or_add_visible_errors(self):
+        index = self.root / "docs/README.md"
+        with index.open("a", encoding="utf-8") as stream:
+            stream.write("Example `[Removed](archive/gone.md)` and literal `<!--`: "
+                         "[Visible](archive/still-missing.md)\n")
+        self.assertEqual(check_docs_index(self.root), [
+            "docs/README.md: цель ссылки не отслеживается: archive/still-missing.md",
+        ])
+
+    def test_inline_mask_preserves_real_code_labels_and_destinations(self):
+        self.put("docs/Guide [v].md")
+        self.put("docs/archive/Guide`.md")
+        self.put("docs/archive/Other`.md")
+        self.git("add", "--", "docs/Guide [v].md", "docs/archive/Guide`.md", "docs/archive/Other`.md")
+        index = self.root / "docs/README.md"
+        with index.open("a", encoding="utf-8") as stream:
+            stream.write("[`Guide [v]`](Guide%20%5Bv%5D.md) "
+                         "[`Destination`](archive/Guide`.md) [Other](archive/Other`.md)\n")
+        self.assertEqual(check_docs_index(self.root), [])
+
+    def test_escaped_backtick_does_not_hide_link(self):
+        index = self.root / "docs/README.md"
+        original = index.read_text(encoding="utf-8")
+        row = "| [Current](Current%20Guide.md#build) | Active |"
+        index.write_text(original.replace(row, r"| \`[Current](Current%20Guide.md#build)` | Active |"),
+                         encoding="utf-8")
+        self.assertEqual(check_docs_index(self.root), [])
+
+    def test_unmatched_image_opener_does_not_hide_a_link(self):
+        index = self.root / "docs/README.md"
+        original = index.read_text(encoding="utf-8")
+        row = "| [Current](Current%20Guide.md#build) | Active |"
+        index.write_text(original.replace(row, "![literal " + row), encoding="utf-8")
+        self.assertEqual(check_docs_index(self.root), [])
+
+    def test_forward_scan_with_many_unmatched_openers(self):
+        index = self.root / "docs/README.md"
+        original = index.read_text(encoding="utf-8")
+        row = "| [Current](Current%20Guide.md#build) | Active |"
+        index.write_text(original.replace(row, "[" * 20_000 + "\n" + "[" * 20_000 + row),
+                         encoding="utf-8")
+        self.assertEqual(check_docs_index(self.root), [])
+
+    def test_bracket_escape_does_not_restart_or_close_label(self):
+        index = self.root / "docs/README.md"
+        original = index.read_text(encoding="utf-8")
+        row = "| [Current](Current%20Guide.md#build) | Active |"
+        example = r"| ![picture](unused.png) [Current \[v\]](Current%20Guide.md#build) | Active |"
+        index.write_text(original.replace(row, example), encoding="utf-8")
+        self.assertEqual(check_docs_index(self.root), [])
+
     def test_symlink_index_is_refused_without_reading_its_target(self):
         self.put("private-placeholder.md", "Synthetic unrelated file")
         index = self.root / "docs/README.md"
