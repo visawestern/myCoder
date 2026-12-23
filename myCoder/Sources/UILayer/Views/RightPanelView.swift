@@ -162,57 +162,7 @@ package struct GitToolsSection: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
             if let details {
-            HStack(spacing: 8) {
-                Image(systemName: RightPanelLayout.changesIcon)
-                    .interfaceFont(size: 13)
-                    .foregroundColor(Color.mimo.textMuted)
-                Text(AppLocalization.string(.gitChanges, language: language))
-                    .interfaceFont(size: 13)
-                    .foregroundColor(Color.mimo.textPrimary)
-                Spacer()
-
-                if details.hasChanges {
-                    HStack(spacing: 8) {
-                        Text("+\(details.additions)")
-                            .interfaceFont(size: 12, weight: .medium)
-                            .foregroundColor(Color.mimo.success)
-                        Text("-\(details.deletions)")
-                            .interfaceFont(size: 12, weight: .medium)
-                            .foregroundColor(Color.mimo.error)
-                    }
-                } else {
-                    Text(AppLocalization.string(.gitNoChanges, language: language))
-                        .interfaceFont(size: 12)
-                        .foregroundColor(Color.mimo.textMuted)
-                }
-            }
-
-            if !details.files.isEmpty {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(details.files, id: \.path) { file in
-                            HStack(spacing: 6) {
-                                Text((file.path as NSString).lastPathComponent)
-                                    .interfaceFont(size: 11, design: .monospaced)
-                                    .foregroundColor(Color.mimo.textPrimary)
-                                    .lineLimit(1)
-                                Spacer()
-                                if file.additions > 0 {
-                                    Text("+\(file.additions)")
-                                        .interfaceFont(size: 10, weight: .medium)
-                                        .foregroundColor(Color.mimo.success)
-                                }
-                                if file.deletions > 0 {
-                                    Text("-\(file.deletions)")
-                                        .interfaceFont(size: 10, weight: .medium)
-                                        .foregroundColor(Color.mimo.error)
-                                }
-                            }
-                        }
-                    }
-                }
-                .frame(maxHeight: 100)
-            }
+            GitReportSnapshotContent(details: details, language: language)
 
             HStack(spacing: 8) {
                 Image(systemName: RightPanelLayout.branchIcon)

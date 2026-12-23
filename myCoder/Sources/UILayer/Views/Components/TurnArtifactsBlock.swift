@@ -5,7 +5,7 @@ import MyCoderCore
 import MyCoderServices
 /// Результаты хода под ответом (книга, п. 7.4): созданные/изменённые файлы
 /// с кнопками «Открыть», «Показать в Finder», «Сохранить как…», а для HTML —
-/// «Открыть в браузере». Удалённый файл показан неактивным с пояснением.
+/// «Открыть в браузере». Недоступный файл показан неактивным с пояснением.
 package struct TurnArtifactsBlock: View {
     package let parts: [MessagePartContent]
     package let projectRoot: String
@@ -22,9 +22,13 @@ package struct TurnArtifactsBlock: View {
         let artifacts = TurnArtifactsLogic.artifacts(from: parts, projectRoot: projectRoot)
         if !artifacts.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                Text(L.t("Turn results"))
+                Text(L.t("Reported files"))
                     .interfaceFont(size: 10, weight: .semibold)
                     .foregroundColor(Color.mimo.textMuted)
+                Text(L.t("File availability does not verify edits, a commit or publication."))
+                    .interfaceFont(size: 10)
+                    .foregroundColor(Color.mimo.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 ForEach(artifacts, id: \.path) { artifact in
                     // External moves do not change the message. Refresh only
                     // visible rows without re-parsing the entire turn.
@@ -39,8 +43,8 @@ package struct TurnArtifactsBlock: View {
 
     /// - Input: артефакт (путь из аргументов вызова).
     /// - Output: строка с именем файла и доступными действиями.
-    /// - What: существующий файл открывается/сохраняется, удалённый честно
-    ///   помечен неактивным.
+    /// - What: доступный файл можно открыть/сохранить; недоступность
+    ///   сама по себе не доказывает удаление.
     /// - Dependencies: `TurnArtifactsLogic`, `ChatFileOpenLogic`,
     ///   `SheetModalSupport`.
     private func row(_ artifact: TurnArtifact) -> some View {
@@ -71,7 +75,7 @@ package struct TurnArtifactsBlock: View {
                     ChatFileOpenLogic.open(fileURL: url, applicationURL: nil)
                 }
             } else {
-                Text(L.t("file no longer exists"))
+                Text(L.t("File unavailable"))
                     .interfaceFont(size: 10)
                     .foregroundColor(Color.mimo.textMuted)
             }
