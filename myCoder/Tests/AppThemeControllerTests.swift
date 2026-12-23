@@ -12,14 +12,27 @@ import MyCoderTestSupport
 struct AppThemeControllerTests {
     @MainActor
     private final class ControlledMinute {
-        var waits = 0
+        let readiness = AsyncStream<Int>.makeStream()
+        private(set) var waits = 0
         var desiredTheme: AppTheme = .lightGlass
         var applied: [AppTheme] = []
         private var pending: CheckedContinuation<Void, Never>?
+        private var isFinished = false
 
-        func wait() async {
-            waits += 1
-            await withCheckedContinuation { pending = $0 }
+        func wait() async throws {
+            try #require(!isFinished, "retired timer must not wait again")
+            try #require(pending == nil, "an extra automatic timer started")
+            await withCheckedContinuation {
+                pending = $0
+                waits += 1
+                readiness.continuation.yield(waits)
+            }
+        }
+
+        func finish() {
+            isFinished = true
+            readiness.continuation.finish()
+            fire()
         }
 
         func fire() {
@@ -29,7 +42,8 @@ struct AppThemeControllerTests {
         }
     }
 
-    @Test("Saved Auto applies at launch, reselecting Auto keeps one timer, manual cancels a pending tick")
+    @Test("Saved Auto applies at launch, reselecting Auto keeps one timer, manual cancels a pending tick",
+          .timeLimit(.minutes(1)))
     func automaticThemeUsesOneTimer() async throws {
         let defaults = TestDefaults("process-theme-timer")
         defaults.set("automatic", forKey: "com.mycoder.themeMode")
@@ -38,40 +52,48 @@ struct AppThemeControllerTests {
         let controller = AppThemeController(
             defaults: defaults,
             resolveAutomaticTheme: { clock.desiredTheme },
-            waitForMinute: { await clock.wait() },
+            waitForMinute: { try await clock.wait() },
             applyPalette: { clock.applied.append($0) }
         )
         defer {
             controller.setMode(.manual)
-            clock.fire()
+            clock.finish()
         }
+        var readiness = clock.readiness.stream.makeAsyncIterator()
 
         controller.start()
         controller.start()
         controller.setMode(.automatic)
-        try await waitUntil { clock.waits == 1 }
+        let wait1 = await readiness.next()
+        try #require(wait1 == 1)
         #expect(clock.applied == [.lightGlass])
         #expect(defaults.string(forKey: "com.mycoder.theme") == "Sci-Fi Light")
 
         clock.desiredTheme = .dark
         clock.fire()
-        try await waitUntil { clock.waits == 2 }
+        let wait2 = await readiness.next()
+        try #require(wait2 == 2)
         #expect(clock.applied == [.lightGlass, .dark])
 
         // A minute that doesn't cross a boundary must not reset global caches.
         clock.fire()
-        try await waitUntil { clock.waits == 3 }
+        let wait3 = await readiness.next()
+        try #require(wait3 == 3)
         #expect(clock.applied == [.lightGlass, .dark])
 
+        let timer = try #require(controller.timer)
+        defer { timer.cancel() }
         controller.selectTheme(.paper)
+        try #require(timer.isCancelled)
+        #expect(controller.timer == nil)
         #expect(controller.mode == .manual)
         #expect(defaults.string(forKey: "com.mycoder.themeMode") == "manual")
         #expect(defaults.string(forKey: "com.mycoder.theme") == "Paper")
 
         // Release a tick already captured before the switch. It must not undo manual.
         clock.desiredTheme = .lightGlass
-        clock.fire()
-        for _ in 0..<8 { await Task.yield() }
+        clock.finish()
+        await timer.value
         #expect(clock.waits == 3)
         #expect(controller.theme == .paper)
         #expect(clock.applied == [.lightGlass, .dark, .paper])
@@ -115,17 +137,5 @@ struct AppThemeControllerTests {
         #expect(primaryDefaults.string(forKey: "com.mycoder.theme") == "Paper")
         #expect(secondaryDefaults.string(forKey: "com.mycoder.theme") == "Dark")
         #expect(secondaryDefaults.string(forKey: "com.mycoder.themeMode") == "automatic")
-    }
-
-    /// - Input: a timer-state predicate.
-    /// - Output: observed state or a bounded test failure.
-    /// - What: permits the real timer task to begin its next wait without delaying a minute.
-    /// - Dependencies: ContinuousClock, Task.sleep.
-    private func waitUntil(_ reached: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(2)
-        while !reached() && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(1))
-        }
-        try #require(reached())
     }
 }

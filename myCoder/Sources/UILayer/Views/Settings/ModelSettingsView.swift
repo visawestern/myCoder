@@ -163,6 +163,32 @@ package struct ModelSettingsProviderColumns: View, ModelParameterEditorOpening {
 
 
 }
+
+@MainActor
+package enum CustomProviderCardLabel {
+    /// - Input: the provider name as display text.
+    /// - Output: a single-line SwiftUI label.
+    /// - What: keeps the card header compact and truncates the name at the tail.
+    /// - Dependencies: Text, interfaceFont.
+    package static func name(_ text: String) -> some View {
+        Text(text)
+            .interfaceFont(size: 14, weight: .semibold)
+            .lineLimit(1)
+            .truncationMode(.tail)
+    }
+
+    /// - Input: the provider address as display text.
+    /// - Output: a single-line monospaced SwiftUI label.
+    /// - What: truncates in the middle to retain both ends of a long address.
+    /// - Dependencies: Text, interfaceFont.
+    package static func address(_ text: String) -> some View {
+        Text(text)
+            .interfaceFont(size: 11, design: .monospaced)
+            .lineLimit(1)
+            .truncationMode(.middle)
+    }
+}
+
 package struct CustomProviderCard: View {
     package let provider: CustomProvider
     @EnvironmentObject package var appState: AppState
@@ -172,10 +198,7 @@ package struct CustomProviderCard: View {
             HStack {
                 Image(systemName: provider.type.icon)
                     .interfaceFont(size: 20)
-                Text(provider.name)
-                    .interfaceFont(size: 14, weight: .semibold)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                CustomProviderCardLabel.name(provider.name)
                 
                 Text(provider.type.rawValue)
                     .interfaceFont(size: 11)
@@ -217,11 +240,8 @@ package struct CustomProviderCard: View {
                     Text(L.t(AppLocalizationKey.locUrl))
                         .interfaceFont(size: 11)
                         .foregroundColor(Color.mimo.textMuted)
-                    Text(provider.baseURL)
-                        .interfaceFont(size: 11, design: .monospaced)
+                    CustomProviderCardLabel.address(provider.baseURL)
                         .foregroundColor(Color.mimo.textSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
                 }
                 
                 if !provider.models.isEmpty {

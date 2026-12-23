@@ -32,8 +32,8 @@ struct SettingsProviderLayoutTests {
         #expect(ProviderType.allCases.count >= 8)
     }
 
-    @Test("Custom provider card truncates provider name and URL")
-    func customProviderCardTruncates() throws {
+    @Test("Custom provider card uses the one-line name and URL labels")
+    func customProviderCardUsesDisplayLabels() throws {
         let source = try Self.settingsViewSource()
         guard let cardRange = source.range(of: "struct CustomProviderCard") else {
             Issue.record("CustomProviderCard not found")
@@ -41,6 +41,7 @@ struct SettingsProviderLayoutTests {
         }
         let cardEnd = source.range(of: "struct AddProviderSheet")?.lowerBound ?? source.endIndex
         let cardSource = String(source[cardRange.lowerBound..<cardEnd])
-        #expect(cardSource.contains("lineLimit"), "Provider card texts must be line-limited to avoid overflow")
+        #expect(cardSource.contains("CustomProviderCardLabel.name(provider.name)"))
+        #expect(cardSource.contains("CustomProviderCardLabel.address(provider.baseURL)"))
     }
 }

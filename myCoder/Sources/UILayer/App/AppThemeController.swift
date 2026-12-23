@@ -15,7 +15,7 @@ package final class AppThemeController {
     private let waitForMinute: @MainActor () async throws -> Void
     private let applyPalette: @MainActor (AppTheme) -> Void
     private var didStart = false
-    private var timer: Task<Void, Never>?
+    private(set) var timer: Task<Void, Never>?
 
     private static let themeKey = "com.mycoder.theme"
     private static let modeKey = "com.mycoder.themeMode"

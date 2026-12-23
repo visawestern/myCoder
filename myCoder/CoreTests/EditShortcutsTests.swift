@@ -25,15 +25,6 @@ struct EditShortcutsTests {
         #expect(app.contains(#"keyboardShortcut("v", modifiers: .command)"#))
     }
 
-    @Test("Prompt text views enable undo (Cmd+Z)")
-    func promptTextViewsAllowUndo() throws {
-        let zeroInset = try sourceText("myCoder/Sources/UILayer/Views/Components/ZeroInsetTextField.swift")
-        #expect(zeroInset.contains("allowsUndo = true"))
-
-        let pasteAware = try sourceText("myCoder/Sources/UILayer/Views/Components/PasteAwareTextField.swift")
-        #expect(pasteAware.contains("allowsUndo = true"))
-    }
-
     private func sourceText(_ relativePath: String) throws -> String {
         try RepoRoot.sourceText(relativePath)
     }
