@@ -125,10 +125,18 @@ package final class ChatThumbnailCache: Sendable {
         }
     }
 
-    private struct Entry: Sendable {
-        package let image: NSImage
-        package let identity: ChatImageFileIdentity
-        package var createdAt: Date
+    // Reference equality lets a filesystem probe validate the exact entry
+    // it observed before releasing the state lock.
+    private final class Entry: Sendable {
+        let image: NSImage
+        let identity: ChatImageFileIdentity
+        let createdAt: Date
+
+        init(image: NSImage, identity: ChatImageFileIdentity, createdAt: Date) {
+            self.image = image
+            self.identity = identity
+            self.createdAt = createdAt
+        }
     }
 
     private let maxEntries: Int
@@ -169,98 +177,146 @@ package final class ChatThumbnailCache: Sendable {
         self.scaler = scaler
     }
 
-    /// Synchronous peek: cached image for the path/side if a fresh entry
-    /// exists. Never loads. Used by tests and by the async path as a fast
-    /// first hit.
-    /// - Input: `path` — String, `side` — CGFloat
-    /// - Output: NSImage?
-    /// - What: Synchronous peek: cached image for the path/side if a fresh entry exists. Never loads. Used by tests and by the async path as a fast first hit.
-    /// - Dependencies: `NSImage`, `Key`, `ChatImageFileIdentityLogic.identity`
-    package func cachedThumbnail(for path: String, side: CGFloat) -> NSImage? {
-        let key = Key(path: path, side: side)
-        return state.withLock { state in
-            guard var entry = state.cache[key] else {
-                state.stats.misses += 1
-                return nil
-            }
-            let age = now().timeIntervalSince(entry.createdAt)
-            if age <= ttl {
-                state.stats.hits += 1
-                return entry.image
-            }
-            // Expired: refresh without reloading when the file is unchanged.
-            guard let identity = ChatImageFileIdentityLogic.identity(for: path),
-                  identity == entry.identity else {
-                state.stats.misses += 1
-                return nil
-            }
-            entry.createdAt = now()
-            state.cache[key] = entry
-            state.stats.refreshes += 1
-            return entry.image
-        }
+    private enum Lookup {
+        case cached(NSImage)
+        case missing
+        case pending(PendingLoad, isOwner: Bool)
     }
 
-    /// Async load (off-main) + cache. Deduplicates concurrent requests for the
-    /// same key so one fast scroll does not decode the same file several times.
-    /// - Input: `path` — String, `side` — CGFloat
-    /// - Output: NSImage?
-    /// - What: Async load (off-main) + cache. Deduplicates concurrent requests for the same key so one fast scroll does not decode the same file several times.
-    /// - Dependencies: `NSImage`, `Key`, `PendingLoad`, `AppImageSendableBox`
+    private enum Probe {
+        case resolved(Lookup)
+        case expired(Entry)
+    }
+
+    /// - Input: path and requested maximum side.
+    /// - Output: cached image if usable, otherwise nil.
+    /// - What: Peeks at the cache without reserving a load.
+    /// - Dependencies: lookup.
+    package func cachedThumbnail(for path: String, side: CGFloat) -> NSImage? {
+        if case .cached(let image) = lookup(Key(path: path, side: side), loadIfMissing: false) {
+            return image
+        }
+        return nil
+    }
+
+    /// - Input: path and requested maximum side.
+    /// - Output: cached or off-main decoded image, or nil.
+    /// - What: Shares pending work and publishes only the current owner's result.
+    /// - Dependencies: lookup, ChatImageFileIdentityLogic, store.
     package func thumbnail(for path: String, side: CGFloat) async -> NSImage? {
         let key = Key(path: path, side: side)
-        if let hit = cachedThumbnail(for: path, side: side) {
-            return hit
-        }
-        let request = state.withLock { state -> (pending: PendingLoad, isOwner: Bool) in
-            if let existing = state.inFlight[key] {
-                return (existing, false)
-            }
-            let task = Task.detached(priority: .utility) { [weak self] () -> AppImageSendableBox in
-                guard let self else { return AppImageSendableBox(nil) }
-                guard let loaded = loader(path) else {
-                    self.state.withLock { $0.stats.emptyReturns += 1 }
-                    return AppImageSendableBox(nil)
-                }
-                self.state.withLock { $0.stats.scalings += 1 }
-                return AppImageSendableBox(scaler(loaded, side))
-            }
-            let pending = PendingLoad(task)
-            state.inFlight[key] = pending
-            return (pending, true)
-        }
-        if !request.isOwner {
-            let box = await request.pending.task.value
-            return box.image
+        let pending: PendingLoad
+        let isOwner: Bool
+        switch lookup(key, loadIfMissing: true) {
+        case .cached(let image): return image
+        case .missing: return nil
+        case .pending(let request, let ownsRequest):
+            pending = request
+            isOwner = ownsRequest
         }
 
-        let box = await request.pending.task.value
+        let box = await pending.task.value
+        guard isOwner else { return box.image }
         let identity = box.image == nil ? nil : ChatImageFileIdentityLogic.identity(for: key.path)
+        let createdAt = identity.map { _ in now() }
         state.withLock { state in
             // A reset can retire this request while its detached load is running.
             // Only the still-current owner can publish its image.
-            guard state.inFlight[key] === request.pending else { return }
+            guard state.inFlight[key] === pending else { return }
             state.inFlight.removeValue(forKey: key)
-            if let image = box.image, let identity {
-                store(image: image, identity: identity, key: key, state: &state)
+            if let image = box.image, let identity, let createdAt {
+                store(image: image, identity: identity, key: key, createdAt: createdAt, state: &state)
             }
         }
         return box.image
+    }
+
+    /// - Input: thumbnail key and whether a miss may reserve a decode.
+    /// - Output: cached image, missing, or the existing/new pending decode.
+    /// - What: Resolves cache state and missing-work reservation atomically; probes expired file identity outside the lock.
+    /// - Dependencies: State, ChatImageFileIdentityLogic, resolveMiss.
+    private func lookup(_ key: Key, loadIfMissing: Bool) -> Lookup {
+        while true {
+            let checkedAt = now()
+            let probe = state.withLock { state -> Probe in
+                guard let entry = state.cache[key] else {
+                    return .resolved(resolveMiss(key, loadIfMissing: loadIfMissing, state: &state))
+                }
+                if checkedAt.timeIntervalSince(entry.createdAt) <= ttl {
+                    state.stats.hits += 1
+                    return .resolved(.cached(entry.image))
+                }
+                return .expired(entry)
+            }
+            switch probe {
+            case .resolved(let result):
+                return result
+            case .expired(let entry):
+                let identity = ChatImageFileIdentityLogic.identity(for: key.path)
+                let refreshedAt = now()
+                let result = state.withLock { state -> Lookup? in
+                    guard state.cache[key] === entry else { return nil }
+                    guard identity == entry.identity else {
+                        // Retire the rejected entry before exposing replacement work.
+                        // An older probe cannot refresh it, even if a decode fails.
+                        state.cache.removeValue(forKey: key)
+                        state.order.removeAll { $0 == key }
+                        return resolveMiss(key, loadIfMissing: loadIfMissing, state: &state)
+                    }
+                    state.cache[key] = Entry(image: entry.image, identity: entry.identity, createdAt: refreshedAt)
+                    state.stats.refreshes += 1
+                    return .cached(entry.image)
+                }
+                if let result { return result }
+                // A refresh, reset, eviction or load published while stat ran.
+                // Re-assess the current entry before scheduling any work.
+            }
+        }
+    }
+
+    /// - Input: thumbnail key, permission to load, and the locked state.
+    /// - Output: missing, an existing reservation, or a new reservation.
+    /// - What: Accounts for misses and coalesces decodes while cache state is still validated.
+    /// - Dependencies: PendingLoad, AppImageSendableBox, loader, scaler.
+    private func resolveMiss(_ key: Key, loadIfMissing: Bool, state: inout State) -> Lookup {
+        state.stats.misses += 1
+        guard loadIfMissing else { return .missing }
+        if let existing = state.inFlight[key] {
+            return .pending(existing, isOwner: false)
+        }
+        let task = Task.detached(priority: .utility) { [weak self] () -> AppImageSendableBox in
+            guard let self else { return AppImageSendableBox(nil) }
+            guard let loaded = loader(key.path) else {
+                self.state.withLock { $0.stats.emptyReturns += 1 }
+                return AppImageSendableBox(nil)
+            }
+            self.state.withLock { $0.stats.scalings += 1 }
+            return AppImageSendableBox(scaler(loaded, key.side))
+        }
+        let pending = PendingLoad(task)
+        state.inFlight[key] = pending
+        return .pending(pending, isOwner: true)
     }
 
     /// Insert a decoded thumbnail, evicting the oldest entry past `maxEntries`.
     /// An existing entry is replaced: it can only be there when it went stale
     /// (the file changed), and keeping it made every later request reload
     /// the file without ever caching the new image (audit 2026-12-11, F52).
-    /// - Input: decoded image, its file identity, cache key and locked state.
+    /// - Input: decoded image, its file identity, cache key, creation time and locked state.
     /// - Output: none.
     /// - What: Inserts or replaces the entry in the same transaction as retiring the load.
     /// - Dependencies: Entry.
-    private func store(image: NSImage, identity: ChatImageFileIdentity, key: Key, state: inout State) {
+    private func store(
+        image: NSImage,
+        identity: ChatImageFileIdentity,
+        key: Key,
+        createdAt: Date,
+        state: inout State
+    ) {
         if state.cache[key] != nil {
             state.order.removeAll { $0 == key }
         }
-        state.cache[key] = Entry(image: image, identity: identity, createdAt: now())
+        state.cache[key] = Entry(image: image, identity: identity, createdAt: createdAt)
         state.order.append(key)
         state.stats.stores += 1
         while state.cache.count > maxEntries, state.order.count > 1 {

@@ -5,33 +5,42 @@ import Foundation
 @MainActor
 @Suite("Project files cache (audit P12 — @ dropdown was empty)")
 struct ProjectFilesCacheLogicTests {
+    private let now = Date(timeIntervalSince1970: 1_700_000_000)
 
     @Test func rescanWhenNoCache() {
-        #expect(ProjectFilesCacheLogic.needsRescan(cache: nil, currentPath: "/p"))
+        #expect(ProjectFilesCacheLogic.needsRescan(cache: nil, currentPath: "/p", now: now))
     }
 
     @Test func noRescanForEmptyPath() {
-        #expect(!ProjectFilesCacheLogic.needsRescan(cache: nil, currentPath: ""))
+        #expect(!ProjectFilesCacheLogic.needsRescan(cache: nil, currentPath: "", now: now))
     }
 
     @Test func rescanWhenProjectChanged() {
-        let cache = ProjectFilesCacheState(projectPath: "/a", fileNames: ["x"], scannedAt: Date())
-        #expect(ProjectFilesCacheLogic.needsRescan(cache: cache, currentPath: "/b"))
+        let cache = ProjectFilesCacheState(projectPath: "/a", fileNames: ["x"], scannedAt: now)
+        #expect(ProjectFilesCacheLogic.needsRescan(cache: cache, currentPath: "/b", now: now))
     }
 
     @Test func rescanWhenStale() {
         let old = ProjectFilesCacheState(projectPath: "/p", fileNames: ["x"],
-                                         scannedAt: Date(timeIntervalSinceNow: -60))
-        #expect(ProjectFilesCacheLogic.needsRescan(cache: old, currentPath: "/p"))
+                                         scannedAt: now.addingTimeInterval(-60))
+        #expect(ProjectFilesCacheLogic.needsRescan(cache: old, currentPath: "/p", now: now))
     }
 
     @Test func noRescanWhenFresh() {
-        let fresh = ProjectFilesCacheState(projectPath: "/p", fileNames: ["x"], scannedAt: Date())
-        #expect(!ProjectFilesCacheLogic.needsRescan(cache: fresh, currentPath: "/p"))
+        let fresh = ProjectFilesCacheState(projectPath: "/p", fileNames: ["x"], scannedAt: now)
+        #expect(!ProjectFilesCacheLogic.needsRescan(cache: fresh, currentPath: "/p", now: now))
+    }
+
+    @Test func cacheExpiresOnlyAfterThirtySeconds() {
+        let cache = ProjectFilesCacheState(projectPath: "/p", fileNames: ["x"], scannedAt: now)
+        #expect(!ProjectFilesCacheLogic.needsRescan(cache: cache, currentPath: "/p",
+                                                    now: now.addingTimeInterval(30)))
+        #expect(ProjectFilesCacheLogic.needsRescan(cache: cache, currentPath: "/p",
+                                                   now: now.addingTimeInterval(30.001)))
     }
 
     @Test func fileNamesForMatchingProject() {
-        let cache = ProjectFilesCacheState(projectPath: "/p", fileNames: ["a", "b"], scannedAt: Date())
+        let cache = ProjectFilesCacheState(projectPath: "/p", fileNames: ["a", "b"], scannedAt: now)
         #expect(ProjectFilesCacheLogic.fileNames(cache: cache, currentPath: "/p") == ["a", "b"])
         #expect(ProjectFilesCacheLogic.fileNames(cache: cache, currentPath: "/other").isEmpty)
         #expect(ProjectFilesCacheLogic.fileNames(cache: nil, currentPath: "/p").isEmpty)

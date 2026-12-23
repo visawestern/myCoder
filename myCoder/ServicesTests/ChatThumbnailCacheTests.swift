@@ -216,6 +216,170 @@ struct ChatThumbnailCacheTests {
         #expect(store.stats.stores == 1)
     }
 
+    @Test("An expired probe cannot schedule another decode after a new image is cached")
+    func expiredProbeRechecksBeforeReserving() async throws {
+        let clock = FixtureValue(Date())
+        let readsUntilPause = FixtureValue<Int?>(nil)
+        let parked = DispatchSemaphore(value: 0)
+        let resume = DispatchSemaphore(value: 0)
+        let releasedInTime = FixtureValue(false)
+        let loads = FixtureValue(0)
+        let store = ChatThumbnailCache(now: {
+            var pause = false
+            readsUntilPause.update { remaining in
+                if let count = remaining {
+                    pause = count == 1
+                    remaining = pause ? nil : count - 1
+                }
+            }
+            if pause {
+                parked.signal()
+                let released = resume.wait(timeout: .now() + .seconds(15)) == .success
+                releasedInTime.update { $0 = released }
+            }
+            return clock.current
+        }, loader: { _ in
+            var load = 0
+            loads.update { count in
+                count += 1
+                load = count
+            }
+            return switch load {
+            case 1: Self.makeImage(width: 30, height: 10)
+            case 2: Self.makeImage(width: 10, height: 30)
+            default: Self.makeImage(width: 30, height: 30)
+            }
+        }, scaler: { image, _ in image })
+        let file = try makeTempImageFile()
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let old = await store.thumbnail(for: file.path, side: 150)
+        #expect(old?.size == NSSize(width: 30, height: 10))
+        try Data("changed-size".utf8).write(to: file)
+        clock.update { $0 = $0.addingTimeInterval(10) }
+        // First clock read checks TTL. The second is outside the lock, after
+        // stat, so the late request has already observed the expired entry.
+        readsUntilPause.update { $0 = 2 }
+        let late = Task { await store.thumbnail(for: file.path, side: 150) }
+        let entered = await withCheckedContinuation { (ready: CheckedContinuation<Bool, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                ready.resume(returning: parked.wait(timeout: .now() + .seconds(10)) == .success)
+            }
+        }
+        let current = entered ? await store.thumbnail(for: file.path, side: 150) : nil
+        resume.signal()
+        let result = await late.value
+        try #require(entered && releasedInTime.current, "a stale probe must not hold the state lock")
+        #expect(current?.size == NSSize(width: 10, height: 30))
+        #expect(result?.size == current?.size)
+        #expect(loads.current == 2, "the late request must reuse the newly published thumbnail")
+        #expect(store.stats.stores == 2)
+    }
+
+    @Test("An older probe cannot refresh a rejected entry while its replacement decodes")
+    func mismatchRetiresEntryBeforeReplacement() async throws {
+        let clock = FixtureValue(Date())
+        let readsUntilPause = FixtureValue<Int?>(nil)
+        let signalRecheck = FixtureValue(false)
+        let oldProbeParked = DispatchSemaphore(value: 0)
+        let resumeOldProbe = DispatchSemaphore(value: 0)
+        let oldProbeAdvanced = DispatchSemaphore(value: 0)
+        let replacementEntered = DispatchSemaphore(value: 0)
+        let resumeReplacement = DispatchSemaphore(value: 0)
+        let oldResumedInTime = FixtureValue(false)
+        let replacementResumedInTime = FixtureValue(false)
+        let loads = FixtureValue(0)
+        let store = ChatThumbnailCache(now: {
+            var pause = false
+            readsUntilPause.update { remaining in
+                if let remainingCount = remaining {
+                    pause = remainingCount == 1
+                    remaining = pause ? nil : remainingCount - 1
+                }
+            }
+            if pause {
+                // This read happens after the old probe's unchanged stat.
+                oldProbeParked.signal()
+                let released = resumeOldProbe.wait(timeout: .now() + .seconds(20)) == .success
+                oldResumedInTime.update { $0 = released }
+            } else {
+                var rechecked = false
+                signalRecheck.update { armed in
+                    rechecked = armed
+                    armed = false
+                }
+                if rechecked { oldProbeAdvanced.signal() }
+            }
+            return clock.current
+        }, loader: { _ in
+            var count = 0
+            loads.update { value in
+                value += 1
+                count = value
+            }
+            if count == 1 { return Self.makeImage(width: 30, height: 10) }
+            if count == 2 {
+                replacementEntered.signal()
+                let released = resumeReplacement.wait(timeout: .now() + .seconds(20)) == .success
+                replacementResumedInTime.update { $0 = released }
+                guard released else { return nil }
+                return Self.makeImage(width: 10, height: 30)
+            }
+            return Self.makeImage(width: 30, height: 30)
+        }, scaler: { image, _ in image })
+        let file = try makeTempImageFile()
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let seed = await store.thumbnail(for: file.path, side: 150)
+        try #require(seed?.size == NSSize(width: 30, height: 10))
+        clock.update { $0 = $0.addingTimeInterval(10) }
+        readsUntilPause.update { $0 = 2 }
+        let oldProbe = Task {
+            defer { oldProbeAdvanced.signal() }
+            return await store.thumbnail(for: file.path, side: 150)
+        }
+        guard await waitForSignal(oldProbeParked) else {
+            resumeOldProbe.signal()
+            _ = await oldProbe.value
+            Issue.record("the old probe did not observe the original file")
+            return
+        }
+
+        do {
+            try Data("replacement-has-different-size".utf8).write(to: file)
+        } catch {
+            resumeOldProbe.signal()
+            _ = await oldProbe.value
+            throw error
+        }
+        let replacement = Task { await store.thumbnail(for: file.path, side: 150) }
+        let entered = await waitForSignal(replacementEntered)
+        signalRecheck.update { $0 = entered }
+        resumeOldProbe.signal()
+        // The old lookup must retry or finish before the replacement publishes.
+        let advanced = entered ? await waitForSignal(oldProbeAdvanced) : false
+        let whileLoading = advanced ? store.cachedThumbnail(for: file.path, side: 150)?.size : nil
+        resumeReplacement.signal()
+        let current = await replacement.value
+        let oldResult = await oldProbe.value
+
+        try #require(entered && advanced && oldResumedInTime.current && replacementResumedInTime.current)
+        #expect(whileLoading == nil, "a rejected entry must not be refreshed by the earlier stat")
+        #expect(current?.size == NSSize(width: 10, height: 30))
+        #expect(oldResult?.size == current?.size)
+        #expect(loads.current == 2)
+        #expect(store.stats.refreshes == 0)
+        #expect(store.stats.stores == 2)
+    }
+
+    private func waitForSignal(_ semaphore: DispatchSemaphore) async -> Bool {
+        await withCheckedContinuation { (ready: CheckedContinuation<Bool, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                ready.resume(returning: semaphore.wait(timeout: .now() + .seconds(10)) == .success)
+            }
+        }
+    }
+
     private final class FixtureValue<Value: Sendable>: Sendable {
         private let storage: Mutex<Value>
 
