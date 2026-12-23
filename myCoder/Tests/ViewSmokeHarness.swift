@@ -34,6 +34,7 @@ enum ViewSmokeHarness {
         let wired = view.environmentObject(state)
             .environment(state.environment)
             .environment(state.uiServices)
+            .defaultAppStorage(state.defaults)
         renderView(wired, sizes: sizes,
                    schemes: schemes, pump: pump)
     }

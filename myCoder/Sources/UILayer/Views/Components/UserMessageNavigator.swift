@@ -309,7 +309,7 @@ package struct UserMessageNavigator: View {
 }
 
 private struct UserMessageNavigatorAnchors: PreferenceKey {
-    package static var defaultValue: [String: Anchor<CGRect>] = [:]
+    package static let defaultValue: [String: Anchor<CGRect>] = [:]
 
     /// - Input: `value`; `nextValue`.
     /// - Output: нет (мержит в value).

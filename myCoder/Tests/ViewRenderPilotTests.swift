@@ -19,7 +19,7 @@ struct ViewRenderPilotTests {
     }
 
     private func render<V: View>(_ view: V, state: AppState, size: CGSize = CGSize(width: 600, height: 400)) {
-        let host = NSHostingView(rootView: view.environmentObject(state))
+        let host = NSHostingView(rootView: view.environmentObject(state).defaultAppStorage(state.defaults))
         host.frame = CGRect(origin: .zero, size: size)
         host.layoutSubtreeIfNeeded()
         _ = host.fittingSize

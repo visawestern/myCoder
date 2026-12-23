@@ -72,13 +72,14 @@ extension AppState {
     /// the project is selected again (including after an app restart). Forced
     /// or completed drafts never block chat.
     /// - Input: `workspace` — Workspace
-    /// - Output: нет
+    /// - Output: scheduled restoration, or nil for the standalone workspace.
     /// - What: A wizard draft stored in the project database re-opens the wizard when the project is selected again (including after an app restart). Forced or completed drafts never block chat.
     /// - Dependencies: `Workspace`, `ChatSession.standaloneProjectKey`, `ChatSession.normalizedPath`, `WizardChatLinkStore.links`
-    package func restoreSpecWizardGate(for workspace: Workspace) {
-        guard workspace.id != ChatSession.standaloneProjectKey else { return }
+    @discardableResult
+    package func restoreSpecWizardGate(for workspace: Workspace) -> Task<Void, Never>? {
+        guard workspace.id != ChatSession.standaloneProjectKey else { return nil }
         let path = ChatSession.normalizedPath(workspace.path)
-        Task { @MainActor in
+        return Task { @MainActor in
             guard !self.dismissedSpecWizardPaths.contains(path) else { return }
             guard let draft = databaseBridge.loadSpecWizardDraft(projectPath: path) else { return }
             guard self.selectedWorkspace.map({ ChatSession.normalizedPath($0.path) }) == path else { return }

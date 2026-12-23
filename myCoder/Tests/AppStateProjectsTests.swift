@@ -137,59 +137,64 @@ struct AppStateProjectsTests {
     @Test("restoreSpecWizardGate: standalone workspace — guard no-op")
     func gateStandalone() {
         let state = makeState()
-        state.restoreSpecWizardGate(for: Workspace(name: "Solo", path: ChatSession.standaloneProjectKey))
-        // Мастер не открывается для standalone.
+        let restoration = state.restoreSpecWizardGate(for: state.standaloneWorkspace)
+        #expect(restoration == nil)
         #expect(state.activeSpecWizardProjectPath == nil)
     }
 
     @Test("restoreSpecWizardGate: живой драфт → мастер открыт")
     func gateLiveDraft() async throws {
-        let state = makeState()
-        let root = try tempProjectRoot()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let workspace = state.addWorkspace(path: root.path)
-        DatabaseBridge.shared.saveSpecWizardDraft(
-            SpecWizardDraft(status: .draft), projectPath: root.path)
-
-        state.restoreSpecWizardGate(for: workspace)
-        // Внутри Task'а (MainActor) — ждём применения.
-        for _ in 0..<50 {
-            if state.activeSpecWizardProjectPath != nil { break }
-            try await Task.sleep(nanoseconds: 20_000_000)
+        try await withGateFixture(.draft) { state, workspace in
+            let restoration = try #require(state.restoreSpecWizardGate(for: workspace))
+            await restoration.value
+            #expect(state.activeSpecWizardProjectPath == workspace.path)
         }
-        #expect(state.activeSpecWizardProjectPath == root.path)
     }
 
     @Test("restoreSpecWizardGate: отклонённый путь — gate молчит")
     func gateDismissed() async throws {
-        let state = makeState()
-        let root = try tempProjectRoot()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let workspace = state.addWorkspace(path: root.path)
-        DatabaseBridge.shared.saveSpecWizardDraft(
-            SpecWizardDraft(status: .draft), projectPath: root.path)
-        state.dismissedSpecWizardPaths.insert(root.path)
-
-        state.restoreSpecWizardGate(for: workspace)
-        for _ in 0..<20 { try await Task.sleep(nanoseconds: 20_000_000) }
-        #expect(state.activeSpecWizardProjectPath == nil, "отклонённый путь не открывает мастер")
+        try await withGateFixture(.draft) { state, workspace in
+            state.dismissedSpecWizardPaths.insert(workspace.path)
+            let restoration = try #require(state.restoreSpecWizardGate(for: workspace))
+            await restoration.value
+            #expect(state.activeSpecWizardProjectPath == nil, "отклонённый путь не открывает мастер")
+        }
     }
 
-    @Test("restoreSpecWizardGate: complete-драфт — мастер не открывается")
+    @Test("restoreSpecWizardGate: complete-драфт закрывает уже открытый мастер")
     func gateCompleteDraft() async throws {
-        let state = makeState()
+        try await withGateFixture(.complete) { state, workspace in
+            state.presentSpecWizard(path: workspace.path, over: "fixture-chat")
+            let restoration = try #require(state.restoreSpecWizardGate(for: workspace))
+            await restoration.value
+            #expect(state.activeSpecWizardProjectPath == nil)
+            #expect(state.specWizardHostSessionID == nil)
+        }
+    }
+
+    /// - Input: draft status and the scenario to run against the fixture.
+    /// - Output: an isolated, selected project with a verified stored draft.
+    /// - What: leaves scheduling to the test's single explicit restoration.
+    /// - Dependencies: TestDefaults, DatabaseBridge, ProjectDatabaseManager.
+    private func withGateFixture(
+        _ status: SpecWizardDraft.Status,
+        _ scenario: (AppState, Workspace) async throws -> Void
+    ) async throws {
         let root = try tempProjectRoot()
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let workspace = state.addWorkspace(path: root.path)
-        DatabaseBridge.shared.saveSpecWizardDraft(
-            SpecWizardDraft(status: .complete), projectPath: root.path)
-
-        state.restoreSpecWizardGate(for: workspace)
-        for _ in 0..<20 { try await Task.sleep(nanoseconds: 20_000_000) }
-        #expect(state.activeSpecWizardProjectPath == nil)
+        let path = ChatSession.normalizedPath(root.path)
+        let home = root.appendingPathComponent("fixture-home", isDirectory: true)
+        defer {
+            ProjectDatabaseManager.evictProject(projectPath: path, homeDirectory: home)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let bridge = DatabaseBridge(db: .createInMemory(), projectHomeDirectory: home)
+        let state = AppState(defaults: TestDefaults("project-wizard-gate"), databaseBridge: bridge)
+        let workspace = Workspace(id: ProjectIdentityLogic.projectID(for: path), name: "Fixture", path: path)
+        state.updateSettings { $0.indexRepositories = false }
+        // addWorkspace/selectWorkspace would queue a second, unobserved restoration.
+        state.selectedWorkspace = workspace
+        try #require(bridge.saveSpecWizardDraft(SpecWizardDraft(status: status), projectPath: path))
+        try await scenario(state, workspace)
     }
 
     // MARK: - wizard transitions
