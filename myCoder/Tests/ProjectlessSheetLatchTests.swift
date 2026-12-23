@@ -13,16 +13,32 @@ import Foundation
 @Suite("Sheet response latch — ровно один resume")
 struct ProjectlessSheetLatchTests {
 
-    @Test("первый resume выигрывает, последующие отклоняются")
-    func firstResumeWins() async {
-        let latch = SheetResponseLatch<String>()
-        let deliver = Task {
+    // Отдельная задача сначала регистрирует continuation, потом сообщает
+    // родителю о готовности. Таймер не может доказать этот порядок.
+    private func installWaiter(on latch: SheetResponseLatch<String>) async throws -> Task<String?, Never> {
+        let (readiness, signal) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let waiter = Task {
             await withCheckedContinuation { (cont: CheckedContinuation<String?, Never>) in
                 latch.install(cont)
+                signal.yield(())
+                signal.finish()
             }
         }
-        // Даём задаче установиться в install.
-        try? await Task.sleep(nanoseconds: 50_000_000)
+        var events = readiness.makeAsyncIterator()
+        guard case .some = await events.next() else {
+            // Cancellation must not leave a suspended waiter behind. This
+            // also works before install, when late install returns nil.
+            latch.resume(nil)
+            _ = await waiter.value
+            throw CancellationError()
+        }
+        return waiter
+    }
+
+    @Test("первый resume выигрывает, последующие отклоняются")
+    func firstResumeWins() async throws {
+        let latch = SheetResponseLatch<String>()
+        let deliver = try await installWaiter(on: latch)
         #expect(latch.resume("ok") == true)
         #expect(latch.resume("late") == false)
         #expect(latch.resume(nil) == false)
@@ -53,28 +69,18 @@ struct ProjectlessSheetLatchTests {
     }
 
     @Test("install без resume: isFinished ложен, ожидание живо")
-    func installWithoutResumeStaysPending() async {
+    func installWithoutResumeStaysPending() async throws {
         let latch = SheetResponseLatch<String>()
-        let waiting = Task {
-            await withCheckedContinuation { (cont: CheckedContinuation<String?, Never>) in
-                latch.install(cont)
-            }
-        }
-        try? await Task.sleep(nanoseconds: 50_000_000)
+        let waiting = try await installWaiter(on: latch)
         #expect(latch.isFinished == false)
         #expect(latch.resume("ok") == true)
         #expect(await waiting.value == "ok")
     }
 
     @Test("таймаут-путь: resume(nil) после установки завершает ожидание")
-    func timeoutResumeDeliversNil() async {
+    func timeoutResumeDeliversNil() async throws {
         let latch = SheetResponseLatch<String>()
-        let waiting = Task {
-            await withCheckedContinuation { (cont: CheckedContinuation<String?, Never>) in
-                latch.install(cont)
-            }
-        }
-        try? await Task.sleep(nanoseconds: 50_000_000)
+        let waiting = try await installWaiter(on: latch)
         #expect(latch.resume(nil) == true)
         let value = await waiting.value
         #expect(value == nil)
