@@ -1,106 +1,146 @@
 import AppKit
 import Foundation
+import Synchronization
 import Testing
-@testable import MyCoderCore
-@testable import MyCoderStorage
 @testable import MyCoderServices
 
-/// TDD for the scroll-stall fix: decoded message attachments (base64) are
-/// memoized so a row that re-materializes while scrolling does not decode the
-/// same payload again on the main thread.
-@Suite("Base64 image decode cache — memoized, bounded")
+@Suite("Embedded chat thumbnails")
 struct ChatBase64ImageCacheTests {
+    @Test("Cold decode started from the main actor runs off the main thread")
+    @MainActor
+    func coldDecodeIsOffMain() async {
+        let decodedOnMain = Mutex<Bool?>(nil)
+        let cache = ChatBase64ImageCache(decode: { _ in
+            decodedOnMain.withLock { $0 = Thread.isMainThread }
+            return Self.makeImage()
+        })
+        #expect(Thread.isMainThread)
+        #expect(await cache.image(forBase64: "cold") != nil)
+        #expect(decodedOnMain.withLock { $0 } == false)
+    }
 
-    @Test("Same payload decodes once")
-    func memoizesDecode() {
-        let cache = ChatBase64ImageCache()
-        var decodes = 0
-        cache.decode = { payload in
-            decodes += 1
-            return self.makeImage()
-        }
-        let payload = "aGVsbG8="
-        let first = cache.image(forBase64: payload)
-        let second = cache.image(forBase64: payload)
+    @Test("Same payload decodes once and the subsequent view gets the cached image")
+    func memoizesDecode() async {
+        let decodes = Mutex(0)
+        let cache = ChatBase64ImageCache(decode: { _ in
+            decodes.withLock { $0 += 1 }
+            return Self.makeImage()
+        })
+        let first = await cache.image(forBase64: "same")
+        let second = await cache.image(forBase64: "same")
         #expect(first != nil)
-        #expect(second != nil)
-        #expect(decodes == 1)
-        #expect(cache.stats.hits >= 1)
+        #expect(first === second)
+        #expect(decodes.withLock { $0 } == 1)
+        #expect(cache.stats.hits == 1)
+    }
+
+    @Test("Concurrent rows share the exact pending decode")
+    func coalescesPendingDecode() async {
+        let gate = DecodeGate()
+        let cache = ChatBase64ImageCache(decode: { _ in
+            await gate.wait()
+            return Self.makeImage()
+        })
+        async let first = cache.image(forBase64: "shared")
+        async let second = cache.image(forBase64: "shared")
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(3)
+        while cache.stats.coalesced == 0 && clock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(1))
+        }
+        await gate.release()
+
+        let (one, two) = await (first, second)
+        #expect(one != nil)
+        #expect(one === two)
+        #expect(await gate.calls == 1)
+        #expect(cache.stats.coalesced == 1)
+        #expect(cache.stats.stores == 1)
     }
 
     @Test("Invalid payload returns nil and is not cached")
-    func invalidPayloadNotCached() {
-        let cache = ChatBase64ImageCache()
-        var decodes = 0
-        cache.decode = { _ in decodes += 1; return nil }
-        let payload = "!!!not-base64!!!"
-        #expect(cache.image(forBase64: payload) == nil)
-        #expect(cache.image(forBase64: payload) == nil)
-        #expect(decodes == 2, "nil не кэшируется — каждый вызов декодирует снова")
+    func invalidPayloadNotCached() async {
+        let decodes = Mutex(0)
+        let cache = ChatBase64ImageCache(decode: { _ in
+            decodes.withLock { $0 += 1 }
+            return nil
+        })
+        #expect(await cache.image(forBase64: "!!!not-base64!!!") == nil)
+        #expect(await cache.image(forBase64: "!!!not-base64!!!") == nil)
+        #expect(decodes.withLock { $0 } == 2)
+        #expect(cache.stats.stores == 0)
     }
 
-    @Test("LRU eviction drops the oldest payload")
-    func lruEvictsOldest() {
-        let cache = ChatBase64ImageCache()
-        cache.maxEntries = 4
-        cache.decode = { _ in self.makeImage() }
+    @Test("A full cache evicts the oldest payload")
+    func evictsOldest() async {
+        let cache = ChatBase64ImageCache(maxEntries: 4, decode: { _ in Self.makeImage() })
         for index in 0..<5 {
-            _ = cache.image(forBase64: "payload-\(index)")
+            _ = await cache.image(forBase64: "payload-\(index)")
         }
-        _ = cache.image(forBase64: "payload-0")
-        #expect(cache.stats.evictions >= 1)
+        _ = await cache.image(forBase64: "payload-0")
+        #expect(cache.stats.decodes == 6)
+        #expect(cache.stats.evictions == 2)
     }
 
-    @Test("Reset clears cache and counters")
-    func resetClears() {
-        let cache = ChatBase64ImageCache()
-        cache.decode = { _ in self.makeImage() }
-        _ = cache.image(forBase64: "x")
+    @Test("Reset clears entries and counters")
+    func resetClears() async {
+        let cache = ChatBase64ImageCache(decode: { _ in Self.makeImage() })
+        _ = await cache.image(forBase64: "x")
         cache.resetForTesting()
-        var decodes = 0
-        cache.decode = { _ in decodes += 1; return self.makeImage() }
-        _ = cache.image(forBase64: "x")
-        #expect(decodes == 1)
+        #expect(cache.stats.decodes == 0)
+        _ = await cache.image(forBase64: "x")
+        #expect(cache.stats.decodes == 1)
+        #expect(cache.stats.hits == 0)
     }
 
-    @Test("Production decode downsamples inline images to thumbnail size")
-    func productionDecodeThumbnails() {
-        let payload = Self.pngBase64(width: 1200, height: 900)
+    @Test("Production thumbnail keeps aspect ratio and original preview stays full-size")
+    func productionDecodeThumbnails() async throws {
+        let original = try #require(Self.png(width: 1200, height: 900))
         let cache = ChatBase64ImageCache()
-        let image = cache.image(forBase64: payload)
-        #expect(image != nil)
-        #expect((image?.size.width ?? 9999) <= 600)
-        #expect((image?.size.height ?? 9999) <= 600)
+        let loaded = await cache.image(forBase64: original.base64EncodedString())
+        let image = try #require(loaded)
+        #expect(image.size == NSSize(width: 600, height: 450))
+        let preview = try #require(NSImage(data: original))
+        let imageRep = try #require(preview.representations.first)
+        #expect(imageRep.pixelsWide == 1200)
+        #expect(imageRep.pixelsHigh == 900)
     }
 
-    private static func pngBase64(width: Int, height: Int) -> String {
-        guard let ctx = CGContext(
-            data: nil,
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bytesPerRow: width * 4,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ), let cg = ctx.makeImage() else { return "" }
-        let rep = NSBitmapImageRep(cgImage: cg)
-        guard let data = rep.representation(using: .png, properties: [:]) else { return "" }
-        return data.base64EncodedString()
+    private actor DecodeGate {
+        private(set) var calls = 0
+        private var released = false
+        private var waiters: [CheckedContinuation<Void, Never>] = []
+
+        func wait() async {
+            calls += 1
+            guard !released else { return }
+            await withCheckedContinuation { waiters.append($0) }
+        }
+
+        func release() {
+            released = true
+            for waiter in waiters { waiter.resume() }
+            waiters.removeAll()
+        }
     }
 
-    private func makeImage() -> NSImage {
-        guard let ctx = CGContext(
-            data: nil,
-            width: 8,
-            height: 8,
-            bitsPerComponent: 8,
-            bytesPerRow: 32,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return NSImage() }
-        ctx.setFillColor(NSColor.systemBlue.cgColor)
-        ctx.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
-        guard let cg = ctx.makeImage() else { return NSImage() }
+    private static func png(width: Int, height: Int) -> Data? {
+        guard let cg = bitmap(width: width, height: height) else { return nil }
+        return NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])
+    }
+
+    private static func makeImage() -> NSImage {
+        guard let cg = bitmap(width: 8, height: 8) else { return NSImage() }
         return NSImage(cgImage: cg, size: NSSize(width: 8, height: 8))
+    }
+
+    private static func bitmap(width: Int, height: Int) -> CGImage? {
+        guard let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        context.setFillColor(red: 0.2, green: 0.4, blue: 0.8, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage()
     }
 }

@@ -11,37 +11,63 @@ package struct TappableChatImage: View {
     /// его целиком (`scaledToFill` + `clipped`), а не вписывается по максимуму.
     package var fixedSize: CGSize? = nil
 
-    /// Сервисы окна; без них (вью вне окна приложения) — кэш на один показ.
+    /// Сервисы окна; без них кэш привязан к этому экземпляру вью.
     @Environment(AppEnvironment.self) private var environment: AppEnvironment?
+    @State private var localCache = ChatBase64ImageCache()
+    @State private var thumbnail: ThumbnailResult?
     @State private var previewImage: ClipboardImage?
 
+    private struct ThumbnailRequest: Equatable {
+        // ClipboardImage UUID can change when a message part rebuilds with
+        // identical bytes. Use the payload and window cache identity instead.
+        let payload: String
+        let cacheID: ObjectIdentifier
+    }
+
+    private struct ThumbnailResult {
+        let request: ThumbnailRequest
+        let image: NSImage?
+    }
+
     package var body: some View {
-        Group {
-            if let nsImage = (environment?.base64Images ?? ChatBase64ImageCache()).image(forBase64: image.base64) {
-                Button {
-                    previewImage = image
-                } label: {
-                    Image(nsImage: nsImage)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(
-                            width: fixedSize?.width ?? (fillThumbnail ? thumbnailSize : nil),
-                            height: fixedSize?.height ?? (fillThumbnail ? thumbnailSize : nil)
-                        )
-                        .frame(
-                            maxWidth: fixedSize?.width ?? (fillThumbnail ? thumbnailSize : maxWidth),
-                            maxHeight: fixedSize?.height ?? (fillThumbnail ? thumbnailSize : maxHeight)
-                        )
-                        .clipped()
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .stroke(Color.mimo.border.opacity(0.6), lineWidth: 1)
-                        )
+        let cache = environment?.base64Images ?? localCache
+        let request = ThumbnailRequest(payload: image.base64, cacheID: ObjectIdentifier(cache))
+        let tileWidth = fixedSize?.width ?? (fillThumbnail ? thumbnailSize : nil)
+        let tileHeight = fixedSize?.height ?? (fillThumbnail ? thumbnailSize : nil)
+
+        ZStack {
+            if let thumbnail, thumbnail.request == request {
+                if let nsImage = thumbnail.image {
+                    Button {
+                        previewImage = image
+                    } label: {
+                        Image(nsImage: nsImage)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: tileWidth, height: tileHeight)
+                            .frame(maxWidth: tileWidth ?? maxWidth, maxHeight: tileHeight ?? maxHeight)
+                            .clipped()
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8)
+                                    .stroke(Color.mimo.border.opacity(0.6), lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(HandCursorButtonStyle())
+                    .help(L.t(AppLocalizationKey.locViewImage))
                 }
-                .buttonStyle(HandCursorButtonStyle())
-                .help(L.t(AppLocalizationKey.locViewImage))
+            } else if !request.payload.isEmpty {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: tileWidth ?? maxWidth, height: tileHeight ?? maxHeight)
+                    .accessibilityHidden(true)
             }
+        }
+        .task(id: request) { @MainActor in
+            guard !request.payload.isEmpty, thumbnail?.request != request, !Task.isCancelled else { return }
+            let loaded = await cache.image(forBase64: request.payload)
+            guard !Task.isCancelled else { return }
+            thumbnail = ThumbnailResult(request: request, image: loaded)
         }
         .sheet(item: $previewImage) { img in
             SentImagePreviewSheet(image: img)

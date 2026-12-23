@@ -1,99 +1,154 @@
 import AppKit
 import Foundation
 import ImageIO
+import Synchronization
 
-import MyCoderCore
-import MyCoderStorage
-/// Live counters of the base64 decode cache (tests assert no repeated work).
-package struct ChatBase64ImageStats {
+/// Counters for the window's bounded inline decode cache.
+package struct ChatBase64ImageStats: Sendable {
     package var hits = 0
+    package var coalesced = 0
     package var decodes = 0
     package var stores = 0
     package var evictions = 0
 }
 
-/// Memoized, bounded cache of decoded message attachments (base64 payloads).
-///
-/// Input: a base64 image payload.
-/// Output: the decoded `NSImage`, or nil for undecodable payloads.
-/// Purpose: fixing the scroll stall — `TappableChatImage` decoded `Data`
-/// + `NSImage(data:)` on the main thread every time a lazy row
-/// re-materialized. Identical payloads are decoded once and reused.
-/// Dependencies: injectable `decode` (production uses `Data`/`NSImage`).
-package final class ChatBase64ImageCache {
+/// Memoizes display-sized images by exact payload. A cold decode is shared
+/// across visible rows and runs off the presentation actor.
+package final class ChatBase64ImageCache: Sendable {
+    private static let maximumPixelSize = 600
+    private let maxEntries: Int
+    private let decode: @Sendable (String) async -> NSImage?
 
-    /// Maximum cached images before LRU eviction.
-    package var maxEntries = 96
-    /// Injectable decoder — production decodes base64 → NSImage.
-    /// Inline rows display at most ~300×200pt (600×400px @2x), so the
-    /// production decode produces a 600px thumbnail instead of the full
-    /// bitmap; the full-size decode happens only in the preview sheet
-    /// (owner 2026-12-12: opening a chat must not decode every attachment).
-    package var decode: (String) -> NSImage? = { payload in
-        guard let data = Data(base64Encoded: payload) else { return nil }
-        if let source = CGImageSourceCreateWithData(data as CFData, nil),
+    /// A reservation has identity so a retired decode cannot publish over
+    /// a new request for the same payload.
+    private final class PendingDecode: Sendable {
+        let task: Task<AppImageSendableBox, Never>
+
+        init(_ task: Task<AppImageSendableBox, Never>) { self.task = task }
+    }
+
+    private struct State: Sendable {
+        var stats = ChatBase64ImageStats()
+        var cache: [String: NSImage] = [:]
+        var order: [String] = []
+        var inFlight: [String: PendingDecode] = [:]
+    }
+
+    private let state = Mutex(State())
+    package var stats: ChatBase64ImageStats { state.withLock { $0.stats } }
+
+    package init(maxEntries: Int = 96, decode: (@Sendable (String) async -> NSImage?)? = nil) {
+        self.maxEntries = max(1, maxEntries)
+        self.decode = decode ?? { Self.decodeThumbnail($0) }
+    }
+
+    private enum Lookup {
+        case cached(NSImage)
+        case pending(PendingDecode)
+    }
+
+    /// - Input: exact base64 payload.
+    /// - Output: display-sized image, or nil if it cannot be decoded.
+    /// - What: reuses cached or pending work; no decode on the caller's actor.
+    /// - Dependencies: Mutex, detached decode and ImageIO.
+    package func image(forBase64 base64: String) async -> NSImage? {
+        let lookup = state.withLock { state -> Lookup in
+            if let hit = state.cache[base64] {
+                state.stats.hits += 1
+                return .cached(hit)
+            }
+            if let pending = state.inFlight[base64] {
+                state.stats.coalesced += 1
+                return .pending(pending)
+            }
+
+            let task = Task.detached(priority: .utility) { [decode] in
+                AppImageSendableBox(await decode(base64))
+            }
+            let pending = PendingDecode(task)
+            state.inFlight[base64] = pending
+            return .pending(pending)
+        }
+
+        switch lookup {
+        case .cached(let image): return image
+        case .pending(let pending):
+            let box = await pending.task.value
+            publish(box.image, for: base64, pending: pending)
+            return box.image
+        }
+    }
+
+    /// - Input: decoded image, payload and matching pending request.
+    /// - Output: none.
+    /// - What: publishes at most once and evicts the oldest entry.
+    /// - Dependencies: Mutex, PendingDecode.
+    private func publish(_ image: NSImage?, for base64: String, pending: PendingDecode) {
+        state.withLock { state in
+            guard state.inFlight[base64] === pending else { return }
+            state.inFlight.removeValue(forKey: base64)
+            guard let image else { return }
+            state.cache[base64] = image
+            state.order.append(base64)
+            state.stats.decodes += 1
+            state.stats.stores += 1
+            if state.order.count > maxEntries {
+                let victim = state.order.removeFirst()
+                state.cache.removeValue(forKey: victim)
+                state.stats.evictions += 1
+            }
+        }
+    }
+
+    /// - Input: base64-encoded image bytes.
+    /// - Output: eagerly decoded thumbnail, or nil.
+    /// - What: decodes to at most 600px, preserving orientation; full image
+    ///   loading stays in the preview sheet.
+    /// - Dependencies: Foundation, ImageIO and AppKit fallback.
+    private static func decodeThumbnail(_ base64: String) -> NSImage? {
+        guard let data = Data(base64Encoded: base64) else { return nil }
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        if let source = CGImageSourceCreateWithData(data as CFData, sourceOptions),
            let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                kCGImageSourceCreateThumbnailFromImageAlways: true,
                kCGImageSourceCreateThumbnailWithTransform: true,
-               kCGImageSourceThumbnailMaxPixelSize: 600
+               kCGImageSourceShouldCacheImmediately: true,
+               kCGImageSourceThumbnailMaxPixelSize: maximumPixelSize
            ] as CFDictionary) {
             return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
         }
-        return NSImage(data: data)
+        return fallbackThumbnail(from: data)
     }
 
-    private(set) var stats = ChatBase64ImageStats()
+    /// - Input: bytes unsupported by the ImageIO thumbnail path.
+    /// - Output: bounded raster image, or nil.
+    /// - What: preserves the AppKit fallback without passing a lazy,
+    ///   full-size representation back to the presentation actor.
+    /// - Dependencies: NSImage and CGContext.
+    private static func fallbackThumbnail(from data: Data) -> NSImage? {
+        guard let image = NSImage(data: data),
+              image.size.width.isFinite, image.size.width > 0,
+              image.size.height.isFinite, image.size.height > 0 else { return nil }
+        let factor = min(1, CGFloat(maximumPixelSize) / max(image.size.width, image.size.height))
+        let width = max(1, Int((image.size.width * factor).rounded()))
+        let height = max(1, Int((image.size.height * factor).rounded()))
+        var rect = CGRect(x: 0, y: 0, width: width, height: height)
+        guard let source = image.cgImage(forProposedRect: &rect, context: nil, hints: nil),
+              let context = CGContext(
+                  data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else { return nil }
 
-    private var cache: [String: NSImage] = [:]
-    private var order: [String] = []
-    private let lock = NSLock()
-
-    /// Internal so tests can create isolated instances; production uses `shared`.
-    package init() {}
-
-    /// Decoded image for `base64`, cached by the exact payload string.
-    /// - Input: `base64` — String
-    /// - Output: NSImage?
-    /// - What: Decoded image for `base64`, cached by the exact payload string.
-    /// - Dependencies: `NSImage`
-    package func image(forBase64 base64: String) -> NSImage? {
-        lock.lock()
-        if let hit = cache[base64] {
-            stats.hits += 1
-            lock.unlock()
-            return hit
-        }
-        lock.unlock()
-
-        guard let image = decode(base64) else { return nil }
-
-        lock.lock()
-        defer { lock.unlock() }
-        if cache[base64] == nil {
-            cache[base64] = image
-            order.append(base64)
-            stats.decodes += 1
-            stats.stores += 1
-            while cache.count > maxEntries, order.count > 1 {
-                let victim = order.removeFirst()
-                if cache.removeValue(forKey: victim) != nil {
-                    stats.evictions += 1
-                }
-            }
-        }
-        return image
+        context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let output = context.makeImage() else { return nil }
+        return NSImage(cgImage: output, size: NSSize(width: width, height: height))
     }
 
-    /// Clear state (tests).
-    /// - Input: нет.
-    /// - Output: нет.
-    /// - What: очищает кэш, порядок и статистику под lock (для тестов).
-    /// - Dependencies: `lock`, `cache`, `order`, `ChatBase64ImageStats`.
+    /// - Input: none.
+    /// - Output: none.
+    /// - What: clears entries, pending reservations and counters for tests.
+    /// - Dependencies: Mutex.
     package func resetForTesting() {
-        lock.lock()
-        cache.removeAll()
-        order.removeAll()
-        stats = ChatBase64ImageStats()
-        lock.unlock()
+        state.withLock { $0 = State() }
     }
 }
