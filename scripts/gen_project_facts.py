@@ -267,6 +267,8 @@ def check_docs_index(root):
     except (OSError, UnicodeError):
         return [f"{index}: не удалось прочитать индекс"]
 
+    # Hidden Markdown rows are not part of the rendered index.
+    text = re.sub(r"<!--.*?(?:-->|\Z)", " ", text, flags=re.DOTALL)
     indexed = set()
     problems = []
     # This index uses simple inline Markdown links; spaces in paths are %20.

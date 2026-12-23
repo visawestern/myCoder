@@ -194,6 +194,20 @@ class DocsIndexTests(unittest.TestCase):
             "docs/README.md: цель ссылки не отслеживается: Current%20Guide.md/",
         ])
 
+    def test_commented_out_root_link_does_not_count(self):
+        index = self.root / "docs/README.md"
+        index.write_text(index.read_text(encoding="utf-8").replace(
+            "| [Current](Current%20Guide.md#build) | Active |",
+            "<!--\n| [Current](Current%20Guide.md#build) | Active |\n-->",
+        ), encoding="utf-8")
+        self.assertEqual(check_docs_index(self.root),
+                         ["docs/README.md: нет ссылки на docs/Current Guide.md"])
+
+    def test_commented_out_broken_link_is_ignored(self):
+        with (self.root / "docs/README.md").open("a", encoding="utf-8") as index:
+            index.write("<!-- [Removed](archive/gone.md) -->\n")
+        self.assertEqual(check_docs_index(self.root), [])
+
     def test_symlink_index_is_refused_without_reading_its_target(self):
         self.put("private-placeholder.md", "Synthetic unrelated file")
         index = self.root / "docs/README.md"
