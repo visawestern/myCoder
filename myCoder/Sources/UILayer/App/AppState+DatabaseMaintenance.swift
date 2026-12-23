@@ -17,16 +17,35 @@ extension AppState {
         }
     }
     
-    /// Сжать legacy and every project-scoped database (VACUUM).
-    /// - Input: нет
-    /// - Output: нет
-    /// - What: Сжать legacy and every project-scoped database (VACUUM).
-    /// - Dependencies: `ProjectDatabaseManager.manager`
+    /// - Input: none.
+    /// - Output: none.
+    /// - What: compacts each physical database at most once.
+    /// - Dependencies: ProjectDatabaseManager.manager, compactDatabaseFiles.
     package func vacuumDatabase() {
-        bestEffortStorage("vacuum") { try databaseBridge.db.vacuum() }
+        let home = databaseBridge.projectHomeDirectory
         for path in projectPathsForMaintenance {
-            guard let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path) else { continue }
-            bestEffortStorage("project vacuum") { try projectDB.vacuum() }
+            // Every namespace for this home is in one file; take the first available handle.
+            if let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path, homeDirectory: home) {
+                compactDatabaseFiles(projects: [projectDB])
+                return
+            }
+        }
+        compactDatabaseFiles(projects: [])
+    }
+
+    /// - Input: project handles involved in this action, after any deletes finish.
+    /// - Output: none.
+    /// - What: attempts VACUUM once per backing file; the app handle goes first.
+    /// - Dependencies: StorageDatabaseFileSet and both owners' vacuum methods.
+    func compactDatabaseFiles(projects: [ProjectDatabaseManager]) {
+        let appDatabase = databaseBridge.db
+        var files = StorageDatabaseFileSet()
+        if files.claimVacuum(for: appDatabase.persistentDatabaseURL) {
+            bestEffortStorage("vacuum") { try appDatabase.vacuum() }
+        }
+        for project in projects {
+            guard files.claimVacuum(for: project.databaseFileURL) else { continue }
+            bestEffortStorage("project vacuum") { try project.vacuum() }
         }
     }
 

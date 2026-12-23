@@ -22,26 +22,39 @@ struct StorageMaintenanceIsolatedDBTests {
         return url
     }
 
-    @Test("loadStorageStats: проект с сессиями даёт snapshot по проекту")
+    @Test("loadStorageStats: два проекта делят один размер базы, но не счётчики сессий")
     func loadStatsWithProjectSessions() throws {
-        let state = makeState()
         let home = try TestDatabaseScratch.directory("iso-stats-home")
         defer { TestDatabaseScratch.cleanup(home) }
+        let state = AppState(defaults: TestDefaults("storage-iso-stats"),
+                             databaseBridge: DatabaseBridge(db: .createInMemory(), projectHomeDirectory: home))
         let project = try makeProject("stats")
         defer { try? FileManager.default.removeItem(at: project) }
 
         let db = try TestDatabaseScratch.manager(forProjectPath: project.path, home: home)
+        defer { ProjectDatabaseManager.evictProject(projectPath: project.path) }
         try db.insertSession(id: "s1", title: "Session", directory: project.path)
         try db.insertSession(id: "s2", title: "Archived", directory: project.path)
         try db.archiveSession(id: "s2")
-        ProjectDatabaseManager.evictProject(projectPath: project.path)
+        let otherProject = try makeProject("stats-other")
+        defer { try? FileManager.default.removeItem(at: otherProject) } // Test-owned scratch.
+        let otherDB = try TestDatabaseScratch.manager(forProjectPath: otherProject.path, home: home)
+        defer { ProjectDatabaseManager.evictProject(projectPath: otherProject.path) }
+        try otherDB.insertSession(id: "s3", title: "Other", directory: otherProject.path)
 
         state.selectedWorkspace = Workspace(id: "ws", name: "P", path: project.path)
+        state.workspaces = [Workspace(id: "ws-other", name: "Other", path: otherProject.path)]
         let stats = state.loadStorageStats(homeDirectory: home)
         let byProject = stats.sessionCountsByProject.first { $0.projectId == project.path }
-        #expect(byProject != nil)
+        let byOtherProject = stats.sessionCountsByProject.first { $0.projectId == otherProject.path }
+        let physicalBytes = db.databaseFileSizeBytes()
+        #expect(physicalBytes > 0)
+        #expect(otherDB.databaseFileURL == db.databaseFileURL)
+        #expect(stats.databaseSize == physicalBytes)
         #expect(byProject?.active == 1)
         #expect(byProject?.archived == 1)
+        #expect(byOtherProject?.active == 1)
+        #expect(byOtherProject?.archived == 0)
     }
 
     @Test("archiveOldSessions/deleteArchivedSessions: обход projectDB с данными")

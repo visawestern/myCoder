@@ -22,9 +22,10 @@ extension AppState {
     /// - Dependencies: DatabaseBridge, ProjectStorageStatsLogic, FileSnapshotManager.
     package func loadStorageStats(homeDirectory: URL? = nil) -> StorageStats {
         let projectHome = homeDirectory ?? databaseBridge.projectHomeDirectory
+        var files = StorageDatabaseFileSet()
         let globalCounts = (try? databaseBridge.db.sessionCountsByProject()) ?? []
         let globalSnapshot = ProjectStorageStatsLogic.Snapshot(
-            databaseSize: databaseBridge.db.databaseFileSize(),
+            databaseSize: files.uncountedBytes(for: databaseBridge.db.persistentDatabaseURL),
             messageCount: (try? databaseBridge.db.messageCount()) ?? 0,
             active: globalCounts.reduce(0) { $0 + $1.active },
             archived: globalCounts.reduce(0) { $0 + $1.archived },
@@ -36,7 +37,7 @@ extension AppState {
                 return nil
             }
             return ProjectStorageStatsLogic.Snapshot(
-                databaseSize: projectDB.databaseFileSizeBytes(),
+                databaseSize: files.uncountedBytes(for: projectDB.databaseFileURL),
                 messageCount: (try? projectDB.messageCount()) ?? 0,
                 active: sessions.filter { !$0.isArchived }.count,
                 archived: sessions.filter(\.isArchived).count,
@@ -113,13 +114,14 @@ extension AppState {
                                     detail: "all",
                                     homeDirectory: homeDirectory)
         var count = (try? databaseBridge.db.deleteArchivedSessions()) ?? 0
+        var changedProjects: [ProjectDatabaseManager] = []
         for path in projectPathsForMaintenance {
             guard let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path, homeDirectory: homeDirectory) else { continue }
             let deleted = (try? projectDB.deleteArchivedSessions()) ?? 0
             count += deleted
-            if deleted > 0 { bestEffortStorage("project vacuum") { try projectDB.vacuum() } }
+            if deleted > 0 { changedProjects.append(projectDB) }
         }
-        if count > 0 { bestEffortStorage("vacuum") { try databaseBridge.db.vacuum() } }
+        if count > 0 { compactDatabaseFiles(projects: changedProjects) }
         if count > 0 { refreshProjectSessionUI() }
         return count
     }
@@ -136,13 +138,14 @@ extension AppState {
                                     detail: "days=\(days)",
                                     homeDirectory: homeDirectory)
         var count = (try? databaseBridge.db.deleteSessionsOlderThan(days: days)) ?? 0
+        var changedProjects: [ProjectDatabaseManager] = []
         for path in projectPathsForMaintenance {
             guard let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path, homeDirectory: homeDirectory) else { continue }
             let deleted = (try? projectDB.deleteSessionsOlderThan(days: days)) ?? 0
             count += deleted
-            if deleted > 0 { bestEffortStorage("project vacuum") { try projectDB.vacuum() } }
+            if deleted > 0 { changedProjects.append(projectDB) }
         }
-        if count > 0 { bestEffortStorage("vacuum") { try databaseBridge.db.vacuum() } }
+        if count > 0 { compactDatabaseFiles(projects: changedProjects) }
         if count > 0 { refreshProjectSessionUI() }
         return count
     }
