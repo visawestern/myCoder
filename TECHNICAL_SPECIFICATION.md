@@ -42,8 +42,8 @@
 |---|---|
 | Платформа | macOS 26+, нативный SwiftUI/AppKit |
 | Сборка | `swift build` или `./build-app.sh` для упаковки приложения. Ключи `--incremental` (экспериментальный профиль x86_64), `--with-tests`, `--universal` и `--bump` описаны в [README](README.md). Подпись проверяется отдельно командой `codesign --verify --deep --strict myCoder.app`. |
-| Тесты | `./scripts/run-tests-only.sh` (изменённые тестовые модули; `--all` — весь автоматический набор), `./scripts/test-parallel.sh` (параллельные шарды, CI), `./scripts/run-manual-tests.sh` (все включённые ручные тесты). Один ручной набор — через единственный фильтр SwiftPM с именем модуля и набора; дополнительный `--filter` к раннеру расширяет выборку. |
-| Стандарты | `swift run mycoder-lint` без новых нарушений, `python3 scripts/lint_ratchet.py --check`; правила — `docs/CODING_STANDARDS.md`; CI — `.github/workflows/ci.yml` |
+| Тесты | `./scripts/run-tests-only.sh` (изменённые тестовые модули; `--all` — весь автоматический набор), `./scripts/test-parallel.sh` (полный параллельный автоматический набор), `./scripts/run-manual-tests.sh` (все включённые ручные тесты). Один ручной набор — через единственный фильтр SwiftPM с именем модуля и набора; дополнительный `--filter` к раннеру расширяет выборку. |
+| Стандарты | `swift run mycoder-lint` без новых нарушений, `python3 scripts/lint_ratchet.py --check`; правила — `docs/CODING_STANDARDS.md`; полная приёмка на Mac — `./scripts/local-ci.sh`, GitHub Actions не требуются |
 | Хранилище | Одна база SQLite с WAL — `~/.mycoder/mycoder.db` (решение владельца 14.11.2026 «база одна»). Таблицы каждого проекта (история, история запросов, undo, память) — в ней же под префиксом пространства имён (`ProjectTableNamespace`); файлы `<project>/.mycoder/project.db` больше не создаются и не читаются |
 | Безопасность | Гейты AccessLevel; `run_command` ограничен; экранирование shell-аргументов; катастрофические команды блокирует `DestructiveCommandGuard`, рискованные — смысловая проверка внутренней моделью с отказом при недоступности модели. Ключи провайдеров хранятся в настройках приложения (UserDefaults). Локальный API требует отдельный токен доступа и проверяет его до обработки запроса. |
 | Локализация | 10 языков (en, ru, es, fr, de, zh, ja, ko, pt, ar) |
@@ -267,3 +267,9 @@ myCoder/
 линт без новых нарушений (`swift run mycoder-lint`), зелёные автоматические тесты
 (`./scripts/run-tests-only.sh --all`), актуальные факты (`python3 scripts/gen_project_facts.py --check`),
 актуализация реестра (`FEATURE_SPREADSHEET.csv`) и обновление данного ТЗ.
+
+Для полной приёмки на Mac запустите `./scripts/local-ci.sh` на чистой копии с
+доступным первым родителем проверяемого коммита. Ключ `--plan` только показывает
+план. Приёмку подтверждает сохранённый полный отчёт `PASS <SHA>` по точной
+ревизии, а не выборочный прогон. GitHub Actions и правило защиты ветки для этой
+приёмки не требуются.

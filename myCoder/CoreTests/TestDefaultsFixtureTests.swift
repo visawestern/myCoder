@@ -181,10 +181,20 @@ struct TestDefaultsFixtureTests {
     func freshSuiteIsEmptyAndIsolated() {
         withTestDefaults("guard-isolation-a") { first in
             first.set("a", forKey: "com.mycoder.test.key")
-            withTestDefaults("guard-isolation-a") { second in
+            let secondName = withTestDefaults("guard-isolation-a") { second in
                 #expect(second.string(forKey: "com.mycoder.test.key") == nil)
                 #expect(!TestDefaults.domainHasData(second.suiteName))
+                second.set("b", forKey: "com.mycoder.test.key")
+                #expect(second.string(forKey: "com.mycoder.test.key") == "b")
+                #expect(TestDefaults.domainHasData(second.suiteName))
+                #expect(TestDefaults.liveSuiteNames.contains(second.suiteName))
+                return second.suiteName
             }
+            #expect(!TestDefaults.domainHasData(secondName))
+            #expect(!TestDefaults.liveSuiteNames.contains(secondName))
+            #expect(first.string(forKey: "com.mycoder.test.key") == "a")
+            #expect(TestDefaults.domainHasData(first.suiteName))
+            #expect(TestDefaults.liveSuiteNames.contains(first.suiteName))
         }
     }
 

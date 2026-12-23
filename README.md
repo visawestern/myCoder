@@ -177,6 +177,19 @@ Validation covers incremental compilation of `MyCoderLint` and scoped test
 discovery in a small offline fixture. This is not a full-app speed benchmark
 or a verification of release packaging or the complete test suite.
 
+## Local acceptance on macOS
+
+From a clean checkout with the commit's first parent available:
+
+```bash
+./scripts/local-ci.sh --plan   # preview checks without building or testing
+./scripts/local-ci.sh          # run the full acceptance gate on the test Mac
+```
+
+The gate saves a report for the exact commit SHA outside the checkout. Only a
+complete `PASS <SHA>` is acceptance evidence; a plan or filtered test run is not.
+GitHub Actions and branch protection are not required for local acceptance.
+
 ## Project Layout
 
 ```text

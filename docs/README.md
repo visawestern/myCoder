@@ -34,5 +34,5 @@
 
 | Файл | Кто пишет | Кто читает |
 |---|---|---|
-| [`project-facts.json`](project-facts.json) | `python3 scripts/gen_project_facts.py --write` | `ProjectFactsTests`, `gen_project_facts.py --check` (CI, задача `docs-facts`) |
-| [`lint-ratchet-state.json`](lint-ratchet-state.json) | `python3 scripts/lint_ratchet.py --update` | `LintRatchetStateTests`, `lint_ratchet.py --check` (CI) |
+| [`project-facts.json`](project-facts.json) | `python3 scripts/gen_project_facts.py --write` | `ProjectFactsTests`, `gen_project_facts.py --check` (локальный гейт `local-ci.sh`) |
+| [`lint-ratchet-state.json`](lint-ratchet-state.json) | `python3 scripts/lint_ratchet.py --update` | `LintRatchetStateTests`, `lint_ratchet.py --check` (локальный гейт `local-ci.sh`) |
