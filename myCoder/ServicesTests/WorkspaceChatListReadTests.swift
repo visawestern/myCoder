@@ -176,6 +176,17 @@ struct WorkspaceChatListReadTests {
         }
         let displayed = roots + standalone
         let sidebar = try #require(tree)
+        let connection = try #require(fixture.bridge.db.db)
+        // Fail the exact row-read used by the startup wrapper, on this private
+        // SQLite database only. Production still catches and logs at its usual boundary.
+        try connection.run("ALTER TABLE sessions RENAME TO unavailable_sessions")
+        do {
+            _ = try fixture.bridge.readProjectSessionTreeThrowing(projectId: fixture.owner.path)
+            Issue.record("A missing sessions table must throw, not return an empty snapshot")
+            return
+        } catch let error as SQLite.Result {
+            try #require(error.description.contains("no such table: sessions"))
+        }
         #expect(WorkspaceChatListRead.retainingRowsAfterFailure(
             displayed: displayed, cached: sidebar.roots, workspace: fixture.owner).map(\.id) == ["own", "solo"])
         #expect(WorkspaceChatListRead.retainingRowsAfterFailure(
@@ -184,8 +195,12 @@ struct WorkspaceChatListReadTests {
         let relinked = Workspace(id: fixture.owner.id, name: "Relinked", path: fixture.other.path)
         #expect(WorkspaceChatListRead.retainingRowsAfterFailure(
             displayed: displayed, cached: sidebar.roots, workspace: relinked).map(\.id) == ["solo"])
-        // No intentionally failed production read is necessary here; that
-        // path's actual log and application publication remain in the opt-in QA test.
+        try connection.run("ALTER TABLE unavailable_sessions RENAME TO sessions")
+        let retrySnapshot = try fixture.bridge.readProjectSessionTreeThrowing(projectId: fixture.owner.path)
+        let retried = try #require(retrySnapshot)
+        #expect(retried.roots.map(\.id) == sidebar.roots.map(\.id))
+        #expect(retried.childrenByParentID.mapValues { $0.map(\.id) }
+            == sidebar.childrenByParentID.mapValues { $0.map(\.id) })
     }
 
     private struct Fixture {

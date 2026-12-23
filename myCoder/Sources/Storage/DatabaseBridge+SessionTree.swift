@@ -19,20 +19,28 @@ extension DatabaseBridge {
     /// - Input: project ID or path.
     /// - Output: a full tree or nil if unavailable.
     /// - What: distinguishes an empty tree from a failed read for the startup cache.
-    /// - Dependencies: DatabaseManager.getSessionsByProject, sessionTree.
+    /// - Dependencies: readProjectSessionTreeThrowing, AppLog.
     package func readProjectSessionTree(projectId: String) -> SessionTreeSnapshot? {
-        let normalizedProjectPath = ChatSession.normalizedPath(projectId)
-        guard !normalizedProjectPath.isEmpty else { return nil }
         do {
-            let records = try db.getSessionsByProject(
-                projectId: normalizedProjectPath,
-                includeArchived: false
-            )
-            return sessionTree(from: records)
+            return try readProjectSessionTreeThrowing(projectId: projectId)
         } catch {
            AppLog.append("❌ Failed to load the session tree from the program database: \(error)")
             return nil
         }
+    }
+
+    /// - Input: project ID or path.
+    /// - Output: a successful tree (possibly empty); nil only for an empty project path.
+    /// - What: reads the project rows once and propagates a row-read error to its caller.
+    /// - Dependencies: DatabaseManager.getSessionsByProject, sessionTree.
+    package func readProjectSessionTreeThrowing(projectId: String) throws -> SessionTreeSnapshot? {
+        let normalizedProjectPath = ChatSession.normalizedPath(projectId)
+        guard !normalizedProjectPath.isEmpty else { return nil }
+        let records = try db.getSessionsByProject(
+            projectId: normalizedProjectPath,
+            includeArchived: false
+        )
+        return sessionTree(from: records)
     }
 
     /// Same split as `loadSessionTree(projectId:)` for chats without a project.
