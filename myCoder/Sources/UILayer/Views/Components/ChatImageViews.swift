@@ -14,8 +14,53 @@ package struct TappableChatImage: View {
     /// Сервисы окна; без них кэш привязан к этому экземпляру вью.
     @Environment(AppEnvironment.self) private var environment: AppEnvironment?
     @State private var localCache = ChatBase64ImageCache()
-    @State private var thumbnail: ThumbnailResult?
     @State private var previewImage: ClipboardImage?
+
+    package var body: some View {
+        let tileWidth = fixedSize?.width ?? (fillThumbnail ? thumbnailSize : nil)
+        let tileHeight = fixedSize?.height ?? (fillThumbnail ? thumbnailSize : nil)
+        EmbeddedChatThumbnail(
+            payload: image.base64, cache: environment?.base64Images ?? localCache,
+            tileWidth: tileWidth, tileHeight: tileHeight, maxWidth: maxWidth, maxHeight: maxHeight,
+            borderColor: { Color.mimo.border }, helpText: { L.t(AppLocalizationKey.locViewImage) },
+            onPreview: { previewImage = image }
+        )
+        .sheet(item: $previewImage) { img in
+            SentImagePreviewSheet(image: img)
+        }
+    }
+}
+
+/// The production thumbnail's actual asynchronous decode and painted label.
+/// Its caller supplies presentation and cache dependencies. In particular,
+/// this leaf never constructs AppEnvironment or reads the global app theme.
+package struct EmbeddedChatThumbnail: View {
+    package let payload: String
+    package let cache: ChatBase64ImageCache
+    package let tileWidth: CGFloat?
+    package let tileHeight: CGFloat?
+    package let maxWidth: CGFloat
+    package let maxHeight: CGFloat
+    package let borderColor: () -> Color
+    package let helpText: () -> String
+    package let onPreview: () -> Void
+
+    @State private var thumbnail: ThumbnailResult?
+
+    package init(payload: String, cache: ChatBase64ImageCache,
+                 tileWidth: CGFloat?, tileHeight: CGFloat?, maxWidth: CGFloat, maxHeight: CGFloat,
+                 borderColor: @escaping () -> Color, helpText: @escaping () -> String,
+                 onPreview: @escaping () -> Void) {
+        self.payload = payload
+        self.cache = cache
+        self.tileWidth = tileWidth
+        self.tileHeight = tileHeight
+        self.maxWidth = maxWidth
+        self.maxHeight = maxHeight
+        self.borderColor = borderColor
+        self.helpText = helpText
+        self.onPreview = onPreview
+    }
 
     private struct ThumbnailRequest: Equatable {
         // ClipboardImage UUID can change when a message part rebuilds with
@@ -30,17 +75,11 @@ package struct TappableChatImage: View {
     }
 
     package var body: some View {
-        let cache = environment?.base64Images ?? localCache
-        let request = ThumbnailRequest(payload: image.base64, cacheID: ObjectIdentifier(cache))
-        let tileWidth = fixedSize?.width ?? (fillThumbnail ? thumbnailSize : nil)
-        let tileHeight = fixedSize?.height ?? (fillThumbnail ? thumbnailSize : nil)
-
+        let request = ThumbnailRequest(payload: payload, cacheID: ObjectIdentifier(cache))
         ZStack {
             if let thumbnail, thumbnail.request == request {
                 if let nsImage = thumbnail.image {
-                    Button {
-                        previewImage = image
-                    } label: {
+                    Button(action: onPreview) {
                         Image(nsImage: nsImage)
                             .resizable()
                             .scaledToFill()
@@ -50,11 +89,11 @@ package struct TappableChatImage: View {
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 8)
-                                    .stroke(Color.mimo.border.opacity(0.6), lineWidth: 1)
+                                    .stroke(borderColor().opacity(0.6), lineWidth: 1)
                             )
                     }
                     .buttonStyle(HandCursorButtonStyle())
-                    .help(L.t(AppLocalizationKey.locViewImage))
+                    .help(helpText())
                 }
             } else if !request.payload.isEmpty {
                 ProgressView()
@@ -68,9 +107,6 @@ package struct TappableChatImage: View {
             let loaded = await cache.image(forBase64: request.payload)
             guard !Task.isCancelled else { return }
             thumbnail = ThumbnailResult(request: request, image: loaded)
-        }
-        .sheet(item: $previewImage) { img in
-            SentImagePreviewSheet(image: img)
         }
     }
 }
