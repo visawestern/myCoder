@@ -1,6 +1,8 @@
 import Testing
 import Foundation
 import AppKit
+import SwiftUI
+@testable import MyCoderUI
 @testable import myCoder
 import MyCoderTestSupport
 
@@ -69,13 +71,42 @@ struct PromptAutogrowTests {
         #expect(with > without)
     }
 
-    @Test("Compact prompt field uses a growing multiline editor, not a fixed single-line field")
+    @Test("Compact prompt mounts an editable AppKit multiline editor")
     func compactFieldIsMultiline() throws {
-        let source = try sourceText("myCoder/Sources/UILayer/Views/Components/InputControls.swift")
-        // The compact prompt must always be a multiline (autogrow) editor;
-        // a single-line NSTextField cannot grow and truncates input.
-        #expect(source.contains("multiline: true"))
-        #expect(!source.contains("multiline: !compactSingleLine"))
+        let oneLine = "Single-line control"
+        let control = mount(ZeroInsetTextField(text: .constant(oneLine), placeholder: "",
+                                              multiline: false))
+        try #require(descendants(in: control).compactMap { $0 as? NSTextField }
+            .contains { $0.isEditable && $0.stringValue == oneLine })
+        #expect(multilineEditors(in: control).isEmpty)
+
+        let text = "First line\nSecond line\n"
+        let host = mount(CompactChatPromptField(text: .constant(text), placeholder: "Prompt",
+                                               onSubmit: {}))
+        let editors = multilineEditors(in: host)
+        try #require(editors.count == 1)
+        let editor = try #require(editors.first)
+        #expect(editor.isEditable)
+        #expect(editor.isVerticallyResizable)
+        #expect(editor.string == text)
+    }
+
+    private func mount<V: View>(_ view: V) -> NSHostingView<V> {
+        _ = NSApplication.shared
+        let host = NSHostingView(rootView: view)
+        host.frame = NSRect(x: 0, y: 0, width: 360, height: 80)
+        host.layoutSubtreeIfNeeded()
+        _ = host.fittingSize
+        host.layoutSubtreeIfNeeded()
+        return host
+    }
+
+    private func descendants(in root: NSView) -> [NSView] {
+        root.subviews.flatMap { [$0] + descendants(in: $0) }
+    }
+
+    private func multilineEditors(in host: NSView) -> [NSTextView] {
+        descendants(in: host).compactMap { ($0 as? NSScrollView)?.documentView as? NSTextView }
     }
 
     @Test("Compact prompt max height allows growth beyond one line")
