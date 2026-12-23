@@ -11,6 +11,65 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+# SwiftPM компилирует рабочее дерево (включая локальные тесты), а diff
+# сравнивает коммиты. Нельзя засчитать покрытие от правки вне проверяемого SHA.
+verify_swift_checkout() {
+    local target=$1 head index_hidden untracked ignored
+    if ! head="$(git rev-parse --verify 'HEAD^{commit}')" || [ "$head" != "$target" ]; then
+        echo "HEAD изменился при проверке входов Swift; запусти проверку заново" >&2
+        return 1
+    fi
+    # git diff can ignore changed on-disk bytes under these index flags.
+    # Refuse them instead of interpreting a silent diff as exact source proof.
+    if ! index_hidden="$(git ls-files --cached -v -- '*.swift' | LC_ALL=C awk '/^[a-zS] / { print }')"; then
+        echo "Не удалось проверить флаги индекса Git для Swift" >&2
+        return 1
+    fi
+    if [ -n "$index_hidden" ]; then
+        echo "В индексе Swift есть assume-unchanged/skip-worktree; отчёт по $target недостоверен" >&2
+        return 1
+    fi
+    if ! git diff --quiet --no-ext-diff --no-textconv --no-renames "$target" -- '*.swift'; then
+        echo "Файлы Swift не совпадают с коммитом $target или Git не смог их сверить" >&2
+        return 1
+    fi
+    if ! untracked="$(git ls-files --others --exclude-standard -- '*.swift')"; then
+        echo "Не удалось проверить неотслеживаемые файлы Swift" >&2
+        return 1
+    fi
+    if [ -n "$untracked" ]; then
+        echo "В рабочем дереве есть неотслеживаемые файлы Swift; отчёт по $target недостоверен" >&2
+        return 1
+    fi
+    # SwiftPM scans target directories independently of Git's ignore
+    # rules. In particular, an ignored extra test can change coverage
+    # without showing up in git status. Generated .build sources live
+    # outside these target roots. SQLite.swift declares one Swift target,
+    # Sources/SQLite; SQLite3 is a system library, not a Swift/test target.
+    if ! ignored="$(git ls-files --others --ignored --exclude-standard -- \
+            ':(top,glob)myCoder/**/*.swift' ':(top,glob)Package*.swift' \
+            ':(top,glob)vendor/SQLite.swift/Package@swift*.swift' \
+            ':(top,glob)vendor/SQLite.swift/Sources/SQLite/**/*.swift')"; then
+        echo "Не удалось проверить игнорируемые файлы Swift" >&2
+        return 1
+    fi
+    if [ -n "$ignored" ]; then
+        echo "В каталогах исходников или манифестов есть игнорируемые файлы Swift; отчёт по $target недостоверен" >&2
+        return 1
+    fi
+}
+
+# Reuse the exact source check for local acceptance without acquiring the
+# coverage lock, invoking SwiftPM, or touching coverage artifacts.
+if [ "${1:-}" = --verify-checkout ]; then
+    if [ "$#" -ne 2 ]; then
+        echo "Usage: scripts/diff-coverage.sh --verify-checkout <commit-sha>" >&2
+        exit 2
+    fi
+    verify_swift_checkout "$2"
+    exit $?
+fi
+
 BASE="${1:-origin/main}"
 THRESHOLD="${THRESHOLD:-95}"
 
@@ -46,55 +105,8 @@ except OSError as error:
     sys.exit(f"Не удалось заблокировать отчёт покрытия: {error}")
 PY_LOCK
 
-# SwiftPM компилирует рабочее дерево (включая локальные тесты), а diff
-# сравнивает коммиты. Нельзя засчитать покрытие от правки вне проверяемого SHA.
-verify_coverage_checkout() {
-    local head index_hidden untracked ignored
-    if ! head="$(git rev-parse --verify 'HEAD^{commit}')" || [ "$head" != "$TARGET" ]; then
-        echo "HEAD изменился при проверке покрытия; запусти её заново" >&2
-        return 1
-    fi
-    # git diff can ignore changed on-disk bytes under these index flags.
-    # Refuse them instead of interpreting a silent diff as exact source proof.
-    if ! index_hidden="$(git ls-files --cached -v -- '*.swift' | LC_ALL=C awk '/^[a-zS] / { print }')"; then
-        echo "Не удалось проверить флаги индекса Git для Swift" >&2
-        return 1
-    fi
-    if [ -n "$index_hidden" ]; then
-        echo "В индексе Swift есть assume-unchanged/skip-worktree; отчёт по $TARGET недостоверен" >&2
-        return 1
-    fi
-    if ! git diff --quiet --no-ext-diff --no-textconv --no-renames "$TARGET" -- '*.swift'; then
-        echo "Файлы Swift не совпадают с коммитом $TARGET или Git не смог их сверить" >&2
-        return 1
-    fi
-    if ! untracked="$(git ls-files --others --exclude-standard -- '*.swift')"; then
-        echo "Не удалось проверить неотслеживаемые файлы Swift" >&2
-        return 1
-    fi
-    if [ -n "$untracked" ]; then
-        echo "В рабочем дереве есть неотслеживаемые файлы Swift; отчёт по $TARGET недостоверен" >&2
-        return 1
-    fi
-    # SwiftPM scans target directories independently of Git's ignore
-    # rules. In particular, an ignored extra test can change coverage
-    # without showing up in git status. Generated .build sources live
-    # outside these target roots. SQLite.swift declares one Swift target,
-    # Sources/SQLite; SQLite3 is a system library, not a Swift/test target.
-    if ! ignored="$(git ls-files --others --ignored --exclude-standard -- \
-            ':(top,glob)myCoder/**/*.swift' ':(top,glob)Package*.swift' \
-            ':(top,glob)vendor/SQLite.swift/Package@swift*.swift' \
-            ':(top,glob)vendor/SQLite.swift/Sources/SQLite/**/*.swift')"; then
-        echo "Не удалось проверить игнорируемые файлы Swift" >&2
-        return 1
-    fi
-    if [ -n "$ignored" ]; then
-        echo "В каталогах исходников или манифестов есть игнорируемые файлы Swift; отчёт по $TARGET недостоверен" >&2
-        return 1
-    fi
-}
 
-verify_coverage_checkout || exit 1
+verify_swift_checkout "$TARGET" || exit 1
 
 # Swift may leave empty macOS preference files after clearing a test suite.
 # Reuse the registered-fixture sweep, without changing coverage flags or scope.
@@ -133,7 +145,7 @@ coverage_path() {
 }
 
 CODECOV_JSON="$(coverage_path)" || exit 1
-verify_coverage_checkout || exit 1
+verify_swift_checkout "$TARGET" || exit 1
 CODECOV_DIR="$(dirname "$CODECOV_JSON")"
 PROFDATA="$CODECOV_DIR/default.profdata"
 BINARY="$(dirname "$CODECOV_DIR")/myCoderPackageTests.xctest/Contents/MacOS/myCoderPackageTests"
@@ -157,7 +169,7 @@ if [ "$SKIP" != "1" ]; then
         exit 1
     fi
 fi
-verify_coverage_checkout || exit 1
+verify_swift_checkout "$TARGET" || exit 1
 
 if [ ! -f "$PROFDATA" ] || [ ! -x "$BINARY" ]; then
     echo "нет данных покрытия: profdata=$PROFDATA binary=$BINARY"
@@ -197,7 +209,7 @@ git -c core.quotePath=false diff --unified=0 --inter-hunk-context=0 \
     ':(top,exclude,literal)vendor/SQLite.swift/Package.swift' \
     ':(top,exclude)vendor/SQLite.swift/Sources/SQLite/**' > "$CODECOV_DIR/change.diff" || exit 1
 
-verify_coverage_checkout || exit 1
+verify_swift_checkout "$TARGET" || exit 1
 
 report_status=0
 report="$(python3 "$ROOT/scripts/diff_coverage.py" \
@@ -211,7 +223,7 @@ report="$(python3 "$ROOT/scripts/diff_coverage.py" \
 # Don't emit a percentage if another build replaced either artifact while
 # LLVM and the verifier were reading it. A valid low score can still be
 # reused against a different base; an invalid report cannot.
-verify_coverage_checkout || exit 1
+verify_swift_checkout "$TARGET" || exit 1
 if ! current_proof="$(profile_receipt)" || [ "$proof" != "$current_proof" ]; then
     echo "Профиль или тестовый исполняемый файл изменился во время проверки" >&2
     exit 1

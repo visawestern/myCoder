@@ -1,4 +1,4 @@
-"""Exercise local gate orchestration with no SwiftPM, Git writes or app launch."""
+"""Exercise local gate orchestration with fake build tools and disposable Git fixtures."""
 from pathlib import Path
 import os
 import shutil
@@ -51,6 +51,7 @@ printf '%s' "$OWN_REPORT"
 exit "$PARALLEL_RESULT"
 """)
         self.stub("scripts/diff-coverage.sh", """
+if [ "$1" = --verify-checkout ]; then exit 0; fi
 echo "threshold=$THRESHOLD"
 exit "$COVERAGE_RESULT"
 """)
@@ -61,7 +62,7 @@ exit "$COVERAGE_RESULT"
         file.chmod(0o700)
 
     def run_gate(self, **options):
-        env = dict(HOME=str(self.root), PATH=str(self.root) + ":/usr/bin:/bin",
+        env = dict(HOME=str(self.root), PATH=str(self.root) + os.pathsep + os.environ["PATH"],
                    COVERAGE_RESULT="0", THRESHOLD="1", PARALLEL_RESULT="0",
                    OWN_REPORT=FRESH_PARALLEL_REPORT, OTHER_REPORT=FRESH_PARALLEL_REPORT)
         env.update(options)
@@ -94,6 +95,91 @@ exit "$COVERAGE_RESULT"
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("not applicable", self.report("diff-coverage.txt"))
 
+    def real_git(self, *args):
+        return subprocess.check_output(
+            ["git", *args], cwd=self.root, text=True,
+            env=dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull),
+        )
+
+    def docs_only_checkout(self):
+        # Only this fixture's fake Git is removed. Use Git through the inherited PATH.
+        (self.root / "git").unlink()
+        verifier = self.root / "scripts/diff-coverage.sh"
+        shutil.copyfile(Path(__file__).with_name("diff-coverage.sh"), verifier)
+        verifier.chmod(0o700)
+        (self.root / ".gitignore").write_text("/tmp/\n/myCoder/Sources/tmp/\n/.build/\n/Library/\n/logs/\n")
+        (self.root / "myCoder/Sources").mkdir(parents=True)
+        (self.root / "myCoder/Sources/Model.swift").write_text("struct FixtureModel {}\n")
+        (self.root / "README.md").write_text("base\n")
+        self.real_git("init", "-q")
+        self.real_git("add", ".")
+        self.real_git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                      "commit", "-qm", "base")
+        (self.root / "README.md").write_text("docs only\n")
+        self.real_git("add", "README.md")
+        self.real_git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                      "commit", "-qm", "docs only")
+        self.assertEqual(self.real_git("diff", "--name-only", "HEAD^", "HEAD"), "README.md\n")
+
+    def write_ignored_swift(self, path):
+        source = self.root / path
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text("struct LocalOnlyFixture {}\n")
+        self.assertEqual(self.real_git("check-ignore", path).strip(), path)
+        self.assertEqual(self.real_git("status", "--porcelain", "--untracked-files=all"), "")
+
+    def test_docs_only_real_checkout_runs_normal_tests_but_not_coverage(self):
+        self.docs_only_checkout()
+        self.write_ignored_swift(".build/debug/Generated.swift")
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("build PASS", self.report("stages.txt"))
+        self.assertIn("native PASS", self.report("stages.txt"))
+        self.assertIn("parallel PASS", self.report("stages.txt"))
+        self.assertIn("not applicable", self.report("diff-coverage.txt"))
+        self.assertFalse(any((self.root / "Library").rglob("coverage.log")))
+        target = self.real_git("rev-parse", "HEAD").strip()
+        self.assertEqual(self.report("result.txt"), f"PASS {target}\n")
+        self.assertFalse((self.root / ".git/mycoder-diff-coverage.lock").exists())
+
+    def test_docs_only_rejects_ignored_swift_before_creating_reports(self):
+        self.docs_only_checkout()
+        self.write_ignored_swift("myCoder/Sources/tmp/Local.swift")
+        result = self.run_gate()
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("игнорируемые файлы Swift", result.stderr)
+        self.assertNotIn("Running build", result.stdout)
+        self.assertFalse((self.root / "Library").exists())
+
+    def test_docs_only_rechecks_swift_inputs_immediately_before_build(self):
+        self.stub("swift", """
+if [ "$1" = --version ]; then
+    mkdir -p myCoder/Sources/tmp
+    printf 'struct LocalFixture {}\\n' >myCoder/Sources/tmp/Local.swift
+fi
+""")
+        self.docs_only_checkout()
+        result = self.run_gate()
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("игнорируемые файлы Swift", result.stderr)
+        self.assertNotIn("Running build", result.stdout)
+        self.assertFalse(any((self.root / "Library").rglob("result.txt")))
+
+    def test_docs_only_rechecks_swift_inputs_after_build_before_native_tests(self):
+        self.stub("swift", """
+if [ "$1" = build ]; then
+    mkdir -p myCoder/Sources/tmp
+    printf 'struct LocalFixture {}\\n' >myCoder/Sources/tmp/Local.swift
+fi
+""")
+        self.docs_only_checkout()
+        result = self.run_gate()
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("игнорируемые файлы Swift", result.stderr)
+        self.assertIn("Running build", result.stdout)
+        self.assertNotIn("Running native", result.stdout)
+        self.assertFalse(any((self.root / "Library").rglob("result.txt")))
+
     def test_dirty_checkout(self):
         self.assertNotEqual(self.run_gate(DIRTY=" M Package.swift").returncode, 0)
         self.assertFalse((self.root / "Library").exists())
@@ -102,6 +188,7 @@ exit "$COVERAGE_RESULT"
         prior = self.root / "old-receipt.json"
         prior.write_text("untouched prior coverage receipt")
         self.stub("scripts/diff-coverage.sh",
+                  'if [ "$1" = --verify-checkout ]; then exit 0; fi; '
                   'echo "coverage ran" > "$HOME/old-receipt.json"; exit 0')
         result = self.run_gate(CHANGED="A.swift", DIAGNOSTIC="warning: test")
         self.assert_coverage_not_run(result, "build")

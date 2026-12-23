@@ -32,6 +32,8 @@ verify_tree() {
         echo 'A clean, unchanged checkout is required to attest this SHA.' >&2
         return 1
     fi
+    # An ignored Swift input can change a build while git status stays clean.
+    GIT_OPTIONAL_LOCKS=0 ./scripts/diff-coverage.sh --verify-checkout "$target"
 }
 verify_tree
 [[ $(uname -s) == Darwin ]] || { echo 'Native macOS runner required.' >&2; exit 1; }
@@ -103,7 +105,9 @@ done
 stage facts python3 scripts/gen_project_facts.py --check
 stage offline ./scripts/verify-offline-swiftpm.sh
 stage toolchain swift --version
+verify_tree
 stage build swift build --disable-sandbox --build-tests
+verify_tree
 stage lint swift run --disable-sandbox mycoder-lint
 stage ratchet python3 scripts/lint_ratchet.py --check
 if grep -qx 'build PASS' "$out/stages.txt"; then
