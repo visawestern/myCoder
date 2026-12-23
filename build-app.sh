@@ -147,10 +147,9 @@ if [ -n "$BUMP_KIND" ]; then
         patch) NEW_SHORT="${MAJOR}.${MINOR}.$((PATCH + 1))" ;;
     esac
     NEW_BUILD=$((BUILD_NUM + 1))
-    # Written to Info.plist only after a successful build (below): a failed
-    # build used to leave the bumped version behind, so the re-run skipped
-    # a version (audit 2026-12-11, F64).
-    echo "━━━ Release bump ($BUMP_KIND): v$SHORT_VER → v$NEW_SHORT; build $BUILD_NUM → $NEW_BUILD (applied after a successful build)"
+    # The source version is published with the ready bundle, never on a
+    # failed build, package or signature.
+    echo "━━━ Release bump ($BUMP_KIND): v$SHORT_VER → v$NEW_SHORT; build $BUILD_NUM → $NEW_BUILD (applied when the app is ready)"
 else
     NEW_SHORT="$SHORT_VER"
     NEW_BUILD="$BUILD_NUM"
@@ -242,7 +241,7 @@ fi
 INTEL_BIN="$RELEASE_SCRATCH_DIR/x86_64-apple-macosx/release/$APP_NAME"
 ARM_BIN="$RELEASE_SCRATCH_DIR/arm64-apple-macosx/release/$APP_NAME"
 
-# ── Apply the version bump now that the build succeeded ───────
+# ── Package and sign ─────────────────────────────────────────
 
 SIGN_IDENTITY="${CODESIGN_IDENTITY:-}"
 if [ -z "$SIGN_IDENTITY" ]; then
@@ -267,7 +266,8 @@ package_hash() {
     python3 "$SCRIPT_DIR/scripts/bundle_digest.py" "$SIGN_IDENTITY" "$@"
 }
 input_hash() {
-    package_hash "${INPUTS[@]}" "$SCRIPT_DIR/build-app.sh" "$SCRIPT_DIR/scripts/bundle_digest.py"
+    package_hash "${INPUTS[@]}" "$SCRIPT_DIR/build-app.sh" "$SCRIPT_DIR/scripts/bundle_digest.py" \
+        "$SCRIPT_DIR/scripts/publish_app_bundle.py"
 }
 UNIVERSAL_BIN="$BUILD_DIR/myCoder-universal"
 if [ "$UNIVERSAL" -eq 0 ]; then
@@ -319,31 +319,46 @@ if [ -z "$BUMP_KIND" ]; then
         fi
     fi
 fi
-# ── Apply the version bump now that the build succeeded ───────
+# Assemble next to the destination, but leave the working app/version/stamp
+# alone until copying, signing and digesting the new bundle have succeeded.
+STAGE="$(mktemp -d "$(dirname "$APP_BUNDLE")/.mycoder-package.XXXXXX")"
+NEXT_BUNDLE="$STAGE/$(basename "$APP_BUNDLE")"
+PUBLISHED=0
+finish_package() {
+    if [ "$PUBLISHED" -eq 0 ] && { [ -e "$STAGE/previous.app" ] || [ -L "$STAGE/previous.app" ]; }; then
+        echo "━━━ Previous app preserved at $STAGE/previous.app" >&2
+    else
+        rm -rf -- "$STAGE"
+    fi
+}
+trap finish_package EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+echo "━━━ Assembling $APP_BUNDLE…"
+mkdir -p "$NEXT_BUNDLE/Contents/MacOS" "$NEXT_BUNDLE/Contents/Resources"
+
+cp "$UNIVERSAL_BIN" "$NEXT_BUNDLE/Contents/MacOS/$APP_NAME"
+chmod +x "$NEXT_BUNDLE/Contents/MacOS/$APP_NAME"
+NEXT_PLIST="$NEXT_BUNDLE/Contents/Info.plist"
+cp -p "$INFO_PLIST" "$NEXT_PLIST"
 if [ -n "$BUMP_KIND" ]; then
-    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $NEW_SHORT" "$INFO_PLIST"
-    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $NEW_BUILD" "$INFO_PLIST"
-    echo "━━━ Version set: v$NEW_SHORT (build $NEW_BUILD)"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $NEW_SHORT" "$NEXT_PLIST"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $NEW_BUILD" "$NEXT_PLIST"
+    # The digest includes each root's basename; both plist files are Info.plist.
+    INPUTS[1]="$NEXT_PLIST"
     INPUT_HASH="$(input_hash)"
+    cp -p "$NEXT_PLIST" "$STAGE/version.plist"
 fi
-
-echo "━━━ Assembling $APP_BUNDLE (clean)…"
-: > "$STAMP"
-rm -rf "$APP_BUNDLE"
-mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
-
-cp "$UNIVERSAL_BIN" "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
-chmod +x "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
-cp "$INFO_PLIST" "$APP_BUNDLE/Contents/Info.plist"
 if [ -f "$RESOURCES_DIR/AppIcon.icns" ]; then
-    cp "$RESOURCES_DIR/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+    cp "$RESOURCES_DIR/AppIcon.icns" "$NEXT_BUNDLE/Contents/Resources/AppIcon.icns"
 fi
 
 echo "━━━ Copying resource bundles…"
 shopt -s nullglob
 copied=0
 for b in "$ARCH_BUILD_DIR"/*.bundle; do
-    cp -R "$b" "$APP_BUNDLE/Contents/Resources/"
+    cp -R "$b" "$NEXT_BUNDLE/Contents/Resources/"
     echo "    + $(basename "$b")"
     copied=$((copied + 1))
 done
@@ -358,25 +373,33 @@ fi
 # then a Developer ID Application identity. Without an identity, skip signing.
 if [ -n "$SIGN_IDENTITY" ]; then
     echo "━━━ Signing with: $SIGN_IDENTITY"
-    if ! codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_BUNDLE"; then
-        echo "━━━ ⚠️  Signing failed — leaving the bundle unsigned"
-        SIGN_FAILED=1
-    elif codesign --verify --deep --strict "$APP_BUNDLE"; then
-        echo "━━━ ✅ Signature verified"
-    else
-        echo "━━━ ⚠️  Signature verification failed"
-        SIGN_FAILED=1
+    if ! codesign --force --deep --sign "$SIGN_IDENTITY" "$NEXT_BUNDLE"; then
+        echo "━━━ ❌ Signing failed; the previous app was not replaced." >&2
+        exit 1
     fi
+    if ! codesign --verify --deep --strict "$NEXT_BUNDLE"; then
+        echo "━━━ ❌ Signature verification failed; the previous app was not replaced." >&2
+        exit 1
+    fi
+    echo "━━━ ✅ Signature verified"
 else
     echo "━━━ ⚠️  No code-signing identity found; macOS may re-check the app on launch"
 fi
 
-if [ "${SIGN_FAILED:-0}" != 1 ]; then
-    OUTPUT_HASH="$(package_hash "$APP_BUNDLE")"
-    printf '%s %s\n' "$INPUT_HASH" "$OUTPUT_HASH" > "$STAMP"
+OUTPUT_HASH="$(package_hash "$NEXT_BUNDLE")"
+printf '%s %s\n' "$INPUT_HASH" "$OUTPUT_HASH" > "$STAGE/stamp"
+BIN_SIZE=$(stat -f "%z" "$UNIVERSAL_BIN" 2>/dev/null || stat --format="%s" "$UNIVERSAL_BIN" 2>/dev/null || echo "0")
+[[ "$BIN_SIZE" =~ ^[0-9]+$ ]] || BIN_SIZE=0
+set -- "$NEXT_BUNDLE" "$APP_BUNDLE" "$STAGE/stamp" "$STAMP"
+if [ -n "$BUMP_KIND" ]; then
+    set -- "$@" "$STAGE/version.plist" "$INFO_PLIST"
+fi
+python3 "$SCRIPT_DIR/scripts/publish_app_bundle.py" "$@"
+PUBLISHED=1
+if [ -n "$BUMP_KIND" ]; then
+    echo "━━━ Version set: v$NEW_SHORT (build $NEW_BUILD)"
 fi
 
-BIN_SIZE=$(stat -f "%z" "$UNIVERSAL_BIN" 2>/dev/null || stat --format="%s" "$UNIVERSAL_BIN" 2>/dev/null || echo "0")
 echo "━━━ ✅ Built v$NEW_SHORT (build $NEW_BUILD) — $((BIN_SIZE / 1024)) KB (archs: $BIN_ARCHS)"
 echo "━━━ App: $SCRIPT_DIR/$APP_BUNDLE"
 echo "━━━ Run: open '$APP_BUNDLE'"
