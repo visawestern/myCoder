@@ -13,12 +13,7 @@ import MyCoderStorage
 @MainActor
 @Observable
 package final class SidebarState {
-    package var workspaceSortOrder: WorkspaceSortOrder = .recentUse
-    package var workspaceViewMode: WorkspaceViewMode = .list
-    package var workspaceFilterQuery: String = ""
-    package var workspaceFilterPreset: WorkspaceFilterPreset = .all
-    package var showWorkspaceSearchField: Bool = false
-    package var workspacesSectionExpanded: Bool = true
+    package let presentation = WorkspaceSidebarPresentation()
     /// Chats of every project, keyed by project id. Loaded per project so the
     /// sidebar can show every project's children instead of only the selected
     /// project's (F71).
@@ -45,28 +40,28 @@ package final class SidebarState {
 /// Прежние имена полей для кода и привязок `$appState.…` (книга, п. 3.2).
 extension AppState {
     package var workspaceSortOrder: WorkspaceSortOrder {
-        get { sidebar.workspaceSortOrder }
-        set { sidebar.workspaceSortOrder = newValue }
+        get { sidebar.presentation.workspaceSortOrder }
+        set { sidebar.presentation.workspaceSortOrder = newValue }
     }
     package var workspaceViewMode: WorkspaceViewMode {
-        get { sidebar.workspaceViewMode }
-        set { sidebar.workspaceViewMode = newValue }
+        get { sidebar.presentation.workspaceViewMode }
+        set { sidebar.presentation.workspaceViewMode = newValue }
     }
     package var workspaceFilterQuery: String {
-        get { sidebar.workspaceFilterQuery }
-        set { sidebar.workspaceFilterQuery = newValue }
+        get { sidebar.presentation.workspaceFilterQuery }
+        set { sidebar.presentation.workspaceFilterQuery = newValue }
     }
     package var workspaceFilterPreset: WorkspaceFilterPreset {
-        get { sidebar.workspaceFilterPreset }
-        set { sidebar.workspaceFilterPreset = newValue }
+        get { sidebar.presentation.workspaceFilterPreset }
+        set { sidebar.presentation.workspaceFilterPreset = newValue }
     }
     package var showWorkspaceSearchField: Bool {
-        get { sidebar.showWorkspaceSearchField }
-        set { sidebar.showWorkspaceSearchField = newValue }
+        get { sidebar.presentation.showWorkspaceSearchField }
+        set { sidebar.presentation.showWorkspaceSearchField = newValue }
     }
     package var workspacesSectionExpanded: Bool {
-        get { sidebar.workspacesSectionExpanded }
-        set { sidebar.workspacesSectionExpanded = newValue }
+        get { sidebar.presentation.workspacesSectionExpanded }
+        set { sidebar.presentation.workspacesSectionExpanded = newValue }
     }
     package var sidebarProjectSessions: [String: [ChatSession]] {
         get { sidebar.sidebarProjectSessions }

@@ -2,6 +2,11 @@ import SwiftUI
 import AppKit
 package struct WorkspacesSectionHeader: View {
     @EnvironmentObject package var appState: AppState
+    @Environment(WorkspaceSidebarPresentation.self) private var windowPresentation: WorkspaceSidebarPresentation?
+
+    private var presentation: WorkspaceSidebarPresentation {
+        windowPresentation ?? appState.sidebar.presentation
+    }
     
     package var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -13,13 +18,13 @@ package struct WorkspacesSectionHeader: View {
 
     private var fullWorkspaceToolbar: some View {
         HStack(spacing: 6) {
-            Button(action: { withAnimation { appState.workspacesSectionExpanded.toggle() } }) {
-                Image(systemName: appState.workspacesSectionExpanded ? "chevron.down" : "chevron.right")
+            Button(action: { withAnimation { presentation.workspacesSectionExpanded.toggle() } }) {
+                Image(systemName: presentation.workspacesSectionExpanded ? "chevron.down" : "chevron.right")
                     .interfaceFont(size: 9)
                     .foregroundColor(Color.mimo.textMuted)
             }
             .buttonStyle(HandCursorButtonStyle())
-            .help(appState.workspacesSectionExpanded ? L.t(AppLocalizationKey.locCollapseWorkspaces) : L.t(AppLocalizationKey.locExpandWorkspaces))
+            .help(presentation.workspacesSectionExpanded ? L.t(AppLocalizationKey.locCollapseWorkspaces) : L.t(AppLocalizationKey.locExpandWorkspaces))
 
             Button(action: { appState.showWorkspacesOverview = true }) {
                 Image(systemName: SidebarLayout.workspacesExpandIcon)
@@ -40,13 +45,13 @@ package struct WorkspacesSectionHeader: View {
 
     private var compactWorkspaceToolbar: some View {
         HStack(spacing: 6) {
-            Button(action: { withAnimation { appState.workspacesSectionExpanded.toggle() } }) {
-                Image(systemName: appState.workspacesSectionExpanded ? "chevron.down" : "chevron.right")
+            Button(action: { withAnimation { presentation.workspacesSectionExpanded.toggle() } }) {
+                Image(systemName: presentation.workspacesSectionExpanded ? "chevron.down" : "chevron.right")
                     .interfaceFont(size: 9)
                     .foregroundColor(Color.mimo.textMuted)
             }
             .buttonStyle(HandCursorButtonStyle())
-            .help(appState.workspacesSectionExpanded ? L.t(AppLocalizationKey.locCollapseWorkspaces) : L.t(AppLocalizationKey.locExpandWorkspaces))
+            .help(presentation.workspacesSectionExpanded ? L.t(AppLocalizationKey.locCollapseWorkspaces) : L.t(AppLocalizationKey.locExpandWorkspaces))
 
             Spacer(minLength: 4)
             Menu {
@@ -67,10 +72,10 @@ package struct WorkspacesSectionHeader: View {
     @ViewBuilder
     private var workspaceOverflowMenu: some View {
         Button {
-            withAnimation { appState.workspacesSectionExpanded.toggle() }
+            withAnimation { presentation.workspacesSectionExpanded.toggle() }
         } label: {
-            Label(appState.workspacesSectionExpanded ? L.t(AppLocalizationKey.locCollapseWorkspaces) : L.t(AppLocalizationKey.locExpandWorkspaces),
-                  systemImage: appState.workspacesSectionExpanded ? "rectangle.compress.vertical" : "rectangle.expand.vertical")
+            Label(presentation.workspacesSectionExpanded ? L.t(AppLocalizationKey.locCollapseWorkspaces) : L.t(AppLocalizationKey.locExpandWorkspaces),
+                  systemImage: presentation.workspacesSectionExpanded ? "rectangle.compress.vertical" : "rectangle.expand.vertical")
         }
         Button { appState.showWorkspacesOverview = true } label: {
             Label(L.t(AppLocalizationKey.locAllWorkspaces), systemImage: SidebarLayout.workspacesExpandIcon)
@@ -81,37 +86,36 @@ package struct WorkspacesSectionHeader: View {
         Menu(L.t(AppLocalizationKey.locSortWorkspaces)) {
             ForEach(WorkspaceSortOrder.allCases) { order in
                 Button {
-                    appState.workspaceSortOrder = order
+                    presentation.workspaceSortOrder = order
                 } label: {
-                    Label(order.rawValue, systemImage: appState.workspaceSortOrder == order ? "checkmark" : "")
+                    Label(order.rawValue, systemImage: presentation.workspaceSortOrder == order ? "checkmark" : "")
                 }
             }
         }
         Menu(L.t(AppLocalizationKey.locFilterWorkspaces)) {
             ForEach(WorkspaceFilterPreset.allCases, id: \.self) { preset in
                 Button {
-                    appState.workspaceFilterPreset = preset
+                    presentation.workspaceFilterPreset = preset
                 } label: {
-                    Label(preset.rawValue, systemImage: appState.workspaceFilterPreset == preset ? "checkmark" : "")
+                    Label(preset.rawValue, systemImage: presentation.workspaceFilterPreset == preset ? "checkmark" : "")
                 }
             }
         }
         Button {
             withAnimation {
-                appState.showWorkspaceSearchField.toggle()
-                if !appState.showWorkspaceSearchField { appState.workspaceFilterQuery = "" }
+                presentation.toggleSearch()
             }
         } label: {
-            Label(appState.showWorkspaceSearchField ? L.t(AppLocalizationKey.locHideWorkspaceSearch) : L.t(AppLocalizationKey.locShowWorkspaceSearch),
+            Label(presentation.showWorkspaceSearchField ? L.t(AppLocalizationKey.locHideWorkspaceSearch) : L.t(AppLocalizationKey.locShowWorkspaceSearch),
                   systemImage: SidebarLayout.workspacesSearchIcon)
         }
         Button {
             withAnimation {
-                appState.workspaceViewMode = appState.workspaceViewMode == .list ? .grid : .list
+                presentation.workspaceViewMode = presentation.workspaceViewMode == .list ? .grid : .list
             }
         } label: {
-            Label(appState.workspaceViewMode == .list ? L.t(AppLocalizationKey.locShowGrid) : L.t(AppLocalizationKey.locShowList),
-                  systemImage: appState.workspaceViewMode == .list ? SidebarLayout.workspacesViewGridIcon : SidebarLayout.workspacesViewListIcon)
+            Label(presentation.workspaceViewMode == .list ? L.t(AppLocalizationKey.locShowGrid) : L.t(AppLocalizationKey.locShowList),
+                  systemImage: presentation.workspaceViewMode == .list ? SidebarLayout.workspacesViewGridIcon : SidebarLayout.workspacesViewListIcon)
         }
     }
 
@@ -134,10 +138,10 @@ package struct WorkspacesSectionHeader: View {
     private var sortMenu: some View {
         Menu {
             ForEach(WorkspaceSortOrder.allCases) { order in
-                Button(action: { appState.workspaceSortOrder = order }) {
+                Button(action: { presentation.workspaceSortOrder = order }) {
                     HStack {
                         Text(order.rawValue)
-                        if appState.workspaceSortOrder == order { Image(systemName: "checkmark") }
+                        if presentation.workspaceSortOrder == order { Image(systemName: "checkmark") }
                     }
                 }
             }
@@ -154,33 +158,32 @@ package struct WorkspacesSectionHeader: View {
     private var filterMenu: some View {
         Menu {
             ForEach(WorkspaceFilterPreset.allCases, id: \.self) { preset in
-                Button(action: { appState.workspaceFilterPreset = preset }) {
+                Button(action: { presentation.workspaceFilterPreset = preset }) {
                     HStack {
                         Text(preset.rawValue)
-                        if appState.workspaceFilterPreset == preset { Image(systemName: "checkmark") }
+                        if presentation.workspaceFilterPreset == preset { Image(systemName: "checkmark") }
                     }
                 }
             }
         } label: {
-            Image(systemName: appState.workspaceFilterPreset == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+            Image(systemName: presentation.workspaceFilterPreset == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                 .interfaceFont(size: 11)
-                .foregroundColor(appState.workspaceFilterPreset != .all ? Color.mimo.brand : Color.mimo.textMuted)
+                .foregroundColor(presentation.workspaceFilterPreset != .all ? Color.mimo.brand : Color.mimo.textMuted)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help(L.t("Filter: %@", appState.workspaceFilterPreset.rawValue))
+        .help(L.t("Filter: %@", presentation.workspaceFilterPreset.rawValue))
     }
 
     private var searchButton: some View {
         Button(action: {
             withAnimation {
-                appState.showWorkspaceSearchField.toggle()
-                if !appState.showWorkspaceSearchField { appState.workspaceFilterQuery = "" }
+                presentation.toggleSearch()
             }
         }) {
             Image(systemName: SidebarLayout.workspacesSearchIcon)
                 .interfaceFont(size: 11)
-                .foregroundColor(appState.showWorkspaceSearchField ? Color.mimo.brand : Color.mimo.textMuted)
+                .foregroundColor(presentation.showWorkspaceSearchField ? Color.mimo.brand : Color.mimo.textMuted)
         }
         .buttonStyle(HandCursorButtonStyle())
         .help(L.t(AppLocalizationKey.locFilterWorkspaces))
@@ -189,10 +192,10 @@ package struct WorkspacesSectionHeader: View {
     private var viewModeButton: some View {
         Button(action: {
             withAnimation {
-                appState.workspaceViewMode = appState.workspaceViewMode == .list ? .grid : .list
+                presentation.workspaceViewMode = presentation.workspaceViewMode == .list ? .grid : .list
             }
         }) {
-            Image(systemName: appState.workspaceViewMode == .list ? SidebarLayout.workspacesViewGridIcon : SidebarLayout.workspacesViewListIcon)
+            Image(systemName: presentation.workspaceViewMode == .list ? SidebarLayout.workspacesViewGridIcon : SidebarLayout.workspacesViewListIcon)
                 .interfaceFont(size: 11)
                 .foregroundColor(Color.mimo.textMuted)
         }

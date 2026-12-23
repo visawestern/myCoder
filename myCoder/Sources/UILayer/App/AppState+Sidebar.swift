@@ -6,23 +6,30 @@ import AppKit
 extension AppState {
     
     package var displayedWorkspaces: [Workspace] {
-        sidebarWorkspaces(knownSessions: sidebarKnownSessions)
+        displayedWorkspaces(presentation: sidebar.presentation)
     }
 
-    /// - Input: authoritative copies of chats known to the sidebar.
+    /// - Input: the passive controls of the sidebar drawing this list.
+    /// - Output: the shared projects, filtered and sorted for that window.
+    /// - What: uses the same data projection as the sidebar tree.
+    /// - Dependencies: sidebarKnownSessions, sidebarWorkspaces.
+    package func displayedWorkspaces(presentation: WorkspaceSidebarPresentation) -> [Workspace] {
+        sidebarWorkspaces(knownSessions: sidebarKnownSessions, presentation: presentation)
+    }
+
+    /// - Input: authoritative copies of chats and the drawing window's presentation.
     /// - Output: visible projects in the configured order.
     /// - What: reuses the same chat projection as the tree.
     /// - Dependencies: WorkspaceArchiveVisibilityLogic, SidebarWorkspaceLogic.
-    private func sidebarWorkspaces(knownSessions: [ChatSession]) -> [Workspace] {
+    private func sidebarWorkspaces(
+        knownSessions: [ChatSession], presentation: WorkspaceSidebarPresentation
+    ) -> [Workspace] {
         let visible = WorkspaceArchiveVisibilityLogic.visible(
             workspaces,
             registry: projectRegistryEntries,
             selectedPath: selectedWorkspace?.path
         )
-        let nameFiltered = SidebarWorkspaceLogic.filtered(visible, query: workspaceFilterQuery)
-        let sessionFiltered = SidebarWorkspaceLogic.filteredBySessionCount(
-            nameFiltered, sessions: knownSessions, preset: workspaceFilterPreset)
-        return SidebarWorkspaceLogic.sorted(sessionFiltered, order: workspaceSortOrder, sessions: knownSessions)
+        return presentation.projects(from: visible, knownSessions: knownSessions)
     }
 
     /// Every chat the sidebar knows about: all projects' chats plus the
@@ -58,8 +65,17 @@ extension AppState {
     /// per chat without a project. Built in a single pass so every chat has
     /// exactly one parent (F71).
     package var sidebarTreeItems: [SidebarTreeItem] {
+        sidebarTreeItems(presentation: sidebar.presentation)
+    }
+
+    /// - Input: the passive controls of the sidebar drawing this tree.
+    /// - Output: the common sidebar data projected for this window.
+    /// - What: filters project branches; projectless chats are unaffected.
+    /// - Dependencies: sidebarProjectRows, SidebarTreeBuilder.
+    package func sidebarTreeItems(presentation: WorkspaceSidebarPresentation) -> [SidebarTreeItem] {
         let projectRows = sidebarProjectRows
-        let workspaces = sidebarWorkspaces(knownSessions: sidebarKnownSessions(using: projectRows))
+        let workspaces = sidebarWorkspaces(
+            knownSessions: sidebarKnownSessions(using: projectRows), presentation: presentation)
         return SidebarTreeBuilder.build(
             workspaces: workspaces,
             sessionsByWorkspaceID: projectRows,

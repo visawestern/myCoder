@@ -18,6 +18,7 @@ package final class WorkspaceSidebarVisibility {
 package struct WorkspaceWindowHost<Content: View>: View {
     @StateObject private var state: AppState
     @State private var sidebarVisibility = WorkspaceSidebarVisibility()
+    @State private var workspaceSidebar = WorkspaceSidebarPresentation()
     private let registry: AppWindowRegistry
     private let content: @MainActor (AppState) -> Content
 
@@ -36,6 +37,7 @@ package struct WorkspaceWindowHost<Content: View>: View {
         content(state)
             .environmentObject(state)
             .environment(sidebarVisibility)
+            .environment(workspaceSidebar)
             .environment(state.environment)
             .environment(state.uiServices)
             .focusedSceneObject(state)

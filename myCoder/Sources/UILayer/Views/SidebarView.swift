@@ -3,9 +3,11 @@ import AppKit
 
 package struct SidebarView: View {
     @EnvironmentObject package var appState: AppState
+    @Environment(WorkspaceSidebarPresentation.self) private var windowPresentation: WorkspaceSidebarPresentation?
     @State private var showNewProjectMenu = false
     
     package var body: some View {
+        @Bindable var presentation = windowPresentation ?? appState.sidebar.presentation
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 SidebarActionRow(icon: SidebarLayout.newTaskIcon, label: L.t("New task"), shortcut: "⌘N") {
@@ -40,12 +42,12 @@ package struct SidebarView: View {
                 .padding(.horizontal, 10)
                 .padding(.top, 8)
             
-            if appState.showWorkspaceSearchField {
+            if presentation.showWorkspaceSearchField {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
                         .interfaceFont(size: 11)
                         .foregroundColor(Color.mimo.textMuted)
-                    TextField(L.t("Filter workspaces"), text: $appState.workspaceFilterQuery)
+                    TextField(L.t("Filter workspaces"), text: $presentation.workspaceFilterQuery)
                         .zcodeTextFieldStyle()
                         .interfaceFont(size: 12)
                 }
@@ -61,15 +63,15 @@ package struct SidebarView: View {
                     NoProjectRow()
                         .padding(.horizontal, 8)
                         .padding(.bottom, 4)
-                    if appState.workspaceViewMode == .grid {
-                        if appState.workspacesSectionExpanded {
-                            WorkspaceGridView(workspaces: appState.displayedWorkspaces)
+                    if presentation.workspaceViewMode == .grid {
+                        if presentation.workspacesSectionExpanded {
+                            WorkspaceGridView(workspaces: appState.displayedWorkspaces(presentation: presentation))
                                 .padding(.horizontal, 10)
                                 .padding(.top, 4)
                         }
                         // A chat without a project keeps its own top-level row
                         // even in grid mode (F71), so it stays visible.
-                        ForEach(appState.sidebarTreeItems) { item in
+                        ForEach(appState.sidebarTreeItems(presentation: presentation)) { item in
                             if case .projectlessChat(let node) = item {
                                 ProjectlessChatRow(node: node)
                             }
@@ -78,10 +80,10 @@ package struct SidebarView: View {
                         // One tree, one pass: projects with their chats and
                         // every project-less chat as its own top-level row
                         // (F71). A chat can never show up twice.
-                        ForEach(appState.sidebarTreeItems) { item in
+                        ForEach(appState.sidebarTreeItems(presentation: presentation)) { item in
                             switch item {
                             case .project(let node):
-                                if appState.workspacesSectionExpanded {
+                                if presentation.workspacesSectionExpanded {
                                     WorkspaceSidebarSection(
                                         workspace: node.workspace,
                                         sessions: node.sessions,
@@ -95,7 +97,7 @@ package struct SidebarView: View {
                             }
                         }
 
-                        if appState.displayedWorkspaces.isEmpty && appState.sidebarProjectlessSessions.isEmpty {
+                        if appState.displayedWorkspaces(presentation: presentation).isEmpty && appState.sidebarProjectlessSessions.isEmpty {
                             Text(appState.workspaces.isEmpty ? L.t("No workspaces") : "No matching workspaces")
                                 .interfaceFont(size: 12)
                                 .foregroundColor(Color.mimo.textMuted)
