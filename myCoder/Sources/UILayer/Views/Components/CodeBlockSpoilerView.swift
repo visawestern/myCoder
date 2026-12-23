@@ -18,6 +18,7 @@ package struct CodeBlockSpoilerView: View {
     package let language: String
     package let code: String
 
+    private let appearance: PassiveRenderAppearance?
     @Environment(\.codeDisplaySettings) private var settings
     @State private var isExpanded: Bool
     @State private var copied = false
@@ -32,7 +33,9 @@ package struct CodeBlockSpoilerView: View {
     }
 
     package init(language: String, code: String, startsExpanded: Bool = false,
-                 spoilers: ChatSpoilerStore? = nil, spoilerID: String? = nil) {
+                 spoilers: ChatSpoilerStore? = nil, spoilerID: String? = nil,
+                 appearance: PassiveRenderAppearance? = nil) {
+        self.appearance = appearance
         self.spoilers = spoilers
         self.spoilerID = spoilerID
         self.language = language
@@ -45,7 +48,7 @@ package struct CodeBlockSpoilerView: View {
     }
 
     private var palette: CodePalette {
-        settings.theme(isLightInterface: Color.mimo.isLightTheme).palette
+        settings.theme(isLightInterface: appearance?.theme.isLight ?? Color.mimo.isLightTheme).palette
     }
 
     private var codeFont: Font {
@@ -53,7 +56,12 @@ package struct CodeBlockSpoilerView: View {
     }
 
     private var highlighted: AttributedString {
-        CodeSyntaxHighlighter.cachedAttributed(code, language: language, palette: palette)
+        // Explicit standalone fixtures render the same attributed value
+        // without modifying the process-wide highlight LRU.
+        if appearance != nil {
+            return CodeSyntaxHighlighter.attributed(code, language: language, palette: palette)
+        }
+        return CodeSyntaxHighlighter.cachedAttributed(code, language: language, palette: palette)
     }
 
     private var lineCount: Int {
@@ -123,7 +131,7 @@ package struct CodeBlockSpoilerView: View {
 
             Spacer(minLength: 0)
 
-            Text("\(lineCount) \(L.t(AppLocalizationKey.locLines))")
+            Text("\(lineCount) \(appearance?.text(.locLines) ?? L.t(AppLocalizationKey.locLines))")
                 .font(.system(size: 10))
                 .foregroundColor(palette.lineNumber)
                 .lineLimit(1)
@@ -136,8 +144,10 @@ package struct CodeBlockSpoilerView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(HandCursorButtonStyle())
-            .help(copied ? L.t(AppLocalizationKey.locCopied) : L.t(AppLocalizationKey.locCopy))
-            .accessibilityLabel(L.t(AppLocalizationKey.locCopy))
+            .help(copied
+                  ? (appearance?.text(.locCopied) ?? L.t(AppLocalizationKey.locCopied))
+                  : (appearance?.text(.locCopy) ?? L.t(AppLocalizationKey.locCopy)))
+            .accessibilityLabel(appearance?.text(.locCopy) ?? L.t(AppLocalizationKey.locCopy))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
