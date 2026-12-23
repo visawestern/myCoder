@@ -255,12 +255,55 @@ extension DatabaseManager {
             END;
         """)
         
-        try db.execute("""
-            CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE ON messages BEGIN
-                DELETE FROM messages_fts WHERE rowid = old.rowid;
-                INSERT INTO messages_fts(rowid, content, session_title, file_paths, tool_names)
+        try MessageSearchUpdateTrigger.install(
+            on: db, name: "messages_au", messagesTable: "messages", searchTable: "messages_fts"
+        )
+    }
+}
+
+/// Installs the same FTS update rule for the global and project message stores.
+enum MessageSearchUpdateTrigger {
+    /// - Input: a prepared connection and the existing schema object names.
+    /// - Output: one up-to-date update trigger; leaves indexed rows untouched.
+    /// - What: replaces the old unconditional trigger atomically. Schema
+    ///   initialization runs on existing as well as fresh databases. Ordinary
+    ///   usage writes and same-text saves don't rewrite the FTS index.
+    /// - Dependencies: SQLite transaction and sqlite_master.
+    static func install(on db: Connection, name: String, messagesTable: String, searchTable: String) throws {
+        let trigger = quoted(name)
+        let messages = quoted(messagesTable)
+        let search = quoted(searchTable)
+        let body = """
+            \(trigger) AFTER UPDATE ON \(messages)
+            WHEN new.content IS NOT old.content OR new.rowid IS NOT old.rowid
+            BEGIN
+                DELETE FROM \(search) WHERE rowid = old.rowid;
+                INSERT INTO \(search)(rowid, content, session_title, file_paths, tool_names)
                 VALUES (new.rowid, new.content, '', '', '');
-            END;
-        """)
+            END
+            """
+        let definition = "CREATE TRIGGER " + body
+        let inspect = "SELECT sql FROM main.sqlite_master WHERE type = 'trigger' AND name = ?"
+        guard let current = try db.scalar(inspect, name) as? String else {
+            // A fresh or restored namespace needs only one atomic DDL
+            // statement. In particular, restore already owns a transaction.
+            try db.execute("CREATE TRIGGER IF NOT EXISTS " + body)
+            return
+        }
+        guard current != definition else { return }
+        try db.transaction(.immediate) {
+            // A second opener may have finished while this one waited for SQLite's write lock.
+            guard (try db.scalar(inspect, name) as? String) != definition else { return }
+            try db.execute("DROP TRIGGER IF EXISTS main.\(trigger)")
+            try db.execute(definition)
+        }
+    }
+
+    /// - Input: a SQLite schema identifier.
+    /// - Output: an SQL identifier, delimited and escaped.
+    /// - What: quotes schema names, not SQL values.
+    /// - Dependencies: String.
+    private static func quoted(_ name: String) -> String {
+        "\"" + name.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 }

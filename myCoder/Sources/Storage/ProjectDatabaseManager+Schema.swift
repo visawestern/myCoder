@@ -396,12 +396,8 @@ extension ProjectDatabaseManager {
                 DELETE FROM \(ftsTable) WHERE rowid = old.rowid;
             END;
         """)
-        try db.execute("""
-            CREATE TRIGGER IF NOT EXISTS \(tableName(base: "messages_au")) AFTER UPDATE ON \(messagesTable) BEGIN
-                DELETE FROM \(ftsTable) WHERE rowid = old.rowid;
-                INSERT INTO \(ftsTable)(rowid, content, session_title, file_paths, tool_names)
-                VALUES (new.rowid, new.content, '', '', '');
-            END;
-        """)
+        try MessageSearchUpdateTrigger.install(
+            on: db, name: tableName(base: "messages_au"), messagesTable: messagesTable, searchTable: ftsTable
+        )
     }
 }
