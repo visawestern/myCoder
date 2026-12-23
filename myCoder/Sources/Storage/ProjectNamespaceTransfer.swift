@@ -1,6 +1,11 @@
 import Foundation
 import SQLite
 import MyCoderCore
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 /// Перенос данных проекта между единой глобальной базой и отдельными
 /// файлами, а также оценка размера и удаление namespace проекта
@@ -92,38 +97,63 @@ package enum ProjectNamespaceTransfer {
         }
         do {
             let dest = try Connection(tempURL.path)
-            // Исходная единая база — как присоединённая `source` (внутри dest
-            // `main` — это сам целевой файл, читать из него нечего).
-            let escapedPath = manager.databaseFileURL.path.replacingOccurrences(of: "'", with: "''")
-            try dest.execute("ATTACH DATABASE '\(escapedPath)' AS source")
+            try copySnapshot(from: manager.databaseFileURL, prefix: manager.tablePrefix, to: dest)
+            // Закрываем SQLite до публикации файла.
+        }
+        try publishBackup(tempURL, destinationURL)
+    }
 
-            let objects = try namespaceObjects(manager.db, prefix: manager.tablePrefix)
-            // Фаза 1: таблицы (включая FTS5).
-            for object in objects where object.type == "table" {
-                try dest.execute(object.sql)
+    /// - Input: the staging file and final file in the same directory.
+    /// - Output: success or POSIX publication error.
+    /// - What: replaces the final entry in one operation, without removing it first.
+    /// - Dependencies: rename, errno.
+    static func publishBackup(_ staged: URL, _ destination: URL) throws {
+        guard rename(staged.path, destination.path) == 0 else {
+            let code = errno
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(code),
+                          userInfo: [NSFilePathErrorKey: destination.path])
+        }
+    }
+
+    /// - Input: source file URL, its project prefix, and a private staging connection.
+    /// - Output: copied namespace, without an attached source on success.
+    /// - What: reads the catalog and all data from one committed SQLite snapshot.
+    /// - Dependencies: SQLite, namespaceObjects, rebuildFTS.
+    static func copySnapshot(from sourceURL: URL, prefix: String, to dest: Connection) throws {
+        // В staging main — новый файл; источник открываем только для чтения, без создания.
+        try dest.run("ATTACH DATABASE ? AS source", sourceURL.absoluteString + "?mode=ro")
+        try dest.transaction(.deferred) {
+            // Чтение sqlite_master закрепляет снимок source для всех SELECT,
+            // даже когда другое соединение продолжает писать в WAL.
+            let objects = try namespaceObjects(dest, prefix: prefix, schema: "source")
+            let tables = objects.filter { $0.type == "table" }
+            let tableNames = Set(tables.map(\.name))
+            guard tableNames.contains("\(prefix)_sessions"), tableNames.contains("\(prefix)_messages") else {
+                throw NSError(domain: "ProjectNamespaceTransfer", code: 2,
+                              userInfo: [NSLocalizedDescriptionKey: "backup source is missing required project tables"])
             }
-            // Фаза 2: данные (до индексов/триггеров — триггеры FTS5 не должны
-            // дублировать документы, а индексы ускорят перенос).
-            for object in objects where object.type == "table" {
-                let table = object.name
-                try dest.execute("INSERT INTO \(quotedIdentifier(table)) SELECT * FROM \(quotedIdentifier("source")).\(quotedIdentifier(table))")
+            for table in tables {
+                try dest.execute(table.sql)
             }
-            // Фаза 3: индексы.
-            for object in objects where object.type == "index" {
-                try dest.execute(object.sql)
+            for table in tables {
+                let name = quotedIdentifier(table.name)
+                let source = "\(quotedIdentifier("source")).\(name)"
+                // FTS использует rowid сообщения. Не перенумеровываем ни
+                // сообщения, ни индекс при наличии пропусков после удалений.
+                if table.name == "\(prefix)_messages" || table.sql.contains("USING fts5") {
+                    let columns = try columnNames(of: table.name, schema: "source", in: dest)
+                    let list = (["rowid"] + columns.map(quotedIdentifier)).joined(separator: ", ")
+                    try dest.execute("INSERT INTO \(name) (\(list)) SELECT \(list) FROM \(source)")
+                } else {
+                    try dest.execute("INSERT INTO \(name) SELECT * FROM \(source)")
+                }
             }
-            // Фаза 4: триггеры.
-            for object in objects where object.type == "trigger" {
+            for object in objects where object.type == "index" || object.type == "trigger" {
                 try dest.execute(object.sql)
             }
             try rebuildFTS(on: dest, objects: objects)
-            try dest.execute("DETACH DATABASE source")
-            // dest закроется на выходе из do-блока (checkpoint WAL), потом rename.
         }
-        if FileManager.default.fileExists(atPath: destinationURL.path) {
-            try FileManager.default.removeItem(at: destinationURL)
-        }
-        try FileManager.default.moveItem(at: tempURL, to: destinationURL)
+        try dest.execute("DETACH DATABASE source")
     }
 
     /// Перестраивает FTS5-индексы из контент-таблиц после копирования
