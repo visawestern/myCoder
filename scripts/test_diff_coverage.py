@@ -29,6 +29,23 @@ NEW_SWIFT = OLD_SWIFT.replace("original", "++ b/not-a-file.swift").replace(
     "return 10", "return 11").replace("return 20", "return 22")
 
 
+class LLVMViewLineTests(unittest.TestCase):
+    def test_llvm_view_preserves_unicode_separators_within_physical_lines(self):
+        first = "func a() {}; func b() {} // left\u2028right"
+        second = "func missing() {}"
+        third = "a()"
+        native_rows = [f"    1|      1|{first}",
+                       f"    2|      0|{second}", f"    3|      1|{third}"]
+        for newline in ("\n", "\r\n"):
+            for trailing in ("", newline):
+                with self.subTest(newline=newline, trailing=trailing):
+                    source = newline.join((first, second, third)) + trailing
+                    view = newline.join(native_rows) + newline * 2
+                    self.assertEqual(llvm_view_line_counts(view, source), {1: 1, 2: 0, 3: 1})
+                    self.assertIsNone(llvm_view_line_counts(view.replace("right", "wrong"), source))
+                    self.assertIsNone(llvm_view_line_counts(view.replace("    2|", "    3|"), source))
+
+
 class DiffCoverageGitTests(unittest.TestCase):
     def setUp(self):
         temp = TemporaryDirectory()

@@ -107,8 +107,12 @@ _MAX_LLVM_VIEW_BYTES = 2 * 1024 * 1024
 
 def llvm_view_line_counts(view, source):
     """Parse a single-file LLVM view only if it shows the exact source, once and in order."""
-    physical = source.splitlines()
-    rendered = view.rstrip("\n").splitlines()
+    # LLVM renders LF-delimited physical lines; Unicode separators inside
+    # a source line must remain part of its exact text.
+    physical = source.replace("\r\n", "\n").split("\n")
+    if physical[-1] == "":
+        physical.pop()  # No extra numbered row for the terminal LF.
+    rendered = view.replace("\r\n", "\n").rstrip("\n").split("\n")
     if not physical or len(rendered) != len(physical):
         return None
     counts = {}
