@@ -1,135 +1,495 @@
 <!DOCTYPE html>
-<html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>myCoder · следующий цикл улучшений</title>
-<style>
-*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:#11151b;color:#e7edf4;font:16px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}a{color:#8bc7ff;text-decoration:none}a:hover{text-decoration:underline}header.hero{max-width:1280px;margin:auto;padding:48px 32px 20px}.eyebrow{color:#8bc7ff;font-size:12px;text-transform:uppercase;letter-spacing:.16em}.hero h1{font-size:clamp(30px,4vw,48px);line-height:1.13;margin:8px 0 14px}.muted,.note{color:#a8b6c6}.lead{max-width:920px;font-size:18px}.summary{display:flex;gap:12px;flex-wrap:wrap;margin:26px 0}.tile{background:#1c232d;border:1px solid #34404e;border-radius:13px;padding:14px 17px;min-width:110px}.tile b{display:block;font-size:22px}.tile span{color:#a8b6c6;font-size:13px}.wrap{max-width:1280px;margin:auto;padding:0 32px 64px}.toolbar{position:sticky;top:0;z-index:2;background:#11151bf5;border-block:1px solid #34404e;padding:13px 0;display:flex;gap:9px;flex-wrap:wrap;align-items:center;backdrop-filter:blur(12px)}button,input[type=search]{background:#222b36;color:#e7edf4;border:1px solid #465365;border-radius:8px;padding:9px 12px;font:inherit}button{cursor:pointer}button[aria-pressed=true]{background:#d8ebff;color:#10243a;border-color:#d8ebff}input[type=search]{flex:1;min-width:170px}.toc{display:flex;flex-wrap:wrap;gap:14px;padding:12px 0 0}.section{padding-top:20px}.section h2{font-size:25px;margin:16px 0}.issue{background:#1b222c;border:1px solid #34404e;border-left:4px solid #648bad;border-radius:14px;padding:22px;margin:14px 0;scroll-margin-top:95px}.issue[data-priority=P1]{border-left-color:#f4b864}.issue[data-priority=P2]{border-left-color:#8ba8d5}.issue header{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}.id,.pill,.state{display:inline-block;font-size:12px;font-weight:650;border-radius:5px;padding:3px 7px}.id{background:#304052;color:#f0f5fb}.P1{background:#68441c;color:#ffe2af}.P2{background:#253d61;color:#d1e2ff}.P3{background:#263746;color:#c9d9e8}.state{background:#3b3430;color:#ffd8b1}.issue h3{font-size:21px;line-height:1.35;margin:8px 0 10px}.mark{white-space:nowrap;font-size:13px;color:#b7c5d5;cursor:pointer}.mark input{accent-color:#a294ec}.source{font-size:13px;color:#bac7d4;margin-bottom:14px;overflow-wrap:anywhere}.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}.grid h4,.accept h4{margin:6px 0;font-size:14px;color:#bce2ff}.grid p,.accept p{margin:5px 0}.accept{background:#162c2b;border:1px solid #31504e;border-radius:9px;padding:12px 15px;margin:15px 0}.note{margin:0;font-size:14px}.section-note{background:#1c283a;border:1px solid #314a63;border-radius:12px;padding:18px}.section-note h3{margin:0 0 8px}footer{color:#a8b6c6;font-size:13px;margin-top:30px}.hidden{display:none!important}@media(max-width:740px){.wrap,header.hero{padding-left:16px;padding-right:16px}.grid{grid-template-columns:1fr;gap:10px}.issue{padding:16px}.issue header{display:block}.mark{display:inline-block;margin-top:3px}}@media print{body{background:white;color:#161b22}.issue,.tile,.section-note{background:white;color:#161b22;border-color:#aaa;break-inside:avoid}.toolbar,.mark{display:none}a{color:#12456c}.muted,.note,.source{color:#414d59}.accept{background:#f1f8f5;color:#161b22}.grid h4,.accept h4{color:#21475a}}
-</style></head><body>
-<header class="hero"><div class="eyebrow">21:19 · 23 декабря 2026 · Новый цикл</div><h1>myCoder: что улучшать дальше</h1><p class="lead">Независимая перепроверка кода после предыдущего раунда. Конкретные риски, приоритеты, план исправлений и критерии приёмки для следующего цикла работ.</p><p class="muted">База ревью: <a href="https://github.com/visawestern/myCoder/commit/bdb4e9eaa64345612f8ac775623bbe94ead37f79"><code>bdb4e9eaa64345612f8ac775623bbe94ead37f79</code></a>. Исходные ссылки привязаны к этой неизменяемой ревизии. <a href="myCoder-improvement-book.html">Предыдущая книга</a> — отдельные 45 критериев, 39 подтверждены на момент начала обзора.</p><div class="summary"><div class="tile"><b>24</b><span>открытые задачи</span></div><div class="tile"><b>0</b><span>P0 критические</span></div><div class="tile"><b>12</b><span>P1 важные</span></div><div class="tile"><b>12</b><span>P2 улучшения</span></div><div class="tile"><b id="personal">0/24</b><span>личные отметки</span></div></div></header>
-<main class="wrap"><section class="section-note"><h3>Как пользоваться</h3><p>Каждая карточка — задача следующего цикла, а не подтверждённая регрессия в работающем приложении. Основа — независимый статический обзор опубликованного кода по пяти направлениям. Часть проблем доказана структурой кода, численные цели — критерии будущих измерений. Не заявляется построчный аудит всех файлов и не запускались реальное приложение, рабочая БД, личный профиль, живые поставщики, команды, сетевые или инструментальные сценарии. Проверки безопасности и внешних интеграций требуют отдельного согласованного защитного ревью.</p><p>Решения владельца сохраняются: обычные настройки — одна SQLite, стартовые значения по умолчанию, без legacy; очистка кэша сохраняет настройки без перезапуска; история Git не переписывается; полная приёмка локально на Mac, один полный прогон вместо десяти. Не менять защищённое поведение автопрокрутки. Никаких автоматических галочек за синтетические прототипы.</p><h3>Рекомендуемый порядок</h3><ol><li><b>Сохранность:</b> D01/D02/D03 и T02 — исключить потерю данных или рабочего пакета.</li><li><b>Независимая проверка:</b> T01/T03/T05, затем одна честная локальная приёмка. Параллельно A01/A02, P01/P02/P03, U01/U02 после раздельного назначения файлов.</li><li><b>Оптимизация:</b> D04/D05, P04/P05, A03/A04, U03–U05 и T04. Небольшие изменения публиковать проверенными коммитами main.</li></ol><p><b>Долг предыдущей книги:</b> 4.1, 6.1, 6.2, 6.3, 6.5, 9.2 остаются отдельными. Новая книга не подменяет эти проверки. D01 и A04 относятся к продолжению 6.3; A01 — уточнение фактической изоляции окон; T01/T03/T05 связаны с локальной приёмкой и покрытием.</p></section>
-<nav class="toc"><a href="#group-data">1. Данные и SQLite (5)</a><a href="#group-perf">2. Производительность (5)</a><a href="#group-arch">3. Архитектура и состояние (4)</a><a href="#group-ux">4. Интерфейс, доступность и локализация (5)</a><a href="#group-tooling">5. Сборка, тесты и локальная приёмка (5)</a></nav>
-<div class="toolbar" aria-label="Фильтры"><input id="search" type="search" placeholder="Найти задачу, файл или критерий…" aria-label="Поиск"><button data-filter="all" aria-pressed="true">Все</button><button data-filter="P1" aria-pressed="false">P1</button><button data-filter="P2" aria-pressed="false">P2</button><span id="visible" class="muted">24 задач</span></div>
-<section class="section" id="group-data"><h2>1. Данные и SQLite</h2><article class="issue" id="D01" data-priority="P1" data-group="data">
-<header><div><span class="id">D01</span> <span class="pill P1">P1</span> <span class="state">Открыто</span><h3>Очистка кэша сохраняет настройки и не удаляет историю без явного выбора</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="D01" aria-label="Личная отметка задачи D01"> Моя отметка</label></header>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>myCoder · чеклист улучшений</title>
+<style>:root{color-scheme:light dark;--bg:#f7f6f2;--panel:#fff;--text:#202025;--muted:#565968;--line:#d9d9e3;--link:#3c328c;--hover:#efedf9;--done:#087a53;--done-bg:#e6f6ec;--p1:#824b03;--p1-bg:#fff0ce;--p2:#204d83;--p2-bg:#eaf2ff;--aside:19rem}
+@media(prefers-color-scheme:dark){:root{--bg:#15161b;--panel:#1c1e26;--text:#ececf3;--muted:#babdca;--line:#424651;--link:#bcb3ff;--hover:#25273a;--done:#80deb1;--done-bg:#153329;--p1:#ffd591;--p1-bg:#432e14;--p2:#b6d9ff;--p2-bg:#1b3250}}
+*{box-sizing:border-box}
+html{scroll-padding:1rem}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+a{color:var(--link)}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.skip{position:fixed;left:.75rem;top:.75rem;z-index:4;transform:translateY(-200%);padding:.4rem .75rem;background:var(--panel)}
+.skip:focus{transform:none}
+aside{position:fixed;inset:0 auto 0 0;width:var(--aside);display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--line)}
+.side-head{padding:1rem;border-bottom:1px solid var(--line)}
+.side-head strong{display:block;font-size:1rem}
+.progress-head{display:flex;justify-content:space-between;align-items:baseline;gap:.25rem;margin-top:.5rem}
+progress{display:block;width:100%;height:.55rem;margin:.3rem 0 .35rem;accent-color:var(--done)}
+.progress-head b{color:var(--done);font-variant-numeric:tabular-nums}
+.small{display:block;color:var(--muted);font-size:.82rem}
+.filter-grid{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-top:.8rem}
+.filter-grid label{font-size:.79rem;font-weight:600;color:var(--muted)}
+.filter-grid label:first-child{grid-column:1/-1}
+input[type=search],select{display:block;width:100%;margin-top:.2rem;padding:.43rem .5rem;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:.4rem;font:inherit;font-size:.86rem}
+#visible{margin-top:.4rem}
+.nav-panel{overflow:auto;min-height:0;padding:.75rem}
+.nav-panel>summary{font-weight:650;cursor:pointer;margin:.05rem .25rem .4rem}
+.nav-group+.nav-group{margin-top:.55rem}
+.nav-heading{display:block;padding:.28rem .3rem;font-weight:700;font-size:.82rem}
+.nav-row{display:grid;grid-template-columns:1rem 2.15rem 1fr;gap:.25rem;align-items:baseline;padding:.25rem .3rem;border-radius:.25rem;color:var(--muted);text-decoration:none;font-size:.75rem;line-height:1.25}
+.nav-row:hover,.nav-row[aria-current=true]{background:var(--hover);color:var(--text)}
+.nav-row code{font-size:inherit;color:var(--link)}
+.nav-row[data-outcome=met] .nav-check{color:var(--done)}
+main{margin-left:var(--aside);max-width:80rem;padding:1.7rem clamp(1rem,3vw,3rem) 3rem}
+.kicker{font-size:.8rem;color:var(--muted);font-weight:650;letter-spacing:.05em}
+h1{font-size:clamp(1.55rem,3vw,2.25rem);line-height:1.15;margin:.35rem 0 .6rem}
+.lead{margin:.4rem 0 .85rem}
+.context{color:var(--muted);margin:.3rem 0 1rem;font-size:.88rem;overflow-wrap:anywhere}
+.guide{background:var(--panel);border:1px solid var(--line);border-radius:.6rem;padding:.55rem .85rem;font-size:.88rem}
+.guide>summary{font-weight:650;cursor:pointer}
+.guide h3{font-size:.92rem;margin:.65rem 0 .2rem}
+.guide p{margin:.35rem 0}
+.guide ol{margin:.35rem 0;padding-left:1.4rem}
+.group{margin-top:1.25rem}
+.group h2{font-size:1rem;margin:0 0 .45rem}
+.task{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;border:1px solid var(--line);border-radius:.48rem;background:var(--panel);margin-bottom:.35rem;scroll-margin-top:.3rem}
+.task:target{border-color:var(--link)}
+.task[data-outcome=met]{border-left:3px solid var(--done)}
+.task-details{min-width:0}
+.task-summary{display:grid;grid-template-columns:1.12rem 2.2rem minmax(0,1fr) auto auto .8rem;gap:.45rem;align-items:center;min-height:2.6rem;padding:.4rem .55rem;cursor:pointer;list-style:none}
+.task-summary::-webkit-details-marker{display:none}
+.task-summary:hover{background:var(--hover)}
+.task-title{line-height:1.25;overflow-wrap:anywhere;font-weight:580}
+.task-id{font:650 .82rem/1.2 ui-monospace,monospace;color:var(--link)}
+.official-check{font-size:1.1rem;line-height:1;color:var(--muted)}
+.task[data-outcome=met] .official-check{color:var(--done)}
+.priority,.task-status{font-size:.72rem;font-weight:650;line-height:1.35;border-radius:.3rem;padding:.16rem .36rem;white-space:nowrap;text-align:center}
+.P1{background:var(--p1-bg);color:var(--p1)}
+.P2{background:var(--p2-bg);color:var(--p2)}
+.task-status{background:var(--bg);color:var(--muted);min-width:4.85rem}
+.task[data-outcome=partial] .task-status{background:var(--p1-bg);color:var(--p1)}
+.task[data-outcome=met] .task-status{background:var(--done-bg);color:var(--done)}
+.chevron{text-align:center;color:var(--muted)}
+details[open]>.task-summary .chevron{transform:rotate(180deg)}
+.personal-mark{display:flex;min-height:2.6rem;align-items:center;gap:.26rem;padding:.3rem .55rem .3rem .2rem;cursor:pointer;color:var(--muted);font-size:.77rem;white-space:nowrap}
+.personal-mark input{margin:0;inline-size:.95rem;block-size:.95rem;accent-color:var(--link)}
+.detail-body{padding:.6rem .75rem .75rem;border-top:1px solid var(--line);font-size:.89rem}
+.source,.note,.audit-proof,footer{color:var(--muted);font-size:.84rem;overflow-wrap:anywhere}
+.source{margin-bottom:.6rem}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}
+.detail-body h4{font-size:.86rem;margin:.25rem 0}
+.detail-body p{margin:.25rem 0}
+.accept{background:var(--bg);border-left:3px solid var(--line);border-radius:.3rem;padding:.45rem .6rem;margin:.6rem 0}
+.audit-proof{padding-top:.4rem;border-top:1px solid var(--line)}
+#empty{margin:1.2rem 0;padding:.8rem;border:1px solid var(--line);border-radius:.5rem;background:var(--panel)}
+footer{margin-top:1.5rem}
+@media(max-width:920px){:root{--aside:15rem}.task-summary{grid-template-columns:1rem 2.15rem auto auto minmax(0,1fr) .8rem;row-gap:.2rem}.task-title{grid-row:2;grid-column:2/-1}.chevron{grid-column:6}.personal-mark{align-self:start}.grid{grid-template-columns:1fr;gap:.3rem}}
+@media(max-width:650px){aside{position:static;width:auto;border-right:0;border-bottom:1px solid var(--line)}.nav-panel{max-height:15rem}.side-head{padding:.75rem 1rem}main{margin-left:0;padding-top:1rem}}
+@media print{aside,.skip,.personal-mark,.chevron{display:none!important}body,main{background:white;color:black}main{margin:0;padding:0}.task{break-inside:avoid}}</style>
+</head>
+<body>
+<a class="skip" href="#checklist">К чеклисту</a>
+<aside aria-label="Навигация и прогресс">
+<div class="side-head">
+<strong>myCoder · чеклист</strong>
+<div class="progress-head"><span id="progress-label">Подтверждено</span><b id="official" aria-live="polite">0/18</b></div>
+<progress id="bar" aria-labelledby="progress-label" max="18" value="0"></progress>
+<span class="small">Личные отметки: <span id="personal" aria-live="polite">0/18</span></span>
+<div class="filter-grid">
+<label>Поиск<input id="search" type="search" placeholder="Номер, задача или файл"></label>
+<label>Приоритет<select id="priority"><option value="all">Все</option><option value="P1">P1 · важные</option><option value="P2">P2 · улучшения</option></select></label>
+<label>Статус<select id="status"><option value="all">Все</option><option value="open">Открыто</option><option value="partial">Частично</option><option value="met">Готово</option></select></label>
+</div>
+<span id="visible" class="small" aria-live="polite">Показано: 18 из 18</span>
+</div>
+<details class="nav-panel" open>
+<summary>Разделы и задачи</summary>
+<nav aria-label="Разделы и задачи">
+<div class="nav-group" data-nav-group="group-data"><a class="nav-heading" href="#group-data">1. Данные и SQLite</a>
+<a class="nav-row" data-nav-task="D01" href="#D01"><span class="nav-check" aria-hidden="true">○</span><code>D01</code><span>Очистка кэша не должна удалять чаты и настройки</span></a>
+<a class="nav-row" data-nav-task="D02" href="#D02"><span class="nav-check" aria-hidden="true">○</span><code>D02</code><span>Массовое удаление должно проверять условия в момент удаления</span></a>
+<a class="nav-row" data-nav-task="D03" href="#D03"><span class="nav-check" aria-hidden="true">○</span><code>D03</code><span>Сохранять предыдущую резервную копию при сбое новой</span></a>
+<a class="nav-row" data-nav-task="D04" href="#D04"><span class="nav-check" aria-hidden="true">○</span><code>D04</code><span>Размер общей базы считать один раз</span></a>
+<div class="nav-group" data-nav-group="group-perf"><a class="nav-heading" href="#group-perf">2. Производительность</a>
+<a class="nav-row" data-nav-task="P01" href="#P01"><span class="nav-check" aria-hidden="true">○</span><code>P01</code><span>Открывать последние сообщения без ожидания всей истории</span></a>
+<a class="nav-row" data-nav-task="P02" href="#P02"><span class="nav-check" aria-hidden="true">○</span><code>P02</code><span>Не обновлять полнотекстовый индекс, когда текст не изменился</span></a>
+<a class="nav-row" data-nav-task="P03" href="#P03"><span class="nav-check" aria-hidden="true">○</span><code>P03</code><span>Готовить встроенные миниатюры вне главного потока</span></a>
+<a class="nav-row" data-nav-task="P04" href="#P04"><span class="nav-check" aria-hidden="true">○</span><code>P04</code><span>Считать итоги расхода в SQLite без загрузки ответов</span></a>
+<div class="nav-group" data-nav-group="group-arch"><a class="nav-heading" href="#group-arch">3. Архитектура и состояние</a>
+<a class="nav-row" data-nav-task="A01" href="#A01"><span class="nav-check" aria-hidden="true">○</span><code>A01</code><span>Выбор проекта, чата и панелей не должен перескакивать между окнами</span></a>
+<a class="nav-row" data-nav-task="A02" href="#A02"><span class="nav-check" aria-hidden="true">○</span><code>A02</code><span>Загружать список чатов один раз при восстановлении проекта</span></a>
+<a class="nav-row" data-nav-task="A03" href="#A03"><span class="nav-check" aria-hidden="true">○</span><code>A03</code><span>Назад по проектам должно возвращать предыдущие проекты по порядку</span></a>
+<div class="nav-group" data-nav-group="group-ux"><a class="nav-heading" href="#group-ux">4. Интерфейс, доступность и локализация</a>
+<a class="nav-row" data-nav-task="U01" href="#U01"><span class="nav-check" aria-hidden="true">○</span><code>U01</code><span>Разворачивать похожие блоки кода независимо</span></a>
+<a class="nav-row" data-nav-task="U02" href="#U02"><span class="nav-check" aria-hidden="true">○</span><code>U02</code><span>Дать понятные подписи настройкам для VoiceOver</span></a>
+<a class="nav-row" data-nav-task="U03" href="#U03"><span class="nav-check" aria-hidden="true">○</span><code>U03</code><span>Сделать мелкие подписи настроек читаемыми в тёмных темах</span></a>
+<a class="nav-row" data-nav-task="U04" href="#U04"><span class="nav-check" aria-hidden="true">○</span><code>U04</code><span>Объяснить горизонтальную прокрутку кода с нумерацией</span></a>
+<div class="nav-group" data-nav-group="group-tooling"><a class="nav-heading" href="#group-tooling">5. Сборка, тесты и локальная приёмка</a>
+<a class="nav-row" data-nav-task="T01" href="#T01"><span class="nav-check" aria-hidden="true">○</span><code>T01</code><span>Локальная проверка должна собрать именно проверяемый коммит</span></a>
+<a class="nav-row" data-nav-task="T02" href="#T02"><span class="nav-check" aria-hidden="true">○</span><code>T02</code><span>Не заменять рабочее приложение до окончания сборки</span></a>
+<a class="nav-row" data-nav-task="T05" href="#T05"><span class="nav-check" aria-hidden="true">○</span><code>T05</code><span>Не запускать покрытие, если в коммите нет проверяемых строк</span></a></div>
+</nav>
+</details>
+</aside>
+<main id="checklist" tabindex="-1">
+<header>
+<div class="kicker">23 декабря 2026 · Новый цикл</div>
+<h1>Чеклист улучшений myCoder</h1>
+<p class="lead">18 задач: <strong>10 важных P1</strong> и <strong>8 улучшений P2</strong>. Нажмите на строку, чтобы открыть доказательства, план и критерии приёмки.</p>
+<p class="context">База ревью: <a href="https://github.com/visawestern/myCoder/commit/bdb4e9eaa64345612f8ac775623bbe94ead37f79"><code>bdb4e9eaa64345612f8ac775623bbe94ead37f79</code></a>. Исходные ссылки привязаны к этой неизменяемой ревизии. <a href="myCoder-improvement-book.html">Предыдущая книга</a> — отдельные 45 критериев, 39 подтверждены на момент начала обзора.</p>
+</header>
+<details class="guide"><summary>Порядок работ, правила отметок и ограничения ревью</summary>
+<p><b>Подтверждено</b> считается по коммиту и результату приёмки, указанным в карточке. Флажок <b>«Моя»</b> хранится только в этом браузере, не меняет статус и не засчитывает задачу в прогресс.</p>
+<h3>С чего начать</h3>
+<ol><li><b>Сохранность:</b> D01, D02, D03 и T02.</li><li><b>Проверка:</b> T01 и T05. Параллельно можно взять независимые задачи интерфейса, загрузки и окон.</li><li><b>Остальное:</b> сначала подтверждённые по коду проблемы, без заранее заданных сроков и искусственных норм.</li></ol>
+<p>Старая книга и её шесть не подтверждённых пунктов остаются отдельно. Настройки и чаты не теряются при очистке кэша; явная очистка базы — другая операция. Без перезапуска, переписывания истории и изменений автопрокрутки. Приёмка приложения локально на Mac.</p>
+<p>Основание — статическое ревью. Замеры приложения, пользовательская база и профиль не запускались.</p></details>
+<details class="guide excluded"><summary>Что исключено из чеклиста: 6 пунктов</summary><ul>
+<li><b>D05, P05, T04:</b> расход памяти черновиков, хэширование Markdown и тёплая упаковка не показали измеренной проблемы. Вернуться только если профиль подтвердит заметный эффект.</li>
+<li><b>A04:</b> записи при восстановлении раскладки не отдельная задача. Не дублируем работу над обычными настройками из 6.3 старой книги.</li>
+<li><b>T03:</b> экспериментальный сборщик не отдельный критерий. Неполный отчёт и так не доказывает полную приёмку.</li>
+<li><b>U05:</b> пакет требований к поиску языков не доказывает значимый дефект; как отдельная задача снят.</li>
+</ul><p>Номера оставшихся задач не менялись.</p></details>
+<p id="empty" role="status" hidden>Нет задач по этим условиям. Измените фильтры или очистите поиск.</p>
+<section class="group" id="group-data" tabindex="-1"><h2>1. Данные и SQLite</h2>
+<article class="task" id="D01" data-priority="P1" tabindex="-1">
+<details class="task-details">
+<summary class="task-summary"><span class="official-check" aria-hidden="true">☐</span><span class="task-id">D01</span><span class="task-title">Очистка кэша не должна удалять чаты и настройки</span><span class="priority P1">P1</span><span class="task-status">Открыто</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+<div class="detail-body">
 <div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/Storage/StorageResetLogic.swift#L174">StorageResetLogic.swift:174</a> · <a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/UILayer/App/AppState%2BStorageMaintenance.swift#L190">AppState+StorageMaintenance.swift:190</a><br><span>StorageResetLogic.swift:174–200; AppState+StorageMaintenance.swift:190–234; StorageSettingsView.swift:232–237,291–298</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>Текущая команда .appCacheOnly планирует удаление общего SQLite-файла; логика сбрасывает состояние окна даже при неполном результате. Новый слой размеров ещё не подключён.</p></div><div><h4>Что сделать</h4><p>Согласовать точный состав очищаемых данных; отдельная транзакционная очистка только разрешённых объектов, сохранить настройки и не расширять существующую область удаления. Согласование поколений и UI-публикация только после commit; при ошибке оставить всё прежним. Без перезапуска, без новой базы, без legacy.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>Два синтетических проекта/индекса, настройки и сохранённые данные, задержанный запрос и искусственный отказ. Настройки остаются, разрешённый кэш пуст, непредусмотренные записи не меняются, старые операции не восстанавливают очищенное. При отказе БД и UI прежние.</p></div><p class="note"><b>Доказательность:</b> Статически подтверждено; ранее изолированные прототипы 9/9 и модель 26/26, не интеграция. <b>Связь:</b> Связано с 6.3 старой книги; отдельный план, не новая выполненная галочка.</p></article>
-<article class="issue" id="D02" data-priority="P1" data-group="data">
-<header><div><span class="id">D02</span> <span class="pill P1">P1</span> <span class="state">Открыто</span><h3>Пакетное удаление использует устаревший список и скрывает частичные результаты</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="D02" aria-label="Личная отметка задачи D02"> Моя отметка</label></header>
+<div class="grid"><div><h4>Проблема и доказательство</h4><p>Кнопка «Очистить кэш» сейчас может удалить общий файл SQLite. При неполном результате интерфейс всё равно сбрасывает состояние.</p></div><div><h4>Что сделать</h4><p>Исправить только «Очистить кэш»: она удаляет восстанавливаемый кэш, а не сохранённые чаты и настройки. «Очистить базу» — отдельное действие; его поведение не менять.</p></div></div>
+<div class="accept"><h4>Приёмка</h4><p>Очистка кэша сохраняет чаты и настройки, не требует перезапуска. При искусственной ошибке интерфейс не показывает ложный успех и не сбрасывает состояние.</p></div><p class="note">Подтверждено по исходникам. Поведение кнопки в приложении ещё не проверено.</p>
+<p class="audit-proof" data-audit-id="D01" data-outcome="open"><b>Приёмка в репозитории:</b> ещё не подтверждена.</p>
+</div>
+</details>
+<label class="personal-mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="D01" aria-label="Личная отметка задачи D01"><span>Моя</span></label>
+</article>
+<article class="task" id="D02" data-priority="P1" tabindex="-1">
+<details class="task-details">
+<summary class="task-summary"><span class="official-check" aria-hidden="true">☐</span><span class="task-id">D02</span><span class="task-title">Массовое удаление должно проверять условия в момент удаления</span><span class="priority P1">P1</span><span class="task-status">Открыто</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+<div class="detail-body">
 <div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/Storage/DatabaseManager%2BStorage.swift#L117">DatabaseManager+Storage.swift:117</a> · <a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/UILayer/App/AppState%2BStorageMaintenance.swift#L111">AppState+StorageMaintenance.swift:111</a><br><span>DatabaseManager+Storage.swift:117–143,191–199; ProjectDatabaseManager+Sessions.swift:243–267; AppState+StorageMaintenance.swift:111–147</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>Предикаты возраста и архива проверяются до отдельных транзакций. Изменённая после выбора запись может остаться в списке кандидатов. Поздняя ошибка после частичных удалений сворачивается в 0.</p></div><div><h4>Что сделать</h4><p>Повторно проверять разрешённый предикат в пределах операции; возвращать точный итог committed/skipped/failed либо гарантировать атомарность всей группы. Не увеличивать область удаления.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>На синтетике изменить стадию записи между планом и применением: не удалять запись, вышедшую из предиката. Ошибка в середине не выдаёт ложный 0 или успех; UI показывает достоверный исход.</p></div><p class="note"><b>Доказательность:</b> Статическое подтверждение; реальная гонка не запускалась. <b>Связь:</b> Новая задача.</p></article>
-<article class="issue" id="D03" data-priority="P1" data-group="data">
-<header><div><span class="id">D03</span> <span class="pill P1">P1</span> <span class="state">Открыто</span><h3>Резервная копия проекта не гарантирует единый снимок и сохранность предыдущей копии</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="D03" aria-label="Личная отметка задачи D03"> Моя отметка</label></header>
+<div class="grid"><div><h4>Проблема и доказательство</h4><p>Возраст и признак архива проверяются до удаления. Запись может успеть перестать подходить, а поздняя ошибка скрывает частичный результат.</p></div><div><h4>Что сделать</h4><p>Перед удалением каждой записи применять исходные условия возраста и архива. Вернуть точный результат или откатить всю операцию при ошибке.</p></div></div>
+<div class="accept"><h4>Приёмка</h4><p>Изменившаяся запись остаётся. При сбое в середине видны фактические удаления и ошибка либо подтверждён полный откат.</p></div><p class="note"><b>Доказательность:</b> Статическое подтверждение; реальная гонка не запускалась. <b>Связь:</b> Новая задача.</p>
+<p class="audit-proof" data-audit-id="D02" data-outcome="open"><b>Приёмка в репозитории:</b> ещё не подтверждена.</p>
+</div>
+</details>
+<label class="personal-mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="D02" aria-label="Личная отметка задачи D02"><span>Моя</span></label>
+</article>
+<article class="task" id="D03" data-priority="P1" tabindex="-1">
+<details class="task-details">
+<summary class="task-summary"><span class="official-check" aria-hidden="true">☐</span><span class="task-id">D03</span><span class="task-title">Сохранять предыдущую резервную копию при сбое новой</span><span class="priority P1">P1</span><span class="task-status">Открыто</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+<div class="detail-body">
 <div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/Storage/ProjectNamespaceTransfer.swift#L93">ProjectNamespaceTransfer.swift:93</a> · <a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/UILayer/Views/Settings/StorageSettingsView%2BProjectAdmin.swift#L439">StorageSettingsView+ProjectAdmin.swift:439</a><br><span>ProjectNamespaceTransfer.swift:93–126; ProjectAutoBackupLogic.swift:50–55; StorageSettingsView+ProjectAdmin.swift:439–459</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>Чтение нескольких таблиц выполняется не в одной общей точке снимка. Предыдущий выходной файл удаляется раньше публикации нового.</p></div><div><h4>Что сделать</h4><p>Согласованный снимок на чтение; проверка временной копии; атомарная публикация на том же томе без предварительного удаления предыдущей. Не подтверждать успешное резервирование при ошибке публикации.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>Синтетический commit между чтениями: допустима только целиком старая либо целиком новая ревизия. Принудительный отказ публикации сохраняет предыдущую копию побайтно.</p></div><p class="note"><b>Доказательность:</b> Статически; отказ на реальных файлах не воспроизводился. <b>Связь:</b> Не дублирует хранение резервов миграции БД.</p></article>
-<article class="issue" id="D04" data-priority="P2" data-group="data">
-<header><div><span class="id">D04</span> <span class="pill P2">P2</span> <span class="state">Открыто</span><h3>Размер общей SQLite учитывается несколько раз, а сжатие повторяется для проектов</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="D04" aria-label="Личная отметка задачи D04"> Моя отметка</label></header>
+<div class="grid"><div><h4>Проблема и доказательство</h4><p>Данные проекта читаются в разные моменты, а старый файл копии удаляется до завершения нового.</p></div><div><h4>Что сделать</h4><p>Резервная копия должна отражать одно согласованное состояние. Не убирать предыдущую рабочую копию, пока новая не готова.</p></div></div>
+<div class="accept"><h4>Приёмка</h4><p>При изменении проекта во время резервирования копия восстанавливается как одно целое. Сбой записи или публикации оставляет предыдущую копию пригодной для восстановления.</p></div><p class="note"><b>Доказательность:</b> Статически; отказ на реальных файлах не воспроизводился. <b>Связь:</b> Не дублирует хранение резервов миграции БД.</p>
+<p class="audit-proof" data-audit-id="D03" data-outcome="open"><b>Приёмка в репозитории:</b> ещё не подтверждена.</p>
+</div>
+</details>
+<label class="personal-mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="D03" aria-label="Личная отметка задачи D03"><span>Моя</span></label>
+</article>
+<article class="task" id="D04" data-priority="P2" tabindex="-1">
+<details class="task-details">
+<summary class="task-summary"><span class="official-check" aria-hidden="true">☐</span><span class="task-id">D04</span><span class="task-title">Размер общей базы считать один раз</span><span class="priority P2">P2</span><span class="task-status">Открыто</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+<div class="detail-body">
 <div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/Storage/ProjectDatabaseManager%2BMaintenance.swift#L28">ProjectDatabaseManager+Maintenance.swift:28</a> · <a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/UILayer/App/AppState%2BDatabaseMaintenance.swift#L25">AppState+DatabaseMaintenance.swift:25</a><br><span>ProjectDatabaseManager+Maintenance.swift:28–45; AppState+StorageMaintenance.swift:23–49; ProjectStorageStatsLogic.swift:62–70; AppState+DatabaseMaintenance.swift:25–30</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>В общей физической БД каждый менеджер проекта возвращает полный размер файла/служебных файлов. Итог суммируется по пространствам имён. Действие сжатия повторяет работу над одним файлом.</p></div><div><h4>Что сделать</h4><p>Измерять физический файл ровно один раз, логические счётчики проектов отдельно. Объединить сжатие для одного физического файла; статистика не создаёт новые пространства имён.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>0, 1, 5 синтетических проектов: одинаковое единственное физическое измерение, правильные логические счётчики; одно действие — одна операция сжатия. Отдельный замер времени.</p></div><p class="note"><b>Доказательность:</b> Подтверждено статически; время не измерено. <b>Связь:</b> Новая задача.</p></article>
-<article class="issue" id="D05" data-priority="P2" data-group="data">
-<header><div><span class="id">D05</span> <span class="pill P2">P2</span> <span class="state">Открыто</span><h3>Кэш подтверждённых черновиков с вложениями не имеет предела</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="D05" aria-label="Личная отметка задачи D05"> Моя отметка</label></header>
-<div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/ServicesLayer/ChatDraftWriter.swift#L29">ChatDraftWriter.swift:29</a><br><span>ChatDraftWriter.swift:29–45,119–147,197–209; ChatDraftPayload.swift:15–17,38–50; AppEnvironment.swift:45–46</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>Долгоживущая карта удерживает подтверждённую копию каждого чата с полными вложениями. Ограничение по памяти и вытеснение не обнаружены.</p></div><div><h4>Что сделать</h4><p>Ограниченный по байтам LRU только для успешно сохранённых копий; несохранённые/ошибочные не вытеснять без надёжной сохранённой версии.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>100 синтетических черновиков с вложениями: потребление подтверждённого кэша ограничено; холодный возврат восстанавливает вложения, неудавшаяся запись доступна для повтора.</p></div><p class="note"><b>Доказательность:</b> Рост карты подтверждён по исходнику, RSS не измерен. <b>Связь:</b> Новая задача.</p></article></section>
-<section class="section" id="group-perf"><h2>2. Производительность</h2><article class="issue" id="P01" data-priority="P1" data-group="perf">
-<header><div><span class="id">P01</span> <span class="pill P1">P1</span> <span class="state">Открыто</span><h3>Холодное открытие длинного чата зависит от длины истории</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="P01" aria-label="Личная отметка задачи P01"> Моя отметка</label></header>
+<div class="grid"><div><h4>Проблема и доказательство</h4><p>Проекты используют один файл SQLite, но размер этого файла может суммироваться по проектам, а сжатие повторяется над одним файлом.</p></div><div><h4>Что сделать</h4><p>Учитывать фактические байты общей базы и её служебных файлов один раз. Одно нажатие на сжатие выполняет одну операцию над этим файлом.</p></div></div>
+<div class="accept"><h4>Приёмка</h4><p>Добавление проектов не умножает показанный физический размер. Для общей базы выполняется один VACUUM.</p></div><p class="note"><b>Доказательность:</b> Подтверждено статически; время не измерено. <b>Связь:</b> Новая задача.</p>
+<p class="audit-proof" data-audit-id="D04" data-outcome="open"><b>Приёмка в репозитории:</b> ещё не подтверждена.</p>
+</div>
+</details>
+<label class="personal-mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="D04" aria-label="Личная отметка задачи D04"><span>Моя</span></label>
+</article>
+</section>
+<section class="group" id="group-perf" tabindex="-1"><h2>2. Производительность</h2>
+<article class="task" id="P01" data-priority="P1" tabindex="-1">
+<details class="task-details">
+<summary class="task-summary"><span class="official-check" aria-hidden="true">☐</span><span class="task-id">P01</span><span class="task-title">Открывать последние сообщения без ожидания всей истории</span><span class="priority P1">P1</span><span class="task-status">Открыто</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+<div class="detail-body">
 <div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/ServicesLayer/MessageStore%2BHistory.swift#L63">MessageStore+History.swift:63</a> · <a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/Storage/DatabaseBridge%2BMessageParts.swift#L353">DatabaseBridge+MessageParts.swift:353</a><br><span>MessageStore+History.swift:63–129; DatabaseBridge+MessageParts.swift:353–358,382–389; DatabaseManager+Messages.swift:140–153</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>Хвост и старые страницы используют COUNT+OFFSET; полный индекс навигатора строится рядом с открытием. Существующая облегчённая гидрация не устраняет эту цену. Большой объём синхронной работы может влиять на отзывчивость.</p></div><div><h4>Что сделать</h4><p>Индексированный tail LIMIT + стабильный курсор (created_at, rowid); получение снимка вне главного потока, публикация только для актуального открытия. Полный индекс отдельно.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>На 1k/100k синтетических сообщений тот же хвост из 30, без пропусков/дубликатов при одинаковом времени; согласованный курсор, SQLite-работа на главном потоке отсутствует. Измерить шаги SQLite VM именно для хвоста, целевой рост ≤25%, не выдавать цель за замер.</p></div><p class="note"><b>Доказательность:</b> Статика; время «10 секунд» не измерено. <b>Связь:</b> Новая конкретизация производительности, не отменяет старую гидрацию.</p></article>
-<article class="issue" id="P02" data-priority="P1" data-group="perf">
-<header><div><span class="id">P02</span> <span class="pill P1">P1</span> <span class="state">Открыто</span><h3>FTS перезаписывается при обновлении только метаданных сообщения</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="P02" aria-label="Личная отметка задачи P02"> Моя отметка</label></header>
+<div class="grid"><div><h4>Проблема и доказательство</h4><p>Последняя страница использует COUNT и OFFSET. Построение полного индекса навигатора также происходит при открытии чата.</p></div><div><h4>Что сделать</h4><p>Сначала загрузить последние сообщения в стабильном порядке, старые страницы и навигатор подгружать отдельно.</p></div></div>
+<div class="accept"><h4>Приёмка</h4><p>Сравнить время до показа последних сообщений на коротком и длинном локальных чатах до и после. Страницы без пропусков и дублей, старый ответ не попадает в новый чат, автопрокрутка не меняется.</p></div><p class="note"><b>Доказательность:</b> Статика; время «10 секунд» не измерено. <b>Связь:</b> Новая конкретизация производительности, не отменяет старую гидрацию.</p>
+<p class="audit-proof" data-audit-id="P01" data-outcome="open"><b>Приёмка в репозитории:</b> ещё не подтверждена.</p>
+</div>
+</details>
+<label class="personal-mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="P01" aria-label="Личная отметка задачи P01"><span>Моя</span></label>
+</article>
+<article class="task" id="P02" data-priority="P2" tabindex="-1">
+<details class="task-details">
+<summary class="task-summary"><span class="official-check" aria-hidden="true">☐</span><span class="task-id">P02</span><span class="task-title">Не обновлять полнотекстовый индекс, когда текст не изменился</span><span class="priority P2">P2</span><span class="task-status">Открыто</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+<div class="detail-body">
 <div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/Storage/DatabaseManager%2BSchema.swift#L258">DatabaseManager+Schema.swift:258</a> · <a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/Storage/DatabaseManager%2BMessages.swift#L86">DatabaseManager+Messages.swift:86</a><br><span>DatabaseManager+Schema.swift:258–263; DatabaseManager+Messages.swift:39–52,86–95</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>UPDATE-триггер обновляет индекс текста даже когда поменялись только числовые метаданные. Это избыточные операции записи.</p></div><div><h4>Что сделать</h4><p>Ограничить изменение индексируемых данных их фактическим изменением; отдельно проверить существующие базы и проектные аналоги. Сохранить INSERT/DELETE.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>100 metadata-only updates в синтетической базе → 0 лишних записей в индекс; изменение текста меняет MATCH сразу, вставка/удаление и rollback остаются корректными.</p></div><p class="note"><b>Доказательность:</b> Статика; фактическую нагрузку не измеряли. <b>Связь:</b> Новая задача.</p></article>
-<article class="issue" id="P03" data-priority="P1" data-group="perf">
-<header><div><span class="id">P03</span> <span class="pill P1">P1</span> <span class="state">Открыто</span><h3>Первое декодирование изображений идёт на главном потоке, общий бюджет отсутствует</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="P03" aria-label="Личная отметка задачи P03"> Моя отметка</label></header>
+<div class="grid"><div><h4>Проблема и доказательство</h4><p>Триггер UPDATE обновляет индекс даже при записи тех же данных или изменении только числовых метаданных.</p></div><div><h4>Что сделать</h4><p>Перезаписывать индекс при фактическом изменении индексируемого текста. Вставка и удаление продолжают обновлять индекс.</p></div></div>
+<div class="accept"><h4>Приёмка</h4><p>Повторная запись прежнего текста и смена метаданных не обновляют индекс. Смена, добавление и удаление текста дают корректный результат поиска.</p></div><p class="note"><b>Доказательность:</b> Статика; фактическую нагрузку не измеряли. <b>Связь:</b> Новая задача.</p>
+<p class="audit-proof" data-audit-id="P02" data-outcome="open"><b>Приёмка в репозитории:</b> ещё не подтверждена.</p>
+</div>
+</details>
+<label class="personal-mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="P02" aria-label="Личная отметка задачи P02"><span>Моя</span></label>
+</article>
+<article class="task" id="P03" data-priority="P1" tabindex="-1">
+<details class="task-details">
+<summary class="task-summary"><span class="official-check" aria-hidden="true">☐</span><span class="task-id">P03</span><span class="task-title">Готовить встроенные миниатюры вне главного потока</span><span class="priority P1">P1</span><span class="task-status">Открыто</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+<div class="detail-body">
 <div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/UILayer/Views/Components/ChatImageViews.swift#L18">ChatImageViews.swift:18</a> · <a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/ServicesLayer/ChatThumbnailCache.swift#L164">ChatThumbnailCache.swift:164</a><br><span>ChatImageViews.swift:18–20; ChatBase64ImageCache.swift:32–84; ChatThumbnailCache.swift:164–170,281–295</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>Встроенное изображение декодируется синхронно из body при первом обращении или промахе кэша; кэш ограничен числом ключей, не байтами. Файловая ветка запускает отдельную работу на каждый новый путь и получает исходный CGImage до уменьшения, без ограничения размера ImageIO.</p></div><div><h4>Что сделать</h4><p>Декодировать вне главного потока сразу под размер миниатюры, объединять одинаковые работы и ограничить параллелизм/байты. Полный размер только при явном просмотре. Не нарушить уже исправленные свойства TTL и владельца.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>40 разных синтетических 4K +20 дублей: ≤4 одновременных декодирования, 0 на главном потоке, ограниченный inline-размер и byte-budget. Дубликаты делят работу, preview сохраняется.</p></div><p class="note"><b>Доказательность:</b> Статически; RSS и время не измерены. <b>Связь:</b> Не повторяет исправление гонки coalescing.</p></article>
-<article class="issue" id="P04" data-priority="P2" data-group="perf">
-<header><div><span class="id">P04</span> <span class="pill P2">P2</span> <span class="state">Открыто</span><h3>Итоги расхода перечитывают ответы сессии целиком при обновлении</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="P04" aria-label="Личная отметка задачи P04"> Моя отметка</label></header>
+<div class="grid"><div><h4>Проблема и доказательство</h4><p>При промахе кэша встроенное изображение декодируется из представления на главном потоке. Чтение файловых изображений уже вынесено отдельно.</p></div><div><h4>Что сделать</h4><p>Декодировать встроенные изображения вне главного потока сразу под размер миниатюры; полноразмерное оставить для просмотра.</p></div></div>
+<div class="accept"><h4>Приёмка</h4><p>На типичной локальной подборке миниатюры не декодируются на главном потоке, качество превью сохраняется. Сравнить отзывчивость до и после.</p></div><p class="note"><b>Доказательность:</b> Статически; RSS и время не измерены. <b>Связь:</b> Не повторяет исправление гонки coalescing.</p>
+<p class="audit-proof" data-audit-id="P03" data-outcome="open"><b>Приёмка в репозитории:</b> ещё не подтверждена.</p>
+</div>
+</details>
+<label class="personal-mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="P03" aria-label="Личная отметка задачи P03"><span>Моя</span></label>
+</article>
+<article class="task" id="P04" data-priority="P2" tabindex="-1">
+<details class="task-details">
+<summary class="task-summary"><span class="official-check" aria-hidden="true">☐</span><span class="task-id">P04</span><span class="task-title">Считать итоги расхода в SQLite без загрузки ответов</span><span class="priority P2">P2</span><span class="task-status">Открыто</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+<div class="detail-body">
 <div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/Storage/DatabaseManager%2BMessages.swift#L71">DatabaseManager+Messages.swift:71</a><br><span>DatabaseManager+Messages.swift:71–129; SQLiteSafeQuery.swift:40–45</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>Вычисление сумм материализует строки всех ответов; время обновляется повторно. Работа увеличивается с длиной сессии.</p></div><div><h4>Что сделать</h4><p>Сначала агрегаты на стороне SQLite, затем проверенная атомарная дельта старого/нового результата с контрольной сверкой суммы.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>На синтетике с 1 000/100 000 ответов первый этап не материализует историю; на втором этапе обновление читает только изменяемую строку, независимо от длины сессии. Точные итоги, повтор запроса идемпотентен, поздняя статистика/rollback/удаление сверяются с SUM.</p></div><p class="note"><b>Доказательность:</b> Статика, не замер стоимости API. <b>Связь:</b> Новая задача.</p></article>
-<article class="issue" id="P05" data-priority="P2" data-group="perf">
-<header><div><span class="id">P05</span> <span class="pill P2">P2</span> <span class="state">Открыто</span><h3>Даже попадание в кэш Markdown повторно проходит длинный текст</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="P05" aria-label="Личная отметка задачи P05"> Моя отметка</label></header>
-<div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/ServicesLayer/RenderedMessageStore.swift#L135">RenderedMessageStore.swift:135</a> · <a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/ServicesLayer/RenderedPairBuilder.swift#L22">RenderedPairBuilder.swift:22</a><br><span>MessageRowView.swift:42–51,418–423; RenderedMessageStore.swift:135–139; RenderedPairBuilder.swift:22–47,108–110; MarkdownAttributedStringBuilder+Cache.swift:182–199</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>Ключи используют весь исходный текст/хэш при lookup, а некоторые вычисления вызываются повторно. Тёплый результат не гарантирует дешёвый ключ.</p></div><div><h4>Что сделать</h4><p>Неизменяемый input revision и точные параметры стиля/корня/ширины; подпись вычисляется один раз на ревизию, не обрезать ключ до фрагмента.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>50 повторных запросов для синтетического текста 1 МиБ: один полный проход на ревизию; правка в середине, тема и точная ширина инвалидируют соответствующую запись.</p></div><p class="note"><b>Доказательность:</b> Статика; CPU ещё не профилировался. <b>Связь:</b> Не повторяет цвет/привязку миниатюр.</p></article></section>
-<section class="section" id="group-arch"><h2>3. Архитектура и состояние</h2><article class="issue" id="A01" data-priority="P1" data-group="arch">
-<header><div><span class="id">A01</span> <span class="pill P1">P1</span> <span class="state">Открыто</span><h3>Штатная фабрика окон возвращает один AppState</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="A01" aria-label="Личная отметка задачи A01"> Моя отметка</label></header>
+<div class="grid"><div><h4>Проблема и доказательство</h4><p>Вычисление итогов загружает в приложение строки всех ответов сессии.</p></div><div><h4>Что сделать</h4><p>Получать агрегаты SQLite SUM, сохранив текущие правила подсчёта.</p></div></div>
+<div class="accept"><h4>Приёмка</h4><p>Итоги совпадают с прежними для пустых и заполненных данных, после правки и удаления. История ответов не материализуется ради суммы.</p></div><p class="note"><b>Доказательность:</b> Статика, не замер стоимости API. <b>Связь:</b> Новая задача.</p>
+<p class="audit-proof" data-audit-id="P04" data-outcome="open"><b>Приёмка в репозитории:</b> ещё не подтверждена.</p>
+</div>
+</details>
+<label class="personal-mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="P04" aria-label="Личная отметка задачи P04"><span>Моя</span></label>
+</article>
+</section>
+<section class="group" id="group-arch" tabindex="-1"><h2>3. Архитектура и состояние</h2>
+<article class="task" id="A01" data-priority="P2" tabindex="-1">
+<details class="task-details">
+<summary class="task-summary"><span class="official-check" aria-hidden="true">☐</span><span class="task-id">A01</span><span class="task-title">Выбор проекта, чата и панелей не должен перескакивать между окнами</span><span class="priority P2">P2</span><span class="task-status">Открыто</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+<div class="detail-body">
 <div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/AppEntry/MyCoderApp.swift#L8">MyCoderApp.swift:8</a> · <a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/UILayer/App/WorkspaceWindowHost.swift#L16">WorkspaceWindowHost.swift:16</a><br><span>MyCoderApp.swift:8–22; WorkspaceWindowHost.swift:16–31; NativeWorkspaceWindowQA.swift:94–101</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>Штатный WindowGroup возвращает общий объект; отдельные состояния приёмочного стенда не равнозначны штатному созданию окон. Изменения выбора, вкладок и панелей видны во всех окнах.</p></div><div><h4>Что сделать</h4><p>Выделить обычное окно/проект в отдельное состояние сцены, оставить общую БД и явные общие службы. Стабильный идентификатор для сохранения/восстановления окна. Не менять агентные маршруты.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>Два обычных окна через реальную фабрику: независимый выбор/панели, закрытие A не меняет B; штатные сохранение и повторное открытие.</p></div><p class="note"><b>Доказательность:</b> Подтверждено статически; нативный сценарий не выполнен. <b>Связь:</b> Новая проверка фактической production-композиции, не переписывать старый статус 3.4 автоматически.</p></article>
-<article class="issue" id="A02" data-priority="P1" data-group="arch">
-<header><div><span class="id">A02</span> <span class="pill P1">P1</span> <span class="state">Открыто</span><h3>Восстановление рабочего пространства дублирует загрузку</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="A02" aria-label="Личная отметка задачи A02"> Моя отметка</label></header>
+<div class="grid"><div><h4>Проблема и доказательство</h4><p>Штатный WindowGroup возвращает общий объект AppState, поэтому отдельное состояние обычных окон не гарантировано.</p></div><div><h4>Что сделать</h4><p>Разделить выбор проекта, чата и панелей для каждого обычного окна. Сами данные остаются общими.</p></div></div>
+<div class="accept"><h4>Приёмка</h4><p>В двух обычных окнах выбрать разные проекты, чаты и панели. Изменение или закрытие одного не сбивает другое; общие данные доступны в обоих.</p></div><p class="note"><b>Доказательность:</b> Подтверждено статически; нативный сценарий не выполнен. <b>Связь:</b> Новая проверка фактической production-композиции, не переписывать старый статус 3.4 автоматически.</p>
+<p class="audit-proof" data-audit-id="A01" data-outcome="open"><b>Приёмка в репозитории:</b> ещё не подтверждена.</p>
+</div>
+</details>
+<label class="personal-mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="A01" aria-label="Личная отметка задачи A01"><span>Моя</span></label>
+</article>
+<article class="task" id="A02" data-priority="P1" tabindex="-1">
+<details class="task-details">
+<summary class="task-summary"><span class="official-check" aria-hidden="true">☐</span><span class="task-id">A02</span><span class="task-title">Загружать список чатов один раз при восстановлении проекта</span><span class="priority P1">P1</span><span class="task-status">Открыто</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+<div class="detail-body">
 <div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/UILayer/App/AppState%2BDatabase.swift#L20">AppState+Database.swift:20</a> · <a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/Storage/DatabaseBridge.swift#L220">DatabaseBridge.swift:220</a><br><span>AppState+Database.swift:20–38,70–120; AppState+Workspace.swift:26–42; DatabaseBridge.swift:220–233</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>Один визит может и поставить загрузку в очередь, и вызвать её непосредственно. Async-функция использует синхронные чтения; путь без проекта фильтрует общий набор в памяти.</p></div><div><h4>Что сделать</h4><p>Один путь загрузки на визит, целевой запрос для нужного пространства, чтение вне главного актора, ответ публикуется только для актуального визита.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>Одна загрузка списка на визит при холодном восстановлении; адресные запросы без общего сканирования, A→B→A с задержанным старым результатом, нет чужих сессий; большая временная БД, отдельно измерить отзывчивость.</p></div><p class="note"><b>Доказательность:</b> Статическое подтверждение, без измерения задержки. <b>Связь:</b> Дополнение к P01, разные операции: список сессий vs история сообщений.</p></article>
-<article class="issue" id="A03" data-priority="P2" data-group="arch">
-<header><div><span class="id">A03</span> <span class="pill P2">P2</span> <span class="state">Открыто</span><h3>История навигации теряет первый проект при трёх переходах</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="A03" aria-label="Личная отметка задачи A03"> Моя отметка</label></header>
+<div class="grid"><div><h4>Проблема и доказательство</h4><p>Выбор рабочего пространства ставит загрузку в очередь, а инициализация базы дополнительно вызывает её напрямую.</p></div><div><h4>Что сделать</h4><p>Оставить один запуск загрузки списка на холодное открытие. Не применять задержанные результаты уже закрытого или переключённого проекта.</p></div></div>
+<div class="accept"><h4>Приёмка</h4><p>Один холодный вход — одна загрузка. В списке только нужные чаты, включая допустимые чаты без проекта; при быстрой смене проекта прежний ответ не подменяет новый список.</p></div><p class="note"><b>Доказательность:</b> Статическое подтверждение, без измерения задержки. <b>Связь:</b> Дополнение к P01, разные операции: список сессий vs история сообщений.</p>
+<p class="audit-proof" data-audit-id="A02" data-outcome="open"><b>Приёмка в репозитории:</b> ещё не подтверждена.</p>
+</div>
+</details>
+<label class="personal-mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="A02" aria-label="Личная отметка задачи A02"><span>Моя</span></label>
+</article>
+<article class="task" id="A03" data-priority="P2" tabindex="-1">
+<details class="task-details">
+<summary class="task-summary"><span class="official-check" aria-hidden="true">☐</span><span class="task-id">A03</span><span class="task-title">Назад по проектам должно возвращать предыдущие проекты по порядку</span><span class="priority P2">P2</span><span class="task-status">Открыто</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+<div class="detail-body">
 <div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/UILayer/App/AppState%2BWorkspace.swift#L214">AppState+Workspace.swift:214</a> · <a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Tests/ParityTests.swift#L289">ParityTests.swift:289</a><br><span>AppState+Workspace.swift:214–234; ParityTests.swift:289–327</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>При добавлении C после A→B ветвь с курсором в конце заменяет часть истории; ручной выбор прежнего хвоста после Back не двигает курсор как ожидается.</p></div><div><h4>Что сделать</h4><p>Хранить курсор и список одним согласованным снимком. Удалять только ветвь вперёд при новом выборе; проверять текущую запись, не только последнюю.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>A→B→C→Back→Back, Back→ручной B, новая ветка после Back. Проверить синхронного наблюдателя, не допускать повторного захвата блокировки.</p></div><p class="note"><b>Доказательность:</b> Сценарий выведен из кода; зависание не воспроизводилось. <b>Связь:</b> Новая задача.</p></article>
-<article class="issue" id="A04" data-priority="P2" data-group="arch">
-<header><div><span class="id">A04</span> <span class="pill P2">P2</span> <span class="state">Открыто</span><h3>Восстановление раскладки само пишет значения в хранилище</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="A04" aria-label="Личная отметка задачи A04"> Моя отметка</label></header>
-<div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/UILayer/App/LayoutState.swift#L74">LayoutState.swift:74</a><br><span>LayoutState.swift:74–112</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>Восстановление вызывает setters с побочной записью; отсутствие/некорректное значение превращается в запись по умолчанию без команды пользователя.</p></div><div><h4>Что сделать</h4><p>Отделить применение снимка от команды сохранения; в новой SQLite-версии гидратация не выполняет запись, кроме явно определённого первого создания стандартного значения.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>Подставное хранилище: при первом и повторном восстановлении отсутствующего, валидного и некорректного значения 0 избыточных записей (первое явно определённое создание SQLite — отдельная операция), 1 при изменении поля; правила взаимоисключения панелей остаются прежними.</p></div><p class="note"><b>Доказательность:</b> Статически; фактическое число записей при гидратации ещё не измерено. <b>Связь:</b> Отдельно от миграции ширин.</p></article></section>
-<section class="section" id="group-ux"><h2>4. Интерфейс, доступность и локализация</h2><article class="issue" id="U01" data-priority="P1" data-group="ux">
-<header><div><span class="id">U01</span> <span class="pill P1">P1</span> <span class="state">Открыто</span><h3>Два блока кода могут разделять ключ раскрытия</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="U01" aria-label="Личная отметка задачи U01"> Моя отметка</label></header>
+<div class="grid"><div><h4>Проблема и доказательство</h4><p>При переходах A → B → C может потеряться A. При выборе прежнего последнего проекта после шага назад курсор не всегда обновляется.</p></div><div><h4>Что сделать</h4><p>Не терять уже пройденные записи. При выборе нового проекта после шага назад заменять только ветвь вперёд.</p></div></div>
+<div class="accept"><h4>Приёмка</h4><p>A → B → C, два шага назад возвращают B, затем A. Новый проект после возврата к B удаляет из ветви вперёд C; повторный выбор C после возврата к B переводит курсор на C.</p></div><p class="note"><b>Доказательность:</b> Сценарий выведен из кода; зависание не воспроизводилось. <b>Связь:</b> Новая задача.</p>
+<p class="audit-proof" data-audit-id="A03" data-outcome="open"><b>Приёмка в репозитории:</b> ещё не подтверждена.</p>
+</div>
+</details>
+<label class="personal-mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="A03" aria-label="Личная отметка задачи A03"><span>Моя</span></label>
+</article>
+</section>
+<section class="group" id="group-ux" tabindex="-1"><h2>4. Интерфейс, доступность и локализация</h2>
+<article class="task" id="U01" data-priority="P1" tabindex="-1">
+<details class="task-details">
+<summary class="task-summary"><span class="official-check" aria-hidden="true">☐</span><span class="task-id">U01</span><span class="task-title">Разворачивать похожие блоки кода независимо</span><span class="priority P1">P1</span><span class="task-status">Открыто</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+<div class="detail-body">
 <div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/UILayer/Views/Components/CodeBlockSpoilerView.swift#L33">CodeBlockSpoilerView.swift:33</a><br><span>CodeBlockSpoilerView.swift:33–46; MessageRowMarkdownView.swift:89–102</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>Ключ зависит от языка и ограниченного префикса текста, не от сообщения и номера блока. Одинаковые начала могут давать ошибочное состояние при повторном использовании view.</p></div><div><h4>Что сделать</h4><p>Стабильный идентификатор сообщения + номер/ревизия блока, независимые настройки раскрытия.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>Два длинных блока одного языка с одинаковым началом: раскрытие одного не раскрывает другой, дописывание текста и повторное отображение сохраняют независимые состояния.</p></div><p class="note"><b>Доказательность:</b> Статически. <b>Связь:</b> Новая задача.</p></article>
-<article class="issue" id="U02" data-priority="P1" data-group="ux">
-<header><div><span class="id">U02</span> <span class="pill P1">P1</span> <span class="state">Открыто</span><h3>У части элементов настроек нет явной подписи для VoiceOver</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="U02" aria-label="Личная отметка задачи U02"> Моя отметка</label></header>
+<div class="grid"><div><h4>Проблема и доказательство</h4><p>У похожих блоков может совпадать ключ раскрытия. Раскрытие одного меняет другой.</p></div><div><h4>Что сделать</h4><p>Хранить состояние раскрытия отдельно для каждого блока; не терять его при обновлении чата.</p></div></div>
+<div class="accept"><h4>Приёмка</h4><p>Раскрыть один из двух похожих блоков. Второй остаётся закрытым; прокрутка и дописывание ответа не меняют собственное состояние блоков.</p></div><p class="note"><b>Доказательность:</b> Статически. <b>Связь:</b> Новая задача.</p>
+<p class="audit-proof" data-audit-id="U01" data-outcome="open"><b>Приёмка в репозитории:</b> ещё не подтверждена.</p>
+</div>
+</details>
+<label class="personal-mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="U01" aria-label="Личная отметка задачи U01"><span>Моя</span></label>
+</article>
+<article class="task" id="U02" data-priority="P1" tabindex="-1">
+<details class="task-details">
+<summary class="task-summary"><span class="official-check" aria-hidden="true">☐</span><span class="task-id">U02</span><span class="task-title">Дать понятные подписи настройкам для VoiceOver</span><span class="priority P1">P1</span><span class="task-status">Открыто</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+<div class="detail-body">
 <div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/UILayer/Views/SettingsView.swift#L179">SettingsView.swift:179</a><br><span>SettingsView.swift:179–188,239–256,277–281</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>Видимый заголовок расположен отдельно от переключателя/числового поля; читаемая подпись или действие могут быть недоступны для assistive technology.</p></div><div><h4>Что сделать</h4><p>Явно связать локализованную подпись с доступным элементом; описать кнопки шага и значение поля, сохранить клавиатурную доступность.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>Нативное AX дерево обычного settings-only стенда: переключатели и поля имеют локализованные имена и значения; кнопки шага имеют названия действий и при клавиатурном вводе срабатывают один раз. Не нужен реальный пользовательский профиль.</p></div><p class="note"><b>Доказательность:</b> Статика, AX реального окна не проверен. <b>Связь:</b> Новая задача.</p></article>
-<article class="issue" id="U03" data-priority="P2" data-group="ux">
-<header><div><span class="id">U03</span> <span class="pill P2">P2</span> <span class="state">Открыто</span><h3>Часть мелкого текста настроек имеет низкий контраст</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="U03" aria-label="Личная отметка задачи U03"> Моя отметка</label></header>
+<div class="grid"><div><h4>Проблема и доказательство</h4><p>У части переключателей и полей нет явно связанной подписи, а кнопкам «−» и «+» нужны различимые названия.</p></div><div><h4>Что сделать</h4><p>Подписать переключатели и поля, сохранить доступ к их текущему значению. Дать кнопкам уменьшения и увеличения разные названия действия.</p></div></div>
+<div class="accept"><h4>Приёмка</h4><p>В обычном окне настроек VoiceOver читает имя и значение поля или переключателя, а кнопки уменьшения и увеличения различимы и работают.</p></div><p class="note">Отсутствие явных подписей видно в коде. VoiceOver в приложении ещё не проверен.</p>
+<p class="audit-proof" data-audit-id="U02" data-outcome="open"><b>Приёмка в репозитории:</b> ещё не подтверждена.</p>
+</div>
+</details>
+<label class="personal-mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="U02" aria-label="Личная отметка задачи U02"><span>Моя</span></label>
+</article>
+<article class="task" id="U03" data-priority="P2" tabindex="-1">
+<details class="task-details">
+<summary class="task-summary"><span class="official-check" aria-hidden="true">☐</span><span class="task-id">U03</span><span class="task-title">Сделать мелкие подписи настроек читаемыми в тёмных темах</span><span class="priority P2">P2</span><span class="task-status">Открыто</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+<div class="detail-body">
 <div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/UILayer/Views/SettingsView.swift#L141">SettingsView.swift:141</a> · <a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/ServicesLayer/MiMoColors.swift#L87">MiMoColors.swift:87</a><br><span>SettingsView.swift:141–165; MiMoColors.swift:87–96,122–131; ThemePaletteTests:25–28</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>По вычисленным sRGB-токенам Dark muted/settings-card около 3,28:1, Graphite около 4,15:1 для обычного мелкого текста. Текущая проверка допускает 3:1.</p></div><div><h4>Что сделать</h4><p>Скорректировать токены обычного текста на поверхности; отдельно нормальный и крупный текст, не менять палитру вслепую.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>На точных токенах обычный текст ≥4,5:1, крупный/не-текстовый ≥3:1, проверить светлые/тёмные темы и визуальный контекст.</p></div><p class="note"><b>Доказательность:</b> Расчёт по токенам, скриншот реального UI не проверен. <b>Связь:</b> Новая задача.</p></article>
-<article class="issue" id="U04" data-priority="P2" data-group="ux">
-<header><div><span class="id">U04</span> <span class="pill P2">P2</span> <span class="state">Открыто</span><h3>Перенос строк кода и нумерация конфликтуют в настройках</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="U04" aria-label="Личная отметка задачи U04"> Моя отметка</label></header>
+<div class="grid"><div><h4>Проблема и доказательство</h4><p>По цветам палитры некоторые мелкие подписи в Dark и Graphite дают 3,28:1 и 4,15:1. Это расчёт по исходникам, не проверка реального экрана.</p></div><div><h4>Что сделать</h4><p>Проверить фактический цвет подписи и фон в настройках. При недостаточном контрасте изменить только нужные подписи.</p></div></div>
+<div class="accept"><h4>Приёмка</h4><p>Для затронутых мелких подписей в Dark и Graphite контраст к фактическому фону не ниже 4,5:1.</p></div><p class="note"><b>Доказательность:</b> Расчёт по токенам, скриншот реального UI не проверен. <b>Связь:</b> Новая задача.</p>
+<p class="audit-proof" data-audit-id="U03" data-outcome="open"><b>Приёмка в репозитории:</b> ещё не подтверждена.</p>
+</div>
+</details>
+<label class="personal-mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="U03" aria-label="Личная отметка задачи U03"><span>Моя</span></label>
+</article>
+<article class="task" id="U04" data-priority="P2" tabindex="-1">
+<details class="task-details">
+<summary class="task-summary"><span class="official-check" aria-hidden="true">☐</span><span class="task-id">U04</span><span class="task-title">Объяснить горизонтальную прокрутку кода с нумерацией</span><span class="priority P2">P2</span><span class="task-status">Открыто</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+<div class="detail-body">
 <div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/UILayer/Views/Settings/GeneralSettingsView.swift#L245">GeneralSettingsView.swift:245</a> · <a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/UILayer/Views/Components/CodeBlockSpoilerView.swift#L155">CodeBlockSpoilerView.swift:155</a><br><span>GeneralSettingsView.swift:245–247; Settings.swift:74–75; CodeLineNumberingLogic.swift:94–105; CodeBlockSpoilerView.swift:155–183</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>Оба параметра включены по умолчанию, но обычный блок с номерами выбирает горизонтальную прокрутку. Тест закрепляет именно приоритет, хотя описание обещает перенос.</p></div><div><h4>Что сделать</h4><p>Уточнить видимое взаимодействие флагов либо реализовать согласованную раскладку логических строк. Сохранить копирование исходного текста.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>4 комбинации флагов × короткий/длинный блок: номер на логическую строку только при включённой нумерации, ясное ожидаемое поведение, текст не обрезан.</p></div><p class="note"><b>Доказательность:</b> Статически. <b>Связь:</b> Новая задача.</p></article>
-<article class="issue" id="U05" data-priority="P2" data-group="ux">
-<header><div><span class="id">U05</span> <span class="pill P2">P2</span> <span class="state">Открыто</span><h3>Поиск языка не учитывает локализованные названия и диакритику</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="U05" aria-label="Личная отметка задачи U05"> Моя отметка</label></header>
-<div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/myCoder/Sources/UILayer/Views/Components/LanguagePickerDropdown.swift#L35">LanguagePickerDropdown.swift:35</a><br><span>LanguagePickerLogic.swift:16–17,35–40; LanguagePickerDropdown.swift:35–72</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>Поиск использует английское и родное названия; локальное название может не находиться, запрос без диакритики не совпадает. Сообщения о пустом результате нет; часть доступных подписей не локализована.</p></div><div><h4>Что сделать</h4><p>Языковой поиск по локализованному, родному и английскому названию с folding; локализовать пустой результат и реальный selected trait.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>Поиск на текущем языке, native/English, без диакритики; пустое состояние понятно, выбранная строка имеет корректную доступную отметку, сохранённый код не меняется.</p></div><p class="note"><b>Доказательность:</b> Статически. <b>Связь:</b> Новая задача.</p></article></section>
-<section class="section" id="group-tooling"><h2>5. Сборка, тесты и локальная приёмка</h2><article class="issue" id="T01" data-priority="P1" data-group="tooling">
-<header><div><span class="id">T01</span> <span class="pill P1">P1</span> <span class="state">Открыто</span><h3>Локальный gate не всегда подтверждает соответствие фактических исходников SHA</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="T01" aria-label="Личная отметка задачи T01"> Моя отметка</label></header>
+<div class="grid"><div><h4>Проблема и доказательство</h4><p>В настройках неясно, что нумерация строк означает горизонтальную прокрутку для длинного кода вместо переноса.</p></div><div><h4>Что сделать</h4><p>Пояснить это рядом с настройкой нумерации. Существующую раскладку не переделывать.</p></div></div>
+<div class="accept"><h4>Приёмка</h4><p>На одном длинном примере включить и выключить нумерацию. При включении один номер на логическую строку, длинный код прокручивается; текст настройки соответствует поведению.</p></div><p class="note">Текущее поведение видно в коде. Проверка длинного примера в приложении ещё не выполнялась.</p>
+<p class="audit-proof" data-audit-id="U04" data-outcome="open"><b>Приёмка в репозитории:</b> ещё не подтверждена.</p>
+</div>
+</details>
+<label class="personal-mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="U04" aria-label="Личная отметка задачи U04"><span>Моя</span></label>
+</article>
+</section>
+<section class="group" id="group-tooling" tabindex="-1"><h2>5. Сборка, тесты и локальная приёмка</h2>
+<article class="task" id="T01" data-priority="P1" tabindex="-1">
+<details class="task-details">
+<summary class="task-summary"><span class="official-check" aria-hidden="true">☐</span><span class="task-id">T01</span><span class="task-title">Локальная проверка должна собрать именно проверяемый коммит</span><span class="priority P1">P1</span><span class="task-status">Открыто</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+<div class="detail-body">
 <div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/scripts/local-ci.sh#L27">local-ci.sh:27</a> · <a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/scripts/diff-coverage.sh#L51">diff-coverage.sh:51</a><br><span>scripts/local-ci.sh:27–35,106–125; scripts/diff-coverage.sh:51–95; scripts/check_repo_artifacts.py:38–47,87–93</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>Проверка обычной чистоты Git и артефактов коммита не тождественна проверке фактических входных Swift-файлов. При отдельных видах изменений полная сверка исходников может отсутствовать.</p></div><div><h4>Что сделать</h4><p>Общий источник проверки целостности точного SHA перед сборкой и перед PASS; разрешённые build outputs исключать явно, не доверять неподтверждённым входам.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>Синтетическая копия с несовпадением входных исходников всегда FAIL, в том числе docs-only; чистая копия проходит с корректным N/A и без покрытия на нецелевых изменениях.</p></div><p class="note"><b>Доказательность:</b> Статическое подтверждение; штатный полный gate не запускался. <b>Связь:</b> Связано с 9.2/6.5, отдельное усиление.</p></article>
-<article class="issue" id="T02" data-priority="P1" data-group="tooling">
-<header><div><span class="id">T02</span> <span class="pill P1">P1</span> <span class="state">Открыто</span><h3>Новая сборка приложения заменяет предыдущую раньше завершения упаковки</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="T02" aria-label="Личная отметка задачи T02"> Моя отметка</label></header>
+<div class="grid"><div><h4>Проблема и доказательство</h4><p>Проверка чистоты Git и артефактов не всегда сверяет фактические входные Swift-файлы с проверяемым коммитом.</p></div><div><h4>Что сделать</h4><p>Переиспользовать проверку входных файлов для каждого запуска локальной приёмки, даже для правок только документации. Неполный отчёт не считать полной приёмкой.</p></div></div>
+<div class="accept"><h4>Приёмка</h4><p>Посторонний исходник или несовпадающий файл не дают PASS. Для точного коммита с изменениями только в документации обычные проверки запускаются, покрытие не требуется.</p></div><p class="note"><b>Доказательность:</b> Статическое подтверждение; штатный полный gate не запускался. <b>Связь:</b> Связано с 9.2/6.5, отдельное усиление.</p>
+<p class="audit-proof" data-audit-id="T01" data-outcome="open"><b>Приёмка в репозитории:</b> ещё не подтверждена.</p>
+</div>
+</details>
+<label class="personal-mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="T01" aria-label="Личная отметка задачи T01"><span>Моя</span></label>
+</article>
+<article class="task" id="T02" data-priority="P1" tabindex="-1">
+<details class="task-details">
+<summary class="task-summary"><span class="official-check" aria-hidden="true">☐</span><span class="task-id">T02</span><span class="task-title">Не заменять рабочее приложение до окончания сборки</span><span class="priority P1">P1</span><span class="task-status">Открыто</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+<div class="detail-body">
 <div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/build-app.sh#L322">build-app.sh:322</a><br><span>build-app.sh:322–377</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>Версия в исходном Info.plist меняется и предыдущий .app удаляется до окончания копирования ресурсов и подписи. Сбой может оставить частичный или отсутствующий пакет.</p></div><div><h4>Что сделать</h4><p>Собирать во временное место на том же томе, валидировать все ресурсы/архитектуру/настроенную подпись, публиковать готовый пакет атомарно после успеха; не менять старую версию при отказе.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>Подставные ошибки копирования, ресурсного этапа, подписи сохраняют прежний .app и его отпечаток/версию; успех заменяет один раз. Тест только на синтетических пакетах.</p></div><p class="note"><b>Доказательность:</b> Статика. <b>Связь:</b> Новая задача.</p></article>
-<article class="issue" id="T03" data-priority="P2" data-group="tooling">
-<header><div><span class="id">T03</span> <span class="pill P2">P2</span> <span class="state">Открыто</span><h3>Экспериментальный отчёт покрытия может быть неполным</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="T03" aria-label="Личная отметка задачи T03"> Моя отметка</label></header>
-<div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/scripts/coverage-chunks.sh#L13">coverage-chunks.sh:13</a> · <a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/scripts/coverage-report.sh#L17">coverage-report.sh:17</a><br><span>scripts/coverage-chunks.sh:13–16,60–75; scripts/coverage-report.sh:17–34</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>Ошибка отдельной порции не всегда блокирует последующее объединение профилей, общие временные пути мешают независимости. Получившийся процент не является полным отчётом.</p></div><div><h4>Что сделать</h4><p>Удалить из приёмочной документации неавторитетный путь либо сделать его явно частичным и не выдавать PASS без полного инвентаря. Только уникальные временные каталоги.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>Одна из порций не завершилась → нет официального процента и ненулевой итог; параллельные синтетические корни независимы; полные отчёты привязаны к тому же SHA/бинарю.</p></div><p class="note"><b>Доказательность:</b> Статика; не запускать реальный полный suite для проверки синтетики. <b>Связь:</b> Связано с 6.5, не новый критерий старой книги.</p></article>
-<article class="issue" id="T04" data-priority="P2" data-group="tooling">
-<header><div><span class="id">T04</span> <span class="pill P2">P2</span> <span class="state">Открыто</span><h3>Тёплая упаковка делает лишнее копирование перед проверкой штампа</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="T04" aria-label="Личная отметка задачи T04"> Моя отметка</label></header>
-<div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/build-app.sh#L257">build-app.sh:257</a><br><span>build-app.sh:257–320</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>Копирование Intel-среза или объединение universal выполняется раньше проверки совпадения штампа; экономия на тёплом запуске неполная.</p></div><div><h4>Что сделать</h4><p>Перенести доказанную проверку готового пакета до подготовки нового; сохранить проверку арх/ресурсов/отпечатков, согласовать с атомарной заменой.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>Подставной тёплый сценарий x86/universal: не вызывает копирование/lipo создания и подпись заново; любые изменённые входы/неверная архитектура принуждают корректную пересборку.</p></div><p class="note"><b>Доказательность:</b> Статика. <b>Связь:</b> Новая задача.</p></article>
-<article class="issue" id="T05" data-priority="P2" data-group="tooling">
-<header><div><span class="id">T05</span> <span class="pill P2">P2</span> <span class="state">Открыто</span><h3>Лишний второй прогон покрытия на изменениях без проверяемых строк</h3></div><label class="mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="T05" aria-label="Личная отметка задачи T05"> Моя отметка</label></header>
+<div class="grid"><div><h4>Проблема и доказательство</h4><p>Предыдущий .app убирается до окончания копирования ресурсов и подписи. Ошибка может оставить повреждённый пакет или удалить рабочий.</p></div><div><h4>Что сделать</h4><p>Заменять предыдущий .app только когда новый пакет успешно собран и прошёл применимые проверки, включая настроенную подпись.</p></div></div>
+<div class="accept"><h4>Приёмка</h4><p>Ошибки упаковки или подписи не убирают рабочий .app и не дают ложный успех. Успешный запуск публикует готовую новую сборку.</p></div><p class="note"><b>Доказательность:</b> Статика. <b>Связь:</b> Новая задача.</p>
+<p class="audit-proof" data-audit-id="T02" data-outcome="open"><b>Приёмка в репозитории:</b> ещё не подтверждена.</p>
+</div>
+</details>
+<label class="personal-mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="T02" aria-label="Личная отметка задачи T02"><span>Моя</span></label>
+</article>
+<article class="task" id="T05" data-priority="P2" tabindex="-1">
+<details class="task-details">
+<summary class="task-summary"><span class="official-check" aria-hidden="true">☐</span><span class="task-id">T05</span><span class="task-title">Не запускать покрытие, если в коммите нет проверяемых строк</span><span class="priority P2">P2</span><span class="task-status">Открыто</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+<div class="detail-body">
 <div class="source"><a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/scripts/local-ci.sh#L114">local-ci.sh:114</a> · <a href="https://github.com/visawestern/myCoder/blob/bdb4e9eaa64345612f8ac775623bbe94ead37f79/scripts/diff-coverage.sh#L187">diff-coverage.sh:187</a><br><span>local-ci.sh:15–20,114–124; diff-coverage.sh:187–198; diff_coverage.py:244–286</span></div>
-<div class="grid"><div><h4>Проблема и доказательство</h4><p>Решение о покрытии начинается с наличия изменённого Swift-файла, но фактический отчёт исключает часть путей и считает только добавленные строки. Иногда выполняется дорогой прогон при отсутствии целевых строк.</p></div><div><h4>Что сделать</h4><p>Один канонический план допустимых строк. N/A только из доказанного точного diff без целевых строк; при любой неоднозначности сохранить gate или завершиться ошибкой. Не пропускать обычные тесты.</p></div></div>
-<div class="accept"><h4>Приёмка</h4><p>Synthetic manifest-only/deletion/mode fixtures: 0 лишних запусков покрытия, обычные проверки сохранены; любая добавленная допустимая строка сохраняет полный порог 95%.</p></div><p class="note"><b>Доказательность:</b> Статика; предыдущий отдельный fail-fast уже опубликован. <b>Связь:</b> Оптимизация после проверки T01, не считать 6.5 закрытым.</p></article></section>
-<footer>myCoder · разработка и проверка ведутся на отдельных временных копиях. Личная отметка хранится только в браузере и не означает исправление. Для подтверждения нужны точный коммит, результат проверки и обновлённый статус карточки.</footer></main>
+<div class="grid"><div><h4>Проблема и доказательство</h4><p>Наличие изменённого Swift-файла может запустить покрытие, хотя в точном diff нет подходящих добавленных строк.</p></div><div><h4>Что сделать</h4><p>Пропускать дорогой прогон покрытия только если точный diff подтверждает отсутствие подходящих добавленных строк. Обычные тесты не пропускать.</p></div></div>
+<div class="accept"><h4>Приёмка</h4><p>Если подходящих строк нет, покрытие N/A и обычные проверки выполняются. Если строки есть, действует порог 95%. Это не закрывает 6.5.</p></div><p class="note"><b>Доказательность:</b> Статика; предыдущий отдельный fail-fast уже опубликован. <b>Связь:</b> Оптимизация после проверки T01, не считать 6.5 закрытым.</p>
+<p class="audit-proof" data-audit-id="T05" data-outcome="open"><b>Приёмка в репозитории:</b> ещё не подтверждена.</p>
+</div>
+</details>
+<label class="personal-mark" title="Личная отметка, не подтверждение исправления"><input type="checkbox" data-check="T05" aria-label="Личная отметка задачи T05"><span>Моя</span></label>
+</article>
+</section>
+<footer>myCoder · разработка и проверка ведутся на отдельных временных копиях. Личная отметка хранится только в браузере и не означает исправление. Для подтверждения нужны точный коммит, результат проверки и обновлённый статус карточки.</footer>
+</main>
 <script>
-(()=>{const cards=[...document.querySelectorAll('.issue')],search=document.getElementById('search'),buttons=[...document.querySelectorAll('[data-filter]')],key='mycoder-next-book-20261223-personal';let selected='all',marks=new Set();try{marks=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch(_){}
-function update(){const q=search.value.trim().toLocaleLowerCase('ru');let n=0;for(const card of cards){const show=(selected==='all'||selected===card.dataset.priority)&&(!q||card.textContent.toLocaleLowerCase('ru').includes(q));card.classList.toggle('hidden',!show);if(show)n++}for(const section of document.querySelectorAll('.section'))section.classList.toggle('hidden',!section.querySelector('.issue:not(.hidden)'));document.getElementById('visible').textContent=n+' из '+cards.length+' задач';document.getElementById('personal').textContent=cards.filter(c=>marks.has(c.id)).length+'/'+cards.length}
-for(const btn of buttons)btn.addEventListener('click',()=>{selected=btn.dataset.filter;for(const b of buttons)b.setAttribute('aria-pressed',String(b===btn));update()});search.addEventListener('input',update);for(const input of document.querySelectorAll('[data-check]')){input.checked=marks.has(input.dataset.check);input.addEventListener('change',()=>{if(input.checked)marks.add(input.dataset.check);else marks.delete(input.dataset.check);try{localStorage.setItem(key,JSON.stringify([...marks]))}catch(_){}update()})}update()})();
-</script></body></html>
+(() => {
+  const KEY = 'mycoder-next-book-20261223-personal';
+  const tasks = [...document.querySelectorAll('.task')];
+  const groups = [...document.querySelectorAll('.group')];
+  const nav = document.querySelector('.nav-panel');
+  const taskMap = new Map(tasks.map(task => [task.id, task]));
+  const groupMap = new Map(groups.map(group => [group.id, group]));
+  const links = new Map([...nav.querySelectorAll('[data-nav-task]')].map(link => [link.dataset.navTask, link]));
+  const navGroups = new Map([...nav.querySelectorAll('[data-nav-group]')].map(link => [link.dataset.navGroup, link]));
+  const q = document.getElementById('search');
+  const priority = document.getElementById('priority');
+  const status = document.getElementById('status');
+  const format = new Intl.NumberFormat('ru');
+  const title = {open: 'Открыто', partial: 'Частично', met: 'Готово'};
+  const commitUrl = /^https:\/\/github\.com\/visawestern\/myCoder\/commit\/[0-9a-f]{40}$/i;
+  const normalize = value => value.normalize('NFC').toLocaleLowerCase('ru').replaceAll('ё', 'е');
+
+  let marks = new Set();
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) || '[]');
+    if (Array.isArray(saved)) marks = new Set(saved.filter(id => taskMap.has(id)));
+  } catch (_) {}
+
+  // Only a checked-in outcome with this task ID, exact commit and actual acceptance result can close a task.
+  // Example markup: data-outcome="met", .proof-commit link and .proof-result text inside that task's .audit-proof.
+  function outcome(task) {
+    const proofs = [...task.querySelectorAll('.audit-proof')];
+    if (proofs.length !== 1 || proofs[0].dataset.auditId !== task.id) return 'open';
+    const proof = proofs[0];
+    if (proof.dataset.outcome === 'partial') return 'partial';
+    if (proof.dataset.outcome !== 'met') return 'open';
+    const link = proof.querySelector('a.proof-commit');
+    const result = proof.querySelector('.proof-result');
+    return commitUrl.test(link?.getAttribute('href') || '') && result?.textContent.trim() ? 'met' : 'open';
+  }
+
+  for (const task of tasks) {
+    const value = outcome(task);
+    task.dataset.outcome = value;
+    task.querySelector('.task-status').textContent = title[value];
+    task.querySelector('.official-check').textContent = value === 'met' ? '☑' : '☐';
+    const link = links.get(task.id);
+    link.dataset.outcome = value;
+    link.querySelector('.nav-check').textContent = value === 'met' ? '✓' : '○';
+
+    const personal = task.querySelector('[data-check]');
+    personal.checked = marks.has(task.id);
+    personal.addEventListener('change', () => {
+      if (personal.checked) marks.add(task.id);
+      else marks.delete(task.id);
+      try { localStorage.setItem(KEY, JSON.stringify([...marks])); } catch (_) {}
+      paintPersonal();
+    });
+  }
+
+  const auditCount = tasks.filter(task => task.dataset.outcome === 'met').length;
+  const bar = document.getElementById('bar');
+  bar.max = Math.max(1, tasks.length);
+  bar.value = auditCount;
+  document.getElementById('official').textContent = auditCount + '/' + tasks.length;
+
+  function paintPersonal() {
+    document.getElementById('personal').textContent = marks.size + '/' + tasks.length;
+  }
+
+  function filter() {
+    const query = normalize(q.value.trim());
+    let count = 0;
+    for (const task of tasks) {
+      const show = (priority.value === 'all' || task.dataset.priority === priority.value)
+        && (status.value === 'all' || task.dataset.outcome === status.value)
+        && (!query || normalize(task.textContent).includes(query));
+      task.hidden = !show;
+      links.get(task.id).hidden = !show;
+      if (show) count++;
+    }
+    for (const group of groups) {
+      group.hidden = !group.querySelector('.task:not([hidden])');
+      navGroups.get(group.id).hidden = group.hidden;
+    }
+    document.getElementById('visible').textContent = 'Показано: ' + format.format(count) + ' из ' + tasks.length;
+    document.getElementById('empty').hidden = count !== 0;
+  }
+
+  function followHash() {
+    const id = location.hash.slice(1);
+    const task = taskMap.get(id);
+    const target = task || groupMap.get(id);
+    for (const [taskId, link] of links) {
+      if (taskId === id) link.setAttribute('aria-current', 'true');
+      else link.removeAttribute('aria-current');
+    }
+    if (!target) return;
+    const wasHidden = target.hidden;
+    if (wasHidden) {
+      q.value = '';
+      priority.value = status.value = 'all';
+      filter();
+    }
+    if (task) task.querySelector('.task-details').open = true;
+    target.scrollIntoView({block: 'start'});
+  }
+
+  q.addEventListener('input', filter);
+  priority.addEventListener('change', filter);
+  status.addEventListener('change', filter);
+  window.addEventListener('hashchange', followHash);
+  nav.addEventListener('click', event => {
+    const link = event.target.closest('a[href^="#"]');
+    if (link?.hash === location.hash) followHash();
+  });
+  if (matchMedia('(max-width: 650px)').matches) nav.open = false;
+  paintPersonal();
+  filter();
+  followHash();
+})();
+</script>
+</body>
+</html>
