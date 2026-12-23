@@ -11,14 +11,33 @@ package final class WorkspaceSidebarVisibility {
     package init() {}
 }
 
+/// The passive presentation owner installed by each real workspace scene.
+/// This boundary can be mounted with fixture rows without creating an
+/// AppState, accessing settings, or taking ownership of application work.
+@MainActor
+package struct WorkspaceSidebarSceneScope: ViewModifier {
+    @State private var visibility = WorkspaceSidebarVisibility()
+    @State private var presentation = WorkspaceSidebarPresentation()
+
+    package init() {}
+
+    /// - Input: the scene's content, including the actual sidebar consumers.
+    /// - Output: content with this mount's two independent presentation owners.
+    /// - What: retains only passive sidebar state for the lifetime of the mount.
+    /// - Dependencies: SwiftUI State and environment.
+    package func body(content: Content) -> some View {
+        content
+            .environment(visibility)
+            .environment(presentation)
+    }
+}
+
 /// The shared root for an ordinary Workspace WindowGroup scene. SwiftUI
 /// evaluates the state factory once for that mounted scene; the same state
 /// supplies its environment and exact AppKit window-registration lease.
 @MainActor
 package struct WorkspaceWindowHost<Content: View>: View {
     @StateObject private var state: AppState
-    @State private var sidebarVisibility = WorkspaceSidebarVisibility()
-    @State private var workspaceSidebar = WorkspaceSidebarPresentation()
     private let registry: AppWindowRegistry
     private let content: @MainActor (AppState) -> Content
 
@@ -36,8 +55,7 @@ package struct WorkspaceWindowHost<Content: View>: View {
     package var body: some View {
         content(state)
             .environmentObject(state)
-            .environment(sidebarVisibility)
-            .environment(workspaceSidebar)
+            .modifier(WorkspaceSidebarSceneScope())
             .environment(state.environment)
             .environment(state.uiServices)
             .focusedSceneObject(state)
