@@ -24,7 +24,7 @@
 | [`FEATURE_SPREADSHEET.csv`](FEATURE_SPREADSHEET.csv) | Канонический реестр user stories и статусов `PASS/PARTIAL/MISSING/FUTURE` |
 | [`FEATURE_REGISTRY.md`](FEATURE_REGISTRY.md) | Реестр возможностей по функциям (с пометкой о снятых провайдерах от 19.12.2026) |
 | [`activity-checklists/`](activity-checklists/) | Чеклисты по активностям приложения, на них ссылается ТЗ |
-| [`audit/`](audit/) | Книга улучшений `myCoder-improvement-book.html` и материалы приёмки к ней |
+| [`audit/`](audit/) | [Предыдущая книга улучшений](audit/myCoder-improvement-book.html) и [новый цикл кодревью 23.12](audit/myCoder-next-improvement-book.html), материалы приёмки |
 | [`fixes/`](fixes/README.md) | Датированные планы и отчёты исправлений (аудиты, ревью, модулизация) |
 | [`qa/`](qa/) | Чеклисты ручной проверки (дизайн, строки, MCP, локализация) |
 | [`verification/`](verification/) | Доказательства прогонов по датам |
