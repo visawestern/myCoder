@@ -77,6 +77,18 @@ exit "$COVERAGE_RESULT"
         self.assertIn("threshold=95", self.report("diff-coverage.txt"))
         self.assertIn("FAILED", self.report("result.txt"))
 
+    def assert_coverage_not_run(self, result, failed_stage):
+        self.assertNotEqual(result.returncode, 0)
+        stages = self.report("stages.txt").splitlines()
+        self.assertIn(f"{failed_stage} FAIL", stages)
+        self.assertIn("coverage NOT RUN", stages)
+        self.assertNotIn("coverage PASS", stages)
+        self.assertNotIn("coverage FAIL", stages)
+        self.assertIn("an earlier required local check failed; no coverage was measured",
+                      self.report("diff-coverage.txt"))
+        self.assertIn("FAILED", self.report("result.txt"))
+        self.assertFalse(any((self.root / "Library").rglob("coverage.log")))
+
     def test_docs(self):
         result = self.run_gate()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -87,10 +99,15 @@ exit "$COVERAGE_RESULT"
         self.assertFalse((self.root / "Library").exists())
 
     def test_warning_fails_build_stage(self):
-        self.assertNotEqual(self.run_gate(DIAGNOSTIC="warning: test").returncode, 0)
-        stages = self.report("stages.txt")
-        self.assertIn("build FAIL", stages)
-        self.assertNotIn("native PASS", stages)
+        prior = self.root / "old-receipt.json"
+        prior.write_text("untouched prior coverage receipt")
+        self.stub("scripts/diff-coverage.sh",
+                  'echo "coverage ran" > "$HOME/old-receipt.json"; exit 0')
+        result = self.run_gate(CHANGED="A.swift", DIAGNOSTIC="warning: test")
+        self.assert_coverage_not_run(result, "build")
+        self.assertNotIn("native PASS", self.report("stages.txt"))
+        self.assertIn("warning: test", self.report("build.log"))
+        self.assertEqual(prior.read_text(), "untouched prior coverage receipt")
 
     def test_ordinary_local_ci_strips_inherited_native_series_selector(self):
         # The series runner refuses SKIP_BUILD with a private attempt selector.
@@ -121,10 +138,8 @@ printf '%s' "$OWN_REPORT"
         self.assertFalse((self.root / "logs/test-parallel/summary.txt").exists())
 
     def test_exit_zero_without_fresh_parallel_report_fails_closed(self):
-        result = self.run_gate(OWN_REPORT="Начало прогона\n")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("parallel FAIL", self.report("stages.txt"))
-        self.assertIn("FAILED", self.report("result.txt"))
+        result = self.run_gate(CHANGED="A.swift", OWN_REPORT="Начало прогона\n")
+        self.assert_coverage_not_run(result, "parallel")
         self.assertFalse(any((self.root / "Library").rglob("parallel-summary.txt")))
 
     def test_duplicate_parallel_report_fails_closed(self):
@@ -166,9 +181,9 @@ printf '%s' "$OWN_REPORT"
         self.assertEqual(self.report("parallel-summary.txt"), report)
 
     def test_parallel_failure_cannot_archive_success_shaped_stdout(self):
-        result = self.run_gate(PARALLEL_RESULT="1")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("parallel FAIL", self.report("stages.txt"))
+        result = self.run_gate(CHANGED="A.swift", PARALLEL_RESULT="1")
+        self.assert_coverage_not_run(result, "parallel")
+        self.assertEqual(self.report("parallel.log"), FRESH_PARALLEL_REPORT)
         self.assertFalse(any((self.root / "Library").rglob("parallel-summary.txt")))
 
     def test_native_timeout_discards_old_xml_and_cleans_defaults(self):

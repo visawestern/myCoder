@@ -115,10 +115,17 @@ if [[ -n "$changed" ]]; then
     if python3 scripts/try_question_changes.py "$base" >"$out/try-question.json"; then
         stage changed-lint swift run --disable-sandbox mycoder-lint --check-try-question-diff "$out/try-question.json"
     else
+        echo 'changed-lint FAIL' >> "$out/stages.txt"
         failed=1
     fi
-    stage coverage env THRESHOLD=95 ./scripts/diff-coverage.sh "$base"
-    cat "$out/coverage.log" >>"$out/diff-coverage.txt"
+    if [[ "$failed" == 0 ]]; then
+        stage coverage env THRESHOLD=95 ./scripts/diff-coverage.sh "$base"
+        cat "$out/coverage.log" >>"$out/diff-coverage.txt"
+    else
+        echo 'coverage NOT RUN' >> "$out/stages.txt"
+        echo 'Coverage not run: an earlier required local check failed; no coverage was measured.' |
+            tee -a "$out/diff-coverage.txt" >&2
+    fi
 else
     echo 'No Swift changes. Diff coverage not applicable.' >> "$out/diff-coverage.txt"
 fi
