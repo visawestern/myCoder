@@ -16,25 +16,25 @@ extension AppState {
     /// - Input: нет
     /// - Output: нет
     /// - What: Restore the current scene from its database without replaying process launch recovery.
-    /// - Dependencies: `loadProjectsFromDatabase`, `loadStandaloneSessionsIntoState`, `restoreLastWorkspace`.
+    /// - Dependencies: loadProjectsFromDatabase, restoreLastWorkspace, loadSessionsFromDatabase.
     package func initializeDatabase() async {
-        // 2. Загрузить проекты из БД
         await loadProjectsFromDatabase()
         MyCoderAPIServer.appendLog("🧭 initializeDatabase: projects loaded")
 
-        // 3. Загрузить стандалон-чаты (аудит 2026-09-08: раньше пропадали)
-        loadStandaloneSessionsIntoState()
-        MyCoderAPIServer.appendLog("🧭 initializeDatabase: standalone merged, sessions=\(sessions.count)")
-
-        // 4. Восстановить последний проект (user directive 2026-09-08) —
-        //    селекция тянет за собой загрузку его сессий, а сайдбар
-        //    раскрывает группу выбранного проекта автоматически.
-        restoreLastWorkspace()
+        // Startup owns the one awaited chat-list load. Normal workspace
+        // selection still queues its refresh; restoration here must not.
+        restoreLastWorkspace(reloadSessions: false)
         MyCoderAPIServer.appendLog("🧭 initializeDatabase: workspace restored")
 
-        // 5. Если есть выбранный проект, загрузить его сессии
-        if let currentProjectId = selectedWorkspace?.id {
-            await loadSessionsFromDatabase(projectId: currentProjectId)
+        if let workspace = selectedWorkspace,
+           workspace.id == ChatSession.standaloneProjectKey
+            || workspaces.contains(where: { $0.id == workspace.id && $0.path == workspace.path }) {
+            // The project loader already merges the stored standalone rows.
+            let visit = tabs.workspaceSelectionGeneration
+            await loadSessionsFromDatabase(projectId: workspace.id, selectionGeneration: visit)
+        } else {
+            // Fresh start, or a selection no longer present in the registry.
+            loadStandaloneSessionsIntoState()
         }
         MyCoderAPIServer.appendLog("🧭 initializeDatabase: done, sessions=\(sessions.count)")
 

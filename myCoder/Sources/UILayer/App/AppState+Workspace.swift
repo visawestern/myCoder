@@ -19,11 +19,11 @@ extension AppState {
     /// Primary restoration keeps the legacy fallback. Secondary scenes
     /// only restore an existing project explicitly saved by that scene.
     @MainActor
-    /// - Input: нет
-    /// - Output: нет
-    /// - What: Restore the last opened project at startup (user directive 2026-09-08). Pure resolution lives in WorkspaceRestoreLogic; this only wires the persisted id into `selectWorkspace` (which loads the project sessions).
-    /// - Dependencies: `WorkspaceRestoreLogic.restore`
-    package func restoreLastWorkspace() {
+    /// - Input: whether the selection itself should load its chats.
+    /// - Output: none.
+    /// - What: restores the saved workspace; startup may own the load separately.
+    /// - Dependencies: WorkspaceRestoreLogic, selectWorkspace.
+    package func restoreLastWorkspace(reloadSessions: Bool = true) {
         guard selectedWorkspace == nil else { return }
         let savedID = defaults.string(forKey: windowPersistence.key(.lastWorkspaceID))
         switch windowPersistence {
@@ -32,12 +32,12 @@ extension AppState {
                 workspaces: workspaces,
                 savedID: savedID
             ) else { return }
-            selectWorkspace(workspace)
+            selectWorkspace(workspace, reloadSessions: reloadSessions)
         case .scene:
             if savedID == ChatSession.standaloneProjectKey {
-                selectWorkspace(standaloneWorkspace)
+                selectWorkspace(standaloneWorkspace, reloadSessions: reloadSessions)
             } else if let savedID, let workspace = workspaces.first(where: { $0.id == savedID }) {
-                selectWorkspace(workspace)
+                selectWorkspace(workspace, reloadSessions: reloadSessions)
             }
         }
     }
@@ -58,7 +58,9 @@ extension AppState {
         // standalone rows synchronously instead.
         if workspace.id == ChatSession.standaloneProjectKey {
             selectedSession = nil
-            sessions = databaseBridge.loadStandaloneSessions()
+            if reloadSessions {
+                sessions = databaseBridge.loadStandaloneSessions()
+            }
             return
         }
         let changed = previous?.path != workspace.path || WorkspaceSelectionLogic.shouldReloadSessions(
