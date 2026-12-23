@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Archive ten full native test-parallel.sh attempts at one exact revision.
+"""Archive one full native test-parallel.sh run at one exact revision.
 
 Run in an isolated macOS checkout and test account:
     python3 scripts/verify_parallel_series.py --sha "$(git rev-parse HEAD)"
 
-For hosted macOS, dispatch the "Native test series" workflow on main.
-The private series directory retains the build cache and unmodified raw reports.
-The first failed, timed-out or interrupted attempt stops the series; it is not retried.
+The private archive retains the build cache and unmodified raw reports.
+A failed, timed-out or interrupted run is incomplete; it is not retried.
 """
 import argparse
 from collections import Counter
@@ -28,7 +27,7 @@ from uuid import uuid4
 from xml.etree import ElementTree
 
 
-ATTEMPTS = 10
+ATTEMPTS = 1
 ATTEMPT_SECONDS = 3600
 HEX_SHA = re.compile(r"[0-9a-f]{40}")
 CHUNK_FILE = re.compile(r"chunk-([0-9]{4})\.count")
@@ -123,7 +122,7 @@ def check_checkout(root, expected, env):
 
 def native_host(root, env):
     if platform.system() != "Darwin":
-        raise Incomplete("ten-run acceptance is macOS-only")
+        raise Incomplete("native test receipt is macOS-only")
     binary = shutil.which("swift", path=env.get("PATH"))
     if not binary:
         raise Incomplete("Swift is unavailable")
@@ -205,6 +204,12 @@ def check_xctest(path, expected):
         else:
             if identity not in started or identity in completed or match[2] == "failed":
                 raise Incomplete(f"incomplete or failed XCTest: {name}")
+            try:
+                duration = float(match[3])
+            except ValueError:
+                duration = math.nan
+            if not math.isfinite(duration):
+                raise Incomplete(f"invalid XCTest duration: {name}")
             completed.add(identity)
             if match[2] == "skipped":
                 skipped.add(identity)

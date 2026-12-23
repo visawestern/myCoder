@@ -191,25 +191,18 @@ class ParallelSeriesTests(unittest.TestCase):
         self.assertEqual((self.root / ".build/marker").read_text(), "canonical build")
         return receipt.parent, value
 
-    def test_ten_real_driver_attempts_preserve_canonical_reports(self):
-        def archived_before_next(root, attempt, env):
-            number = int(attempt.name.rsplit("-", 1)[1])
-            if number > 1:
-                previous = attempt.parent / f"attempt-{number - 1:02d}/result.json"
-                self.assertEqual(json.loads(previous.read_text())["status"], "passed")
-            return run_driver(root, attempt, env)
-
-        archive, result = self.series(archived_before_next)
+    def test_one_real_driver_run_preserves_canonical_reports(self):
+        archive, result = self.series()
         self.assertEqual(result["status"], "passed", result)
-        self.assertEqual(len(result["attempts"]), 10)
-        self.assertEqual(len({item["census_sha256"] for item in result["attempts"]}), 1)
-        self.assertEqual(len(list(archive.glob("attempt-*/report/chunk-*.xml"))), 10)
-        self.assertEqual(len(list(archive.glob("attempt-*/report/chunk-*.watchdog"))), 20)
+        self.assertEqual(result["expected_attempts"], 1)
+        attempt, = result["attempts"]
+        self.assertEqual(attempt["number"], 1)
+        self.assertEqual(len(list(archive.glob("attempt-*/report/chunk-*.xml"))), 1)
+        self.assertEqual(len(list(archive.glob("attempt-*/report/chunk-*.watchdog"))), 2)
         self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all"), "")
-        for attempt in result["attempts"]:
-            self.assertEqual((attempt["xctest"], attempt["swift-testing"]), (1, 1))
-            self.assertEqual(attempt["driver_exit"], 0)
-            self.assertIn("list.txt", attempt["evidence_sha256"])
+        self.assertEqual((attempt["xctest"], attempt["swift-testing"]), (1, 1))
+        self.assertEqual(attempt["driver_exit"], 0)
+        self.assertIn("list.txt", attempt["evidence_sha256"])
 
     def test_hosted_series_matches_the_normal_swift_testing_admission_policy(self):
         labels = {"GITHUB_ACTIONS": "true", "RUNNER_OS": "macOS", "RUNNER_ARCH": "ARM64",
@@ -217,8 +210,7 @@ class ParallelSeriesTests(unittest.TestCase):
         forbidden = {"GITHUB_TOKEN": "synthetic-only", "GITHUB_SHA": self.sha,
                      "SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH": "999"}
         for profile in (labels, {**labels, "RUNNER_ENVIRONMENT": "self-hosted"}):
-            with (self.subTest(profile=profile), patch.dict(os.environ, {**profile, **forbidden}),
-                  patch("verify_parallel_series.ATTEMPTS", 1)):
+            with self.subTest(profile=profile), patch.dict(os.environ, {**profile, **forbidden}):
                 archive, result = self.series()
                 self.assertEqual(result["status"], "passed", result)
                 hosted = profile == labels
@@ -229,8 +221,7 @@ class ParallelSeriesTests(unittest.TestCase):
 
     def test_separate_native_feed_is_archived_and_cannot_certify_tampered_receipts(self):
         (self.root / ".build/native-feed").touch()
-        with patch("verify_parallel_series.ATTEMPTS", 1):
-            archive, result = self.series()
+        archive, result = self.series()
         self.assertEqual(result["status"], "passed", result)
         attempt, = result["attempts"]
         self.assertEqual((attempt["xctest"], attempt["swift-testing"], attempt["shards"]), (1, 2, 3))
@@ -449,7 +440,7 @@ if args[:3] == ["test", "list", "--skip-build"]:
                         self.git("update-index", "--no-" + flag[2:], "--", name)
                 check_checkout(self.root, self.sha, os.environ.copy())
 
-    def test_preflight_between_attempts_has_terminal_result(self):
+    def test_final_checkout_error_has_terminal_result(self):
         real_git = shutil.which("git")
         git = self.root / ".build/bin/git"
         code = f"""#!/bin/sh
@@ -457,10 +448,6 @@ if [ -e .build/fail-next-preflight ]; then exit 32; fi
 exec '{real_git}' "$@"
 """
         self.command_file(git, code)
-
-        def transient_git_error(root, attempt, env):
-            # Allow the first post-run git calls, then fail second preflight.
-            return run_driver(root, attempt, env)
 
         calls = 0
 
@@ -471,7 +458,7 @@ exec '{real_git}' "$@"
                 (self.root / ".build/fail-next-preflight").touch()
             return {"host_probe": "synthetic"}
 
-        _, result = self.series(transient_git_error, host=host)
+        _, result = self.series(host=host)
         self.assertEqual(result["status"], "incomplete")
         self.assertEqual([item["status"] for item in result["attempts"]], ["passed"])
         self.assertIn("32", result["reason"])
@@ -491,7 +478,8 @@ exec '{real_git}' "$@"
                 (root / ".build/changed-census").touch()
             return run_driver(root, attempt, env)
 
-        _, result = self.series(changed)
+        with patch("verify_parallel_series.ATTEMPTS", 2):
+            _, result = self.series(changed)
         self.assertEqual(result["status"], "incomplete")
         self.assertEqual([item["status"] for item in result["attempts"]], ["passed", "incomplete"])
         self.assertIn("discovery or skipped cases changed", result["reason"])
@@ -556,7 +544,8 @@ exec '{real_git}' "$@"
                 current.write_bytes(prior.read_bytes())
             return code
 
-        _, result = self.series(replace_with_prior_xml)
+        with patch("verify_parallel_series.ATTEMPTS", 2):
+            _, result = self.series(replace_with_prior_xml)
         self.assertEqual(result["status"], "incomplete", result)
         self.assertEqual([item["status"] for item in result["attempts"]], ["passed", "incomplete"])
         self.assertIn("watchdog", result["reason"])
@@ -567,7 +556,8 @@ exec '{real_git}' "$@"
                 raise KeyboardInterrupt
             return run_driver(root, attempt, env)
 
-        archive, result = self.series(interrupt)
+        with patch("verify_parallel_series.ATTEMPTS", 2):
+            archive, result = self.series(interrupt)
         self.assertEqual(result["reason"], "interrupted")
         self.assertEqual([item["status"] for item in result["attempts"]], ["passed", "incomplete"])
         self.assertEqual(inspect_report(archive / "attempt-01/report")["shards"], 2)
@@ -605,13 +595,14 @@ exec '{real_git}' "$@"
 
     def test_final_receipt_refuses_tampered_prior_attempt(self):
         def tamper(root, attempt, env):
-            if attempt.name == "attempt-10":
+            if attempt.name == "attempt-02":
                 earlier = attempt.parent / "attempt-01/report/chunk-0001.log"
                 earlier.write_text(earlier.read_text() + "extra content after certification\n")
             return run_driver(root, attempt, env)
 
-        _, result = self.series(tamper)
-        self.assertEqual(len(result["attempts"]), 10)
+        with patch("verify_parallel_series.ATTEMPTS", 2):
+            _, result = self.series(tamper)
+        self.assertEqual(len(result["attempts"]), 2)
         self.assertEqual(result["status"], "incomplete")
         self.assertIn("attempt evidence changed", result["reason"])
 

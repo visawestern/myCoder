@@ -62,6 +62,36 @@ class TestDefaultsGuardTests(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 guard.preference_residues(Path("/synthetic"))
 
+    def test_normal_receipt_rejects_malformed_xctest_durations(self):
+        with tempfile.TemporaryDirectory(prefix="mc-defaults-receipt-") as folder:
+            root = Path(folder)
+            log, xunit, discovery = (root / name for name in ("normal.log", "normal.xml", "list.txt"))
+            discovery.write_text(
+                "FixtureTests.Demo/testSync\nFixtureTests.Demo/testSkipped\n"
+                "FixtureTests.Demo/asyncTest()\n", encoding="utf-8",
+            )
+            xunit.write_text(
+                '<testsuites><testsuite name="TestResults" tests="1" skipped="0" failures="0" errors="0">'
+                '<testcase classname="FixtureTests.Demo" name="asyncTest()" time="0.001"/>'
+                '</testsuite></testsuites>', encoding="utf-8",
+            )
+            valid = (
+                "Test Case '-[FixtureTests.Demo testSync]' started.\n"
+                "Test Case '-[FixtureTests.Demo testSync]' passed (0.001 seconds).\n"
+                "Test Case '-[FixtureTests.Demo testSkipped]' started.\n"
+                "Test Case '-[FixtureTests.Demo testSkipped]' skipped (0.000 seconds).\n"
+            )
+            log.write_text(valid, encoding="utf-8")
+            self.assertEqual(guard.inspect_normal(log, xunit, discovery)["automatic_count"], 3)
+            for marker in ("passed (0.001", "skipped (0.000"):
+                for duration in (".", "1.2.3", "9" * 309):
+                    with self.subTest(marker=marker, duration=duration):
+                        log.write_text(valid.replace(marker, marker.split("(")[0] + "(" + duration),
+                                       encoding="utf-8")
+                        with self.assertRaisesRegex(guard.series_proof.Incomplete,
+                                                    "invalid XCTest duration"):
+                            guard.inspect_normal(log, xunit, discovery)
+
     def run_verified(self, observations, exit_codes=(0, 0)):
         output = StringIO()
         env = dict.fromkeys(guard.OPT_INS, "1")

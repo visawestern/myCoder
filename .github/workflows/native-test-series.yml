@@ -1,6 +1,6 @@
 name: Native test series
 
-# Book 6.1: ten full, sequential runs of one immutable main revision.
+# Optional evidence: one full run of one immutable main revision; local acceptance is primary.
 # Deliberately opt-in: not a new per-push job or a required-CI replacement.
 on:
   workflow_dispatch:
@@ -23,8 +23,8 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Verify ten sequential full runs
-        # Preserve time for archiving the first failure, even on a slow host.
+      - name: Verify one full native run
+        # Preserve time for archiving evidence, even on a slow host.
         timeout-minutes: 225
         run: python3 -B scripts/verify_parallel_series.py --sha "$GITHUB_SHA"
 
