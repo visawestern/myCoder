@@ -32,7 +32,6 @@ struct Round14IdentityAndResetTests {
         try Data("app".utf8).write(to: fakeAppDB)
         try Data("keep".utf8).write(to: unrelated)
 
-        let state = AppState()
         let plan = StorageResetLogic.plan(for: .appCacheOnly, homeDirectory: sandbox)
         // Execute the exact planned deletions (what resetStorage does, but
         // WITHOUT touching DatabaseManager.shared which is the real user DB).
@@ -47,7 +46,6 @@ struct Round14IdentityAndResetTests {
         for path in plan.deletesPaths {
             #expect(path.hasPrefix(sandbox.path), "plan path escapes the injected home: \(path)")
         }
-        _ = state // AppState exists only to prove no real-data access is needed
     }
 
     // MARK: - Single canonical project id (п.17/п.18)
