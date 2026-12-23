@@ -239,7 +239,7 @@ package struct UserMessageNavigator: View {
             value: .bounds
         ) { [entry.id: $0] }
         .accessibilityLabel(L.t("Your message %d", entry.ordinal))
-        .accessibilityValue(entry.preview)
+        .accessibilityValue("\(entry.preview)\n\(recordedTimeLabel(for: entry))")
     }
 
     /// Кружок номера: тело вынесено отдельно, иначе типчекер SwiftUI
@@ -282,16 +282,30 @@ package struct UserMessageNavigator: View {
             .contentShape(Circle())
     }
 
+    /// - Input: the visible navigator entry.
+    /// - Output: a label based only on the stored session index date.
+    /// - What: distinguishes the database value from an unknown time.
+    /// - Dependencies: UserMessageIndexEntry.recordedAtUTC, L.
+    private func recordedTimeLabel(for entry: UserMessageIndexEntry) -> String {
+        guard let utc = entry.recordedAtUTC else { return L.t("Database time unknown") }
+        return "\(L.t("Recorded in database (UTC)")): \(utc)"
+    }
+
     /// - Input: `entry`.
-    /// - Output: вью подсказки с превью сообщения.
-    /// - What: ограничивает 4 строками.
+    /// - Output: подсказка с датой записи в базе и превью сообщения.
+    /// - What: ограничивает превью четырьмя строками, не меняя размеры строки чата.
     /// - Dependencies: `UserMessageIndexEntry`.
     private func tooltip(for entry: UserMessageIndexEntry) -> some View {
-        Text(entry.preview)
-            .font(.system(size: 10))
-            .foregroundColor(Color.mimo.textPrimary)
-            .lineLimit(4)
-            .multilineTextAlignment(.leading)
+        VStack(alignment: .leading, spacing: 3) {
+            Text(verbatim: recordedTimeLabel(for: entry))
+                .font(.system(size: 9))
+                .foregroundColor(Color.mimo.textSecondary)
+            Text(entry.preview)
+                .font(.system(size: 10))
+                .foregroundColor(Color.mimo.textPrimary)
+                .lineLimit(4)
+                .multilineTextAlignment(.leading)
+        }
             .frame(width: 220, alignment: .leading)
             .padding(.horizontal, 9)
             .padding(.vertical, 7)

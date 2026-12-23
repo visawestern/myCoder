@@ -34,7 +34,8 @@ package enum UserMessageIndexLogic {
             result.append(UserMessageIndexEntry(
                 id: record.id,
                 ordinal: result.count + 1,
-                preview: preview
+                preview: preview,
+                recordedAt: record.recordedAt
             ))
         }
         return result
@@ -111,7 +112,8 @@ package enum UserMessageIndexLogic {
             result.append(UserMessageIndexEntry(
                 id: entry.id,
                 ordinal: result.count + 1,
-                preview: previewByID[entry.id] ?? entry.preview
+                preview: previewByID[entry.id] ?? entry.preview,
+                recordedAt: entry.recordedAt
             ))
         }
         append(trailing, previewByID: previewByID, to: &result)
@@ -157,7 +159,8 @@ package enum UserMessageIndexLogic {
                 UserMessageIndexEntry(
                     id: entry.id,
                     ordinal: index + 1,
-                    preview: entry.preview
+                    preview: entry.preview,
+                    recordedAt: entry.recordedAt
                 )
             }
     }
@@ -194,6 +197,8 @@ package enum UserMessageIndexLogic {
         to result: inout [UserMessageIndexEntry]
     ) {
         for id in ids {
+            // Live/server rows without a stored index receipt have no known
+            // database time. Message.timestamp may merely be reconstruction time.
             result.append(UserMessageIndexEntry(
                 id: id,
                 ordinal: result.count + 1,

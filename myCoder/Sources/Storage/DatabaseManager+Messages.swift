@@ -375,7 +375,7 @@ extension DatabaseManager {
     ) throws -> [UserMessageIndexRecord] {
         guard let db = db else { throw DatabaseError.notInitialized }
         let sql = """
-            SELECT id, substr(content, 1, ?), length(substr(content, 1, ?)) > ?
+            SELECT id, substr(content, 1, ?), length(substr(content, 1, ?)) > ?, created_at
             FROM messages
             WHERE session_id = ? AND role = 'user' AND content != ''
             ORDER BY created_at ASC, rowid ASC
@@ -391,7 +391,8 @@ extension DatabaseManager {
             return UserMessageIndexRecord(
                 id: id,
                 contentPrefix: prefix,
-                isTruncated: truncated
+                isTruncated: truncated,
+                recordedAt: (row[3] as? Int64).map { Date(timeIntervalSince1970: TimeInterval($0)) }
             )
         }
     }

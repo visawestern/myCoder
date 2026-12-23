@@ -153,6 +153,48 @@ struct UserMessageIndexLogicTests {
         #expect(reduced.map(\.ordinal) == [1, 2])
     }
 
+    @Test("Stored times survive preview merges and renumbering; live dates are not evidence")
+    func storedTimeSurvivesDisplayProjection() {
+        let first = Date(timeIntervalSince1970: 1_704_067_200)
+        let second = Date(timeIntervalSince1970: 1_704_067_220)
+        let index = UserMessageIndexLogic.entries(from: [
+            UserMessageIndexRecord(id: "old", contentPrefix: "Old", isTruncated: false, recordedAt: first),
+            UserMessageIndexRecord(id: "next", contentPrefix: "Next", isTruncated: false, recordedAt: second)
+        ])
+        #expect(index.map(\.recordedAt) == [first, second])
+        #expect(index.first?.recordedAtUTC == "2024-01-01T00:00:00Z")
+
+        let merged = UserMessageIndexLogic.merging(messages: [
+            Message(id: "old", role: .user, content: "Updated preview", timestamp: second),
+            Message(id: "next", role: .user, content: "Next", timestamp: first),
+            Message(id: "live", role: .user, content: "Not read from the database", timestamp: first),
+            Message(id: "reply", role: .assistant, content: "Assertion, not a request", timestamp: first)
+        ], into: index)
+        #expect(merged.map(\.id) == ["old", "next", "live"])
+        #expect(merged[0].preview == "Updated preview")
+        #expect(merged.map(\.recordedAt) == [first, second, nil])
+        #expect(merged.last?.recordedAtUTC == nil)
+        let reduced = UserMessageIndexLogic.removing(id: "old", from: merged)
+        #expect(reduced.map(\.ordinal) == [1, 2])
+        #expect(reduced.map(\.recordedAt) == [second, nil])
+
+        let invalid = UserMessageIndexEntry(id: "invalid", ordinal: 1, preview: "",
+                                            recordedAt: Date(timeIntervalSince1970: 300_000_000_000))
+        #expect(invalid.recordedAtUTC == nil)
+    }
+
+    @Test("Navigator time labels have explicit translations and distinguish an unknown time")
+    func navigatorTimeLabels() {
+        let keys = ["Recorded in database (UTC)", "Database time unknown"]
+        for key in keys {
+            let translations = AppLocalization.translations[key] ?? [:]
+            #expect(Set(translations.keys) == ["en", "ru", "es", "fr", "de", "zh", "ja", "ko", "pt", "ar"])
+            #expect(translations.values.allSatisfy { !$0.isEmpty })
+        }
+        #expect(AppLocalization.translations[keys[0]]?["ru"] == "Время в базе (UTC)")
+        #expect(AppLocalization.translations[keys[1]]?["ru"] == "Время записи неизвестно")
+    }
+
     @Test("A fresh in-memory chat can build the index from loaded messages")
     func entriesFromMessages() {
         let entries = UserMessageIndexLogic.entries(fromMessages: [

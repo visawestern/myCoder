@@ -69,6 +69,29 @@ struct MessageNavigatorOwnershipTests {
         #expect(bridge.loadMessageTail(sessionId: "does-not-exist", take: 2).isEmpty)
     }
 
+    @Test("Navigator reads actual stored times in its own chat, not assistant rows")
+    func recordedNavigatorTimesBelongToOwnUserRows() throws {
+        let (db, bridge) = try fixture()
+        let sql = try #require(db.db)
+        try db.insertMessage(id: "other-chat-user", sessionId: "chat-b", role: "user", content: "other")
+        try db.insertMessage(id: "own-assistant", sessionId: "chat-a", role: "assistant", content: "reply")
+        try sql.execute("UPDATE messages SET created_at = 80 WHERE id IN ('other-chat-user', 'own-assistant')")
+
+        let a = bridge.loadNavigatorIndex(sessionId: "chat-a")
+        #expect(a.map(\.id) == ["first", "z0", "a1", "m2", "b3"])
+        #expect(a.map(\.ordinal) == [1, 2, 3, 4, 5])
+        #expect(a.map { $0.recordedAt?.timeIntervalSince1970 } == [100, 120, 120, 120, 120])
+        #expect(a.first?.recordedAtUTC == "1970-01-01T00:01:40Z")
+
+        let b = bridge.loadNavigatorIndex(sessionId: "chat-b")
+        #expect(b.map(\.id) == ["other-chat-user"])
+        #expect(b.first?.recordedAt?.timeIntervalSince1970 == 80)
+        #expect(bridge.loadNavigatorIndex(sessionId: "does-not-exist").isEmpty)
+
+        // A later read of the same stored content sees the same value.
+        #expect(bridge.loadNavigatorIndex(sessionId: "chat-a") == a)
+    }
+
     private func fixture() throws -> (DatabaseManager, DatabaseBridge) {
         let db = DatabaseManager(inMemory: true)
         let sql = try #require(db.db)
