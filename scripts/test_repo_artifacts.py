@@ -202,8 +202,7 @@ class RepoArtifactTests(unittest.TestCase):
             self.put(path, "Synthetic documentation and format examples")
         self.commit("Ordinary docs can refer to the export format", ".gitignore", *allowed)
         self.assertEqual(self.check().returncode, 0)
-        exports = ("docs/chat_export/opencode-api.json", "docs/chat_export/.workbuddy-ai/export.json",
-                   "docs/CHAT_EXPORT/renamed.json")
+        exports = ("docs/chat_export/opencode-api.json", "docs/chat_export/.workbuddy-ai/export.json")
         for path in exports:
             self.put(path, '{"fixture": "synthetic export body must not be printed"}')
         self.assertEqual(self.git("check-ignore", exports[0]).strip(), exports[0])
@@ -253,15 +252,21 @@ class RepoArtifactTests(unittest.TestCase):
             self.put(path, "Synthetic documentation and source")
         self.commit("Neighboring documentation and source names are allowed", *allowed)
         self.assertEqual(self.check().returncode, 0)
-        for path in caches + builds:
+        # Use a repository without docs/chat_export: on case-folding volumes
+        # Git can drop the upper-case path if both spellings are staged together.
+        export = "docs/CHAT_EXPORT/renamed.json"
+        paths = caches + builds + (export,)
+        for path in paths:
             self.put(path, "synthetic marker body must not be printed")
-        self.commit("Tool and build paths with changed capitalization", *(caches + builds))
+        self.commit("Tool, build, and export paths with changed capitalization", *paths)
+        self.assertIn(export, self.git("ls-files").splitlines())
         result = self.check()
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         for path in caches:
             self.assertIn(f"локальный кэш или журнал SQLite: {path!r}", result.stderr)
         for path in builds:
             self.assertIn(f"локальный результат сборки: {path!r}", result.stderr)
+        self.assertIn(f"локальная выгрузка чата: {export!r}", result.stderr)
         for path in allowed:
             self.assertNotIn(path, result.stderr)
         self.assertNotIn("synthetic marker body", result.stdout + result.stderr)

@@ -237,11 +237,33 @@ struct SidebarWorkspaceLogicTests {
             return
         }
         // Цифра количества чатов убрана по прямому требованию владельца.
-        #expect(!section.contains("workspaceSessions.count)"))
+        #expect(section.range(of: #"\bworkspaceSessions\s*\.\s*count\b"#, options: .regularExpression) == nil)
         #expect(chevron.lowerBound < avatar.lowerBound)
         // Pin lives outside any hover-only condition.
         #expect(!section.contains("if isPinned || isHovered"))
         #expect(section.contains("Image(systemName: isPinned ? \"pin.fill\" : \"pin\")"))
         #expect(section.contains("accessibilityIdentifier(\"sidebar.pinProject\")"))
+        // Check that the pin has the avatar's surrounding brace depth, not just
+        // that its strings are present under some conditional. This is a lexical
+        // guard for this row, not a substitute for mounting the SwiftUI view.
+        let pinButton = try #require(section.range(of: "Button(action: { appState.toggleSidebarPin("))
+        guard avatar.upperBound < pinButton.lowerBound else {
+            Issue.record("project pin must follow the avatar")
+            return
+        }
+        let between = section[avatar.upperBound..<pinButton.lowerBound]
+        #expect(try pinBraceDepth(in: between) == 0)
+    }
+
+    private func pinBraceDepth(in text: Substring) throws -> Int {
+        // Ignore braces in ordinary comments and quoted strings.
+        let tokens = try Regex(#"//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|[{}]"#)
+        return text.matches(of: tokens).reduce(into: 0) { depth, match in
+            switch text[match.range] {
+            case "{": depth += 1
+            case "}": depth -= 1
+            default: break
+            }
+        }
     }
 }

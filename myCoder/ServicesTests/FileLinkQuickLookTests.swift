@@ -17,6 +17,10 @@ struct FileLinkQuickLookTests {
         #expect(ChatFileLinkLogic.plainFilePath("mycoder-file:/Users/a/p/README.md") == "/Users/a/p/README.md")
         #expect(ChatFileLinkLogic.plainFilePath("file:///Users/a/p/My%20File.md") == "/Users/a/p/My File.md")
         #expect(ChatFileLinkLogic.plainFilePath("/Users/a/p/x.swift") == "/Users/a/p/x.swift")
+        #expect(ChatFileLinkLogic.plainFilePath("mycoder-file:/fixtures/Name%20With%20Spaces.md")
+            == "/fixtures/Name With Spaces.md")
+        #expect(ChatFileLinkLogic.plainFilePath("/fixtures/Name%20With%20Spaces.md")
+            == "/fixtures/Name%20With%20Spaces.md")
     }
 
     /// - Input: markdown-ссылка `mycoder-file:` на существующий файл.

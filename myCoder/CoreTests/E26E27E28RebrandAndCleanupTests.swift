@@ -39,7 +39,12 @@ struct E26E27E28RebrandAndCleanupTests {
     @Test("workspace overview sheet is not titled 'Workspaces'")
     func overviewSheetNotTitledWorkspaces() throws {
         let s = try RepoRoot.sidebarSourceText
-        #expect(!s.contains("Text(\"Workspaces\")"),
+        // Match the first header inside the actual sheet, not a title elsewhere in the sidebar.
+        let title = #"(?ms)\bstruct\s+WorkspacesOverviewSheet\s*:\s*View\s*\{(?:(?!^}|\bHStack\b).)*\bHStack\s*\{\s*Text\s*\(\s*L\.t\s*\(\s*AppLocalizationKey\.locOverview\s*\)\s*\)"#
+        #expect(s.range(of: title, options: .regularExpression) != nil,
+                "WorkspacesOverviewSheet should display the localized Overview title")
+        let oldTitle = #"\bText\s*\(\s*"Workspaces"\s*\)"#
+        #expect(s.range(of: oldTitle, options: .regularExpression) == nil,
                 "SidebarView still titles the overview sheet 'Workspaces'")
     }
 
