@@ -152,6 +152,79 @@ struct SkillCatalogManualBrowseTests {
         #expect(emptyPage.pageIndex == 0 && emptyPage.pageCount == 0)
     }
 
+    @Test("The visible stored page stays coherent with explicit search and navigation")
+    func cachedReferencePage() {
+        let inventory = SkillCatalogManualInventory(skills: syntheticRecords(20_000),
+                                                    updatedAt: "fixture-date")
+        var state = SkillCatalogManualBrowseState(inventory: inventory)
+        let initial = state.revision
+        let first = state.page
+        #expect(first.totalMatches == 20_000 && first.cards.count == 100)
+        #expect(first == inventory.page(for: state.selection))
+
+        state.setQuery("")
+        state.setCategory(nil)
+        state.selectPage(0, presentedRevision: initial)
+        #expect(state.revision == initial && state.page == first)
+
+        state.selectPage(8, presentedRevision: initial)
+        #expect(state.page.pageIndex == 8 && state.page.firstDisplayed == 801)
+        let oldControls = state.revision
+        state.setQuery("SwiftUI macOS")
+        let filtered = state.page
+        #expect(filtered.totalMatches == 6_667 && filtered.pageIndex == 0)
+        #expect(filtered.cards.map(\.id) == (0..<100).map { "fixture-\($0 * 3)" })
+        #expect(state.selection.pageIndex == 0 && state.page == inventory.page(for: state.selection))
+
+        let filteredRevision = state.revision
+        state.selectPage(9, presentedRevision: oldControls)
+        state.setQuery("SwiftUI macOS")
+        #expect(state.page == filtered && state.revision == filteredRevision)
+        state.selectPage(1, presentedRevision: filteredRevision)
+        #expect(state.page.pageIndex == 1 && state.page == inventory.page(for: state.selection))
+        #expect(state.page.cards.first?.id == "fixture-300")
+        let oldFilteredControls = state.revision
+        state.setCategory("Web")
+        #expect(state.page.totalMatches == 0 && state.page.cards.isEmpty)
+        let emptyPageRevision = state.revision
+        state.selectPage(5, presentedRevision: oldFilteredControls)
+        #expect(state.revision == emptyPageRevision && state.page.totalMatches == 0)
+        state.setQuery("")
+        #expect(state.page.totalMatches == 13_333 && state.page.pageIndex == 0)
+        #expect(state.page.cards.first?.id == "fixture-1")
+        #expect(state.page == inventory.page(for: state.selection))
+    }
+
+    @Test("Replacing inventory never reuses an earlier visible page or navigation revision")
+    func replacedReferenceInventory() {
+        let previous = SkillCatalogManualInventory(skills: syntheticRecords(200))
+        var state = SkillCatalogManualBrowseState(inventory: previous)
+        let previousControls = state.revision
+        state.selectPage(1, presentedRevision: previousControls)
+        let lastOldControls = state.revision
+
+        let replacement = SkillCatalogManualInventory(skills: entries + syntheticRecords(200))
+        state = SkillCatalogManualBrowseState(inventory: replacement)
+        #expect(state.page.totalMatches == 204 && state.page.pageCount == 3)
+        #expect(Array(state.page.cards.prefix(4)).map(\.id) == entries.map(\.id))
+        let unknown = state.page.cards.first { $0.id == "unclassified" }
+        #expect(unknown != nil && unknown?.provenance.version == nil)
+        #expect(unknown?.provenance.declaredSource == nil)
+        let replacementRevision = state.revision
+        // Page 1 would be valid in the new inventory; rejecting it actually
+        // demonstrates the stale-inventory receipt rather than a page clamp.
+        state.selectPage(1, presentedRevision: previousControls)
+        state.selectPage(1, presentedRevision: lastOldControls)
+        #expect(state.revision == replacementRevision && state.page.pageIndex == 0)
+        state.selectPage(Int.max, presentedRevision: replacementRevision)
+        #expect(state.page.pageIndex == 2 && state.page.totalMatches == 204)
+        #expect(state.page.cards.map(\.id) == (196..<200).map { "fixture-\($0)" })
+        #expect(state.page.firstDisplayed == 201 && state.page.lastDisplayed == 204)
+        state.setQuery("missing")
+        #expect(state.page.cards.isEmpty && state.page.totalMatches == 0)
+        #expect(state.page.pageCount == 0 && state.page.firstDisplayed == 0)
+    }
+
     private func syntheticRecords(_ size: Int) -> [CatalogSkillItem] {
         (0..<size).map { index in
             CatalogSkillItem(

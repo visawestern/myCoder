@@ -169,6 +169,9 @@ package struct SkillCatalogManualInventory {
     package func page(for selection: SkillCatalogManualBrowseSelection) -> SkillCatalogManualPage {
         let words = selection.query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
         let requested = max(0, selection.pageIndex)
+        if words.isEmpty, selection.category == nil {
+            return unfilteredPage(requested: requested)
+        }
         var requestedCards: [SkillCatalogReferenceCard] = []
         var trailingCards: [SkillCatalogReferenceCard] = []
         requestedCards.reserveCapacity(Self.pageSize)
@@ -187,6 +190,20 @@ package struct SkillCatalogManualInventory {
                                       totalMatches: count, pageIndex: canonical, pageCount: pageCount)
     }
 
+    /// - Input: zero-based page for the unfiltered inventory.
+    /// - Output: the ordered slice and exact count without a filter scan.
+    /// - What: avoids traversing every card for unfiltered page navigation.
+    /// - Dependencies: Array and pageSize.
+    private func unfilteredPage(requested: Int) -> SkillCatalogManualPage {
+        let count = validCards.count
+        let pageCount = count == 0 ? 0 : (count - 1) / Self.pageSize + 1
+        let canonical = min(requested, pageCount > 0 ? pageCount - 1 : 0)
+        let start = canonical * Self.pageSize
+        let end = start + min(Self.pageSize, count - start)
+        return SkillCatalogManualPage(cards: Array(validCards[start..<end]),
+                                      totalMatches: count, pageIndex: canonical, pageCount: pageCount)
+    }
+
     /// - Input: a compact reference card, user's query words and optional category.
     /// - Output: whether the card matches every word and the exact category.
     /// - What: preserves the manual case-insensitive descriptive filter.
@@ -197,6 +214,66 @@ package struct SkillCatalogManualInventory {
         let fields = [card.id, card.name, card.description, card.category ?? "",
                       card.provenance.version ?? "", card.provenance.declaredSource ?? ""]
         return SkillCatalogManualBrowseLogic.matchesWords(words, fields: fields)
+    }
+}
+
+/// A single manual browser owns one immutable inventory and its current page.
+/// Rendering reads the stored page instead of rescanning the inventory.
+/// No background retrieval, prefetching, all-matches cache or persistent state.
+package struct SkillCatalogManualBrowseState {
+    package let inventory: SkillCatalogManualInventory
+    package private(set) var selection: SkillCatalogManualBrowseSelection
+    package private(set) var page: SkillCatalogManualPage
+    package private(set) var revision = UUID()
+
+    package init(inventory: SkillCatalogManualInventory) {
+        self.inventory = inventory
+        let selection = SkillCatalogManualBrowseSelection()
+        self.selection = selection
+        page = inventory.page(for: selection)
+    }
+
+    /// - Input: directly typed human search text.
+    /// - Output: a coherent selection and visible page.
+    /// - What: updates only when the typed input differs.
+    /// - Dependencies: SkillCatalogManualBrowseSelection.
+    package mutating func setQuery(_ value: String) {
+        var next = selection
+        next.setQuery(value)
+        publish(next)
+    }
+
+    /// - Input: the manually chosen category.
+    /// - Output: a coherent selection and visible page.
+    /// - What: updates only when the exact category differs.
+    /// - Dependencies: SkillCatalogManualBrowseSelection.
+    package mutating func setCategory(_ value: String?) {
+        var next = selection
+        next.setCategory(value)
+        publish(next)
+    }
+
+    /// - Input: requested page and revision of the rendered page controls.
+    /// - Output: bounded page for the same filter and inventory.
+    /// - What: ignores an outdated button action after the query or inventory changes.
+    /// - Dependencies: SkillCatalogManualPage.
+    package mutating func selectPage(_ requested: Int, presentedRevision: UUID) {
+        guard revision == presentedRevision else { return }
+        var next = selection
+        next.selectPage(requested, pageCount: page.pageCount)
+        publish(next)
+    }
+
+    /// - Input: the requested selection.
+    /// - Output: a page and revision for the actual current selection.
+    /// - What: identical selections do not trigger another scan.
+    /// - Dependencies: SkillCatalogManualInventory.page.
+    private mutating func publish(_ next: SkillCatalogManualBrowseSelection) {
+        guard next != selection else { return }
+        let result = inventory.page(for: next)
+        selection = next
+        page = result
+        revision = UUID()
     }
 }
 

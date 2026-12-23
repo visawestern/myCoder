@@ -5,9 +5,8 @@ import MyCoderStorage
 /// Read-only reference cards from the Storage resource bundle.
 /// No management rows, dependency probes, installed skill files or source links.
 package struct SkillCatalogReferenceView: View {
-    @State private var inventory: SkillCatalogManualInventory?
+    @State private var browser: SkillCatalogManualBrowseState?
     @State private var unavailable = false
-    @State private var selection = SkillCatalogManualBrowseSelection()
 
     package var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -19,8 +18,8 @@ package struct SkillCatalogReferenceView: View {
                 Text(L.t(.locSkillCatalogReferenceUnavailable))
                     .interfaceFont(size: 12)
                     .foregroundColor(Color.mimo.error)
-            } else if let inventory {
-                browse(inventory)
+            } else if let browser {
+                browse(browser)
             } else {
                 ProgressView()
                     .controlSize(.small)
@@ -29,19 +28,20 @@ package struct SkillCatalogReferenceView: View {
         .onAppear(perform: load)
     }
 
-    /// - Input: the compact, validated catalogue projection.
+    /// - Input: the current manual browser and its already calculated reference page.
     /// - Output: manual search/category, stable match count and one bounded page.
-    /// - What: the user navigates reference pages explicitly; filters reset page index.
-    /// - Dependencies: SkillCatalogManualInventory, AppLocalizationKey.
-    private func browse(_ inventory: SkillCatalogManualInventory) -> some View {
-        let page = inventory.page(for: selection)
+    /// - What: redraws do not perform searches; explicit filter changes reset page index.
+    /// - Dependencies: SkillCatalogManualBrowseState, AppLocalizationKey.
+    private func browse(_ state: SkillCatalogManualBrowseState) -> some View {
+        let inventory = state.inventory
+        let page = state.page
         return VStack(alignment: .leading, spacing: 8) {
             TextField(L.t(.locSearchSkills), text: Binding(
-                get: { selection.query }, set: { selection.setQuery($0) }
+                get: { browser?.selection.query ?? "" }, set: { browser?.setQuery($0) }
             ))
             .zcodeTextFieldStyle()
             Picker(L.t(.locSkillCatalogCategory), selection: Binding(
-                get: { selection.category }, set: { selection.setCategory($0) }
+                get: { browser?.selection.category }, set: { browser?.setCategory($0) }
             )) {
                 Text(L.t(.locAll)).tag(Optional<String>.none)
                 ForEach(inventory.categories, id: \.self) { value in
@@ -70,7 +70,7 @@ package struct SkillCatalogReferenceView: View {
                     .interfaceFont(size: 12)
                     .foregroundColor(Color.mimo.textSecondary)
             } else {
-                pageControls(page)
+                pageControls(page, presentedRevision: state.revision)
                 LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach(page.cards) { skill in
                         referenceCard(skill)
@@ -80,18 +80,18 @@ package struct SkillCatalogReferenceView: View {
         }
     }
 
-    /// - Input: the currently presented reference slice and total count.
+    /// - Input: the presented reference slice, count and its local revision.
     /// - Output: explicit local navigation buttons and displayed range.
-    /// - What: changes only the in-memory page position when requested by the user.
-    /// - Dependencies: SkillCatalogManualBrowseSelection, AppLocalizationKey.
-    private func pageControls(_ page: SkillCatalogManualPage) -> some View {
+    /// - What: navigates only while these controls still represent the current page.
+    /// - Dependencies: SkillCatalogManualBrowseState, AppLocalizationKey.
+    private func pageControls(_ page: SkillCatalogManualPage, presentedRevision: UUID) -> some View {
         let range = L.t(.locSkillCatalogPageRange)
             .replacingOccurrences(of: "{0}", with: String(page.firstDisplayed))
             .replacingOccurrences(of: "{1}", with: String(page.lastDisplayed))
             .replacingOccurrences(of: "{2}", with: String(page.totalMatches))
         return HStack(spacing: 10) {
             Button(L.t(.locSkillCatalogPreviousPage)) {
-                selection.selectPage(page.pageIndex - 1, pageCount: page.pageCount)
+                browser?.selectPage(page.pageIndex - 1, presentedRevision: presentedRevision)
             }
             .disabled(page.pageIndex == 0)
             Text(verbatim: range)
@@ -99,7 +99,7 @@ package struct SkillCatalogReferenceView: View {
                 .foregroundColor(Color.mimo.textSecondary)
             Spacer(minLength: 0)
             Button(L.t(.locSkillCatalogNextPage)) {
-                selection.selectPage(page.pageIndex + 1, pageCount: page.pageCount)
+                browser?.selectPage(page.pageIndex + 1, presentedRevision: presentedRevision)
             }
             .disabled(page.pageIndex + 1 >= page.pageCount)
         }
@@ -145,11 +145,11 @@ package struct SkillCatalogReferenceView: View {
     ///   bundle fallback, user directories, dependency checks or error logging.
     /// - Dependencies: AgentResourceCatalog.catalogBundle, AgentResourceCatalog.load(from:).
     private func load() {
-        inventory = nil
+        browser = nil
         unavailable = true
         guard let decoded = SkillCatalogReferenceBundleLogic.read(AgentResourceCatalog.catalogBundle) else { return }
-        selection = SkillCatalogManualBrowseSelection()
-        inventory = SkillCatalogManualInventory(skills: decoded.skills, updatedAt: decoded.updatedAt)
+        let inventory = SkillCatalogManualInventory(skills: decoded.skills, updatedAt: decoded.updatedAt)
+        browser = SkillCatalogManualBrowseState(inventory: inventory)
         unavailable = false
     }
 }
