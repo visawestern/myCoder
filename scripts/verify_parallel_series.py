@@ -157,9 +157,10 @@ def check_xml(path, expected):
     actual = Counter()
     skipped = set()
     for case in suite:
-        owner = case.get("classname", "").split(".")
+        classname = case.get("classname", "")
+        owner = classname.split(".")
         name = case.get("name")
-        if case.tag != "testcase" or not all(owner) or not name or "/" in name:
+        if case.tag != "testcase" or not all(owner) or "/" in classname or not name or "/" in name:
             raise Incomplete(f"invalid xUnit case: {path.name}")
         identity = owner[0] + "." + "/".join([*owner[1:], name])
         actual[identity] += 1

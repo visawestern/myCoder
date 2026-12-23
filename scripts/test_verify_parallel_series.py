@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from verify_parallel_series import (
-    check_checkout, execute_series, Incomplete, inspect_report, recheck_archive, run_driver,
+    check_checkout, check_xml, execute_series, Incomplete, inspect_report, recheck_archive, run_driver,
 )
 
 
@@ -107,6 +107,23 @@ else:
     assert os.environ.get("WATCHDOG_SERIES_SWIFT_XUNIT") == "0"
 print("watchdog: command exited code=0 elapsed=0s")
 """
+
+
+class SwiftXUnitTests(unittest.TestCase):
+    def test_nested_classname_cannot_alias_a_slash(self):
+        with tempfile.TemporaryDirectory(prefix="mycoder-series-xunit-") as scratch:
+            xml = Path(scratch) / "nested.xml"
+            expected = ["FixtureTests.Outer/Nested/Extra/asyncTest()"]
+            valid = (
+                '<testsuites><testsuite name="TestResults" tests="1" skipped="0" failures="0" errors="0">'
+                '<testcase classname="FixtureTests.Outer.Nested.Extra" name="asyncTest()" time="0.001"/>'
+                '</testsuite></testsuites>'
+            )
+            xml.write_text(valid, encoding="utf-8")
+            self.assertEqual(check_xml(xml, expected), set())
+            xml.write_text(valid.replace(".Nested.Extra", ".Nested/Extra"), encoding="utf-8")
+            with self.assertRaisesRegex(Incomplete, "invalid xUnit case"):
+                check_xml(xml, expected)
 
 
 class ParallelSeriesTests(unittest.TestCase):
