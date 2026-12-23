@@ -6,14 +6,23 @@ import MyCoderCore
 /// rows of their own.
 extension DatabaseBridge {
 
+    package typealias SessionTreeSnapshot = (roots: [ChatSession], childrenByParentID: [String: [ChatSession]])
+
     /// - Input: projectId
     /// - Output: roots + children by parent
     /// - What: one project read split into a chat tree
     /// - Dependencies: DatabaseManager.getSessionsByProject, sessionTree
-    package func loadSessionTree(projectId: String)
-        -> (roots: [ChatSession], childrenByParentID: [String: [ChatSession]]) {
+    package func loadSessionTree(projectId: String) -> SessionTreeSnapshot {
+        readProjectSessionTree(projectId: projectId) ?? ([], [:])
+    }
+
+    /// - Input: project ID or path.
+    /// - Output: a full tree or nil if unavailable.
+    /// - What: distinguishes an empty tree from a failed read for the startup cache.
+    /// - Dependencies: DatabaseManager.getSessionsByProject, sessionTree.
+    package func readProjectSessionTree(projectId: String) -> SessionTreeSnapshot? {
         let normalizedProjectPath = ChatSession.normalizedPath(projectId)
-        guard !normalizedProjectPath.isEmpty else { return ([], [:]) }
+        guard !normalizedProjectPath.isEmpty else { return nil }
         do {
             let records = try db.getSessionsByProject(
                 projectId: normalizedProjectPath,
@@ -22,7 +31,7 @@ extension DatabaseBridge {
             return sessionTree(from: records)
         } catch {
            AppLog.append("❌ Failed to load the session tree from the program database: \(error)")
-            return ([], [:])
+            return nil
         }
     }
 

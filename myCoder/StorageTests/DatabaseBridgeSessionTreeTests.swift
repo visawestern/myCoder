@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import Synchronization
 @testable import MyCoderCore
 @testable import MyCoderStorage
 
@@ -39,6 +40,34 @@ struct DatabaseBridgeSessionTreeTests {
         #expect(!tree.roots.contains { $0.parentSessionID != nil })
     }
 
+    @Test("One project list read retains the mounted sidebar tree without including a different project")
+    func readsOnlyRequestedProjectTree() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let project = ChatSession.normalizedPath(home.appendingPathComponent("owner").path)
+        let foreign = ChatSession.normalizedPath(home.appendingPathComponent("foreign").path)
+        let bridge = DatabaseBridge(db: .createInMemory(), projectHomeDirectory: home)
+        try bridge.db.insertSession(id: "root", projectId: project, title: "Root", directory: project)
+        try bridge.db.insertSession(id: "child", projectId: project, title: "Child",
+                                    directory: project, parentSessionId: "root")
+        try bridge.db.insertSession(id: "orphan", projectId: project, title: "Orphan",
+                                    directory: project, parentSessionId: "absent")
+        try bridge.db.insertSession(id: "empty-parent", projectId: project, title: "Older root",
+                                    directory: project, parentSessionId: "")
+        try bridge.db.insertSession(id: "foreign", projectId: foreign, title: "Foreign", directory: foreign)
+
+        let connection = try #require(bridge.db.db)
+        let projectReads = ProjectListReadCounter()
+        connection.trace(projectReads.record)
+        defer { connection.trace(nil) }
+
+        let tree = try #require(bridge.readProjectSessionTree(projectId: project))
+        #expect(projectReads.value == 1)
+        #expect(Set(tree.roots.map(\.id)) == ["root", "empty-parent"])
+        #expect(tree.roots.filter { $0.parentSessionID == nil }.map(\.id) == ["root"])
+        #expect(tree.childrenByParentID["root"]?.map(\.id) == ["child"])
+        #expect(tree.childrenByParentID["absent"]?.map(\.id) == ["orphan"])
+    }
+
     @Test("Проект без субагентов даёт пустой словарь детей")
     func projectWithoutChildren() throws {
         let projectPath = try makeTempProjectDir()
@@ -51,5 +80,20 @@ struct DatabaseBridgeSessionTreeTests {
         let tree = bridge.loadSessionTree(projectId: projectPath)
         #expect(tree.roots.map(\.id) == [id])
         #expect(tree.childrenByParentID.isEmpty)
+    }
+}
+
+/// SQLite may invoke the trace outside the test's main actor.
+private final class ProjectListReadCounter: Sendable {
+    private let count = Mutex(0)
+
+    var value: Int { count.withLock { $0 } }
+
+    func record(_ sql: String) {
+        let query = sql.lowercased()
+        if query.hasPrefix("select "), query.contains("from \"sessions\""),
+           query.contains("where"), query.contains("order by"), query.contains("\"project_id\"") {
+            count.withLock { $0 += 1 }
+        }
     }
 }

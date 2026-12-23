@@ -31,7 +31,8 @@ extension AppState {
             || workspaces.contains(where: { $0.id == workspace.id && $0.path == workspace.path }) {
             // The project loader already merges the stored standalone rows.
             let visit = tabs.workspaceSelectionGeneration
-            await loadSessionsFromDatabase(projectId: workspace.id, selectionGeneration: visit)
+            await loadSessionsFromDatabase(projectId: workspace.id, selectionGeneration: visit,
+                                           seedSidebarTree: true)
         } else {
             // Fresh start, or a selection no longer present in the registry.
             loadStandaloneSessionsIntoState()
@@ -69,11 +70,12 @@ extension AppState {
     
     /// Загрузить сессии проекта из БД
     @MainActor
-    /// - Input: project ID or path, plus the optional selection that scheduled the load.
+    /// - Input: project ID or path, optional selection receipt, and whether startup needs the sidebar tree.
     /// - Output: none.
     /// - What: refreshes the current workspace without overwriting it with a stale projection.
     /// - Dependencies: DatabaseBridge, WorkspaceSelectionLogic, WorkspaceTask.
-    package func loadSessionsFromDatabase(projectId: String, selectionGeneration: UUID? = nil) async {
+    package func loadSessionsFromDatabase(projectId: String, selectionGeneration: UUID? = nil,
+                                          seedSidebarTree: Bool = false) async {
         let visit = tabs.workspaceSelectionGeneration
         if let selectionGeneration, selectionGeneration != visit { return }
 
@@ -96,7 +98,40 @@ extension AppState {
               WorkspaceSelectionLogic.shouldApplyLoadedSessions(
                   selectedID: selectedWorkspace?.id, loadedID: targetWorkspace.id
               ) else { return }
-        let loadedSessions = db.loadSessions(projectId: targetWorkspace.path)
+        // The restored project's sidebar mounts next. Seed its complete
+        // display tree from the same read instead of querying its roots again.
+        let sidebarTree: DatabaseBridge.SessionTreeSnapshot?
+        let loadedSessions: [ChatSession]
+        if seedSidebarTree {
+            guard let tree = db.readProjectSessionTree(projectId: targetWorkspace.path) else {
+                // A failed read is not an empty project. Retain displayed
+                // roots only when both the current project cache and the row
+                // directory identify this owner. A first failed visit must
+                // not inherit the previous project's displayed sessions.
+                guard tabs.workspaceSelectionGeneration == visit else { return }
+                let knownIDs = Set((sidebarProjectSessions[targetWorkspace.id] ?? []).filter {
+                    $0.parentSessionID == nil && $0.belongs(to: targetWorkspace)
+                }.map(\.id))
+                let displayed = sessions
+                let retained = displayed.filter { session in
+                    session.parentSessionID == nil && (
+                        session.directory == ChatSession.standaloneProjectKey
+                            || (knownIDs.contains(session.id) && session.belongs(to: targetWorkspace))
+                    )
+                }
+                if retained.count != displayed.count {
+                    sessions = retained
+                }
+                guard tabs.workspaceSelectionGeneration == visit else { return }
+                loadStandaloneSessionsIntoState()
+                return
+            }
+            sidebarTree = tree
+            loadedSessions = tree.roots.filter { $0.parentSessionID == nil }
+        } else {
+            sidebarTree = nil
+            loadedSessions = db.loadSessions(projectId: targetWorkspace.path)
+        }
 
         // Audit 2026-09-09: this used to REPLACE the whole list, wiping the
         // standalone (workspace-less) chats loaded at init — after every
@@ -115,8 +150,12 @@ extension AppState {
         // Keep the sidebar tree cache in sync: the selected project's chats
         // are already loaded, and the project-less chats live in the global
         // store (F71).
-        self.updateSidebarSessions(projectID: targetWorkspace.id, sessions: loadedSessions)
+        self.updateSidebarSessions(projectID: targetWorkspace.id, sessions: sidebarTree?.roots ?? loadedSessions)
         guard tabs.workspaceSelectionGeneration == visit else { return }
+        if let sidebarTree {
+            sidebar.projectChildrenByPath[targetWorkspace.path] = sidebarTree.childrenByParentID
+            guard tabs.workspaceSelectionGeneration == visit else { return }
+        }
         self.updateSidebarProjectlessSessions(standalone)
 
         // Convert sessions only while the original workspace still owns this projection.

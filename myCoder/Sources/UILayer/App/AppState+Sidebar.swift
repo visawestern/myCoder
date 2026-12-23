@@ -117,17 +117,18 @@ extension AppState {
     /// read also fills the sub-agent children cache, so a chat with children
     /// can show its disclosure immediately.
     /// - Input: workspace, force
-    /// - Output: none
+    /// - Output: the pending fill, or nil when the tree is already cached.
     /// - What: one project read fills chats and sub-agent children
-    /// - Dependencies: DatabaseBridge.loadSessionTree, SidebarState
+    /// - Dependencies: DatabaseBridge.readProjectSessionTree, SidebarState
     @MainActor
-    package func loadSidebarSessions(for workspace: Workspace, force: Bool = false) {
+    @discardableResult
+    package func loadSidebarSessions(for workspace: Workspace, force: Bool = false) -> Task<Void, Never>? {
         let path = workspace.path
         let id = workspace.id
-        guard force || sidebarProjectSessions[id] == nil || sidebar.projectChildrenByPath[path] == nil else { return }
-        Task { @MainActor in
+        guard force || sidebarProjectSessions[id] == nil || sidebar.projectChildrenByPath[path] == nil else { return nil }
+        return Task { @MainActor in
             guard force || sidebarProjectSessions[id] == nil || sidebar.projectChildrenByPath[path] == nil else { return }
-            let tree = databaseBridge.loadSessionTree(projectId: path)
+            guard let tree = databaseBridge.readProjectSessionTree(projectId: path) else { return }
             sidebarProjectSessions[id] = tree.roots
             // Absence in a complete read removes the old disclosure; never
             // merge a new owner's snapshot into another project's children.
