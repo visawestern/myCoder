@@ -28,13 +28,12 @@ struct StorageResetLogicTests {
             projectPaths: ["/work/alpha", "/work/beta"]
         )
         #expect(plan.scope == .fullDatabase)
-        #expect(plan.deletesPaths.contains("/home/user/.mycoder/mycoder.db"))
-        #expect(plan.deletesPaths.contains("/home/user/.mycoder/projects.json"))
-        #expect(plan.deletesPaths.contains("/home/user/.mycoder/projects"))
-        // Директива 2026-11-14: БАЗА ОДНА. Per-project БД не перечисляются
-        // и не очищаются отдельными файлами.
-        #expect(!plan.deletesPaths.contains("/work/alpha/.mycoder/project.db"))
-        #expect(!plan.deletesPaths.contains("/work/beta/.mycoder/project.db"))
+        let expected: Set<String> = [
+            "/home/user/.mycoder/mycoder.db",
+            "/home/user/.mycoder/projects.json",
+            "/home/user/.mycoder/projects",
+        ]
+        #expect(Set(plan.deletesPaths) == expected)
         #expect(plan.deletesPaths.count == Set(plan.deletesPaths).count)
     }
 

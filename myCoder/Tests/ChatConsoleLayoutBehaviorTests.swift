@@ -80,4 +80,39 @@ struct ChatConsoleLayoutBehaviorTests {
         layout.consoleVisible = initial == .console
         return layout
     }
+
+    @Test("Изолированные раскладки восстанавливают только свои настройки")
+    func restoreKeepsNamedDomainsSeparate() {
+        withTestDefaults("console-layout-isolation") { firstDefaults in
+            withTestDefaults("console-layout-isolation") { secondDefaults in
+                firstDefaults.set(ConsolePlacement.bottomPanel.rawValue, forKey: LayoutState.consolePlacementKey)
+                firstDefaults.set(true, forKey: LayoutState.showGoalKey)
+                secondDefaults.set(ConsolePlacement.rightSidebar.rawValue, forKey: LayoutState.consolePlacementKey)
+                secondDefaults.set(false, forKey: LayoutState.showGoalKey)
+
+                let first = LayoutState(defaults: firstDefaults)
+                let second = LayoutState(defaults: secondDefaults)
+                first.restore()
+                second.restore()
+                #expect(first.consolePlacement == .bottomPanel)
+                #expect(first.showGoal)
+                #expect(second.consolePlacement == .rightSidebar)
+                #expect(!second.showGoal)
+
+                first.consolePlacement = .rightSidebar
+                first.showGoal = false
+                second.consolePlacement = .bottomPanel
+                second.showGoal = true
+
+                let firstReopened = LayoutState(defaults: firstDefaults)
+                let secondReopened = LayoutState(defaults: secondDefaults)
+                firstReopened.restore()
+                secondReopened.restore()
+                #expect(firstReopened.consolePlacement == .rightSidebar)
+                #expect(!firstReopened.showGoal)
+                #expect(secondReopened.consolePlacement == .bottomPanel)
+                #expect(secondReopened.showGoal)
+            }
+        }
+    }
 }
