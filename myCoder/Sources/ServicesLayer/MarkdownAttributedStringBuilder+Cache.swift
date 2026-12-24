@@ -70,8 +70,25 @@ extension MarkdownAttributedStringBuilder {
         ).attributed
     }
 
+    /// - Input: the current explicit render profile.
+    /// - Output: attributed text and its exact cache key, from one lookup.
+    /// - What: lets a detached view carry the profile actually rendered rather
+    ///   than the obsolete profile from its initial creation.
+    /// - Dependencies: cachedBuildWithStatus.
+    package static func cachedBuildWithKey(
+        text: String, fontSize: CGFloat, textColor: Color, projectRoot: String?,
+        codeSettings: CodeDisplaySettings, isLightInterface: Bool, appThemeOverride: AppTheme?
+    ) -> (attributed: NSAttributedString, key: RenderKey) {
+        let built = cachedBuildWithStatus(
+            text: text, fontSize: fontSize, textColor: textColor,
+            projectRoot: projectRoot, codeSettings: codeSettings,
+            isLightInterface: isLightInterface, appThemeOverride: appThemeOverride
+        )
+        return (built.attributed, built.key)
+    }
+
     /// - Input: те же параметры рендера, что у `cachedBuild`.
-    /// - Output: пара «строка» и «было ли попадание в кэш».
+    /// - Output: строка, попадание в кэш и точный профиль.
     /// - What: ищет ключ в кэше, иначе строит, учитывает статистику и кладёт в кэш с вытеснением.
     /// - Dependencies: `key`, `cacheLock`, `cache`, `stats`, `build`, `CacheState.evictRendersIfNeeded`.
     private static func cachedBuildWithStatus(
@@ -82,7 +99,7 @@ extension MarkdownAttributedStringBuilder {
         codeSettings: CodeDisplaySettings,
         isLightInterface: Bool,
         appThemeOverride: AppTheme? = nil
-    ) -> (attributed: NSAttributedString, wasHit: Bool) {
+    ) -> (attributed: NSAttributedString, wasHit: Bool, key: RenderKey) {
         let renderKey = key(
             text: text,
             fontSize: fontSize,
@@ -101,7 +118,7 @@ extension MarkdownAttributedStringBuilder {
             state.stats.cacheMisses += 1
             return (nil, state.generation)
         }
-        if let cached = lookup.hit { return (cached, true) }
+        if let cached = lookup.hit { return (cached, true, renderKey) }
 
         let started = DispatchTime.now().uptimeNanoseconds
         let built = render(
@@ -128,7 +145,7 @@ extension MarkdownAttributedStringBuilder {
             state.cacheCharacters += length
             state.evictRendersIfNeeded()
         }
-        return (built, false)
+        return (built, false, renderKey)
     }
 
     /// Pre-render the prose segments of large messages right after history

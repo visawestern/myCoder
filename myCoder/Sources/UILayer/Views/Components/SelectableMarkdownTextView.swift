@@ -53,6 +53,7 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
     @Environment(\.colorScheme) private var colorScheme
     /// Пул текстовых view окна; без контейнера view создаются заново.
     @Environment(AppUIServices.self) private var uiServices: AppUIServices?
+    @Environment(\.passiveTextPoolOwnerID) private var passivePoolOwnerID
 
     private var scaledFontSize: CGFloat {
         InterfaceTypography.scaled(fontSize, scale: interfaceFontScale)
@@ -90,9 +91,10 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
         // Переиспользуем готовый view с сохранённой TextKit-раскладкой
         // (пул). Если свободного нет — создаём новый.
         let pool = uiServices?.textViewPool
-        let textView = pool?.dequeue(key: renderKey) ?? PathClickTextView()
+        let textView = pool?.dequeue(key: renderKey, owner: passivePoolOwnerID) ?? PathClickTextView()
         textView.renderPoolKey = renderKey
         textView.renderPool = pool
+        textView.renderPoolOwnerID = passivePoolOwnerID
         textView.isEditable = false
         textView.isSelectable = true
         textView.isRichText = true
@@ -128,7 +130,7 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
         pathView.menuCoordinator = context.coordinator
         context.coordinator.projectRoot = projectRoot
         MarkdownAttributedStringBuilder.noteNSViewUpdate()
-        let attributed = MarkdownAttributedStringBuilder.cachedBuild(
+        let built = MarkdownAttributedStringBuilder.cachedBuildWithKey(
             text: text,
             fontSize: scaledFontSize,
             textColor: resolvedTextColor,
@@ -137,6 +139,11 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
             isLightInterface: resolvedIsLight,
             appThemeOverride: appearance?.theme
         )
+        // SwiftUI can keep this native view through text/profile changes.
+        // Return it to the pool under the actual rendered key, including when
+        // the attributed content matches and the following guard returns early.
+        pathView.renderPoolKey = built.key
+        let attributed = built.attributed
         // Быстрый выход по идентичности кэшированной строки: прежнее
         // `attributedString() != attributed` КОПИРОВАЛО всё хранилище текста
         // и сравнивало его посимвольно на каждом обновлении каждой видимой
@@ -254,7 +261,7 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
         guard let textView = nsView as? PathClickTextView,
               let key = textView.renderPoolKey else { return }
         textView.removeFromSuperview()
-        textView.renderPool?.enqueue(textView, key: key)
+        textView.renderPool?.enqueue(textView, key: key, owner: textView.renderPoolOwnerID)
     }
 }
 
@@ -265,6 +272,9 @@ package final class PathClickTextView: NSTextView, NSTextViewDelegate {
     package var renderPoolKey: MarkdownAttributedStringBuilder.RenderKey?
     /// Пул окна, из которого view выдан (или в который вернётся).
     package weak var renderPool: RenderedTextViewPool?
+    /// Passive ownership captured when this view was mounted; it is not a
+    /// chat/session identity or a routing destination.
+    package var renderPoolOwnerID: UUID?
     /// Последняя установленная строка (экземпляр из кэша рендера): по ней
     /// `updateNSView` без копирования понимает, что менять нечего.
     package var renderedAttributed: NSAttributedString?

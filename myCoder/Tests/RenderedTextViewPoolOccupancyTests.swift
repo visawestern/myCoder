@@ -66,6 +66,58 @@ struct RenderedTextViewPoolOccupancyTests {
         expectOccupancy(pool, views: 0, profiles: 0)
     }
 
+    @Test("A single bounded pool releases only an exact scene's aged detached layouts")
+    func sharedPoolOwnerAndAgeIsolation() throws {
+        let pool = RenderedTextViewPool()
+        let a = UUID(), b = UUID(), unknown = UUID()
+        let profile = key("same synthetic profile")
+        let now = ContinuousClock.now
+        let aged = now.advanced(by: .seconds(-300))
+        let recent = now.advanced(by: .seconds(-299))
+        let oldA = PathClickTextView(), recentA = PathClickTextView(), attachedA = PathClickTextView()
+        let oldB = PathClickTextView(), anonymous = PathClickTextView()
+        let host = NSView(frame: .zero)
+
+        pool.enqueue(oldA, key: profile, owner: a, returnedAt: aged)
+        pool.enqueue(recentA, key: profile, owner: a, returnedAt: recent)
+        pool.enqueue(attachedA, key: profile, owner: a, returnedAt: aged)
+        pool.enqueue(oldB, key: profile, owner: b, returnedAt: aged)
+        pool.enqueue(anonymous, key: profile, returnedAt: aged)
+        host.addSubview(attachedA)
+        expectOccupancy(pool, views: 5, profiles: 3)
+        #expect(pool.occupancy(owner: a).views == 3)
+        #expect(pool.occupancy(owner: b).views == 1)
+        #expect(pool.releaseDetached(owner: unknown, returnedAtOrBefore: aged) == 0)
+
+        // Equality at 300 detached seconds is eligible; 299 is not. The
+        // caller owns all higher-level viewport/turn authorization.
+        #expect(pool.releaseDetached(owner: a, returnedAtOrBefore: aged) == 1)
+        expectOccupancy(pool, views: 4, profiles: 3)
+        let aCounts = pool.occupancy(owner: a)
+        #expect(aCounts.views == 2 && aCounts.profiles == 1 && aCounts.orderedProfiles == 1)
+        #expect(pool.occupancy(owner: b).views == 1)
+        #expect(attachedA.superview === host)
+        #expect(pool.discards == 0 && pool.dequeues == 0 && pool.returns == 5)
+
+        #expect(pool.dequeue(key: profile, owner: b) === oldB)
+        #expect(pool.dequeue(key: profile) === anonymous)
+        // The retained attached entry is discarded only by ordinary dequeue;
+        // this cache never detaches it or returns it to another scene.
+        #expect(pool.dequeue(key: profile, owner: a) === recentA)
+        #expect(pool.dequeue(key: profile, owner: a) == nil)
+        #expect(pool.discards == 1 && attachedA.superview === host)
+        expectOccupancy(pool, views: 0, profiles: 0)
+
+        // Ownership partitions do not multiply the existing capacity budget.
+        for index in 0...RenderedTextViewPool.maxCachedViews {
+            let owner = index.isMultiple(of: 2) ? a : b
+            pool.enqueue(PathClickTextView(), key: key("capacity \(index)"), owner: owner, returnedAt: aged)
+        }
+        #expect(pool.occupancy.views == RenderedTextViewPool.maxCachedViews)
+        #expect(pool.occupancy(owner: a).views + pool.occupancy(owner: b).views
+                == RenderedTextViewPool.maxCachedViews)
+    }
+
     @Test("A pooled view that becomes attached is discarded and removed from accounting")
     func staleAttachedEntries() {
         let pool = RenderedTextViewPool()

@@ -1,5 +1,19 @@
+import Foundation
 import Observation
 import SwiftUI
+
+/// Passive identity for detached TextKit entries. This is deliberately
+/// unrelated to chat selection, export or any active action destination.
+private struct PassiveTextPoolOwnerKey: EnvironmentKey {
+    static let defaultValue: UUID? = nil
+}
+
+extension EnvironmentValues {
+    package var passiveTextPoolOwnerID: UUID? {
+        get { self[PassiveTextPoolOwnerKey.self] }
+        set { self[PassiveTextPoolOwnerKey.self] = newValue }
+    }
+}
 
 /// Passive visibility of the left sidebar. It belongs to one mounted
 /// window, never to persistence or the process-wide project/chat selection.
@@ -19,6 +33,7 @@ package struct WorkspaceSidebarSceneScope: ViewModifier {
     @State private var visibility = WorkspaceSidebarVisibility()
     @State private var presentation = WorkspaceSidebarPresentation()
     @State private var panelWidths = WorkspacePanelWidthPresentation()
+    @State private var textPoolOwnerID = UUID()
 
     package init() {}
 
@@ -31,6 +46,7 @@ package struct WorkspaceSidebarSceneScope: ViewModifier {
             .environment(visibility)
             .environment(presentation)
             .environment(panelWidths)
+            .environment(\.passiveTextPoolOwnerID, textPoolOwnerID)
     }
 }
 

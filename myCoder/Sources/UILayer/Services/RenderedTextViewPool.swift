@@ -31,9 +31,21 @@ package final class RenderedTextViewPool {
     /// - Dependencies: нет.
     package init() {}
 
-    private var available: [MarkdownAttributedStringBuilder.RenderKey: [PathClickTextView]] = [:]
+    /// A shared pool keeps one capacity budget across all mounted scenes.
+    /// An unscoped caller keeps the original anonymous reuse behavior.
+    private struct BucketKey: Hashable {
+        let renderKey: MarkdownAttributedStringBuilder.RenderKey
+        let owner: UUID?
+    }
+
+    private struct Entry {
+        let view: PathClickTextView
+        let returnedAt: ContinuousClock.Instant
+    }
+
+    private var available: [BucketKey: [Entry]] = [:]
     /// Порядок ключей по первой вставке (старый → новый) для эвикции.
-    private var keyOrder: [MarkdownAttributedStringBuilder.RenderKey] = []
+    private var keyOrder: [BucketKey] = []
     private var totalCached = 0
 
     /// - Input: none.
@@ -42,6 +54,46 @@ package final class RenderedTextViewPool {
     /// - Dependencies: totalCached, available, keyOrder.
     package var occupancy: (views: Int, profiles: Int, orderedProfiles: Int) {
         (totalCached, available.count, keyOrder.count)
+    }
+
+    /// - Input: the exact mounted display owner's ID.
+    /// - Output: logical pool-entry counts without render-key text.
+    /// - What: counts only that owner's buckets, not process RAM or mounted
+    ///   view totals. Stale attached entries remain counted until dequeued.
+    /// - Dependencies: available, keyOrder.
+    package func occupancy(owner: UUID) -> (views: Int, profiles: Int, orderedProfiles: Int) {
+        var views = 0
+        var profiles = 0
+        for (key, entries) in available where key.owner == owner {
+            views += entries.count
+            profiles += 1
+        }
+        let orderedProfiles = keyOrder.reduce(0) { count, key in
+            count + (key.owner == owner ? 1 : 0)
+        }
+        return (views, profiles, orderedProfiles)
+    }
+
+    /// - Input: the exact passive owner and a caller-authorized monotonic cutoff.
+    /// - Output: number of its detached entries removed from this shared pool.
+    /// - What: removes only matching detached entries returned at/before the cutoff;
+    ///   no timer, viewport inference, turn policy, or active hierarchy mutation.
+    /// - Dependencies: available, keyOrder, replaceBucket and ContinuousClock.
+    @discardableResult
+    package func releaseDetached(owner: UUID, returnedAtOrBefore cutoff: ContinuousClock.Instant) -> Int {
+        var released = 0
+        for key in keyOrder.filter({ $0.owner == owner }) {
+            guard let entries = available[key] else { continue }
+            let retained = entries.filter { entry in
+                entry.returnedAt > cutoff || entry.view.superview != nil || entry.view.window != nil
+            }
+            let removed = entries.count - retained.count
+            guard removed > 0 else { continue }
+            replaceBucket(retained, for: key)
+            totalCached -= removed
+            released += removed
+        }
+        return released
     }
 
     /// Сколько view выдано из пула (повторных использований).
@@ -61,9 +113,11 @@ package final class RenderedTextViewPool {
     /// - Output: PathClickTextView?
     /// - What: Достать готовый view по профилю рендера. Возвращает nil, если подходящего свободного view нет (тогда вызывающий создаёт новый).
     /// - Dependencies: `MarkdownAttributedStringBuilder`, `RenderKey`, `PathClickTextView`
-    package func dequeue(key: MarkdownAttributedStringBuilder.RenderKey) -> PathClickTextView? {
-        guard var views = available[key], !views.isEmpty else { return nil }
-        while let candidate = views.popLast() {
+    package func dequeue(key: MarkdownAttributedStringBuilder.RenderKey, owner: UUID? = nil) -> PathClickTextView? {
+        let bucket = BucketKey(renderKey: key, owner: owner)
+        guard var views = available[bucket], !views.isEmpty else { return nil }
+        while let entry = views.popLast() {
+            let candidate = entry.view
             // Every popped view leaves this pool, even if it has become attached.
             totalCached -= 1
             guard candidate.superview == nil, candidate.window == nil else {
@@ -72,11 +126,11 @@ package final class RenderedTextViewPool {
                 discards += 1
                 continue
             }
-            replaceBucket(views, for: key)
+            replaceBucket(views, for: bucket)
             dequeues += 1
             return candidate
         }
-        replaceBucket([], for: key)
+        replaceBucket([], for: bucket)
         return nil
     }
 
@@ -89,7 +143,8 @@ package final class RenderedTextViewPool {
     /// - Output: нет
     /// - What: Вернуть view в пул после отцепления от иерархии.
     /// - Dependencies: `PathClickTextView`, `MarkdownAttributedStringBuilder`, `RenderKey`
-    package func enqueue(_ view: PathClickTextView, key: MarkdownAttributedStringBuilder.RenderKey) {
+    package func enqueue(_ view: PathClickTextView, key: MarkdownAttributedStringBuilder.RenderKey,
+                         owner: UUID? = nil, returnedAt: ContinuousClock.Instant = ContinuousClock.now) {
         guard view.superview == nil, view.window == nil else {
             discards += 1
             return
@@ -97,10 +152,11 @@ package final class RenderedTextViewPool {
         if totalCached >= Self.maxCachedViews {
             evictOne()
         }
-        if available[key] == nil {
-            keyOrder.append(key)
+        let bucket = BucketKey(renderKey: key, owner: owner)
+        if available[bucket] == nil {
+            keyOrder.append(bucket)
         }
-        available[key, default: []].append(view)
+        available[bucket, default: []].append(Entry(view: view, returnedAt: returnedAt))
         totalCached += 1
         returns += 1
     }
@@ -125,7 +181,7 @@ package final class RenderedTextViewPool {
     /// - Output: none.
     /// - What: forgets both full-text key copies when no cached views remain.
     /// - Dependencies: available, keyOrder.
-    private func replaceBucket(_ views: [PathClickTextView], for key: MarkdownAttributedStringBuilder.RenderKey) {
+    private func replaceBucket(_ views: [Entry], for key: BucketKey) {
         if views.isEmpty {
             available.removeValue(forKey: key)
             keyOrder.removeAll { $0 == key }
