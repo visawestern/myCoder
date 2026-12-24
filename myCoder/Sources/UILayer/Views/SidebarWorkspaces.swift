@@ -8,12 +8,24 @@ package struct WorkspacesSectionHeader: View {
         windowPresentation ?? appState.sidebar.presentation
     }
     
+    private var archivePresented: Binding<Bool> {
+        guard let windowPresentation else { return $appState.showArchivePopover }
+        @Bindable var scoped = windowPresentation
+        return $scoped.showArchivePopover
+    }
+
     package var body: some View {
-        ViewThatFits(in: .horizontal) {
+        let archive = archivePresented
+        WorkspaceArchivePopoverPresenter(isPresented: archive) {
             fullWorkspaceToolbar
+        } compact: {
             compactWorkspaceToolbar
+        } popup: {
+            ArchivedProjectsPopover(presentation: archive)
+                .environmentObject(appState)
+                .environment(appState.environment)
+                .environment(appState.uiServices)
         }
-        .padding(.bottom, 6)
     }
 
     /// Open only this scene's passive overview; existing standalone
@@ -94,7 +106,7 @@ package struct WorkspacesSectionHeader: View {
         Button(action: openOverview) {
             Label(L.t(AppLocalizationKey.locAllWorkspaces), systemImage: SidebarLayout.workspacesExpandIcon)
         }
-        Button { appState.showArchivePopover.toggle() } label: {
+        WorkspaceArchivePopoverControls.trigger(isPresented: archivePresented) {
             Label(L.t(AppLocalizationKey.locArchivedProjects), systemImage: "archivebox")
         }
         Menu(L.t(AppLocalizationKey.locSortWorkspaces)) {
@@ -134,19 +146,13 @@ package struct WorkspacesSectionHeader: View {
     }
 
     private var archiveButton: some View {
-        Button(action: { appState.showArchivePopover.toggle() }) {
+        WorkspaceArchivePopoverControls.trigger(isPresented: archivePresented) {
             Image(systemName: "archivebox")
                 .interfaceFont(size: 11)
                 .foregroundColor(Color.mimo.textMuted)
         }
         .buttonStyle(HandCursorButtonStyle())
         .help(L.t(AppLocalizationKey.locArchivedProjects))
-        .popover(isPresented: $appState.showArchivePopover) {
-            ArchivedProjectsPopover()
-                .environmentObject(appState)
-                .environment(appState.environment)
-                .environment(appState.uiServices)
-        }
     }
 
     private var sortMenu: some View {

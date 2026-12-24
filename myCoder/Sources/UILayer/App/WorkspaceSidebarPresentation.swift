@@ -15,6 +15,7 @@ package final class WorkspaceSidebarPresentation {
     package var showWorkspaceSearchField = false
     package var workspacesSectionExpanded = true
     package var showWorkspacesOverview = false
+    package var showArchivePopover = false
 
     package init() {}
 

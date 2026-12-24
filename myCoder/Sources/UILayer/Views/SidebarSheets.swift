@@ -186,6 +186,15 @@ package struct SearchPaletteView: View {
 
 package struct ArchivedProjectsPopover: View {
     @EnvironmentObject package var appState: AppState
+    private let presentation: Binding<Bool>?
+
+    /// - Input: the originating scene's archive visibility, or the standalone fallback.
+    /// - Output: a view closing that same presentation on navigation.
+    /// - What: does not read the archive or mutate application data during init.
+    /// - Dependencies: SwiftUI Binding.
+    package init(presentation: Binding<Bool>? = nil) {
+        self.presentation = presentation
+    }
     private var archived: [ProjectRegistryEntry] {
         ProjectRegistryLogic.archived(appState.projectRegistryEntries)
     }
@@ -226,7 +235,11 @@ package struct ArchivedProjectsPopover: View {
 
             Divider()
             Button(action: {
-                appState.showArchivePopover = false
+                if let presentation {
+                    presentation.wrappedValue = false
+                } else {
+                    appState.showArchivePopover = false
+                }
                 appState.showSettings = true
                 appState.settingsTab = .storage
             }) {
