@@ -1,5 +1,6 @@
 import Observation
 import Synchronization
+import SwiftUI
 import Testing
 import MyCoderUI
 
@@ -31,6 +32,40 @@ struct WorkspaceSidebarPresentationTests {
         #expect(first.workspaceFilterQuery.isEmpty)
         #expect(first.workspaceFilterPreset == .hasSessions)
         #expect(second.projects(from: projects, knownSessions: sessions).map(\.id) == ["three", "two", "one"])
+    }
+
+    @Test("Opening and dismissing the workspace overview belongs to one scene")
+    func overviewVisibilityIsIndependent() {
+        @Bindable var first = WorkspaceSidebarPresentation()
+        @Bindable var second = WorkspaceSidebarPresentation()
+        let secondInvalidations = Mutex(0)
+        withObservationTracking {
+            _ = second.showWorkspacesOverview
+        } onChange: {
+            secondInvalidations.withLock { $0 += 1 }
+        }
+
+        // The real header uses this local handler; dismissal of the real
+        // sheet writes the same local property through its SwiftUI binding.
+        first.openWorkspacesOverview()
+        #expect(first.showWorkspacesOverview)
+        #expect(!second.showWorkspacesOverview)
+        #expect(secondInvalidations.withLock { $0 } == 0)
+
+        second.openWorkspacesOverview()
+        #expect(second.showWorkspacesOverview)
+        #expect(secondInvalidations.withLock { $0 } == 1)
+
+        let firstSheet = $first.showWorkspacesOverview
+        firstSheet.wrappedValue = false
+        #expect(!first.showWorkspacesOverview)
+        #expect(second.showWorkspacesOverview)
+
+        let secondSheet = $second.showWorkspacesOverview
+        secondSheet.wrappedValue = false
+        first.openWorkspacesOverview()
+        #expect(first.showWorkspacesOverview)
+        #expect(!second.showWorkspacesOverview)
     }
 
     @Test("Changing one sidebar does not invalidate another even if it shares data")

@@ -117,7 +117,7 @@ package struct SidebarView: View {
                 .environment(appState.environment)
                 .environment(appState.uiServices)
         }
-        .sheet(isPresented: $appState.showWorkspacesOverview) {
+        .sheet(isPresented: overviewVisibility) {
             WorkspacesOverviewSheet()
                 .environmentObject(appState)
                 .environment(appState.environment)
@@ -125,6 +125,16 @@ package struct SidebarView: View {
         }
     }
     
+    /// The actual sheet reads and dismisses its own scene's presentation
+    /// flag. Standalone consumers keep the existing AppState binding.
+    private var overviewVisibility: Binding<Bool> {
+        if let windowPresentation {
+            @Bindable var scopedPresentation = windowPresentation
+            return $scopedPresentation.showWorkspacesOverview
+        }
+        return $appState.showWorkspacesOverview
+    }
+
     private var newProjectActionRow: some View {
         Button {
             showNewProjectMenu.toggle()

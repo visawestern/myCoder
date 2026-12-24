@@ -16,6 +16,20 @@ package struct WorkspacesSectionHeader: View {
         .padding(.bottom, 6)
     }
 
+    /// Open only this scene's passive overview; existing standalone
+    /// consumers continue to use their AppState presentation flag.
+    /// - Input: either header variant's overview action.
+    /// - Output: that window's overview visibility.
+    /// - What: never selects or modifies a workspace or chat.
+    /// - Dependencies: WorkspaceSidebarPresentation; standalone AppState fallback.
+    private func openOverview() {
+        if let windowPresentation {
+            windowPresentation.openWorkspacesOverview()
+        } else {
+            appState.showWorkspacesOverview = true
+        }
+    }
+
     private var fullWorkspaceToolbar: some View {
         HStack(spacing: 6) {
             Button(action: { withAnimation { presentation.workspacesSectionExpanded.toggle() } }) {
@@ -26,7 +40,7 @@ package struct WorkspacesSectionHeader: View {
             .buttonStyle(HandCursorButtonStyle())
             .help(presentation.workspacesSectionExpanded ? L.t(AppLocalizationKey.locCollapseWorkspaces) : L.t(AppLocalizationKey.locExpandWorkspaces))
 
-            Button(action: { appState.showWorkspacesOverview = true }) {
+            Button(action: openOverview) {
                 Image(systemName: SidebarLayout.workspacesExpandIcon)
                     .interfaceFont(size: 10)
                     .foregroundColor(Color.mimo.textMuted)
@@ -77,7 +91,7 @@ package struct WorkspacesSectionHeader: View {
             Label(presentation.workspacesSectionExpanded ? L.t(AppLocalizationKey.locCollapseWorkspaces) : L.t(AppLocalizationKey.locExpandWorkspaces),
                   systemImage: presentation.workspacesSectionExpanded ? "rectangle.compress.vertical" : "rectangle.expand.vertical")
         }
-        Button { appState.showWorkspacesOverview = true } label: {
+        Button(action: openOverview) {
             Label(L.t(AppLocalizationKey.locAllWorkspaces), systemImage: SidebarLayout.workspacesExpandIcon)
         }
         Button { appState.showArchivePopover.toggle() } label: {

@@ -14,8 +14,17 @@ package final class WorkspaceSidebarPresentation {
     package var workspaceFilterPreset: WorkspaceFilterPreset = .all
     package var showWorkspaceSearchField = false
     package var workspacesSectionExpanded = true
+    package var showWorkspacesOverview = false
 
     package init() {}
+
+    /// - Input: either overview button in this sidebar's header.
+    /// - Output: the overview is presented in this window only.
+    /// - What: opens the passive sheet without changing project/chat selection.
+    /// - Dependencies: none.
+    package func openWorkspacesOverview() {
+        showWorkspacesOverview = true
+    }
 
     /// - Input: a user activation of either workspace search button.
     /// - Output: the search field toggles in this sidebar only.
