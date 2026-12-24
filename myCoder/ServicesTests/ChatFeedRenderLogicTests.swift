@@ -76,6 +76,54 @@ struct ChatFeedRenderLogicTests {
         #expect(snapshot.separators.isEmpty)
     }
 
+    @Test("Feed rows and stable keys stay identical without the unused sequential dictionary",
+          arguments: [11, 4_000])
+    func comparePassiveFeedProjectionWork(rowCount: Int) {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let messages = (0..<rowCount).map { index in
+            message("fixture-row-\(index)", role: index.isMultiple(of: 2) ? .user : .assistant,
+                    at: start.addingTimeInterval(Double(index)))
+        }
+        let expectedIDs = messages.map(\.id)
+        let expectedKeys = ChatPairIndexLogic.pairKeys(for: messages)
+        let expectedIndices = ChatPairIndexLogic.pairIndices(for: messages)
+
+        // The old snapshot eagerly built the sequential dictionary as well
+        // as the stable keys. The comparison below explicitly restores just
+        // that extra work; it is not an AppKit first-pixel measurement.
+        func measured(includeSequential: Bool) -> Double {
+            let began = DispatchTime.now().uptimeNanoseconds
+            let feed = ChatFeedRenderLogic.snapshot(from: messages)
+            let sequential = includeSequential ? feed.pairIndices : nil
+            let elapsed = DispatchTime.now().uptimeNanoseconds - began
+
+            #expect(feed.messages.map(\.id) == expectedIDs)
+            #expect(feed.pairKeys == expectedKeys)
+            #expect(feed.lastMessageID == expectedIDs.last)
+            #expect(feed.separators.count == rowCount && feed.separators.allSatisfy { $0 == nil })
+            if includeSequential { #expect(sequential == expectedIndices) }
+            return Double(elapsed) / 1_000_000
+        }
+
+        // Warm both paths, then alternate the comparison order. Log actual
+        // values; don't make a correctness test depend on wall-clock load.
+        _ = measured(includeSequential: true)
+        _ = measured(includeSequential: false)
+        for sample in 0..<3 {
+            let withSequential: Double
+            let stableOnly: Double
+            if sample.isMultiple(of: 2) {
+                withSequential = measured(includeSequential: true)
+                stableOnly = measured(includeSequential: false)
+            } else {
+                stableOnly = measured(includeSequential: false)
+                withSequential = measured(includeSequential: true)
+            }
+            print("P01 passive feed rows=\(rowCount) sample=\(sample) "
+                  + "with_sequential_ms=\(withSequential) stable_only_ms=\(stableOnly)")
+        }
+    }
+
     @Test("ChatPanelView не пересчитывает фид внутри ForEach")
     func viewBuildsFeedOnceOutsideRows() throws {
         let source = try RepoRoot.chatPanelSourceText

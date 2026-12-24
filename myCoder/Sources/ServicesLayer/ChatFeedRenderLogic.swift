@@ -11,8 +11,12 @@ import MyCoderStorage
 package struct ChatFeedSnapshot {
     /// Сообщения после `MessageDisplayLogic.messagesForDisplay`.
     package let messages: [Message]
-    /// Номер пары для каждой строки (см. `ChatPairIndexLogic`).
-    package let pairIndices: [String: Int]
+    /// Последовательные номера пар для явных диагностических запросов.
+    /// Реальные строки фида используют стабильные pairKeys; не строим
+    /// ещё один словарь и не хэшируем каждый id при каждом проходе body.
+    package var pairIndices: [String: Int] {
+        ChatPairIndexLogic.pairIndices(for: messages)
+    }
     /// Стабильный ключ пары строки (`ChatPairIndexLogic.pairKeys`): не
     /// меняется при подгрузке страниц сверху и срезе головы окна.
     package let pairKeys: [String: Int]
@@ -33,8 +37,8 @@ package enum ChatFeedRenderLogic {
     ///
     /// - Input: `messages` — сообщения стора в порядке отображения;
     ///   `minimumGap` — порог паузы.
-    /// - Output: `ChatFeedSnapshot` с сообщениями, парами, последним id и
-    ///   подписями пауз (индекс в `separators` совпадает с индексом строки).
+    /// - Output: `ChatFeedSnapshot` с сообщениями, стабильными ключами пар,
+    ///   последним id и подписями пауз (индекс `separators` совпадает с индексом строки).
     /// - What: один проход вместо пересборки фида на каждой строке `ForEach`.
     /// - Dependencies: `MessageDisplayLogic`, `ChatPairIndexLogic`,
     ///   `SessionSendLogic`.
@@ -65,7 +69,6 @@ package enum ChatFeedRenderLogic {
 
         return ChatFeedSnapshot(
             messages: displayed,
-            pairIndices: ChatPairIndexLogic.pairIndices(for: displayed),
             pairKeys: ChatPairIndexLogic.pairKeys(for: displayed),
             lastMessageID: displayed.last?.id,
             separators: separators
