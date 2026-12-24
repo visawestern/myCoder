@@ -122,30 +122,12 @@ extension ChatPanelView {
     /// - Dependencies: `MessageRow`, `ChatScrollProbe`,
     ///   `MessageStore.visibleUsesEagerFeedStack`.
     package func chatFeedStack(feed: ChatFeedSnapshot) -> some View {
-        Group {
-            if messageStore.visibleUsesEagerFeedStack {
-                VStack(spacing: 16) {
-                    feedLoadingIndicator
-                    feedContent(feed: feed)
-                }
-            } else {
-                LazyVStack(spacing: 16) {
-                    feedLoadingIndicator
-                    feedContent(feed: feed)
-                }
-            }
-        }
-        .padding(.top, 16)
-        // Ровно 20% вьюпорта: newest-строка садится на
-        // линию 80%, а followed-offset совпадает с
-        // настоящим низом документа (owner directive
-        // 2026-12-03). 36 pt сверх этого были багом.
-        .padding(.bottom, ChatScrollLogic.bottomContentPadding(
-            viewportHeight: chatViewportHeight))
-        // Кадры строк считаются в content-пространстве:
-        // они не меняются при скролле, поэтому preference
-        // не дёргает вью на каждом кадре.
-        .coordinateSpace(name: ChatScrollSpace.content)
+        ChatFeedStackLayout.make(
+            usesEagerStack: messageStore.visibleUsesEagerFeedStack,
+            viewportHeight: chatViewportHeight,
+            loadingIndicator: { feedLoadingIndicator },
+            rows: { feedContent(feed: feed) }
+        )
     }
 
     /// Индикатор загрузки ленты (строка сверху, пока читается база).
