@@ -124,6 +124,40 @@ struct ChatFeedRenderLogicTests {
         }
     }
 
+    @Test("Index view preserves every SwiftUI row ID and offset when a page is prepended",
+          arguments: [0, 11, 4_000])
+    func indexedMessagesMatchEnumeratedArray(rowCount: Int) {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let messages = (0..<rowCount).map { index in
+            message("indexed-row-\(index)", role: index.isMultiple(of: 2) ? .user : .assistant,
+                    at: start.addingTimeInterval(Double(index)))
+        }
+        let feed = ChatFeedRenderLogic.snapshot(from: messages)
+        let indexed = feed.indexedMessages
+        let reference = Array(feed.messages.enumerated())
+        #expect(indexed.count == reference.count)
+        #expect(indexed.distance(from: indexed.startIndex, to: indexed.endIndex) == rowCount)
+        #expect(indexed.map { $0.offset } == reference.map { $0.offset })
+        #expect(indexed.map { $0.element.id } == reference.map { $0.element.id })
+        if let last = reference.last {
+            let lastIndex = indexed.index(before: indexed.endIndex)
+            #expect(indexed[lastIndex].offset == last.offset)
+            #expect(indexed[lastIndex].element.id == last.element.id)
+        }
+
+        let older = (-3..<0).map { index in
+            message("older-\(index)", role: index == -3 ? .user : .assistant,
+                    at: start.addingTimeInterval(Double(index)))
+        }
+        let paged = ChatFeedRenderLogic.snapshot(from: older + messages)
+        let retained = paged.indexedMessages.dropFirst(older.count)
+        #expect(retained.map { $0.element.id } == indexed.map { $0.element.id })
+        #expect(retained.map { $0.offset } == reference.map { $0.offset + older.count })
+        #expect(retained.allSatisfy { item in
+            paged.pairKeys[item.element.id] == feed.pairKeys[item.element.id]
+        })
+    }
+
     @Test("ChatPanelView не пересчитывает фид внутри ForEach")
     func viewBuildsFeedOnceOutsideRows() throws {
         let source = try RepoRoot.chatPanelSourceText

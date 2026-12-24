@@ -26,6 +26,56 @@ package struct ChatFeedSnapshot {
     package let separators: [String?]
 
     package var count: Int { messages.count }
+    package var indexedMessages: ChatFeedIndexedMessages { ChatFeedIndexedMessages(messages) }
+}
+
+/// Indexed view of the existing array; avoids copying every message into an
+/// enumerated tuple array each time SwiftUI rebuilds the feed.
+package struct ChatFeedIndexedMessages: RandomAccessCollection {
+    package typealias Index = Int
+    package typealias Element = (offset: Int, element: Message)
+
+    private let messages: [Message]
+
+    /// - Input: already displayed messages, in feed order.
+    /// - Output: a random-access view with the same offsets and message IDs.
+    /// - What: retains the array's existing storage without enumerating it.
+    /// - Dependencies: Array.
+    init(_ messages: [Message]) {
+        self.messages = messages
+    }
+
+    package var startIndex: Int { messages.startIndex }
+    package var endIndex: Int { messages.endIndex }
+
+    /// - Input: a valid feed index.
+    /// - Output: the immediately following index.
+    /// - What: forwards without enumerating the array.
+    /// - Dependencies: Array.index(after:).
+    package func index(after i: Int) -> Int { messages.index(after: i) }
+    /// - Input: a valid feed index.
+    /// - Output: the immediately preceding index.
+    /// - What: forwards without enumerating the array.
+    /// - Dependencies: Array.index(before:).
+    package func index(before i: Int) -> Int { messages.index(before: i) }
+
+    /// - Input: an index and a valid signed distance.
+    /// - Output: the index at the given distance.
+    /// - What: retains constant-time indexed access.
+    /// - Dependencies: Array.index(_:offsetBy:).
+    package func index(_ i: Int, offsetBy distance: Int) -> Int {
+        messages.index(i, offsetBy: distance)
+    }
+
+    /// - Input: two valid feed indices.
+    /// - Output: signed distance between those indices.
+    /// - What: retains constant-time distance calculation.
+    /// - Dependencies: Array.distance(from:to:).
+    package func distance(from start: Int, to end: Int) -> Int {
+        messages.distance(from: start, to: end)
+    }
+
+    package subscript(position: Int) -> Element { (position, messages[position]) }
 }
 
 package enum ChatFeedRenderLogic {

@@ -160,7 +160,7 @@ extension ChatPanelView {
     @ViewBuilder
     package func feedContent(feed: ChatFeedSnapshot) -> some View {
         let hydration = visiblePartsHydration
-        ForEach(Array(feed.messages.enumerated()), id: \.element.id) { index, message in
+        ForEach(feed.indexedMessages, id: \.element.id) { index, message in
             if let separator = feed.separators[index] {
                 WorkedTimeSeparator(label: separator)
             }
