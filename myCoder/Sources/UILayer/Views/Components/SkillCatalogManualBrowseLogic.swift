@@ -75,11 +75,19 @@ package struct SkillCatalogReferenceCard: Equatable, Identifiable {
     package let provenance: SkillCatalogDeclaredProvenance
 }
 
+/// A manual filter of declared version text only, not compatibility or recency.
+package enum SkillCatalogManualVersionFilter: Hashable {
+    case all
+    case unrecorded
+    case declared(String)
+}
+
 /// The user's manual browse position. Changes to the filter reset pagination
 /// before the next render rather than showing an old page of a new result.
 package struct SkillCatalogManualBrowseSelection: Equatable {
     package private(set) var query = ""
     package private(set) var category: String?
+    package private(set) var versionFilter: SkillCatalogManualVersionFilter = .all
     package private(set) var pageIndex = 0
 
     package init() {}
@@ -101,6 +109,16 @@ package struct SkillCatalogManualBrowseSelection: Equatable {
     package mutating func setCategory(_ value: String?) {
         guard category != value else { return }
         category = value
+        pageIndex = 0
+    }
+
+    /// - Input: the user's exact declared version filter.
+    /// - Output: updated selection.
+    /// - What: changing the version filter resets manual pagination.
+    /// - Dependencies: none.
+    package mutating func setVersionFilter(_ value: SkillCatalogManualVersionFilter) {
+        guard versionFilter != value else { return }
+        versionFilter = value
         pageIndex = 0
     }
 
@@ -130,6 +148,7 @@ package struct SkillCatalogManualInventory {
     package static let pageSize = 100
     package let updatedAt: String?
     package let categories: [String]
+    package let declaredVersions: [String]
     package let invalidCount: Int
     private let validCards: [SkillCatalogReferenceCard]
 
@@ -157,6 +176,7 @@ package struct SkillCatalogManualInventory {
         validCards = cards
         invalidCount = skills.count - cards.count
         categories = Set(cards.compactMap(\.category)).sorted()
+        declaredVersions = Set(cards.compactMap { $0.provenance.version }).sorted()
         self.updatedAt = SkillCatalogManualBrowseLogic.nonEmpty(updatedAt)
     }
 
@@ -169,7 +189,7 @@ package struct SkillCatalogManualInventory {
     package func page(for selection: SkillCatalogManualBrowseSelection) -> SkillCatalogManualPage {
         let words = selection.query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
         let requested = max(0, selection.pageIndex)
-        if words.isEmpty, selection.category == nil {
+        if words.isEmpty, selection.category == nil, selection.versionFilter == .all {
             return unfilteredPage(requested: requested)
         }
         var requestedCards: [SkillCatalogReferenceCard] = []
@@ -177,7 +197,8 @@ package struct SkillCatalogManualInventory {
         requestedCards.reserveCapacity(Self.pageSize)
         trailingCards.reserveCapacity(Self.pageSize)
         var count = 0
-        for card in validCards where matches(card, words: words, category: selection.category) {
+        for card in validCards where matches(card, words: words, category: selection.category,
+                                              version: selection.versionFilter) {
             let current = count / Self.pageSize
             if count % Self.pageSize == 0 { trailingCards.removeAll(keepingCapacity: true) }
             trailingCards.append(card)
@@ -204,12 +225,21 @@ package struct SkillCatalogManualInventory {
                                       totalMatches: count, pageIndex: canonical, pageCount: pageCount)
     }
 
-    /// - Input: a compact reference card, user's query words and optional category.
-    /// - Output: whether the card matches every word and the exact category.
-    /// - What: preserves the manual case-insensitive descriptive filter.
+    /// - Input: a reference card, manual query words, category and declared version filter.
+    /// - Output: whether the card matches every word and both exact filters.
+    /// - What: filters displayed metadata, without inferring compatibility.
     /// - Dependencies: String.localizedCaseInsensitiveContains.
-    private func matches(_ card: SkillCatalogReferenceCard, words: [String], category: String?) -> Bool {
+    private func matches(_ card: SkillCatalogReferenceCard, words: [String], category: String?,
+                         version: SkillCatalogManualVersionFilter) -> Bool {
         guard category == nil || card.category == category else { return false }
+        switch version {
+        case .all:
+            break
+        case .unrecorded:
+            guard card.provenance.version == nil else { return false }
+        case .declared(let value):
+            guard card.provenance.version == value else { return false }
+        }
         guard !words.isEmpty else { return true }
         let fields = [card.id, card.name, card.description, card.category ?? "",
                       card.provenance.version ?? "", card.provenance.declaredSource ?? ""]
@@ -250,6 +280,16 @@ package struct SkillCatalogManualBrowseState {
     package mutating func setCategory(_ value: String?) {
         var next = selection
         next.setCategory(value)
+        publish(next)
+    }
+
+    /// - Input: the user's exact declared version filter.
+    /// - Output: a coherent selection and visible page.
+    /// - What: updates only when the displayed version filter changes.
+    /// - Dependencies: SkillCatalogManualBrowseSelection.
+    package mutating func setVersionFilter(_ value: SkillCatalogManualVersionFilter) {
+        var next = selection
+        next.setVersionFilter(value)
         publish(next)
     }
 

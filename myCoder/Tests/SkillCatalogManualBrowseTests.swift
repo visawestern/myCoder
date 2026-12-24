@@ -236,6 +236,62 @@ struct SkillCatalogManualBrowseTests {
         #expect(state.page == inventory.page(for: state.selection))
     }
 
+    @Test("Manual declared version is exact, keeps unknown distinct, and resets pages")
+    func exactDeclaredVersionFilter() {
+        let known = (0..<220).map { index in
+            let name = index == 8 ? "Special fixture" : "Manual fixture"
+            let category = index % 4 == 0 ? "Web" : "Desktop"
+            let version = index % 2 == 0 ? " 1.0 " : "11.0"
+            return CatalogSkillItem(id: "version-\(index)", name: name,
+                                    description: "Fictional sample", category: category, version: version)
+        }
+        let unknown = [
+            CatalogSkillItem(id: "blank-version", name: "Blank", description: "Fixture",
+                             category: "Web", version: " \t "),
+            CatalogSkillItem(id: "nil-version", name: "Missing", description: "Fixture", category: "Desktop")
+        ]
+        let inventory = SkillCatalogManualInventory(skills: known + unknown)
+        #expect(inventory.declaredVersions == ["1.0", "11.0"])
+        var state = SkillCatalogManualBrowseState(inventory: inventory)
+        #expect(state.page.totalMatches == 222 && state.page.pageCount == 3)
+
+        state.selectPage(2, presentedRevision: state.revision)
+        let oldControls = state.revision
+        state.setVersionFilter(.declared("1.0"))
+        #expect(state.selection.pageIndex == 0 && state.page.totalMatches == 110 && state.page.pageCount == 2)
+        let even = (0..<200).filter { $0 % 2 == 0 }.map { "version-\($0)" }
+        #expect(state.page.cards.map(\.id) == even)
+
+        state.selectPage(1, presentedRevision: oldControls)
+        #expect(state.page.pageIndex == 0)
+        state.selectPage(1, presentedRevision: state.revision)
+        let tail = (200..<220).filter { $0 % 2 == 0 }.map { "version-\($0)" }
+        #expect(state.page.cards.map(\.id) == tail)
+        let unchanged = state.revision
+        state.setVersionFilter(.declared("1.0"))
+        #expect(state.revision == unchanged && state.page.pageIndex == 1)
+
+        state.setVersionFilter(.declared("11.0"))
+        #expect(state.page.pageIndex == 0 && state.page.totalMatches == 110)
+        let odd = (0..<200).filter { $0 % 2 == 1 }.map { "version-\($0)" }
+        #expect(state.page.cards.map(\.id) == odd)
+        state.setVersionFilter(.declared("1.0"))
+        state.setCategory("Web")
+        #expect(state.page.pageIndex == 0 && state.page.totalMatches == 55)
+        state.setQuery("special")
+        #expect(state.page.cards.map(\.id) == ["version-8"])
+        state.setVersionFilter(.unrecorded)
+        #expect(state.page.totalMatches == 0)
+        state.setQuery("")
+        #expect(state.page.cards.map(\.id) == ["blank-version"])
+        state.setCategory("Desktop")
+        #expect(state.page.cards.map(\.id) == ["nil-version"])
+        state.setVersionFilter(.all)
+        state.setCategory(nil)
+        #expect(state.page.totalMatches == 222)
+        #expect(state.page.cards.map(\.id) == Array(known.prefix(100)).map(\.id))
+    }
+
     @Test("Replacing inventory never reuses an earlier visible page or navigation revision")
     func replacedReferenceInventory() {
         let previous = SkillCatalogManualInventory(skills: syntheticRecords(200))

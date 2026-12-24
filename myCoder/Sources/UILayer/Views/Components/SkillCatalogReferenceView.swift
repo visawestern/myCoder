@@ -29,7 +29,7 @@ package struct SkillCatalogReferenceView: View {
     }
 
     /// - Input: the current manual browser and its already calculated reference page.
-    /// - Output: manual search/category, stable match count and one bounded page.
+    /// - Output: manual search/category/version, stable match count and one bounded page.
     /// - What: redraws do not perform searches; explicit filter changes reset page index.
     /// - Dependencies: SkillCatalogManualBrowseState, AppLocalizationKey.
     private func browse(_ state: SkillCatalogManualBrowseState) -> some View {
@@ -46,6 +46,16 @@ package struct SkillCatalogReferenceView: View {
                 Text(L.t(.locAll)).tag(Optional<String>.none)
                 ForEach(inventory.categories, id: \.self) { value in
                     Text(verbatim: value).tag(Optional(value))
+                }
+            }
+            Picker(L.t(.locSkillCatalogVersion), selection: Binding(
+                get: { browser?.selection.versionFilter ?? .all },
+                set: { browser?.setVersionFilter($0) }
+            )) {
+                Text(L.t(.locAll)).tag(SkillCatalogManualVersionFilter.all)
+                Text(L.t(.locSkillCatalogNotRecorded)).tag(SkillCatalogManualVersionFilter.unrecorded)
+                ForEach(inventory.declaredVersions, id: \.self) { value in
+                    Text(verbatim: value).tag(SkillCatalogManualVersionFilter.declared(value))
                 }
             }
             SkillCatalogReferenceMetadataLine(
