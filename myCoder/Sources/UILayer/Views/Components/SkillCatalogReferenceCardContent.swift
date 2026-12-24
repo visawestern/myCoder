@@ -1,0 +1,90 @@
+import SwiftUI
+import MyCoderCore
+
+/// Appearance is supplied to the card; only its existing parent reads the
+/// current UI colors. No resource or preference lookup inside the leaf.
+package struct SkillCatalogReferencePalette {
+    package let textPrimary: Color
+    package let textSecondary: Color
+    package let textMuted: Color
+    package let surface: Color
+    package let border: Color
+
+    package init(textPrimary: Color, textSecondary: Color, textMuted: Color,
+                 surface: Color, border: Color) {
+        self.textPrimary = textPrimary
+        self.textSecondary = textSecondary
+        self.textMuted = textMuted
+        self.surface = surface
+        self.border = border
+    }
+
+    package static var current: SkillCatalogReferencePalette {
+        SkillCatalogReferencePalette(
+            textPrimary: Color.mimo.textPrimary, textSecondary: Color.mimo.textSecondary,
+            textMuted: Color.mimo.textMuted, surface: Color.mimo.surface, border: Color.mimo.border
+        )
+    }
+}
+
+/// The actual metadata row used by the catalogue date and card provenance.
+/// Its label is already formatted; it has no actions or metadata lookup.
+package struct SkillCatalogReferenceMetadataLine: View {
+    package let label: String
+    package let color: Color
+
+    package init(label: String, color: Color) {
+        self.label = label
+        self.color = color
+    }
+
+    package var body: some View {
+        Text(verbatim: label)
+            .interfaceFont(size: 11)
+            .foregroundColor(color)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The actual descriptive card in the manual reference page. The parent
+/// passes one visible row, not an inventory loader or operational service.
+package struct SkillCatalogReferenceCardContent: View {
+    package let card: SkillCatalogReferenceCard
+    package let language: AppLanguage
+    package let palette: SkillCatalogReferencePalette
+
+    package init(card: SkillCatalogReferenceCard, language: AppLanguage,
+                 palette: SkillCatalogReferencePalette) {
+        self.card = card
+        self.language = language
+        self.palette = palette
+    }
+
+    package var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(verbatim: card.name)
+                .interfaceFont(size: 13, weight: .semibold)
+                .foregroundColor(palette.textPrimary)
+            Text(verbatim: card.category ?? AppLocalization.string(.locSkillCatalogNotRecorded, language: language))
+                .interfaceFont(size: 11)
+                .foregroundColor(palette.textMuted)
+            Text(verbatim: card.description)
+                .interfaceFont(size: 12)
+                .foregroundColor(palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            SkillCatalogReferenceMetadataLine(
+                label: SkillCatalogReferenceMetadataDisplay.skillVersion(card.provenance, language: language),
+                color: palette.textMuted
+            )
+            SkillCatalogReferenceMetadataLine(
+                label: SkillCatalogReferenceMetadataDisplay.declaredSource(card.provenance, language: language),
+                color: palette.textMuted
+            )
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(palette.surface)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.border, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+}

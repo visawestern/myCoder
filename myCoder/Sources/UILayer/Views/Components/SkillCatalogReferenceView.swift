@@ -48,12 +48,12 @@ package struct SkillCatalogReferenceView: View {
                     Text(verbatim: value).tag(Optional(value))
                 }
             }
-            Text(verbatim: SkillCatalogReferenceMetadataDisplay.catalogDate(
-                inventory.updatedAt, language: LocalizationRuntime.currentLanguage
-            ))
-                .interfaceFont(size: 11)
-                .foregroundColor(Color.mimo.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
+            SkillCatalogReferenceMetadataLine(
+                label: SkillCatalogReferenceMetadataDisplay.catalogDate(
+                    inventory.updatedAt, language: LocalizationRuntime.currentLanguage
+                ),
+                color: Color.mimo.textMuted
+            )
             Text(L.t(.locSkillCatalogVerificationNotRecorded))
                 .interfaceFont(size: 11)
                 .foregroundColor(Color.mimo.textSecondary)
@@ -109,41 +109,14 @@ package struct SkillCatalogReferenceView: View {
         .controlSize(.small)
     }
 
-    /// - Input: one catalog skill's descriptive fields.
-    /// - Output: plain text displaying the card's declared provenance.
-    /// - What: unknown version/source remain unknown; no link or action inferred from source text.
-    /// - Dependencies: SkillCatalogManualBrowseLogic, Color.mimo.
+    /// - Input: one existing card from the manually browsed reference page.
+    /// - Output: passive card content, using the current window appearance.
+    /// - What: supplies the already available descriptive values and colors.
+    /// - Dependencies: SkillCatalogReferenceCardContent, LocalizationRuntime.
     private func referenceCard(_ skill: SkillCatalogReferenceCard) -> some View {
-        let provenance = skill.provenance
-        return VStack(alignment: .leading, spacing: 5) {
-            Text(verbatim: skill.name)
-                .interfaceFont(size: 13, weight: .semibold)
-                .foregroundColor(Color.mimo.textPrimary)
-            Text(verbatim: skill.category ?? L.t(.locSkillCatalogNotRecorded))
-                .interfaceFont(size: 11)
-                .foregroundColor(Color.mimo.textMuted)
-            Text(verbatim: skill.description)
-                .interfaceFont(size: 12)
-                .foregroundColor(Color.mimo.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(verbatim: SkillCatalogReferenceMetadataDisplay.skillVersion(
-                provenance, language: LocalizationRuntime.currentLanguage
-            ))
-                .interfaceFont(size: 11)
-                .foregroundColor(Color.mimo.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(verbatim: SkillCatalogReferenceMetadataDisplay.declaredSource(
-                provenance, language: LocalizationRuntime.currentLanguage
-            ))
-                .interfaceFont(size: 11)
-                .foregroundColor(Color.mimo.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color.mimo.surface)
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.mimo.border, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        SkillCatalogReferenceCardContent(
+            card: skill, language: LocalizationRuntime.currentLanguage, palette: .current
+        )
     }
 
     /// - Input: none.
