@@ -50,6 +50,13 @@ package enum CodeSyntaxHighlighter {
 
         let profile = SyntaxProfile(language: language)
         let chars = Array(code)
+        // A cold lexer probes these markers at many source positions. Convert
+        // each constant to Characters once, not anew at every probe.
+        let lineComments = profile.lineComments.map { Array($0) }
+        let blockStart: [Character] = ["/", "*"]
+        let blockEnd: [Character] = ["*", "/"]
+        let htmlStart: [Character] = ["<", "!", "-", "-"]
+        let htmlEnd: [Character] = ["-", "-", ">"]
         var tokens: [CodeToken] = []
         var plain = ""
         var index = 0
@@ -78,10 +85,9 @@ package enum CodeSyntaxHighlighter {
         /// - Output: true, если маркер начинается здесь.
         /// - What: посимвольное сравнение в пределах текста.
         /// - Dependencies: `chars`.
-        func starts(with marker: String, at position: Int) -> Bool {
-            let markerChars = Array(marker)
-            guard position + markerChars.count <= chars.count else { return false }
-            for offset in 0..<markerChars.count where chars[position + offset] != markerChars[offset] {
+        func starts(with marker: [Character], at position: Int) -> Bool {
+            guard position + marker.count <= chars.count else { return false }
+            for offset in 0..<marker.count where chars[position + offset] != marker[offset] {
                 return false
             }
             return true
@@ -90,10 +96,13 @@ package enum CodeSyntaxHighlighter {
         /// - Input: старт и кавычка.
         /// - Output: индекс после конца строки.
         /// - What: учитывает тройные кавычки профиля и экранирование.
-        /// - Dependencies: `profile`, `starts`, `chars`.
+        /// - Dependencies: `profile`, `chars`.
         func consumeString(from start: Int, quote: Character) -> Int {
             let triple = profile.tripleQuotes
-                && starts(with: String(repeating: quote, count: 3), at: start)
+                && start + 2 < chars.count
+                && chars[start] == quote
+                && chars[start + 1] == quote
+                && chars[start + 2] == quote
             var cursor = start + (triple ? 3 : 1)
             while cursor < chars.count {
                 let character = chars[cursor]
@@ -117,14 +126,14 @@ package enum CodeSyntaxHighlighter {
             return chars.count
         }
 
-        /// - Input: маркеры и старт.
-        /// - Output: позиция первого маркера или nil.
-        /// - What: линейный поиск по маркерам.
+        /// - Input: готовый маркер и старт.
+        /// - Output: позиция первого вхождения или nil.
+        /// - What: линейный поиск без повторного преобразования маркера.
         /// - Dependencies: `starts`, `chars`.
-        func consumeUntil(_ markers: [String], from start: Int) -> Int? {
+        func consumeUntil(_ marker: [Character], from start: Int) -> Int? {
             var cursor = start
             while cursor < chars.count {
-                if markers.contains(where: { starts(with: $0, at: cursor) }) {
+                if starts(with: marker, at: cursor) {
                     return cursor
                 }
                 cursor += 1
@@ -136,7 +145,7 @@ package enum CodeSyntaxHighlighter {
             let character = chars[index]
 
             // Comments ------------------------------------------------------
-            if let marker = profile.lineComments.first(where: { starts(with: $0, at: index) }) {
+            if let marker = lineComments.first(where: { starts(with: $0, at: index) }) {
                 let start = index
                 index += marker.count
                 while index < chars.count && chars[index] != "\n" { index += 1 }
@@ -144,9 +153,9 @@ package enum CodeSyntaxHighlighter {
                 continue
             }
 
-            if profile.blockComment, starts(with: "/*", at: index) {
+            if profile.blockComment, starts(with: blockStart, at: index) {
                 let start = index
-                if let end = consumeUntil(["*/"], from: index + 2) {
+                if let end = consumeUntil(blockEnd, from: index + 2) {
                     index = min(end + 2, chars.count)
                 } else {
                     index = chars.count
@@ -155,9 +164,9 @@ package enum CodeSyntaxHighlighter {
                 continue
             }
 
-            if profile.htmlComment, starts(with: "<!--", at: index) {
+            if profile.htmlComment, starts(with: htmlStart, at: index) {
                 let start = index
-                if let end = consumeUntil(["-->"], from: index + 4) {
+                if let end = consumeUntil(htmlEnd, from: index + 4) {
                     index = min(end + 3, chars.count)
                 } else {
                     index = chars.count
