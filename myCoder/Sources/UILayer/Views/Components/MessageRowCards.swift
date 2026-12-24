@@ -313,6 +313,8 @@ package struct MessageSendInfoFooter: View {
             Text(info.sentAt.formatted(date: .omitted, time: .shortened))
                 .interfaceFont(size: 10)
                 .foregroundColor(Color.mimo.textMuted)
+                .help(Text(verbatim: MessageSendMetadataDisplay(sentAt: info.sentAt)
+                    .timeLabel(language: LocalizationRuntime.currentLanguage)))
 
             if let provider = info.providerID, !provider.isEmpty {
                 chip(icon: "network", label: provider, tooltip: "Provider: \(provider)")
@@ -368,6 +370,15 @@ package struct MessageSendInfoCard: View {
                 .interfaceFont(size: 13, weight: .semibold)
                 .foregroundColor(Color.mimo.textPrimary)
             row(L.t("Sent"), info.sentAt.formatted(date: .abbreviated, time: .standard))
+            Text(verbatim: MessageSendMetadataDisplay(sentAt: info.sentAt)
+                .timeLabel(language: LocalizationRuntime.currentLanguage))
+                .interfaceFont(size: 11)
+                .foregroundColor(Color.mimo.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: MessageSendMetadataDisplay.sourceNotice(language: LocalizationRuntime.currentLanguage))
+                .interfaceFont(size: 11)
+                .foregroundColor(Color.mimo.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
             row(L.t(AppLocalizationKey.locProvider), info.providerID ?? "—")
             row(L.t("Model"), info.modelID ?? "—")
             if let variant = info.variant { row(L.t("Variant"), variant) }

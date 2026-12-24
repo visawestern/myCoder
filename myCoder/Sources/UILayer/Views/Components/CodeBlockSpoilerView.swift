@@ -19,6 +19,7 @@ package struct CodeBlockSpoilerView: View {
     package let code: String
 
     private let appearance: PassiveRenderAppearance?
+    private let captureDisclosureConfiguration: (@MainActor (PrimitiveButtonStyleConfiguration) -> Void)?
     @Environment(\.codeDisplaySettings) private var settings
     @State private var isExpanded: Bool
     @State private var copied = false
@@ -34,8 +35,17 @@ package struct CodeBlockSpoilerView: View {
 
     package init(language: String, code: String, startsExpanded: Bool = false,
                  spoilers: ChatSpoilerStore? = nil, spoilerID: String? = nil,
-                 appearance: PassiveRenderAppearance? = nil) {
+                 appearance: PassiveRenderAppearance? = nil,
+                 captureDisclosureConfiguration: (@MainActor (PrimitiveButtonStyleConfiguration) -> Void)? = nil) {
         self.appearance = appearance
+        // The alternate disclosure style belongs only to an explicitly
+        // configured standalone passive leaf. Ordinary chat views use the
+        // unchanged hand-cursor style.
+        if case .some = appearance {
+            self.captureDisclosureConfiguration = captureDisclosureConfiguration
+        } else {
+            self.captureDisclosureConfiguration = nil
+        }
         self.spoilers = spoilers
         self.spoilerID = spoilerID
         self.language = language
@@ -107,38 +117,66 @@ package struct CodeBlockSpoilerView: View {
         return newValue
     }
 
+    private var disclosureButton: some View {
+        Button {
+            let newValue = Self.toggleDisclosure(
+                current: isExpanded, store: spoilers, spoilerID: spoilerID
+            )
+            withAnimation(SpoilerExpandLogic.animation) {
+                isExpanded = newValue
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .frame(width: 10)
+                Image(systemName: "chevron.left.forwardslash.chevron.right")
+                    .font(.system(size: 10))
+                // Закрыт: язык + первая строка кода до конца шапки.
+                Text(CodeLanguageLabel.name(for: language)
+                    + SpoilerHeaderPreviewLogic.headerSuffix(
+                        isExpanded: isExpanded,
+                        preview: SpoilerHeaderPreviewLogic.firstLine(of: code)))
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .layoutPriority(1)
+            }
+            .foregroundColor(palette.text.opacity(0.8))
+            .contentShape(Rectangle())
+        }
+    }
+
+    @ViewBuilder
+    private var styledDisclosureButton: some View {
+        if let captureDisclosureConfiguration {
+            disclosureButton.buttonStyle(CapturedDisclosureStyle(capture: captureDisclosureConfiguration))
+        } else {
+            disclosureButton.buttonStyle(HandCursorButtonStyle())
+        }
+    }
+
+    /// A standalone passive leaf may capture the real SwiftUI Button
+    /// configuration through a public primitive style. Merely mounting it
+    /// does not run the action; the fixture may explicitly trigger its own
+    /// captured configuration. No system input or accessibility is involved.
+    private struct CapturedDisclosureStyle: PrimitiveButtonStyle {
+        let capture: @MainActor (Configuration) -> Void
+
+        /// - Input: the real disclosure button configuration.
+        /// - Output: its label with a fixture-only mount capture.
+        /// - What: expose the public configuration without triggering it.
+        /// - Dependencies: SwiftUI PrimitiveButtonStyle.Configuration.
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label.onAppear { capture(configuration) }
+        }
+    }
+
     private var header: some View {
         HStack(spacing: 6) {
-            Button {
-                let newValue = Self.toggleDisclosure(
-                    current: isExpanded, store: spoilers, spoilerID: spoilerID
-                )
-                withAnimation(SpoilerExpandLogic.animation) {
-                    isExpanded = newValue
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .bold))
-                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                        .frame(width: 10)
-                    Image(systemName: "chevron.left.forwardslash.chevron.right")
-                        .font(.system(size: 10))
-                    // Закрыт: язык + первая строка кода до конца шапки.
-                    Text(CodeLanguageLabel.name(for: language)
-                        + SpoilerHeaderPreviewLogic.headerSuffix(
-                            isExpanded: isExpanded,
-                            preview: SpoilerHeaderPreviewLogic.firstLine(of: code)))
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .layoutPriority(1)
-                }
-                .foregroundColor(palette.text.opacity(0.8))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(HandCursorButtonStyle())
-            .accessibilityIdentifier("chatCodeBlockDisclosure")
+            styledDisclosureButton
+                .accessibilityIdentifier("chatCodeBlockDisclosure")
 
             Spacer(minLength: 0)
 

@@ -5,11 +5,11 @@ import MyCoderCore
 @testable import MyCoderServices
 @testable import MyCoderUI
 
-/// Independent mounted geometry coverage with explicit synthetic appearance
-/// and display settings. This is not an accessibility or button-action test:
-/// the experimental AX positive control could not be evaluated on the native
-/// host (accessibility API unavailable). Existing full QA/AX suites remain
-/// unchanged. Opt in because a real window server is needed for layout.
+/// Independent mounted coverage with explicit synthetic appearance and
+/// display settings. The code disclosure scenario invokes its own real Button
+/// action via a public PrimitiveButtonStyle configuration, not an AX action
+/// or system input. The numbering scenario tests geometry. Existing full
+/// QA/AX suites remain unchanged. Opt in for native window layout.
 @MainActor
 @Suite("Standalone passive leaf geometry", .serialized, .timeLimit(.minutes(1)),
        .enabled(if: ProcessInfo.processInfo.environment["MYCODER_STANDALONE_PASSIVE_UI"] == "1"))
@@ -64,6 +64,8 @@ struct StandalonePassiveLeafTests {
         var firstCode = StandalonePassiveLeafTests.code
         var revision = 0
         var heights: [Int: [Int: CGFloat]] = [:]
+        @ObservationIgnored var configurations: [Int: [Int: PrimitiveButtonStyleConfiguration]] = [:]
+        @ObservationIgnored var leafMounts: [Int: [Int: Int]] = [:]
 
         var markdown: String {
             "```swift\n\(firstCode)\n```\n```swift\n\(StandalonePassiveLeafTests.code)\n```"
@@ -76,20 +78,30 @@ struct StandalonePassiveLeafTests {
         }
     }
 
-    @Test("Saved code disclosure stays independent after native scrolling, append and remount")
+    @Test("Mounted code disclosure actions stay independent after native scrolling, append and remount")
     func independentSavedDisclosureSurvivesScrollAndAppend() async throws {
         let fixture = DisclosureFixture()
         let mount = Mount(DisclosureSample(fixture: fixture))
-        defer { mount.close() }
-        let closed = try await wait(in: mount, "Both closed code leaves must lay out") { fixture.laidOut }
+        defer {
+            mount.close()
+            // The captured configuration retains its own mounted action.
+            // Never keep it beyond the lifetime of the synthetic fixture.
+            fixture.configurations.removeAll()
+        }
+        let closed = try await wait(in: mount, "Both closed leaves and their buttons must mount") {
+            guard fixture.configurations[0]?.count == 2, fixture.leafMounts[0]?.count == 2 else {
+                return nil as (first: CGFloat, second: CGFloat)?
+            }
+            return fixture.laidOut
+        }
+        let initialMounts = try #require(fixture.leafMounts[0])
         try #require(wideScrolls(in: mount.host).isEmpty)
 
         let first = CodeBlockSpoilerView.spoilerID(textPartID: Self.fixturePart, segmentIndex: 0)
         let second = CodeBlockSpoilerView.spoilerID(textPartID: Self.fixturePart, segmentIndex: 1)
         try #require(first != second)
-        // Execute the same local display transition as the real header,
-        // with our test-owned store. The actual button press and animation
-        // still belong to the separate action-level UI fixture.
+        // Check the optional-store cases separately. The main scenario
+        // below invokes the mounted header's actual Button action.
         let anonymous = CodeBlockSpoilerView.toggleDisclosure(
             current: false, store: fixture.store, spoilerID: nil
         )
@@ -98,18 +110,19 @@ struct StandalonePassiveLeafTests {
         #expect(!stateless)
         try #require(fixture.store.values.isEmpty)
 
-        let firstExpanded = CodeBlockSpoilerView.toggleDisclosure(
-            current: false, store: fixture.store, spoilerID: first
-        )
-        try #require(firstExpanded)
-        #expect(fixture.store.values == [first: true])
-        fixture.revision += 1
-        let opened = try await wait(in: mount, "Only the first leaf must restore as open") {
+        do {
+            let firstButton = try #require(fixture.configurations[0]?[0])
+            firstButton.trigger()
+        }
+        let opened = try await wait(in: mount, "Only the first existing leaf must open from its button action") {
             guard let pair = fixture.laidOut, pair.first > closed.first + 20,
                   abs(pair.second - closed.second) < 2,
                   wideScrolls(in: mount.host).count == 1 else { return nil as (first: CGFloat, second: CGFloat)? }
             return pair
         }
+        #expect(fixture.store.values == [first: true])
+        try #require(fixture.revision == 0 && fixture.leafMounts[0] == initialMounts,
+                     "The original mounted leaves must change state without being recreated")
 
         let outer = try #require(scrolls(in: mount.host).first {
             guard let document = $0.documentView else { return false }
@@ -139,30 +152,41 @@ struct StandalonePassiveLeafTests {
                   wideScrolls(in: mount.host).count == 1 else { return nil as (first: CGFloat, second: CGFloat)? }
             return pair
         }
+        try #require(fixture.revision == 0)
+        fixture.configurations.removeValue(forKey: 0)
         fixture.revision += 1
         _ = try await wait(in: mount, "A new view must restore the appended open leaf") {
             guard let pair = fixture.laidOut, abs(pair.first - appended.first) < 2,
-                  abs(pair.second - closed.second) < 2 else { return nil as Bool? }
+                  abs(pair.second - closed.second) < 2,
+                  fixture.configurations[1]?.count == 2,
+                  fixture.leafMounts[1]?.count == 2 else { return nil as Bool? }
             return wideScrolls(in: mount.host).count == 1 ? true : nil
         }
         #expect(fixture.store.values == [first: true])
+        let remounted = try #require(fixture.leafMounts[1])
 
-        // Positive control: the second leaf is also renderable and has its
-        // own key; it is not permanently collapsed in the fixture.
-        let firstCollapsed = CodeBlockSpoilerView.toggleDisclosure(
-            current: firstExpanded, store: fixture.store, spoilerID: first
-        )
-        let secondExpanded = CodeBlockSpoilerView.toggleDisclosure(
-            current: false, store: fixture.store, spoilerID: second
-        )
-        try #require(!firstCollapsed && secondExpanded)
-        #expect(fixture.store.values == [first: false, second: true])
-        fixture.revision += 1
-        _ = try await wait(in: mount, "Only the second leaf must now restore as open") {
+        // Invoke the new mount's own configurations, never an old action.
+        // Close the first leaf before opening the second: each transition
+        // is independently observable on the same mounted view identities.
+        let remountedFirst = try #require(fixture.configurations[1]?[0])
+        remountedFirst.trigger()
+        _ = try await wait(in: mount, "Closing the first leaf must leave both collapsed") {
+            guard let pair = fixture.laidOut, abs(pair.first - closed.first) < 2,
+                  abs(pair.second - closed.second) < 2 else { return nil as Bool? }
+            return wideScrolls(in: mount.host).isEmpty ? true : nil
+        }
+        #expect(fixture.store.values == [first: false])
+        try #require(fixture.revision == 1 && fixture.leafMounts[1] == remounted)
+
+        let remountedSecond = try #require(fixture.configurations[1]?[1])
+        remountedSecond.trigger()
+        _ = try await wait(in: mount, "Only the second existing leaf must now open") {
             guard let pair = fixture.laidOut, abs(pair.first - closed.first) < 2,
                   pair.second > closed.second + 20 else { return nil as Bool? }
             return wideScrolls(in: mount.host).count == 1 ? true : nil
         }
+        #expect(fixture.store.values == [first: false, second: true])
+        #expect(fixture.revision == 1 && fixture.leafMounts[1] == remounted)
     }
 
     private static let fixturePart = "standalone-passive-duplicate-fences"
@@ -180,8 +204,14 @@ struct StandalonePassiveLeafTests {
                             CodeBlockSpoilerView(
                                 language: language, code: text, spoilers: fixture.store,
                                 spoilerID: CodeBlockSpoilerView.spoilerID(textPartID: fixturePart, segmentIndex: index),
-                                appearance: appearance
+                                appearance: appearance,
+                                captureDisclosureConfiguration: { configuration in
+                                    fixture.configurations[revision, default: [:]][index] = configuration
+                                }
                             )
+                            .onAppear {
+                                fixture.leafMounts[revision, default: [:]][index, default: 0] += 1
+                            }
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                                 fixture.heights[revision, default: [:]][index] = height
                             }
