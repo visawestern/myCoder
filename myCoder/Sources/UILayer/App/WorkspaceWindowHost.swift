@@ -18,17 +18,19 @@ package final class WorkspaceSidebarVisibility {
 package struct WorkspaceSidebarSceneScope: ViewModifier {
     @State private var visibility = WorkspaceSidebarVisibility()
     @State private var presentation = WorkspaceSidebarPresentation()
+    @State private var panelWidths = WorkspacePanelWidthPresentation()
 
     package init() {}
 
     /// - Input: the scene's content, including the actual sidebar consumers.
-    /// - Output: content with this mount's two independent presentation owners.
+    /// - Output: content with this mount's independent presentation owners.
     /// - What: retains only passive sidebar state for the lifetime of the mount.
     /// - Dependencies: SwiftUI State and environment.
     package func body(content: Content) -> some View {
         content
             .environment(visibility)
             .environment(presentation)
+            .environment(panelWidths)
     }
 }
 

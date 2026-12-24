@@ -16,26 +16,34 @@ package struct ContentView: View {
 
     @EnvironmentObject package var appState: AppState
     @Environment(WorkspaceSidebarVisibility.self) private var sidebarVisibility: WorkspaceSidebarVisibility?
+    @Environment(WorkspacePanelWidthPresentation.self) private var panelWidths: WorkspacePanelWidthPresentation?
     @State private var apiPendingMessage: String?
     @State private var chatExportWindowID = UUID()
     /// Стартовый сплеш (1.5 с): ток по дорожкам логотипа, затем растворение.
     @State private var showSplash = SplashTimeline.isEnabled()
 
     /// Persisted, user-resizable sidebar width (plan Раздел 11 Блок 1).
-    @AppStorage("sidebarWidth") private var sidebarWidth: Double = 260
+    @AppStorage("sidebarWidth") private var storedSidebarWidth: Double = 260
     private let sidebarMinWidth: Double = 200
     private let sidebarMaxWidth: Double = 420
     private let sidebarDefaultWidth: Double = 260
     /// Ширина консоли чата — свой правый сайдбар, тянется мышью (owner 2026-12-17).
-    @AppStorage("chatConsoleWidth") private var consoleWidth: Double = SidebarResizeLogic.consoleDefaultWidth
+    @AppStorage("chatConsoleWidth") private var storedConsoleWidth: Double = SidebarResizeLogic.consoleDefaultWidth
+
+    private var sidebarWidth: Binding<Double> {
+        panelWidths?.binding(for: .sidebar, persisted: $storedSidebarWidth) ?? $storedSidebarWidth
+    }
+    private var consoleWidth: Binding<Double> {
+        panelWidths?.binding(for: .console, persisted: $storedConsoleWidth) ?? $storedConsoleWidth
+    }
 
     package var body: some View {
         HStack(spacing: 0) {
             if sidebarVisibility?.isVisible ?? appState.sidebarVisible {
                 SidebarView()
-                    .frame(width: sidebarWidth)
+                    .frame(width: sidebarWidth.wrappedValue)
 
-                SidebarResizeHandle(width: $sidebarWidth,
+                SidebarResizeHandle(width: sidebarWidth,
                                     minWidth: sidebarMinWidth,
                                     maxWidth: sidebarMaxWidth,
                                     defaultWidth: sidebarDefaultWidth)
@@ -70,14 +78,14 @@ package struct ContentView: View {
                         HStack(spacing: 0) {
                             // Ширина меняется перетаскиванием ручки слева от
                             // консоли (двойной щелчок — по умолчанию).
-                            SidebarResizeHandle(width: $consoleWidth,
+                            SidebarResizeHandle(width: consoleWidth,
                                                 minWidth: SidebarResizeLogic.consoleMinWidth,
                                                 maxWidth: SidebarResizeLogic.consoleMaxWidth,
                                                 defaultWidth: SidebarResizeLogic.consoleDefaultWidth,
                                                 trailingPanel: true)
                                 .accessibilityIdentifier("chatConsoleResizeHandle")
                             ChatConsolePanel(console: appState.environment.console, sessionID: sessionID)
-                                .frame(width: consoleWidth)
+                                .frame(width: consoleWidth.wrappedValue)
                         }
                     }
                 }
@@ -140,6 +148,9 @@ package struct ContentView: View {
         .preferredColorScheme(appState.appTheme.preferredColorScheme)
         // RTL layout for Arabic (plan Раздел 2 Блок 2 п.15).
         .environment(\.layoutDirection, appState.appLanguage.isRTL ? .rightToLeft : .leftToRight)
+        .onAppear {
+            panelWidths?.seed(sidebar: storedSidebarWidth, console: storedConsoleWidth)
+        }
         .task {
             appState.loadCustomProviders()
             await appState.connectToServer()

@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Observation
 import SwiftUI
 import Testing
 import SQLite3
@@ -75,6 +76,117 @@ struct NativePassiveWorkspaceSidebarSceneTests {
         #expect(second.presentation === secondPresentation)
         #expect(second.visibility === secondVisibility)
         #expect(try database.readProjects() == rows)
+    }
+
+    @Test("Mounted panel widths remain local while new windows inherit persisted widths")
+    func independentMountedWidths() async throws {
+        _ = NSApplication.shared
+        let prefs = WidthPreferences()
+        let a = WidthReceipt(), b = WidthReceipt(), c = WidthReceipt()
+        let first = mount(WidthProbe(prefs: prefs, receipt: a).modifier(WorkspaceSidebarSceneScope()), index: 0)
+        let second = mount(WidthProbe(prefs: prefs, receipt: b).modifier(WorkspaceSidebarSceneScope()), index: 1)
+        defer { unmount(first); unmount(second) }
+        try await wait(windows: [first, second]) {
+            a.matches(260, 380, in: first) && b.matches(260, 380, in: second)
+                && a.sidebarBinding != nil && a.consoleBinding != nil
+                && b.sidebarBinding != nil && b.consoleBinding != nil
+        }
+        let aScope = try #require(a.scope)
+        let bScope = try #require(b.scope)
+        #expect(aScope !== bScope)
+        let aSidebar = try #require(a.sidebarBinding)
+        let aConsole = try #require(a.consoleBinding)
+        let bSidebar = try #require(b.sidebarBinding)
+        let bConsole = try #require(b.consoleBinding)
+        // The same scene-local bindings feed the actual production handle and frames.
+        aSidebar.wrappedValue = 320
+        aConsole.wrappedValue = 340
+        try await wait(windows: [first, second]) {
+            a.matches(320, 340, in: first) && b.matches(260, 380, in: second)
+        }
+        #expect(prefs.sidebar == 320 && prefs.console == 340)
+        #expect(prefs.writes == 2)
+        // Reappearance must not reset a mounted window from another's preferences.
+        bScope.seed(sidebar: prefs.sidebar, console: prefs.console)
+        #expect(bSidebar.wrappedValue == 260 && bConsole.wrappedValue == 380)
+        bSidebar.wrappedValue = 280
+        bConsole.wrappedValue = 330
+        try await wait(windows: [first, second]) {
+            a.matches(320, 340, in: first) && b.matches(280, 330, in: second)
+        }
+        #expect(prefs.writes == 4)
+        #expect(prefs.sidebar == 280 && prefs.console == 330)
+        let third = mount(WidthProbe(prefs: prefs, receipt: c).modifier(WorkspaceSidebarSceneScope()), index: 2)
+        defer { unmount(third) }
+        try await wait(windows: [first, second, third]) {
+            c.matches(280, 330, in: third) && a.matches(320, 340, in: first)
+        }
+        #expect(prefs.writes == 4) // seeding only reads
+        unmount(first)
+        try await wait(windows: [second, third]) {
+            b.matches(280, 330, in: second) && c.matches(280, 330, in: third)
+        }
+        #expect(prefs.writes == 4)
+    }
+
+    @MainActor @Observable
+    fileprivate final class WidthPreferences {
+        var sidebar: Double = 260
+        var console: Double = 380
+        var writes = 0
+    }
+
+    @MainActor
+    private final class WidthReceipt {
+        var scope: WorkspacePanelWidthPresentation?
+        var sidebarBinding: Binding<Double>?
+        var consoleBinding: Binding<Double>?
+        weak var sidebar: NSView?
+        weak var console: NSView?
+
+        func matches(_ left: Double, _ right: Double, in window: NSWindow) -> Bool {
+            guard let sidebar, let console, sidebar.window === window, console.window === window else { return false }
+            return abs(Double(sidebar.bounds.width) - left) < 0.5
+                && abs(Double(console.bounds.width) - right) < 0.5
+        }
+    }
+
+    @MainActor
+    private struct WidthMarker: NSViewRepresentable {
+        let receipt: WidthReceipt
+        let isSidebar: Bool
+        func makeNSView(context: Context) -> NSView {
+            let view = NSView()
+            if isSidebar { receipt.sidebar = view } else { receipt.console = view }
+            return view
+        }
+        func updateNSView(_ view: NSView, context: Context) {
+            if isSidebar { receipt.sidebar = view } else { receipt.console = view }
+        }
+    }
+
+    @MainActor
+    private struct WidthProbe: View {
+        @Environment(WorkspacePanelWidthPresentation.self) private var widths
+        let prefs: WidthPreferences
+        let receipt: WidthReceipt
+        var body: some View {
+            let left = widths.binding(for: .sidebar, persisted: Binding(
+                get: { prefs.sidebar }, set: { prefs.sidebar = $0; prefs.writes += 1 }))
+            let right = widths.binding(for: .console, persisted: Binding(
+                get: { prefs.console }, set: { prefs.console = $0; prefs.writes += 1 }))
+            // Vertical fixture: both marker widths are measurable in the existing 400pt host.
+            VStack {
+                WidthMarker(receipt: receipt, isSidebar: true).frame(width: left.wrappedValue, height: 20)
+                WidthMarker(receipt: receipt, isSidebar: false).frame(width: right.wrappedValue, height: 20)
+            }
+            .onAppear {
+                widths.seed(sidebar: prefs.sidebar, console: prefs.console)
+                receipt.scope = widths
+                receipt.sidebarBinding = left
+                receipt.consoleBinding = right
+            }
+        }
     }
 
     /// Direct SDK SQLite connection, with no DatabaseManager or error logging
