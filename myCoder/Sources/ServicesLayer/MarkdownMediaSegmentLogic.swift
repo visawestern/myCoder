@@ -93,4 +93,76 @@ package enum MarkdownMediaSegmentLogic {
     package static func proseTexts(from texts: [String]) -> [String] {
         texts.flatMap { proseTexts(from: $0) }
     }
+
+    /// - Input: independent text values already selected for passive prewarm.
+    /// - Output: exact serial prose order, or nil when preparation is cancelled.
+    /// - What: only the pure String parser is parallel; rendering/cache writes
+    ///   remain in the existing caller. No text is split across workers.
+    /// - Dependencies: prewarmTextRanges, proseTexts, Swift structured tasks.
+    package static func parallelPrewarmProseTexts(from texts: [String]) async -> [String]? {
+        await parallelPrewarmProseTexts(from: texts) { proseTexts(from: $0) }
+    }
+
+    private struct IndexedPrewarmProse: Sendable {
+        let batchIndex: Int
+        let prose: [String]
+    }
+
+    /// - Input: text count.
+    /// - Output: at most eight nonempty contiguous ranges covering every index.
+    /// - What: gives a worker whole independent texts and avoids empty tasks.
+    /// - Dependencies: none.
+    static func prewarmTextRanges(count: Int) -> [Range<Int>] {
+        guard count > 0 else { return [] }
+        let workers = min(8, count)
+        let perWorker = count / workers
+        let extra = count % workers
+        return (0..<workers).map { index in
+            let start = index * perWorker + min(index, extra)
+            return start..<(start + perWorker + (index < extra ? 1 : 0))
+        }
+    }
+
+    /// - Input: immutable texts and the pure per-text parser.
+    /// - Output: ordered complete prose, never a partial result.
+    /// - What: collect indexed worker results; reject cancellation before,
+    ///   during, or after parsing without returning a cache seed.
+    /// - Dependencies: prewarmTextRanges, IndexedPrewarmProse, TaskGroup.
+    static func parallelPrewarmProseTexts(
+        from texts: [String], parse: @escaping @Sendable (String) -> [String]
+    ) async -> [String]? {
+        guard !Task.isCancelled else { return nil }
+        let ranges = prewarmTextRanges(count: texts.count)
+        guard !ranges.isEmpty else { return [] }
+        return await withTaskGroup(of: IndexedPrewarmProse?.self, returning: [String]?.self) { group in
+            for (batchIndex, range) in ranges.enumerated() {
+                guard !Task.isCancelled else {
+                    group.cancelAll()
+                    return nil
+                }
+                let batch = Array(texts[range])
+                group.addTask {
+                    var result: [String] = []
+                    for text in batch {
+                        guard !Task.isCancelled else { return nil }
+                        result.append(contentsOf: parse(text))
+                        guard !Task.isCancelled else { return nil }
+                    }
+                    return IndexedPrewarmProse(batchIndex: batchIndex, prose: result)
+                }
+            }
+            var ordered = [[String]](repeating: [], count: ranges.count)
+            var completed = 0
+            for await batch in group {
+                guard let batch, !Task.isCancelled else {
+                    group.cancelAll()
+                    return nil
+                }
+                ordered[batch.batchIndex] = batch.prose
+                completed += 1
+            }
+            guard !Task.isCancelled, completed == ranges.count else { return nil }
+            return ordered.flatMap { $0 }
+        }
+    }
 }

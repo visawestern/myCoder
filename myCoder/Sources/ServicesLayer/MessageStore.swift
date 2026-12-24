@@ -488,7 +488,7 @@ package class MessageStore: ObservableObject {
     /// - Output: нет; запущена фоновая задача прогрева, предыдущая отменена.
     /// - What: греет только прозу последних восьми законченных сообщений, затем
     ///   строки рендера.
-    /// - Dependencies: `MarkdownMediaSegmentLogic.proseTexts`,
+    /// - Dependencies: `MarkdownMediaSegmentLogic.parallelPrewarmProseTexts`,
     ///   `MarkdownAttributedStringBuilder.prewarm`, `scheduleRenderedPrewarm`.
     package func scheduleMarkdownPrewarm(for messages: [Message]? = nil) {
         // Полная история больше не режется пагинатором, поэтому prewarm
@@ -497,9 +497,7 @@ package class MessageStore: ObservableObject {
         // рендерятся и не грузятся до раскрытия (owner 2026-12-12).
         let allLoaded = messages ?? self.messages
         let source = Array(allLoaded.suffix(8))
-        let proseTexts = MarkdownMediaSegmentLogic.proseTexts(
-            from: source.filter { !$0.isStreaming }.map(\.content)
-        )
+        let sourceTexts = source.filter { !$0.isStreaming }.map(\.content)
 
         let fontSize = markdownPrewarmFontSize
         let textColor = markdownPrewarmTextColor
@@ -509,8 +507,10 @@ package class MessageStore: ObservableObject {
 
         markdownPrewarmTask?.cancel()
         markdownPrewarmTask = nil
-        if !proseTexts.isEmpty {
+        if !sourceTexts.isEmpty {
             markdownPrewarmTask = Task.detached(priority: .utility) {
+                guard let proseTexts = await MarkdownMediaSegmentLogic.parallelPrewarmProseTexts(from: sourceTexts),
+                      !proseTexts.isEmpty, !Task.isCancelled else { return }
                 MarkdownAttributedStringBuilder.prewarm(
                     texts: proseTexts,
                     fontSize: fontSize,
