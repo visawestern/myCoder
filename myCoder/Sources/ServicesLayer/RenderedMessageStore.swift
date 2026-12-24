@@ -165,9 +165,9 @@ package final class RenderedMessageStore {
     /// - Dependencies: `RenderedPairBuilder`, `row(sessionID:pairIndex:messageID:contentHash:build:)`.
     package func row(for message: Message, at key: RenderedMessageKey, projectRoot: String,
                      imagePaths: ChatImagePathExtractionCache) -> RenderedRowData {
-        row(sessionID: key.sessionID, pairIndex: key.pairIndex, messageID: message.id,
-            contentHash: RenderedPairBuilder.contentHash(message: message, projectRoot: projectRoot)) {
-            RenderedPairBuilder.buildRow(message: message, projectRoot: projectRoot, imagePaths: imagePaths)
+        let hash = RenderedPairBuilder.contentHash(message: message, projectRoot: projectRoot)
+        return row(sessionID: key.sessionID, pairIndex: key.pairIndex, messageID: message.id, contentHash: hash) {
+            RenderedPairBuilder.buildRow(message: message, projectRoot: projectRoot, imagePaths: imagePaths, contentHash: hash)
         }
     }
 

@@ -103,6 +103,10 @@ struct RenderedMessageStoreTests {
         let changed = store.row(for: edited, at: key, projectRoot: "/fixture/b", imagePaths: imagePaths)
         let reread = store.row(for: edited, at: key, projectRoot: "/fixture/b", imagePaths: imagePaths)
 
+        #expect(first.contentHash == RenderedPairBuilder.contentHash(message: message, projectRoot: "/fixture/a"))
+        #expect(moved.contentHash == RenderedPairBuilder.contentHash(message: message, projectRoot: "/fixture/b"))
+        #expect(changed.contentHash == RenderedPairBuilder.contentHash(message: edited, projectRoot: "/fixture/b"))
+        #expect(reread.contentHash == changed.contentHash)
         #expect(first.inlineImagePaths == ["/fixture/a/chart.png"])
         #expect(moved.inlineImagePaths == ["/fixture/b/chart.png"])
         #expect(changed.inlineImagePaths == ["/fixture/b/diagram.png"])

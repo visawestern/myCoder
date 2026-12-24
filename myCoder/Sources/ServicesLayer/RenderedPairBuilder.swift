@@ -71,6 +71,18 @@ package enum RenderedPairBuilder {
     /// - Dependencies: `Message`, `RenderedRowData`, `MessageContentSanitizerLogic.displayTexts`, `MarkdownMediaSegment`, `MarkdownMediaSegmentLogic.segments`, `MessageContentSegment.build`
     package static func buildRow(message: Message, projectRoot: String?,
                                  imagePaths: ChatImagePathExtractionCache? = nil) -> RenderedRowData {
+        buildRow(
+            message: message, projectRoot: projectRoot, imagePaths: imagePaths,
+            contentHash: contentHash(message: message, projectRoot: projectRoot)
+        )
+    }
+
+    /// - Input: тот же снимок сообщения/корня и уже вычисленный для него хэш.
+    /// - Output: данные отрисовки с переданным хэшем.
+    /// - What: повторно не хэширует строку при промахе кэша.
+    /// - Dependencies: разбор Markdown и путей картинок.
+    static func buildRow(message: Message, projectRoot: String?,
+                         imagePaths: ChatImagePathExtractionCache?, contentHash: Int) -> RenderedRowData {
         let partTexts = message.parts.compactMap { part -> String? in
             if case .text(let text) = part { return text }
             return nil
@@ -106,7 +118,7 @@ package enum RenderedPairBuilder {
         )
 
         return RenderedRowData(
-            contentHash: contentHash(message: message, projectRoot: projectRoot),
+            contentHash: contentHash,
             displayTexts: displayTexts,
             segmentsByText: segmentsByText,
             contentSegments: contentSegments,
