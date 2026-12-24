@@ -224,6 +224,25 @@ let package = Package(
     ],
     swiftLanguageModes: [.v5]
 )
+// User-opened standalone QA host; absent from the ordinary build graph.
+// It links the actual passive controls, never the AppEntry executable.
+if Context.environment["MYCODER_PASSIVE_SETTINGS_QA"] == "1",
+   Context.environment["MYCODER_SCOPED_TEST_TARGET"] == nil {
+    package.products.append(.executable(
+        name: "mycoder-passive-settings-qa", targets: ["MyCoderPassiveSettingsQA"]
+    ))
+    package.targets.append(.executableTarget(
+        name: "MyCoderPassiveSettingsQA",
+        dependencies: [
+            .byName(name: "MyCoderCore"),
+            .byName(name: "MyCoderServices"),
+            .byName(name: "MyCoderUI")
+        ],
+        path: "myCoder/QATools/PassiveSettings",
+        swiftSettings: swift6OptInSettings
+    ))
+}
+
 // Optional, isolated graph for scripts/test-module.sh. Keep the package name
 // stable so Bundle.module paths and test discovery identities do not change.
 if let scope = Context.environment["MYCODER_SCOPED_TEST_TARGET"] {

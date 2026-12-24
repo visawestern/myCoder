@@ -152,17 +152,36 @@ package struct SettingsRow<Trailing: View>: View {
     package let title: String
     package let description: String
     @ViewBuilder package let trailing: Trailing
-    
+    private let appearance: PassiveRenderAppearance?
+
+    package init(title: String, description: String, appearance: PassiveRenderAppearance? = nil,
+                 @ViewBuilder trailing: () -> Trailing) {
+        self.title = title
+        self.description = description
+        self.appearance = appearance
+        self.trailing = trailing()
+    }
+
+    private var titleColor: Color {
+        appearance?.color(\.textPrimary) ?? Color.mimo.textPrimary
+    }
+
+    private var descriptionColor: Color {
+        guard let appearance else { return Color.mimo.settingsDescription }
+        let (red, green, blue) = ThemePalette.settingsDescription(for: appearance.theme)
+        return Color(red: red, green: green, blue: blue)
+    }
+
     package var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
                         .interfaceFont(size: 14, weight: .medium)
-                        .foregroundColor(Color.mimo.textPrimary)
+                        .foregroundColor(titleColor)
                     Text(description)
                         .interfaceFont(size: 12)
-                        .foregroundColor(Color.mimo.settingsDescription)
+                        .foregroundColor(descriptionColor)
                 }
                 
                 Spacer()
@@ -180,9 +199,18 @@ package struct SettingsToggleRow: View {
     package let title: String
     package let description: String
     @Binding package var isOn: Bool
-    
+    private let appearance: PassiveRenderAppearance?
+
+    package init(title: String, description: String, isOn: Binding<Bool>,
+                 appearance: PassiveRenderAppearance? = nil) {
+        self.title = title
+        self.description = description
+        self._isOn = isOn
+        self.appearance = appearance
+    }
+
     package var body: some View {
-        SettingsRow(title: title, description: description) {
+        SettingsRow(title: title, description: description, appearance: appearance) {
             Toggle(title, isOn: $isOn)
                 .toggleStyle(.switch)
                 .labelsHidden()
