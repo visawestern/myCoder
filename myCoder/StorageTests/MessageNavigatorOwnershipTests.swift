@@ -69,6 +69,53 @@ struct MessageNavigatorOwnershipTests {
         #expect(bridge.loadMessageTail(sessionId: "does-not-exist", take: 2).isEmpty)
     }
 
+    @Test("Newer pages stay contiguous after a same-second append to a middle window")
+    func newerPagesStayAdjacentAcrossTimestampTies() throws {
+        let (db, bridge) = try fixture()
+        let middle = try #require(bridge.loadMessageWindow(
+            sessionId: "chat-a", messageID: "a1", before: 1, after: 0
+        ))
+        #expect(middle.startIndex == 1)
+        #expect(middle.endIndex == 3)
+        #expect(middle.messages.map(\.id) == ["z0", "a1"])
+        #expect(middle.hasOlder && middle.hasNewer)
+
+        // Append in deliberately nonalphabetical order at the existing last
+        // timestamp, with a foreign-chat row between the new local rows.
+        try db.insertMessage(id: "late-z", sessionId: "chat-a", role: "user", content: "later")
+        try db.insertMessage(id: "foreign-late", sessionId: "chat-b", role: "user", content: "other chat")
+        try db.insertMessage(id: "late-a", sessionId: "chat-a", role: "user", content: "latest")
+        let sql = try #require(db.db)
+        try sql.execute("UPDATE messages SET created_at = 120 WHERE id IN ('late-z', 'foreign-late', 'late-a')")
+
+        let start = middle.endIndex
+        let first = bridge.loadNewerPage(sessionId: "chat-a", afterIndex: start, pageSize: 2)
+        #expect(first.messages.map(\.id) == ["m2", "b3"])
+        #expect(first.hasMore)
+        let secondStart = start + first.messages.count
+        let second = bridge.loadNewerPage(sessionId: "chat-a", afterIndex: secondStart, pageSize: 1)
+        #expect(second.messages.map(\.id) == ["late-z"])
+        #expect(second.hasMore)
+        let lastStart = secondStart + second.messages.count
+        let last = bridge.loadNewerPage(sessionId: "chat-a", afterIndex: lastStart, pageSize: 3)
+        #expect(last.messages.map(\.id) == ["late-a"])
+        #expect(!last.hasMore)
+
+        let older = bridge.loadOlderPage(sessionId: "chat-a", beforeIndex: middle.startIndex, pageSize: 2)
+        #expect(older.messages.map(\.id) == ["first"])
+        #expect(!older.hasMore)
+        let joined = older.messages + middle.messages + first.messages + second.messages + last.messages
+        let ids = joined.map(\.id)
+        #expect(ids == ["first", "z0", "a1", "m2", "b3", "late-z", "late-a"])
+        #expect(Set(ids).count == ids.count)
+        #expect(ids == bridge.loadMessages(sessionId: "chat-a").map(\.id))
+
+        let pastEnd = bridge.loadNewerPage(
+            sessionId: "chat-a", afterIndex: lastStart + last.messages.count, pageSize: 2
+        )
+        #expect(pastEnd.messages.isEmpty && !pastEnd.hasMore)
+    }
+
     @Test("Navigator reads actual stored times in its own chat, not assistant rows")
     func recordedNavigatorTimesBelongToOwnUserRows() throws {
         let (db, bridge) = try fixture()
