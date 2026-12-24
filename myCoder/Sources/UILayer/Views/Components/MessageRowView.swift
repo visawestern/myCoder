@@ -64,16 +64,6 @@ package struct MessageRow: View {
         displayTexts.joined(separator: "\n\n")
     }
 
-    /// Картинки сообщения для коллажа (C5): `.image`-части или legacy
-    /// вложения. Пустые картинки отбрасываются.
-    ///
-    /// Вход: `message`.
-    /// Выход: массив `ClipboardImage` в порядке частей.
-    /// Зависимости: `MessageDisplayLogic.imagesForDisplay`.
-    private var messageImages: [ClipboardImage] {
-        MessageDisplayLogic.imagesForDisplay(message)
-    }
-
     private var hasBrowserScreenshots: Bool {
         message.parts.contains { part in
             if case .toolCall("browser_fetch", _, _, _) = part { return true }
@@ -257,12 +247,8 @@ package struct MessageRow: View {
         // а не как сырой текст маркера.
         } else if message.role == .system, message.content.hasPrefix(RollbackChipCodec.marker) {
             RollbackChipMessageView(content: message.content)
-        } else if messageImages.isEmpty {
-            ForEach(Array(contentSegments.enumerated()), id: \.offset) { index, segment in
-                segmentView(segment, index: index)
-            }
         } else {
-            contentWithImages
+            formattedMessageBody
         }
 
         if let approvalID = message.pendingApprovalID,
@@ -305,6 +291,23 @@ package struct MessageRow: View {
         }
     }
 
+    /// - Input: the current formatted message row.
+    /// - Output: the same text and optionally the visible image collage.
+    /// - What: computes the display projection once, not once to test
+    ///   emptiness and a second time to construct the collage.
+    /// - Dependencies: MessageDisplayLogic.imagesForCollage, contentSegments.
+    @ViewBuilder
+    private var formattedMessageBody: some View {
+        let projection = MessageDisplayLogic.imagesForCollage(message)
+        if projection.totalImageCount == 0 {
+            ForEach(Array(contentSegments.enumerated()), id: \.offset) { index, segment in
+                segmentView(segment, index: index)
+            }
+        } else {
+            contentWithImages(projection)
+        }
+    }
+
     /// Контент сообщения вместе с коллажем картинок (C5).
     ///
     /// У пользовательского сообщения коллаж стоит СЛЕВА от текста — так
@@ -312,15 +315,15 @@ package struct MessageRow: View {
     /// контентом. `.image`-части исключены из вертикального потока, иначе они
     /// дублировались бы под текстом.
     ///
-    /// Вход: `contentSegments`, `messageImages`, `isTrailing`.
+    /// Вход: `contentSegments`, готовая проекция картинок, `isTrailing`.
     /// Выход: HStack/VStack с коллажем и сегментами сообщения.
     /// Зависимости: `MessageImageCollageView`, `segmentView`.
     @ViewBuilder
-    private var contentWithImages: some View {
+    private func contentWithImages(_ projection: MessageImageCollageProjection) -> some View {
         let segments = contentSegments
         if isTrailing {
             HStack(alignment: .top, spacing: 8) {
-                MessageImageCollageView(images: messageImages, browserScreenshots: hasBrowserScreenshots)
+                MessageImageCollageView(projection: projection, browserScreenshots: hasBrowserScreenshots)
                 VStack(alignment: .trailing, spacing: 8) {
                     ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
                         segmentView(segment, index: index)
@@ -333,7 +336,7 @@ package struct MessageRow: View {
                     segmentView(segment, index: index)
                 }
             }
-            MessageImageCollageView(images: messageImages, browserScreenshots: hasBrowserScreenshots)
+            MessageImageCollageView(projection: projection, browserScreenshots: hasBrowserScreenshots)
         }
     }
 

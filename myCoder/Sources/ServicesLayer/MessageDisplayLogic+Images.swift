@@ -3,6 +3,18 @@ import Foundation
 import MyCoderCore
 import MyCoderStorage
 
+/// Only the image values the collage actually renders, plus the complete
+/// count used by the existing +N badge. The full image API remains unchanged.
+package struct MessageImageCollageProjection {
+    package let visibleImages: [ClipboardImage]
+    package let totalImageCount: Int
+
+    fileprivate init(visibleImages: [ClipboardImage], totalImageCount: Int) {
+        self.visibleImages = visibleImages
+        self.totalImageCount = totalImageCount
+    }
+}
+
 extension MessageDisplayLogic {
     /// - Input: `message`.
     /// - Output: true, если есть image-части.
@@ -45,6 +57,35 @@ extension MessageDisplayLogic {
         }
         if !fromParts.isEmpty { return fromParts }
         return (message.attachedImages ?? []).filter { !$0.base64.isEmpty }
+    }
+
+    /// - Input: the current message's already loaded parts and legacy attachments.
+    /// - Output: the visible collage tiles in the same order, plus the exact total.
+    /// - What: scans the chosen source once. Hidden images only increment the
+    ///   count; they do not need new ClipboardImage identities for their badge.
+    ///   Nonempty image parts retain precedence over legacy attachments.
+    /// - Dependencies: MessageImageCollageLogic's existing side-image limit.
+    package static func imagesForCollage(_ message: Message) -> MessageImageCollageProjection {
+        // A pair always shows both images, even if a future side limit changes.
+        let limit = max(2, 1 + max(0, MessageImageCollageLogic.maxSideImages))
+        var visible: [ClipboardImage] = []
+        var total = 0
+        for part in message.parts {
+            guard case .image(let base64, let mimeType) = part, !base64.isEmpty else { continue }
+            total += 1
+            if visible.count < limit {
+                visible.append(ClipboardImage(base64: base64, mimeType: mimeType))
+            }
+        }
+        // Match imagesForDisplay: even empty .image parts do not suppress
+        // valid legacy attachments when no nonempty part image exists.
+        if total == 0 {
+            for image in message.attachedImages ?? [] where !image.base64.isEmpty {
+                total += 1
+                if visible.count < limit { visible.append(image) }
+            }
+        }
+        return MessageImageCollageProjection(visibleImages: visible, totalImageCount: total)
     }
 
     /// Части сообщения без картинок — их рисует коллаж, а не вертикальный

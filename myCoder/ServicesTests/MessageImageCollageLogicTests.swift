@@ -149,3 +149,103 @@ struct MessageImageCollageLogicTests {
         #expect(!filtered.contains { if case .image = $0 { return true }; return false })
     }
 }
+
+@Suite("Bounded passive image collage projection")
+struct MessageImageCollageProjectionTests {
+    private func embedded(_ index: Int) -> MessagePartContent {
+        // Synthetic bytes only: no file, decode or application state. Repeated
+        // payloads remain distinct tiles; MIME, not only bytes, is preserved.
+        let payload = Data([UInt8(index % 3), 42]).base64EncodedString()
+        return .image(base64: payload, mimeType: index.isMultiple(of: 2) ? "image/png" : "image/jpeg")
+    }
+
+    private func message(count: Int) -> Message {
+        var parts: [MessagePartContent] = [.text("fixture")]
+        for index in 0..<count {
+            if index.isMultiple(of: 2) { parts.append(.image(base64: "", mimeType: "image/png")) }
+            parts.append(embedded(index))
+        }
+        return Message(role: .assistant, content: "fixture", parts: parts)
+    }
+
+    private func compare(_ projection: MessageImageCollageProjection, to previous: [ClipboardImage]) {
+        let layout = MessageImageCollageLogic.layout(imageCount: previous.count)
+        let visibleCount: Int
+        switch layout {
+        case .empty: visibleCount = 0
+        case .single: visibleCount = 1
+        case .pair: visibleCount = 2
+        case .featured(let sideCount, _): visibleCount = 1 + sideCount
+        }
+        #expect(projection.totalImageCount == previous.count)
+        #expect(projection.visibleImages.count == visibleCount)
+        #expect(projection.visibleImages.map(\.base64) == Array(previous.prefix(visibleCount)).map(\.base64))
+        #expect(projection.visibleImages.map(\.mimeType) == Array(previous.prefix(visibleCount)).map(\.mimeType))
+        #expect(MessageImageCollageLogic.layout(imageCount: projection.totalImageCount) == layout)
+    }
+
+    @Test("Every layout keeps the previous visible payloads, MIME and complete hidden count",
+          arguments: [0, 1, 2, 3, 4, 5, 7, 64])
+    func boundsAndOrder(count: Int) {
+        let input = message(count: count)
+        compare(MessageDisplayLogic.imagesForCollage(input), to: MessageDisplayLogic.imagesForDisplay(input))
+    }
+
+    @Test("Legacy fallback keeps original image identities only when no nonempty part exists")
+    func legacyPrecedence() {
+        let attachments = [
+            ClipboardImage(base64: "", mimeType: "image/png"),
+            ClipboardImage(base64: "AA==", mimeType: "image/jpeg"),
+            ClipboardImage(base64: "AA==", mimeType: "image/png"),
+            ClipboardImage(base64: "AB==", mimeType: "image/png"),
+            ClipboardImage(base64: "AC==", mimeType: "image/png"),
+            ClipboardImage(base64: "AD==", mimeType: "image/png")
+        ]
+        let fallback = Message(role: .user, content: "fixture",
+                               parts: [.image(base64: "", mimeType: "image/png")], attachedImages: attachments)
+        let prior = MessageDisplayLogic.imagesForDisplay(fallback)
+        let projection = MessageDisplayLogic.imagesForCollage(fallback)
+        compare(projection, to: prior)
+        #expect(projection.visibleImages.map(\.id) == Array(prior.prefix(4)).map(\.id))
+        let preferred = Message(role: .user, content: "fixture", parts: [embedded(1), embedded(1)],
+                                attachedImages: attachments)
+        let selected = MessageDisplayLogic.imagesForCollage(preferred)
+        compare(selected, to: MessageDisplayLogic.imagesForDisplay(preferred))
+        #expect(selected.totalImageCount == 2)
+    }
+
+    @Test("Report old twice-built image lists versus the bounded single projection")
+    func comparativeProjection() {
+        let clock = ContinuousClock()
+        for count in [1, 4, 32, 128] {
+            let input = message(count: count)
+            let expected = MessageDisplayLogic.imagesForDisplay(input)
+            for sample in 0..<4 {
+                for before in sample.isMultiple(of: 2) ? [true, false] : [false, true] {
+                    let start = clock.now
+                    if before {
+                        // Match the old branch: the first list selected the
+                        // image-content path; the second supplied the collage.
+                        let nonempty = !MessageDisplayLogic.imagesForDisplay(input).isEmpty
+                        let old = nonempty ? MessageDisplayLogic.imagesForDisplay(input) : []
+                        let elapsed = start.duration(to: clock.now)
+                        // Check the subset the old view indexed; the comparison
+                        // itself is outside the timing interval.
+                        let visible = old.prefix(1 + MessageImageCollageLogic.maxSideImages)
+                        #expect(old.count == expected.count)
+                        #expect(visible.map(\.base64) == Array(expected.prefix(visible.count)).map(\.base64))
+                        #expect(visible.map(\.mimeType) == Array(expected.prefix(visible.count)).map(\.mimeType))
+                        print("P01_IMAGE_PROJECTION count=\(count) sample=\(sample + 1) variant=before "
+                              + "duration=\(elapsed) total=\(old.count) visible=\(visible.count)")
+                    } else {
+                        let actual = MessageDisplayLogic.imagesForCollage(input)
+                        let elapsed = start.duration(to: clock.now)
+                        compare(actual, to: expected)
+                        print("P01_IMAGE_PROJECTION count=\(count) sample=\(sample + 1) variant=after "
+                              + "duration=\(elapsed) total=\(actual.totalImageCount) visible=\(actual.visibleImages.count)")
+                    }
+                }
+            }
+        }
+    }
+}

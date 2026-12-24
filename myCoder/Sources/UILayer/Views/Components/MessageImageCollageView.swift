@@ -10,6 +10,22 @@ package struct MessageImageCollageView: View {
     package let images: [ClipboardImage]
 
     package var browserScreenshots = false
+    private let totalImageCount: Int
+
+    /// Existing callers with the complete image array retain their behavior.
+    package init(images: [ClipboardImage], browserScreenshots: Bool = false) {
+        self.images = images
+        self.browserScreenshots = browserScreenshots
+        self.totalImageCount = images.count
+    }
+
+    /// Only the tiles from this trusted display projection are needed to paint
+    /// the collage. The complete count keeps the same +N badge.
+    package init(projection: MessageImageCollageProjection, browserScreenshots: Bool = false) {
+        self.images = projection.visibleImages
+        self.browserScreenshots = browserScreenshots
+        self.totalImageCount = projection.totalImageCount
+    }
 
     private var scale: CGFloat { browserScreenshots ? 0.5 : 1 }
     private var spacing: CGFloat { 6 * scale }
@@ -18,7 +34,7 @@ package struct MessageImageCollageView: View {
     private var pairSize: CGSize { CGSize(width: 150 * scale, height: 120 * scale) }
 
     private var layout: MessageImageCollageLayout {
-        MessageImageCollageLogic.layout(imageCount: images.count)
+        MessageImageCollageLogic.layout(imageCount: totalImageCount)
     }
 
     package var body: some View {
