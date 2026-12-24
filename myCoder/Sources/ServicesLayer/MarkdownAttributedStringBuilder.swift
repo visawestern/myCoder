@@ -123,7 +123,7 @@ package enum MarkdownAttributedStringBuilder {
     /// - Output: the full render key.
     /// - What: uses an injected palette profile without consulting process preferences.
     /// - Dependencies: RenderKey, rgba; normal callers still use the live theme.
-    static func key(
+    package static func key(
         text: String,
         fontSize: CGFloat,
         textColor: Color,

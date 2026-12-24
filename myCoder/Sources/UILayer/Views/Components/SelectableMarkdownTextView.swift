@@ -26,6 +26,9 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
     /// проходе идеального размера, и строка застревала узкой колонкой —
     /// owner report 14.12). Ширина берётся у платформы-хоста.
     package var prefersFullWidth: Bool = false
+    /// A standalone passive host can supply an immutable appearance without
+    /// reading the application's current theme or language preferences.
+    private var appearance: PassiveRenderAppearance? = nil
 
     package init(text: String, fontSize: CGFloat = 14, textColor: Color? = nil, projectRoot: String? = nil, isLightInterface: Bool? = nil, prefersFullWidth: Bool = false) {
         self.text = text
@@ -34,6 +37,15 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
         self.projectRoot = projectRoot
         self.isLightInterface = isLightInterface
         self.prefersFullWidth = prefersFullWidth
+    }
+
+    package init(text: String, fontSize: CGFloat = 14, textColor: Color? = nil,
+                 projectRoot: String, isLightInterface: Bool? = nil,
+                 prefersFullWidth: Bool = false, appearance: PassiveRenderAppearance) {
+        self.init(text: text, fontSize: fontSize, textColor: textColor,
+                  projectRoot: projectRoot, isLightInterface: isLightInterface,
+                  prefersFullWidth: prefersFullWidth)
+        self.appearance = appearance
     }
 
     @Environment(\.interfaceFontScale) private var interfaceFontScale
@@ -47,11 +59,11 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
     }
 
     private var resolvedTextColor: Color {
-        textColor ?? Color.mimo.textPrimary
+        textColor ?? appearance?.color(\.textPrimary) ?? Color.mimo.textPrimary
     }
 
     private var resolvedIsLight: Bool {
-        isLightInterface ?? (colorScheme == .light)
+        isLightInterface ?? appearance?.theme.isLight ?? (colorScheme == .light)
     }
 
     /// Полный профиль рендера — ключ пула готовых view и кэша attributed.
@@ -62,7 +74,8 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
             textColor: resolvedTextColor,
             projectRoot: projectRoot,
             codeSettings: codeSettings,
-            isLightInterface: resolvedIsLight
+            isLightInterface: resolvedIsLight,
+            appThemeOverride: appearance?.theme
         )
     }
 
@@ -121,7 +134,8 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
             textColor: resolvedTextColor,
             projectRoot: projectRoot,
             codeSettings: codeSettings,
-            isLightInterface: resolvedIsLight
+            isLightInterface: resolvedIsLight,
+            appThemeOverride: appearance?.theme
         )
         // Быстрый выход по идентичности кэшированной строки: прежнее
         // `attributedString() != attributed` КОПИРОВАЛО всё хранилище текста
@@ -190,7 +204,8 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
             projectRoot: projectRoot,
             codeSettings: codeSettings,
             isLightInterface: resolvedIsLight,
-            width: width
+            width: width,
+            appThemeOverride: appearance?.theme
         ) {
             MarkdownAttributedStringBuilder.measuredHeight(for: textView, width: width)
         }
@@ -202,7 +217,11 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
     /// - What: создаёт `FileOpenMenuCoordinator`.
     /// - Dependencies: `FileOpenMenuCoordinator`.
     package func makeCoordinator() -> FileOpenMenuCoordinator {
-        FileOpenMenuCoordinator()
+        let coordinator = FileOpenMenuCoordinator()
+        if let appearance {
+            coordinator.localize = { appearance.text($0) }
+        }
+        return coordinator
     }
 
     /// Ширина непосредственного платформы-хоста: SwiftUI выделяет его
