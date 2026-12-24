@@ -71,6 +71,17 @@ package enum WorkspaceChatListRead {
         return .project(workspace, rows, tree, standalone)
     }
 
+    /// - Input: the deferred mount's workspace and the current local registry.
+    /// - Output: current owner, with a fresh-read requirement if its path changed.
+    /// - What: skips a removed project and never applies the old path after startup completed.
+    /// - Dependencies: the current project registry.
+    package static func deferredSidebarTarget(
+        requested: Workspace, workspaces: [Workspace]
+    ) -> (workspace: Workspace, force: Bool)? {
+        guard let current = workspaces.first(where: { $0.id == requested.id }) else { return nil }
+        return (current, current.path != requested.path)
+    }
+
     /// - Input: presence of both cached tree components and an explicit refresh flag.
     /// - Output: whether the sidebar must read the local chat tree.
     /// - What: distinguishes a successful empty tree from a cache miss or failed read.

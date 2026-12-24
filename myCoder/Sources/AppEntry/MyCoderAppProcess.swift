@@ -32,12 +32,19 @@ final class MyCoderAppProcess: ObservableObject {
         self.launch = launch
 
         guard !isTesting else { return }
+        // Gate passive sidebar reads before any window can mount its list.
+        state.sidebar.localStartupReads.begin()
         launch.startOnce(
             recover: {
                 Self.recoverDatabase(home: state.registryHomeDirectory, database: state.databaseBridge.db,
                                      language: state.appLanguage)
             },
-            hydrate: { await state.initializeDatabase() },
+            hydrate: {
+                // Release local reads even if hydration yields no usable tree.
+                // The opt-in reconnect callback remains independent.
+                defer { state.sidebar.localStartupReads.finish() }
+                await state.initializeDatabase()
+            },
             reconnect: { state.restoreOptedInServerConnectionAfterLaunch() }
         )
     }

@@ -129,10 +129,25 @@ extension AppState {
             hasRoots: sidebarProjectSessions[id] != nil,
             hasChildren: sidebar.projectChildrenByPath[path] != nil, force: force
         ) else { return nil }
+        let deferred = sidebar.localStartupReads.shouldWait(force: force)
         return Task { @MainActor in
+            var target = workspace
+            var mustRead = force
+            if deferred {
+                guard await sidebar.localStartupReads.waitUntilReady(), !Task.isCancelled,
+                      let current = WorkspaceChatListRead.deferredSidebarTarget(
+                          requested: workspace, workspaces: workspaces
+                      ) else { return }
+                target = current.workspace
+                mustRead = current.force
+            }
+            // A queued mount may have been satisfied by the startup snapshot.
+            // A relink uses the currently registered path and a fresh read.
+            let id = target.id
+            let path = target.path
             guard let tree = WorkspaceChatListRead.readSidebarTreeIfNeeded(
                 hasRoots: sidebarProjectSessions[id] != nil,
-                hasChildren: sidebar.projectChildrenByPath[path] != nil, force: force,
+                hasChildren: sidebar.projectChildrenByPath[path] != nil, force: mustRead,
                 read: { self.databaseBridge.readProjectSessionTree(projectId: path) }
             ) else { return }
             sidebarProjectSessions[id] = tree.roots

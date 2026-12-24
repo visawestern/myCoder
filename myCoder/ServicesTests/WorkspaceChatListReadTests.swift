@@ -334,6 +334,153 @@ struct WorkspaceChatListReadTests {
         #expect(trace.counts.standalone == 0)
     }
 
+    @MainActor
+    @Test("A mount queued before local startup waits for the real tree, then avoids a second read",
+          arguments: [true, false])
+    func reverseStartupOrderUsesOneRead(nonempty: Bool) async throws {
+        let fixture = try Fixture()
+        let workspace = nonempty ? fixture.owner : fixture.empty
+        let connection = try #require(fixture.bridge.db.db)
+        let trace = ChatListStatementTrace()
+        connection.trace(trace.record)
+        defer { connection.trace(nil) }
+
+        let gate = LocalSidebarStartupReadGate()
+        #expect(!gate.shouldWait(force: false))
+        gate.begin()
+        #expect(gate.shouldWait(force: false))
+
+        var cachedTree: DatabaseBridge.SessionTreeSnapshot?
+        let pending = Task { @MainActor in
+            guard await gate.waitUntilReady(), !Task.isCancelled,
+                  let target = WorkspaceChatListRead.deferredSidebarTarget(
+                    requested: workspace, workspaces: fixture.workspaces
+                  ) else { return false }
+            return WorkspaceChatListRead.readSidebarTreeIfNeeded(
+                hasRoots: cachedTree != nil, hasChildren: cachedTree != nil,
+                force: target.force, read: { fixture.bridge.readProjectSessionTree(projectId: target.workspace.path) }
+            ) != nil
+        }
+        defer {
+            pending.cancel()
+            gate.finish()
+        }
+        try await waitForReadCount(gate, expected: 1)
+        #expect(trace.counts.project == 0 && trace.counts.standalone == 0)
+
+        let visit = UUID()
+        let startup = WorkspaceChatListRead.load(
+            projectID: workspace.id, selectionGeneration: visit, currentVisit: visit,
+            selectedWorkspace: workspace, workspaces: fixture.workspaces,
+            seedSidebarTree: true, database: fixture.bridge
+        )
+        guard case let .project(owner, _, tree, standalone) = startup else {
+            Issue.record("Expected a valid local startup projection")
+            return
+        }
+        #expect(owner == workspace)
+        #expect(standalone.map(\.id) == ["solo"])
+        cachedTree = try #require(tree)
+        let expectedRoots: Set<String> = nonempty ? ["own", "empty-parent"] : []
+        #expect(Set(cachedTree?.roots.map(\.id) ?? []) == expectedRoots)
+        #expect(trace.counts.project == 1 && trace.counts.standalone == 1)
+
+        gate.finish()
+        let duplicate = await pending.value
+        #expect(!duplicate)
+        #expect(!gate.shouldWait(force: false) && gate.waitingReadCount == 0)
+        #expect(trace.counts.project == 1 && trace.counts.standalone == 1)
+    }
+
+    @MainActor
+    @Test("Startup release permits a missing-cache retry and cancellation affects only one waiter")
+    func forceAndRetrySurviveStartupWait() async throws {
+        let fixture = try Fixture()
+        let connection = try #require(fixture.bridge.db.db)
+        let trace = ChatListStatementTrace()
+        connection.trace(trace.record)
+        defer { connection.trace(nil) }
+
+        let gate = LocalSidebarStartupReadGate()
+        gate.begin()
+        #expect(!gate.shouldWait(force: true))
+        let forced = try #require(WorkspaceChatListRead.readSidebarTreeIfNeeded(
+            hasRoots: true, hasChildren: true, force: true,
+            read: { fixture.bridge.readProjectSessionTree(projectId: fixture.other.path) }
+        ))
+        #expect(forced.roots.map(\.id) == ["other"])
+        #expect(trace.counts.project == 1)
+
+        func request() -> Task<Bool, Never> {
+            Task { @MainActor in
+                guard await gate.waitUntilReady(), !Task.isCancelled else { return false }
+                // Hydration did not provide either cache for this project.
+                let tree = WorkspaceChatListRead.readSidebarTreeIfNeeded(
+                    hasRoots: false, hasChildren: false, force: false,
+                    read: { fixture.bridge.readProjectSessionTree(projectId: fixture.owner.path) }
+                )
+                return tree?.roots.contains(where: { $0.id == "own" }) == true
+            }
+        }
+        let cancelled = request()
+        let remaining = request()
+        defer {
+            cancelled.cancel()
+            remaining.cancel()
+            gate.finish()
+        }
+        try await waitForReadCount(gate, expected: 2)
+        cancelled.cancel()
+        try await waitForReadCount(gate, expected: 1)
+        let cancelledDidRead = await cancelled.value
+        #expect(!cancelledDidRead)
+        #expect(gate.shouldWait(force: false) && trace.counts.project == 1)
+
+        // Startup can finish without a seeded tree; the other mount still loads.
+        gate.finish()
+        let retryDidRead = await remaining.value
+        #expect(retryDidRead)
+        #expect(trace.counts.project == 2 && trace.counts.standalone == 0)
+        #expect(gate.waitingReadCount == 0)
+    }
+
+    @Test("A deferred mount resolves the registered path and never reuses the old path's cache")
+    func deferredMountResolvesRelinkOrRemoval() throws {
+        let fixture = try Fixture()
+        let connection = try #require(fixture.bridge.db.db)
+        let trace = ChatListStatementTrace()
+        connection.trace(trace.record)
+        defer { connection.trace(nil) }
+
+        #expect(WorkspaceChatListRead.deferredSidebarTarget(
+            requested: fixture.owner, workspaces: [fixture.other]
+        ) == nil)
+        #expect(trace.counts.project == 0)
+        let current = try #require(WorkspaceChatListRead.deferredSidebarTarget(
+            requested: fixture.owner, workspaces: fixture.workspaces
+        ))
+        #expect(current.workspace == fixture.owner && !current.force)
+        let relinked = Workspace(id: fixture.owner.id, name: "Relinked", path: fixture.other.path)
+        let target = try #require(WorkspaceChatListRead.deferredSidebarTarget(
+            requested: fixture.owner, workspaces: [relinked]
+        ))
+        #expect(target.workspace == relinked && target.force)
+        let tree = try #require(WorkspaceChatListRead.readSidebarTreeIfNeeded(
+            hasRoots: true, hasChildren: true, force: target.force,
+            read: { fixture.bridge.readProjectSessionTree(projectId: target.workspace.path) }
+        ))
+        #expect(tree.roots.map(\.id) == ["other"] && trace.counts.project == 1)
+    }
+
+    @MainActor
+    private func waitForReadCount(_ gate: LocalSidebarStartupReadGate, expected: Int) async throws {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while gate.waitingReadCount != expected && ContinuousClock.now < deadline {
+            await Task.yield()
+        }
+        try #require(gate.waitingReadCount == expected)
+    }
+
     private struct Fixture {
         let owner: Workspace
         let other: Workspace

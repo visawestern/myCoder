@@ -14,6 +14,7 @@ import MyCoderStorage
 @Observable
 package final class SidebarState {
     package let presentation = WorkspaceSidebarPresentation()
+    package let localStartupReads = LocalSidebarStartupReadGate()
     /// Chats of every project, keyed by project id. Loaded per project so the
     /// sidebar can show every project's children instead of only the selected
     /// project's (F71).
