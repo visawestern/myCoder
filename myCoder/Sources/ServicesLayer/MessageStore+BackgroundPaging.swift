@@ -149,7 +149,7 @@ extension MessageStore {
                           sessionId: String) {
         guard !rows.isEmpty, sessionId == currentSessionID, let renderedRows else { return }
         let displayed = MessageDisplayLogic.messagesForDisplay(feedMessages)
-        let keys = ChatPairIndexLogic.pairKeys(for: displayed)
+        let keys = ChatPairIndexLogic.prewarmPairKeys(for: displayed, candidateIDs: rows.keys)
         // Строка ленты хэширует себя с корнем проекта-строкой (`MessageRow`).
         let root = markdownPrewarmProjectRoot ?? ""
         for message in displayed {

@@ -56,6 +56,41 @@ package enum ChatPairIndexLogic {
         return result
     }
 
+    /// - Input: the unchanged displayed feed and IDs of prepared passive rows.
+    /// - Output: matching pair keys; for a dense/small batch, the normal full index.
+    /// - What: preserves every anchor (including an unselected user row) but
+    ///   allocates dictionary entries only for sparse candidates. A suffix
+    ///   alone would lose the anchor of a turn that begins outside that suffix.
+    /// - Dependencies: pairKeys, stableKey.
+    package static func prewarmPairKeys<IDs: Collection>(
+        for messages: [Message], candidateIDs: IDs
+    ) -> [String: Int] where IDs.Element == String {
+        guard !messages.isEmpty, !candidateIDs.isEmpty else { return [:] }
+        // Opening the normal small tail should not pay a membership check
+        // for every row when the cache candidates cover most of the feed.
+        guard candidateIDs.count < messages.count / 2 else { return pairKeys(for: messages) }
+        let selected = Set(candidateIDs)
+        var result: [String: Int] = [:]
+        result.reserveCapacity(selected.count)
+        var anchorID: String?
+        var anchorKey: Int?
+        for message in messages {
+            if message.role == .user {
+                anchorID = message.id
+                anchorKey = nil
+            }
+            guard selected.contains(message.id) else { continue }
+            if let anchorID {
+                let key = anchorKey ?? stableKey(anchorID)
+                anchorKey = key
+                result[message.id] = key
+            } else {
+                result[message.id] = stableKey(message.id)
+            }
+        }
+        return result
+    }
+
     /// Детерминированный хэш строки (FNV-1a, 64 бита).
     ///
     /// - Input: строка-идентификатор.
