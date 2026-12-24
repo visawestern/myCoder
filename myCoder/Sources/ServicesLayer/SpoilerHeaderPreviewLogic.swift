@@ -20,13 +20,30 @@ package enum SpoilerHeaderPreviewLogic {
     ///   пробельные последовательности.
     /// - Dependencies: нет.
     package static func firstLine(of text: String) -> String? {
-        for rawLine in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            let collapsed = rawLine
+        // Scan only to the next LF Character, rather than splitting the
+        // entire (potentially very long) hidden body into an array.
+        // Use Character boundaries just like the previous split(separator:);
+        // in particular, the existing CRLF-grapheme semantics stay unchanged.
+        var start = text.startIndex
+        while start < text.endIndex {
+            let end = text[start...].firstIndex(of: "\n") ?? text.endIndex
+            let collapsed = text[start..<end]
                 .split(whereSeparator: \.isWhitespace)
                 .joined(separator: " ")
             if !collapsed.isEmpty { return collapsed }
+            guard end < text.endIndex else { break }
+            start = text.index(after: end)
         }
         return nil
+    }
+
+    /// - Input: the current disclosure state and its already-loaded code.
+    /// - Output: the same closed-header preview, or an empty open header suffix.
+    /// - What: an open header never computes a hidden preview.
+    /// - Dependencies: firstLine(of:), headerSuffix(isExpanded:preview:).
+    package static func headerSuffix(isExpanded: Bool, text: String) -> String {
+        guard !isExpanded else { return "" }
+        return headerSuffix(isExpanded: false, preview: firstLine(of: text))
     }
 
     /// - Input: `isExpanded` — раскрыт ли спойлер; `preview` — результат `firstLine(of:)`.

@@ -27,6 +27,56 @@ struct SpoilerHeaderPreviewLogicTests {
         #expect(SpoilerHeaderPreviewLogic.firstLine(of: "  Fetching data  ") == "Fetching data")
     }
 
+    @Test("Prefix scanning preserves the old Character and whitespace semantics",
+          arguments: ["", "\n", "\n \t\n", "  one  two \nignored", "first\r\nsecond",
+                      "\r\nfirst\nignored", "\u{2028} one\u{00A0}two\nrest",
+                      "  👩🏽‍💻  e\u{301}\nignored", "\n\t\nlast", "last\n"])
+    func prefixMatchesLegacy(text: String) {
+        let previous = legacyFirstLine(text)
+        #expect(SpoilerHeaderPreviewLogic.firstLine(of: text) == previous)
+        #expect(SpoilerHeaderPreviewLogic.headerSuffix(isExpanded: false, text: text)
+            == SpoilerHeaderPreviewLogic.headerSuffix(isExpanded: false, preview: previous))
+        #expect(SpoilerHeaderPreviewLogic.headerSuffix(isExpanded: true, text: text) == "")
+    }
+
+    @Test("Report old/new header formatting on the same 100,000-line hidden tail")
+    func longHiddenTail() {
+        // Construct the input before timing. Neither path reads files or
+        // touches application state, settings or the WindowServer.
+        let text = "\n\t  visible  synthetic header \n" + String(repeating: "let payload = 123\n", count: 100_000)
+        let clock = ContinuousClock()
+        for sample in 0..<4 {
+            // Balance the ordering. Both variants format the very same input
+            // once closed and once open; only formatting is timed.
+            for old in sample.isMultiple(of: 2) ? [true, false] : [false, true] {
+                let start = clock.now
+                let closed: String
+                let open: String
+                if old {
+                    closed = SpoilerHeaderPreviewLogic.headerSuffix(isExpanded: false, preview: legacyFirstLine(text))
+                    open = SpoilerHeaderPreviewLogic.headerSuffix(isExpanded: true, preview: legacyFirstLine(text))
+                } else {
+                    closed = SpoilerHeaderPreviewLogic.headerSuffix(isExpanded: false, text: text)
+                    open = SpoilerHeaderPreviewLogic.headerSuffix(isExpanded: true, text: text)
+                }
+                let elapsed = start.duration(to: clock.now)
+                #expect(closed == " — visible synthetic header")
+                #expect(open.isEmpty)
+                print("P01_HEADER_FORMAT sample=\(sample + 1) variant=\(old ? "before" : "after") duration=\(elapsed)")
+            }
+        }
+    }
+
+    // Exact previous production implementation, retained as a test-only
+    // compatibility oracle and the before side of the diagnostic comparison.
+    private func legacyFirstLine(_ text: String) -> String? {
+        for rawLine in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let collapsed = rawLine.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            if !collapsed.isEmpty { return collapsed }
+        }
+        return nil
+    }
+
     @Test("headerSuffix: закрыт и есть превью → « — превью»")
     func suffixWhenCollapsed() {
         #expect(SpoilerHeaderPreviewLogic.headerSuffix(isExpanded: false, preview: "первая строка")

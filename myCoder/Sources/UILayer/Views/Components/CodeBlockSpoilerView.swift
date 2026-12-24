@@ -137,7 +137,7 @@ package struct CodeBlockSpoilerView: View {
                 Text(CodeLanguageLabel.name(for: language)
                     + SpoilerHeaderPreviewLogic.headerSuffix(
                         isExpanded: isExpanded,
-                        preview: SpoilerHeaderPreviewLogic.firstLine(of: code)))
+                        text: code))
                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .lineLimit(1)
                     .truncationMode(.tail)
