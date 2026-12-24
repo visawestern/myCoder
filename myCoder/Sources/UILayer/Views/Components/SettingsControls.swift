@@ -96,6 +96,8 @@ package struct AppThemePickerDropdown: View {
             .clipShape(RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(HandCursorButtonStyle())
+        .accessibilityLabel(Text(verbatim: L.t(AppLocalizationKey.settingsAppThemeTitle)))
+        .accessibilityValue(Text(verbatim: title))
         .popover(isPresented: $isOpen) {
             dropdownContent
         }
@@ -147,6 +149,7 @@ package struct AppThemePickerDropdown: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(HandCursorButtonStyle())
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -231,5 +234,36 @@ package struct SettingsSegmentButton: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(HandCursorButtonStyle())
+    }
+}
+
+/// Production code font slider, preserving its integral binding and range.
+package struct SettingsCodeFontSizeSlider: View {
+    private let title: String
+    @Binding private var value: Int
+    private let appearance: PassiveRenderAppearance?
+
+    /// - Input: localized title, font size binding, optional fixture appearance.
+    /// - Output: editable slider and numeric readout.
+    /// - What: retains the 8...24 range and exposes actual integer to accessibility.
+    /// - Dependencies: SwiftUI Slider and PassiveRenderAppearance.
+    package init(title: String, value: Binding<Int>, appearance: PassiveRenderAppearance? = nil) {
+        self.title = title
+        self._value = value
+        self.appearance = appearance
+    }
+
+    package var body: some View {
+        HStack {
+            Slider(value: Binding(get: { Double(value) }, set: { value = Int($0) }),
+                   in: 8...24, step: 1)
+                .accessibilityLabel(Text(verbatim: title))
+                .accessibilityValue(Text(verbatim: String(value)))
+            Text("\(value)")
+                .interfaceFont(size: 12, design: .monospaced)
+                .foregroundColor(appearance?.color(\.textMuted) ?? Color.mimo.textMuted)
+                .frame(width: 30)
+                .accessibilityHidden(true)
+        }
     }
 }

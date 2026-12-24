@@ -29,7 +29,7 @@ private final class PassiveSettingsQADelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let fixture = NSHostingView(rootView: PassiveSettingsQASurface())
         let host = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 540, height: 280),
+            contentRect: NSRect(x: 0, y: 0, width: 540, height: 360),
             styleMask: [.titled, .closable],
             backing: .buffered, defer: false
         )
@@ -54,6 +54,7 @@ private final class PassiveSettingsQADelegate: NSObject, NSApplicationDelegate {
 private struct PassiveSettingsQASurface: View {
     @State private var number = 4
     @State private var switchedOn = false
+    @State private var codeFontSize = 13
 
     private let appearance = PassiveRenderAppearance(theme: .paper, language: .russian)
 
@@ -76,6 +77,18 @@ private struct PassiveSettingsQASurface: View {
                 title: "Проверочное число", value: $number, range: 3...5,
                 appearance: appearance
             )
+
+            SettingsRow(
+                title: AppLocalization.string(.locCodeFontSize, language: .russian),
+                description: "Не изменяет рабочие настройки.",
+                appearance: appearance
+            ) {
+                SettingsCodeFontSizeSlider(
+                    title: AppLocalization.string(.locCodeFontSize, language: .russian),
+                    value: $codeFontSize,
+                    appearance: appearance
+                )
+            }
 
             Divider()
             // Visual confirmation only: the manual spoken-label check must

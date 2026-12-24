@@ -82,6 +82,8 @@ package struct GeneralSettingsView: View {
                             }
                             .buttonStyle(HandCursorButtonStyle())
                             .help(zoom.rawValue)
+                            .accessibilityLabel(Text(verbatim: AppLocalization.string(.settingsInterfaceZoomTitle, language: language) + ": " + zoom.rawValue))
+                            .accessibilityAddTraits(appState.settings.zoom == zoom ? .isSelected : [])
                         }
                     }
                     .padding(4)
@@ -196,6 +198,7 @@ package struct GeneralSettingsView: View {
                     .frame(width: 70)
                     .zcodeTextFieldStyle()
                     .interfaceFont(size: 13)
+                    .accessibilityLabel(Text(verbatim: L.t("Silent stream card after, minutes")))
                 }
             }
             
@@ -248,17 +251,10 @@ package struct CodePreviewSettingsView: View {
                 SettingsToggleRow(title: L.t(AppLocalizationKey.locWrapLongLines), description: L.t(AppLocalizationKey.locWrapLongContentInsideThePreviewAreaAutomaticall), isOn: $appState.settings.wrapLongLines)
                 
                 SettingsRow(title: L.t(AppLocalizationKey.locCodeFontSize), description: L.t(AppLocalizationKey.locAdjustTheDefaultFontSizeUsedCodePreviews)) {
-                    HStack {
-                        Slider(value: Binding(
-                            get: { Double(appState.settings.codeFontSize) },
-                            set: { appState.settings.codeFontSize = Int($0) }
-                        ), in: 8...24, step: 1)
-                        .accessibilityLabel(Text(verbatim: L.t(AppLocalizationKey.locCodeFontSize)))
-                        Text("\(appState.settings.codeFontSize)")
-                            .interfaceFont(size: 12, design: .monospaced)
-                            .foregroundColor(Color.mimo.textMuted)
-                            .frame(width: 30)
-                    }
+                    SettingsCodeFontSizeSlider(
+                        title: L.t(AppLocalizationKey.locCodeFontSize),
+                        value: $appState.settings.codeFontSize
+                    )
                 }
             }
         }

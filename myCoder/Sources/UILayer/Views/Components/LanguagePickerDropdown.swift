@@ -27,6 +27,8 @@ package struct LanguagePickerDropdown: View {
             .clipShape(RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(HandCursorButtonStyle())
+        .accessibilityLabel(Text(verbatim: AppLocalization.string(.settingsLanguageTitle, language: selected)))
+        .accessibilityValue(Text(verbatim: selected.nativeName))
         .popover(isPresented: $isOpen) {
             dropdownContent
         }
@@ -66,6 +68,7 @@ package struct LanguagePickerDropdown: View {
                         }
                         .buttonStyle(HandCursorButtonStyle())
                         .accessibilityLabel(row.accessibilityLabel)
+                        .accessibilityAddTraits(row.isSelected ? .isSelected : [])
                     }
                 }
             }
