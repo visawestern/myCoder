@@ -36,6 +36,14 @@ package final class RenderedTextViewPool {
     private var keyOrder: [MarkdownAttributedStringBuilder.RenderKey] = []
     private var totalCached = 0
 
+    /// - Input: none.
+    /// - Output: stored view, unique bucket and FIFO-key counts.
+    /// - What: read-only memory accounting without exposing full render-key text.
+    /// - Dependencies: totalCached, available, keyOrder.
+    package var occupancy: (views: Int, profiles: Int, orderedProfiles: Int) {
+        (totalCached, available.count, keyOrder.count)
+    }
+
     /// Сколько view выдано из пула (повторных использований).
     private(set) var dequeues = 0
     /// Сколько view возвращено в пул.
@@ -56,18 +64,19 @@ package final class RenderedTextViewPool {
     package func dequeue(key: MarkdownAttributedStringBuilder.RenderKey) -> PathClickTextView? {
         guard var views = available[key], !views.isEmpty else { return nil }
         while let candidate = views.popLast() {
+            // Every popped view leaves this pool, even if it has become attached.
+            totalCached -= 1
             guard candidate.superview == nil, candidate.window == nil else {
                 // View ещё в иерархии — не выдаём (защита от повторного
                 // родительства) и не держим в пуле.
                 discards += 1
                 continue
             }
-            available[key] = views
-            totalCached -= 1
+            replaceBucket(views, for: key)
             dequeues += 1
             return candidate
         }
-        available[key] = []
+        replaceBucket([], for: key)
         return nil
     }
 
@@ -111,6 +120,19 @@ package final class RenderedTextViewPool {
     }
 
     // MARK: - Private
+
+    /// - Input: remaining views and their render profile.
+    /// - Output: none.
+    /// - What: forgets both full-text key copies when no cached views remain.
+    /// - Dependencies: available, keyOrder.
+    private func replaceBucket(_ views: [PathClickTextView], for key: MarkdownAttributedStringBuilder.RenderKey) {
+        if views.isEmpty {
+            available.removeValue(forKey: key)
+            keyOrder.removeAll { $0 == key }
+        } else {
+            available[key] = views
+        }
+    }
 
     /// Вытеснить один самый старый view (FIFO по добавлению).
     ///
