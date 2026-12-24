@@ -1,4 +1,9 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 import MyCoderCore
 import MyCoderStorage
@@ -13,6 +18,56 @@ import MyCoderStorage
 /// непустая строка начинается с `N | ` и номера идут подряд. Иначе обычный
 /// код с оператором `|` или diff не будет ошибочно принят за нумерацию.
 package enum CodeLineNumberingLogic {
+
+    /// - Input: the immutable code displayed by the spoiler.
+    /// - Output: the logical line count, including empty/trailing lines.
+    /// - What: counts LF code units like components(separatedBy: "\n").count
+    ///   without constructing a String for each hidden line. CR by itself
+    ///   and non-LF Unicode separators do not introduce a gutter number.
+    /// - Dependencies: String.UTF8View; bounded memchr for contiguous UTF-8.
+    package static func logicalLineCount(in code: String) -> Int {
+        let bytes = code.utf8
+        #if canImport(Darwin) || canImport(Glibc)
+        if let count = bytes.withContiguousStorageIfAvailable({ countContiguousLineFeeds($0) }) {
+            return count
+        }
+        #endif
+        return logicalLineCountInSequence(bytes)
+    }
+
+    #if canImport(Darwin) || canImport(Glibc)
+    /// - Input: a borrowed contiguous UTF-8 buffer.
+    /// - Output: one plus the number of LF bytes.
+    /// - What: searches only inside the remaining valid buffer; after a
+    ///   match the next search starts immediately after that delimiter.
+    ///   No pointer escapes the storage closure and no bytes are changed.
+    /// - Dependencies: memchr.
+    private static func countContiguousLineFeeds(_ bytes: UnsafeBufferPointer<UInt8>) -> Int {
+        guard let base = bytes.baseAddress, !bytes.isEmpty else { return 1 }
+        var cursor = UnsafeRawPointer(base)
+        var remaining = bytes.count
+        var lines = 1
+        while remaining > 0, let match = memchr(cursor, 0x0A, remaining) {
+            let separator = UnsafeRawPointer(match)
+            let consumed = cursor.distance(to: separator) + 1
+            remaining -= consumed
+            cursor = separator.advanced(by: 1)
+            lines += 1
+        }
+        return lines
+    }
+    #endif
+
+    /// - Input: UTF-8 bytes when contiguous storage is not available.
+    /// - Output: one plus the number of LF bytes.
+    /// - What: traverses the sequence once without materializing its contents.
+    /// - Dependencies: none.
+    static func logicalLineCountInSequence<Bytes: Sequence>(_ bytes: Bytes) -> Int
+    where Bytes.Element == UInt8 {
+        var lines = 1
+        for byte in bytes where byte == 0x0A { lines += 1 }
+        return lines
+    }
 
     /// Встроенные номера строк, если они есть.
     ///

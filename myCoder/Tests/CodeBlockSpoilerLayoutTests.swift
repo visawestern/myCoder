@@ -295,4 +295,12 @@ struct CodeBlockGutterLabelTests {
         )
         #expect(withEmptyLine.gutterLabels == "1\n2\n3\n4")
     }
+
+    @Test("Gutter preserves Foundation LF labels for CRLF, Unicode and empty edge lines",
+          arguments: ["", "\n", "a\r\nb\r\n", "\n👩🏽‍💻\n\n", "e\u{301}\r\u{2028}\u{2029}", "\u{0000}\n"])
+    func labelsFollowLegacySeparators(code: String) {
+        let view = CodeBlockSpoilerView(language: "swift", code: code)
+        let oldCount = max(1, code.components(separatedBy: "\n").count)
+        #expect(view.gutterLabels == (1...oldCount).map(String.init).joined(separator: "\n"))
+    }
 }

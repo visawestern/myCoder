@@ -75,7 +75,7 @@ package struct CodeBlockSpoilerView: View {
     }
 
     private var lineCount: Int {
-        max(1, code.components(separatedBy: "\n").count)
+        CodeLineNumberingLogic.logicalLineCount(in: code)
     }
 
     /// Свой gutter нужен только когда в коде нет встроенных номеров строк
