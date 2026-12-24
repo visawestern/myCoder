@@ -52,6 +52,47 @@ struct SkillCatalogManualBrowseTests {
         #expect(SkillCatalogManualBrowseLogic.nonEmpty(" ") == nil)
     }
 
+    @Test("Reference labels distinguish the catalog date from a skill version and preserve unknown provenance")
+    func exactReferenceMetadataLabels() throws {
+        let inventory = SkillCatalogManualInventory(skills: entries, updatedAt: "2024-01-02")
+        let cards = inventory.page(for: SkillCatalogManualBrowseSelection()).cards
+        let known = try #require(cards.first { $0.id == "swift-example" })
+        let unknown = try #require(cards.first { $0.id == "unclassified" })
+        // Independent expectations pin the meaning and language of the exact
+        // visible labels; no fallback from the inventory date into card data.
+        let expected = [
+            "en": ("Declared catalog update date", "Declared skill version", "Declared source", "Not recorded"),
+            "ru": ("Заявленная дата обновления каталога", "Заявленная версия навыка", "Заявленный источник", "Не указано"),
+            "es": ("Fecha declarada de actualización del catálogo", "Versión declarada de la habilidad", "Fuente declarada", "No registrado"),
+            "fr": ("Date de mise à jour déclarée du catalogue", "Version déclarée de la compétence", "Source déclarée", "Non renseigné"),
+            "de": ("Angegebenes Aktualisierungsdatum des Katalogs", "Angegebene Skill-Version", "Angegebene Quelle", "Nicht angegeben"),
+            "zh": ("声明的目录更新日期", "声明的技能版本", "声明的来源", "未记录"),
+            "ja": ("記載されたカタログの更新日", "記載されたスキルのバージョン", "記載された出典", "記載なし"),
+            "ko": ("명시된 카탈로그 업데이트 날짜", "명시된 스킬 버전", "명시된 출처", "기록 없음"),
+            "pt": ("Data declarada de atualização do catálogo", "Versão declarada da competência", "Fonte declarada", "Não registado"),
+            "ar": ("تاريخ تحديث الفهرس المعلن", "إصدار المهارة المعلن", "المصدر المعلن", "غير مسجل"),
+        ]
+        var seen = Set<String>()
+        for language in AppLanguage.allCases {
+            let code = String(try #require(language.localeIdentifier.split(separator: "_").first))
+            let (dateTitle, versionTitle, sourceTitle, absent) = try #require(expected[code])
+            #expect(seen.insert(code).inserted)
+            #expect(SkillCatalogReferenceMetadataDisplay.catalogDate(inventory.updatedAt, language: language)
+                    == dateTitle + ": 2024-01-02")
+            #expect(SkillCatalogReferenceMetadataDisplay.catalogDate(nil, language: language)
+                    == dateTitle + ": " + absent)
+            #expect(SkillCatalogReferenceMetadataDisplay.skillVersion(known.provenance, language: language)
+                    == versionTitle + ": 2.0")
+            #expect(SkillCatalogReferenceMetadataDisplay.declaredSource(known.provenance, language: language)
+                    == sourceTitle + ": example/reference")
+            #expect(SkillCatalogReferenceMetadataDisplay.skillVersion(unknown.provenance, language: language)
+                    == versionTitle + ": " + absent)
+            #expect(SkillCatalogReferenceMetadataDisplay.declaredSource(unknown.provenance, language: language)
+                    == sourceTitle + ": " + absent)
+        }
+        #expect(seen == Set(expected.keys))
+    }
+
     @Test("Manual pages of 5,000 and 20,000 cards have fixed slices and exact total counts",
           arguments: [5_000, 20_000])
     func largeManualPages(size: Int) {

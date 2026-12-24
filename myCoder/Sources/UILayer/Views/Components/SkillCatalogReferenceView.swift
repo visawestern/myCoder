@@ -48,9 +48,12 @@ package struct SkillCatalogReferenceView: View {
                     Text(verbatim: value).tag(Optional(value))
                 }
             }
-            Text(verbatim: "\(L.t(.locSkillCatalogUpdated)): \(inventory.updatedAt ?? L.t(.locSkillCatalogNotRecorded))")
+            Text(verbatim: SkillCatalogReferenceMetadataDisplay.catalogDate(
+                inventory.updatedAt, language: LocalizationRuntime.currentLanguage
+            ))
                 .interfaceFont(size: 11)
                 .foregroundColor(Color.mimo.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
             Text(L.t(.locSkillCatalogVerificationNotRecorded))
                 .interfaceFont(size: 11)
                 .foregroundColor(Color.mimo.textSecondary)
@@ -123,11 +126,15 @@ package struct SkillCatalogReferenceView: View {
                 .interfaceFont(size: 12)
                 .foregroundColor(Color.mimo.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(verbatim: "\(L.t(.locSkillCatalogVersion)): \(provenance.version ?? L.t(.locSkillCatalogNotRecorded))")
+            Text(verbatim: SkillCatalogReferenceMetadataDisplay.skillVersion(
+                provenance, language: LocalizationRuntime.currentLanguage
+            ))
                 .interfaceFont(size: 11)
                 .foregroundColor(Color.mimo.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(verbatim: "\(L.t(.locSkillCatalogSource)): \(provenance.declaredSource ?? L.t(.locSkillCatalogNotRecorded))")
+            Text(verbatim: SkillCatalogReferenceMetadataDisplay.declaredSource(
+                provenance, language: LocalizationRuntime.currentLanguage
+            ))
                 .interfaceFont(size: 11)
                 .foregroundColor(Color.mimo.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
