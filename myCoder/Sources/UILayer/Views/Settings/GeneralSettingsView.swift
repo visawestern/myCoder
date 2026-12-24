@@ -108,6 +108,7 @@ package struct GeneralSettingsView: View {
                         )
                         .zcodeTextFieldStyle()
                         .interfaceFont(size: 13, design: .monospaced)
+                        .accessibilityLabel(Text(verbatim: AppLocalization.string(.settingsTerminalFontTitle, language: language)))
 
                         Text(TerminalFontResolver.displayLabel(settings: appState.settings, language: language))
                             .interfaceFont(size: 11, design: .monospaced)
@@ -252,6 +253,7 @@ package struct CodePreviewSettingsView: View {
                             get: { Double(appState.settings.codeFontSize) },
                             set: { appState.settings.codeFontSize = Int($0) }
                         ), in: 8...24, step: 1)
+                        .accessibilityLabel(Text(verbatim: L.t(AppLocalizationKey.locCodeFontSize)))
                         Text("\(appState.settings.codeFontSize)")
                             .interfaceFont(size: 12, design: .monospaced)
                             .foregroundColor(Color.mimo.textMuted)
