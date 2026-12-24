@@ -198,8 +198,37 @@ package struct SettingsNumberRow: View {
     @Binding package var value: Int
     package let range: ClosedRange<Int>
 
+    private let appearance: PassiveRenderAppearance?
+    private let captureStepConfiguration:
+        (@MainActor (SettingsNumberLogic.Control, PrimitiveButtonStyleConfiguration, Bool) -> Void)?
+
     @State private var edit = SettingsNumberEditState()
     @FocusState private var focused: Bool
+
+    package init(title: String, value: Binding<Int>, range: ClosedRange<Int>,
+                 appearance: PassiveRenderAppearance? = nil,
+                 captureStepConfiguration:
+                    (@MainActor (SettingsNumberLogic.Control, PrimitiveButtonStyleConfiguration, Bool) -> Void)? = nil) {
+        self.title = title
+        self._value = value
+        self.range = range
+        self.appearance = appearance
+        // Only a standalone leaf with an explicit appearance may capture a
+        // button configuration. The live settings always retain native style.
+        if case .some = appearance {
+            self.captureStepConfiguration = captureStepConfiguration
+        } else {
+            self.captureStepConfiguration = nil
+        }
+    }
+
+    private var displayLanguage: AppLanguage {
+        appearance?.language ?? LocalizationRuntime.currentLanguage
+    }
+
+    private var titleColor: Color {
+        appearance?.color(\.textPrimary) ?? Color.mimo.textPrimary
+    }
 
     /// - Input: текст поля.
     /// - Output: none.
@@ -216,7 +245,7 @@ package struct SettingsNumberRow: View {
         HStack(spacing: 8) {
             Text(title)
                 .interfaceFont(size: 13)
-                .foregroundColor(Color.mimo.textPrimary)
+                .foregroundColor(titleColor)
 
             Spacer(minLength: 8)
 
@@ -252,7 +281,7 @@ package struct SettingsNumberRow: View {
                     if !isFocused { commit() }
                 }
                 .accessibilityLabel(Text(verbatim: control.accessibilityLabel(
-                    title: title, language: LocalizationRuntime.currentLanguage
+                    title: title, language: displayLanguage
                 )))
                 .accessibilityIdentifier("settingsNumberField")
         case .increment:
@@ -268,6 +297,20 @@ package struct SettingsNumberRow: View {
     private func stepButton(
         _ control: SettingsNumberLogic.Control, icon: String, identifier: String
     ) -> some View {
+        styledStepButton(control, icon: icon)
+            .controlSize(.small)
+            .disabled(edit.nextValue(control, current: value, focused: focused, in: range) == nil)
+            .accessibilityLabel(Text(verbatim: control.accessibilityLabel(
+                title: title, language: displayLanguage
+            )))
+            .accessibilityIdentifier(identifier)
+    }
+
+    /// - Input: the control and its icon.
+    /// - Output: the original numeric button.
+    /// - What: updates the draft and the bound number together.
+    /// - Dependencies: SettingsNumberEditState and value.
+    private func unstyledStepButton(_ control: SettingsNumberLogic.Control, icon: String) -> some View {
         Button {
             if let stepped = edit.step(control, current: value, focused: focused, in: range) {
                 value = stepped
@@ -277,13 +320,39 @@ package struct SettingsNumberRow: View {
             Image(systemName: icon)
                 .frame(width: 22, height: 16)
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .disabled(edit.nextValue(control, current: value, focused: focused, in: range) == nil)
-        .accessibilityLabel(Text(verbatim: control.accessibilityLabel(
-            title: title, language: LocalizationRuntime.currentLanguage
-        )))
-        .accessibilityIdentifier(identifier)
+    }
+
+    /// - Input: the control and its icon.
+    /// - Output: the styled button.
+    /// - What: preserves the native style except on an explicitly supplied passive fixture.
+    /// - Dependencies: unstyledStepButton, CapturedStepStyle.
+    @ViewBuilder
+    private func styledStepButton(_ control: SettingsNumberLogic.Control, icon: String) -> some View {
+        if let captureStepConfiguration {
+            unstyledStepButton(control, icon: icon)
+                .buttonStyle(CapturedStepStyle(control: control, capture: captureStepConfiguration))
+        } else {
+            unstyledStepButton(control, icon: icon).buttonStyle(.bordered)
+        }
+    }
+
+    /// The passive fixture can invoke its own real Button action, and
+    /// observe the standard SwiftUI enabled environment. Mounting or
+    /// changing enabled state does not trigger an action.
+    private struct CapturedStepStyle: PrimitiveButtonStyle {
+        let control: SettingsNumberLogic.Control
+        let capture: @MainActor (SettingsNumberLogic.Control, Configuration, Bool) -> Void
+        @Environment(\.isEnabled) private var isEnabled
+
+        /// - Input: the real numeric button configuration.
+        /// - Output: its label and passive capture callbacks.
+        /// - What: captures the current configuration and enabled state without invoking it.
+        /// - Dependencies: SwiftUI PrimitiveButtonStyle and environment.
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .onAppear { capture(control, configuration, isEnabled) }
+                .onChange(of: isEnabled) { _, enabled in capture(control, configuration, enabled) }
+        }
     }
 }
 
