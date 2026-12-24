@@ -390,7 +390,11 @@ struct WorkspaceChatListReadTests {
         }
         #expect(owner == workspace)
         #expect(standalone.map(\.id) == ["solo"])
-        cachedTree = try #require(tree)
+        guard let tree else {
+            Issue.record("Expected startup projection to seed the sidebar tree")
+            return
+        }
+        cachedTree = tree
         let expectedRoots: Set<String> = nonempty ? ["own", "empty-parent"] : []
         #expect(Set(cachedTree?.roots.map(\.id) ?? []) == expectedRoots)
         #expect(trace.counts.project == 1 && trace.counts.standalone == 1)
