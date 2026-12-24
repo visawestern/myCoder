@@ -138,7 +138,7 @@ extension DatabaseBridge {
             }
             // Одним пакетом на всё окно, а не запросом на каждое сообщение.
             let partsByMessage = AppLog.attempt("Load message parts of \(sessionId)") {
-                try db.getMessagePartsLite(messageIds: records.map(\.id))
+                try db.getMessagePartsForHistoryDisplay(messageIds: records.map(\.id))
             } ?? [:]
             return records.map { record in
                 let liteParts = partsByMessage[record.id] ?? []
@@ -483,11 +483,11 @@ extension DatabaseBridge {
     /// Конвертировать lite-запись части в MessagePartContent. Результат
     /// тула всегда приходит как nil (текст подгружается лениво), флаг
     /// наличия уходит в `Message.toolResultMeta`.
-    /// - Input: `lite` — MessagePartRecordLite
+    /// - Input: `lite` — HistoryDisplayMessagePart
     /// - Output: MessagePartContent
     /// - What: Конвертировать lite-запись части в MessagePartContent. Результат тула всегда приходит как nil (текст подгружается лениво), флаг наличия уходит в `Message.toolResultMeta`.
-    /// - Dependencies: `MessagePartRecordLite`, `MessagePartContent`, `JSONSerialization.jsonObject`, `JSONDecoder`, `ContextAssemblyReport.self`
-    private func convertLitePartFields(_ lite: MessagePartRecordLite) -> MessagePartContent {
+    /// - Dependencies: `HistoryDisplayMessagePart`, `MessagePartContent`, `JSONSerialization.jsonObject`, `JSONDecoder`, `ContextAssemblyReport.self`
+    private func convertLitePartFields(_ lite: HistoryDisplayMessagePart) -> MessagePartContent {
         switch lite.type {
         case "text":
             return .text(lite.content ?? "")

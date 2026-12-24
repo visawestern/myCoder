@@ -2,6 +2,21 @@ import Foundation
 import SQLite
 import MyCoderCore
 
+/// Passive local history projection. Hidden content is not loaded or
+/// measured; tool result metadata retains its existing display semantics.
+struct HistoryDisplayMessagePart {
+    let id: String
+    let messageId: String
+    let type: String
+    let content: String?
+    let toolName: String?
+    let toolArgs: String?
+    let toolCallId: String?
+    let sequenceOrder: Int
+    let hasToolResult: Bool
+    let toolResultLength: Int
+}
+
 extension DatabaseManager {
     // MARK: - Ленивая загрузка результатов тулов
 
@@ -122,10 +137,57 @@ extension DatabaseManager {
     /// Зависимости: SQLite, `SQLiteSafeQuery`; пачки по 400 id держат
     /// число параметров ниже лимита SQLite (999).
     package func getMessagePartsLite(messageIds: [String]) throws -> [String: [MessagePartRecordLite]] {
+        try readBatchedMessageParts(messageIds: messageIds, includeContentLength: true) { id, messageId, row in
+            MessagePartRecordLite(
+                id: id,
+                messageId: messageId,
+                type: (row[2] as? String) ?? "",
+                content: row[3] as? String,
+                toolName: row[4] as? String,
+                toolArgs: row[5] as? String,
+                toolCallId: row[6] as? String,
+                sequenceOrder: (row[7] as? Int64).map(Int.init) ?? 0,
+                hasToolResult: (row[8] as? Int64) == 1,
+                toolResultLength: (row[9] as? Int64).map(Int.init) ?? 0,
+                contentLength: (row[10] as? Int64).map(Int.init) ?? 0
+            )
+        }
+    }
+
+    /// - Input: ids of visible local history rows.
+    /// - Output: only the fields consumed by their existing display conversion.
+    /// - What: skips a scan of hidden reasoning, image and context text just to measure its unused length.
+    /// - Dependencies: readBatchedMessageParts. No changes to deferred hydration or result metadata.
+    func getMessagePartsForHistoryDisplay(messageIds: [String]) throws -> [String: [HistoryDisplayMessagePart]] {
+        try readBatchedMessageParts(messageIds: messageIds, includeContentLength: false) { id, messageId, row in
+            HistoryDisplayMessagePart(
+                id: id,
+                messageId: messageId,
+                type: (row[2] as? String) ?? "",
+                content: row[3] as? String,
+                toolName: row[4] as? String,
+                toolArgs: row[5] as? String,
+                toolCallId: row[6] as? String,
+                sequenceOrder: (row[7] as? Int64).map(Int.init) ?? 0,
+                hasToolResult: (row[8] as? Int64) == 1,
+                toolResultLength: (row[9] as? Int64).map(Int.init) ?? 0
+            )
+        }
+    }
+
+    /// - Input: a bounded list of message ids, optional legacy content-length projection and row mapper.
+    /// - Output: parts grouped by their owning message and ordered by sequence.
+    /// - What: shares the exact batched local read; display callers need no LENGTH(content).
+    /// - Dependencies: SQLiteSafeQuery.
+    private func readBatchedMessageParts<Part>(
+        messageIds: [String], includeContentLength: Bool,
+        makePart: (String, String, [Binding?]) -> Part
+    ) throws -> [String: [Part]] {
         guard let db = db else { throw DatabaseError.notInitialized }
         let unique = Array(Set(messageIds))
         guard !unique.isEmpty else { return [:] }
-        var grouped: [String: [MessagePartRecordLite]] = [:]
+        let contentLength = includeContentLength ? ", COALESCE(LENGTH(content), 0) AS content_length" : ""
+        var grouped: [String: [Part]] = [:]
         var start = 0
         while start < unique.count {
             let chunk = Array(unique[start..<min(start + 400, unique.count)])
@@ -138,27 +200,14 @@ extension DatabaseManager {
                        NULL AS tool_args,
                        tool_call_id, sequence_order,
                        (tool_result IS NOT NULL) AS has_tool_result,
-                       COALESCE(LENGTH(tool_result), 0) AS tool_result_length,
-                       COALESCE(LENGTH(content), 0) AS content_length
+                       COALESCE(LENGTH(tool_result), 0) AS tool_result_length\(contentLength)
                 FROM message_parts
                 WHERE message_id IN (\(placeholders))
                 ORDER BY message_id, sequence_order ASC
             """
             for row in try SQLiteSafeQuery.rows(db.prepare(sql, chunk)) {
                 guard let id = row[0] as? String, let messageId = row[1] as? String else { continue }
-                grouped[messageId, default: []].append(MessagePartRecordLite(
-                    id: id,
-                    messageId: messageId,
-                    type: (row[2] as? String) ?? "",
-                    content: row[3] as? String,
-                    toolName: row[4] as? String,
-                    toolArgs: row[5] as? String,
-                    toolCallId: row[6] as? String,
-                    sequenceOrder: (row[7] as? Int64).map(Int.init) ?? 0,
-                    hasToolResult: (row[8] as? Int64) == 1,
-                    toolResultLength: (row[9] as? Int64).map(Int.init) ?? 0,
-                    contentLength: (row[10] as? Int64).map(Int.init) ?? 0
-                ))
+                grouped[messageId, default: []].append(makePart(id, messageId, row))
             }
         }
         return grouped
