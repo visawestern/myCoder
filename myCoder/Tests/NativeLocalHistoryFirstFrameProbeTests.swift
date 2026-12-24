@@ -117,11 +117,11 @@ struct NativeLocalHistoryFirstFrameProbeTests {
     /// - Dependencies: ChatScrollBridge and production content-space row geometry.
     private func rowIntersectsViewport(_ frame: CGRect?, in window: NSWindow) -> Bool {
         let bridge = ChatScrollBridge.shared
-        guard let scroll = bridge.scrollView, scroll.window === window,
-              let frame, frame.height > 0, frame.minY.isFinite, frame.maxY.isFinite else { return false }
+        guard let scroll = bridge.scrollView, scroll.window === window else { return false }
         let viewport = bridge.snapshot(for: scroll)
-        return viewport.viewportHeight > 0 && frame.maxY > viewport.offsetY
-            && frame.minY < viewport.offsetY + viewport.viewportHeight
+        return LocalHistoryProbeFixture.intersectsVerticalViewport(
+            row: frame, offsetY: viewport.offsetY, viewportHeight: viewport.viewportHeight
+        )
     }
 
     private func layoutTick(_ window: NSWindow) async throws {
@@ -136,7 +136,7 @@ struct NativeLocalHistoryFirstFrameProbeTests {
         try database.inTransaction {
             for index in 0..<rows {
                 try database.insertMessage(id: "\(session)-\(index)", sessionId: session, role: "user",
-                                           content: "Fictional history question \(index) with ordinary text.",
+                                           content: LocalHistoryProbeFixture.rowText(session: session, index: index),
                                            isFinished: true)
             }
         }
@@ -145,5 +145,88 @@ struct NativeLocalHistoryFirstFrameProbeTests {
     private func milliseconds(_ duration: Duration) -> Double {
         let parts = duration.components
         return Double(parts.seconds) * 1_000 + Double(parts.attoseconds) / 1_000_000_000_000_000
+    }
+}
+
+
+/// Test measurement inputs only. No application, storage or system profile.
+private enum LocalHistoryProbeFixture {
+    /// A distinct but equal-length plain-text body for each sample and row.
+    /// The render/height caches are keyed by text, not the session's message ID.
+    static func rowText(session: String, index: Int) -> String {
+        let digits = String(index)
+        let ordinal = String(repeating: "0", count: max(0, 6 - digits.count)) + digits
+        return "Fictional history question \(ordinal) in fixture \(session) with ordinary text."
+    }
+
+    /// Positive-area row and finite, positive-height vertical clip interval.
+    /// This deliberately checks only the vertical intersection used by the
+    /// chat probe; it is not a physical-pixel or compositor visibility test.
+    static func intersectsVerticalViewport(
+        row: CGRect?, offsetY: CGFloat, viewportHeight: CGFloat
+    ) -> Bool {
+        guard let row, row.origin.x.isFinite, row.origin.y.isFinite,
+              row.size.width.isFinite, row.size.height.isFinite,
+              row.size.width > 0, row.size.height > 0,
+              row.minX.isFinite, row.maxX.isFinite, row.minY.isFinite, row.maxY.isFinite,
+              row.maxX > row.minX, row.maxY > row.minY,
+              offsetY.isFinite, viewportHeight.isFinite, viewportHeight > 0 else {
+            return false
+        }
+        let endY = offsetY + viewportHeight
+        guard endY.isFinite, endY > offsetY else { return false }
+        return row.maxY > offsetY && row.minY < endY
+    }
+}
+
+@Suite("Local history probe measurement inputs")
+struct LocalHistoryProbeMeasurementTests {
+    @Test("Cold fixtures do not reuse text render keys or gain longer rows")
+    func equalLengthDistinctBodies() {
+        // Fixed-length stand-ins; the real samples use fresh UUID strings.
+        let firstSession = "00000000-0000-0000-0000-000000000001"
+        let nextSession = "00000000-0000-0000-0000-000000000002"
+        let texts = [firstSession, nextSession].flatMap { session in
+            [0, 10, 3999].map { LocalHistoryProbeFixture.rowText(session: session, index: $0) }
+        }
+        let distinctTextCount = Set(texts).count
+        let distinctByteLengths = Set(texts.map { $0.utf8.count }).count
+        #expect(distinctTextCount == 6)
+        #expect(distinctByteLengths == 1)
+    }
+
+    @Test("Viewport evidence requires positive-area geometry and real overlap")
+    func rejectsInvalidOrNonIntersectingGeometry() {
+        let row = CGRect(x: 0, y: 40, width: 120, height: 20)
+        func intersects(_ candidate: CGRect?, _ offset: CGFloat, _ height: CGFloat) -> Bool {
+            LocalHistoryProbeFixture.intersectsVerticalViewport(
+                row: candidate, offsetY: offset, viewportHeight: height
+            )
+        }
+        #expect(intersects(row, 50, 30))
+        #expect(!intersects(row, 60, 30))
+        #expect(!intersects(row, 0, 40))
+        #expect(!intersects(nil, 50, 30))
+        #expect(!intersects(CGRect(x: 0, y: 40, width: 0, height: 20), 50, 30))
+        #expect(!intersects(CGRect(x: 0, y: 40, width: 120, height: 0), 50, 30))
+        #expect(!intersects(CGRect(x: 0, y: CGFloat.infinity, width: 120, height: 20), 50, 30))
+        #expect(!intersects(row, 50, 0))
+        #expect(!intersects(row, .infinity, 30))
+        #expect(!intersects(row, 50, .infinity))
+        #expect(!intersects(row, .greatestFiniteMagnitude, .greatestFiniteMagnitude))
+
+        // Even finite positive lengths can round to zero at a large origin.
+        // Every fixture would satisfy the old vertical overlap comparison.
+        let huge: CGFloat = 1e20
+        let straddling = CGRect(x: 0, y: huge / 2, width: 120, height: huge)
+        let roundedY = CGRect(x: 0, y: huge, width: 120, height: 1)
+        let roundedX = CGRect(x: huge, y: 40, width: 1, height: 20)
+        #expect(huge + 1 == huge)
+        #expect(straddling.minY < huge && straddling.maxY > huge)
+        #expect(roundedY.maxY == roundedY.minY)
+        #expect(roundedX.maxX == roundedX.minX)
+        #expect(!intersects(straddling, huge, 1))
+        #expect(!intersects(roundedY, huge / 2, huge))
+        #expect(!intersects(roundedX, 50, 30))
     }
 }
