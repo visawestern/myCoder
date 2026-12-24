@@ -16,6 +16,16 @@ struct MarkdownMediaSegmentLogicTests {
         #expect(segments == [.prose("просто ответ\nбез картинок")])
     }
 
+    @Test("No-image fast path preserves trimmed Unicode, fenced adjacency, and literal punctuation")
+    func ordinaryProseWithoutImageMarker() {
+        #expect(MarkdownMediaSegmentLogic.segments(from: " \tAé🙂\nстрока\r\n ") == [.prose("Aé🙂\nстрока")])
+        #expect(MarkdownMediaSegmentLogic.segments(from: "\n\t ").isEmpty)
+        #expect(MarkdownMediaSegmentLogic.segments(from: "   до\n```txt\n![inside](x.png)\n```\nпосле   ") == [
+            .prose("до"), .code(language: "txt", code: "![inside](x.png)"), .prose("после")
+        ])
+        #expect(MarkdownMediaSegmentLogic.segments(from: "Восклицание! без ссылки") == [.prose("Восклицание! без ссылки")])
+    }
+
     @Test("Инлайн-картинка вырезается из прозы в свой сегмент")
     func inlineImageSplit() {
         let segments = MarkdownMediaSegmentLogic.segments(from: "Смотри ![схема](img.png) ниже")

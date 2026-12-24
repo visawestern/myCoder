@@ -96,6 +96,25 @@ struct RenderedMessageCacheLogicTests {
         #expect(state.chatPairOrder["F"]?.count == 60)
     }
 
+    @Test("Repeated access to the freshest owner preserves its complete LRU state")
+    func hotOwnerAccessIsIdempotent() {
+        var initial = RenderedCacheState()
+        for owner in ["A", "B", "C"] {
+            (initial, _) = RenderedMessageCacheLogic.insert(sessionID: owner, pairIndex: 0, state: initial)
+        }
+        var repeated = initial
+        for _ in 0..<20_000 {
+            repeated = RenderedMessageCacheLogic.recordAccess(sessionID: "C", state: repeated)
+        }
+        #expect(repeated == initial)
+        repeated = RenderedMessageCacheLogic.recordAccess(sessionID: "A", state: repeated)
+        #expect(repeated.globalAccessOrder == ["B", "C", "A"])
+        let removed = RenderedMessageCacheLogic.removeChat(sessionID: "C", state: repeated)
+        #expect(removed.state.globalAccessOrder == ["B", "A"])
+        #expect(removed.state.totalPairs == 2)
+        #expect(removed.removed == [RenderedMessageKey(sessionID: "C", pairIndex: 0)])
+    }
+
     @Test("Глобальный лимит не ломает пер-чатный: один чат не растёт выше 100")
     func globalDoesNotBreakPerChat() {
         var state = RenderedCacheState()

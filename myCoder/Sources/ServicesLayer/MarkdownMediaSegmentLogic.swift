@@ -42,6 +42,12 @@ package enum MarkdownMediaSegmentLogic {
     /// - What: Проза с вырезанными `![alt](src)` вхождениями. Хвостовая/ведущая пунктуация кусков обрезается: стыки идут в разные вью, и лишние пробелы ничего не соединяют.
     /// - Dependencies: `MarkdownMediaSegment`, `NSRegularExpression`
     private static func splitImages(in prose: String) -> [MarkdownMediaSegment] {
+        // An image match requires the ASCII ! marker. Ordinary prose needs
+        // neither construction nor scanning of an image regular expression.
+        if !prose.utf8.contains(0x21) {
+            let chunk = prose.trimmingCharacters(in: .whitespacesAndNewlines)
+            return [.prose(chunk.isEmpty ? prose : chunk)]
+        }
         let pattern = #"!\[([^\]]*)\]\(([^()\s]+)\)"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else {
             return [.prose(prose)]

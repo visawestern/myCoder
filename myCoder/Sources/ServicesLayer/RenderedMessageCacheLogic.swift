@@ -58,6 +58,7 @@ package enum RenderedMessageCacheLogic {
     /// - What: Отметить обращение к чату: он становится самым «свежим».
     /// - Dependencies: `RenderedCacheState`
     package static func recordAccess(sessionID: String, state: RenderedCacheState) -> RenderedCacheState {
+        if state.globalAccessOrder.last == sessionID { return state }
         var next = state
         next.globalAccessOrder.removeAll { $0 == sessionID }
         next.globalAccessOrder.append(sessionID)
