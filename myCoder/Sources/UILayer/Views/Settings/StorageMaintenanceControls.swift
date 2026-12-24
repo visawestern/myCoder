@@ -26,6 +26,10 @@ package struct StorageMaintenancePresentation {
         package let icon: String
     }
 
+    /// - Input: ключ AppLocalizationKey и язык текущего представления.
+    /// - Output: локализованная строка настройки.
+    /// - What: получает подпись по ключу на выбранном языке.
+    /// - Dependencies: AppLocalization.
     package func text(_ key: AppLocalizationKey) -> String {
         AppLocalization.string(key, language: language)
     }

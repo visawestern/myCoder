@@ -317,6 +317,7 @@ package struct MessageRow: View {
     ///
     /// Вход: `contentSegments`, готовая проекция картинок, `isTrailing`.
     /// Выход: HStack/VStack с коллажем и сегментами сообщения.
+    /// Что: выбирает расположение коллажа по роли, сохраняя порядок сегментов.
     /// Зависимости: `MessageImageCollageView`, `segmentView`.
     @ViewBuilder
     private func contentWithImages(_ projection: MessageImageCollageProjection) -> some View {
