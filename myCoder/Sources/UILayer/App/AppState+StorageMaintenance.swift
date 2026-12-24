@@ -47,22 +47,9 @@ extension AppState {
         }
         // Opening a missing project namespace can grow the shared WAL.
         // Measure each physical file only after all namespace opens above.
-        var files = StorageDatabaseFileSet()
-        let databaseSize = databaseURLs.reduce(into: UInt64(0)) { size, url in
-            size += files.uncountedBytes(for: url)
-        }
-        let aggregate = ProjectStorageStatsLogic.aggregate(
-            global: globalSnapshot,
-            projects: projectSnapshots,
+        return StorageStats.inventory(
+            databaseURLs: databaseURLs, global: globalSnapshot, projects: projectSnapshots,
             snapshotSize: FileSnapshotManager.snapshotsSizeBytes(homeDirectory: projectHome)
-        )
-        return StorageStats(
-            databaseSize: databaseSize,
-            snapshotSize: aggregate.snapshotSize,
-            messageCount: aggregate.messageCount,
-            sessionCountsByProject: aggregate.sessionCounts.map {
-                (projectId: $0.projectID, active: $0.active, archived: $0.archived)
-            }
         )
     }
     

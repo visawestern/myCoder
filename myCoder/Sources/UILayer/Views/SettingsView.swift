@@ -238,9 +238,7 @@ package struct SettingsNumberRow: View {
     private func rowControl(_ control: SettingsNumberLogic.Control) -> some View {
         switch control {
         case .decrement:
-            stepButton(
-                control, icon: "minus", label: .settingsNumberDecreaseAccessibility, identifier: "settingsNumberMinus"
-            )
+            stepButton(control, icon: "minus", identifier: "settingsNumberMinus")
         case .field:
             TextField("", text: $edit.text)
                 .textFieldStyle(.roundedBorder)
@@ -253,22 +251,22 @@ package struct SettingsNumberRow: View {
                 .onChange(of: focused) { _, isFocused in
                     if !isFocused { commit() }
                 }
-                .accessibilityLabel(Text(verbatim: title))
+                .accessibilityLabel(Text(verbatim: control.accessibilityLabel(
+                    title: title, language: LocalizationRuntime.currentLanguage
+                )))
                 .accessibilityIdentifier("settingsNumberField")
         case .increment:
-            stepButton(
-                control, icon: "plus", label: .settingsNumberIncreaseAccessibility, identifier: "settingsNumberPlus"
-            )
+            stepButton(control, icon: "plus", identifier: "settingsNumberPlus")
         }
     }
 
-    /// - Input: a direction, icon, localized label format key and id.
+    /// - Input: a direction, icon and id.
     /// - Output: a button enabled only when the current value can step.
     /// - What: rewrites the draft after stepping, even when the field stays focused,
     ///   so a later submit or focus loss cannot undo the click with stale text.
     /// - Dependencies: `SettingsNumberEditState.step` and the value binding.
     private func stepButton(
-        _ control: SettingsNumberLogic.Control, icon: String, label: AppLocalizationKey, identifier: String
+        _ control: SettingsNumberLogic.Control, icon: String, identifier: String
     ) -> some View {
         Button {
             if let stepped = edit.step(control, current: value, focused: focused, in: range) {
@@ -282,7 +280,9 @@ package struct SettingsNumberRow: View {
         .buttonStyle(.bordered)
         .controlSize(.small)
         .disabled(edit.nextValue(control, current: value, focused: focused, in: range) == nil)
-        .accessibilityLabel(Text(verbatim: String(format: L.t(label), title)))
+        .accessibilityLabel(Text(verbatim: control.accessibilityLabel(
+            title: title, language: LocalizationRuntime.currentLanguage
+        )))
         .accessibilityIdentifier(identifier)
     }
 }

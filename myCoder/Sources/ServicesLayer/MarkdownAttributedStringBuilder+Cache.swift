@@ -46,13 +46,27 @@ extension MarkdownAttributedStringBuilder {
         codeSettings: CodeDisplaySettings = .default,
         isLightInterface: Bool = Color.mimo.isLightTheme
     ) -> NSAttributedString {
+        cachedBuild(text: text, fontSize: fontSize, textColor: textColor,
+                    projectRoot: projectRoot, codeSettings: codeSettings,
+                    isLightInterface: isLightInterface, appThemeOverride: nil)
+    }
+
+    /// - Input: render profile and an optional explicit application theme.
+    /// - Output: attributed text from the same shared render cache.
+    /// - What: keys and builds using the exact supplied palette snapshot.
+    /// - Dependencies: cachedBuildWithStatus.
+    package static func cachedBuild(
+        text: String, fontSize: CGFloat, textColor: Color, projectRoot: String?,
+        codeSettings: CodeDisplaySettings, isLightInterface: Bool, appThemeOverride: AppTheme?
+    ) -> NSAttributedString {
         cachedBuildWithStatus(
             text: text,
             fontSize: fontSize,
             textColor: textColor,
             projectRoot: projectRoot,
             codeSettings: codeSettings,
-            isLightInterface: isLightInterface
+            isLightInterface: isLightInterface,
+            appThemeOverride: appThemeOverride
         ).attributed
     }
 
@@ -66,7 +80,8 @@ extension MarkdownAttributedStringBuilder {
         textColor: Color,
         projectRoot: String?,
         codeSettings: CodeDisplaySettings,
-        isLightInterface: Bool
+        isLightInterface: Bool,
+        appThemeOverride: AppTheme? = nil
     ) -> (attributed: NSAttributedString, wasHit: Bool) {
         let renderKey = key(
             text: text,
@@ -74,7 +89,8 @@ extension MarkdownAttributedStringBuilder {
             textColor: textColor,
             projectRoot: projectRoot,
             codeSettings: codeSettings,
-            isLightInterface: isLightInterface
+            isLightInterface: isLightInterface,
+            appThemeOverride: appThemeOverride
         )
 
         let lookup = cacheLock.withLockUnchecked { state -> (hit: NSAttributedString?, generation: UInt64) in
@@ -175,6 +191,21 @@ extension MarkdownAttributedStringBuilder {
         width: CGFloat,
         measure: () -> CGFloat
     ) -> CGFloat {
+        cachedMeasuredHeight(text: text, fontSize: fontSize, textColor: textColor,
+                             projectRoot: projectRoot, codeSettings: codeSettings,
+                             isLightInterface: isLightInterface, width: width,
+                             appThemeOverride: nil, measure: measure)
+    }
+
+    /// - Input: height profile, optional exact application theme, and measurement callback.
+    /// - Output: a measured or cached layout height.
+    /// - What: shares the ordinary height cache using the supplied palette snapshot.
+    /// - Dependencies: key, HeightKey, cacheLock, measure.
+    package static func cachedMeasuredHeight(
+        text: String, fontSize: CGFloat, textColor: Color, projectRoot: String?,
+        codeSettings: CodeDisplaySettings, isLightInterface: Bool, width: CGFloat,
+        appThemeOverride: AppTheme?, measure: () -> CGFloat
+    ) -> CGFloat {
         guard width > 0 else { return 1 }
         // Exact width is part of the key. Rounding looked tempting but a
         // sub-point change can move a line break, and a stale height would
@@ -186,7 +217,8 @@ extension MarkdownAttributedStringBuilder {
                 textColor: textColor,
                 projectRoot: projectRoot,
                 codeSettings: codeSettings,
-                isLightInterface: isLightInterface
+                isLightInterface: isLightInterface,
+                appThemeOverride: appThemeOverride
             ),
             width: width
         )

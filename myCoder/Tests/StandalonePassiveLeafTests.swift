@@ -87,8 +87,22 @@ struct StandalonePassiveLeafTests {
         let first = CodeBlockSpoilerView.spoilerID(textPartID: Self.fixturePart, segmentIndex: 0)
         let second = CodeBlockSpoilerView.spoilerID(textPartID: Self.fixturePart, segmentIndex: 1)
         try #require(first != second)
-        // Inject a test-owned visit choice, not an AX press or a system event.
-        fixture.store.setExpanded(true, spoilerID: first)
+        // Execute the same local display transition as the real header,
+        // with our test-owned store. The actual button press and animation
+        // still belong to the separate action-level UI fixture.
+        let anonymous = CodeBlockSpoilerView.toggleDisclosure(
+            current: false, store: fixture.store, spoilerID: nil
+        )
+        #expect(anonymous)
+        let stateless = CodeBlockSpoilerView.toggleDisclosure(current: true, store: nil, spoilerID: first)
+        #expect(!stateless)
+        try #require(fixture.store.values.isEmpty)
+
+        let firstExpanded = CodeBlockSpoilerView.toggleDisclosure(
+            current: false, store: fixture.store, spoilerID: first
+        )
+        try #require(firstExpanded)
+        #expect(fixture.store.values == [first: true])
         fixture.revision += 1
         let opened = try await wait(in: mount, "Only the first leaf must restore as open") {
             guard let pair = fixture.laidOut, pair.first > closed.first + 20,
@@ -135,8 +149,14 @@ struct StandalonePassiveLeafTests {
 
         // Positive control: the second leaf is also renderable and has its
         // own key; it is not permanently collapsed in the fixture.
-        fixture.store.setExpanded(false, spoilerID: first)
-        fixture.store.setExpanded(true, spoilerID: second)
+        let firstCollapsed = CodeBlockSpoilerView.toggleDisclosure(
+            current: firstExpanded, store: fixture.store, spoilerID: first
+        )
+        let secondExpanded = CodeBlockSpoilerView.toggleDisclosure(
+            current: false, store: fixture.store, spoilerID: second
+        )
+        try #require(!firstCollapsed && secondExpanded)
+        #expect(fixture.store.values == [first: false, second: true])
         fixture.revision += 1
         _ = try await wait(in: mount, "Only the second leaf must now restore as open") {
             guard let pair = fixture.laidOut, abs(pair.first - closed.first) < 2,

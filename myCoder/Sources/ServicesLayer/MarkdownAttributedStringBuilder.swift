@@ -115,6 +115,23 @@ package enum MarkdownAttributedStringBuilder {
         codeSettings: CodeDisplaySettings,
         isLightInterface: Bool
     ) -> RenderKey {
+        key(text: text, fontSize: fontSize, textColor: textColor, projectRoot: projectRoot,
+            codeSettings: codeSettings, isLightInterface: isLightInterface, appThemeOverride: nil)
+    }
+
+    /// - Input: render arguments and an optional explicit application theme snapshot.
+    /// - Output: the full render key.
+    /// - What: uses an injected palette profile without consulting process preferences.
+    /// - Dependencies: RenderKey, rgba; normal callers still use the live theme.
+    static func key(
+        text: String,
+        fontSize: CGFloat,
+        textColor: Color,
+        projectRoot: String?,
+        codeSettings: CodeDisplaySettings,
+        isLightInterface: Bool,
+        appThemeOverride: AppTheme?
+    ) -> RenderKey {
         RenderKey(
             text: text,
             fontSize: fontSize,
@@ -125,7 +142,8 @@ package enum MarkdownAttributedStringBuilder {
             codeFontSize: codeSettings.fontSize,
             showLineNumbers: codeSettings.showLineNumbers,
             wrapLongLines: codeSettings.wrapLongLines,
-            projectRoot: projectRoot
+            projectRoot: projectRoot,
+            appTheme: appThemeOverride ?? Color.mimo.appThemeNow
         )
     }
 

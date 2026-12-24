@@ -24,6 +24,21 @@ package enum SettingsNumberLogic {
     /// Order consumed by the row: decrement button, editable value, increment button.
     package enum Control: CaseIterable, Hashable {
         case decrement, field, increment
+
+        /// - Input: the setting's already localized title and explicit language.
+        /// - Output: the visible control's spoken label, without reading global settings.
+        /// - What: derives the label from the same control that determines its step direction.
+        /// - Dependencies: LocalizationRuntime's explicit-language resolver.
+        package func accessibilityLabel(title: String, language: AppLanguage) -> String {
+            let key: AppLocalizationKey
+            switch self {
+            case .decrement: key = .settingsNumberDecreaseAccessibility
+            case .field: return title
+            case .increment: key = .settingsNumberIncreaseAccessibility
+            }
+            let format = LocalizationRuntime.t(key.rawValue, language: language)
+            return String(format: format, title)
+        }
     }
 
     /// - Input: a control, the committed value, focused draft (if any), and allowed range.

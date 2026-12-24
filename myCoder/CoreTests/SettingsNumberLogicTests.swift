@@ -25,6 +25,39 @@ struct SettingsNumberLogicTests {
         #expect(SettingsNumberLogic.Control.allCases == [.decrement, .field, .increment])
     }
 
+    @Test("Localized control labels preserve the field name and describe the same numerical action")
+    func localizedControlSemantics() throws {
+        let title = "Fixture Ω 25% %@"
+        // Independent, fully expanded label expectations: not the production
+        // translation table or its formatting function under test.
+        let expected = [
+            "en": ["Decrease \(title)", title, "Increase \(title)"],
+            "ru": ["Уменьшить: \(title)", title, "Увеличить: \(title)"],
+            "es": ["Reducir: \(title)", title, "Aumentar: \(title)"],
+            "fr": ["Diminuer : \(title)", title, "Augmenter : \(title)"],
+            "de": ["\(title) verringern", title, "\(title) erhöhen"],
+            "zh": ["减小\(title)", title, "增大\(title)"],
+            "ja": ["\(title)を減らす", title, "\(title)を増やす"],
+            "ko": ["\(title) 줄이기", title, "\(title) 늘리기"],
+            "pt": ["Diminuir: \(title)", title, "Aumentar: \(title)"],
+            "ar": ["تقليل: \(title)", title, "زيادة: \(title)"]
+        ]
+        var seen = Set<String>()
+        for language in AppLanguage.allCases {
+            let code = String(try #require(language.localeIdentifier.split(separator: "_").first))
+            let labels = try #require(expected[code], "Missing independent label oracle for \(language)")
+            #expect(seen.insert(code).inserted)
+            let controls = SettingsNumberLogic.Control.allCases
+            let actual = controls.map { $0.accessibilityLabel(title: title, language: language) }
+            #expect(actual == labels, "Labels for \(language)")
+            #expect(Set(actual).count == 3)
+
+            let actions = controls.map { SettingsNumberLogic.step($0, from: 4, draft: nil, in: 1...5) }
+            #expect(actions == [3, nil, 5])
+        }
+        #expect(seen == Set(expected.keys))
+    }
+
     @Test("Click and focus-loss order cannot overwrite the increment with a stale draft",
           arguments: [false, true])
     func stepAndBlur(blurFirst: Bool) {

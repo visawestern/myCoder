@@ -95,13 +95,24 @@ package struct CodeBlockSpoilerView: View {
         .animation(SpoilerExpandLogic.animation, value: isExpanded)
     }
 
+    /// - Input: current display choice and optional visit-scoped spoiler identity.
+    /// - Output: the inverted display choice.
+    /// - What: persist the choice when the leaf has a stable identity.
+    /// - Dependencies: ChatSpoilerStore.
+    static func toggleDisclosure(current: Bool, store: ChatSpoilerStore?, spoilerID: String?) -> Bool {
+        let newValue = !current
+        if let spoilerID {
+            store?.setExpanded(newValue, spoilerID: spoilerID)
+        }
+        return newValue
+    }
+
     private var header: some View {
         HStack(spacing: 6) {
             Button {
-                let newValue = !isExpanded
-                if let spoilerID {
-                    spoilers?.setExpanded(newValue, spoilerID: spoilerID)
-                }
+                let newValue = Self.toggleDisclosure(
+                    current: isExpanded, store: spoilers, spoilerID: spoilerID
+                )
                 withAnimation(SpoilerExpandLogic.animation) {
                     isExpanded = newValue
                 }
