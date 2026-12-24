@@ -59,12 +59,43 @@ package final class RenderedMessageStore {
         package var evictions = 0
     }
 
+    /// Logical occupancy of one chat's reconstructible display-row cache.
+    /// Counts only retained records and displayTexts UTF-8 payload lengths,
+    /// including repeated text independently. Not allocated memory, unique
+    /// bytes, other cache layers, or any persisted/engine/tool data.
+    package struct Occupancy: Equatable, Sendable {
+        package let pairs: Int
+        package let rows: Int
+        package let displayTextUTF8Bytes: Int
+    }
+
     private(set) var stats = Stats()
     private var state = RenderedCacheState()
     private var records: [RenderedMessageKey: RenderedPairRecord] = [:]
 
     /// Общее число пар в кэше (для диагностики и тестов).
     package var totalPairs: Int { state.totalPairs }
+
+    /// - Input: exact sessionID in this store.
+    /// - Output: numeric receipt of its currently retained display rows.
+    /// - What: reads records directly, without building rows, touching LRU,
+    ///   changing hit/miss counters or inspecting any other cache payload.
+    /// - Dependencies: records, Occupancy.
+    package func occupancy(sessionID: String) -> Occupancy {
+        var pairs = 0
+        var rows = 0
+        var bytes = 0
+        for (key, record) in records where key.sessionID == sessionID {
+            pairs += 1
+            rows += record.rows.count
+            for row in record.rows.values {
+                for text in row.displayTexts {
+                    bytes += text.utf8.count
+                }
+            }
+        }
+        return Occupancy(pairs: pairs, rows: rows, displayTextUTF8Bytes: bytes)
+    }
 
     /// Достать/собрать данные рендера строки. Если строка уже в кэше с
     /// тем же `contentHash` — возвращается из памяти (build не вызывается);
