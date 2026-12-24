@@ -68,6 +68,82 @@ struct ChatFileClickablePathsTests {
         }
     }
 
+    @Test("Long plain spans preserve text and exact link attribute ranges")
+    func coalescedPlainSpansPreserveLinkAttributes() throws {
+        let (root, projectRoot) = try makeProject()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        // The project contains only its two sample files and Sources folder.
+        // Every repeated ordinary word is therefore an unresolved token.
+        let prefix = String(repeating: "обычный🙂 текст\t", count: 500)
+        let schemePath = "/tmp/mycoder-markdown-fixture-\(UUID().uuidString).txt"
+        let text = prefix + " (Sources/App.swift),  привет🙂\tApp.swift. «mycoder-file:\(schemePath)» хвост"
+        let expected = prefix + " (Sources/App.swift),  привет🙂\tApp.swift. «\(schemePath)» хвост"
+        let attributed = MarkdownAttributedStringBuilder.build(
+            text: text,
+            fontSize: 14,
+            textColor: .primary,
+            projectRoot: projectRoot
+        )
+        try #require(attributed.string == expected)
+        try #require(attributed.length == (expected as NSString).length)
+
+        let expectedNS = expected as NSString
+        let first = expectedNS.range(of: "Sources/App.swift")
+        let nextStart = NSMaxRange(first)
+        let second = expectedNS.range(
+            of: "App.swift", options: [],
+            range: NSRange(location: nextStart, length: expectedNS.length - nextStart)
+        )
+        let third = expectedNS.range(of: schemePath)
+        let expectedRanges = [first, second, third]
+        let expectedPaths = [
+            root.appendingPathComponent("Sources/App.swift").standardizedFileURL.path,
+            root.appendingPathComponent("App.swift").standardizedFileURL.path,
+            schemePath
+        ]
+
+        let fullRange = NSRange(location: 0, length: attributed.length)
+        var pathRanges: [NSRange] = []
+        var linkedPaths: [String] = []
+        attributed.enumerateAttribute(.chatFilePath, in: fullRange) { value, range, _ in
+            if let path = value as? String {
+                pathRanges.append(range)
+                linkedPaths.append(path)
+            }
+        }
+        #expect(pathRanges == expectedRanges)
+        #expect(linkedPaths == expectedPaths)
+
+        var linkRanges: [NSRange] = []
+        var linkDestinations: [String] = []
+        attributed.enumerateAttribute(.link, in: fullRange) { value, range, _ in
+            if let value {
+                linkRanges.append(range)
+                linkDestinations.append(ChatFileLinkLogic.path(fromLink: value) ?? "")
+            }
+        }
+        #expect(linkRanges == expectedRanges)
+        #expect(linkDestinations == expectedPaths)
+
+        var underlineRanges: [NSRange] = []
+        attributed.enumerateAttribute(.underlineStyle, in: fullRange) { value, range, _ in
+            if let style = value as? Int, style == NSUnderlineStyle.single.rawValue {
+                underlineRanges.append(range)
+            }
+        }
+        #expect(underlineRanges == expectedRanges)
+        let baseFont = try #require(attributed.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
+        let baseColor = try #require(attributed.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)
+        for range in expectedRanges {
+            let coreFont = attributed.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont
+            #expect(coreFont == baseFont)
+            let wrapperIndex = NSMaxRange(range)
+            let wrapperColor = attributed.attribute(.foregroundColor, at: wrapperIndex, effectiveRange: nil) as? NSColor
+            #expect(wrapperColor == baseColor)
+        }
+    }
+
     @Test("Имя файла с расширением из той же папки помечается")
     func relativeFilenameFromProjectRootGetsAttribute() throws {
         let (root, projectRoot) = try makeProject()

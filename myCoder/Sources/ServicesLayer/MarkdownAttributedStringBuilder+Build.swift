@@ -280,7 +280,7 @@ extension MarkdownAttributedStringBuilder {
         let ns = value as NSString
         guard ns.length > 0 else { return }
         // Potential path tokens are contiguous non-whitespace runs.
-        guard let regex = try? NSRegularExpression(pattern: #"\S+"#) else {
+        guard let regex = try? NSRegularExpression(pattern: #"\S+"#) else { // best-effort: if the fixed matcher is unavailable, preserve the text as styled prose.
             result.append(NSAttributedString(string: value, attributes: [.font: font, .foregroundColor: color]))
             return
         }
@@ -288,27 +288,37 @@ extension MarkdownAttributedStringBuilder {
             .font: font,
             .foregroundColor: color
         ]
+        // Plain words and separators share identical attributes. Emit one
+        // contiguous span between links instead of allocating a run per token.
         var last = 0
+
+        /// - Input: UTF-16 end offset of an unresolved plain span.
+        /// - Output: none; appends the original span with base attributes.
+        /// - What: copies contiguous ordinary text and whitespace unchanged.
+        /// - Dependencies: NSString, NSMutableAttributedString.
+        func flushPlain(before location: Int) {
+            guard location > last else { return }
+            result.append(NSAttributedString(
+                string: ns.substring(with: NSRange(location: last, length: location - last)),
+                attributes: baseAttributes
+            ))
+        }
+
+        // Обёртки токена («(path)», «"path",») — не часть пути: ядро
+        // токена резолвится в файл, обёртки остаются обычным текстом,
+        // иначе путь в скобках не становился кликабельным.
+        let leadingWrappers: Set<Character> = ["(", "[", "{", "\"", "'", "«", "‘", "“"]
+        let trailingPunct: Set<Character> = [".", ",", ";", ":", "!", "?", ")", "]", "}", ">", "»", "\"", "'"]
         for match in regex.matches(in: value, options: [], range: NSRange(location: 0, length: ns.length)) {
-            if match.range.location > last {
-                result.append(NSAttributedString(
-                    string: ns.substring(with: NSRange(location: last, length: match.range.location - last)),
-                    attributes: baseAttributes
-                ))
-            }
             let token = ns.substring(with: match.range)
             var attributes = baseAttributes
-            // Обёртки токена («(path)», «"path",») — не часть пути: ядро
-            // токена резолвится в файл, обёртки остаются обычным текстом,
-            // иначе путь в скобках не становился кликабельным.
-            let leadingWrappers: Set<Character> = ["(", "[", "{", "\"", "'", "«", "‘", "“"]
-            let trailingPunct: Set<Character> = [".", ",", ";", ":", "!", "?", ")", "]", "}", ">", "»", "\"", "'"]
             var coreStart = token.startIndex
             while coreStart < token.endIndex, leadingWrappers.contains(token[coreStart]) { coreStart = token.index(after: coreStart) }
             var coreEnd = token.endIndex
             while coreEnd > coreStart, trailingPunct.contains(token[token.index(before: coreEnd)]) { coreEnd = token.index(before: coreEnd) }
             let coreToken = String(token[coreStart..<coreEnd])
             if let resolved = ChatFileOpenLogic.resolveFilePath(coreToken, projectRoot: projectRoot) {
+                flushPlain(before: match.range.location)
                 attributes[.chatFilePath] = resolved
                 attributes[.foregroundColor] = brand
                 attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
@@ -326,6 +336,7 @@ extension MarkdownAttributedStringBuilder {
                 }
             } else if let schemePath = ChatFileLinkLogic.path(fromSchemePrefixedToken: token),
                       let partition = ChatFileLinkLogic.schemeTokenPartition(token, path: schemePath) {
+                flushPlain(before: match.range.location)
                 // Модель вернула ссылку своей схемы (`mycoder-file:/путь`):
                 // обёртки (кавычки/скобки) остаются обычным текстом, а сам
                 // путь рисуется кликабельным и без префикса схемы.
@@ -344,16 +355,11 @@ extension MarkdownAttributedStringBuilder {
                     result.append(NSAttributedString(string: partition.suffix, attributes: baseAttributes))
                 }
             } else {
-                result.append(NSAttributedString(string: token, attributes: attributes))
+                continue // Keep unresolved tokens in the next ordinary span.
             }
-            last = match.range.location + match.range.length
+            last = NSMaxRange(match.range)
         }
-        if last < ns.length {
-            result.append(NSAttributedString(
-                string: ns.substring(with: NSRange(location: last, length: ns.length - last)),
-                attributes: baseAttributes
-            ))
-        }
+        flushPlain(before: ns.length)
     }
 
     /// - Input: `rows`; `result`; `font`, `color`, `muted`.
