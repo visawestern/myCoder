@@ -351,15 +351,25 @@ struct WorkspaceChatListReadTests {
         #expect(gate.shouldWait(force: false))
 
         var cachedTree: DatabaseBridge.SessionTreeSnapshot?
+        let receipt = LocalSidebarStartupReadTestReceipt()
         let pending = Task { @MainActor in
-            guard await gate.waitUntilReady(), !Task.isCancelled,
-                  let target = WorkspaceChatListRead.deferredSidebarTarget(
-                    requested: workspace, workspaces: fixture.workspaces
-                  ) else { return false }
-            return WorkspaceChatListRead.readSidebarTreeIfNeeded(
-                hasRoots: cachedTree != nil, hasChildren: cachedTree != nil,
-                force: target.force, read: { fixture.bridge.readProjectSessionTree(projectId: target.workspace.path) }
-            ) != nil
+            let ready = await gate.waitUntilReady()
+            guard receipt.recordReadiness(ready) else { return }
+            guard let target = WorkspaceChatListRead.deferredSidebarTarget(
+                requested: workspace, workspaces: fixture.workspaces
+            ) else {
+                receipt.outcome = .unexpected("Deferred local project was missing")
+                return
+            }
+            var attempted = false
+            let result = WorkspaceChatListRead.readSidebarTreeIfNeeded(
+                hasRoots: cachedTree != nil, hasChildren: cachedTree != nil, force: target.force,
+                read: {
+                    attempted = true
+                    return fixture.bridge.readProjectSessionTree(projectId: target.workspace.path)
+                }
+            )
+            receipt.outcome = !attempted && result == nil ? .cached : .unexpected("Cached project was read again")
         }
         defer {
             pending.cancel()
@@ -386,8 +396,8 @@ struct WorkspaceChatListReadTests {
         #expect(trace.counts.project == 1 && trace.counts.standalone == 1)
 
         gate.finish()
-        let duplicate = await pending.value
-        #expect(!duplicate)
+        let completed = try await receipt.requireOutcome("cached mount")
+        #expect(completed == .cached)
         #expect(!gate.shouldWait(force: false) && gate.waitingReadCount == 0)
         #expect(trace.counts.project == 1 && trace.counts.standalone == 1)
     }
@@ -411,19 +421,23 @@ struct WorkspaceChatListReadTests {
         #expect(forced.roots.map(\.id) == ["other"])
         #expect(trace.counts.project == 1)
 
-        func request() -> Task<Bool, Never> {
+        func request(_ receipt: LocalSidebarStartupReadTestReceipt) -> Task<Void, Never> {
             Task { @MainActor in
-                guard await gate.waitUntilReady(), !Task.isCancelled else { return false }
+                let ready = await gate.waitUntilReady()
+                guard receipt.recordReadiness(ready) else { return }
                 // Hydration did not provide either cache for this project.
                 let tree = WorkspaceChatListRead.readSidebarTreeIfNeeded(
                     hasRoots: false, hasChildren: false, force: false,
                     read: { fixture.bridge.readProjectSessionTree(projectId: fixture.owner.path) }
                 )
-                return tree?.roots.contains(where: { $0.id == "own" }) == true
+                receipt.outcome = tree?.roots.contains(where: { $0.id == "own" }) == true
+                    ? .readOwner : .unexpected("Retry did not return its own project")
             }
         }
-        let cancelled = request()
-        let remaining = request()
+        let cancelledReceipt = LocalSidebarStartupReadTestReceipt()
+        let remainingReceipt = LocalSidebarStartupReadTestReceipt()
+        let cancelled = request(cancelledReceipt)
+        let remaining = request(remainingReceipt)
         defer {
             cancelled.cancel()
             remaining.cancel()
@@ -432,14 +446,14 @@ struct WorkspaceChatListReadTests {
         try await waitForReadCount(gate, expected: 2)
         cancelled.cancel()
         try await waitForReadCount(gate, expected: 1)
-        let cancelledDidRead = await cancelled.value
-        #expect(!cancelledDidRead)
+        let cancelledOutcome = try await cancelledReceipt.requireOutcome("cancelled mount")
+        #expect(cancelledOutcome == .cancelled)
         #expect(gate.shouldWait(force: false) && trace.counts.project == 1)
 
         // Startup can finish without a seeded tree; the other mount still loads.
         gate.finish()
-        let retryDidRead = await remaining.value
-        #expect(retryDidRead)
+        let retryOutcome = try await remainingReceipt.requireOutcome("uncached retry")
+        #expect(retryOutcome == .readOwner)
         #expect(trace.counts.project == 2 && trace.counts.standalone == 0)
         #expect(gate.waitingReadCount == 0)
     }
