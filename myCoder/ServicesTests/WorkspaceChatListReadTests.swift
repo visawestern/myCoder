@@ -203,6 +203,137 @@ struct WorkspaceChatListReadTests {
             == sidebar.childrenByParentID.mapValues { $0.map(\.id) })
     }
 
+    @Test("A startup snapshot also satisfies a queued sidebar read, including a successful empty tree",
+          arguments: [true, false])
+    func seededStartupTreeAvoidsSecondSidebarRead(nonemptyProject: Bool) throws {
+        let fixture = try Fixture()
+        let workspace = nonemptyProject ? fixture.owner : fixture.empty
+        let connection = try #require(fixture.bridge.db.db)
+        let trace = ChatListStatementTrace()
+        connection.trace(trace.record)
+        defer { connection.trace(nil) }
+
+        // The sidebar could have requested a load before startup seeded the
+        // caches. Its queued work must consult current cache presence again.
+        var rootsByID: [String: [ChatSession]] = [:]
+        var childrenByPath: [String: [String: [ChatSession]]] = [:]
+        func needsRead(force: Bool = false) -> Bool {
+            WorkspaceChatListRead.needsSidebarTreeRead(
+                hasRoots: rootsByID[workspace.id] != nil,
+                hasChildren: childrenByPath[workspace.path] != nil, force: force
+            )
+        }
+        func requestedRead(force: Bool = false) -> DatabaseBridge.SessionTreeSnapshot? {
+            WorkspaceChatListRead.readSidebarTreeIfNeeded(
+                hasRoots: rootsByID[workspace.id] != nil,
+                hasChildren: childrenByPath[workspace.path] != nil, force: force,
+                read: { fixture.bridge.readProjectSessionTree(projectId: workspace.path) }
+            )
+        }
+        #expect(needsRead())
+        let visit = UUID()
+        let target = try #require(WorkspaceChatListRead.restoredProjectID(
+            selectedWorkspace: workspace, workspaces: fixture.workspaces
+        ))
+        let startup = WorkspaceChatListRead.load(
+            projectID: target, selectionGeneration: visit, currentVisit: visit,
+            selectedWorkspace: workspace, workspaces: fixture.workspaces,
+            seedSidebarTree: true, database: fixture.bridge
+        )
+        guard case let .project(owner, _, tree, standalone) = startup else {
+            Issue.record("Startup did not provide a project projection")
+            return
+        }
+        #expect(owner == workspace)
+        #expect(standalone.map(\.id) == ["solo"])
+        let seeded = try #require(tree)
+        let expectedRoots: Set<String> = nonemptyProject ? ["own", "empty-parent"] : []
+        let expectedChildren: Set<String> = nonemptyProject ? ["own", "absent"] : []
+        #expect(Set(seeded.roots.map(\.id)) == expectedRoots)
+        #expect(Set(seeded.childrenByParentID.keys) == expectedChildren)
+        rootsByID[workspace.id] = seeded.roots
+        childrenByPath[workspace.path] = seeded.childrenByParentID
+
+        #expect(!needsRead())
+        #expect(requestedRead() == nil)
+        #expect(trace.counts.project == 1)
+        #expect(trace.counts.standalone == 1)
+
+        // Explicit refresh and either missing component are positive controls,
+        // not a blanket ban on rereading the local tree.
+        #expect(needsRead(force: true))
+        let forced = try #require(requestedRead(force: true))
+        #expect(forced.roots.map(\.id) == seeded.roots.map(\.id))
+        #expect(forced.childrenByParentID.mapValues { $0.map(\.id) }
+            == seeded.childrenByParentID.mapValues { $0.map(\.id) })
+        #expect(trace.counts.project == 2)
+
+        rootsByID.removeValue(forKey: workspace.id)
+        #expect(needsRead())
+        let missingRoots = try #require(requestedRead())
+        #expect(missingRoots.roots.map(\.id) == seeded.roots.map(\.id))
+        rootsByID[workspace.id] = missingRoots.roots
+        #expect(trace.counts.project == 3)
+
+        childrenByPath.removeValue(forKey: workspace.path)
+        #expect(needsRead())
+        let missingChildren = try #require(requestedRead())
+        #expect(missingChildren.childrenByParentID.mapValues { $0.map(\.id) }
+            == seeded.childrenByParentID.mapValues { $0.map(\.id) })
+        #expect(trace.counts.project == 4)
+        #expect(trace.counts.standalone == 1)
+    }
+
+    @Test("A failed sidebar read is not a successful empty cache and remains retryable")
+    func failedSidebarReadRemainsRetryable() throws {
+        let fixture = try Fixture()
+        let connection = try #require(fixture.bridge.db.db)
+        let path = fixture.owner.path
+        try connection.run("ALTER TABLE sessions RENAME TO unavailable_sessions")
+        var attempts = 0
+        var errorDescription: String?
+        func read() -> DatabaseBridge.SessionTreeSnapshot? {
+            attempts += 1
+            do {
+                // Identical throwing row source as production's wrapper;
+                // avoid writing its diagnostic to a machine-user directory.
+                return try fixture.bridge.readProjectSessionTreeThrowing(projectId: path)
+            } catch {
+                errorDescription = String(describing: error)
+                return nil
+            }
+        }
+        let failure = WorkspaceChatListRead.readSidebarTreeIfNeeded(
+            hasRoots: false, hasChildren: false, force: false, read: read
+        )
+        #expect(failure == nil)
+        #expect(errorDescription?.contains("no such table: sessions") == true)
+        #expect(attempts == 1)
+        #expect(WorkspaceChatListRead.needsSidebarTreeRead(
+            hasRoots: false, hasChildren: false, force: false
+        ))
+
+        try connection.run("ALTER TABLE unavailable_sessions RENAME TO sessions")
+        let trace = ChatListStatementTrace()
+        connection.trace(trace.record)
+        defer { connection.trace(nil) }
+        let retry = try #require(WorkspaceChatListRead.readSidebarTreeIfNeeded(
+            hasRoots: false, hasChildren: false, force: false, read: read
+        ))
+        #expect(Set(retry.roots.map(\.id)) == ["own", "empty-parent"])
+        #expect(retry.childrenByParentID["own"]?.map(\.id) == ["child"])
+        #expect(attempts == 2)
+
+        // Both components are now available, so another mount must not invoke
+        // the reader that just succeeded.
+        #expect(WorkspaceChatListRead.readSidebarTreeIfNeeded(
+            hasRoots: true, hasChildren: true, force: false, read: read
+        ) == nil)
+        #expect(attempts == 2)
+        #expect(trace.counts.project == 1)
+        #expect(trace.counts.standalone == 0)
+    }
+
     private struct Fixture {
         let owner: Workspace
         let other: Workspace

@@ -125,10 +125,16 @@ extension AppState {
     package func loadSidebarSessions(for workspace: Workspace, force: Bool = false) -> Task<Void, Never>? {
         let path = workspace.path
         let id = workspace.id
-        guard force || sidebarProjectSessions[id] == nil || sidebar.projectChildrenByPath[path] == nil else { return nil }
+        guard WorkspaceChatListRead.needsSidebarTreeRead(
+            hasRoots: sidebarProjectSessions[id] != nil,
+            hasChildren: sidebar.projectChildrenByPath[path] != nil, force: force
+        ) else { return nil }
         return Task { @MainActor in
-            guard force || sidebarProjectSessions[id] == nil || sidebar.projectChildrenByPath[path] == nil else { return }
-            guard let tree = databaseBridge.readProjectSessionTree(projectId: path) else { return }
+            guard let tree = WorkspaceChatListRead.readSidebarTreeIfNeeded(
+                hasRoots: sidebarProjectSessions[id] != nil,
+                hasChildren: sidebar.projectChildrenByPath[path] != nil, force: force,
+                read: { self.databaseBridge.readProjectSessionTree(projectId: path) }
+            ) else { return }
             sidebarProjectSessions[id] = tree.roots
             // Absence in a complete read removes the old disclosure; never
             // merge a new owner's snapshot into another project's children.

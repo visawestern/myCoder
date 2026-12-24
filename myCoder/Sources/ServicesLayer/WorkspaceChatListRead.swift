@@ -71,6 +71,28 @@ package enum WorkspaceChatListRead {
         return .project(workspace, rows, tree, standalone)
     }
 
+    /// - Input: presence of both cached tree components and an explicit refresh flag.
+    /// - Output: whether the sidebar must read the local chat tree.
+    /// - What: distinguishes a successful empty tree from a cache miss or failed read.
+    /// - Dependencies: previous root and child-map cache entries.
+    package static func needsSidebarTreeRead(hasRoots: Bool, hasChildren: Bool, force: Bool) -> Bool {
+        force || !hasRoots || !hasChildren
+    }
+
+    /// - Input: current cache presence, refresh flag and the existing synchronous read operation.
+    /// - Output: a newly read tree, or nil when already cached or the reader failed.
+    /// - What: rechecks readiness at the time a queued sidebar read actually runs.
+    /// - Dependencies: needsSidebarTreeRead.
+    package static func readSidebarTreeIfNeeded(
+        hasRoots: Bool, hasChildren: Bool, force: Bool,
+        read: () -> DatabaseBridge.SessionTreeSnapshot?
+    ) -> DatabaseBridge.SessionTreeSnapshot? {
+        guard needsSidebarTreeRead(hasRoots: hasRoots, hasChildren: hasChildren, force: force) else {
+            return nil
+        }
+        return read()
+    }
+
     /// - Input: currently displayed rows, cached roots for the requested project ID and that workspace.
     /// - Output: previous rows whose owner and root role can still be confirmed.
     /// - What: a failed startup read cannot make the previous project's rows visible in another project.
