@@ -92,11 +92,18 @@ package enum RenderedPairBuilder {
             fallback: message.content
         )
 
-        var segmentsByText: [String: [MarkdownMediaSegment]] = [:]
-        for text in displayTexts {
-            // displayTexts уже очищены sanitizedTextPart внутри displayTexts():
-            // повторная чистка здесь только дублировала regex-проходы на каждый промах кэша (S1d).
-            segmentsByText[text] = MarkdownMediaSegmentLogic.segments(from: text)
+        // displayTexts already passed sanitizedTextPart inside displayTexts().
+        // The usual single fragment needs neither a map allocation nor a key hash;
+        // multiple fragments retain exact dictionary semantics, including duplicates.
+        let segmentsByText: RenderedSegmentIndex
+        if displayTexts.count == 1, let text = displayTexts.first {
+            segmentsByText = .single(text: text, segments: MarkdownMediaSegmentLogic.segments(from: text))
+        } else {
+            var mapped: [String: [MarkdownMediaSegment]] = [:]
+            for text in displayTexts {
+                mapped[text] = MarkdownMediaSegmentLogic.segments(from: text)
+            }
+            segmentsByText = .mapped(mapped)
         }
 
         let contentSegments = MessageContentSegment.build(

@@ -63,6 +63,76 @@ struct RenderedMessageStoreTests {
         #expect(imagePaths.stats.resolves == 0, "Способ отрисовки не пересобрал строку")
     }
 
+    @Test("Single-fragment rows retain a compact segment index and remain exact on cache reread")
+    func compactSingleSegmentIndex() throws {
+        let key = RenderedMessageKey(sessionID: "compact", pairIndex: 1)
+        let text = "Cafe\u{0301}\n![x](img.png)\n```txt\nlet a = 1\n```"
+        let message = Message(id: "single", role: .assistant, content: text)
+        let imagePaths = ChatImagePathExtractionCache(resolve: { _, _ in nil })
+        let first = store.row(for: message, at: key, projectRoot: "/fixture", imagePaths: imagePaths)
+        let visible = try #require(first.displayTexts.first)
+        #expect(first.displayTexts == [visible])
+        let expected = MarkdownMediaSegmentLogic.segments(from: visible)
+        #expect(expected.contains(.image(alt: "x", source: "img.png")))
+        #expect(expected.contains(.code(language: "txt", code: "let a = 1")))
+        guard case .single(let retainedText, let retainedSegments) = first.segmentsByText else {
+            Issue.record("One text fragment retained a dictionary instead of compact storage")
+            return
+        }
+        #expect(Array(retainedText.utf8) == Array(visible.utf8))
+        #expect(retainedSegments == expected)
+        #expect(first.segmentsByText[visible.precomposedStringWithCanonicalMapping] == expected)
+        #expect(first.segmentsByText["absent"] == nil)
+
+        let reread = store.row(for: message, at: key, projectRoot: "/fixture", imagePaths: imagePaths)
+        guard case .single = reread.segmentsByText else {
+            Issue.record("Cache reread lost compact storage")
+            return
+        }
+        #expect(reread.segmentsByText[visible] == expected)
+        #expect(store.stats.hits == 1 && store.stats.misses == 1)
+        #expect(store.totalPairs == 1)
+    }
+
+    @Test("Multi-fragment and empty rows keep equivalent dictionary lookup, including duplicate keys")
+    func mappedSegmentIndexKeepsOldLookup() throws {
+        let key = RenderedMessageKey(sessionID: "mapped", pairIndex: 1)
+        let message = Message(id: "multi", role: .assistant, content: "",
+                              parts: [.text("Cafe\u{0301}"), .text("Café"), .text("other")])
+        let imagePaths = ChatImagePathExtractionCache(resolve: { _, _ in nil })
+        let row = store.row(for: message, at: key, projectRoot: "/fixture", imagePaths: imagePaths)
+        #expect(row.displayTexts.count == 3)
+        var reference: [String: [MarkdownMediaSegment]] = [:]
+        for text in row.displayTexts {
+            reference[text] = MarkdownMediaSegmentLogic.segments(from: text)
+        }
+        guard case .mapped(let indexed) = row.segmentsByText else {
+            Issue.record("Multi-fragment row lost dictionary storage")
+            return
+        }
+        #expect(indexed == reference)
+        #expect(indexed.count == 2)
+        for text in row.displayTexts {
+            #expect(row.segmentsByText[text] == reference[text])
+        }
+        guard case .prose(let actual)? = row.segmentsByText["Café"]?.first,
+              case .prose(let expected)? = reference["Café"]?.first else {
+            Issue.record("Expected duplicate-key prose segments")
+            return
+        }
+        #expect(Array(actual.utf8) == Array(expected.utf8))
+        #expect(row.segmentsByText["absent"] == nil)
+
+        let empty = Message(id: "empty", role: .assistant, content: "")
+        let emptyRow = store.row(for: empty, at: key, projectRoot: "/fixture", imagePaths: imagePaths)
+        #expect(emptyRow.displayTexts.isEmpty)
+        guard case .mapped(let emptyIndex) = emptyRow.segmentsByText else {
+            Issue.record("Empty row did not preserve empty map semantics")
+            return
+        }
+        #expect(emptyIndex.isEmpty && emptyRow.segmentsByText["absent"] == nil)
+    }
+
     @Test("Горячая строка не перечитывает уже прогретый кэш путей")
     func visibleWarmRowDoesNotTouchWarmImageCache() {
         let key = RenderedMessageKey(sessionID: "chat", pairIndex: 4)

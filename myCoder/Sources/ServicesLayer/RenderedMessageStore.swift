@@ -3,6 +3,26 @@ import SwiftUI
 
 import MyCoderCore
 import MyCoderStorage
+/// A single visible text fragment needs no retained hash table. Multiple
+/// fragments keep the existing dictionary's lookup and duplicate-key behavior.
+package enum RenderedSegmentIndex: Sendable {
+    case single(text: String, segments: [MarkdownMediaSegment])
+    case mapped([String: [MarkdownMediaSegment]])
+
+    /// - Input: exact cleaned display text.
+    /// - Output: the same cached segments as a String-keyed dictionary.
+    /// - What: a singleton lookup uses String equality, without a hash table.
+    /// - Dependencies: String equality and Dictionary.
+    package subscript(text: String) -> [MarkdownMediaSegment]? {
+        switch self {
+        case .single(let cachedText, let segments):
+            return cachedText == text ? segments : nil
+        case .mapped(let values):
+            return values[text]
+        }
+    }
+}
+
 /// Данные рендера ОДНОЙ строки чата (одно сообщение): разобранные один
 /// раз сегменты markdown, сегменты контента и inline-пути картинок.
 /// Раньше всё это пересчитывалось на каждый body-eval строки.
@@ -15,13 +35,23 @@ package struct RenderedRowData: Sendable {
     /// Разбиение текстов на прозу/код/картинки — по каждому очищенному
     /// текстовому фрагменту (ключ — сам текст), чтобы пузыри сообщения
     /// сохраняли свою группировку.
-    package let segmentsByText: [String: [MarkdownMediaSegment]]
+    package let segmentsByText: RenderedSegmentIndex
     /// Сегменты контента (tool-calls, reasoning, approvals, текст).
     package let contentSegments: [MessageContentSegment]
     /// Инлайн-пути картинок из текста.
     package let inlineImagePaths: [String]
 
     package init(contentHash: Int, displayTexts: [String], segmentsByText: [String: [MarkdownMediaSegment]], contentSegments: [MessageContentSegment], inlineImagePaths: [String]) {
+        self.init(contentHash: contentHash, displayTexts: displayTexts, segmentsByText: .mapped(segmentsByText),
+                  contentSegments: contentSegments, inlineImagePaths: inlineImagePaths)
+    }
+
+    /// - Input: exact pre-parsed display-row data and compact segment index.
+    /// - Output: immutable cached row.
+    /// - What: stores the existing payloads; does not allocate a singleton map.
+    /// - Dependencies: RenderedSegmentIndex.
+    init(contentHash: Int, displayTexts: [String], segmentsByText: RenderedSegmentIndex,
+         contentSegments: [MessageContentSegment], inlineImagePaths: [String]) {
         self.contentHash = contentHash
         self.displayTexts = displayTexts
         self.segmentsByText = segmentsByText
