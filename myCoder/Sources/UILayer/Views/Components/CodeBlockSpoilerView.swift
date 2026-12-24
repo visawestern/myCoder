@@ -210,8 +210,13 @@ package struct CodeBlockSpoilerView: View {
             .textSelection(.enabled)
     }
 
+    /// One label per logical line, independent of the viewport width.
+    var gutterLabels: String {
+        (1...lineCount).map(String.init).joined(separator: "\n")
+    }
+
     private var gutter: some View {
-        Text((1...lineCount).map(String.init).joined(separator: "\n"))
+        Text(gutterLabels)
             .font(codeFont)
             .foregroundColor(palette.lineNumber)
             .multilineTextAlignment(.trailing)

@@ -279,3 +279,20 @@ struct CodeBlockWrappingTests {
         }
     }
 
+@MainActor
+@Suite("Code spoiler gutter labels")
+struct CodeBlockGutterLabelTests {
+    @Test("The real gutter receives one label per logical line, including an empty line")
+    func labelsFollowLogicalLines() {
+        let longLine = "// " + String(repeating: "syntheticWideWord ", count: 14)
+        let regular = CodeBlockSpoilerView(
+            language: "swift", code: longLine + "\nlet second = 2\nlet third = 3"
+        )
+        #expect(regular.gutterLabels == "1\n2\n3")
+
+        let withEmptyLine = CodeBlockSpoilerView(
+            language: "swift", code: longLine + "\n\nlet third = 3\nlet fourth = 4"
+        )
+        #expect(withEmptyLine.gutterLabels == "1\n2\n3\n4")
+    }
+}

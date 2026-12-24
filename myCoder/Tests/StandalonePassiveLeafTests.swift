@@ -58,6 +58,124 @@ struct StandalonePassiveLeafTests {
         }
     }
 
+    @MainActor @Observable
+    fileprivate final class DisclosureFixture {
+        let store = ChatSpoilerStore()
+        var firstCode = StandalonePassiveLeafTests.code
+        var revision = 0
+        var heights: [Int: [Int: CGFloat]] = [:]
+
+        var markdown: String {
+            "```swift\n\(firstCode)\n```\n```swift\n\(StandalonePassiveLeafTests.code)\n```"
+        }
+
+        var laidOut: (first: CGFloat, second: CGFloat)? {
+            guard let first = heights[revision]?[0], first > 0,
+                  let second = heights[revision]?[1], second > 0 else { return nil }
+            return (first, second)
+        }
+    }
+
+    @Test("Saved code disclosure stays independent after native scrolling, append and remount")
+    func independentSavedDisclosureSurvivesScrollAndAppend() async throws {
+        let fixture = DisclosureFixture()
+        let mount = Mount(DisclosureSample(fixture: fixture))
+        defer { mount.close() }
+        let closed = try await wait(in: mount, "Both closed code leaves must lay out") { fixture.laidOut }
+        try #require(wideScrolls(in: mount.host).isEmpty)
+
+        let first = CodeBlockSpoilerView.spoilerID(textPartID: Self.fixturePart, segmentIndex: 0)
+        let second = CodeBlockSpoilerView.spoilerID(textPartID: Self.fixturePart, segmentIndex: 1)
+        try #require(first != second)
+        // Inject a test-owned visit choice, not an AX press or a system event.
+        fixture.store.setExpanded(true, spoilerID: first)
+        fixture.revision += 1
+        let opened = try await wait(in: mount, "Only the first leaf must restore as open") {
+            guard let pair = fixture.laidOut, pair.first > closed.first + 20,
+                  abs(pair.second - closed.second) < 2,
+                  wideScrolls(in: mount.host).count == 1 else { return nil as (first: CGFloat, second: CGFloat)? }
+            return pair
+        }
+
+        let outer = try #require(scrolls(in: mount.host).first {
+            guard let document = $0.documentView else { return false }
+            return document.frame.height > $0.contentView.bounds.height + 400
+        })
+        let clip = outer.contentView
+        let origin = clip.bounds.origin
+        let document = try #require(outer.documentView)
+        let start = document.bounds.minY
+        let end = document.bounds.maxY - clip.bounds.height
+        let away = abs(origin.y - start) < abs(origin.y - end) ? end : start
+        clip.scroll(to: NSPoint(x: origin.x, y: away))
+        outer.reflectScrolledClipView(clip)
+        try #require(abs(clip.bounds.minY - origin.y) > 400)
+        await Task.yield()
+        clip.scroll(to: origin)
+        outer.reflectScrolledClipView(clip)
+        try #require(abs(clip.bounds.minY - origin.y) < 2)
+
+        // Changing the actual code adds height to the open leaf on the
+        // existing identity; a separate remount must then restore the same
+        // choice without relying on retained SwiftUI State.
+        fixture.firstCode += "\n" + (0..<6).map { "let syntheticAppend\($0) = \($0)" }.joined(separator: "\n")
+        let appended = try await wait(in: mount, "Appended lines must lay out only in the open leaf") {
+            guard let pair = fixture.laidOut, pair.first > opened.first + 24,
+                  abs(pair.second - closed.second) < 2,
+                  wideScrolls(in: mount.host).count == 1 else { return nil as (first: CGFloat, second: CGFloat)? }
+            return pair
+        }
+        fixture.revision += 1
+        _ = try await wait(in: mount, "A new view must restore the appended open leaf") {
+            guard let pair = fixture.laidOut, abs(pair.first - appended.first) < 2,
+                  abs(pair.second - closed.second) < 2 else { return nil as Bool? }
+            return wideScrolls(in: mount.host).count == 1 ? true : nil
+        }
+        #expect(fixture.store.values == [first: true])
+
+        // Positive control: the second leaf is also renderable and has its
+        // own key; it is not permanently collapsed in the fixture.
+        fixture.store.setExpanded(false, spoilerID: first)
+        fixture.store.setExpanded(true, spoilerID: second)
+        fixture.revision += 1
+        _ = try await wait(in: mount, "Only the second leaf must now restore as open") {
+            guard let pair = fixture.laidOut, abs(pair.first - closed.first) < 2,
+                  pair.second > closed.second + 20 else { return nil as Bool? }
+            return wideScrolls(in: mount.host).count == 1 ? true : nil
+        }
+    }
+
+    private static let fixturePart = "standalone-passive-duplicate-fences"
+
+    private struct DisclosureSample: View {
+        @Bindable var fixture: DisclosureFixture
+
+        var body: some View {
+            let revision = fixture.revision
+            let segments = Array(MessageRowMarkdownLogic.segments(from: fixture.markdown).enumerated())
+            ScrollView(.vertical) {
+                VStack(spacing: 8) {
+                    ForEach(segments, id: \.offset) { index, segment in
+                        if case let .code(language, text) = segment {
+                            CodeBlockSpoilerView(
+                                language: language, code: text, spoilers: fixture.store,
+                                spoilerID: CodeBlockSpoilerView.spoilerID(textPartID: fixturePart, segmentIndex: index),
+                                appearance: appearance
+                            )
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                                fixture.heights[revision, default: [:]][index] = height
+                            }
+                        }
+                    }
+                    .id(revision)
+                    Color.clear.frame(height: 1_200)
+                }
+                .padding(12)
+            }
+            .environment(\.codeDisplaySettings, CodeDisplaySettings(showLineNumbers: false, wrapLongLines: false))
+        }
+    }
+
     private struct NumberingSample: View {
         @Bindable var sample: SampleState
 
@@ -86,13 +204,16 @@ struct StandalonePassiveLeafTests {
         }
     }
 
+    private func scrolls(in root: NSView) -> [NSScrollView] {
+        let here = (root as? NSScrollView).map { [$0] } ?? []
+        return here + root.subviews.flatMap { scrolls(in: $0) }
+    }
+
     private func wideScrolls(in root: NSView) -> [NSScrollView] {
-        let here = (root as? NSScrollView).flatMap { scroll -> NSScrollView? in
-            guard let document = scroll.documentView, scroll.contentView.bounds.width > 50,
-                  document.frame.width > scroll.contentView.bounds.width + 30 else { return nil }
-            return scroll
-        }.map { [$0] } ?? []
-        return here + root.subviews.flatMap { wideScrolls(in: $0) }
+        scrolls(in: root).filter { scroll in
+            guard let document = scroll.documentView, scroll.contentView.bounds.width > 50 else { return false }
+            return document.frame.width > scroll.contentView.bounds.width + 30
+        }
     }
 
     private func wait<T>(in mount: Mount, _ failure: String, details: (() -> String)? = nil,
