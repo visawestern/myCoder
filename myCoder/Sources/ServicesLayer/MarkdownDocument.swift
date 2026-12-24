@@ -242,6 +242,18 @@ package enum MarkdownInlineParser {
     /// - What: резолвит LaTeX-символы и разбирает текст, включая bare URL.
     /// - Dependencies: `resolveLaTeXSymbols`, `NSRegularExpression`.
     package static func parse(_ s: String) -> [MarkdownInlineToken] {
+        guard !s.isEmpty else { return [] }
+        // Every supported inline token needs at least one literal ASCII
+        // marker. Even a bare http(s) URL necessarily contains a colon.
+        // Checking bytes (not Character boundaries) also handles a marker
+        // followed by combining marks. On any candidate, keep the original parser.
+        let hasMarker = s.utf8.contains { byte in
+            switch byte {
+            case 0x2A, 0x5F, 0x60, 0x5B, 0x5C, 0x24, 0x3A: return true
+            default: return false
+            }
+        }
+        guard hasMarker else { return [.text(s)] }
         let processedText = resolveLaTeXSymbols(s)
         var parts: [MarkdownInlineToken] = []
         var remaining = processedText
@@ -341,6 +353,9 @@ package enum MarkdownInlineParser {
     /// - What: Replace common LaTeX symbols with their Unicode equivalents.
     /// - Dependencies: `Rightarrow`, `Leftarrow`
     package static func resolveLaTeXSymbols(_ s: String) -> String {
+        // Every entry starts with a literal backslash. An ordinary line
+        // need not run every replacement across its full text.
+        guard s.utf8.contains(0x5C) else { return s }
         let symbols = [
             "\\rightarrow": "→",
             "\\leftarrow": "←",
