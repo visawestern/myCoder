@@ -193,15 +193,31 @@ enum PassiveVisualHistorySQL {
 
     /// - Input: exact ordered inclusive bounds within one session.
     /// - Output: numeric logical row count; never materializes rows.
-    /// - What: an indexed range count over metadata only.
+    /// - What: narrow same-second rowid ranges or disjoint indexed start,
+    ///   middle and end timestamp ranges preserve the exact tuple order.
     /// - Dependencies: SQLite COUNT and exact tuple ordering.
     static func rangeCount(_ connection: Connection, sessionID: String,
                            lower: LocalDisplayHistoryPosition, upper: LocalDisplayHistoryPosition) throws -> Int? {
         guard inRange(lower, lower: lower, upper: upper) else { return nil }
-        let value = try connection.scalar("""
-            SELECT COUNT(*) FROM messages WHERE session_id = ? COLLATE BINARY
-            AND (created_at, rowid) >= (?, ?) AND (created_at, rowid) <= (?, ?)
-            """, [sessionID, lower.createdAt, lower.rowID, upper.createdAt, upper.rowID])
+        let value: Binding?
+        if lower.createdAt == upper.createdAt {
+            value = try connection.scalar("""
+                SELECT COUNT(*) FROM messages WHERE session_id = ? COLLATE BINARY
+                AND created_at = ? AND rowid >= ? AND rowid <= ?
+                """, [sessionID, lower.createdAt, lower.rowID, upper.rowID])
+        } else {
+            value = try connection.scalar("""
+                SELECT
+                  (SELECT COUNT(*) FROM messages WHERE session_id = ? COLLATE BINARY
+                   AND created_at = ? AND rowid >= ?)
+                + (SELECT COUNT(*) FROM messages WHERE session_id = ? COLLATE BINARY
+                   AND created_at > ? AND created_at < ?)
+                + (SELECT COUNT(*) FROM messages WHERE session_id = ? COLLATE BINARY
+                   AND created_at = ? AND rowid <= ?)
+                """, [sessionID, lower.createdAt, lower.rowID,
+                      sessionID, lower.createdAt, upper.createdAt,
+                      sessionID, upper.createdAt, upper.rowID])
+        }
         guard let count = value as? Int64, count >= 0 else { return nil }
         return Int(exactly: count)
     }

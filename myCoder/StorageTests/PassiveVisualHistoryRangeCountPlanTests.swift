@@ -5,7 +5,7 @@ import Testing
 import MyCoderCore
 @testable import MyCoderStorage
 
-@Suite("Exact passive history range-count query alternatives")
+@Suite("Exact passive history range-count parity and cost")
 struct PassiveVisualHistoryRangeCountPlanTests {
     private static let session = "chat-é"
     private static let alias = "chat-e\u{301}"
@@ -40,7 +40,7 @@ struct PassiveVisualHistoryRangeCountPlanTests {
         var count = 0
     }
 
-    @Test("Candidate matches the actual tuple count for all ordered and reversed extreme/tied positions")
+    @Test("Actual optimized count matches the previous tuple SQL for ordered and reversed extreme/tied positions")
     func exactInclusiveTupleParity() throws {
         let sql = try table()
         let rows = [
@@ -77,10 +77,10 @@ struct PassiveVisualHistoryRangeCountPlanTests {
                         $0.session.utf8.elementsEqual(owner.utf8)
                             && PassiveVisualHistorySQL.inRange($0.position, lower: lower, upper: upper)
                     }.count
-                    let old = try PassiveVisualHistorySQL.rangeCount(sql, sessionID: owner, lower: lower, upper: upper)
-                    let candidate = try candidateCount(sql, sessionID: owner, lower: lower, upper: upper)
+                    let old = try previousTupleCount(sql, sessionID: owner, lower: lower, upper: upper)
+                    let optimized = try PassiveVisualHistorySQL.rangeCount(sql, sessionID: owner, lower: lower, upper: upper)
                     #expect(old == expected)
-                    #expect(candidate == expected)
+                    #expect(optimized == expected)
                 }
             }
         }
@@ -96,26 +96,26 @@ struct PassiveVisualHistoryRangeCountPlanTests {
         try sql.execute("PRAGMA query_only = ON")
         let before = try #require(rows.first { $0.id == "before-zero" }?.position)
         let after = try #require(rows.first { $0.id == "above-zero" }?.position)
-        let old = try PassiveVisualHistorySQL.rangeCount(sql, sessionID: Self.session, lower: before, upper: after)
-        let candidate = try candidateCount(sql, sessionID: Self.session, lower: before, upper: after)
+        let old = try previousTupleCount(sql, sessionID: Self.session, lower: before, upper: after)
+        let optimized = try PassiveVisualHistorySQL.rangeCount(sql, sessionID: Self.session, lower: before, upper: after)
         #expect(old == 6)
-        #expect(candidate == old)
+        #expect(optimized == old)
         let widest = try #require(rows.first?.position)
         let latest = try #require(rows.last?.position)
-        let oldWide = try PassiveVisualHistorySQL.rangeCount(sql, sessionID: Self.session, lower: widest, upper: latest)
-        let newWide = try candidateCount(sql, sessionID: Self.session, lower: widest, upper: latest)
+        let oldWide = try previousTupleCount(sql, sessionID: Self.session, lower: widest, upper: latest)
+        let newWide = try PassiveVisualHistorySQL.rangeCount(sql, sessionID: Self.session, lower: widest, upper: latest)
         let validTargetCount = rows.filter { $0.session.utf8.elementsEqual(Self.session.utf8) }.count
         #expect(oldWide == validTargetCount + 1)
         #expect(newWide == oldWide)
         let zeroLow = LocalDisplayHistoryPosition(id: "zero-low", createdAt: 0, rowID: .min)
         let zeroHigh = LocalDisplayHistoryPosition(id: "zero-high", createdAt: 0, rowID: .max)
-        let oldZero = try PassiveVisualHistorySQL.rangeCount(sql, sessionID: Self.session, lower: zeroLow, upper: zeroHigh)
-        let newZero = try candidateCount(sql, sessionID: Self.session, lower: zeroLow, upper: zeroHigh)
+        let oldZero = try previousTupleCount(sql, sessionID: Self.session, lower: zeroLow, upper: zeroHigh)
+        let newZero = try PassiveVisualHistorySQL.rangeCount(sql, sessionID: Self.session, lower: zeroLow, upper: zeroHigh)
         #expect(oldZero == 3)
         #expect(newZero == oldZero)
     }
 
-    @Test("Actual source range count versus split index ranges, without forced planner",
+    @Test("Previous tuple SQL versus actual optimized source count, without forced planner",
           arguments: [4_000, 40_000], [Workload.sameWide, .sameNarrow, .groupedWide, .groupedNarrow])
     func rangeCountVM(rowCount: Int, workload: Workload) throws {
         let sql = try table()
@@ -141,10 +141,10 @@ struct PassiveVisualHistoryRangeCountPlanTests {
         }
         let lower = position(first), upper = position(last)
         let old = try profile(sql) {
-            try PassiveVisualHistorySQL.rangeCount(sql, sessionID: Self.session, lower: lower, upper: upper)
+            try previousTupleCount(sql, sessionID: Self.session, lower: lower, upper: upper)
         }
         let new = try profile(sql) {
-            try candidateCount(sql, sessionID: Self.session, lower: lower, upper: upper)
+            try PassiveVisualHistorySQL.rangeCount(sql, sessionID: Self.session, lower: lower, upper: upper)
         }
         #expect(old.count == last - first + 1)
         #expect(new.count == old.count)
@@ -158,34 +158,18 @@ struct PassiveVisualHistoryRangeCountPlanTests {
             + " vm=\(old.steps)->\(new.steps) old_plan=\(old.plan) new_plan=\(new.plan)")
     }
 
-    /// - Input: the same ordered persisted tuple boundary and exact owner as
-    ///   the existing rangeCount. Test-only SQL candidate.
-    /// - Output: exact original inclusive count or nil for reversed bounds.
-    /// - What: isolate same-second rowid ranges from the strict middle
-    ///   timestamp range, each disjoint and naturally indexable.
-    /// - Dependencies: existing range guard, SQLite scalar and integer conversion.
-    private func candidateCount(_ sql: Connection, sessionID: String,
-                                lower: LocalDisplayHistoryPosition, upper: LocalDisplayHistoryPosition) throws -> Int? {
+    /// - Input: the exact same ordered tuple boundaries as production.
+    /// - Output: the original inclusive count before the range optimization.
+    /// - What: retain the previous SQL only as an independent regression
+    ///   reference. The second arm invokes the actual new production helper.
+    /// - Dependencies: original tuple comparison and integer conversion.
+    private func previousTupleCount(_ sql: Connection, sessionID: String,
+                                    lower: LocalDisplayHistoryPosition, upper: LocalDisplayHistoryPosition) throws -> Int? {
         guard PassiveVisualHistorySQL.inRange(lower, lower: lower, upper: upper) else { return nil }
-        let value: Binding?
-        if lower.createdAt == upper.createdAt {
-            value = try sql.scalar("""
-                SELECT COUNT(*) FROM messages WHERE session_id = ? COLLATE BINARY
-                AND created_at = ? AND rowid >= ? AND rowid <= ?
-                """, [sessionID, lower.createdAt, lower.rowID, upper.rowID])
-        } else {
-            value = try sql.scalar("""
-                SELECT
-                  (SELECT COUNT(*) FROM messages WHERE session_id = ? COLLATE BINARY
-                   AND created_at = ? AND rowid >= ?)
-                + (SELECT COUNT(*) FROM messages WHERE session_id = ? COLLATE BINARY
-                   AND created_at > ? AND created_at < ?)
-                + (SELECT COUNT(*) FROM messages WHERE session_id = ? COLLATE BINARY
-                   AND created_at = ? AND rowid <= ?)
-                """, [sessionID, lower.createdAt, lower.rowID,
-                      sessionID, lower.createdAt, upper.createdAt,
-                      sessionID, upper.createdAt, upper.rowID])
-        }
+        let value = try sql.scalar("""
+            SELECT COUNT(*) FROM messages WHERE session_id = ? COLLATE BINARY
+            AND (created_at, rowid) >= (?, ?) AND (created_at, rowid) <= (?, ?)
+            """, [sessionID, lower.createdAt, lower.rowID, upper.createdAt, upper.rowID])
         guard let count = value as? Int64, count >= 0 else { return nil }
         return Int(exactly: count)
     }
