@@ -80,9 +80,10 @@ extension ChatScrollBridge {
             userScrollArrival = nil
             if towardTail == true, let origin = userScrollOrigin, isAtInputTail(origin) {
                 let version = userScrollInputVersion
+                let binding = bindingEpoch
                 userScrollArrival = (version, origin.offsetY)
                 Task { @MainActor [weak self] in
-                    guard let self, self.userScrollInputVersion == version,
+                    guard let self, self.bindingEpoch == binding, self.userScrollInputVersion == version,
                           self.userScrollArrival?.version == version, let view = self.scrollView else { return }
                     self.onScroll?(self.snapshot(for: view))
                 }
@@ -220,8 +221,20 @@ extension ChatScrollBridge {
     /// - Dependencies: `ChatScrollNotificationSink`, `NotificationCenter`.
     package func observeFollowSignals(of scrollView: NSScrollView) {
         stopObservingFollowSignals()
+        let observedBinding = bindingEpoch
+        let observedFollow = followSignalEpoch
+        let directUnbound = self.scrollView == nil
+        let scrollIdentity = ObjectIdentifier(scrollView)
+        let clipIdentity = ObjectIdentifier(scrollView.contentView)
         let sink = ChatScrollNotificationSink { [weak self] name in
-            self?.handleFollowSignal(name)
+            guard let self, self.followSignalEpoch == observedFollow else { return }
+            if directUnbound {
+                guard self.bindingEpoch == observedBinding, self.scrollView == nil else { return }
+            } else {
+                guard self.isCurrentNativeBinding(epoch: observedBinding,
+                    scroll: scrollIdentity, clip: clipIdentity) else { return }
+            }
+            self.handleFollowSignal(name)
         }
         notificationSink = sink
         let center = NotificationCenter.default
@@ -247,6 +260,7 @@ extension ChatScrollBridge {
     /// - What: снимает подписки приёмника и сбрасывает live-scroll.
     /// - Dependencies: `notificationSink`.
     package func stopObservingFollowSignals() {
+        followSignalEpoch = UUID()
         if let notificationSink {
             NotificationCenter.default.removeObserver(notificationSink)
         }

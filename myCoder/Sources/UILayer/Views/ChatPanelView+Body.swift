@@ -1,4 +1,5 @@
 import SwiftUI
+import MyCoderServices
 
 /// Лента чата и колонка с полем ввода, вынесенные из `ChatPanelView.body`.
 /// Каждый кусок — отдельная функция с явным типом результата: так
@@ -91,12 +92,15 @@ extension ChatPanelView {
         let candidateFeed = !messageStore.visibleUsesEagerFeedStack && passiveLazyStructural.window == nil ? canonicalFeed : feed
         let lazyPrepend = lazyPrependPresentation(canonical: canonicalFeed, presented: candidateFeed, structuralStamp: structuralStamp)
         let rendered = !messageStore.visibleUsesEagerFeedStack && lazyPrepend == nil ? canonicalFeed : candidateFeed
-        let scroll = chatScrollView(feed: rendered, passiveCapture: passiveCapture, structuralStamp: structuralStamp,
-                                    ordinaryPrepend: ordinaryPrepend, lazyPrepend: lazyPrepend)
-        let observed = chatScrollObservers(scroll, feed: rendered, canonicalFeed: canonicalFeed,
-                                           structuralStamp: structuralStamp, ordinaryPrepend: ordinaryPrepend, proxy: proxy)
-        return chatScrollLifecycle(observed, feed: rendered, structuralOwner: passiveStructuralRuntime.scope?.owner,
-                                   ordinaryScope: ordinaryPrepend?.scope, lazyPrepend: lazyPrepend, proxy: proxy)
+        return ChatScrollPresentationMount { mountID in
+            let scroll = chatScrollView(feed: rendered, passiveCapture: passiveCapture, structuralStamp: structuralStamp,
+                                        ordinaryPrepend: ordinaryPrepend, lazyPrepend: lazyPrepend,
+                                        presentation: ordinaryScrollPresentation(proxy: proxy, mountID: mountID))
+            let observed = chatScrollObservers(scroll, feed: rendered, canonicalFeed: canonicalFeed,
+                                               structuralStamp: structuralStamp, ordinaryPrepend: ordinaryPrepend, proxy: proxy)
+            return chatScrollLifecycle(observed, feed: rendered, structuralOwner: passiveStructuralRuntime.scope?.owner,
+                                       ordinaryScope: ordinaryPrepend?.scope, lazyPrepend: lazyPrepend, proxy: proxy, mountID: mountID)
+        }
     }
 
     /// - Input: снимок фида.
@@ -105,7 +109,8 @@ extension ChatPanelView {
     /// - Dependencies: `MessageRow`, `ChatScrollSystemSignals`, `ChatScrollProbe`.
     package func chatScrollView(feed: ChatFeedSnapshot, passiveCapture: PassiveChatDisplayCapture,
                                 structuralStamp: StructuralStamp?, ordinaryPrepend: PassiveOrdinaryPrependRuntime.Publication?,
-                                lazyPrepend: PassiveLazyPrependRuntime.Publication? = nil) -> some View {
+                                lazyPrepend: PassiveLazyPrependRuntime.Publication? = nil,
+                                presentation: ChatScrollPresentationCallbacks? = nil) -> some View {
         let geometryStamp = structuralStamp ?? ordinaryPrepend?.stamp
         let localController: PassiveEagerRevealAnchorController? = structuralStamp != nil ? passiveStructuralRuntime.anchor
             : ordinaryPrepend.map { _ in passiveOrdinaryPrepend.geometry.controller }
@@ -116,7 +121,13 @@ extension ChatPanelView {
         return ScrollView {
             chatFeedStack(feed: feed, passiveCapture: passiveCapture, structuralStamp: structuralStamp,
                           ordinaryStamp: ordinaryPrepend?.stamp, lazyStamp: lazyPrepend?.stamp,
-                          proseOpeningTicket: timingTicket)
+                          proseOpeningTicket: timingTicket,
+                          usesLegacyScrollProbe: presentation == nil)
+                // Owned probe is inside the actual scroll document and outside
+                // all lazy rows: it is not tied to the bottom sentinel.
+                .background {
+                    if let presentation { ChatScrollProbe(presentation: presentation).frame(width: 0, height: 0) }
+                }
                 .background(PassiveChatRemountMarker(ledger: passiveScrollRemountLedger, scope: remountScope,
                     revealController: localController, revealOwner: geometryStamp?.owner,
                     onViewportTransition: structuralStamp == nil ? nil : { sampleStructuralIdleViewport() })
@@ -147,15 +158,11 @@ extension ChatPanelView {
                 if structuralStamp != nil { sampleStructuralIdleViewport() }
                 else { _ = requestOrdinaryLatestTenPage() }
             }))
-        .background(
-            // Live scroll diagnostics: the probe climbs to the
-            // enclosing NSScrollView and registers it with the
-            // bridge for /api/scroll. It lives OUTSIDE the
-            // LazyVStack so it exists even when the lazy stack
-            // has no visible rows.
-            ChatScrollProbe()
-                .frame(width: 0, height: 0)
-        )
+        .background {
+            // Preserve the original unowned diagnostic fallback for direct
+            // fixtures only. The ordinary feed has its owned document probe.
+            if presentation == nil { ChatScrollProbe().frame(width: 0, height: 0) }
+        }
         // Консоль генерации живёт секцией правого сайдбара (owner
         // 2026-12-15): модальное окно закрывало проекты из вида.
     }
@@ -172,7 +179,8 @@ extension ChatPanelView {
     package func chatFeedStack(feed: ChatFeedSnapshot, passiveCapture: PassiveChatDisplayCapture,
                                structuralStamp: StructuralStamp?, ordinaryStamp: StructuralStamp? = nil,
                                lazyStamp: PassiveLazyPrependStamp? = nil,
-                               proseOpeningTicket: PassiveVisibleProseOpeningTiming.Ticket? = nil) -> some View {
+                               proseOpeningTicket: PassiveVisibleProseOpeningTiming.Ticket? = nil,
+                               usesLegacyScrollProbe: Bool = true) -> some View {
         PassiveChatFeedSurface.makeStack(
             usesEagerStack: messageStore.visibleUsesEagerFeedStack,
             viewportHeight: chatViewportHeight,
@@ -182,7 +190,7 @@ extension ChatPanelView {
             loadingIndicator: { feedLoadingIndicator },
             rows: { feedContent(feed: feed, passiveCapture: passiveCapture,
                                 structuralStamp: structuralStamp ?? ordinaryStamp, lazyStamp: lazyStamp,
-                                proseOpeningTicket: proseOpeningTicket) }
+                                proseOpeningTicket: proseOpeningTicket, usesLegacyScrollProbe: usesLegacyScrollProbe) }
         )
         .onDisappear {
             if let proseOpeningTicket {
@@ -219,7 +227,8 @@ extension ChatPanelView {
     @ViewBuilder
     package func feedContent(feed: ChatFeedSnapshot, passiveCapture: PassiveChatDisplayCapture,
                              structuralStamp: StructuralStamp?, lazyStamp: PassiveLazyPrependStamp? = nil,
-                             proseOpeningTicket: PassiveVisibleProseOpeningTiming.Ticket? = nil) -> some View {
+                             proseOpeningTicket: PassiveVisibleProseOpeningTiming.Ticket? = nil,
+                             usesLegacyScrollProbe: Bool = true) -> some View {
         let hydration = visiblePartsHydration
         PassiveChatFeedSurface.makeRows(
             feed: feed, frameStamp: structuralStamp, proseOpeningTicket: proseOpeningTicket,
@@ -282,11 +291,11 @@ extension ChatPanelView {
             .frame(height: 1)
             .id(ChatScrollLogic.bottomAnchorID)
 
-        // Attachment point for the scroll bridge inside the content near
-        // the bottom sentinel. The outer .background probe in
-        // `chatScrollView` remains the always-present fallback.
-        ChatScrollProbe()
-            .frame(width: 0, height: 0)
+        // Retain the original sentinel probe only for direct diagnostic
+        // fixtures; the ordinary owned probe is outside lazy rows above.
+        if usesLegacyScrollProbe {
+            ChatScrollProbe().frame(width: 0, height: 0)
+        }
     }
 
     /// - Input: лента, снимок фида, прокси.
@@ -347,7 +356,8 @@ extension ChatPanelView {
     package func chatScrollLifecycle<Content: View>(
         _ content: Content, feed: ChatFeedSnapshot, structuralOwner: ChatTurnDisplayPolicy.Owner?,
         ordinaryScope: PassiveOrdinaryPrependRuntime.Geometry.Scope?,
-        lazyPrepend: PassiveLazyPrependRuntime.Publication? = nil, proxy: ScrollViewProxy
+        lazyPrepend: PassiveLazyPrependRuntime.Publication? = nil, proxy: ScrollViewProxy,
+        mountID: UUID
     ) -> some View {
         content
             .onChange(of: lazyPrepend?.stamp) { _, _ in
@@ -359,7 +369,7 @@ extension ChatPanelView {
                 })
                 observeLazyStructuralPublication(lazyPrepend, proxy: proxy)
             }
-            .onAppear { installOrdinaryScrollLifecycle(lazyPrepend: lazyPrepend, proxy: proxy) }
+            .onAppear { installOrdinaryScrollLifecycle(lazyPrepend: lazyPrepend, proxy: proxy, mountID: mountID) }
             .onChange(of: ordinaryLatestTenOwnerKey) { _, _ in revokeOrdinaryLatestTenRead() }
             .onDisappear {
                 revokeOrdinaryLatestTenRead(expectedStamp: lazyPrepend?.stamp)
@@ -376,11 +386,9 @@ extension ChatPanelView {
                 removeScrollWheelMonitor()
                 scrollTracking.pendingOpeningTail = nil
                 scrollTracking.pendingTailJump = nil
-                ChatScrollBridge.shared.onScroll = nil
-                ChatScrollBridge.shared.onGeometryChange = nil
+                // End readiness only for this panel; native probe teardown owns the binding.
+                ChatScrollBridge.shared.deactivatePresentation(owner: scrollTracking, mountID: mountID)
                 removeWindowHooks()
-                ChatScrollBridge.shared.clearAnchorJumper()
-                ChatScrollBridge.shared.detach()
             }
             .overlay(alignment: .bottomTrailing) {
                 scrollToBottomOverlay(proxy: proxy, messageCount: feed.count)
@@ -402,7 +410,7 @@ extension ChatPanelView {
     ///   existing callbacks together outside the modifier type-check chain.
     /// - Dependencies: existing ordinary scroll bridge and composer/window hooks.
     private func installOrdinaryScrollLifecycle(lazyPrepend: PassiveLazyPrependRuntime.Publication?,
-                                                proxy: ScrollViewProxy) {
+                                                proxy: ScrollViewProxy, mountID: UUID) {
         // Вложения пишутся в черновик тем же путём, что и
         // текст: каждое изменение стора — сразу в БД.
         attachmentStore.onChange = { saveDraftImmediately() }
@@ -410,29 +418,11 @@ extension ChatPanelView {
         installScrollWheelMonitor()
         scrollToBottomOnAppear(proxy: proxy)
         applyPendingMessageFocus(proxy: proxy)
-        ChatScrollBridge.shared.registerAnchorJumper { id, anchor in
-            // Переход по якорю — уход от низа (C9).
-            releaseTailFollow()
-            notePassiveStructuralInteraction(lazyNavigationTargetID: id)
-            if requestStructuralNavigation(targetID: id, intent: .bridge(anchor), proxy: proxy) { return }
-            withAnimation(.easeOut(duration: 0.2)) {
-                proxy.scrollTo(id, anchor: anchor)
-            }
-        }
-        // Рост документа / сжатие вьюпорта: пока follow
-        // включён, низ остаётся на месте (C2).
-        ChatScrollBridge.shared.onGeometryChange = {
-            followTailOnContentGrowth()
-        }
-        // W1: вставка старой страницы сверху не двигает
-        // видимые строки.
+        // W1: вставка старой страницы сверху не двигает видимые строки.
         installWindowHooks()
-        // Один AppKit-наблюдатель вместо трёх
-        // GeometryReader-preferences на каждый кадр.
-        ChatScrollBridge.shared.onScroll = { snapshot in
-            applyScrollSnapshot(snapshot, proxy: proxy)
-        }
-        applyScrollSnapshot(ChatScrollBridge.shared.currentSnapshot(), proxy: proxy)
+        // The exact native probe is now ready to deliver this panel's existing
+        // callbacks and its own initial snapshot, never a peer's global sample.
+        ChatScrollBridge.shared.activatePresentation(owner: scrollTracking, mountID: mountID)
         if let lazyPrepend { observeLazyStructuralPublication(lazyPrepend, proxy: proxy) }
     }
 
