@@ -102,28 +102,61 @@ package final class PassiveChatRemountLedger {
 package struct PassiveChatRemountMarker: NSViewRepresentable {
     private let ledger: PassiveChatRemountLedger
     private let scope: PassiveChatRemountLedger.Scope?
+    private let revealController: PassiveEagerRevealAnchorController?
+    private let revealOwner: ChatTurnDisplayPolicy.Owner?
 
-    package init(ledger: PassiveChatRemountLedger, scope: PassiveChatRemountLedger.Scope?) {
+    package init(ledger: PassiveChatRemountLedger, scope: PassiveChatRemountLedger.Scope?,
+                 revealController: PassiveEagerRevealAnchorController? = nil,
+                 revealOwner: ChatTurnDisplayPolicy.Owner? = nil) {
         self.ledger = ledger
         self.scope = scope
+        self.revealController = revealController
+        self.revealOwner = revealOwner
     }
 
+    /// - Input: SwiftUI creation context and this immutable marker scope.
+    /// - Output: one transparent native marker configured for the supplied ledger.
+    /// - What: creates the local document observer without adding a row or hit target.
+    /// - Dependencies: Marker.configure, PassiveChatRemountLedger.
     package func makeNSView(context: Context) -> NSView {
         let marker = Marker()
-        marker.configure(ledger: ledger, scope: scope)
+        marker.configure(ledger: ledger, scope: scope, revealController: revealController, revealOwner: revealOwner)
         return marker
     }
 
+    /// - Input: the existing native marker and current SwiftUI context.
+    /// - Output: no value; reconfigures only the matching marker type.
+    /// - What: updates its exact scope and optional reveal controller.
+    /// - Dependencies: Marker.configure.
     package func updateNSView(_ view: NSView, context: Context) {
-        (view as? Marker)?.configure(ledger: ledger, scope: scope)
+        (view as? Marker)?.configure(ledger: ledger, scope: scope, revealController: revealController, revealOwner: revealOwner)
     }
 
+    /// - Input: the native view being dismantled and its unused coordinator.
+    /// - Output: no value; ends only the local marker attachment.
+    /// - What: detaches owned notifications and preserves the final remount receipt.
+    /// - Dependencies: Marker.detach.
     package static func dismantleNSView(_ view: NSView, coordinator: ()) {
         (view as? Marker)?.detach()
     }
 
+    /// - Input: proposed content dimensions, native marker and SwiftUI context.
+    /// - Output: exact positive finite size for the optional eager controller, otherwise nil.
+    /// - What: records the proposed size to calibrate the later native layout.
+    /// - Dependencies: ProposedViewSize, Marker.proposalSize.
+    package func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> CGSize? {
+        guard revealController != nil, let width = proposal.width, let height = proposal.height,
+              width.isFinite, height.isFinite, width > 0, height > 0 else { return nil }
+        let size = CGSize(width: width, height: height)
+        (nsView as? Marker)?.proposalSize = size
+        return size
+    }
+
     private final class Marker: NSView {
         private weak var ledger: PassiveChatRemountLedger?
+        private weak var revealController: PassiveEagerRevealAnchorController?
+        private var revealOwner: ChatTurnDisplayPolicy.Owner?
+        var proposalSize: CGSize?
         private var scope: PassiveChatRemountLedger.Scope?
         private var lease: PassiveChatRemountLedger.Lease?
         private weak var scroll: NSScrollView?
@@ -137,10 +170,20 @@ package struct PassiveChatRemountMarker: NSViewRepresentable {
         private var boundWindowIdentity: ObjectIdentifier?
         private var teardownCaptured = false
 
+        /// - Input: an AppKit point in the marker.
+        /// - Output: nil; the marker never captures a hit.
+        /// - What: keeps scrolling and row interaction transparent.
+        /// - Dependencies: NSView.hitTest.
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+        /// - Input: exact ledger, scope, optional controller and display owner.
+        /// - Output: no value; preserves or renews only this owned attachment.
+        /// - What: invalidates old controller/lease ownership before refreshing native geometry.
+        /// - Dependencies: detach, stopNotifications, ledger claim/rebind, refresh.
         func configure(ledger newLedger: PassiveChatRemountLedger,
-                       scope newScope: PassiveChatRemountLedger.Scope?) {
+                       scope newScope: PassiveChatRemountLedger.Scope?,
+                       revealController newController: PassiveEagerRevealAnchorController?,
+                       revealOwner newOwner: ChatTurnDisplayPolicy.Owner?) {
             if ledger !== newLedger {
                 detach()
                 ledger = newLedger
@@ -154,34 +197,63 @@ package struct PassiveChatRemountMarker: NSViewRepresentable {
                 boundWindowIdentity = nil
                 teardownCaptured = false
             }
+            if revealController !== newController || revealOwner != newOwner {
+                if let attachmentToken { revealController?.detach(token: attachmentToken) }
+                revealController = newController
+                revealOwner = newOwner
+            }
             refresh()
         }
 
+        /// - Input: AppKit callback after the native superview changes.
+        /// - Output: no value; refreshes local document observation.
+        /// - What: re-evaluates the exact scroll/clip/document ancestry.
+        /// - Dependencies: NSView, refresh.
         override func viewDidMoveToSuperview() {
             super.viewDidMoveToSuperview()
             refresh()
         }
 
+        /// - Input: AppKit callback after the native window changes.
+        /// - Output: no value; refreshes local attachment authority.
+        /// - What: registers only if the marker belongs to the exact native window.
+        /// - Dependencies: NSView, refresh.
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             refresh()
         }
 
+        /// - Input: the impending native superview, possibly nil.
+        /// - Output: no value; captures a final receipt on removal.
+        /// - What: records/tears down before losing the old ancestry.
+        /// - Dependencies: NSView, captureBeforeDetach.
         override func viewWillMove(toSuperview newSuperview: NSView?) {
             if newSuperview == nil { captureBeforeDetach() }
             super.viewWillMove(toSuperview: newSuperview)
         }
 
+        /// - Input: the impending native window, possibly nil.
+        /// - Output: no value; captures a final receipt on removal.
+        /// - What: records/tears down before losing the old window identity.
+        /// - Dependencies: NSView, captureBeforeDetach.
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             if newWindow == nil { captureBeforeDetach() }
             super.viewWillMove(toWindow: newWindow)
         }
 
+        /// - Input: AppKit backing-property change callback.
+        /// - Output: no value; refreshes the physical-pixel receipt.
+        /// - What: rechecks local scale and geometry without global window state.
+        /// - Dependencies: NSView, refresh.
         override func viewDidChangeBackingProperties() {
             super.viewDidChangeBackingProperties()
             refresh()
         }
 
+        /// - Input: AppKit native layout callback.
+        /// - Output: no value; refreshes the exact marker attachment after layout.
+        /// - What: keeps the local proposal and actual native geometry aligned.
+        /// - Dependencies: NSView, refresh.
         override func layout() {
             super.layout()
             refresh()
@@ -236,13 +308,25 @@ package struct PassiveChatRemountMarker: NSViewRepresentable {
                     }
                 }
                 boundsToken = center.addObserver(forName: NSView.boundsDidChangeNotification,
-                                                  object: localClip, queue: nil, using: callback)
+                                                  object: localClip, queue: nil) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self, self.lease == observedLease,
+                              self.attachmentToken == observedAttachment else { return }
+                        self.capture()
+                        self.revealController?.noteNativeBoundsChanged(token: observedAttachment)
+                    }
+                }
                 frameToken = center.addObserver(forName: NSView.frameDidChangeNotification,
                                                  object: doc, queue: nil, using: callback)
                 clipFrameToken = center.addObserver(forName: NSView.frameDidChangeNotification,
                                                      object: localClip, queue: nil, using: callback)
             }
             capture()
+            if let revealController, let revealOwner, let lease, let attachmentToken {
+                revealController.attach(marker: self, scroll: native, clip: localClip,
+                                        document: doc, window: window, lease: lease, owner: revealOwner,
+                                        token: attachmentToken, proposal: proposalSize)
+            }
         }
 
         /// - Input: marker still about to leave its local native attachment.
@@ -303,7 +387,12 @@ package struct PassiveChatRemountMarker: NSViewRepresentable {
                             offsetY: offset, maxOffsetY: maximum, backingScale: scale))
         }
 
+        /// - Input: this marker’s current local observer tokens and attachment token.
+        /// - Output: no value; releases only its registered observers and weak references.
+        /// - What: invalidates the reveal controller token without disabling other observers.
+        /// - Dependencies: NotificationCenter, PassiveEagerRevealAnchorController.detach.
         private func stopNotifications() {
+            if let attachmentToken { revealController?.detach(token: attachmentToken) }
             if let boundsToken { NotificationCenter.default.removeObserver(boundsToken) }
             if let frameToken { NotificationCenter.default.removeObserver(frameToken) }
             if let clipFrameToken { NotificationCenter.default.removeObserver(clipFrameToken) }
@@ -317,12 +406,19 @@ package struct PassiveChatRemountMarker: NSViewRepresentable {
             attachedWindow = nil
         }
 
+        /// - Input: this marker’s current ledger, scope, lease and observer state.
+        /// - Output: no value; clears only this marker’s owned state.
+        /// - What: captures before detachment, ends the exact lease and drops local references.
+        /// - Dependencies: captureBeforeDetach, PassiveChatRemountLedger.end.
         func detach() {
             captureBeforeDetach()
             if let lease { ledger?.end(lease: lease) }
             lease = nil
             ledger = nil
             scope = nil
+            revealController = nil
+            revealOwner = nil
+            proposalSize = nil
             boundWindowIdentity = nil
             teardownCaptured = false
         }

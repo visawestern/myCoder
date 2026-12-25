@@ -36,11 +36,14 @@ package struct ChatRowFrameReporter: ViewModifier {
     package let rowID: String
     package let isUser: Bool
     package let isLatest: Bool
+    package let passiveAnchorStamp: PassiveEagerRevealAnchorController.Stamp?
 
-    package init(rowID: String, isUser: Bool, isLatest: Bool) {
+    package init(rowID: String, isUser: Bool, isLatest: Bool,
+                 passiveAnchorStamp: PassiveEagerRevealAnchorController.Stamp? = nil) {
         self.rowID = rowID
         self.isUser = isUser
         self.isLatest = isLatest
+        self.passiveAnchorStamp = passiveAnchorStamp
     }
 
     /// - Input: `content`.
@@ -55,13 +58,20 @@ package struct ChatRowFrameReporter: ViewModifier {
         let reports = isUser || isLatest
         content.background(
             GeometryReader { geo in
+                let frame = reports || passiveAnchorStamp != nil ? geo.frame(in: .named(ChatScrollSpace.content)) : .zero
                 Color.clear.preference(
                     key: ChatRowFrameKey.self,
                     // Content-relative: стабильно при скролле, меняется
                     // только когда реально меняется контент.
                     value: reports
-                        ? [rowID: geo.frame(in: .named(ChatScrollSpace.content))]
+                        ? [rowID: frame]
                         : [:]
+                )
+                .preference(
+                    key: PassiveEagerAnchorFrameKey.self,
+                    value: passiveAnchorStamp.map {
+                        [PassiveEagerAnchorFramePacket(stamp: $0, rowID: rowID, rect: frame)]
+                    } ?? []
                 )
             }
         )
@@ -73,8 +83,10 @@ extension View {
     /// - Output: вью с репортером фрейма.
     /// - What: применяет `ChatRowFrameReporter`.
     /// - Dependencies: `ChatRowFrameReporter`.
-    package func chatRowFrameReporter(id: String, isUser: Bool, isLatest: Bool = false) -> some View {
-        modifier(ChatRowFrameReporter(rowID: id, isUser: isUser, isLatest: isLatest))
+    package func chatRowFrameReporter(id: String, isUser: Bool, isLatest: Bool = false,
+                                      passiveAnchorStamp: PassiveEagerRevealAnchorController.Stamp? = nil) -> some View {
+        modifier(ChatRowFrameReporter(rowID: id, isUser: isUser, isLatest: isLatest,
+                                      passiveAnchorStamp: passiveAnchorStamp))
     }
 }
 

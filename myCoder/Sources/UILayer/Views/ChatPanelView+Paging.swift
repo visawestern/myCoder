@@ -133,6 +133,8 @@ extension ChatPanelView {
         // S11: клик в навигаторе — уход от низа СРАЗУ, ещё до подгрузки
         // страниц: иначе чанки стрима тянули ленту вниз, пока цель грузится.
         releaseTailFollow()
+        notePassiveStructuralInteraction()
+        if requestStructuralNavigation(targetID: messageID, intent: .navigator, proxy: proxy) { return }
         if messageStore.messages.contains(where: { $0.id == messageID }) {
             revealNavigatorMessage(messageID, proxy: proxy)
             return
@@ -158,7 +160,9 @@ extension ChatPanelView {
     /// - Output: нет
     /// - What: Scroll to one message without animation and mark it active immediately.
     /// - Dependencies: `ScrollViewProxy`, `DispatchQueue.main`, `ChatScrollBridge.shared`, `ChatNavigatorLayoutLogic.isFrameVisible`
-    package func revealNavigatorMessage(_ messageID: String, proxy: ScrollViewProxy) {
+    package func revealNavigatorMessage(_ messageID: String, proxy: ScrollViewProxy,
+                                         presentationTicket: PassiveStructuralPanelRuntime.NavigationAuthority? = nil) {
+        guard structuralNavigationStillPublished(presentationTicket) else { return }
         currentUserMessageID = messageID
         // Переход — уход от низа: без этого следующий чанк стрима вернул
         // бы читателя вниз (C9). Активное сообщение заморожено на время
@@ -167,7 +171,8 @@ extension ChatPanelView {
         scrollTracking.currentMessageFrozenUntil = Date().addingTimeInterval(0.6)
         let sessionID = messageStore.currentSessionID
         let attempt = {
-            guard messageStore.currentSessionID == sessionID,
+            guard structuralNavigationStillPublished(presentationTicket),
+                  messageStore.currentSessionID == sessionID,
                   messageStore.messages.contains(where: { $0.id == messageID }) else { return }
             proxy.scrollTo(messageID, anchor: .top)
         }

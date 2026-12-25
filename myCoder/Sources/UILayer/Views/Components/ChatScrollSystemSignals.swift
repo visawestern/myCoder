@@ -8,12 +8,14 @@ package struct ChatScrollSystemSignals: ViewModifier {
     @Binding package var viewportHeight: CGFloat
     @Environment(\.displayScale) private var displayScale
     private let allowsInitialTailPlacement: Bool
+    private let onUserScroll: (() -> Void)?
     @State private var consumedInitialAnchor: Bool
 
     package init(viewportHeight: Binding<CGFloat>, allowsInitialTailPlacement: Bool = true,
-                 priorNativeTailEligible: Bool = true) {
+                 priorNativeTailEligible: Bool = true, onUserScroll: (() -> Void)? = nil) {
         _viewportHeight = viewportHeight
         self.allowsInitialTailPlacement = allowsInitialTailPlacement
+        self.onUserScroll = onUserScroll
         // Consult the previous native visit only when this modifier mounts.
         // Repeated body evaluation must not re-arm a consumed initial role.
         _consumedInitialAnchor = State(initialValue: !allowsInitialTailPlacement || !priorNativeTailEligible)
@@ -49,6 +51,7 @@ package struct ChatScrollSystemSignals: ViewModifier {
     /// - Input: локальная геометрия ScrollView и физический масштаб.
     /// - Output: получен нижний offset после раскладки в пределах ошибки <1 пикселя.
     /// - What: одной и той же границей проверяет начальный якорь и live follow.
+    /// - Dependencies: ScrollGeometry, ChatScrollLogic.isAtPhysicalBottom.
     private static func isInitialTailGeometry(_ geometry: ScrollGeometry, backingScale: CGFloat) -> Bool {
         let height = geometry.containerSize.height
         let content = geometry.contentSize.height
@@ -86,6 +89,7 @@ package struct ChatScrollSystemSignals: ViewModifier {
     private func notePhase(_ oldPhase: ScrollPhase, _ newPhase: ScrollPhase) {
         if ChatScrollLogic.isUserDrivenPhase(newPhase) {
             if !consumedInitialAnchor { consumedInitialAnchor = true }
+            onUserScroll?()
             ChatScrollBridge.shared.noteUserScrollIntent()
         }
     }

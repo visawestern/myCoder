@@ -60,6 +60,8 @@ package struct ChatPanelView: View {
     @State package var scrollTracking = ChatScrollTracking()
     /// Passive last native clip receipt; never publishes per-scroll state.
     @State package var passiveScrollRemountLedger = PassiveChatRemountLedger()
+    @State package var passiveStructuralRuntime = PassiveStructuralPanelRuntime()
+    @State package var passiveStructuralPublicationPulse = UUID()
     /// Persistent content-space frames of loaded rows (merged, never replaced,
     /// so off-screen rows keep their last known position for the navigator).
     @State package var chatRowFrames: [String: CGRect] = [:]
@@ -185,7 +187,9 @@ package struct ChatPanelView: View {
             } else if showCenteredInput {
                 centeredInputState
             } else {
-                chatColumn(feed: feed, passiveCapture: passiveCapture)
+                let structural = structuralPresentation(canonical: feed, capture: passiveCapture)
+                chatColumn(feed: structural.feed, canonicalFeed: feed, passiveCapture: passiveCapture,
+                           structuralStamp: structural.stamp)
             }
         }
         let framed = chatPanelChrome(column.safeAreaInset(edge: .bottom, spacing: 0) {
@@ -196,7 +200,8 @@ package struct ChatPanelView: View {
             chatNotificationObserversA(
                 chatSessionObserversB(
                     chatSessionObserversA(presented))))
-        observed
+        observed.onReceive(messageStore.objectWillChange) { _ in
+            passiveStructuralRuntime.sourceChanged()
+        }
     }
 }
-

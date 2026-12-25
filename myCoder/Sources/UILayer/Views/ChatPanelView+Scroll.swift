@@ -41,6 +41,7 @@ extension ChatPanelView {
         // гасят (C1, 2026-12-12).
         let bridge = ChatScrollBridge.shared
         let userScrolling = bridge.isUserScrolling()
+        observeStructuralBridgeInput()
         let backingScale = bridge.scrollBackingScale
         let atPhysicalBottom = ChatScrollLogic.isAtPhysicalBottom(
             offsetY: snapshot.offsetY, maxOffsetY: snapshot.maxOffsetY, backingScale: backingScale)
@@ -111,6 +112,7 @@ extension ChatPanelView {
         // заранее при прокрутке вверх. Вставка сверху больше не уносит
         // вьюпорт: мост компенсирует прирост высоты до отрисовки.
         maybeLoadOlderPage(snapshot: snapshot)
+        if following, atPhysicalBottom { retryPassiveStructuralAdmissionAtPhysicalBottom() }
     }
 
     /// Кнопка «вниз» в правом нижнем углу (вынесена из ChatPanelView.swift
@@ -133,6 +135,7 @@ extension ChatPanelView {
                 // Без анимации: анимированный scrollTo останавливается у
                 // нижней кромки последней строки, выше настоящего низа, и
                 // спорил бы с прижатием к низу кадр за кадром (дрожь).
+                notePassiveStructuralInteraction()
                 jumpToTail(proxy: proxy, animated: false)
             }
             .padding(.trailing, 16)
@@ -232,7 +235,12 @@ extension ChatPanelView {
                 }
                 scrollToTail()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                    defer { if delay == 0.5 { scrollTracking.finishTailJump(jump) } }
+                    defer {
+                        if delay == 0.5 {
+                            scrollTracking.finishTailJump(jump)
+                            retryPassiveStructuralAdmissionAtPhysicalBottom()
+                        }
+                    }
                     guard canSettleExplicitTailJump(jump, sessionID: sessionID) else { return }
                     let bridge = ChatScrollBridge.shared
                     bridge.pinToBottom()
@@ -379,11 +387,15 @@ extension ChatPanelView {
             // лента тянулась вниз, как будто прокрутки не было (2026-12-12).
             if event.type == .keyDown {
                 ChatScrollBridge.shared.noteKeyEvent(event)
+                if ChatScrollBridge.scrollKeyCodes.contains(event.keyCode), ChatScrollBridge.shared.isFocusInChat(event) {
+                    notePassiveStructuralInteraction()
+                }
                 return event
             }
             // Счётчик диагностики + отметка жеста пользователя над лентой:
             // только такой сдвиг вверх выключает следование за низом (C1).
             ChatScrollBridge.shared.noteWheelEvent(event)
+            if ChatScrollBridge.shared.isEventOverChat(event) { notePassiveStructuralInteraction() }
             // W1: короткая лента не скроллится — жест вверх сам просит
             // старую страницу.
             loadOlderOnWheelIfNeeded(event)

@@ -380,6 +380,10 @@ package final class PassiveTextPoolSceneReturnAuthorization {
         self.lease = lease
     }
 
+    /// - Input: the exact pool considering a detached view return.
+    /// - Output: true only while the originating scene lease remains live for this pool.
+    /// - What: reject late or foreign returns without keeping the scene alive.
+    /// - Dependencies: weak lease, immutable owner identity and pool identity.
     fileprivate func isAuthorized(for pool: RenderedTextViewPool) -> Bool {
         guard let lease else { return false }
         return lease.ownerID == ownerID && lease.pool === pool

@@ -42,7 +42,7 @@ extension ChatPanelView {
         guard ChatWindowLogic.shouldLoadOlder(
             offsetY: snapshot.offsetY,
             viewportHeight: snapshot.viewportHeight,
-            hasMore: messageStore.hasMoreMessages,
+            hasMore: messageStore.hasMoreMessages || hasStructuralResidentOlderRows,
             isLoading: messageStore.isLoadingOlder || messageStore.isPagingOlder,
             isFollowing: isChatBottomVisible
         ) else { return }
@@ -64,7 +64,7 @@ extension ChatPanelView {
             deltaY: event.scrollingDeltaY,
             offsetY: snapshot.offsetY,
             viewportHeight: snapshot.viewportHeight,
-            hasMore: messageStore.hasMoreMessages,
+            hasMore: messageStore.hasMoreMessages || hasStructuralResidentOlderRows,
             isLoading: messageStore.isLoadingOlder || messageStore.isPagingOlder
         ) else { return }
         loadOlderPage()
@@ -81,6 +81,7 @@ extension ChatPanelView {
     /// - Dependencies: `MessageStore.loadOlderFromDatabaseInBackground`,
     ///   `loadHistory`.
     package func loadOlderPage() {
+        if revealStructuralOlderRows() { return }
         guard let sessionID = messageStore.currentSessionID,
               !messageStore.messages.isEmpty,
               !messageStore.isPagingOlder else { return }
@@ -114,6 +115,8 @@ extension ChatPanelView {
     /// - Dependencies: `MessageStore.loadOlderUntilContains`, `loadHistory`.
     @MainActor
     package func seekMessage(_ messageID: String, sessionID: String) async -> Bool {
+        guard messageStore.currentSessionID == sessionID else { return false }
+        exposeStructuralRowsForCanonicalSeek()
         if messageStore.loadOlderUntilContains(sessionId: sessionID, messageID: messageID) {
             return true
         }

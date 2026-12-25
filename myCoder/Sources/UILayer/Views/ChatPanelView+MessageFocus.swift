@@ -17,6 +17,8 @@ extension ChatPanelView {
         guard MessageFocusLogic.applies(request, to: messageStore.currentSessionID) else { return }
         guard !messageStore.isLoadingMessages else { return }
 
+        notePassiveStructuralInteraction()
+        if requestStructuralNavigation(targetID: request.messageID, intent: .focus(request.id), proxy: proxy) { return }
         if MessageFocusLogic.isLoaded(messageID: request.messageID, in: messageStore.messages) {
             revealFocusedMessage(request, proxy: proxy)
             return
@@ -35,7 +37,9 @@ extension ChatPanelView {
     ///   подсвечено на 2,6 с и прокручено в центр.
     /// - What: прокрутка повторяется трижды, пока LazyVStack раскладывает строку.
     /// - Dependencies: `releaseTailFollow`, `MessageFocusLogic.isLoaded`.
-    package func revealFocusedMessage(_ request: MessageFocusRequest, proxy: ScrollViewProxy) {
+    package func revealFocusedMessage(_ request: MessageFocusRequest, proxy: ScrollViewProxy,
+                                      presentationTicket: PassiveStructuralPanelRuntime.NavigationAuthority? = nil) {
+        guard structuralNavigationStillPublished(presentationTicket) else { return }
         appState.clearMessageFocus(id: request.id)
         releaseTailFollow()
         highlightedMessageID = request.messageID
@@ -51,7 +55,8 @@ extension ChatPanelView {
         // times instead of scrolling once into an empty slot.
         for delay in [0.05, 0.25, 0.6] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                guard messageStore.currentSessionID == request.sessionID,
+                guard structuralNavigationStillPublished(presentationTicket),
+                      messageStore.currentSessionID == request.sessionID,
                       MessageFocusLogic.isLoaded(messageID: request.messageID, in: messageStore.messages) else {
                     return
                 }
