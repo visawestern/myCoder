@@ -3,50 +3,6 @@ import Foundation
 import SwiftUI
 import MyCoderServices
 
-/// Exact passive lazy body; a retained row never inherits another visit's marker.
-package struct PassiveLazyPrependStamp: Equatable, Sendable {
-    package let owner: ChatTurnDisplayPolicy.Owner
-    package let projectRoot: String
-    package let hydrationVisitID: UUID
-    package let sourceRevision: UUID
-    package let revision: UUID
-
-    package init(owner: ChatTurnDisplayPolicy.Owner, projectRoot: String, hydrationVisitID: UUID,
-                 sourceRevision: UUID, revision: UUID) {
-        self.owner = owner
-        self.projectRoot = projectRoot
-        self.hydrationVisitID = hydrationVisitID
-        self.sourceRevision = sourceRevision
-        self.revision = revision
-    }
-
-    package static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.owner == rhs.owner && lhs.owner.chatID.utf8.elementsEqual(rhs.owner.chatID.utf8)
-            && lhs.projectRoot.utf8.elementsEqual(rhs.projectRoot.utf8)
-            && lhs.hydrationVisitID == rhs.hydrationVisitID
-            && lhs.sourceRevision == rhs.sourceRevision && lhs.revision == rhs.revision
-    }
-}
-
-/// Immutable actual native row and viewport receipt; no strong native references.
-package struct PassiveLazyNativeRowSample: Equatable, Sendable {
-    package let stamp: PassiveLazyPrependStamp
-    package let rowID: String
-    package let viewportY: CGFloat
-    package let rowHeight: CGFloat
-    package let offsetY: CGFloat
-    package let maxOffsetY: CGFloat
-    package let viewportHeight: CGFloat
-    package let scale: CGFloat
-    package let lease: PassiveChatRemountLedger.Lease
-    package let mapping: ChatScrollPrependMapping
-    package let markerID: UUID
-
-    package var isAtPhysicalBottom: Bool {
-        ChatScrollLogic.isAtPhysicalBottom(offsetY: offsetY, maxOffsetY: maxOffsetY, backingScale: scale)
-    }
-}
-
 /// Weak registrations from actual materialized lazy rows alone. No per-scroll
 /// traversal, published state, timeline, model payload or native view ownership.
 @MainActor
@@ -210,6 +166,36 @@ package final class PassiveLazyRowRegistry {
         let matching = entries.values.filter { $0.view != nil && $0.rowID.utf8.elementsEqual(rowID.utf8) }
         guard matching.count == 1, let entry = matching.first else { return nil }
         return nativeSample(entry, stamp: stamp, lease: lease, scroll: scroll)
+    }
+
+    /// - Input: exact current displayed publication and its existing local remount ledger.
+    /// - Output: current physical viewport and positively intersecting row IDs.
+    /// - What: some visible onscreen window region and coherent unchanged
+    ///   scalar epoch are mandatory, not unobscured row pixels. Unknown lazy
+    ///   markers never prove absence. No per-scroll scan or eviction.
+    /// - Dependencies: native mapping, bounded weak row registry, exact viewport epoch.
+    package func observedViewportReceipt(stamp: PassiveLazyPrependStamp, presentedIDs: [String],
+                                         ledger: PassiveChatRemountLedger) -> PassiveLazyViewportReceipt? {
+        guard self.stamp == stamp, !overflowed, !presentedIDs.isEmpty,
+              Set(presentedIDs).count == presentedIDs.count, presentedIDs.allSatisfy({ !$0.isEmpty }),
+              let lease = currentLease(stamp: stamp, ledger: ledger),
+              let current = ledger.currentLazyViewport(lease: lease), current.sample.isWindowVisibleOnScreen,
+              let scroll = ledger.currentLazyNativeScroll(lease: lease) else { return nil }
+        let allowed = Set(presentedIDs.map { Data($0.utf8) })
+        var observed = Set<Data>()
+        for entry in entries.values {
+            guard let row = nativeSample(entry, stamp: stamp, lease: lease, scroll: scroll) else { continue }
+            let id = Data(row.rowID.utf8)
+            guard allowed.contains(id), observed.insert(id).inserted,
+                  row.mapping == current.sample.mapping, row.offsetY == current.sample.offsetY,
+                  row.maxOffsetY == current.sample.maxOffsetY, row.scale == current.sample.scale,
+                  row.viewportHeight == current.sample.clipBounds.height else { return nil }
+        }
+        guard !observed.isEmpty, let checked = ledger.currentLazyViewport(lease: lease),
+              checked.epoch == current.epoch, checked.sample == current.sample else { return nil }
+        return .init(stamp: stamp, lease: lease, mapping: current.sample.mapping, viewportEpoch: current.epoch,
+                     observedVisibleIDs: observed, isAtPhysicalBottom: current.sample.isAtPhysicalBottom,
+                     isScrollable: current.sample.isScrollable)
     }
 
     /// - Input: previous native capture, including its exact remount lease.
