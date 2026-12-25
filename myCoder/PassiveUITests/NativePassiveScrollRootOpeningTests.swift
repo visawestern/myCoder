@@ -330,13 +330,19 @@ struct NativePassiveScrollRootOpeningTests {
         }
         let button = try #require(fixture.button)
         try #require(fixture.timing.snapshot().status == .idle && fixture.opening == nil)
+        let widthStats = NativePassiveRootWidthStats.baseline(total: total, drawsToScreen: drawsToScreen)
         button.trigger()
         let opening = try #require(fixture.opening)
         try #require(fixture.timing.snapshot().samples == 0)
         #expect(opening.feed.count == (candidate && total == 200 ? 20 : min(total, ChatWindowLogic.initialTail)))
         #expect(opening.eager == (total <= 250))
         #expect(fixture.store.messages.map(\.id) == opening.raw.messages.map(\.id))
-        return try await observe(fixture, opening: opening, host: host, window: window, drawsToScreen: drawsToScreen)
+        let result = try await observe(fixture, opening: opening, host: host, window: window, drawsToScreen: drawsToScreen)
+        if let widthStats {
+            try NativePassiveRootWidthStats.report(widthStats, total: total, raw: opening.raw.count,
+                presented: opening.feed.count, views: textViews(in: host))
+        }
+        return result
     }
 
     private func observe(_ fixture: Fixture, opening: Opening, host: NSView, window: NSWindow,
@@ -374,10 +380,7 @@ struct NativePassiveScrollRootOpeningTests {
             prior = geometry(fixture, opening: opening, in: host, window: window, requiresPhysicalTail: drawsToScreen)
             try await Task.sleep(for: .milliseconds(4))
         } while ContinuousClock.now < deadline
-        let snapshot = fixture.handle.currentSnapshot(), timing = fixture.timing.snapshot()
-        print("P01 root timeout total=\(fixture.total) mapping=\(fixture.handle.hasCurrentNativeMapping) " +
-              "offset=\(snapshot.offsetY) max=\(snapshot.maxOffsetY) viewport=\(snapshot.viewportHeight) " +
-              "timing=\(timing.status) samples=\(timing.samples)")
+        NativePassiveRootWidthStats.reportTimeout(total: fixture.total, handle: fixture.handle, timing: fixture.timing)
         throw CocoaError(.coderInvalidValue)
     }
 
