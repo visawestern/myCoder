@@ -129,6 +129,8 @@ package struct RecordedFileJournalRowLabels: Equatable {
     package let path: String
     package let time: String
     package let message: String
+    package let sourceRole: String
+    package let sourceTime: String
 
     package init(row: PassiveRecordedFileJournal.Row, language: AppLanguage) {
         let key: String
@@ -142,6 +144,16 @@ package struct RecordedFileJournalRowLabels: Equatable {
         path = row.displayPath
         time = LocalizationRuntime.t("Recorded operation time (UTC)", language: language) + ": " + (row.recordedUTC ?? unknown)
         message = LocalizationRuntime.t("Recorded same-chat message ID", language: language) + ": " + (row.messageID ?? unknown)
+        let role: String
+        switch row.sourceRole {
+        case .user: role = LocalizationRuntime.t("User message", language: language)
+        case .assistant: role = LocalizationRuntime.t("Assistant message", language: language)
+        case .system: role = LocalizationRuntime.t("System message", language: language)
+        case nil: role = unknown
+        }
+        sourceRole = LocalizationRuntime.t("Existing stored source message role", language: language) + ": " + role
+        sourceTime = LocalizationRuntime.t("Existing stored source message time (UTC)", language: language)
+            + ": " + (row.sourceMessageUTC ?? unknown)
     }
 }
 
@@ -208,6 +220,12 @@ package struct RecordedFileJournalRow: View {
             Text(verbatim: labels.message)
                 .foregroundColor(palette.textMuted)
                 .lineLimit(1)
+            Text(verbatim: labels.sourceRole)
+                .foregroundColor(palette.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: labels.sourceTime)
+                .foregroundColor(palette.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .interfaceFont(size: 9)
     }

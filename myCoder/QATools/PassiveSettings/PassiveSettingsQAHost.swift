@@ -29,7 +29,7 @@ private final class PassiveSettingsQADelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let fixture = NSHostingView(rootView: PassiveSettingsQASurface())
         let host = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 540, height: 360),
+            contentRect: NSRect(x: 0, y: 0, width: 540, height: 540),
             styleMask: [.titled, .closable],
             backing: .buffered, defer: false
         )
@@ -48,13 +48,16 @@ private final class PassiveSettingsQADelegate: NSObject, NSApplicationDelegate {
 }
 
 /// These are fictional values, not the settings of any real feature or user.
-/// The appearance is explicit; neither control receives an action-capture
-/// style, so the normal native switch, number field and buttons are used.
+/// Explicit appearance and in-memory bindings only; no capture styles, so
+/// the real switch, field, slider, range buttons and theme picker are used.
 @MainActor
 private struct PassiveSettingsQASurface: View {
     @State private var number = 4
     @State private var switchedOn = false
     @State private var codeFontSize = 13
+    @State private var theme: AppTheme = .paper
+    @State private var automaticTheme = true
+    @State private var usageRange: UsageSettingsView.UsageRange = .last30
 
     private let appearance = PassiveRenderAppearance(theme: .paper, language: .russian)
 
@@ -88,6 +91,33 @@ private struct PassiveSettingsQASurface: View {
                     value: $codeFontSize,
                     appearance: appearance
                 )
+            }
+
+            SettingsRow(
+                title: appearance.text(.settingsAppThemeTitle),
+                description: "Не изменяет рабочие настройки.",
+                appearance: appearance
+            ) {
+                AppThemePickerDropdown(
+                    title: automaticTheme ? appearance.text(.settingsAppThemeAuto) : theme.rawValue,
+                    autoTitle: appearance.text(.settingsAppThemeAuto),
+                    isAutomatic: automaticTheme, selectedTheme: theme,
+                    onSelectAuto: { automaticTheme = true },
+                    onSelectTheme: { selected in theme = selected; automaticTheme = false },
+                    appearance: appearance
+                )
+            }
+            HStack(spacing: 8) {
+                Text(verbatim: appearance.text(.locTimeRange))
+                    .foregroundColor(appearance.color(\.textMuted))
+                ForEach(UsageSettingsView.UsageRange.allCases, id: \.self) { range in
+                    SettingsSegmentButton(
+                        title: appearance.text(range == .last7 ? .locLast7Days : .locLast30Days),
+                        isSelected: usageRange == range, appearance: appearance
+                    ) {
+                        usageRange = range
+                    }
+                }
             }
 
             Divider()

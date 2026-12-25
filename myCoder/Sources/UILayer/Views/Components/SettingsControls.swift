@@ -90,30 +90,44 @@ package struct AppThemePickerDropdown: View {
     package let selectedTheme: AppTheme
     package let onSelectAuto: () -> Void
     package let onSelectTheme: (AppTheme) -> Void
+    private let appearance: PassiveRenderAppearance?
 
     @State private var isOpen = false
+
+    package init(title: String, autoTitle: String, isAutomatic: Bool, selectedTheme: AppTheme,
+                 onSelectAuto: @escaping () -> Void, onSelectTheme: @escaping (AppTheme) -> Void,
+                 appearance: PassiveRenderAppearance? = nil) {
+        self.title = title
+        self.autoTitle = autoTitle
+        self.isAutomatic = isAutomatic
+        self.selectedTheme = selectedTheme
+        self.onSelectAuto = onSelectAuto
+        self.onSelectTheme = onSelectTheme
+        self.appearance = appearance
+    }
 
     package var body: some View {
         Button(action: { isOpen.toggle() }) {
             HStack(spacing: 6) {
                 Text(title)
                     .interfaceFont(size: 13, weight: .medium)
-                    .foregroundColor(Color.mimo.textPrimary)
+                    .foregroundColor(appearance?.color(\.textPrimary) ?? Color.mimo.textPrimary)
                 Image(systemName: "chevron.up.chevron.down")
                     .interfaceFont(size: 9)
-                    .foregroundColor(Color.mimo.textMuted)
+                    .foregroundColor(appearance?.color(\.textMuted) ?? Color.mimo.textMuted)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(Color.mimo.controlBackground)
+            .background(appearance?.color(\.controlBackground) ?? Color.mimo.controlBackground)
             .overlay(
                 RoundedRectangle(cornerRadius: 6)
-                    .stroke(Color.mimo.border, lineWidth: 1)
+                    .stroke(appearance?.color(\.border) ?? Color.mimo.border, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(HandCursorButtonStyle())
-        .accessibilityLabel(Text(verbatim: L.t(AppLocalizationKey.settingsAppThemeTitle)))
+        .accessibilityLabel(Text(verbatim: appearance?.text(.settingsAppThemeTitle)
+                                           ?? L.t(AppLocalizationKey.settingsAppThemeTitle)))
         .accessibilityValue(Text(verbatim: title))
         .popover(isPresented: $isOpen) {
             dropdownContent
@@ -122,14 +136,15 @@ package struct AppThemePickerDropdown: View {
 
     private var dropdownContent: some View {
         VStack(alignment: .leading, spacing: 2) {
-            themeRow(title: autoTitle, isSelected: isAutomatic) {
+            SettingsThemeOptionButton(title: autoTitle, isSelected: isAutomatic, appearance: appearance) {
                 onSelectAuto()
                 isOpen = false
             }
             Divider()
             ForEach(AppTheme.allCases, id: \.self) { theme in
-                themeRow(title: theme.rawValue,
-                         isSelected: !isAutomatic && theme == selectedTheme) {
+                SettingsThemeOptionButton(title: theme.rawValue,
+                                          isSelected: !isAutomatic && theme == selectedTheme,
+                                          appearance: appearance) {
                     onSelectTheme(theme)
                     isOpen = false
                 }
@@ -138,34 +153,49 @@ package struct AppThemePickerDropdown: View {
         .padding(8)
         .frame(width: 200)
     }
+}
 
-    /// One picker row with a checkmark when selected.
-    ///
-    /// - Input: row title, selection flag and tap action.
-    /// - Output: full-width button row.
-    /// - What: mirrors the language picker row styling.
-    /// - Dependencies: none.
-    private func themeRow(title: String, isSelected: Bool,
-                          action: @escaping () -> Void) -> some View {
+/// One real theme option used by the ordinary picker and passive fixtures.
+package struct SettingsThemeOptionButton: View {
+    package let title: String
+    package let isSelected: Bool
+    private let appearance: PassiveRenderAppearance?
+    private let captureSelection: PassiveSettingsSelectionCapture?
+    private let action: () -> Void
+
+    package init(title: String, isSelected: Bool, appearance: PassiveRenderAppearance? = nil,
+                 captureSelection: PassiveSettingsSelectionCapture? = nil, action: @escaping () -> Void) {
+        self.title = title
+        self.isSelected = isSelected
+        self.appearance = appearance
+        if case .some = appearance {
+            self.captureSelection = captureSelection
+        } else {
+            self.captureSelection = nil
+        }
+        self.action = action
+    }
+
+    package var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Text(title)
                     .interfaceFont(size: 13)
-                    .foregroundColor(Color.mimo.textPrimary)
+                    .foregroundColor(appearance?.color(\.textPrimary) ?? Color.mimo.textPrimary)
                 Spacer()
                 if isSelected {
                     Image(systemName: "checkmark")
                         .interfaceFont(size: 11)
-                        .foregroundColor(Color.mimo.brand)
+                        .foregroundColor(appearance?.color(\.brand) ?? Color.mimo.brand)
                 }
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
-            .background(isSelected ? Color.mimo.brand.opacity(0.1) : Color.clear)
+            .background(isSelected ? (appearance?.color(\.brand) ?? Color.mimo.brand).opacity(0.1) : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: 5))
             .contentShape(Rectangle())
         }
-        .buttonStyle(HandCursorButtonStyle())
+        .modifier(SettingsSelectionButtonStyle(selected: isSelected, capture: captureSelection))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
@@ -235,23 +265,82 @@ package struct SettingsSegmentButton: View {
     package let title: String
     package let isSelected: Bool
     package let action: () -> Void
+    private let appearance: PassiveRenderAppearance?
+    private let captureSelection: PassiveSettingsSelectionCapture?
+
+    package init(title: String, isSelected: Bool, appearance: PassiveRenderAppearance? = nil,
+                 captureSelection: PassiveSettingsSelectionCapture? = nil, action: @escaping () -> Void) {
+        self.title = title
+        self.isSelected = isSelected
+        self.appearance = appearance
+        if case .some = appearance {
+            self.captureSelection = captureSelection
+        } else {
+            self.captureSelection = nil
+        }
+        self.action = action
+    }
     
     package var body: some View {
         Button(action: action) {
             Text(title)
                 .interfaceFont(size: 12, weight: isSelected ? .semibold : .regular)
-                .foregroundColor(isSelected ? Color.mimo.textPrimary : Color.mimo.textSecondary)
+                .foregroundColor(isSelected ? (appearance?.color(\.textPrimary) ?? Color.mimo.textPrimary)
+                                            : (appearance?.color(\.textSecondary) ?? Color.mimo.textSecondary))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(isSelected ? Color.mimo.controlBackground : Color.clear)
+                .background(isSelected ? (appearance?.color(\.controlBackground) ?? Color.mimo.controlBackground) : Color.clear)
                 .overlay(
                     RoundedRectangle(cornerRadius: 6)
-                        .stroke(isSelected ? Color.mimo.border : Color.clear, lineWidth: 1)
+                        .stroke(isSelected ? (appearance?.color(\.border) ?? Color.mimo.border) : Color.clear, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: 6))
         }
-        .buttonStyle(HandCursorButtonStyle())
+        .modifier(SettingsSelectionButtonStyle(selected: isSelected, capture: captureSelection))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// Test-only capture of an actual mounted action and its presented selection.
+package typealias PassiveSettingsSelectionCapture = @MainActor (PrimitiveButtonStyleConfiguration, Bool) -> Void
+
+package struct PassiveSettingsSelectionCaptureStyle: PrimitiveButtonStyle {
+    let selected: Bool
+    let capture: PassiveSettingsSelectionCapture
+
+    package init(selected: Bool, capture: @escaping PassiveSettingsSelectionCapture) {
+        self.selected = selected
+        self.capture = capture
+    }
+
+    /// - Input: the actual mounted button configuration.
+    /// - Output: its label and passive selection/action capture callbacks.
+    /// - What: observes mounting and selection changes without triggering the action.
+    /// - Dependencies: SwiftUI PrimitiveButtonStyle.Configuration.
+    package func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .onAppear { capture(configuration, selected) }
+            .onChange(of: selected) { _, updated in capture(configuration, updated) }
+    }
+}
+
+/// Default remains the exact production hand-cursor button style. Only a
+/// leaf constructed with explicit passive appearance can supply capture.
+private struct SettingsSelectionButtonStyle: ViewModifier {
+    let selected: Bool
+    let capture: PassiveSettingsSelectionCapture?
+
+    /// - Input: the real selector button and optional passive capture.
+    /// - Output: the production or explicitly supplied fixture button style.
+    /// - What: retains the usual hand-cursor behavior outside a passive fixture.
+    /// - Dependencies: HandCursorButtonStyle and PassiveSettingsSelectionCaptureStyle.
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let capture {
+            content.buttonStyle(PassiveSettingsSelectionCaptureStyle(selected: selected, capture: capture))
+        } else {
+            content.buttonStyle(HandCursorButtonStyle())
+        }
     }
 }
 

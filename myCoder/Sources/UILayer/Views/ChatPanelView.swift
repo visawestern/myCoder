@@ -138,7 +138,6 @@ package struct ChatPanelView: View {
     /// default, expand on tap). Persisted so the choice survives restarts.
     @AppStorage("mycoder.webBrowserPanelExpanded") package var webBrowserPanelExpanded = false
     package let sseClient = SSEClient()
-    package let db = DatabaseManager.shared
 
     private let didEvaluateFeedBody: ((String?) -> Void)?
 

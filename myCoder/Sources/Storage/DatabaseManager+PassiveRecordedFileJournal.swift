@@ -41,6 +41,10 @@ package struct PassiveRecordedFileJournal: Equatable, Sendable {
         case edit = "edit_file"
     }
 
+    package enum SourceRole: String, Equatable, Sendable {
+        case user, assistant, system
+    }
+
     package struct Row: Identifiable, Equatable, Sendable {
         package let id: Int64
         package let operation: Operation
@@ -48,6 +52,20 @@ package struct PassiveRecordedFileJournal: Equatable, Sendable {
         package let recordedUTC: String?
         /// Only an actually existing same-session message association.
         package let messageID: String?
+        /// The existing source row's metadata, not an attributed file-operation actor.
+        package let sourceRole: SourceRole?
+        package let sourceMessageUTC: String?
+
+        package init(id: Int64, operation: Operation, displayPath: String, recordedUTC: String?,
+                     messageID: String?, sourceRole: SourceRole? = nil, sourceMessageUTC: String? = nil) {
+            self.id = id
+            self.operation = operation
+            self.displayPath = displayPath
+            self.recordedUTC = recordedUTC
+            self.messageID = messageID
+            self.sourceRole = messageID == nil ? nil : sourceRole
+            self.sourceMessageUTC = messageID == nil ? nil : sourceMessageUTC
+        }
     }
 
     package let scope: PassiveRecordedFileJournalScope
@@ -116,6 +134,12 @@ extension DatabaseManager {
         let candidateMessageID: String?
     }
 
+    /// Metadata from the exact source message in the same captured transaction.
+    private struct JournalSourceMetadata {
+        let role: PassiveRecordedFileJournal.SourceRole?
+        let utc: String?
+    }
+
     /// - Input: exact selected chat/project and expected prepared connection receipt.
     /// - Output: bounded observed journal or nil for uncertain/missing authority.
     /// - What: reads only selected undo metadata from existing shared tables;
@@ -133,9 +157,12 @@ extension DatabaseManager {
             let candidates = raw.prefix(50).compactMap { Self.journalCandidate($0, root: scope.projectRoot) }
             let verified = try Self.existingJournalMessages(connection: connection, scope: scope, candidates: candidates)
             let rows = candidates.map { entry in
-                let messageID = entry.candidateMessageID.flatMap { verified.contains(Data($0.utf8)) ? $0 : nil }
+                let source = entry.candidateMessageID.flatMap { verified[Data($0.utf8)] }
+                let messageID = source == nil ? nil : entry.candidateMessageID
                 return PassiveRecordedFileJournal.Row(id: entry.rowID, operation: entry.operation,
-                    displayPath: entry.displayPath, recordedUTC: entry.recordedUTC, messageID: messageID.map { SecretRedactor.redact($0) })
+                    displayPath: entry.displayPath, recordedUTC: entry.recordedUTC,
+                    messageID: messageID.map { SecretRedactor.redact($0) },
+                    sourceRole: source?.role, sourceMessageUTC: source?.utc)
             }
             result = .init(scope: scope, generation: expectedGeneration, rows: rows,
                 hasEarlierRecords: raw.count > 50, hasOmittedPaths: candidates.count < min(raw.count, 50))
@@ -244,22 +271,28 @@ extension DatabaseManager {
     }
 
     /// - Input: same selected snapshot and at most 50 candidate message IDs.
-    /// - Output: exact byte IDs of actually existing same-session messages only.
-    /// - What: never reads message contents, parts or other chats.
+    /// - Output: actual same-session message associations and their stored role/UTC.
+    /// - What: exact byte keys; no source content, author inference or extra queries.
     /// - Dependencies: bound SQL identities and existing message table.
     private static func existingJournalMessages(connection: Connection, scope: PassiveRecordedFileJournalScope,
-                                                candidates: [JournalCandidate]) throws -> Set<Data> {
+                                                candidates: [JournalCandidate]) throws -> [Data: JournalSourceMetadata] {
         let ids = candidates.compactMap(\.candidateMessageID)
-        guard !ids.isEmpty else { return [] }
+        guard !ids.isEmpty else { return [:] }
         let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ",")
         let bindings: [Binding?] = [scope.sessionID] + ids.map { $0 as Binding? }
         let statement = try connection.prepare("""
-            SELECT CAST(id AS BLOB) FROM messages WHERE session_id = ? COLLATE BINARY
+            SELECT CAST(id AS BLOB),
+              CASE WHEN typeof(role) = 'text' AND length(CAST(role AS BLOB)) <= 32 THEN CAST(role AS BLOB) END,
+              created_at
+            FROM messages WHERE session_id = ? COLLATE BINARY
               AND typeof(id) = 'text' AND id COLLATE BINARY IN (\(placeholders))
             """, bindings)
-        return Set(try SQLiteSafeQuery.rows(statement).compactMap { row in
-            guard let value = row.first, let id = strictJournalText(value) else { return nil }
-            return Data(id.utf8)
-        })
+        var result: [Data: JournalSourceMetadata] = [:]
+        for row in try SQLiteSafeQuery.rows(statement) {
+            guard row.count == 3, let id = strictJournalText(row[0]), !id.isEmpty else { continue }
+            let role = strictJournalText(row[1]).flatMap(PassiveRecordedFileJournal.SourceRole.init(rawValue:))
+            result[Data(id.utf8)] = .init(role: role, utc: (row[2] as? Int64).flatMap(journalUTC))
+        }
+        return result
     }
 }

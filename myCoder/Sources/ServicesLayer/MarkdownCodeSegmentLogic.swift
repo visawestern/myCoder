@@ -20,11 +20,25 @@ package enum MarkdownCodeSegmentLogic {
     /// - Output: сегменты прозы и код-блоков.
     /// - What: режет по fence-блокам, пустой текст даёт [].
     /// - Dependencies: `MarkdownDisplaySegment`, `flushProse`.
-    package static func segments(from text: String) -> [MarkdownDisplaySegment] {        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return []
-        }
+    package static func segments(from text: String) -> [MarkdownDisplaySegment] {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
 
         let lines = text.components(separatedBy: "\n")
+        // The one-line prose path already has its final trimmed text.
+        // Avoid a second buffer, join and trim without scanning multiline rows.
+        if lines.count == 1, !lines[0].hasPrefix("```") {
+            return [.prose(trimmed)]
+        }
+
+        return segmentsFromLines(lines)
+    }
+
+    /// - Input: original LF-separated lines, without any trimming before fence detection.
+    /// - Output: ordered prose and code segments.
+    /// - What: preserves the original multiline and fenced parser, including empty or unfinished fences.
+    /// - Dependencies: MarkdownDisplaySegment, ToolProtocolStripping.
+    private static func segmentsFromLines(_ lines: [String]) -> [MarkdownDisplaySegment] {
         var segments: [MarkdownDisplaySegment] = []
         var prose: [String] = []
         var index = 0

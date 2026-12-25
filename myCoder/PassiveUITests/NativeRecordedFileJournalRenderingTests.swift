@@ -26,13 +26,43 @@ struct NativeRecordedFileJournalRenderingTests {
         #expect(english.path == "docs/example.md")
         #expect(english.time == "Recorded operation time (UTC): Not recorded")
         #expect(english.message == "Recorded same-chat message ID: Not recorded")
+        #expect(english.sourceRole == "Existing stored source message role: Not recorded")
+        #expect(english.sourceTime == "Existing stored source message time (UTC): Not recorded")
         #expect(russian.operation == "Записанная операция изменения файла")
         #expect(russian.time == "Время записи операции (UTC): Не указано")
         #expect(russian.message == "Записанный ID сообщения этого чата: Не указано")
+        #expect(russian.sourceRole == "Роль существующего сохранённого сообщения-источника: Не указано")
+        #expect(russian.sourceTime == "Время существующего сохранённого сообщения-источника (UTC): Не указано")
         let dated = row(path: "src/example.swift", time: "2024-01-01T00:00:00Z", message: "fictional-message")
         let known = RecordedFileJournalRowLabels(row: dated, language: .english)
         #expect(known.time.hasSuffix("2024-01-01T00:00:00Z"))
         #expect(known.message.hasSuffix("fictional-message"))
+    }
+
+    @Test("The source role and source UTC are separate from recorded file-operation metadata")
+    func localizedSourceMetadata() {
+        let roles: [(PassiveRecordedFileJournal.SourceRole, String, String)] = [
+            (.user, "User message", "Сообщение пользователя"),
+            (.assistant, "Assistant message", "Сообщение ассистента"),
+            (.system, "System message", "Системное сообщение")
+        ]
+        for (role, englishRole, russianRole) in roles {
+            let projected = PassiveRecordedFileJournal.Row(
+                id: 1, operation: .edit, displayPath: "src/example.swift",
+                recordedUTC: "2024-01-01T00:02:00Z", messageID: "fictional-source",
+                sourceRole: role, sourceMessageUTC: "2024-01-01T00:01:00Z")
+            let english = RecordedFileJournalRowLabels(row: projected, language: .english)
+            let russian = RecordedFileJournalRowLabels(row: projected, language: .russian)
+            #expect(english.operation == "Recorded file edit")
+            #expect(english.time == "Recorded operation time (UTC): 2024-01-01T00:02:00Z")
+            #expect(english.sourceTime == "Existing stored source message time (UTC): 2024-01-01T00:01:00Z")
+            #expect(english.sourceRole == "Existing stored source message role: " + englishRole)
+            #expect(russian.sourceRole == "Роль существующего сохранённого сообщения-источника: " + russianRole)
+            #expect(russian.sourceTime == "Время существующего сохранённого сообщения-источника (UTC): 2024-01-01T00:01:00Z")
+        }
+        let missing = PassiveRecordedFileJournal.Row(id: 2, operation: .write, displayPath: "src/example.swift",
+            recordedUTC: nil, messageID: nil, sourceRole: .assistant, sourceMessageUTC: "2024-01-01T00:00:00Z")
+        #expect(missing.sourceRole == nil && missing.sourceMessageUTC == nil)
     }
 
     @Test("The mounted real row has a bounded path preview and one-line message identity")

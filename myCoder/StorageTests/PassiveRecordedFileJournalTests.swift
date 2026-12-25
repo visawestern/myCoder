@@ -20,7 +20,11 @@ struct PassiveRecordedFileJournalTests {
         let nfc = "message-é"
         let nfd = "message-e\u{301}"
         try db.insertMessage(id: nfc, sessionId: sessionA, role: "assistant", content: "PRIVATE-MESSAGE-BODY")
-        try db.insertMessage(id: nfd, sessionId: sessionB, role: "assistant", content: "PRIVATE-FOREIGN-BODY")
+        try db.insertMessage(id: nfd, sessionId: sessionB, role: "user", content: "PRIVATE-FOREIGN-BODY")
+        try connection.run("UPDATE messages SET created_at = ? WHERE id = ? COLLATE BINARY",
+                           [time - 20, nfc])
+        try connection.run("UPDATE messages SET created_at = ? WHERE id = ? COLLATE BINARY",
+                           [time - 30, nfd])
         try insert(connection, root: rootA, session: sessionA, action: "write_file", path: rootA + "/src/a.swift",
                    at: time, message: nfc)
         try insert(connection, root: rootA, session: sessionA, action: "edit_file", path: rootA + "/src/b.swift",
@@ -43,10 +47,57 @@ struct PassiveRecordedFileJournalTests {
         #expect(journal.rows.map(\.operation) == [.edit, .write])
         #expect(journal.rows.map(\.recordedUTC) == ["2024-01-01T00:00:01Z", "2024-01-01T00:00:00Z"])
         #expect(journal.rows.map(\.messageID) == [nil, nfc])
+        #expect(journal.rows.map(\.sourceRole) == [nil, .assistant])
+        #expect(journal.rows.map(\.sourceMessageUTC) == [nil, "2023-12-31T23:59:40Z"])
         #expect(journal.hasOmittedPaths && !journal.hasEarlierRecords)
         #expect(!String(describing: journal).contains("PRIVATE-"))
         let foreign = try #require(scope(sessionA, rootB))
         #expect(try db.readPassiveRecordedFileJournal(scope: foreign, expectedGeneration: fixture.generation) == nil)
+    }
+
+    @Test("Existing source roles and UTC stay distinct from operation time; invalid source fields stay unknown")
+    func sourceMetadataIsOnlyExistingMessageMetadata() throws {
+        let fixture = try makeFixture()
+        let a = try #require(scope(sessionA, rootA))
+        let inputs: [(String, String)] = [
+            ("user", "user"), ("assistant", "assistant"), ("system", "system"),
+            ("malformed-role", "assistant"), ("invalid-time", "assistant")
+        ]
+        for (index, input) in inputs.enumerated() {
+            try fixture.db.insertMessage(id: input.0, sessionId: sessionA, role: input.1, content: "PRIVATE-SOURCE")
+            try fixture.connection.run("UPDATE messages SET created_at = ? WHERE id = ? COLLATE BINARY",
+                                       [time + Int64(index), input.0])
+            try insert(fixture.connection, root: rootA, session: sessionA, action: "write_file",
+                       path: rootA + "/" + input.0, at: time + 100 + Int64(index), message: input.0)
+        }
+        try fixture.connection.run("UPDATE messages SET role = CAST(? AS TEXT) WHERE id = ? COLLATE BINARY",
+                                   [Blob(bytes: [0xff]), "malformed-role"])
+        try fixture.connection.run("UPDATE messages SET created_at = ? WHERE id = ? COLLATE BINARY",
+                                   [Int64(253_402_300_800), "invalid-time"])
+        try insert(fixture.connection, root: rootA, session: sessionA, action: "write_file",
+                   path: rootA + "/missing", at: time + 106, message: "missing-message")
+
+        let read = try fixture.db.readPassiveRecordedFileJournal(scope: a, expectedGeneration: fixture.generation)
+        let journal = try #require(read)
+        let rows = Dictionary(uniqueKeysWithValues: journal.rows.map { ($0.displayPath, $0) })
+        #expect(rows.count == 6)
+        let user = try #require(rows["user"])
+        #expect(user.messageID == "user" && user.sourceRole == .user)
+        #expect(user.sourceMessageUTC == "2024-01-01T00:00:00Z")
+        #expect(user.recordedUTC == "2024-01-01T00:01:40Z")
+        #expect(rows["assistant"]?.sourceRole == .assistant)
+        #expect(rows["assistant"]?.sourceMessageUTC == "2024-01-01T00:00:01Z")
+        #expect(rows["system"]?.sourceRole == .system)
+        #expect(rows["system"]?.sourceMessageUTC == "2024-01-01T00:00:02Z")
+        let malformed = try #require(rows["malformed-role"])
+        #expect(malformed.messageID == "malformed-role" && malformed.sourceRole == nil)
+        #expect(malformed.sourceMessageUTC == "2024-01-01T00:00:03Z")
+        let invalidTime = try #require(rows["invalid-time"])
+        #expect(invalidTime.messageID == "invalid-time" && invalidTime.sourceRole == .assistant)
+        #expect(invalidTime.sourceMessageUTC == nil)
+        let missing = try #require(rows["missing"])
+        #expect(missing.messageID == nil && missing.sourceRole == nil && missing.sourceMessageUTC == nil)
+        #expect(!String(describing: journal).contains("PRIVATE-"))
     }
 
     @Test("Missing journal table is unknown, existing empty selected journal is empty")
