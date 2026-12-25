@@ -1,32 +1,21 @@
 import SwiftUI
 
 /// Правая панель: сворачиваемые секции (консоль, гит, хромкаст, субагенты,
-/// терминал, план, цель). Свёрнутость — на чат (`RightPanelSpoilerStore`).
+/// терминал, план, цель). Свёрнутость — на чат внутри текущего окна.
 /// Входы: выделенный чат. Выходы: вертикальный список секций.
 package struct RightPanelView: View {
     @EnvironmentObject package var appState: AppState
-    @StateObject private var spoilers = RightPanelSpoilerStore()
+    @State private var fallbackSpoilers = WorkspaceRightPanelSpoilerPresentation()
+    @Environment(WorkspaceRightPanelSpoilerPresentation.self) private var sceneSpoilers: WorkspaceRightPanelSpoilerPresentation?
 
     /// Чат, к которому привязано состояние спойлеров; `nil` — панель открыта
     /// без выбранного чата.
     private var chatID: String? { appState.selectedSession?.id }
 
-    /// Текущая свёрнутость для секций панели.
-    ///
-    /// Набор хранится в `UserDefaults`, но `RightPanelSpoilerStore` — это
-    /// `@StateObject`, и каждая запись публикует `revision`, поэтому SwiftUI
-    /// перерисовывает панель сразу после клика.
+    /// Current per-chat layout lives in the mounted scene. New scenes start
+    /// at the app-defined defaults; there is no UserDefaults access here.
     private var binding: RightPanelSpoilerBinding {
-        RightPanelSpoilerBinding(
-            collapsed: spoilers.collapsed(in: chatID),
-            onToggle: { section in
-                // Анимация короткая и одинаковая для всех секций, чтобы
-                // панель не «прыгала» при нескольких кликах подряд.
-                withAnimation(.easeOut(duration: 0.15)) {
-                    spoilers.toggle(section, in: chatID)
-                }
-            }
-        )
+        (sceneSpoilers ?? fallbackSpoilers).binding(chatID: chatID)
     }
     package var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
