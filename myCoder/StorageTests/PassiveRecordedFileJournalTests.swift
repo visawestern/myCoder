@@ -1,6 +1,7 @@
 import Foundation
 import SQLite
 import Testing
+import MyCoderCore
 import MyCoderStorage
 
 @Suite("Prepared selected-project recorded file journal")
@@ -98,6 +99,88 @@ struct PassiveRecordedFileJournalTests {
         let missing = try #require(rows["missing"])
         #expect(missing.messageID == nil && missing.sourceRole == nil && missing.sourceMessageUTC == nil)
         #expect(!String(describing: journal).contains("PRIVATE-"))
+    }
+
+    @Test("The existing selected-file journal and recorded route metadata form a bounded chronology without inferred events")
+    func recordedChronology() throws {
+        let fixture = try makeFixture()
+        let chat = "chat-é", alias = "chat-e\u{301}"
+        try #require(chat == alias && !chat.utf8.elementsEqual(alias.utf8))
+        try fixture.db.insertSession(id: chat, projectId: rootA, title: "Chronology A", directory: rootA)
+        try fixture.db.insertSession(id: alias, projectId: rootB, title: "Chronology B", directory: rootB)
+        let source = "recorded-message"
+        try fixture.db.insertMessage(id: source, sessionId: chat, role: "user", content: "PRIVATE-SOURCE")
+        try fixture.connection.run("UPDATE messages SET created_at = ? WHERE id = ? COLLATE BINARY", [time + 1, source])
+        try insert(fixture.connection, root: rootA, session: chat, action: "edit_file",
+                   path: rootA + "/recorded.swift", at: time + 3, message: source)
+        try insert(fixture.connection, root: rootA, session: chat, action: "append_file",
+                   path: rootA + "/undated.txt", at: 253_402_300_800)
+        try insert(fixture.connection, root: rootA, session: alias, action: "write_file",
+                   path: rootA + "/foreign.txt", at: time + 4)
+        let selectedScope = try #require(scope(chat, rootA))
+        let read = try fixture.db.readPassiveRecordedFileJournal(scope: selectedScope, expectedGeneration: fixture.generation)
+        let journal = try #require(read)
+        let failed = syntheticRoute(chat, role: .execution, start: time, end: time + 2, error: "PRIVATE-ERROR")
+        let completed = syntheticRoute(chat, role: .review, start: time + 3, end: time + 4)
+        let incomplete = syntheticRoute(chat, role: .planning, start: time + 5)
+        let undatedError = syntheticRoute(chat, role: .execution, start: time + 6, error: "PRIVATE-ERROR")
+        let foreign = syntheticRoute(alias, role: .research, start: time + 2, end: time + 3)
+        // Fictional entries round-trip through the existing persisted-record
+        // Codable format without touching UserDefaults or a user profile.
+        let recorded = [incomplete, failed, foreign, completed, undatedError]
+        let encoded = try JSONEncoder().encode(recorded)
+        let decoded = try JSONDecoder().decode([TurnRouteJournalEntry].self, from: encoded)
+        let routes = RoutingJournalTimelinePresentation.chronologySnapshot(sessionID: chat, entries: decoded)
+        #expect(routes.records.count == 4)
+        let chronology = try #require(PassiveRecordedChronology(journal: journal, routes: routes))
+        #expect(chronology.dated.map(\.utc) == [
+            "2024-01-01T00:00:00Z", "2024-01-01T00:00:02Z",
+            "2024-01-01T00:00:03Z", "2024-01-01T00:00:03Z",
+            "2024-01-01T00:00:04Z", "2024-01-01T00:00:05Z",
+            "2024-01-01T00:00:06Z"])
+        #expect(chronology.undated.count == 2)
+        if case .routeOutcome(let error) = chronology.dated[1].record {
+            #expect(error.outcome == .errorRecorded && error.recordedNodeID == failed.id)
+        } else { Issue.record("Expected recorded route error before the file operation") }
+        if case .fileOperation(let file) = chronology.dated[3].record {
+            #expect(file.displayPath == "recorded.swift" && file.sourceRole == .user)
+            #expect(file.sourceMessageUTC == "2024-01-01T00:00:01Z")
+            #expect(file.recordedUTC == "2024-01-01T00:00:03Z")
+        } else { Issue.record("Expected the real file operation at the tied timestamp") }
+        if case .routeStart(let route) = chronology.dated[5].record {
+            #expect(route.outcome == .noTerminalRecord && route.role == .planning)
+        } else { Issue.record("Unfinished record must not become a terminal event") }
+        if case .routeOutcome(let error) = chronology.undated[0].record {
+            #expect(error.outcome == .errorRecorded && error.finishUTC == nil)
+        } else { Issue.record("Untimed error must remain undated") }
+        #expect(Set((chronology.dated + chronology.undated).map(\.id)).count == 9)
+        let description = String(describing: chronology)
+        #expect(!description.contains("PRIVATE-") && !description.contains("foreign.txt"))
+        let aliasRoutes = RoutingJournalTimelinePresentation.chronologySnapshot(sessionID: alias, entries: decoded)
+        #expect(PassiveRecordedChronology(journal: journal, routes: aliasRoutes) == nil)
+
+        let many = (0..<55).map { index in
+            syntheticRoute(chat, role: .planning, start: time + Int64(index), end: time + 60)
+        }
+        let bounded = RoutingJournalTimelinePresentation.chronologySnapshot(sessionID: chat, entries: many)
+        #expect(bounded.records.count == 50 && bounded.omittedOlderSuppliedRecords)
+        #expect(bounded.records.first?.recordedNodeID == many[5].id)
+        let combined = try #require(PassiveRecordedChronology(journal: journal, routes: bounded))
+        #expect(combined.dated.count == 101 && combined.undated.count == 1)
+        #expect(combined.hasLimitedOrOmittedRecords)
+    }
+
+    /// - Input: fictional stored record metadata. - Output: one typed route fixture.
+    /// - What: no provider, tool execution or persistent settings access.
+    /// - Dependencies: existing recorded route DTO.
+    private func syntheticRoute(_ sessionID: String, role: ModelRole, start: Int64,
+                                end: Int64? = nil, error: String? = nil) -> TurnRouteJournalEntry {
+        TurnRouteJournalEntry(id: UUID().uuidString, sessionID: sessionID, role: role,
+            assignment: ModelAssignment(providerID: "PRIVATE-PROVIDER", modelID: "PRIVATE-MODEL"),
+            startedAt: Date(timeIntervalSince1970: TimeInterval(start)),
+            finishedAt: end.map { Date(timeIntervalSince1970: TimeInterval($0)) },
+            inputArtifacts: ["PRIVATE-ARTIFACT"], result: "PRIVATE-RESULT",
+            rawResponses: ["PRIVATE-RAW"], error: error)
     }
 
     @Test("Missing journal table is unknown, existing empty selected journal is empty")

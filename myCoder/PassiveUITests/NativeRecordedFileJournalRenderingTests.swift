@@ -65,6 +65,61 @@ struct NativeRecordedFileJournalRenderingTests {
         #expect(missing.sourceRole == nil && missing.sourceMessageUTC == nil)
     }
 
+    @Test("The actual combined chronology has bounded scroll, distinct recorded times, and honest route outcomes")
+    func mountedRecordedChronology() async throws {
+        try requireSyntheticHost()
+        let db = DatabaseManager.createInMemory()
+        let generation = try #require(db.startupReadReceipt)
+        let scope = try #require(PassiveRecordedFileJournalScope(sessionID: "fictional",
+            projectRoot: "/synthetic/chronology", workspaceRoot: "/synthetic/chronology"))
+        let file = row(path: "recorded.swift", time: "2024-01-01T00:00:03Z", message: "fictional")
+        var records: [TurnRouteJournalEntry] = []
+        let assignment = ModelAssignment(providerID: "fixture", modelID: "fixture")
+        for index in 0..<50 {
+            let startSeconds: TimeInterval = 1_704_067_200 + Double(index)
+            let start = Date(timeIntervalSince1970: startSeconds)
+            let end: Date? = index == 0 ? nil : Date(timeIntervalSince1970: 1_704_067_260)
+            let error: String? = index == 0 ? "fictional untimed error" : nil
+            let record = TurnRouteJournalEntry(id: UUID().uuidString, sessionID: scope.sessionID,
+                role: .execution, assignment: assignment, startedAt: start, finishedAt: end,
+                inputArtifacts: [], error: error)
+            records.append(record)
+        }
+        let routes = RoutingJournalTimelinePresentation.chronologySnapshot(sessionID: scope.sessionID, entries: records)
+        let journal = PassiveRecordedFileJournal(scope: scope, generation: generation, rows: [file],
+                                                hasEarlierRecords: false, hasOmittedPaths: false)
+        let chronology = try #require(PassiveRecordedChronology(journal: journal, routes: routes))
+        let emptyJournal = PassiveRecordedFileJournal(scope: scope, generation: generation, rows: [],
+                                                     hasEarlierRecords: false, hasOmittedPaths: false)
+        let emptyRoutes = RoutingJournalTimelinePresentation.chronologySnapshot(sessionID: scope.sessionID, entries: [])
+        let empty = try #require(PassiveRecordedChronology(journal: emptyJournal, routes: emptyRoutes))
+        let first = try #require(routes.records.first)
+        let enStart = RecordedChronologyRouteLabels(route: first, terminal: false, language: .english)
+        let enError = RecordedChronologyRouteLabels(route: first, terminal: true, language: .english)
+        let ruError = RecordedChronologyRouteLabels(route: first, terminal: true, language: .russian)
+        #expect(enStart.heading == "Recorded route start")
+        #expect(enStart.time == "Recorded start (UTC): 2024-01-01T00:00:00Z")
+        #expect(enError.heading == "Route error recorded")
+        #expect(enError.time == "Recorded end (UTC): Not recorded")
+        #expect(ruError.heading == "Ошибка записана")
+        #expect(ruError.time == "Записанное окончание (UTC): Не указано")
+        #expect(chronology.dated.count == 100 && chronology.undated.count == 1)
+
+        let fixture = Fixture(sample: .chronology(empty))
+        let mount = Mount(Content(fixture: fixture))
+        defer { mount.close() }
+        let emptySize = try await measure(fixture, mount: mount)
+        #expect(scrollViews(in: mount.host).isEmpty)
+        fixture.present(.chronology(chronology))
+        let full = try await measure(fixture, mount: mount)
+        let scroll = try #require(scrollViews(in: mount.host).first)
+        #expect(scroll.contentView.bounds.height <= 221 && scroll.contentView.bounds.height > 20)
+        #expect(full.height > emptySize.height + 30)
+        fixture.present(.chronology(empty))
+        let restored = try await measure(fixture, mount: mount)
+        #expect(abs(restored.height - emptySize.height) <= 1)
+    }
+
     @Test("The mounted real row has a bounded path preview and one-line message identity")
     func boundedRow() async throws {
         try requireSyntheticHost()
@@ -127,6 +182,7 @@ struct NativeRecordedFileJournalRenderingTests {
     fileprivate enum Sample {
         case row(PassiveRecordedFileJournal.Row)
         case journal([PassiveRecordedFileJournal.Row], earlier: Bool, omitted: Bool)
+        case chronology(PassiveRecordedChronology)
     }
 
     @MainActor @Observable
@@ -153,6 +209,9 @@ struct NativeRecordedFileJournalRenderingTests {
             case .journal(let rows, let earlier, let omitted):
                 RecordedFileJournalContent(rows: rows, hasEarlierRecords: earlier, hasOmittedPaths: omitted,
                     language: .english, palette: NativeRecordedFileJournalRenderingTests.palette)
+            case .chronology(let chronology):
+                RecordedChronologyContent(chronology: chronology, language: .english,
+                    palette: NativeRecordedFileJournalRenderingTests.palette)
             }
         }
 

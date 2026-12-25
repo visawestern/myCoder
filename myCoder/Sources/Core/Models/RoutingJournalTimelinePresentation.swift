@@ -26,6 +26,43 @@ package enum RoutingJournalTimelinePresentation {
         package let reasonOmitted: Bool
     }
 
+    /// A narrowly projected route record for a chronology. It contains no
+    /// assignment, provider output, error body, usage or tool/input material.
+    package struct ChronologyRecord: Equatable, Sendable {
+        package let recordedNodeID: String?
+        package let role: ModelRole
+        package let startUTC: String?
+        package let finishUTC: String?
+        package let outcome: Outcome
+    }
+
+    package struct ChronologySnapshot: Equatable, Sendable {
+        package let sessionID: String
+        package let records: [ChronologyRecord]
+        package let omittedOlderSuppliedRecords: Bool
+    }
+
+    /// - Input: the selected exact chat and its already supplied routing journal.
+    /// - Output: at most 50 of its recorded metadata entries, in recorded order.
+    /// - What: no new storage or content access; only error presence marks an error.
+    /// - Dependencies: existing exact owner, UUID and UTC validation.
+    package static func chronologySnapshot(sessionID: String, entries: [TurnRouteJournalEntry]) -> ChronologySnapshot {
+        guard !sessionID.isEmpty else {
+            return .init(sessionID: sessionID, records: [], omittedOlderSuppliedRecords: false)
+        }
+        let selected = Array(entries.indices.reversed().lazy.filter {
+            belongs(entries[$0], to: sessionID)
+        }.prefix(51))
+        let records = selected.prefix(50).reversed().map { index in
+            let entry = entries[index]
+            let outcome: Outcome = entry.error != nil ? .errorRecorded
+                : entry.finishedAt != nil ? .completionRecorded : .noTerminalRecord
+            return ChronologyRecord(recordedNodeID: recordedNodeID(entry.id), role: entry.role,
+                startUTC: utc(entry.startedAt), finishUTC: entry.finishedAt.flatMap(utc), outcome: outcome)
+        }
+        return .init(sessionID: sessionID, records: records, omittedOlderSuppliedRecords: selected.count > 50)
+    }
+
     /// - Input: selected chat ID and already supplied local routing journal.
     /// - Output: exact selected-chat count, even with stale/mixed entries.
     /// - What: never queries storage, never treats a missing owner as this chat.

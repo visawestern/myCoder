@@ -8,6 +8,7 @@ package struct PassiveRecordedFileJournalView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.passiveTextPoolOwnerID) private var sceneID
     @State private var snapshot: PassiveRecordedFileJournal?
+    @State private var chronology: PassiveRecordedChronology?
     @State private var snapshotAuthority: PassiveRecordedFileJournalDeliveryAuthority?
     @State private var requestID: UUID?
     @State private var readTask: Task<Void, Never>?
@@ -65,6 +66,10 @@ package struct PassiveRecordedFileJournalView: View {
         let id = UUID()
         let authority = PassiveRecordedFileJournalDeliveryAuthority(sceneID: sceneID, requestID: id,
             selectionGeneration: selectionGeneration, scope: scope, generation: generation, bridgeIdentity: ObjectIdentifier(bridge))
+        // Capture only projected role/time/outcome metadata already supplied
+        // to this selected chat's route panel. The SQLite read is independent.
+        let routes = RoutingJournalTimelinePresentation.chronologySnapshot(
+            sessionID: scope.sessionID, entries: appState.modelRouteJournal)
         requestID = id
         readTask = Task { @MainActor in
             let result = await Task.detached(priority: .userInitiated) {
@@ -79,6 +84,7 @@ package struct PassiveRecordedFileJournalView: View {
                 selectionGeneration: self.selectionGeneration, scope: self.scope, generation: currentBridge.db.startupReadReceipt,
                 bridgeIdentity: ObjectIdentifier(currentBridge)) else { return }
             snapshot = result
+            chronology = PassiveRecordedChronology(journal: result, routes: routes)
             snapshotAuthority = authority
         }
     }
@@ -92,6 +98,7 @@ package struct PassiveRecordedFileJournalView: View {
         readTask = nil
         requestID = nil
         snapshot = nil
+        chronology = nil
         snapshotAuthority = nil
         attempted = false
     }
@@ -100,11 +107,21 @@ package struct PassiveRecordedFileJournalView: View {
     /// - Output: factual recorded operation lines with explicit evidence limitations.
     /// - What: no clickable path, executor/revision/publish claims or snapshot content.
     /// - Dependencies: already projected bounded rows and existing scene appearance.
+    @ViewBuilder
     private func journal(_ snapshot: PassiveRecordedFileJournal) -> some View {
+        let language = LocalizationRuntime.currentLanguage
+        let palette = RecordedFileJournalPalette(textPrimary: Color.mimo.textPrimary,
+            textSecondary: Color.mimo.textSecondary, textMuted: Color.mimo.textMuted)
         RecordedFileJournalContent(rows: snapshot.rows, hasEarlierRecords: snapshot.hasEarlierRecords,
-            hasOmittedPaths: snapshot.hasOmittedPaths, language: LocalizationRuntime.currentLanguage,
-            palette: RecordedFileJournalPalette(textPrimary: Color.mimo.textPrimary,
-                textSecondary: Color.mimo.textSecondary, textMuted: Color.mimo.textMuted))
+            hasOmittedPaths: snapshot.hasOmittedPaths, language: language, palette: palette)
+        if let chronology {
+            DisclosureGroup {
+                RecordedChronologyContent(chronology: chronology, language: language, palette: palette)
+            } label: {
+                Text(verbatim: LocalizationRuntime.t("Recorded chronology", language: language))
+                    .interfaceFont(size: 10, weight: .semibold)
+            }
+        }
     }
 }
 
