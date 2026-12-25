@@ -49,7 +49,7 @@ struct NativePassiveScrollRootOpeningTests {
                 var baseline: Sample?, candidate: Sample?
                 for trim in round.isMultiple(of: 2) ? [true, false] : [false, true] {
                     let sample = try await measure(total: total, candidate: trim,
-                        token: total * 10 + round * 2 + (trim ? 1 : 0), drawsToScreen: true)
+                        token: total * 10 + round * 2 + (trim ? 1 : 0), drawsToScreen: true, tailMode: .settle)
                     let elapsed = try #require(sample.draw)
                     if trim { candidate = sample; after.append(milliseconds(elapsed)) }
                     else { baseline = sample; before.append(milliseconds(elapsed)) }
@@ -184,7 +184,10 @@ struct NativePassiveScrollRootOpeningTests {
 
     func measure(total: Int, candidate: Bool, token: Int, drawsToScreen: Bool,
                  tailMode: NativePassiveRootTailMode? = nil) async throws -> Sample {
-        try #require(tailMode == nil || !drawsToScreen)
+        if drawsToScreen {
+            try #require(ProcessInfo.processInfo.environment["MYCODER_QA_PASSIVE_ROOT_REAL_DRAW"] == "1"
+                         && tailMode == .settle, "Screen draw requires explicit opt-in and the same real tail schedule")
+        }
         let fixture = try Fixture(total: total, candidate: candidate, token: token, tailMode: tailMode)
         defer { fixture.close() }
         let host = NSHostingView(rootView: Content(fixture: fixture))
@@ -215,7 +218,9 @@ struct NativePassiveScrollRootOpeningTests {
         let widthStats = tailMode == nil ? NativePassiveRootWidthStats.baseline(total: total, drawsToScreen: drawsToScreen) : nil
         button.trigger()
         let opening = try #require(fixture.opening)
-        try #require(fixture.timing.snapshot().samples == 0)
+        // A real screen draw may occur synchronously during the trigger.
+        // The offscreen control must still have no sample at this point.
+        if !drawsToScreen { try #require(fixture.timing.snapshot().samples == 0) }
         #expect(opening.feed.count == (candidate && total == 200 ? 20 : min(total, ChatWindowLogic.initialTail)))
         #expect(opening.eager == (total <= 250))
         #expect(fixture.store.messages.map(\.id) == opening.raw.messages.map(\.id))
