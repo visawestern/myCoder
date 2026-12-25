@@ -54,6 +54,7 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
     /// Пул текстовых view окна; без контейнера view создаются заново.
     @Environment(AppUIServices.self) private var uiServices: AppUIServices?
     @Environment(\.passiveTextPoolOwnerID) private var passivePoolOwnerID
+    @Environment(\.passiveTextPoolReturnAuthorization) private var passivePoolReturnAuthorization
     @Environment(\.passiveTextPoolRowReceipt) private var passiveRowReceipt
 
     private var scopedRowReceipt: PassiveTextPoolRowReceipt? {
@@ -98,10 +99,19 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
         // Переиспользуем готовый view с сохранённой TextKit-раскладкой
         // (пул). Если свободного нет — создаём новый.
         let pool = uiServices?.textViewPool
-        let textView = pool?.dequeue(key: renderKey, owner: passivePoolOwnerID) ?? PathClickTextView()
+        let cached: PathClickTextView?
+        if let authorization = passivePoolReturnAuthorization {
+            // Never downgrade an expired scoped lease to anonymous reuse.
+            cached = authorization.ownerID == passivePoolOwnerID
+                ? pool?.dequeue(key: renderKey, authorization: authorization) : nil
+        } else {
+            cached = pool?.dequeue(key: renderKey, owner: passivePoolOwnerID)
+        }
+        let textView = cached ?? PathClickTextView()
         textView.renderPoolKey = renderKey
         textView.renderPool = pool
         textView.renderPoolOwnerID = passivePoolOwnerID
+        textView.renderPoolReturnAuthorization = passivePoolReturnAuthorization
         textView.renderPoolRowReceipt = scopedRowReceipt
         textView.isEditable = false
         textView.isSelectable = true
@@ -273,8 +283,14 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
         guard let textView = nsView as? PathClickTextView,
               let key = textView.renderPoolKey else { return }
         textView.removeFromSuperview()
-        textView.renderPool?.enqueue(textView, key: key, owner: textView.renderPoolOwnerID,
-                                     rowReceipt: textView.renderPoolRowReceipt)
+        if let authorization = textView.renderPoolReturnAuthorization {
+            guard authorization.ownerID == textView.renderPoolOwnerID else { return }
+            textView.renderPool?.enqueue(textView, key: key, authorization: authorization,
+                                         rowReceipt: textView.renderPoolRowReceipt)
+        } else {
+            textView.renderPool?.enqueue(textView, key: key, owner: textView.renderPoolOwnerID,
+                                         rowReceipt: textView.renderPoolRowReceipt)
+        }
     }
 }
 
@@ -288,6 +304,9 @@ package final class PathClickTextView: NSTextView, NSTextViewDelegate {
     /// Passive ownership captured when this view was mounted; it is not a
     /// chat/session identity or a routing destination.
     package var renderPoolOwnerID: UUID?
+    /// Original mount's return authorization, retained weakly with respect to
+    /// the scene lease. A native view cannot prolong its scene's lifetime.
+    package var renderPoolReturnAuthorization: PassiveTextPoolSceneReturnAuthorization?
     /// Optional provenance of the current mounted passive row. The pool
     /// captures its value at detach; it is not a visibility or release signal.
     package var renderPoolRowReceipt: PassiveTextPoolRowReceipt?

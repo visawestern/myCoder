@@ -8,10 +8,36 @@ private struct PassiveTextPoolOwnerKey: EnvironmentKey {
     static let defaultValue: UUID? = nil
 }
 
+private struct PassiveTextPoolReturnAuthorizationKey: EnvironmentKey {
+    static let defaultValue: PassiveTextPoolSceneReturnAuthorization? = nil
+}
+
 extension EnvironmentValues {
     package var passiveTextPoolOwnerID: UUID? {
         get { self[PassiveTextPoolOwnerKey.self] }
         set { self[PassiveTextPoolOwnerKey.self] = newValue }
+    }
+
+    package var passiveTextPoolReturnAuthorization: PassiveTextPoolSceneReturnAuthorization? {
+        get { self[PassiveTextPoolReturnAuthorizationKey.self] }
+        set { self[PassiveTextPoolReturnAuthorizationKey.self] = newValue }
+    }
+}
+
+/// Unique identity retained by the actual mounted workspace scene. StateObject
+/// constructs the holder lazily once per scene; render leaves receive only the
+/// weak authorization, not the lease. Visibility changes do not retire it.
+@MainActor
+private final class PassiveTextPoolSceneOwner: ObservableObject {
+    let ownerID: UUID
+    let returnAuthorization: PassiveTextPoolSceneReturnAuthorization?
+    private let lease: PassiveTextPoolSceneLease?
+
+    init(pool: RenderedTextViewPool?) {
+        let sceneLease = pool?.createSceneLease()
+        lease = sceneLease
+        ownerID = sceneLease?.ownerID ?? UUID()
+        returnAuthorization = sceneLease?.returnAuthorization
     }
 }
 
@@ -33,9 +59,11 @@ package struct WorkspaceSidebarSceneScope: ViewModifier {
     @State private var visibility = WorkspaceSidebarVisibility()
     @State private var presentation = WorkspaceSidebarPresentation()
     @State private var panelWidths = WorkspacePanelWidthPresentation()
-    @State private var textPoolOwnerID = UUID()
+    @StateObject private var textPoolOwner: PassiveTextPoolSceneOwner
 
-    package init() {}
+    package init(pool: RenderedTextViewPool? = nil) {
+        _textPoolOwner = StateObject(wrappedValue: PassiveTextPoolSceneOwner(pool: pool))
+    }
 
     /// - Input: the scene's content, including the actual sidebar consumers.
     /// - Output: content with this mount's independent presentation owners.
@@ -46,7 +74,8 @@ package struct WorkspaceSidebarSceneScope: ViewModifier {
             .environment(visibility)
             .environment(presentation)
             .environment(panelWidths)
-            .environment(\.passiveTextPoolOwnerID, textPoolOwnerID)
+            .environment(\.passiveTextPoolOwnerID, textPoolOwner.ownerID)
+            .environment(\.passiveTextPoolReturnAuthorization, textPoolOwner.returnAuthorization)
     }
 }
 
@@ -73,7 +102,7 @@ package struct WorkspaceWindowHost<Content: View>: View {
     package var body: some View {
         content(state)
             .environmentObject(state)
-            .modifier(WorkspaceSidebarSceneScope())
+            .modifier(WorkspaceSidebarSceneScope(pool: state.uiServices.textViewPool))
             .environment(state.environment)
             .environment(state.uiServices)
             .focusedSceneObject(state)

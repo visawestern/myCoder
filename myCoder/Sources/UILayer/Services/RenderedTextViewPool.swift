@@ -32,6 +32,14 @@ package final class RenderedTextViewPool {
     /// - Dependencies: нет.
     package init() {}
 
+    /// - Input: none.
+    /// - Output: unique lease for one passive scene lifetime.
+    /// - What: authorizes scoped returns only while the scene is owned.
+    /// - Dependencies: PassiveTextPoolSceneLease.
+    package func createSceneLease() -> PassiveTextPoolSceneLease {
+        PassiveTextPoolSceneLease(pool: self)
+    }
+
     /// A shared pool keeps one capacity budget across all mounted scenes.
     /// An unscoped caller keeps the original anonymous reuse behavior.
     private struct BucketKey: Hashable {
@@ -40,6 +48,7 @@ package final class RenderedTextViewPool {
     }
 
     private struct Entry {
+        let sceneAuthorization: PassiveTextPoolSceneReturnAuthorization?
         let view: PathClickTextView
         let returnedAt: ContinuousClock.Instant
         let rowReceipt: PassiveTextPoolRowReceipt?
@@ -122,12 +131,33 @@ package final class RenderedTextViewPool {
     private func releaseDetached(
         owner: UUID, cutoff: ContinuousClock.Instant, matching matches: (Entry) -> Bool
     ) -> Int {
+        removeDetached(owner: owner) { entry in
+            entry.returnedAt <= cutoff && matches(entry)
+        }
+    }
+
+    /// - Input: exact expired scene lease ID.
+    /// - Output: none.
+    /// - What: releases only its detached authorized entries, never live views,
+    ///   unrelated legacy buckets or another scene. There is no retired-ID list.
+    /// - Dependencies: entry's weak authorization and removeDetached.
+    fileprivate func retireSceneOwner(_ owner: UUID) {
+        _ = removeDetached(owner: owner) { entry in
+            guard let authorization = entry.sceneAuthorization else { return false }
+            return !authorization.isAuthorized(for: self)
+        }
+    }
+
+    /// - Input: one owner and a synchronous entry predicate.
+    /// - Output: removed count.
+    /// - What: edits only pool ownership; skips views attached to a native hierarchy.
+    /// - Dependencies: available, keyOrder, replaceBucket.
+    private func removeDetached(owner: UUID, matching matches: (Entry) -> Bool) -> Int {
         var released = 0
         for key in keyOrder.filter({ $0.owner == owner }) {
             guard let entries = available[key] else { continue }
             let retained = entries.filter { entry in
-                entry.returnedAt > cutoff || entry.view.superview != nil || entry.view.window != nil
-                    || !matches(entry)
+                entry.view.superview != nil || entry.view.window != nil || !matches(entry)
             }
             let removed = entries.count - retained.count
             guard removed > 0 else { continue }
@@ -155,6 +185,18 @@ package final class RenderedTextViewPool {
     /// - Output: PathClickTextView?
     /// - What: Достать готовый view по профилю рендера. Возвращает nil, если подходящего свободного view нет (тогда вызывающий создаёт новый).
     /// - Dependencies: `MarkdownAttributedStringBuilder`, `RenderKey`, `PathClickTextView`
+    package func dequeue(
+        key: MarkdownAttributedStringBuilder.RenderKey,
+        authorization: PassiveTextPoolSceneReturnAuthorization
+    ) -> PathClickTextView? {
+        guard authorization.isAuthorized(for: self) else { return nil }
+        return dequeue(key: key, owner: authorization.ownerID)
+    }
+
+    /// - Input: original render profile and unscoped or legacy owner.
+    /// - Output: a detached reusable view or nil.
+    /// - What: maintains the existing pool lookup and accounting.
+    /// - Dependencies: available, replaceBucket, sceneAuthorization.
     package func dequeue(key: MarkdownAttributedStringBuilder.RenderKey, owner: UUID? = nil) -> PathClickTextView? {
         let bucket = BucketKey(renderKey: key, owner: owner)
         guard var views = available[bucket], !views.isEmpty else { return nil }
@@ -162,7 +204,8 @@ package final class RenderedTextViewPool {
             let candidate = entry.view
             // Every popped view leaves this pool, even if it has become attached.
             totalCached -= 1
-            guard candidate.superview == nil, candidate.window == nil else {
+            guard entry.sceneAuthorization?.isAuthorized(for: self) != false,
+                  candidate.superview == nil, candidate.window == nil else {
                 // View ещё в иерархии — не выдаём (защита от повторного
                 // родительства) и не держим в пуле.
                 discards += 1
@@ -190,6 +233,36 @@ package final class RenderedTextViewPool {
     package func enqueue(_ view: PathClickTextView, key: MarkdownAttributedStringBuilder.RenderKey,
                          owner: UUID? = nil, returnedAt: ContinuousClock.Instant = ContinuousClock.now,
                          rowReceipt: PassiveTextPoolRowReceipt? = nil) {
+        insertDetached(view, key: key, owner: owner, returnedAt: returnedAt, rowReceipt: rowReceipt,
+                       sceneAuthorization: nil)
+    }
+
+    /// - Input: detached view, profile and original scene return authorization.
+    /// - Output: none.
+    /// - What: expired/wrong-pool returns are rejected before capacity or bucket mutation.
+    ///   A scoped late return never falls back to anonymous reuse.
+    /// - Dependencies: weak authorization, insertDetached.
+    package func enqueue(_ view: PathClickTextView, key: MarkdownAttributedStringBuilder.RenderKey,
+                         authorization: PassiveTextPoolSceneReturnAuthorization,
+                         returnedAt: ContinuousClock.Instant = ContinuousClock.now,
+                         rowReceipt: PassiveTextPoolRowReceipt? = nil) {
+        guard authorization.isAuthorized(for: self) else {
+            discards += 1
+            return
+        }
+        insertDetached(view, key: key, owner: authorization.ownerID, returnedAt: returnedAt,
+                       rowReceipt: rowReceipt, sceneAuthorization: authorization)
+    }
+
+    /// - Input: already checked owner and optional scoped authorization.
+    /// - Output: none.
+    /// - What: existing shared accounting and physical detach check.
+    /// - Dependencies: available, keyOrder, totalCached.
+    private func insertDetached(
+        _ view: PathClickTextView, key: MarkdownAttributedStringBuilder.RenderKey,
+        owner: UUID?, returnedAt: ContinuousClock.Instant, rowReceipt: PassiveTextPoolRowReceipt?,
+        sceneAuthorization: PassiveTextPoolSceneReturnAuthorization?
+    ) {
         guard view.superview == nil, view.window == nil else {
             discards += 1
             return
@@ -208,7 +281,8 @@ package final class RenderedTextViewPool {
         } else {
             receipt = nil
         }
-        available[bucket, default: []].append(Entry(view: view, returnedAt: returnedAt, rowReceipt: receipt))
+        available[bucket, default: []].append(Entry(sceneAuthorization: sceneAuthorization, view: view,
+                                                     returnedAt: returnedAt, rowReceipt: receipt))
         totalCached += 1
         returns += 1
     }
@@ -266,5 +340,48 @@ package final class RenderedTextViewPool {
             available.removeValue(forKey: firstKey)
             keyOrder.removeFirst()
         }
+    }
+}
+
+/// This token belongs to a genuinely mounted scene, not a selected chat.
+/// A detached layout and its return authorization never own the token.
+@MainActor
+package final class PassiveTextPoolSceneLease {
+    package let ownerID = UUID()
+    fileprivate weak var pool: RenderedTextViewPool?
+    private let onRetire: @Sendable (UUID) -> Void
+
+    fileprivate init(pool: RenderedTextViewPool) {
+        self.pool = pool
+        // A nonisolated deinit reads only immutable Sendable values.
+        // This callback captures the main-actor pool weakly; all cache
+        // mutation happens in a fresh explicitly main-actor task.
+        onRetire = { [weak pool] owner in
+            Task { @MainActor [weak pool] in pool?.retireSceneOwner(owner) }
+        }
+    }
+
+    deinit { onRetire(ownerID) }
+
+    package var returnAuthorization: PassiveTextPoolSceneReturnAuthorization {
+        PassiveTextPoolSceneReturnAuthorization(lease: self)
+    }
+}
+
+/// Keeps the original scene identity but not its lifetime. A late return
+/// fails immediately after lease destruction, even before cleanup runs.
+@MainActor
+package final class PassiveTextPoolSceneReturnAuthorization {
+    package let ownerID: UUID
+    private weak var lease: PassiveTextPoolSceneLease?
+
+    fileprivate init(lease: PassiveTextPoolSceneLease) {
+        ownerID = lease.ownerID
+        self.lease = lease
+    }
+
+    fileprivate func isAuthorized(for pool: RenderedTextViewPool) -> Bool {
+        guard let lease else { return false }
+        return lease.ownerID == ownerID && lease.pool === pool
     }
 }
