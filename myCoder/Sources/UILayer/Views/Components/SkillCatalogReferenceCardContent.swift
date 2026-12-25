@@ -65,6 +65,19 @@ package struct SkillCatalogReferenceCardContent: View {
             Text(verbatim: card.name)
                 .interfaceFont(size: 13, weight: .semibold)
                 .foregroundColor(palette.textPrimary)
+            detailFields
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(palette.surface)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.border, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+
+    // The ordinary resource card and an explicitly opened manual edition
+    // share the exact same detail fields. Its caller owns the visible heading.
+    var detailFields: some View {
+        Group {
             Text(verbatim: card.category ?? AppLocalization.string(.locSkillCatalogNotRecorded, language: language))
                 .interfaceFont(size: 11)
                 .foregroundColor(palette.textMuted)
@@ -90,13 +103,7 @@ package struct SkillCatalogReferenceCardContent: View {
                 SkillCatalogReferenceHistoryContent(card: card, language: language, palette: palette)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(palette.surface)
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.border, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
     }
-
     /// - Input: one already projected manual-only guide edition.
     /// - Output: explicit source type, exact tags and declared author/edit date.
     /// - What: displays no implied installation, compatibility or historical revision.

@@ -77,16 +77,17 @@ package struct SkillCatalogReferenceView: View {
                     .foregroundColor(Color.mimo.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            matchList(page, presentedRevision: state.revision)
+            matchList(page, presentedRevision: state.revision, expandedManualID: state.expandedManualID)
         }
     }
 
     /// - Input: the already calculated page and its display revision.
     /// - Output: match count, empty state or bounded lazy page with navigation.
     /// - What: renders existing results without searching or mutating selection.
-    /// - Dependencies: pageControls and referenceCard.
+    /// - Dependencies: pageControls and SkillCatalogReferenceResultList.
     @ViewBuilder
-    private func matchList(_ page: SkillCatalogManualPage, presentedRevision: UUID) -> some View {
+    private func matchList(_ page: SkillCatalogManualPage, presentedRevision: UUID,
+                           expandedManualID: String?) -> some View {
         Text(verbatim: L.t(.locSkillCatalogMatches).replacingOccurrences(of: "{0}", with: String(page.totalMatches)))
             .interfaceFont(size: 12)
             .foregroundColor(Color.mimo.textMuted)
@@ -96,11 +97,12 @@ package struct SkillCatalogReferenceView: View {
                 .foregroundColor(Color.mimo.textSecondary)
         } else {
             pageControls(page, presentedRevision: presentedRevision)
-            LazyVStack(alignment: .leading, spacing: 8) {
-                ForEach(page.cards) { skill in
-                    referenceCard(skill)
-                }
-            }
+            SkillCatalogReferenceResultList(page: page, presentedRevision: presentedRevision,
+                expandedManualID: expandedManualID, language: LocalizationRuntime.currentLanguage,
+                palette: .current, style: { _, _ in DefaultButtonStyle() },
+                onToggle: { id, revision in
+                    browser?.toggleManualDetail(cardID: id, presentedRevision: revision)
+                })
         }
     }
 
@@ -168,16 +170,6 @@ package struct SkillCatalogReferenceView: View {
             .disabled(page.pageIndex + 1 >= page.pageCount)
         }
         .controlSize(.small)
-    }
-
-    /// - Input: one existing card from the manually browsed reference page.
-    /// - Output: passive card content, using the current window appearance.
-    /// - What: supplies the already available descriptive values and colors.
-    /// - Dependencies: SkillCatalogReferenceCardContent, LocalizationRuntime.
-    private func referenceCard(_ skill: SkillCatalogReferenceCard) -> some View {
-        SkillCatalogReferenceCardContent(
-            card: skill, language: LocalizationRuntime.currentLanguage, palette: .current
-        )
     }
 
     /// - Input: none.
