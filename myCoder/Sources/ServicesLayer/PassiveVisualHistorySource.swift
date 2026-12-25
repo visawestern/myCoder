@@ -242,6 +242,21 @@ package final class PassiveVisualHistorySource: Sendable {
         return .init(opening: current, plan: plan)
     }
 
+    /// - Input: fresh current opening and actual large already-resident raw keys/start.
+    /// - Output: one fresh bounded ordinary page or exact current logical boundary.
+    /// - What: exceptional explicit recovery when a previous epoch cannot
+    ///   authorize continuation. Revalidate the complete resident tail in
+    ///   bounded metadata chunks, not a body reread or automatic retry.
+    /// - Dependencies: exact scene/visit, fresh source and prepared DB epoch.
+    package func recoverOrdinaryNavigation(opening: Opening, currentScope: PassiveVisualHistoryScope,
+                                            residentSuffix: [PassiveVisualHistoryResidentKey],
+                                            residentWindowStart: Int, rowLimit: Int = 40)
+        throws -> PassiveVisualHistoryOrdinaryNavigationPlan? {
+        guard matches(opening: opening, currentScope: currentScope) else { return nil }
+        return try bridge.db.recoverPassiveVisualHistoryOrdinaryNavigation(interval: opening.interval,
+            residentSuffix: residentSuffix, residentWindowStart: residentWindowStart, rowLimit: rowLimit)
+    }
+
     /// - Input: actual local prepared page, exact current raw feed and ordinary navigation receipt.
     /// - Output: true only for the unchanged source/owner and exact preceding rows.
     /// - What: a separately validated native and user-navigation gate must still

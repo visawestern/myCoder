@@ -10,6 +10,34 @@ package struct OrdinaryLatestTenPending {
     package let stamp: PassiveLazyPrependStamp
 }
 
+/// The next independently local input can ask for a new long-tail proof.
+/// A wheel's later settled callback is not a second gesture.
+package struct OrdinaryLatestTenRecoveryInput {
+    private var consumesFirstSettledEdge: Bool
+
+    package init(failedWheel: Bool) {
+        consumesFirstSettledEdge = failedWheel
+    }
+
+    /// - Input: an already exact owner-local native wheel event's phases.
+    /// - Output: only a new non-momentum wheel gesture or discrete wheel input.
+    /// - What: continuing trackpad motion/deceleration cannot revive the denied request.
+    /// - Dependencies: NSEvent scroll phases; clip ownership is checked by the caller.
+    package func permitsWheel(phase: NSEvent.Phase, momentum: NSEvent.Phase) -> Bool {
+        momentum.isEmpty && (phase.isEmpty || phase.contains(.began))
+    }
+
+    /// - Input: a genuine native user-driven-to-idle settled edge.
+    /// - Output: false once if it could still belong to the failed wheel.
+    /// - What: the subsequent edge is a separate user gesture, not layout.
+    /// - Dependencies: ChatScrollSystemSignals user-settled callback.
+    package mutating func permitsSettled() -> Bool {
+        guard consumesFirstSettledEdge else { return true }
+        consumesFirstSettledEdge = false
+        return false
+    }
+}
+
 package struct OrdinaryLatestTenOwnerKey: Equatable {
     let scene: UUID?
     let chat: Data?
@@ -37,6 +65,12 @@ extension ChatPanelView {
     ///   cannot mutate or revoke the newer request.
     /// - Dependencies: one local read ID and exact native page ID.
     package func revokeOrdinaryLatestTenRead(expectedStamp: PassiveLazyPrependStamp? = nil) {
+        // An actual owner change or the still-current lazy branch's teardown
+        // drops its lightweight witness. An older branch cannot clear a new owner's proof.
+        if expectedStamp == nil || expectedStamp == passiveLazyPrepend.registry.stamp {
+            ordinaryLatestTenWitness = nil
+            ordinaryLatestTenRecovery = nil
+        }
         guard let pending = ordinaryLatestTenPending,
               expectedStamp.map({ $0 == pending.stamp }) != false else { return }
         ordinaryLatestTenPending = nil
@@ -74,9 +108,15 @@ extension ChatPanelView {
               workspace.path.utf8.elementsEqual(appState.toolWorkingDirectory.utf8),
               let selected = appState.selectedSession, selected.id.utf8.elementsEqual(chat.utf8),
               !selected.directory.isEmpty, messageStore.visibleWindowStart != nil,
-              (1..<130).contains(messageStore.messages.count),
+              !messageStore.messages.isEmpty,
               messageStore.messages.lazy.filter({ $0.role == .user }).prefix(10).count < 10 else { return false }
-        return ordinaryLatestTenStable(chat: chat, allowOwnPaging: false)
+        let scope = PassiveVisualHistoryScope(owner: stamp.owner, projectRoot: workspace.path,
+            sessionDirectory: selected.directory, hydrationVisitID: stamp.hydrationVisitID,
+            sourceRevision: stamp.sourceRevision)
+        // The initial bounded tail needs the V5 proof. Actual prior receipts
+        // allow new 40-row keyset steps without a total-chain cap.
+        let canProve = messageStore.messages.count < 130 || ordinaryLatestTenWitness?.belongs(to: scope) == true
+        return canProve && ordinaryLatestTenStable(chat: chat, allowOwnPaging: false)
     }
 
     /// - Input: exact actual local chat and this own page's paging status.
@@ -110,7 +150,8 @@ extension ChatPanelView {
             sourceRevision: stamp.sourceRevision)
         return .init(source: source, scope: scope, bridge: bridge,
             rawKeys: PassiveVisualHistorySource.residentKeys(messageStore.messages),
-            windowStart: start, nativeStamp: stamp)
+            windowStart: start, nativeStamp: stamp,
+            witness: ordinaryLatestTenWitness.flatMap { $0.belongs(to: scope) ? $0 : nil })
     }
 
     /// - Input: immutable local capture and whether its own normal read is paging.
@@ -156,7 +197,7 @@ extension ChatPanelView {
                                           stamp: capture.nativeStamp, ledger: passiveScrollRemountLedger)
             // A genuinely local wheel with no realized reading row still
             // belongs to the existing stock-only top-pagination path.
-            if sample == nil { return false }
+            if sample == nil { return ordinaryLatestTenRecovery != nil }
         } else {
             sample = registry.visibleAnchor(stamp: capture.nativeStamp, ledger: passiveScrollRemountLedger)
         }
@@ -169,9 +210,51 @@ extension ChatPanelView {
             nearTop = ChatWindowLogic.shouldLoadOlder(offsetY: sample.offsetY,
                 viewportHeight: sample.viewportHeight, hasMore: true, isLoading: false, isFollowing: false)
         }
-        guard nearTop, let nativeID = passiveLazyPrepend.beginPage() else { return true }
-        beginOrdinaryLatestTenRead(capture: capture, nativeID: nativeID)
+        guard nearTop, permitsOrdinaryLatestTenRecoveryInput(event),
+              let nativeID = passiveLazyPrepend.beginPage() else { return true }
+        beginOrdinaryLatestTenRead(capture: capture, nativeID: nativeID,
+            recover: ordinaryLatestTenRecovery != nil, startedByWheel: event != nil)
         return true
+    }
+
+    /// - Input: an exact same-window visible reading gesture near the top.
+    /// - Output: whether it can independently request a fresh long-tail proof.
+    /// - What: a still-pending/rejected wheel's continuation or first settle
+    ///   never starts another read; ordinary non-recovery paging is unchanged.
+    /// - Dependencies: native membership and a genuine user-settled edge.
+    private func permitsOrdinaryLatestTenRecoveryInput(_ event: NSEvent?) -> Bool {
+        guard var recovery = ordinaryLatestTenRecovery else { return true }
+        if let event { return recovery.permitsWheel(phase: event.phase, momentum: event.momentumPhase) }
+        let allowed = recovery.permitsSettled()
+        if !allowed { ordinaryLatestTenRecovery = recovery }
+        return allowed
+    }
+
+    /// - Input: the real strict local apply result for this exact pending read.
+    /// - Output: retain at most its latest lightweight metadata witness.
+    /// - What: drop it once all ten user anchors are resident; failed or stale
+    ///   reads cannot replace the witness for another publication.
+    /// - Dependencies: actual committed apply and the current owner-bound request.
+    private func retainOrdinaryLatestTenWitness(_ result: PassiveOrdinaryLatestTenNavigation.ApplyResult, readID: UUID) {
+        guard result.applied, ordinaryLatestTenPending?.id == readID else { return }
+        let needsMore = messageStore.messages.lazy.filter({ $0.role == .user }).prefix(10).count < 10
+        ordinaryLatestTenWitness = needsMore ? result.witness : nil
+        ordinaryLatestTenRecovery = nil
+    }
+
+    /// - Input: a completed exact read that returned no predecessor page.
+    /// - Output: either a proven boundary, a later bootstrap, or a pending explicit recovery.
+    /// - What: denial never falls through to stock on this gesture. A long
+    ///   previous witness may only be re-proven after separate genuine local input.
+    /// - Dependencies: current exact native request and source result.
+    private func finishOrdinaryLatestTenReadWithoutPage(beyondBoundary: Bool, residentCount: Int, startedByWheel: Bool) {
+        if beyondBoundary || residentCount < 130 {
+            ordinaryLatestTenWitness = nil
+            ordinaryLatestTenRecovery = nil
+        } else {
+            ordinaryLatestTenRecovery = .init(failedWheel: startedByWheel)
+        }
+        if beyondBoundary { loadOlderPage() }
     }
 
     /// - Input: exact user-owned native page reservation and bounded local capture.
@@ -179,7 +262,8 @@ extension ChatPanelView {
     /// - What: no read-only sheet/row, no hidden payload reread, no automatic
     ///   action. Only a verified resident boundary resumes ordinary beyond-boundary paging.
     /// - Dependencies: exact live scene, source epoch and native pre-apply gate.
-    private func beginOrdinaryLatestTenRead(capture: PassiveOrdinaryLatestTenNavigation.Capture, nativeID: UUID) {
+    private func beginOrdinaryLatestTenRead(capture: PassiveOrdinaryLatestTenNavigation.Capture, nativeID: UUID,
+                                          recover: Bool, startedByWheel: Bool) {
         let readID = UUID()
         ordinaryLatestTenPending = .init(id: readID, nativeID: nativeID, stamp: capture.nativeStamp)
         let runtime = passiveLazyPrepend
@@ -187,9 +271,11 @@ extension ChatPanelView {
         let scope = capture.scope
         let keys = capture.rawKeys
         let start = capture.windowStart
+        let witness = capture.witness
         Task { @MainActor in
             let read = Task.detached(priority: .utility) {
-                PassiveOrdinaryLatestTenNavigation.prepare(source: source, scope: scope, rawKeys: keys, start: start)
+                PassiveOrdinaryLatestTenNavigation.prepare(source: source, scope: scope, rawKeys: keys,
+                    start: start, witness: witness, recover: recover)
             }
             let result = await withTaskCancellationHandler { await read.value } onCancel: { read.cancel() }
             guard ordinaryLatestTenPending?.id == readID else {
@@ -203,10 +289,11 @@ extension ChatPanelView {
                 return
             }
             if let result, case let .preceding(receipt) = result.navigation {
-                _ = await PassiveOrdinaryLatestTenNavigation.apply(result, receipt: receipt, capture: capture,
+                let applied = await PassiveOrdinaryLatestTenNavigation.apply(result, receipt: receipt, capture: capture,
                     store: messageStore, native: runtime, requestID: nativeID, isCurrent: {
                         ordinaryLatestTenPending?.id == readID && ordinaryLatestTenCaptureIsCurrent(capture, allowOwnPaging: $0)
                     })
+                retainOrdinaryLatestTenWitness(applied, readID: readID)
             } else {
                 // Only the proven resident latest-ten boundary authorizes
                 // returning to ordinary paging beyond it. A nil/stale metadata
@@ -219,7 +306,8 @@ extension ChatPanelView {
                 }
                 runtime.finishPage(requestID: nativeID, applied: false)
                 ordinaryLatestTenPending = nil
-                if beyondBoundary { loadOlderPage() }
+                finishOrdinaryLatestTenReadWithoutPage(beyondBoundary: beyondBoundary,
+                    residentCount: keys.count, startedByWheel: startedByWheel)
             }
         }
     }

@@ -154,6 +154,61 @@ struct PassiveOrdinaryNavigationSourceTests {
         #expect(try db.countMessages(sessionId: seedScope.owner.chatID) == 216)
     }
 
+    @Test("A stale large local frontier is denied, then explicit fresh proof admits one exact real page")
+    @MainActor
+    func recoverActualStorePage() async throws {
+        let (db, bridge, source, seedScope, expectedIDs) = try fixture(inert: true, lastReplyCount: 180)
+        let writer = StreamingMessageWriter(write: { _, _ in Issue.record("Unexpected synthetic writer") })
+        let store = MessageStore(streamingWriter: writer, bridge: bridge,
+            initialRenderAppearance: (Color(red: 0, green: 0, blue: 0), false))
+        store.loadFromDatabase(sessionId: seedScope.owner.chatID, limit: 60)
+        store.loadedSessionID = seedScope.owner.chatID
+        store.isPinnedToBottom = false
+        let probe = GateProbe()
+        store.onWillPrependOlder = { probe.stock += 1 }
+        let scope = currentScope(seedScope, store: store)
+        let opening = try #require(try source.open(scope: scope))
+        let initialStart = try #require(store.visibleWindowStart)
+        let first = try preceding(source, opening: opening, scope: scope, resident: store.messages, start: initialStart)
+        let addedFirst = await applyOrdinaryPage(store, source: source, scope: scope, opening: opening,
+                                                 receipt: first, probe: probe)
+        try #require(addedFirst)
+        let secondScope = currentScope(seedScope, store: store)
+        let secondStart = try #require(store.visibleWindowStart)
+        let next = try #require(try source.resumeOrdinaryNavigation(opening: opening, currentScope: secondScope,
+            previousReceipt: first, residentSuffix: PassiveVisualHistorySource.residentKeys(store.messages),
+            residentWindowStart: secondStart))
+        guard case .preceding(let second) = next.plan else {
+            Issue.record("Missing actual second receipt before stale recovery")
+            return
+        }
+        let addedSecond = await applyOrdinaryPage(store, source: source, scope: secondScope, opening: next.opening,
+                                                  receipt: second, probe: probe)
+        try #require(addedSecond && store.messages.count == 140)
+        let start = try #require(store.visibleWindowStart)
+        let resident = store.messages.map(\.id), keys = PassiveVisualHistorySource.residentKeys(store.messages)
+        try db.insertMessage(id: "foreign-epoch-change", sessionId: "foreign", role: "assistant", content: "synthetic")
+        let freshScope = currentScope(seedScope, store: store)
+        #expect(try source.resumeOrdinaryNavigation(opening: next.opening, currentScope: freshScope,
+            previousReceipt: second, residentSuffix: keys, residentWindowStart: start) == nil)
+        #expect(store.messages.map(\.id) == resident && store.visibleWindowStart == start)
+        let fresh = try #require(try source.open(scope: freshScope))
+        let recovered = try #require(try source.recoverOrdinaryNavigation(opening: fresh,
+            currentScope: freshScope, residentSuffix: keys, residentWindowStart: start))
+        guard case .preceding(let restored) = recovered else {
+            Issue.record("Fresh exact large-tail proof must admit a bounded receipt")
+            return
+        }
+        try await rejectContinuedStorePage(store, source: source, scope: freshScope, opening: fresh,
+                                          receipt: restored, probe: probe)
+        let addedRecovered = await applyOrdinaryPage(store, source: source, scope: freshScope, opening: fresh,
+                                                     receipt: restored, probe: probe)
+        try #require(addedRecovered)
+        #expect(store.messages.count == 180 && exactIDs(store.messages.map(\.id), Array(expectedIDs.suffix(180))))
+        #expect(probe.authorized == 4 && probe.native == 4 && probe.stock == 0 && !store.isPagingOlder)
+        #expect(try db.countMessages(sessionId: seedScope.owner.chatID) == 216)
+    }
+
     private func rejectChangedContinuationScope(
         _ source: PassiveVisualHistorySource, bridge: DatabaseBridge, opening: PassiveVisualHistorySource.Opening,
         receipt: PassiveVisualHistoryOrdinaryNavigationReceipt, currentScope: PassiveVisualHistoryScope,

@@ -47,14 +47,17 @@ fileprivate final class LatestTenNativeFixture {
     let runtime: PassiveLazyPrependRuntime
     let ledger: PassiveChatRemountLedger
     let expected: [String]
+    let useWitness: Bool
     var feed: ChatFeedSnapshot
     var publication: PassiveLazyPrependRuntime.Publication
     @ObservationIgnored var sourceRevision = UUID()
+    @ObservationIgnored var witness: PassiveOrdinaryLatestTenNavigation.Witness?
     @ObservationIgnored var proxyCount = 0
     @ObservationIgnored var stockHookCount = 0
     @ObservationIgnored var subscription: AnyCancellable?
 
-    init() throws {
+    init(lastReplies: Int = 80, useWitness: Bool = false) throws {
+        self.useWitness = useWitness
         let db = DatabaseManager.createInMemory()
         let sql = try #require(db.db)
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("ordinary-latest-ten-\(UUID())")
@@ -67,11 +70,11 @@ fileprivate final class LatestTenNativeFixture {
             let request = "u\(index)"
             try db.insertMessage(id: request, sessionId: chat, role: "user", content: "Saved question \(index)")
             var ids = [request]
-            let replies = index == 12 ? 80 : (index == 10 ? 0 : 2)
+            let replies = index == 12 ? lastReplies : (index == 10 ? 0 : 2)
             for reply in 0..<replies {
                 let id = "\(request)-a\(reply)"
                 let stopped = index == 9 && reply == 1
-                let unfinished = index == 12 && reply == 79
+                let unfinished = index == 12 && reply == lastReplies - 1
                 try db.insertMessage(id: id, sessionId: chat, role: "assistant",
                     content: index == 8 && reply == 1 ? "Synthetic failure" : "Saved answer \(reply)",
                     metadata: stopped ? "{\"wasInterrupted\":true}" : nil, isFinished: !unfinished)
@@ -130,21 +133,36 @@ fileprivate final class LatestTenNativeFixture {
             sessionDirectory: self.scope.projectRoot, hydrationVisitID: store.partsHydrationVisitID, sourceRevision: sourceRevision)
         return .init(source: source, scope: scope, bridge: bridge,
                      rawKeys: PassiveVisualHistorySource.residentKeys(store.messages),
-                     windowStart: start, nativeStamp: publication.stamp)
+                     windowStart: start, nativeStamp: publication.stamp,
+                     witness: useWitness ? witness : nil)
     }
 
-    func prepare(_ current: PassiveOrdinaryLatestTenNavigation.Capture) async -> PassiveOrdinaryLatestTenNavigation.Plan? {
-        let source = current.source, scope = current.scope, keys = current.rawKeys, start = current.windowStart
+    func prepare(_ current: PassiveOrdinaryLatestTenNavigation.Capture,
+                 replacingKeys: [PassiveVisualHistoryResidentKey]? = nil,
+                 recover: Bool = false) async -> PassiveOrdinaryLatestTenNavigation.Plan? {
+        let source = current.source, scope = current.scope, keys = replacingKeys ?? current.rawKeys, start = current.windowStart
+        let witness = current.witness
         return await Task.detached {
-            PassiveOrdinaryLatestTenNavigation.prepare(source: source, scope: scope, rawKeys: keys, start: start)
+            PassiveOrdinaryLatestTenNavigation.prepare(source: source, scope: scope, rawKeys: keys,
+                start: start, witness: witness, recover: recover)
         }.value
+    }
+
+    func writeUnrelatedEpochChange() throws {
+        let sql = try #require(database.db)
+        // This is the private in-memory fixture only. The other saved chat
+        // changes the conservative write epoch without changing this tail.
+        try sql.execute("PRAGMA query_only = OFF")
+        try database.insertSession(id: "other-chat", projectId: "fixture", title: "Other", directory: scope.projectRoot)
+        try database.insertMessage(id: "other-row", sessionId: "other-chat", role: "user", content: "Other chat")
+        try sql.execute("PRAGMA query_only = ON")
     }
 
     func apply(_ plan: PassiveOrdinaryLatestTenNavigation.Plan, capture: PassiveOrdinaryLatestTenNavigation.Capture,
                requestID: UUID, beforeAuthorization: @escaping @MainActor () -> Void = {}) async -> Bool {
         guard case let .preceding(receipt) = plan.navigation else { return false }
         var checked = false
-        let applied = await PassiveOrdinaryLatestTenNavigation.apply(plan, receipt: receipt, capture: capture,
+        let result = await PassiveOrdinaryLatestTenNavigation.apply(plan, receipt: receipt, capture: capture,
             store: store, native: runtime, requestID: requestID, isCurrent: { [self] allowPaging in
                 if allowPaging && !checked {
                     checked = true
@@ -155,7 +173,8 @@ fileprivate final class LatestTenNativeFixture {
                     && store.visibleWindowStart == capture.windowStart
                     && PassiveVisualHistorySource.residentKeys(store.messages) == capture.rawKeys
             })
-        if applied {
+        if result.applied {
+            witness = result.witness
             let raw = store.messages
             let next = ChatFeedRenderLogic.snapshot(from: raw)
             if let staged = runtime.stageBody(scope: scope, sourceRevision: sourceRevision, rawIDs: raw.map(\.id),
@@ -164,7 +183,7 @@ fileprivate final class LatestTenNativeFixture {
             }
             feed = next
         }
-        return applied
+        return result.applied
     }
 }
 
@@ -245,29 +264,101 @@ extension NativePassiveEagerRevealControllerTests {
         #expect(fixture.database.isInMemory && scrolls(in: mount.host).first === scroll)
     }
 
+    @Test("A stale long-page wheel cannot recover on its old motion or first settle")
+    func ordinaryLatestTenRecoveryInputEdges() {
+        var wheel = OrdinaryLatestTenRecoveryInput(failedWheel: true)
+        #expect(!wheel.permitsWheel(phase: .changed, momentum: []))
+        #expect(!wheel.permitsWheel(phase: [], momentum: .changed))
+        #expect(wheel.permitsWheel(phase: .began, momentum: []))
+        #expect(wheel.permitsWheel(phase: [], momentum: []))
+        let firstWheelSettle = wheel.permitsSettled()
+        let nextWheelSettle = wheel.permitsSettled()
+        #expect(!firstWheelSettle)
+        #expect(nextWheelSettle)
+        var settled = OrdinaryLatestTenRecoveryInput(failedWheel: false)
+        let nextSettled = settled.permitsSettled()
+        #expect(nextSettled)
+    }
+
+    @Test("Ordinary native continuation recovers a stale epoch and restores 60→100→140→180→206")
+    func nativeOrdinaryLatestTenLongContinuation() async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        try #require(!NSScreen.screens.isEmpty)
+        let fixture = try LatestTenNativeFixture(lastReplies: 180, useWitness: true)
+        let mount = Mount(LatestTenNativeContent(fixture: fixture))
+        let stock = ChatScrollBridge.shared
+        stock.detach()
+        defer { fixture.subscription?.cancel(); fixture.runtime.suspend(); stock.detach(); mount.close() }
+        let raw = fixture.store.messages
+        try #require(raw.count == 60 && fixture.expected.count == 206)
+        _ = try await settled(mount, rowID: "u12-a179") { $0.rowVisible }
+        let scroll = try #require(scrolls(in: mount.host).first)
+        let document = try #require(scroll.documentView)
+        stock.attach(from: document)
+        try await performLatestTenPage(fixture, mount: mount, scroll: scroll, expectedCount: 100, denyFirst: false)
+        try await performLatestTenPage(fixture, mount: mount, scroll: scroll, expectedCount: 140, denyFirst: false)
+        let current = try fixture.navigationCapture()
+        try #require(current.witness != nil)
+        var wrongKeys = current.rawKeys
+        let middle = wrongKeys.count / 2
+        wrongKeys[middle] = .init(id: "synthetic-wrong-middle", role: wrongKeys[middle].role)
+        let wrongPlan = await fixture.prepare(current, replacingKeys: wrongKeys)
+        #expect(wrongPlan == nil)
+        #expect(fixture.store.messages.map(\.id) == current.rawKeys.map(\.id))
+        #expect(fixture.proxyCount == 2 && fixture.stockHookCount == 0)
+        try fixture.writeUnrelatedEpochChange()
+        let stalePlan = await fixture.prepare(current)
+        #expect(stalePlan == nil)
+        #expect(fixture.store.messages.map(\.id) == current.rawKeys.map(\.id))
+        // A separate actual local movement can now recover that unchanged
+        // persisted tail, but the one-pixel veto still applies beyond 130.
+        try await performLatestTenPage(fixture, mount: mount, scroll: scroll,
+            expectedCount: 180, denyFirst: true, recover: true)
+        try await performLatestTenPage(fixture, mount: mount, scroll: scroll, expectedCount: 206, denyFirst: false)
+        #expect(fixture.store.messages.map(\.id) == fixture.expected)
+        #expect(fixture.store.messages.filter { $0.role == .user }.count == 10)
+        #expect(fixture.store.messages.first?.id == "u3")
+        let retained = Array(fixture.store.messages.suffix(raw.count))
+        #expect(retained.map(\.id) == raw.map(\.id))
+        #expect(retained.map { MessageEditLogic.canEdit($0) } == raw.map { MessageEditLogic.canEdit($0) })
+        #expect(retained.map { MessageEditLogic.canResend($0) } == raw.map { MessageEditLogic.canResend($0) })
+        let final = try fixture.navigationCapture()
+        let prepared = await fixture.prepare(final)
+        let plan = try #require(prepared)
+        guard case .complete(let first) = plan.navigation else {
+            Issue.record("Greater-than-130 latest-ten boundary must be fully resident")
+            return
+        }
+        #expect(first == 0 && fixture.proxyCount == 4 && fixture.stockHookCount == 0)
+        #expect(stock.prependAnchor == nil && stock.prependRowAnchor == nil)
+        #expect(fixture.database.isInMemory && scrolls(in: mount.host).first === scroll)
+    }
+
     private func performLatestTenPage(_ fixture: LatestTenNativeFixture, mount: Mount, scroll: NSScrollView,
-                                      expectedCount: Int, denyFirst: Bool) async throws {
+                                      expectedCount: Int, denyFirst: Bool, recover: Bool = false) async throws {
         let old = try await latestTenReadingAnchor(fixture, mount: mount, scroll: scroll)
         if denyFirst {
             try checkLatestTenOwnedWheel(fixture, mount: mount, scroll: scroll)
             let raw = fixture.store.messages.map(\.id)
+            let priorProxies = fixture.proxyCount
             let capture = try fixture.navigationCapture()
             let request = try #require(fixture.runtime.beginPage())
-            let prepared = await fixture.prepare(capture)
+            let prepared = await fixture.prepare(capture, recover: recover)
             let plan = try #require(prepared)
             let denied = await fixture.apply(plan, capture: capture, requestID: request) {
                 do { try self.move(scroll, from: old.offsetY, to: old.offsetY + 1 / old.scale) }
                 catch { Issue.record("Synthetic native one-pixel input failed: \(error)") }
             }
             #expect(!denied && fixture.store.messages.map(\.id) == raw)
-            #expect(fixture.proxyCount == 0 && fixture.stockHookCount == 0)
+            #expect(fixture.proxyCount == priorProxies && fixture.stockHookCount == 0)
             let moved = try #require(fixture.runtime.registry.visibleAnchor(stamp: fixture.publication.stamp, ledger: fixture.ledger))
             #expect(abs(moved.offsetY - old.offsetY - 1 / old.scale) < 0.01)
         }
         let anchor = try await latestTenReadingAnchor(fixture, mount: mount, scroll: scroll)
         let capture = try fixture.navigationCapture()
         let request = try #require(fixture.runtime.beginPage())
-        let prepared = await fixture.prepare(capture)
+        let prepared = await fixture.prepare(capture, recover: recover)
         let plan = try #require(prepared)
         let beforeProxy = fixture.proxyCount
         let applied = await fixture.apply(plan, capture: capture, requestID: request)
