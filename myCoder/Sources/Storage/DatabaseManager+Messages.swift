@@ -2,6 +2,24 @@ import Foundation
 import SQLite
 import MyCoderCore
 
+/// Positions supplied by the same bounded, session-owned SELECT that loaded
+/// the canonical opening messages. No history payload, cursor, success claim,
+/// or native viewport authority survives in this value.
+package struct LocalPassiveOpeningTailWitness: Equatable, Sendable {
+    package let sessionID: String
+    package let limit: Int
+    package let positions: [LocalDisplayHistoryPosition]
+    package let databaseGeneration: DatabaseStartupReadReceipt
+
+    fileprivate init(sessionID: String, limit: Int, positions: [LocalDisplayHistoryPosition],
+                     databaseGeneration: DatabaseStartupReadReceipt) {
+        self.sessionID = sessionID
+        self.limit = limit
+        self.positions = positions
+        self.databaseGeneration = databaseGeneration
+    }
+}
+
 extension DatabaseManager {
     // MARK: - Message Operations
     
@@ -152,44 +170,96 @@ extension DatabaseManager {
         return Array(try readMessageRows(sessionId: sessionId, limit: take, offset: 0, newestFirst: true).reversed())
     }
 
+    /// - Input: one positive bounded local opening tail.
+    /// - Output: the same message records plus optional exact positional witness.
+    /// - What: one SELECT in the existing order, explicitly including rowid;
+    ///   the witness derives from those rows, not a follow-up query.
+    /// - Dependencies: messageRowsQuery, decodeMessageRow.
+    package func readPassiveOpeningTailRecords(sessionID: String, take: Int) throws
+        -> (records: [MessageRecord], witness: LocalPassiveOpeningTailWitness?) {
+        guard take > 0 else { return ([], nil) }
+        guard let db else { throw DatabaseError.notInitialized }
+        let databaseGeneration = preparedReceipt(for: db)
+        let query = messageRowsQuery(sessionID: sessionID, limit: take, offset: 0, newestFirst: true)
+            .select(messageRowID, messageId, messageSessionId, messageRole, messageContent,
+                    messageCreatedAt, messageReasoning, messageIsFinished, messageModelId,
+                    messageProviderId, messagePromptTokens, messageCompletionTokens, messageCostUsd,
+                    messageMetadata)
+        let rows = try SQLiteSafeQuery.rows(db.prepareRowIterator(query))
+        var records: [MessageRecord] = []
+        var positions: [LocalDisplayHistoryPosition] = []
+        records.reserveCapacity(rows.count)
+        positions.reserveCapacity(rows.count)
+        for row in rows.reversed() {
+            let record = decodeMessageRow(row)
+            records.append(record)
+            positions.append(.init(id: record.id, createdAt: row[messageCreatedAt], rowID: row[messageRowID]))
+        }
+        guard let databaseGeneration, preparedReceipt(for: db) == databaseGeneration,
+              take <= 250, !positions.isEmpty, positions.count <= take,
+              records.allSatisfy({ record in
+                  record.sessionId.utf8.elementsEqual(sessionID.utf8)
+                      && ["user", "assistant", "system"].contains(where: { record.role.utf8.elementsEqual($0.utf8) })
+              }),
+              positions.allSatisfy({ !$0.id.isEmpty }),
+              Set(positions.map(\.id)).count == positions.count,
+              zip(positions, positions.dropFirst()).allSatisfy({
+                  $0.0.createdAt < $0.1.createdAt ||
+                      ($0.0.createdAt == $0.1.createdAt && $0.0.rowID < $0.1.rowID)
+              }) else { return (records, nil) }
+        return (records, .init(sessionID: sessionID, limit: take, positions: positions,
+                               databaseGeneration: databaseGeneration))
+    }
+
     /// - Input: id сессии, окно чтения и направление обхода индекса.
     /// - Output: строки в порядке SQL-запроса.
     /// - What: оба направления используют один полный порядок created_at+rowid.
-    /// - Dependencies: `db`, `messages`, `DatabaseError`.
+    /// - Dependencies: db, messages, DatabaseError.
     private func readMessageRows(sessionId: String, limit: Int?, offset: Int, newestFirst: Bool) throws -> [MessageRecord] {
-        guard let db = db else { throw DatabaseError.notInitialized }
-        
+        guard let db else { throw DatabaseError.notInitialized }
+        let query = messageRowsQuery(sessionID: sessionId, limit: limit, offset: offset, newestFirst: newestFirst)
+        return try SQLiteSafeQuery.rows(db.prepareRowIterator(query)).map(decodeMessageRow)
+    }
+
+    /// - Input: owned session, optional bounded limit, offset and direction.
+    /// - Output: the existing ordered message query, without executing it.
+    /// - What: passive opening adds rowid to its projection only; default SELECT * remains.
+    /// - Dependencies: message table and stable created_at/rowid order.
+    private func messageRowsQuery(sessionID: String, limit: Int?, offset: Int, newestFirst: Bool) -> Table {
         // created_at has one-second resolution; rowid keeps messages saved in
         // the same second in insertion order. Every paging query must use this
         // exact total order or a window boundary can skip a row.
-        var query = messages.filter(messageSessionId == sessionId)
+        var query = messages.filter(messageSessionId == sessionID)
             .order(newestFirst ? messageCreatedAt.desc : messageCreatedAt.asc,
                    newestFirst ? messageRowID.desc : messageRowID.asc)
-        if let limit = limit {
+        if let limit {
             query = newestFirst ? query.limit(limit) : query.limit(limit, offset: offset)
         }
-        
-        var results: [MessageRecord] = []
-        for row in try SQLiteSafeQuery.rows(db.prepareRowIterator(query)) {
-            results.append(MessageRecord(
-                id: row[messageId],
-                sessionId: row[messageSessionId],
-                role: row[messageRole],
-                content: row[messageContent],
-                createdAt: Date(timeIntervalSince1970: TimeInterval(row[messageCreatedAt])),
-                reasoning: row[messageReasoning],
-                isFinished: row[messageIsFinished],
-                modelId: row[messageModelId],
-                providerId: row[messageProviderId],
-                promptTokens: row[messagePromptTokens].map { Int($0) },
-                completionTokens: row[messageCompletionTokens].map { Int($0) },
-                costUsd: row[messageCostUsd],
-                metadata: row[messageMetadata]
-            ))
-        }
-        return results
+        return query
     }
-    
+
+    /// - Input: one existing typed SQLite message row.
+    /// - Output: the identical canonical message record for either local reader.
+    /// - What: preserves all record fields without further SQL or interpretation.
+    /// - Dependencies: existing message column expressions.
+    private func decodeMessageRow(_ row: Row) -> MessageRecord {
+        MessageRecord(
+            id: row[messageId],
+            sessionId: row[messageSessionId],
+            role: row[messageRole],
+            content: row[messageContent],
+            createdAt: Date(timeIntervalSince1970: TimeInterval(row[messageCreatedAt])),
+            reasoning: row[messageReasoning],
+            isFinished: row[messageIsFinished],
+            modelId: row[messageModelId],
+            providerId: row[messageProviderId],
+            promptTokens: row[messagePromptTokens].map { Int($0) },
+            completionTokens: row[messageCompletionTokens].map { Int($0) },
+            costUsd: row[messageCostUsd],
+            metadata: row[messageMetadata]
+        )
+    }
+
     /// - Input: id, сообщение, тип, контент, tool-поля, порядок.
     /// - Output: нет.
     /// - What: вставляет часть сообщения.

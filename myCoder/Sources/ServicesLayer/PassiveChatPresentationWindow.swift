@@ -1,5 +1,6 @@
 import Foundation
 import MyCoderCore
+import MyCoderStorage
 
 /// A UI-only window over an already canonical, transformed feed. A request
 /// group is structural: user row + all following displayed rows up to the
@@ -23,6 +24,9 @@ package struct PassiveChatPresentationWindow {
         package let exactStoredSuffixConfirmed: Bool
         package let confirmedBottom: Bool
         package let searchingOrSeeking: Bool
+        private var freshOpeningConfirmed = false
+
+        fileprivate var permitsInitialPresentation: Bool { confirmedBottom || freshOpeningConfirmed }
 
         // Internal fixture initializer. Production must consume a validated
         // full-tail receipt, never manufacture proof from arbitrary IDs.
@@ -65,6 +69,37 @@ package struct PassiveChatPresentationWindow {
                             retainedDisplayIDs: Array(ids.dropFirst(hidden.count)),
                             protectedDisplayIDs: protectedDisplayIDs, exactStoredSuffixConfirmed: true,
                             confirmedBottom: confirmedBottom, searchingOrSeeking: searchingOrSeeking)
+        }
+
+        /// - Input: separately typed one-shot fresh-opening proof and its current scope.
+        /// - Output: initial passive evidence, explicitly without physical bottom confirmation.
+        /// - What: exact opening/source/DB generation/IDs; never infer a viewport.
+        /// - Dependencies: PassiveFreshOpeningIntent.Proof.
+        package static func validatedFreshOpening(
+            proof: PassiveFreshOpeningIntent.Proof, canonical: ChatFeedSnapshot,
+            scope: PassiveFreshOpeningIntent.Scope, sourceRevision: UUID,
+            databaseGeneration: DatabaseStartupReadReceipt
+        ) -> Evidence? {
+            let coverage = proof.coverage
+            let ids = canonical.messages.map(\.id)
+            let anchors = canonical.messages.lazy.filter { $0.role == .user }.map(\.id)
+                .suffix(PassiveChatPresentationWindow.structuralRequestLimit)
+            let hidden = coverage.hiddenDisplayedIDs
+            guard PassiveFreshOpeningIntent.sameScope(proof.scope, scope),
+                  proof.sourceRevision == sourceRevision, proof.databaseGeneration == databaseGeneration,
+                  coverage.owner == scope.owner,
+                  coverage.projectRoot.utf8.elementsEqual(scope.projectRoot.utf8),
+                  coverage.revision == sourceRevision,
+                  exactIDs(coverage.canonicalDisplayedIDs, ids), !hidden.isEmpty, hidden.count < ids.count,
+                  exactIDs(hidden, Array(ids.prefix(hidden.count))),
+                  anchors.count == PassiveChatPresentationWindow.structuralRequestLimit,
+                  exactIDs(coverage.latestUserAnchors.map(\.id), Array(anchors)) else { return nil }
+            var evidence = Evidence(owner: scope.owner, canonicalDisplayIDs: ids,
+                                    retainedDisplayIDs: Array(ids.dropFirst(hidden.count)),
+                                    protectedDisplayIDs: [], exactStoredSuffixConfirmed: true,
+                                    confirmedBottom: false, searchingOrSeeking: false)
+            evidence.freshOpeningConfirmed = true
+            return evidence
         }
 
         /// - Input: two ID lists.
@@ -304,7 +339,7 @@ package struct PassiveChatPresentationWindow {
                                    evidence: Evidence, initial: Bool) -> Candidate {
         guard exact,
               evidence.exactStoredSuffixConfirmed, !evidence.searchingOrSeeking,
-              !initial || evidence.confirmedBottom, ids == evidence.canonicalDisplayIDs,
+              !initial || evidence.permitsInitialPresentation, ids == evidence.canonicalDisplayIDs,
               canonical.separators.count == ids.count, canonical.messages.last?.id == canonical.lastMessageID,
               let first = canonical.messages.first, first.role == .user,
               !evidence.retainedDisplayIDs.isEmpty,

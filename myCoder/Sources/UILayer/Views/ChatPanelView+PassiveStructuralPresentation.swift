@@ -49,6 +49,7 @@ extension ChatPanelView {
         let runtime = passiveStructuralRuntime
         let scope = structuralScope(capture: capture)
         runtime.enter(scope)
+        noteFreshOrdinaryBody(canonical: canonical, scope: scope)
         guard let scope, structuralEligible(canonical) else {
             if runtime.desired != nil || runtime.window != nil || runtime.expectedCorrection != nil {
                 runtime.anchor.invalidateFrames()
@@ -163,12 +164,14 @@ extension ChatPanelView {
         guard let stamp, stamp.layoutRevision == runtime.sourceRevision,
               let desired = runtime.desired, desired.stamp == stamp, desired.ids == ids else { return }
         guard runtime.anchor.publishFrames(packets, stamp: stamp, presentedIDs: ids) else {
+            if rejectUnacknowledgedFreshOpening(stamp: stamp) { return }
             if runtime.expectedCorrection == stamp || runtime.provisionalInitialTrim == stamp {
                 restoreAfterFailedStructuralCorrection(publication: desired)
             }
             return
         }
         runtime.published = desired
+        guard acknowledgeFreshInitialPublication(desired) else { return }
         let correctionAccepted = runtime.anchor.completeIfPublished()
         if runtime.expectedCorrection == stamp || runtime.provisionalInitialTrim == stamp {
             if correctionAccepted {
@@ -201,7 +204,7 @@ extension ChatPanelView {
     /// - Output: canonical rows exposed or already present.
     /// - What: fail open, use fresh away-reader anchor only when valid, never force a tail pin.
     /// - Dependencies: runtime correction authority and native controller.
-    private func restoreAfterFailedStructuralCorrection(publication: PassiveStructuralPanelRuntime.Publication) {
+    package func restoreAfterFailedStructuralCorrection(publication: PassiveStructuralPanelRuntime.Publication) {
         let runtime = passiveStructuralRuntime
         let canonicalIDs = runtime.window?.canonicalIDs ?? publication.ids
         runtime.anchor.cancel()
@@ -505,6 +508,7 @@ extension ChatPanelView {
         runtime.lastObservedBridgeInput = ChatScrollBridge.shared.lastUserScrollAt
         runtime.observedLiveScroll = ChatScrollBridge.shared.isLiveScrolling
         let transitionPending = runtime.provisionalInitialTrim != nil || runtime.expectedCorrection != nil
+            || runtime.freshInitialStamp != nil
         if !runtime.interacted || runtime.window != nil || transitionPending || runtime.pendingNavigation != nil {
             runtime.noteInteraction()
         }

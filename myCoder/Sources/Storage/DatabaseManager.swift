@@ -61,6 +61,17 @@ package final class DatabaseManager: @unchecked Sendable {
     package var startupReadReceipt: DatabaseStartupReadReceipt? {
         connectionLock.withLock { startupReadReceiptStorage }
     }
+
+    /// - Input: exact connection captured by the caller.
+    /// - Output: its prepared generation or nil on substitution/unprepared identity.
+    /// - What: read identity and receipt atomically, without SQL or connection mutation.
+    /// - Dependencies: existing connectionLock and startupReadReceiptStorage.
+    func preparedReceipt(for connection: Connection) -> DatabaseStartupReadReceipt? {
+        connectionLock.withLock {
+            guard connectionStorage === connection else { return nil }
+            return startupReadReceiptStorage
+        }
+    }
     package let dbPath: String
     package let isInMemory: Bool
     package let queue = DispatchQueue(label: "com.mimo.database", qos: .userInitiated)

@@ -7,6 +7,8 @@ extension ChatPanelView {
     ///   сохранённые строки видны до ответа существующего MiMo HTTP API.
     /// - Dependencies: CachedOpeningHistory, MimoServeClient, MessageStore.
     package func loadSessionMessages(sessionID: String) {
+        let previousVisitID = messageStore.partsHydrationVisitID
+        passiveStructuralRuntime.cancelFreshOpening()
         let openingID = messageStore.beginOpeningHistory(sessionID: sessionID) {
             chatRowFrames = [:]
             currentUserMessageID = nil
@@ -18,19 +20,33 @@ extension ChatPanelView {
         let client = appState.mimoClient
         let providerID = appState.selectedProviderID
         messageStore.openingHistory = Task { @MainActor in
+            var freshCompletion: PassiveStructuralPanelRuntime.CompletedFreshRead?
             defer {
                 if messageStore.openingHistoryID == openingID {
+                    let owned = ownsOpeningHistory(openingID, sessionID: sessionID)
                     messageStore.openingHistoryID = nil
                     messageStore.openingHistory = nil
                     messageStore.loadingSessionID = nil
+                    if owned, let freshCompletion {
+                        completePassiveFreshOpening(freshCompletion.request, result: freshCompletion.result)
+                    }
                 }
             }
             appState.scheduleGitRefresh(sessionID: sessionID)
             await historyOpening.read(
                 isCurrent: { ownsOpeningHistory(openingID, sessionID: sessionID) },
                 local: { chat, limit in
-                    applyLocalHistory(sessionID: chat, limit: limit, deferNavigator: true)
+                    let fresh = beginPassiveFreshOpening(sessionID: chat, openingID: openingID,
+                                                         previousVisitID: previousVisitID)
+                    let read = applyLocalHistory(sessionID: chat, limit: limit, deferNavigator: true,
+                        passiveOpening: fresh.map {
+                            .init(sessionID: chat, openingID: $0.scope.openingID,
+                                  hydrationVisitID: $0.scope.hydrationVisitID)
+                        })
                     finishOpeningHistory(sessionID: chat)
+                    if let fresh, let read, ownsOpeningHistory(openingID, sessionID: chat) {
+                        freshCompletion = .init(request: fresh, result: read)
+                    }
                 },
                 server: { chat, limit in
                     await openServerHistory(
@@ -133,11 +149,15 @@ extension ChatPanelView {
     /// - What: при обычном открытии публикует хвост до полного индекса;
     ///   путь восстановления при пустом серверном кеше не меняется.
     /// - Dependencies: MessageStore.loadFromDatabase, MyCoderAPIServer.appendLog.
-    private func applyLocalHistory(sessionID: String, limit: Int, deferNavigator: Bool = false) {
+    @discardableResult
+    private func applyLocalHistory(sessionID: String, limit: Int, deferNavigator: Bool = false,
+                                   passiveOpening: PassiveLocalOpeningReadRequest? = nil) -> PassiveLocalOpeningReadResult? {
         let started = Date()
-        messageStore.loadFromDatabase(sessionId: sessionID, limit: limit, deferNavigator: deferNavigator)
+        let passiveRead = messageStore.loadFromDatabase(sessionId: sessionID, limit: limit,
+                                                        deferNavigator: deferNavigator, passiveOpening: passiveOpening)
         let elapsed = Int(Date().timeIntervalSince(started) * 1000)
         MyCoderAPIServer.appendLog("⏱ open chat from DB: \(messageStore.messages.count) msgs in \(elapsed) ms, id=\(sessionID)")
+        return passiveRead
     }
 
     /// - Input: первая серверная страница и запрошенный предел для чата без локального хвоста.

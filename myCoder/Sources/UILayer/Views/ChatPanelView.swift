@@ -183,8 +183,10 @@ package struct ChatPanelView: View {
             // panel to that chat's webview ("another tab of the same site").
             // Non-web providers leave the panel as is.
             if webBrowserPanelExpanded, appState.webBrowserPanelConfig != nil {
+                let _ = noteFreshBodyWithoutOrdinaryFeed(canonical: feed, capture: passiveCapture)
                 expandedBrowserPanel
             } else if showCenteredInput {
+                let _ = noteFreshBodyWithoutOrdinaryFeed(canonical: feed, capture: passiveCapture)
                 centeredInputState
             } else {
                 let structural = structuralPresentation(canonical: feed, capture: passiveCapture)

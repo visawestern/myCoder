@@ -47,6 +47,47 @@ package enum PassiveStructuralSpanReceipt {
         package let hiddenDisplayedIDs: [String]
     }
 
+    /// Exact coverage of the original LIMIT tail only. No earlier cursor
+    /// can be inferred from a fixed message count.
+    package struct OpeningCoverage {
+        package let owner: Owner
+        package let projectRoot: String
+        package let revision: UUID
+        package let canonicalRawIDs: [String]
+        package let canonicalDisplayedIDs: [String]
+        package let latestUserAnchors: [LocalDisplayHistoryPosition]
+        package let hiddenRawIDs: [String]
+        package let hiddenDisplayedIDs: [String]
+    }
+
+    /// - Input: actual same-SELECT positional witness and identical final raw
+    ///   and displayed canonical lite snapshots.
+    /// - Output: structural coverage for a separately authorized fresh opening.
+    /// - What: no guessed cursor or replacement message, no second SQL query.
+    /// - Dependencies: typed storage witness, exact source capture.
+    static func validateFreshOpeningTail(
+        read: PassiveOpeningTailRead, raw: [Message], displayed: ChatFeedSnapshot,
+        owner: Owner, projectRoot: String, revision: UUID, protectedIDs: Set<String>
+    ) -> OpeningCoverage? {
+        guard let witness = read.witness, exact(owner.chatID, witness.sessionID),
+              let current = capture(raw: raw, displayed: displayed, owner: owner,
+                                    projectRoot: projectRoot, revision: revision, protectedIDs: protectedIDs),
+              let requested = capture(raw: read.messages, displayed: displayed, owner: owner,
+                                      projectRoot: projectRoot, revision: revision, protectedIDs: protectedIDs),
+              sameCapture(requested, current), witness.positions.count == raw.count,
+              witness.limit >= raw.count, witness.limit <= 250,
+              zip(witness.positions, current.raw).allSatisfy({ exact($0.0.id, $0.1.id) }),
+              zip(read.messages, raw).allSatisfy({ PassiveFreshOpeningIntent.sameLiteSource($0.0, $0.1) }),
+              raw.first?.role == .user else { return nil }
+        let anchors = zip(witness.positions, current.raw).filter { $0.1.role == "user" }.map(\.0)
+        guard anchors.count > userAnchorLimit,
+              let prefix = structuralPrefix(current: current, anchors: anchors) else { return nil }
+        return OpeningCoverage(owner: owner, projectRoot: projectRoot, revision: revision,
+                               canonicalRawIDs: current.raw.map(\.id), canonicalDisplayedIDs: current.displayedIDs,
+                               latestUserAnchors: prefix.latest, hiddenRawIDs: prefix.hiddenRaw,
+                               hiddenDisplayedIDs: prefix.hiddenDisplayed)
+    }
+
     /// - Input: exact raw and displayed snapshot, passive owner/revision and protections.
     /// - Output: temporary receipt; invalid/disjoint identities fail closed.
     /// - What: all canonical user anchors survive display folding; visible assistant
@@ -106,7 +147,19 @@ package enum PassiveStructuralSpanReceipt {
         if let cursor = span.earlierCursor {
             guard first.role == "user", positionEqual(cursor, first.position) else { return nil }
         }
-        let anchors = span.userAnchors
+        guard let prefix = structuralPrefix(current: current, anchors: span.userAnchors) else { return nil }
+        return Receipt(owner: current.owner, revision: current.revision, projectRoot: current.projectRoot,
+                       canonicalRawIDs: current.raw.map(\.id), canonicalDisplayedIDs: current.displayedIDs,
+                       latestUserAnchors: prefix.latest, upper: upper, earlierCursor: span.earlierCursor,
+                       hiddenRawIDs: prefix.hiddenRaw, hiddenDisplayedIDs: prefix.hiddenDisplayed)
+    }
+
+    /// - Input: exact current canonical capture and its ordered user positions.
+    /// - Output: latest anchors and safe contiguous hidden raw/display prefix.
+    /// - What: share the same protected whole-group boundary for both proofs.
+    /// - Dependencies: safeHiddenEnd and exact displayed order.
+    private static func structuralPrefix(current: Capture, anchors: [LocalDisplayHistoryPosition])
+        -> (latest: [LocalDisplayHistoryPosition], hiddenRaw: [String], hiddenDisplayed: [String])? {
         let latest = Array(anchors.suffix(userAnchorLimit))
         let retainedStart: Int
         if anchors.count > userAnchorLimit {
@@ -123,10 +176,7 @@ package enum PassiveStructuralSpanReceipt {
         guard !current.displayedIDs.dropFirst(visiblePrefix.count).contains(where: {
             hiddenSet.contains($0)
         }) else { return nil }
-        return Receipt(owner: current.owner, revision: current.revision, projectRoot: current.projectRoot,
-                       canonicalRawIDs: current.raw.map(\.id), canonicalDisplayedIDs: current.displayedIDs,
-                       latestUserAnchors: latest, upper: upper, earlierCursor: span.earlierCursor,
-                       hiddenRawIDs: hiddenIDs, hiddenDisplayedIDs: Array(visiblePrefix))
+        return (latest, hiddenIDs, Array(visiblePrefix))
     }
 
     /// - Input: complete canonical-tail span, request and current source.

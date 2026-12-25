@@ -56,11 +56,15 @@ extension MessageStore {
     /// Грузит ХВОСТ (новейшие `limit`) — oldest-first прятал бы все новые
     /// сообщения, как только сессия перерастает страницу.
     @MainActor
-    /// - Input: сессия, лимит и выбор отложенной загрузки навигатора.
-    /// - Output: нет
+    /// - Input: сессия, лимит, отложенный навигатор и необязательный локальный запрос пассивного открытия.
+    /// - Output: только необязательное подтверждение происхождения первой страницы, без изменения канонической истории.
     /// - What: Загрузить сообщения сессии из локальной БД (вместо API). Грузит ХВОСТ (новейшие `limit`) — oldest-first прятал бы все новые сообщения, как только сессия перерастает страницу.
     /// - Dependencies: `recoverHistoryTail`, `protectedHistoryIDs`, `SessionFeed`, `UserMessageIndexLogic.merging`
-    package func loadFromDatabase(sessionId: String, limit: Int? = nil, deferNavigator: Bool = false) {
+    @discardableResult
+    package func loadFromDatabase(
+        sessionId: String, limit: Int? = nil, deferNavigator: Bool = false,
+        passiveOpening: PassiveLocalOpeningReadRequest? = nil
+    ) -> PassiveLocalOpeningReadResult? {
         cancelOpeningNavigatorRead()
         // История читается из БД — сначала сбросим отложенные записи, иначе
         // БД может оказаться старше уже показанного в памяти ответа.
@@ -74,15 +78,22 @@ extension MessageStore {
             if feed.navigatorPresentation == .pendingLocal {
                 loadOpeningNavigatorInBackground(sessionID: sessionId)
             }
-            return
+            return nil
         }
-        let rawMessages = dbBridge.loadMessageTail(sessionId: sessionId, take: limit)
+        let openingRead = readPassiveLocalOpeningIfOwned(
+            passiveOpening, sessionID: sessionId, limit: limit, deferNavigator: deferNavigator
+        )
+        // An attempted witness read is the original canonical read, even
+        // when proof is absent. Never retry it just to manufacture a receipt.
+        let rawMessages = openingRead?.messages ?? dbBridge.loadMessageTail(sessionId: sessionId, take: limit)
         let (loadedMessages, protectedAtRead) = recoverHistoryTail(rawMessages, sessionID: sessionId)
 
         objectWillChange.send()
-        if deferNavigator, currentSessionID != sessionId || partsHydrationVisitID != visit { return }
+        if deferNavigator, currentSessionID != sessionId || partsHydrationVisitID != visit { return nil }
         let retainIDs = protectedAtRead.union(protectedHistoryIDs(sessionID: sessionId))
         var feed = feeds[sessionId] ?? SessionFeed()
+        let openingWasCold = openingRead != nil && feed.messages.isEmpty && feed.detachedStreaming.isEmpty
+            && feed.windowStart == nil && feed.navigatorIndex.isEmpty
         if feed.messages.isEmpty {
             feed.messages = loadedMessages
         } else {
@@ -147,6 +158,10 @@ extension MessageStore {
         if deferNavigator, currentSessionID == sessionId, partsHydrationVisitID == visit, !feed.messages.isEmpty {
             loadOpeningNavigatorInBackground(sessionID: sessionId)
         }
+        return finishPassiveLocalOpeningIfOwned(
+            passiveOpening, read: openingRead, sessionID: sessionId, totalCount: totalCount,
+            wasCold: openingWasCold, retainedIDs: retainIDs
+        )
     }
 
     /// Догрузить одну страницу более старых сообщений из локальной БД
