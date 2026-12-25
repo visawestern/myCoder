@@ -32,6 +32,7 @@ extension LocalizationRuntime {
         "Route completion recorded": "Завершение записано",
         "Route error recorded": "Ошибка записана",
         "No terminal route record": "Итог не записан",
+        "Recorded route node ID": "Записанный ID узла маршрута",
         "Recorded start (UTC)": "Записанное начало (UTC)",
         "Recorded end (UTC)": "Записанное окончание (UTC)",
         "Recorded wall interval": "Интервал между записанными датами",

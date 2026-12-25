@@ -46,6 +46,7 @@ package struct RoutingJournalTimelineRow: View {
             Text(verbatim: [entry.providerID ?? unknown, entry.modelID ?? unknown].joined(separator: " · "))
                 .foregroundColor(Color.mimo.textSecondary)
                 .lineLimit(2)
+            line(L.t("Recorded route node ID"), entry.recordedNodeID ?? unknown)
             line(L.t("Recorded start (UTC)"), entry.startUTC ?? unknown)
             line(L.t("Recorded end (UTC)"), entry.finishUTC ?? unknown)
             line(L.t("Recorded wall interval"), entry.recordedIntervalSeconds.map {

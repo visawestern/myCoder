@@ -94,6 +94,39 @@ struct RoutingJournalTimelinePresentationTests {
         #expect(RoutingJournalTimelinePresentation.rows(sessionID: "A", entries: restored) == reopenedA)
     }
 
+    @Test("Recorded node IDs distinguish repeated roles after coding; duplicates remain separate")
+    func recordedNodeIdentity() throws {
+        let first = "00112233-4455-6677-8899-AaBbCcDdEeFf"
+        let second = "fedcba98-7654-3210-fedc-ba9876543210"
+        let corrupt = "sk-fictional-test-value1234"
+        let invalid = [
+            corrupt, "", first + " ", "Z" + String(first.dropFirst()), "é" + String(first.dropFirst(2)),
+            first.replacingOccurrences(of: "-", with: "_"), String(first.dropLast()) + "\0", String(repeating: "x", count: 4097)
+        ]
+        let repeated = [
+            record(id: first, session: "A", role: .execution, date: start, error: "Failed"),
+            record(id: second, session: "A", role: .execution, date: start),
+            record(id: first, session: "A", role: .execution, date: start),
+            record(id: second, session: "B", role: .review, date: start)
+        ]
+        let original = repeated + invalid.map { id in
+            record(id: id, session: "A", role: .execution, date: start)
+        }
+        let restored = try JSONDecoder().decode([TurnRouteJournalEntry].self, from: JSONEncoder().encode(original))
+        let rows = RoutingJournalTimelinePresentation.rows(sessionID: "A", entries: restored)
+        #expect(rows == RoutingJournalTimelinePresentation.rows(sessionID: "A", entries: original))
+        #expect(rows.map(\.id) == [0, 1, 2] + Array(4..<original.count))
+        #expect(rows.prefix(3).map(\.recordedNodeID) == [first, second, first])
+        #expect(rows.prefix(3).allSatisfy { $0.role == .execution })
+        #expect(rows.prefix(3).map(\.outcome) == [.errorRecorded, .noTerminalRecord, .noTerminalRecord])
+        #expect(rows.dropFirst(3).allSatisfy { $0.recordedNodeID == nil })
+        #expect(RoutingJournalTimelinePresentation.rows(sessionID: "B", entries: restored)
+            .map(\.recordedNodeID) == [second])
+        #expect(!String(describing: rows).contains(corrupt))
+        #expect(LocalizationRuntime.t("Recorded route node ID", language: .english) == "Recorded route node ID")
+        #expect(LocalizationRuntime.t("Recorded route node ID", language: .russian) == "Записанный ID узла маршрута")
+    }
+
     @Test("Terminal route metadata is not evidence of a provider response")
     func terminalRecordWithoutResponse() throws {
         let note = TurnRouteJournalEntry(id: "route-note", sessionID: "chat", role: .execution,
@@ -109,9 +142,9 @@ struct RoutingJournalTimelinePresentationTests {
     /// - Input: synthetic stored fields. - Output: isolated routing journal record.
     /// - What: no persistence, model call or real credentials.
     /// - Dependencies: Core value types.
-    private func record(session: String?, role: ModelRole, date: Date, finish: Date? = nil,
-                        error: String? = nil, usage: ModelRoleUsage? = nil) -> TurnRouteJournalEntry {
-        .init(id: "duplicate-id", sessionID: session, role: role,
+    private func record(id: String = "duplicate-id", session: String?, role: ModelRole, date: Date,
+                        finish: Date? = nil, error: String? = nil, usage: ModelRoleUsage? = nil) -> TurnRouteJournalEntry {
+        .init(id: id, sessionID: session, role: role,
               assignment: .init(providerID: "provider", modelID: "model"), startedAt: date, finishedAt: finish,
               inputArtifacts: ["RAW-PAYLOAD"], result: "RAW-PAYLOAD", usage: usage,
               rawResponses: ["RAW-PAYLOAD"], error: error)

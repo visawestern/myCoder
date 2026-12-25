@@ -10,7 +10,9 @@ package enum RoutingJournalTimelinePresentation {
     }
 
     package struct Row: Identifiable, Equatable, Sendable {
+        // Presentation ordinal remains distinct even for duplicate recorded IDs.
         package let id: Int
+        package let recordedNodeID: String?
         package let role: ModelRole
         package let providerID: String?
         package let modelID: String?
@@ -69,12 +71,25 @@ package enum RoutingJournalTimelinePresentation {
         let reason = boundedReason(entry.error)
         let outcome: Outcome = entry.error != nil ? .errorRecorded
             : entry.finishedAt != nil ? .completionRecorded : .noTerminalRecord
-        return Row(id: ordinal, role: entry.role,
+        return Row(id: ordinal, recordedNodeID: recordedNodeID(entry.id), role: entry.role,
             providerID: identifier(entry.assignment.providerID), modelID: identifier(entry.assignment.modelID),
             startUTC: start, finishUTC: finish, recordedIntervalSeconds: elapsed,
             outcome: outcome, inputTokens: validCount(entry.usage?.inputTokens),
             outputTokens: validCount(entry.usage?.outputTokens),
             errorReason: reason.text, reasonOmitted: reason.omitted)
+    }
+
+    /// - Input: the recorded node ID created by TurnRouteRunner.
+    /// - Output: original ASCII UUID spelling or unknown.
+    /// - What: displays a record identifier, not a turn/retry ID or proof of a call;
+    ///   malformed arbitrary text never enters the passive timeline.
+    /// - Dependencies: Foundation UUID and bounded UTF-8 validation.
+    private static func recordedNodeID(_ id: String) -> String? {
+        guard id.utf8.prefix(37).count == 36,
+              id.utf8.allSatisfy({ $0 < 128 }),
+              let parsed = UUID(uuidString: id),
+              parsed.uuidString.lowercased() == id.lowercased() else { return nil }
+        return id
     }
 
     /// - Input: stored date. - Output: ISO 8601 UTC or unknown.
