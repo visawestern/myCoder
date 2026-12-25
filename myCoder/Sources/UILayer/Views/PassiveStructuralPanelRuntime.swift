@@ -38,6 +38,43 @@ package final class PassiveStructuralPanelRuntime {
         var request: FreshReadRequest
         let result: PassiveLocalOpeningReadResult
     }
+    package struct IdlePoolRelease {
+        package let stamp: Stamp
+        package let removedDisplayIDs: Set<String>
+        package let panelInteractionID: UUID
+        package let oldAuthority: IdleAuthority
+    }
+    /// Exact prepared connection generation and non-owning bridge identity.
+    /// A startup receipt is not a write epoch; current full stored-span proof
+    /// is still required after the elapsed interval.
+    package struct IdleDatabaseAuthority: Equatable, Sendable {
+        package let bridgeIdentity: ObjectIdentifier
+        package let generation: DatabaseStartupReadReceipt
+
+        /// - Input: the exact bridge for this passive display.
+        /// - Output: a prepared connection receipt or nil.
+        /// - What: records identity without retaining a bridge or reading rows.
+        /// - Dependencies: DatabaseManager.startupReadReceipt.
+        package init?(bridge: DatabaseBridge) {
+            guard let generation = bridge.db.startupReadReceipt else { return nil }
+            bridgeIdentity = ObjectIdentifier(bridge)
+            self.generation = generation
+        }
+
+        /// - Input: the current bridge.
+        /// - Output: true only for the same prepared connection generation.
+        /// - What: reject even identical rows after a connection replacement.
+        /// - Dependencies: exact bridge identity and startup receipt.
+        package func matches(_ bridge: DatabaseBridge) -> Bool {
+            Self(bridge: bridge) == self
+        }
+    }
+    package struct IdleAuthority: Equatable {
+        package let publication: PassiveStructuralIdleDeadline.Publication
+        package let viewportEpoch: UInt64
+        package let panelInteractionID: UUID
+        package let database: IdleDatabaseAuthority
+    }
     package struct PendingNavigation {
         package let authority: NavigationAuthority
         package let intent: NavigationIntent
@@ -47,6 +84,8 @@ package final class PassiveStructuralPanelRuntime {
     package var scope: Scope?
     package var window: PassiveChatPresentationWindow?
     package var initiallyHiddenRawIDs: Set<String> = []
+    /// Exact original hidden display prefix; never expands with a later receipt.
+    package var initiallyHiddenDisplayIDs: [String] = []
     package var desired: Publication?
     package var published: Publication?
     package var revision = UUID()
@@ -68,6 +107,15 @@ package final class PassiveStructuralPanelRuntime {
     package var readID: UUID?
     package var readTask: Task<Void, Never>?
     package var pendingNavigation: PendingNavigation?
+    package var idleDeadline = PassiveStructuralIdleDeadline()
+    private var idleEncounterDatabase: IdleDatabaseAuthority?
+    package var idleTicket: PassiveStructuralIdleDeadline.Ticket?
+    package var idleAuthority: IdleAuthority?
+    package var idleWakeTask: Task<Void, Never>?
+    package var idleReadTask: Task<Void, Never>?
+    package var pendingIdlePoolRelease: IdlePoolRelease?
+    /// Distinguish an idle correction even if its release receipt is invalidated.
+    package var expectedIdleTrimStamp: Stamp?
     /// Bounded same-read witness, retained only until the first nonempty body.
     package var completedFreshRead: CompletedFreshRead?
     package var lastCompletedFreshOpeningID: UUID?
@@ -85,10 +133,12 @@ package final class PassiveStructuralPanelRuntime {
     package func enter(_ next: Scope?) {
         guard scope != next else { return }
         cancelRead()
+        cancelIdle(keepEncounters: false)
         anchor.invalidateFrames()
         scope = next
         window = nil
         initiallyHiddenRawIDs = []
+        initiallyHiddenDisplayIDs = []
         desired = nil
         published = nil
         revision = UUID()
@@ -96,6 +146,7 @@ package final class PassiveStructuralPanelRuntime {
         installedSourceRevision = nil
         provisionalInitialTrim = nil
         expectedCorrection = nil
+        expectedIdleTrimStamp = nil
         completedFreshRead = nil
         lastCompletedFreshOpeningID = nil
         hasPublishedNonemptyBody = false
@@ -119,9 +170,11 @@ package final class PassiveStructuralPanelRuntime {
         interactionID = UUID()
         cancelRead()
         sourceRevision = UUID()
+        cancelIdle(keepEncounters: false)
         frameSubmissionID = nil
         cancelFreshOpening()
-        if provisionalInitialTrim != nil || expectedCorrection != nil || freshInitialStamp != nil {
+        if provisionalInitialTrim != nil || expectedCorrection != nil || expectedIdleTrimStamp != nil
+            || freshInitialStamp != nil {
             discardPendingProjection()
         }
         // A later source publisher invalidates even the completed same-read
@@ -135,6 +188,9 @@ package final class PassiveStructuralPanelRuntime {
     /// - What: track a tentative layout transition until body and actual native frame ack.
     /// - Dependencies: native correction stamp and ID-only prior window.
     package func expectCorrection(_ stamp: Stamp, previousWindow: PassiveChatPresentationWindow? = nil) {
+        cancelIdle(keepEncounters: true)
+        pendingIdlePoolRelease = nil
+        expectedIdleTrimStamp = nil
         expectedCorrection = stamp
         validatedCorrectionPublication = nil
         previousAcknowledgedWindow = previousWindow
@@ -158,6 +214,8 @@ package final class PassiveStructuralPanelRuntime {
             return nil
         }
         self.expectedCorrection = nil
+        expectedIdleTrimStamp = nil
+        pendingIdlePoolRelease = nil
         provisionalInitialTrim = nil
         validatedCorrectionPublication = nil
         previousAcknowledgedWindow = nil
@@ -172,15 +230,18 @@ package final class PassiveStructuralPanelRuntime {
     /// - What: fail open all canonical rows; clear only passive state.
     /// - Dependencies: local publication and navigation receipts.
     package func discardPendingProjection() {
+        cancelIdle(keepEncounters: false)
         completedFreshRead = nil
         freshInitialStamp = nil
         provisionalInitialTrim = nil
         expectedCorrection = nil
+        expectedIdleTrimStamp = nil
         validatedCorrectionPublication = nil
         previousAcknowledgedWindow = nil
         window = nil
         installedSourceRevision = nil
         initiallyHiddenRawIDs = []
+        initiallyHiddenDisplayIDs = []
         pendingNavigation = nil
         frameSubmissionID = nil
         desired = nil
@@ -197,9 +258,10 @@ package final class PassiveStructuralPanelRuntime {
         interacted = true
         cancelRead()
         cancelFreshOpening()
+        cancelIdle(keepEncounters: true)
         if freshInitialStamp != nil {
             discardPendingProjection()
-        } else if provisionalInitialTrim != nil || expectedCorrection != nil {
+        } else if provisionalInitialTrim != nil || expectedCorrection != nil || expectedIdleTrimStamp != nil {
             _ = cancelUnpublishedCorrection()
         }
         anchor.cancel()
@@ -273,6 +335,73 @@ package final class PassiveStructuralPanelRuntime {
     package func noteFreshNonemptyPublication() {
         hasPublishedNonemptyBody = true
         completedFreshRead = nil
+    }
+
+    /// - Input: whether exact same-visit viewport encounters remain usable.
+    /// - Output: no scheduled/claimed idle work; no message mutation.
+    /// - What: cancel both one wake and short read; retain only positively
+    ///   observed same-source group IDs when explicitly requested.
+    /// - Dependencies: monotonic idle deadline and task cancellation.
+    package func cancelIdle(keepEncounters: Bool) {
+        idleWakeTask?.cancel()
+        idleWakeTask = nil
+        idleReadTask?.cancel()
+        idleReadTask = nil
+        idleTicket = nil
+        idleAuthority = nil
+        pendingIdlePoolRelease = nil
+        if keepEncounters { idleDeadline.cancelIdle() }
+        else {
+            idleDeadline.invalidate()
+            idleEncounterDatabase = nil
+        }
+    }
+
+    /// - Input: current prepared generation before recording real visible groups.
+    /// - Output: one current encounter generation only.
+    /// - What: invalidate earlier observations and claims on DB/bridge replacement,
+    ///   even when there is no pending timer and the displayed IDs are identical.
+    /// - Dependencies: cancelIdle and exact generation receipt.
+    package func reconcileIdleEncounterDatabase(_ database: IdleDatabaseAuthority) {
+        guard idleEncounterDatabase != database else { return }
+        cancelIdle(keepEncounters: false)
+        idleEncounterDatabase = database
+    }
+
+    /// - Input: the exact idle correction stamp and the current real bridge.
+    /// - Output: true only while the pending idle native acknowledgement still owns its authority.
+    /// - What: a connection reset or lost receipt between body and native
+    ///   acknowledgement must not accept the shortened layout.
+    /// - Dependencies: pending idle release, exact source and prepared DB generation.
+    package func canAcknowledgeIdleTrim(stamp: Stamp, bridge: DatabaseBridge) -> Bool {
+        guard expectedIdleTrimStamp == stamp, expectedCorrection == stamp, freshInitialStamp == nil,
+              scope?.owner == stamp.owner, sourceRevision == stamp.layoutRevision,
+              let release = pendingIdlePoolRelease, release.stamp == stamp,
+              release.panelInteractionID == interactionID else { return false }
+        return release.oldAuthority.database.matches(bridge)
+    }
+
+    /// - Input: exact ticket, native/panel authority and a lightweight wake-ID state binding.
+    /// - Output: one cancellable monotonic wake, not a captured chat view or payload.
+    /// - What: an unchanged sample never extends a deadline; the wake signals
+    ///   only its ID, and the current view must independently re-read all facts.
+    /// - Dependencies: ContinuousClock, weak local runtime and binding.
+    package func scheduleIdleWake(ticket: PassiveStructuralIdleDeadline.Ticket, authority: IdleAuthority,
+                                  signal: Binding<UUID?>) {
+        guard idleTicket != ticket || idleAuthority != authority else { return }
+        idleWakeTask?.cancel()
+        idleReadTask?.cancel()
+        idleReadTask = nil
+        idleTicket = ticket
+        idleAuthority = authority
+        idleWakeTask = Task { @MainActor [weak self] in
+            do { try await ContinuousClock().sleep(until: ticket.due) }
+            catch { return }
+            guard !Task.isCancelled, let self,
+                  self.idleTicket == ticket, self.idleAuthority == authority else { return }
+            self.idleWakeTask = nil
+            signal.wrappedValue = ticket.id
+        }
     }
 
     /// - Input: current isolated read task.

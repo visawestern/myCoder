@@ -119,9 +119,29 @@ package final class RenderedTextViewPool {
     ) -> Int {
         guard !display.chatID.isEmpty, !authorizedMessageIDs.isEmpty else { return 0 }
         return releaseDetached(owner: display.windowID, cutoff: cutoff) { entry in
-            guard let receipt = entry.rowReceipt, receipt.display == display else { return false }
-            return authorizedMessageIDs.contains(receipt.messageID)
+            guard let receipt = entry.rowReceipt, receipt.display == display,
+                  receipt.display.chatID.utf8.elementsEqual(display.chatID.utf8) else { return false }
+            // Swift String/Set equality accepts canonically equivalent Unicode.
+            // Persisted row identities are exact UTF-8, never normalized here.
+            return authorizedMessageIDs.contains { $0.utf8.elementsEqual(receipt.messageID.utf8) }
         }
+    }
+
+    /// - Input: acknowledged hidden display, exact row IDs, cutoff and live scene return authorization.
+    /// - Output: actual count of this display's detached views released; zero for stale or foreign owner.
+    /// - What: fence the existing exact row release with real mounted-scene lifetime and pool identity.
+    ///   This does not infer hidden rows, schedule a timer, or touch an attached layout.
+    /// - Dependencies: weak scene authorization and existing detached row release.
+    @discardableResult
+    package func releaseDetached(
+        display: ChatTurnDisplayPolicy.Owner,
+        authorizedMessageIDs: Set<String>,
+        returnedAtOrBefore cutoff: ContinuousClock.Instant,
+        authorization: PassiveTextPoolSceneReturnAuthorization
+    ) -> Int {
+        guard authorization.ownerID == display.windowID, authorization.isAuthorized(for: self) else { return 0 }
+        return releaseDetached(display: display, authorizedMessageIDs: authorizedMessageIDs,
+                               returnedAtOrBefore: cutoff)
     }
 
     /// - Input: scene owner, detached cutoff and a synchronous eligibility predicate.

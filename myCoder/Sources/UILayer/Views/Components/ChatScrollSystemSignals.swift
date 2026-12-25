@@ -9,13 +9,16 @@ package struct ChatScrollSystemSignals: ViewModifier {
     @Environment(\.displayScale) private var displayScale
     private let allowsInitialTailPlacement: Bool
     private let onUserScroll: (() -> Void)?
+    private let onUserScrollSettled: (() -> Void)?
     @State private var consumedInitialAnchor: Bool
 
     package init(viewportHeight: Binding<CGFloat>, allowsInitialTailPlacement: Bool = true,
-                 priorNativeTailEligible: Bool = true, onUserScroll: (() -> Void)? = nil) {
+                 priorNativeTailEligible: Bool = true, onUserScroll: (() -> Void)? = nil,
+                 onUserScrollSettled: (() -> Void)? = nil) {
         _viewportHeight = viewportHeight
         self.allowsInitialTailPlacement = allowsInitialTailPlacement
         self.onUserScroll = onUserScroll
+        self.onUserScrollSettled = onUserScrollSettled
         // Consult the previous native visit only when this modifier mounts.
         // Repeated body evaluation must not re-arm a consumed initial role.
         _consumedInitialAnchor = State(initialValue: !allowsInitialTailPlacement || !priorNativeTailEligible)
@@ -91,6 +94,15 @@ package struct ChatScrollSystemSignals: ViewModifier {
             if !consumedInitialAnchor { consumedInitialAnchor = true }
             onUserScroll?()
             ChatScrollBridge.shared.noteUserScrollIntent()
+        } else if Self.shouldNotifyUserScrollSettled(from: oldPhase, to: newPhase) {
+            onUserScrollSettled?()
         }
+    }
+
+    /// - Input: old and new SwiftUI scroll phases. - Output: one genuine user-settle edge.
+    /// - What: ignores programmatic animation and repeated idle; never notes a second input.
+    /// - Dependencies: ChatScrollLogic.isUserDrivenPhase.
+    package static func shouldNotifyUserScrollSettled(from oldPhase: ScrollPhase, to newPhase: ScrollPhase) -> Bool {
+        newPhase == .idle && ChatScrollLogic.isUserDrivenPhase(oldPhase)
     }
 }

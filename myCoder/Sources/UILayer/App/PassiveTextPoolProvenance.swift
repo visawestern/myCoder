@@ -18,8 +18,10 @@ package struct PassiveChatDisplayCapture: Equatable, Sendable {
     /// - What: fail closed rather than attaching old row data to a new chat/root.
     /// - Dependencies: String equality.
     package func confirmedChatID(chatID: String?, projectRoot: String) -> String? {
-        guard self.chatID == chatID, self.projectRoot == projectRoot else { return nil }
-        return self.chatID
+        guard let capturedChat = self.chatID, let chatID,
+              capturedChat.utf8.elementsEqual(chatID.utf8),
+              self.projectRoot.utf8.elementsEqual(projectRoot.utf8) else { return nil }
+        return capturedChat
     }
 }
 
@@ -32,6 +34,16 @@ package struct PassiveTextPoolRowReceipt: Equatable, Sendable {
     package init(display: ChatTurnDisplayPolicy.Owner, messageID: String) {
         self.display = display
         self.messageID = messageID
+    }
+
+    /// - Input: immutable row receipts.
+    /// - Output: true only for the same display and byte-exact stored row ID.
+    /// - What: prevents Unicode canonical aliases from sharing row provenance.
+    /// - Dependencies: display owner identity and UTF-8 equality.
+    package static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.display == rhs.display
+            && lhs.display.chatID.utf8.elementsEqual(rhs.display.chatID.utf8)
+            && lhs.messageID.utf8.elementsEqual(rhs.messageID.utf8)
     }
 }
 
@@ -63,12 +75,30 @@ package struct PassiveChatDisplayScope: ViewModifier {
     @Environment(\.passiveTextPoolOwnerID) private var sceneID
     private let chatID: String?
     private let projectRoot: String
+    private let boundOwner: BoundOwner?
     @State private var stamp: Stamp?
+
+    /// Exact authority from the same immutable structural feed stamp.
+    /// A supplied but inconsistent binding must never use an independent owner.
+    package struct BoundOwner: Equatable, Sendable {
+        package let owner: ChatTurnDisplayPolicy.Owner
+        package let projectRoot: String
+
+        /// - Input: owner and root captured by the same structural stamp.
+        /// - Output: immutable passive binding.
+        /// - What: retains only identity metadata, never releases a layout.
+        /// - Dependencies: none.
+        package init(owner: ChatTurnDisplayPolicy.Owner, projectRoot: String) {
+            self.owner = owner
+            self.projectRoot = projectRoot
+        }
+    }
 
     private struct Descriptor: Equatable {
         let sceneID: UUID?
         let chatID: String?
         let projectRoot: String
+        let boundOwner: BoundOwner?
     }
 
     private struct Stamp {
@@ -80,9 +110,10 @@ package struct PassiveChatDisplayScope: ViewModifier {
     /// - Output: a passive generation scope; no state or data source is changed.
     /// - What: records display rebinds independently of active application actions.
     /// - Dependencies: none.
-    package init(chatID: String?, projectRoot: String) {
+    package init(chatID: String?, projectRoot: String, boundOwner: BoundOwner? = nil) {
         self.chatID = chatID
         self.projectRoot = projectRoot
+        self.boundOwner = boundOwner
     }
 
     /// - Input: existing feed view and the scene's passive identity.
@@ -90,8 +121,9 @@ package struct PassiveChatDisplayScope: ViewModifier {
     /// - What: rotates the passive stamp on mount/rebind and clears it on unmount.
     /// - Dependencies: SwiftUI State and environment.
     package func body(content: Content) -> some View {
-        let descriptor = Descriptor(sceneID: sceneID, chatID: chatID, projectRoot: projectRoot)
-        let current = stamp?.descriptor == descriptor ? stamp?.owner : nil
+        let descriptor = Descriptor(sceneID: sceneID, chatID: chatID, projectRoot: projectRoot,
+                                    boundOwner: boundOwner)
+        let current = currentOwner(descriptor)
         content
             .environment(\.passiveChatDisplayOwner, current)
             .onAppear { refresh(descriptor) }
@@ -99,12 +131,28 @@ package struct PassiveChatDisplayScope: ViewModifier {
             .onDisappear { stamp = nil }
     }
 
+    /// - Input: captured structural binding or independent mounted descriptor.
+    /// - Output: a coherent exact owner, or nil.
+    /// - What: structural mode reuses the receipt authority, never a second UUID.
+    /// - Dependencies: passive scene/chat/root and independent stamp.
+    private func currentOwner(_ descriptor: Descriptor) -> ChatTurnDisplayPolicy.Owner? {
+        if let binding = descriptor.boundOwner {
+            guard let scene = descriptor.sceneID, let chat = descriptor.chatID, !chat.isEmpty,
+                  binding.owner.windowID == scene,
+                  binding.owner.chatID.utf8.elementsEqual(chat.utf8),
+                  binding.projectRoot.utf8.elementsEqual(descriptor.projectRoot.utf8) else { return nil }
+            return binding.owner
+        }
+        return stamp?.descriptor == descriptor ? stamp?.owner : nil
+    }
+
     /// - Input: the current mounted display descriptor.
     /// - Output: a fresh generation for a changed known scene/chat.
     /// - What: unknown identity remains nil; identical repeated layout does not rotate.
     /// - Dependencies: ChatTurnDisplayPolicy.Owner.
     private func refresh(_ descriptor: Descriptor) {
-        guard let sceneID = descriptor.sceneID, let chatID = descriptor.chatID, !chatID.isEmpty else {
+        guard descriptor.boundOwner == nil,
+              let sceneID = descriptor.sceneID, let chatID = descriptor.chatID, !chatID.isEmpty else {
             stamp = nil
             return
         }
@@ -138,7 +186,8 @@ package struct PassiveTextPoolRowScope: ViewModifier {
     /// - Dependencies: PassiveTextPoolRowReceipt.
     package func body(content: Content) -> some View {
         let receipt: PassiveTextPoolRowReceipt?
-        if let display, display.windowID == sceneID, display.chatID == chatID, !messageID.isEmpty {
+        if let display, let chatID, display.windowID == sceneID,
+           display.chatID.utf8.elementsEqual(chatID.utf8), !messageID.isEmpty {
             receipt = PassiveTextPoolRowReceipt(display: display, messageID: messageID)
         } else {
             receipt = nil

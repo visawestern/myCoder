@@ -156,7 +156,8 @@ package struct PassiveChatPresentationWindow {
     package init(canonical: ChatFeedSnapshot, evidence: Evidence) {
         let ids = canonical.messages.map(\.id)
         let exact = Self.hasExactIdentities(ids, owner: evidence.owner)
-        let candidate = Self.safePrefix(canonical: canonical, ids: ids, exact: exact, evidence: evidence, initial: true)
+        let candidate = Self.safePrefix(canonical: canonical, ids: ids, exact: exact,
+                                        evidence: evidence, initial: true, acceptsFreshOpening: true)
         owner = evidence.owner
         revision = UUID()
         canonicalIDs = ids
@@ -167,8 +168,8 @@ package struct PassiveChatPresentationWindow {
 
     /// - Input: same or updated canonical feed with independently refreshed evidence.
     /// - Output: new window value; caller can arm anchor before publication.
-    /// - What: only retain a previously hidden prefix; never hide revealed rows
-    ///   during the visit. Identity/continuity/protection changes fail open.
+    /// - What: ordinary reconciliation only retains a previously hidden prefix;
+    ///   re-hiding uses the separate verified idle path. Identity/continuity/protection changes fail open.
     ///   Revision is a material row-ID/prefix/owner receipt, not a body tick.
     /// - Dependencies: exact IDs and structural boundaries.
     package func reconciled(canonical: ChatFeedSnapshot, evidence: Evidence) -> Self {
@@ -189,6 +190,84 @@ package struct PassiveChatPresentationWindow {
         next.hiddenPrefixCount = retained
         next.turnRanges = candidate.turnRanges
         return next
+    }
+
+    /// - Input: exact original authorized hidden prefix for this display.
+    /// - Output: anchors of older whole groups that are now presented.
+    /// - What: report only genuinely revealed resident groups inside the
+    ///   original verified prefix; unknown/malformed boundaries deny idle trim.
+    /// - Dependencies: canonical display identities and structural ranges.
+    package func earlierRevealedGroupAnchors(baselineHiddenIDs: [String]) -> Set<String>? {
+        guard let ranges = earlierRevealedRanges(baselineHiddenIDs: baselineHiddenIDs) else { return nil }
+        return Set(ranges.map { canonicalIDs[$0.lowerBound] })
+    }
+
+    /// - Input: original prefix and actual native visible row IDs.
+    /// - Output: only earlier revealed group anchors intersecting the viewport.
+    /// - What: presentation membership alone does not prove the reader saw
+    ///   a group; reject any nonpresented/foreign visibility identity.
+    /// - Dependencies: exact canonical range and local native visibility receipt.
+    package func visibleEarlierGroupAnchors(baselineHiddenIDs: [String],
+                                            actualVisibleIDs: Set<String>) -> Set<String>? {
+        guard let ranges = earlierRevealedRanges(baselineHiddenIDs: baselineHiddenIDs),
+              !actualVisibleIDs.isEmpty, actualVisibleIDs.allSatisfy({ visible in
+                  canonicalIDs.dropFirst(hiddenPrefixCount).contains { $0.utf8.elementsEqual(visible.utf8) }
+              }) else { return nil }
+        return Set(ranges.lazy.filter { range in
+            canonicalIDs[range].contains { actualVisibleIDs.contains($0) }
+        }.map { canonicalIDs[$0.lowerBound] })
+    }
+
+    /// - Input: fresh full-tail persisted evidence, original verified hidden prefix,
+    ///   and group anchors authorized by the exact expired idle receipt.
+    /// - Output: a new passive prefix publication, or nil when it cannot safely advance.
+    /// - What: unlike ordinary monotone reconciliation, idle trim may hide only
+    ///   previously revealed contiguous whole groups actually authorized by the
+    ///   current idle receipt. Fresh protection/storage boundaries and the old
+    ///   prefix limit may only reduce the requested hide. No data is deleted.
+    /// - Dependencies: caller's one-shot idle deadline and revalidated native bottom.
+    package func idleRehideCandidate(canonical: ChatFeedSnapshot, evidence: Evidence,
+                                    baselineHiddenIDs: [String], authorizedGroupIDs: Set<String>) -> Self? {
+        let ids = canonical.messages.map(\.id)
+        guard exactIdentities, owner == evidence.owner,
+              owner.chatID.utf8.elementsEqual(evidence.owner.chatID.utf8),
+              ids.count == canonicalIDs.count,
+              zip(ids, canonicalIDs).allSatisfy({ $0.0.utf8.elementsEqual($0.1.utf8) }),
+              let ranges = earlierRevealedRanges(baselineHiddenIDs: baselineHiddenIDs),
+              !authorizedGroupIDs.isEmpty, authorizedGroupIDs.allSatisfy({ id in
+                  ranges.contains { canonicalIDs[$0.lowerBound].utf8.elementsEqual(id.utf8) }
+              }) else { return nil }
+        let candidate = Self.safePrefix(canonical: canonical, ids: ids, exact: exactIdentities,
+                                        evidence: evidence, initial: true)
+        guard candidate.count > hiddenPrefixCount, candidate.turnRanges == turnRanges else { return nil }
+        var boundary = hiddenPrefixCount
+        for range in ranges {
+            guard range.lowerBound == boundary, range.upperBound <= candidate.count,
+                  authorizedGroupIDs.contains(canonicalIDs[range.lowerBound]) else { break }
+            boundary = range.upperBound
+        }
+        guard boundary > hiddenPrefixCount else { return nil }
+        var next = self
+        next.hiddenPrefixCount = boundary
+        next.revision = UUID()
+        return next
+    }
+
+    /// - Input: exact prior initial hidden canonical prefix.
+    /// - Output: contiguous currently presented whole-group range list.
+    /// - What: preserve original ownership/boundaries and refuse a newer or
+    ///   malformed prefix that was not part of the original admission.
+    /// - Dependencies: canonical IDs and validated structural turn boundaries.
+    private func earlierRevealedRanges(baselineHiddenIDs: [String]) -> [Range<Int>]? {
+        let boundary = baselineHiddenIDs.count
+        guard exactIdentities, boundary > 0, boundary < canonicalIDs.count,
+              boundary >= hiddenPrefixCount,
+              zip(baselineHiddenIDs, canonicalIDs.prefix(boundary)).allSatisfy({
+                  $0.0.utf8.elementsEqual($0.1.utf8)
+              }), turnRanges.contains(where: { $0.upperBound == boundary }),
+              hiddenPrefixCount == 0 || turnRanges.contains(where: { $0.upperBound == hiddenPrefixCount })
+              else { return nil }
+        return turnRanges.filter { $0.lowerBound >= hiddenPrefixCount && $0.upperBound <= boundary }
     }
 
     /// - Input: the same exact canonical display visit and row IDs.
@@ -336,10 +415,12 @@ package struct PassiveChatPresentationWindow {
     ///   holes, unanchored prefixes, active/protected IDs or speculative rows.
     /// - Dependencies: typed span receipt and canonical feed IDs.
     private static func safePrefix(canonical: ChatFeedSnapshot, ids: [String], exact: Bool,
-                                   evidence: Evidence, initial: Bool) -> Candidate {
+                                   evidence: Evidence, initial: Bool,
+                                   acceptsFreshOpening: Bool = false) -> Candidate {
         guard exact,
               evidence.exactStoredSuffixConfirmed, !evidence.searchingOrSeeking,
-              !initial || evidence.permitsInitialPresentation, ids == evidence.canonicalDisplayIDs,
+              !initial || evidence.confirmedBottom || (acceptsFreshOpening && evidence.permitsInitialPresentation),
+              ids == evidence.canonicalDisplayIDs,
               canonical.separators.count == ids.count, canonical.messages.last?.id == canonical.lastMessageID,
               let first = canonical.messages.first, first.role == .user,
               !evidence.retainedDisplayIDs.isEmpty,

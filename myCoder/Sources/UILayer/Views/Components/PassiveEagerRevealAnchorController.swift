@@ -2,67 +2,6 @@ import AppKit
 import SwiftUI
 import MyCoderServices
 
-/// Extra frame evidence only for a bounded eager feed. The normal navigator
-/// preference is unchanged; duplicates remain visible for validation.
-package struct PassiveEagerAnchorFramePacket: Equatable, Sendable {
-    package enum Kind: Equatable, Sendable {
-        case row
-        case contentExtent
-    }
-
-    package let stamp: PassiveEagerRevealAnchorController.Stamp
-    package let kind: Kind
-    package let rowID: String
-    package let rect: CGRect
-
-    package init(stamp: PassiveEagerRevealAnchorController.Stamp, rowID: String, rect: CGRect) {
-        self.init(stamp: stamp, kind: .row, rowID: rowID, rect: rect)
-    }
-
-    private init(stamp: PassiveEagerRevealAnchorController.Stamp, kind: Kind,
-                 rowID: String, rect: CGRect) {
-        self.stamp = stamp
-        self.kind = kind
-        self.rowID = rowID
-        self.rect = rect
-    }
-
-    /// - Input: exact layout stamp and content size. - Output: a typed extent packet.
-    /// - What: keeps extent distinct from row IDs. - Dependencies: CGRect, CGSize.
-    package static func contentExtent(stamp: PassiveEagerRevealAnchorController.Stamp,
-                                     size: CGSize) -> Self {
-        .init(stamp: stamp, kind: .contentExtent, rowID: "", rect: CGRect(origin: .zero, size: size))
-    }
-}
-
-package struct PassiveEagerAnchorFrameKey: PreferenceKey {
-    package static var defaultValue: [PassiveEagerAnchorFramePacket] { [] }
-    /// - Input: accumulated packets and next preference value. - Output: merged packets in place.
-    /// - What: retains duplicates for later rejection. - Dependencies: PreferenceKey.
-    package static func reduce(value: inout [PassiveEagerAnchorFramePacket],
-                               nextValue: () -> [PassiveEagerAnchorFramePacket]) {
-        value.append(contentsOf: nextValue())
-    }
-}
-
-extension View {
-    /// - Input: optional exact layout stamp. - Output: content with one passive extent preference.
-    /// - What: emits the same-layout extent only in eligible eager mode for native calibration.
-    /// - Dependencies: GeometryReader, PassiveEagerAnchorFrameKey.
-    package func passiveEagerAnchorContentExtent(stamp: PassiveEagerRevealAnchorController.Stamp?) -> some View {
-        background {
-            if let stamp {
-                GeometryReader { geo in
-                    Color.clear.preference(key: PassiveEagerAnchorFrameKey.self,
-                                           value: [.contentExtent(stamp: stamp, size: geo.size)])
-                }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            }
-        }
-    }
-}
-
 /// Passive, panel-local eager reveal anchor. Uses one real document marker
 /// and a complete tagged content-coordinate frame packet. No global bridge,
 /// model/action state, per-scroll frame scan, or Observable publication.
@@ -95,28 +34,7 @@ package final class PassiveEagerRevealAnchorController {
         fileprivate let attachment: UUID
     }
 
-    fileprivate struct NativeGeometry: Equatable {
-        let markerOriginX: CGFloat
-        let markerOriginY: CGFloat
-        let markerSize: CGSize
-        let visibleX: CGFloat
-        let offsetY: CGFloat
-        let viewport: CGSize
-        let maxOffsetY: CGFloat
-        let scale: CGFloat
-        var pixel: CGFloat { 1 / scale }
-        var atBottom: Bool {
-            ChatScrollLogic.isAtPhysicalBottom(offsetY: offsetY, maxOffsetY: maxOffsetY, backingScale: scale)
-        }
-
-        /// - Input: another native geometry. - Output: exact layout/calibration equality.
-        /// - What: excludes current reader offset. - Dependencies: NativeGeometry.
-        func sameLayout(as other: NativeGeometry) -> Bool {
-            markerOriginX == other.markerOriginX && markerOriginY == other.markerOriginY
-                && markerSize == other.markerSize && viewport == other.viewport
-                && maxOffsetY == other.maxOffsetY && scale == other.scale
-        }
-    }
+    fileprivate typealias NativeGeometry = PassiveEagerNativeGeometry
 
     private final class Attachment {
         weak var marker: NSView?
@@ -124,18 +42,22 @@ package final class PassiveEagerRevealAnchorController {
         weak var clip: NSClipView?
         weak var document: NSView?
         weak var window: NSWindow?
+        weak var ledger: PassiveChatRemountLedger?
         let lease: PassiveChatRemountLedger.Lease
         let owner: ChatTurnDisplayPolicy.Owner
         let token: UUID
         var proposal: CGSize?
+        var closing = false
 
         init(marker: NSView, scroll: NSScrollView, clip: NSClipView, document: NSView, window: NSWindow,
-             lease: PassiveChatRemountLedger.Lease, owner: ChatTurnDisplayPolicy.Owner, token: UUID, proposal: CGSize?) {
+             ledger: PassiveChatRemountLedger, lease: PassiveChatRemountLedger.Lease,
+             owner: ChatTurnDisplayPolicy.Owner, token: UUID, proposal: CGSize?) {
             self.marker = marker
             self.scroll = scroll
             self.clip = clip
             self.document = document
             self.window = window
+            self.ledger = ledger
             self.lease = lease
             self.owner = owner
             self.token = token
@@ -164,6 +86,8 @@ package final class PassiveEagerRevealAnchorController {
     private var batch: Batch?
     private var pending: Pending?
     private var interaction = UUID()
+    private let viewportTracker = PassiveEagerViewportTracker()
+    private weak var nativeViewportWake: PassiveEagerViewportWake?
 
     package init() {}
 
@@ -172,9 +96,11 @@ package final class PassiveEagerRevealAnchorController {
     /// - What: changing native attachment invalidates all prior frame authority.
     /// - Dependencies: Attachment, invalidateFrames.
     package func attach(marker: NSView, scroll: NSScrollView, clip: NSClipView,
-                        document: NSView, window: NSWindow, lease: PassiveChatRemountLedger.Lease,
+                        document: NSView, window: NSWindow, ledger: PassiveChatRemountLedger,
+                        lease: PassiveChatRemountLedger.Lease,
                         owner: ChatTurnDisplayPolicy.Owner, token: UUID, proposal: CGSize?) {
-        if let attachment, attachment.token == token, attachment.lease == lease, attachment.owner == owner,
+        if let attachment, attachment.token == token, attachment.lease == lease,
+           attachment.owner == owner, attachment.ledger === ledger,
            attachment.marker === marker, attachment.scroll === scroll,
            attachment.clip === clip, attachment.document === document, attachment.window === window {
             attachment.proposal = proposal
@@ -182,7 +108,71 @@ package final class PassiveEagerRevealAnchorController {
         }
         invalidateFrames()
         attachment = Attachment(marker: marker, scroll: scroll, clip: clip, document: document,
-                                window: window, lease: lease, owner: owner, token: token, proposal: proposal)
+                                window: window, ledger: ledger, lease: lease,
+                                owner: owner, token: token, proposal: proposal)
+        _ = viewportTracker.observe(nil)
+        nativeViewportWake = nil
+    }
+
+    /// - Input: exact native attachment token; - Output: cheap local transition signal.
+    /// - What: records scalar geometry only, without a row scan. - Dependencies: viewportTracker.
+    package func observeNativeViewport(token: UUID) -> PassiveEagerViewportSignal {
+        guard attachment?.token == token else { return .none }
+        return viewportTracker.observe(viewportSample())
+    }
+
+    /// - Input: existing marker wake and exact attachment. - Output: weak local linkage.
+    /// - What: rejects a stale marker without touching other displays. - Dependencies: Attachment.
+    func bindViewportWake(_ wake: PassiveEagerViewportWake, token: UUID) {
+        guard attachment?.token == token else { return }
+        nativeViewportWake = wake
+    }
+
+    /// - Input: genuine owner-local reader interaction. - Output: one settled wake, not authority.
+    /// - What: reuses the native marker debounce even if input did not move the clip.
+    /// - Dependencies: current native attachment, viewportSample, PassiveEagerViewportWake.
+    package func requestViewportInputSettle() {
+        guard let attachment, let wake = nativeViewportWake else { return }
+        guard viewportSample() != nil else {
+            wake.observe(token: attachment.token)
+            return
+        }
+        wake.requestInputSettle(token: attachment.token)
+    }
+
+    /// - Input: exact local closing attachment token. - Output: no value.
+    /// - What: vetoes viewport authority before AppKit updates visibility; normal scroll is unaffected.
+    /// - Dependencies: Attachment, viewportTracker.
+    package func noteNativeWindowClosing(token: UUID) {
+        guard let attachment, attachment.token == token else { return }
+        attachment.closing = true
+        _ = viewportTracker.observe(nil)
+    }
+
+    /// - Input: exact current publication. - Output: live owner-local viewport authority or nil.
+    /// - What: checks actual visible native attachment and coherent frames only on explicit sample.
+    /// - Dependencies: visibleAnchor, viewportTracker, viewportSample.
+    package func viewportReceipt(stamp: Stamp, presentedIDs: [String]) -> PassiveEagerViewportReceipt? {
+        let current = viewportSample()
+        _ = viewportTracker.observe(current)
+        guard let sample = current, let anchor = visibleAnchor(stamp: stamp, presentedIDs: presentedIDs),
+              sample.attachmentID == anchor.attachment else { return nil }
+        return .init(stamp: stamp, visibleIDs: anchor.visibleIDs, isAtPhysicalBottom: anchor.isAtPhysicalBottom,
+                     isScrollable: anchor.isScrollable, attachmentID: anchor.attachment,
+                     interactionID: anchor.interaction, viewportEpoch: viewportTracker.epoch)
+    }
+
+    /// - Input: current attachment. - Output: scalar viewport geometry, or nil for a hidden/invalid window.
+    /// - What: does not consult row frames or global window state. - Dependencies: nativeGeometry, NSWindow.
+    private func viewportSample() -> PassiveEagerViewportTracker.Sample? {
+        guard let attachment, !attachment.closing, let window = attachment.window,
+              window.isVisible, !window.isMiniaturized, window.occlusionState.contains(.visible),
+              let screen = window.screen, window.frame.intersects(screen.frame),
+              let geometry = nativeGeometry() else { return nil }
+        return .init(attachmentID: attachment.token, originX: geometry.markerOriginX,
+                     originY: geometry.markerOriginY, markerSize: geometry.markerSize, visibleX: geometry.visibleX,
+                     offsetY: geometry.offsetY, maxOffsetY: geometry.maxOffsetY, viewport: geometry.viewport,
+                     scale: geometry.scale, atBottom: geometry.atBottom)
     }
 
     /// - Input: native attachment token. - Output: no value.
@@ -191,6 +181,8 @@ package final class PassiveEagerRevealAnchorController {
         guard attachment?.token == token else { return }
         invalidateFrames()
         attachment = nil
+        nativeViewportWake = nil
+        _ = viewportTracker.observe(nil)
     }
 
     /// - Input: current interaction and pending state. - Output: no value.
@@ -399,7 +391,9 @@ package final class PassiveEagerRevealAnchorController {
     private func matches(_ stamp: Stamp, attachment: Attachment) -> Bool {
         guard let scope = attachment.lease.scope else { return false }
         return attachment.owner == stamp.owner && scope.sceneID == stamp.owner.windowID
-            && scope.chatID == stamp.owner.chatID && scope.projectRoot == stamp.projectRoot
+            && attachment.owner.chatID.utf8.elementsEqual(stamp.owner.chatID.utf8)
+            && scope.chatID.utf8.elementsEqual(stamp.owner.chatID.utf8)
+            && scope.projectRoot.utf8.elementsEqual(stamp.projectRoot.utf8)
     }
 
     /// - Input: current weak native marker/clip/document/window references.
@@ -407,7 +401,8 @@ package final class PassiveEagerRevealAnchorController {
     /// - What: verifies exact hierarchy, content proposal and physical scale.
     /// - Dependencies: NSView coordinate conversion, ChatScrollMath, positive.
     private func nativeGeometry() -> NativeGeometry? {
-        guard let attachment, let marker = attachment.marker, let scroll = attachment.scroll,
+        guard let attachment, let ledger = attachment.ledger, ledger.activeLease == attachment.lease,
+              let marker = attachment.marker, let scroll = attachment.scroll,
               let clip = attachment.clip, let doc = attachment.document, let window = attachment.window,
               let proposal = attachment.proposal, marker.window === window, scroll.window === window,
               marker.enclosingScrollView === scroll, scroll.contentView === clip, scroll.documentView === doc,

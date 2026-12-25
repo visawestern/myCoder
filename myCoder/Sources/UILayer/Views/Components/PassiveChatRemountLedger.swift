@@ -104,14 +104,17 @@ package struct PassiveChatRemountMarker: NSViewRepresentable {
     private let scope: PassiveChatRemountLedger.Scope?
     private let revealController: PassiveEagerRevealAnchorController?
     private let revealOwner: ChatTurnDisplayPolicy.Owner?
+    private let onViewportTransition: (() -> Void)?
 
     package init(ledger: PassiveChatRemountLedger, scope: PassiveChatRemountLedger.Scope?,
                  revealController: PassiveEagerRevealAnchorController? = nil,
-                 revealOwner: ChatTurnDisplayPolicy.Owner? = nil) {
+                 revealOwner: ChatTurnDisplayPolicy.Owner? = nil,
+                 onViewportTransition: (() -> Void)? = nil) {
         self.ledger = ledger
         self.scope = scope
         self.revealController = revealController
         self.revealOwner = revealOwner
+        self.onViewportTransition = onViewportTransition
     }
 
     /// - Input: SwiftUI creation context and this immutable marker scope.
@@ -120,7 +123,8 @@ package struct PassiveChatRemountMarker: NSViewRepresentable {
     /// - Dependencies: Marker.configure, PassiveChatRemountLedger.
     package func makeNSView(context: Context) -> NSView {
         let marker = Marker()
-        marker.configure(ledger: ledger, scope: scope, revealController: revealController, revealOwner: revealOwner)
+        marker.configure(ledger: ledger, scope: scope, revealController: revealController,
+                         revealOwner: revealOwner, onViewportTransition: onViewportTransition)
         return marker
     }
 
@@ -129,7 +133,8 @@ package struct PassiveChatRemountMarker: NSViewRepresentable {
     /// - What: updates its exact scope and optional reveal controller.
     /// - Dependencies: Marker.configure.
     package func updateNSView(_ view: NSView, context: Context) {
-        (view as? Marker)?.configure(ledger: ledger, scope: scope, revealController: revealController, revealOwner: revealOwner)
+        (view as? Marker)?.configure(ledger: ledger, scope: scope, revealController: revealController,
+                                     revealOwner: revealOwner, onViewportTransition: onViewportTransition)
     }
 
     /// - Input: the native view being dismantled and its unused coordinator.
@@ -156,6 +161,8 @@ package struct PassiveChatRemountMarker: NSViewRepresentable {
         private weak var ledger: PassiveChatRemountLedger?
         private weak var revealController: PassiveEagerRevealAnchorController?
         private var revealOwner: ChatTurnDisplayPolicy.Owner?
+        private var onViewportTransition: (() -> Void)?
+        private let viewportWake = PassiveEagerViewportWake()
         var proposalSize: CGSize?
         private var scope: PassiveChatRemountLedger.Scope?
         private var lease: PassiveChatRemountLedger.Lease?
@@ -183,7 +190,8 @@ package struct PassiveChatRemountMarker: NSViewRepresentable {
         func configure(ledger newLedger: PassiveChatRemountLedger,
                        scope newScope: PassiveChatRemountLedger.Scope?,
                        revealController newController: PassiveEagerRevealAnchorController?,
-                       revealOwner newOwner: ChatTurnDisplayPolicy.Owner?) {
+                       revealOwner newOwner: ChatTurnDisplayPolicy.Owner?,
+                       onViewportTransition newCallback: (() -> Void)?) {
             if ledger !== newLedger {
                 detach()
                 ledger = newLedger
@@ -198,10 +206,12 @@ package struct PassiveChatRemountMarker: NSViewRepresentable {
                 teardownCaptured = false
             }
             if revealController !== newController || revealOwner != newOwner {
+                viewportWake.detach()
                 if let attachmentToken { revealController?.detach(token: attachmentToken) }
                 revealController = newController
                 revealOwner = newOwner
             }
+            onViewportTransition = newCallback
             refresh()
         }
 
@@ -305,6 +315,7 @@ package struct PassiveChatRemountMarker: NSViewRepresentable {
                         guard let self, self.lease == observedLease,
                               self.attachmentToken == observedAttachment else { return }
                         self.capture()
+                        self.viewportWake.observe(token: observedAttachment)
                     }
                 }
                 boundsToken = center.addObserver(forName: NSView.boundsDidChangeNotification,
@@ -314,6 +325,7 @@ package struct PassiveChatRemountMarker: NSViewRepresentable {
                               self.attachmentToken == observedAttachment else { return }
                         self.capture()
                         self.revealController?.noteNativeBoundsChanged(token: observedAttachment)
+                        self.viewportWake.observe(token: observedAttachment)
                     }
                 }
                 frameToken = center.addObserver(forName: NSView.frameDidChangeNotification,
@@ -324,8 +336,11 @@ package struct PassiveChatRemountMarker: NSViewRepresentable {
             capture()
             if let revealController, let revealOwner, let lease, let attachmentToken {
                 revealController.attach(marker: self, scroll: native, clip: localClip,
-                                        document: doc, window: window, lease: lease, owner: revealOwner,
-                                        token: attachmentToken, proposal: proposalSize)
+                                        document: doc, window: window, ledger: ledger,
+                                        lease: lease, owner: revealOwner, token: attachmentToken, proposal: proposalSize)
+                viewportWake.configure(controller: revealController, window: window, scroll: native,
+                                       token: attachmentToken, callback: onViewportTransition)
+                revealController.bindViewportWake(viewportWake, token: attachmentToken)
             }
         }
 
@@ -392,6 +407,7 @@ package struct PassiveChatRemountMarker: NSViewRepresentable {
         /// - What: invalidates the reveal controller token without disabling other observers.
         /// - Dependencies: NotificationCenter, PassiveEagerRevealAnchorController.detach.
         private func stopNotifications() {
+            viewportWake.detach()
             if let attachmentToken { revealController?.detach(token: attachmentToken) }
             if let boundsToken { NotificationCenter.default.removeObserver(boundsToken) }
             if let frameToken { NotificationCenter.default.removeObserver(frameToken) }
@@ -418,6 +434,7 @@ package struct PassiveChatRemountMarker: NSViewRepresentable {
             scope = nil
             revealController = nil
             revealOwner = nil
+            onViewportTransition = nil
             proposalSize = nil
             boundWindowIdentity = nil
             teardownCaptured = false

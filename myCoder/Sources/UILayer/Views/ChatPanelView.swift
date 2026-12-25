@@ -38,6 +38,8 @@ package struct ChatPanelView: View {
     @EnvironmentObject package var appState: AppState
     @Environment(\.chatExportWindowID) package var chatExportWindowID
     @Environment(\.passiveTextPoolOwnerID) package var passiveScrollSceneID
+    @Environment(\.passiveTextPoolReturnAuthorization) package var passiveStructuralPoolAuthorization
+    @Environment(AppUIServices.self) package var passiveStructuralUIServices: AppUIServices?
     @StateObject package var messageStore: MessageStore
     @StateObject package var messageQueue = MessageQueue()
     @StateObject package var attachmentStore = MessageAttachmentStore()
@@ -62,6 +64,7 @@ package struct ChatPanelView: View {
     @State package var passiveScrollRemountLedger = PassiveChatRemountLedger()
     @State package var passiveStructuralRuntime = PassiveStructuralPanelRuntime()
     @State package var passiveStructuralPublicationPulse = UUID()
+    @State package var passiveStructuralIdleWakeID: UUID?
     /// Persistent content-space frames of loaded rows (merged, never replaced,
     /// so off-screen rows keep their last known position for the navigator).
     @State package var chatRowFrames: [String: CGRect] = [:]
@@ -204,6 +207,9 @@ package struct ChatPanelView: View {
                     chatSessionObserversA(presented))))
         observed.onReceive(messageStore.objectWillChange) { _ in
             passiveStructuralRuntime.sourceChanged()
+        }
+        .onChange(of: passiveStructuralIdleWakeID) { _, wake in
+            if let wake { handleStructuralIdleWake(wake) }
         }
     }
 }

@@ -49,6 +49,12 @@ struct PassiveFreshOpeningIntentTests {
         let checked3 = window.commit(plan)
         try #require(checked3)
         #expect(window.presentation(canonical: fixture.canonical, owner: fixture.scope.owner).count == 22)
+        let revealedAnchor = try #require(window.presentedIDs.first)
+        // Fresh-opening intent is never idle-rehide authority. The existing
+        // timer must still present its independent physical-bottom proof.
+        #expect(window.idleRehideCandidate(canonical: fixture.canonical, evidence: evidence,
+                    baselineHiddenIDs: proof.coverage.hiddenDisplayedIDs,
+                    authorizedGroupIDs: [revealedAnchor]) == nil)
         #expect(fixture.canonical.count == 60)
         // The opening ledger cannot produce a second proof for the same visit.
         let checked4 = consume(&intent, fixture: fixture) == nil

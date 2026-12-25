@@ -109,9 +109,12 @@ extension ChatPanelView {
             // presented IDs, not merely the earlier admission callback.
             // A physical reader movement after arm but before this body must
             // veto a trim before the document can shrink and clamp to bottom.
-            guard runtime.anchor.mayPublishArmed(newStamp: stamp, expectedPresentedIDs: presented) else {
+            let wasIdleTrim = runtime.expectedIdleTrimStamp == stamp
+            guard canPublishIdleTrim(stamp: stamp, presentedIDs: presented),
+                  runtime.anchor.mayPublishArmed(newStamp: stamp, expectedPresentedIDs: presented) else {
                 runtime.anchor.cancel()
                 if let previous = runtime.cancelUnpublishedCorrection() {
+                    if wasIdleTrim { DispatchQueue.main.async { sampleStructuralIdleViewport() } }
                     let priorFeed = previous.presentation(canonical: canonical, owner: scope.owner)
                     let priorStamp = StructuralStamp(owner: previous.owner, revision: previous.revision,
                                                      layoutRevision: runtime.sourceRevision, projectRoot: scope.projectRoot)
@@ -172,13 +175,31 @@ extension ChatPanelView {
         }
         runtime.published = desired
         guard acknowledgeFreshInitialPublication(desired) else { return }
+        // A shorter idle body is provisional until the current native
+        // acknowledgement also proves the same prepared DB generation.
+        let idleBridge: DatabaseBridge?
+        if runtime.expectedIdleTrimStamp != nil {
+            guard let bridge = messageStore.dbBridge as? DatabaseBridge,
+                  bridge === appState.databaseBridge,
+                  runtime.canAcknowledgeIdleTrim(stamp: stamp, bridge: bridge) else {
+                restoreAfterFailedStructuralCorrection(publication: desired)
+                return
+            }
+            idleBridge = bridge
+        } else {
+            idleBridge = nil
+        }
         let correctionAccepted = runtime.anchor.completeIfPublished()
+        if let idleBridge {
+            guard messageStore.dbBridge === idleBridge, appState.databaseBridge === idleBridge,
+                  runtime.canAcknowledgeIdleTrim(stamp: stamp, bridge: idleBridge) else {
+                restoreAfterFailedStructuralCorrection(publication: desired)
+                return
+            }
+        }
         if runtime.expectedCorrection == stamp || runtime.provisionalInitialTrim == stamp {
             if correctionAccepted {
-                runtime.provisionalInitialTrim = nil
-                runtime.expectedCorrection = nil
-                runtime.validatedCorrectionPublication = nil
-                runtime.previousAcknowledgedWindow = nil
+                acceptStructuralCorrection(stamp: stamp, runtime: runtime)
             } else {
                 // No accepted anchor correction means no authority to hide.
                 // Expose canonical rows and, only with a fresh real reader
@@ -193,7 +214,26 @@ extension ChatPanelView {
             runStructuralNavigation(pending, proxy: proxy)
         }
         if exposeUnscrollableStructuralPrefix(publication: desired) { return }
+        sampleStructuralIdleViewport()
         startPassiveStructuralReadIfNeeded(publication: desired)
+    }
+
+    /// - Input: the exact native correction already acknowledged by the controller.
+    /// - Output: cleared provisional state and optional exact detached row release.
+    /// - What: consume the acknowledged correction once, with the original order.
+    /// - Dependencies: local runtime and scoped idle pool release.
+    private func acceptStructuralCorrection(stamp: StructuralStamp, runtime: PassiveStructuralPanelRuntime) {
+        runtime.provisionalInitialTrim = nil
+        runtime.expectedCorrection = nil
+        runtime.validatedCorrectionPublication = nil
+        runtime.previousAcknowledgedWindow = nil
+        let wasIdleTrim = runtime.expectedIdleTrimStamp == stamp
+        let idleRelease = runtime.pendingIdlePoolRelease
+        runtime.expectedIdleTrimStamp = nil
+        runtime.pendingIdlePoolRelease = nil
+        if wasIdleTrim, let idleRelease, idleRelease.stamp == stamp {
+            releaseAcknowledgedIdleRows(idleRelease)
+        }
     }
 
     /// A provisional cut whose correction did not survive publication is
@@ -215,6 +255,8 @@ extension ChatPanelView {
             runtime.validatedCorrectionPublication = nil
             runtime.previousAcknowledgedWindow = nil
             runtime.provisionalInitialTrim = nil
+            runtime.expectedIdleTrimStamp = nil
+            runtime.pendingIdlePoolRelease = nil
             return
         }
         let fresh = runtime.anchor.visibleAnchor(stamp: publication.stamp, presentedIDs: publication.ids)
@@ -310,7 +352,7 @@ extension ChatPanelView {
     /// - Output: true only for a current local idle loaded tail.
     /// - What: cheap conservative precheck before native frame scan or SQL.
     /// - Dependencies: MessageStore read-only flags and existing scroll state.
-    private func canStartStructuralRead(scope: PassiveStructuralPanelRuntime.Scope) -> Bool {
+    package func canStartStructuralRead(scope: PassiveStructuralPanelRuntime.Scope) -> Bool {
         messageStore.currentSessionID == scope.owner.chatID
             && messageStore.partsHydrationVisitID == scope.hydrationVisitID
             && appState.selectedSession?.id == scope.owner.chatID
@@ -368,6 +410,7 @@ extension ChatPanelView {
         runtime.window = next
         runtime.installedSourceRevision = revision
         runtime.initiallyHiddenRawIDs = Set(receipt.hiddenRawIDs)
+        runtime.initiallyHiddenDisplayIDs = receipt.hiddenDisplayedIDs
         runtime.provisionalInitialTrim = stamp
         runtime.expectCorrection(stamp)
         passiveStructuralPublicationPulse = UUID()
@@ -513,6 +556,9 @@ extension ChatPanelView {
             runtime.noteInteraction()
         }
         if transitionPending { passiveStructuralPublicationPulse = UUID() }
+        if runtime.window != nil, !runtime.initiallyHiddenDisplayIDs.isEmpty {
+            runtime.anchor.requestViewportInputSettle()
+        }
     }
 
     /// Existing native live-scroll signal is used only as a conservative

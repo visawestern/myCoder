@@ -132,6 +132,7 @@ extension ChatPanelView {
         runtime.window = candidate
         runtime.installedSourceRevision = runtime.sourceRevision
         runtime.initiallyHiddenRawIDs = Set(proof.coverage.hiddenRawIDs)
+        runtime.initiallyHiddenDisplayIDs = proof.coverage.hiddenDisplayedIDs
         runtime.attempted = true
         // No prior viewport or anchor is fabricated. A first native layout
         // must acknowledge this exact stamp, or the passive view fails open.

@@ -103,7 +103,8 @@ extension ChatPanelView {
             chatFeedStack(feed: feed, passiveCapture: passiveCapture, structuralStamp: structuralStamp)
                 .background(PassiveChatRemountMarker(ledger: passiveScrollRemountLedger, scope: remountScope,
                     revealController: structuralStamp == nil ? nil : passiveStructuralRuntime.anchor,
-                    revealOwner: structuralStamp?.owner)
+                    revealOwner: structuralStamp?.owner,
+                    onViewportTransition: structuralStamp == nil ? nil : { sampleStructuralIdleViewport() })
                     .allowsHitTesting(false).accessibilityHidden(true))
                 .passiveEagerAnchorContentExtent(stamp: structuralStamp)
         }
@@ -115,7 +116,8 @@ extension ChatPanelView {
             viewportHeight: $chatViewportHeight,
             allowsInitialTailPlacement: isChatBottomVisible && !scrollTracking.releasedByLiveOffset,
             priorNativeTailEligible: passiveScrollRemountLedger.allowsInitialTail(for: remountScope),
-            onUserScroll: { notePassiveStructuralInteraction() }))
+            onUserScroll: { notePassiveStructuralInteraction() },
+            onUserScrollSettled: structuralStamp == nil ? nil : { sampleStructuralIdleViewport() }))
         .background(
             // Live scroll diagnostics: the probe climbs to the
             // enclosing NSScrollView and registers it with the
@@ -147,7 +149,8 @@ extension ChatPanelView {
             rows: { feedContent(feed: feed, passiveCapture: passiveCapture, structuralStamp: structuralStamp) }
         )
         .modifier(PassiveChatDisplayScope(
-            chatID: passiveCapture.chatID, projectRoot: passiveCapture.projectRoot))
+            chatID: passiveCapture.chatID, projectRoot: passiveCapture.projectRoot,
+            boundOwner: structuralStamp.map { .init(owner: $0.owner, projectRoot: $0.projectRoot) }))
     }
 
     /// Индикатор загрузки ленты (строка сверху, пока читается база).
