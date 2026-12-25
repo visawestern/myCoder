@@ -126,9 +126,27 @@ package final class WorkspaceSceneSelectionPresentation {
         package let databaseGeneration: DatabaseStartupReadReceipt?
     }
 
+    /// A freshly presented explicit local row may replace a stale display
+    /// selection after database preparation. This is not a read receipt.
+    package struct LocalSelectionPermit: Sendable {
+        fileprivate let ownerID: UUID
+        fileprivate let retained: Selection
+        fileprivate let generation: DatabaseStartupReadReceipt
+
+        /// Only an already-current selection can preserve its old chat
+        /// when the user clicks the same project again.
+        package var keepsCurrentChat: Bool { retained.databaseGeneration == generation }
+    }
+
     package let ownerID: UUID
     private let bridge: DatabaseBridge?
     package private(set) var selection: Selection?
+
+    // A prepared SQLite receipt establishes local saved-read ownership, not
+    // proof that the process backend was refreshed after replacement. Once
+    // explicitly recovered from a stale generation, this holder cannot gain
+    // active secondary authority, even on a later matching scope.
+    private var requiresReadOnlyRecovery = false
 
     /// - Input: actual scene ID, its explicit bridge and the initial backend snapshot.
     /// - Output: an independent local selection owner, no global storage fallback.
@@ -162,7 +180,7 @@ package final class WorkspaceSceneSelectionPresentation {
                                      bridge: DatabaseBridge, isPrimary: Bool) -> Bool {
         guard owns(sceneID: sceneID, bridge: bridge) else { return false }
         if isPrimary { return true }
-        guard let selection, let generation = bridge.db.startupReadReceipt,
+        guard !requiresReadOnlyRecovery, let selection, let generation = bridge.db.startupReadReceipt,
               selection.databaseGeneration == generation else { return false }
         return selection.snapshot.scope == backend.scope
     }
@@ -200,6 +218,35 @@ package final class WorkspaceSceneSelectionPresentation {
         }
     }
 
+    /// - Input: exact scene/bridge and its retained local display visit.
+    /// - Output: a permit for a newly presented explicit row only.
+    /// - What: captures current preparation even if the previous read is stale;
+    ///   it grants no read or backend authority until an explicit selection.
+    /// - Dependencies: exact owner, retained visit and current prepared receipt.
+    package func captureLocalSelectionPermit(sceneID: UUID?, bridge: DatabaseBridge) -> LocalSelectionPermit? {
+        guard owns(sceneID: sceneID, bridge: bridge), let selection,
+              let generation = bridge.db.startupReadReceipt else { return nil }
+        return .init(ownerID: ownerID, retained: selection, generation: generation)
+    }
+
+    /// - Input: explicit secondary row and the permit captured when it was displayed.
+    /// - Output: accepted replacement local selection only for the retained visit.
+    /// - What: denies old generations, scene aliases and A→B→A; installs only
+    ///   the captured generation, so a concurrent reset never grants a newer one.
+    /// - Dependencies: prepared receipt, exact owner and retained selection identity.
+    @discardableResult
+    package func selectLocal(_ snapshot: WorkspaceSceneSelectionSnapshot, sceneID: UUID?,
+                             bridge: DatabaseBridge, isPrimary: Bool, permit: LocalSelectionPermit) -> Bool {
+        guard !isPrimary, owns(sceneID: sceneID, bridge: bridge), permit.ownerID == ownerID,
+              snapshot.scope.isCompleteLocalSelection,
+              let retained = selection, retained.snapshot.scope == permit.retained.snapshot.scope,
+              retained.visitID == permit.retained.visitID, retained.sourceRevision == permit.retained.sourceRevision,
+              retained.databaseGeneration == permit.retained.databaseGeneration,
+              bridge.db.startupReadReceipt == permit.generation else { return false }
+        installLocal(snapshot, generation: permit.generation)
+        return true
+    }
+
     /// - Input: an explicit secondary sidebar row, exact scene and bridge.
     /// - Output: true only when that read-only scene selection was accepted.
     /// - What: never changes the process backend. Storage revalidates the
@@ -211,7 +258,7 @@ package final class WorkspaceSceneSelectionPresentation {
         guard !isPrimary, owns(sceneID: sceneID, bridge: bridge),
               snapshot.scope.isCompleteLocalSelection,
               let generation = bridge.db.startupReadReceipt else { return false }
-        install(snapshot, generation: generation)
+        installLocal(snapshot, generation: generation)
         return true
     }
 
@@ -251,6 +298,18 @@ package final class WorkspaceSceneSelectionPresentation {
     /// - Dependencies: scene UUID and DatabaseBridge object identity.
     private func owns(sceneID: UUID?, bridge: DatabaseBridge) -> Bool {
         sceneID == ownerID && self.bridge === bridge
+    }
+
+    /// - Input: an explicitly selected local row and its proven prepared generation.
+    /// - Output: local read selection, with stale generation recovery kept passive.
+    /// - What: a generation replacement cannot earn active secondary authority;
+    ///   matching labels or later local choices never clear this denial.
+    /// - Dependencies: retained selection receipt and ordinary local installation.
+    private func installLocal(_ snapshot: WorkspaceSceneSelectionSnapshot, generation: DatabaseStartupReadReceipt) {
+        if let selection, selection.databaseGeneration != generation {
+            requiresReadOnlyRecovery = true
+        }
+        install(snapshot, generation: generation)
     }
 
     /// - Input: new snapshot and current database generation.

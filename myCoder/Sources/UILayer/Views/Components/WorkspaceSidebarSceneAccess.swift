@@ -27,18 +27,30 @@ package struct WorkspaceSidebarLocalSelection {
         holder.displayed(backend: backend, isPrimary: false)
     }
 
-    /// - Input: the exact native and local visual receipt presented by a button.
-    /// - Output: a bounded recheck for that specific displayed visit.
-    /// - What: an old Button action cannot select after A→B→A or hide/reopen.
-    /// - Dependencies: live native panel and immutable selection receipt.
-    package func captureSelectionPermit() -> () -> Bool {
-        guard !panel.isPrimaryBacked, sceneID == panel.ownerID,
-              let nativeID = panel.livePresentationID, let selected = holder.selection,
-              holder.isCurrent(selected, sceneID: sceneID, bridge: bridge) else { return { false } }
-        return {
-            self.panel.livePresentationID == nativeID
-                && self.holder.isCurrent(selected, sceneID: self.sceneID, bridge: self.bridge)
-        }
+    private struct NativeSelectionPermit {
+        let nativeID: UUID
+        let local: WorkspaceSceneSelectionPresentation.LocalSelectionPermit
+    }
+
+    /// - Input: the native scene and exact retained visual receipt of a new button.
+    /// - Output: a local transition permit, not a current read or backend receipt.
+    /// - What: a fresh explicit row can replace a stale DB generation, but an old
+    ///   Button cannot borrow a new receipt after A→B→A, reset or hide/reopen.
+    /// - Dependencies: live native panel and exact scene-local permit.
+    private func captureSelectionPermit() -> NativeSelectionPermit? {
+        guard !panel.isPrimaryBacked, sceneID == panel.ownerID, panel.ownerID == holder.ownerID,
+              let nativeID = panel.livePresentationID,
+              let local = holder.captureLocalSelectionPermit(sceneID: sceneID, bridge: bridge) else { return nil }
+        return .init(nativeID: nativeID, local: local)
+    }
+
+    /// - Input: receipt captured by the presented button.
+    /// - Output: whether its original native secondary still permits selection.
+    /// - What: checks attachment and role again; the holder independently checks the local generation/visit.
+    /// - Dependencies: exact scene IDs and live presentation receipt.
+    private func acceptsNative(_ permit: NativeSelectionPermit) -> Bool {
+        !panel.isPrimaryBacked && sceneID == panel.ownerID && panel.ownerID == holder.ownerID
+            && panel.livePresentationID == permit.nativeID
     }
 
     /// - Input: a real workspace button's presented row.
@@ -46,8 +58,8 @@ package struct WorkspaceSidebarLocalSelection {
     /// - What: captures authority at presentation, not when an obsolete click arrives.
     /// - Dependencies: captureSelectionPermit and selectWorkspace.
     package func workspaceAction(_ workspace: Workspace, clearChat: Bool = false) -> () -> Bool {
-        let permit = captureSelectionPermit()
-        return { permit() && self.selectWorkspace(workspace, clearChat: clearChat) }
+        guard let permit = captureSelectionPermit() else { return { false } }
+        return { self.selectWorkspace(workspace, clearChat: clearChat, permit: permit) }
     }
 
     /// - Input: a real chat button's displayed row and parent project.
@@ -55,38 +67,57 @@ package struct WorkspaceSidebarLocalSelection {
     /// - What: never borrow the new receipt of a retained or reselected scene.
     /// - Dependencies: captureSelectionPermit and selectChat.
     package func chatAction(_ session: ChatSession, workspace: Workspace) -> () -> Bool {
-        let permit = captureSelectionPermit()
-        return { permit() && self.selectChat(session, workspace: workspace) }
+        guard let permit = captureSelectionPermit() else { return { false } }
+        return { self.selectChat(session, workspace: workspace, permit: permit) }
     }
 
     /// - Input: a real workspace row and whether its current local chat should be cleared.
     /// - Output: accepted scene-local selection without an active backend change.
-    /// - What: preserve the existing selected chat for an unchanged real project.
-    /// - Dependencies: exact workspace identity and live secondary panel receipt.
+    /// - What: immediate local selection captures the same explicit transition permit.
+    /// - Dependencies: captureSelectionPermit and selectWorkspace.
     @discardableResult
     package func selectWorkspace(_ workspace: Workspace, clearChat: Bool = false) -> Bool {
-        guard !panel.isPrimaryBacked, panel.livePresentationID != nil, sceneID == panel.ownerID else { return false }
-        let current = displayed
-        if !clearChat, isWorkspaceSelected(workspace) {
-            return holder.selectLocal(current, sceneID: sceneID, bridge: bridge, isPrimary: false)
+        guard let permit = captureSelectionPermit() else { return false }
+        return selectWorkspace(workspace, clearChat: clearChat, permit: permit)
+    }
+
+    /// - Input: project row and the exact permit from its original presentation.
+    /// - Output: local project selection, never retained old-generation chat authority.
+    /// - What: preserve an unchanged real project's chat only within its prepared generation.
+    /// - Dependencies: exact workspace identity, native permit and holder transition.
+    private func selectWorkspace(_ workspace: Workspace, clearChat: Bool, permit: NativeSelectionPermit) -> Bool {
+        guard acceptsNative(permit) else { return false }
+        let target: WorkspaceSceneSelectionSnapshot
+        if !clearChat, permit.local.keepsCurrentChat, isWorkspaceSelected(workspace) {
+            target = displayed
+        } else {
+            target = .init(scope: .init(projectID: workspace.id, projectPath: workspace.path,
+                                        chatID: nil, chatDirectory: nil),
+                           projectTitle: workspace.name, chatTitle: nil)
         }
-        let target = WorkspaceSceneSelectionSnapshot(scope: .init(projectID: workspace.id,
-            projectPath: workspace.path, chatID: nil, chatDirectory: nil),
-            projectTitle: workspace.name, chatTitle: nil)
-        return holder.selectLocal(target, sceneID: sceneID, bridge: bridge, isPrimary: false)
+        return holder.selectLocal(target, sceneID: sceneID, bridge: bridge, isPrimary: false, permit: permit.local)
     }
 
     /// - Input: actual chat row and its explicit sidebar parent project (standalone is explicit).
     /// - Output: exact local visual chat choice, not a MessageStore selection.
-    /// - What: never infer a project from a normalized directory or call AppState.
-    /// - Dependencies: live secondary receipt and scene selection façade.
+    /// - What: immediate local selection captures the same explicit transition permit.
+    /// - Dependencies: captureSelectionPermit and selectChat.
     @discardableResult
     package func selectChat(_ session: ChatSession, workspace: Workspace) -> Bool {
-        guard !panel.isPrimaryBacked, panel.livePresentationID != nil, sceneID == panel.ownerID else { return false }
+        guard let permit = captureSelectionPermit() else { return false }
+        return selectChat(session, workspace: workspace, permit: permit)
+    }
+
+    /// - Input: exact presented chat row and the corresponding captured local/native permit.
+    /// - Output: a newly selected local saved chat or refusal.
+    /// - What: never infer a project from a normalized directory or call AppState.
+    /// - Dependencies: exact row scope, native permit and holder transition.
+    private func selectChat(_ session: ChatSession, workspace: Workspace, permit: NativeSelectionPermit) -> Bool {
+        guard acceptsNative(permit) else { return false }
         let target = WorkspaceSceneSelectionSnapshot(scope: .init(projectID: workspace.id,
             projectPath: workspace.path, chatID: session.id, chatDirectory: session.directory),
             projectTitle: workspace.name, chatTitle: session.title)
-        return holder.selectLocal(target, sceneID: sceneID, bridge: bridge, isPrimary: false)
+        return holder.selectLocal(target, sceneID: sceneID, bridge: bridge, isPrimary: false, permit: permit.local)
     }
 
     /// - Input: one presented project row. - Output: exact selected project.
