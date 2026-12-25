@@ -14,7 +14,7 @@ struct LocalDisplayHistorySpanTests {
 
         let latest = try #require(try database.readLocalDisplayHistorySpan(sessionID: "chat-a", userAnchorCount: 10))
         let expected = Array(groups.suffix(10).joined())
-        #expect(latest.rows.map(\.position.id) == expected)
+        #expect(latest.rows.count == 106 && latest.rows.map(\.position.id) == expected)
         #expect(latest.userAnchors.map(\.id) == groups.suffix(10).compactMap(\.first))
         #expect(latest.rows.allSatisfy { $0.sessionID == "chat-a" && $0.position.createdAt == 42 })
         #expect(latest.rows.map(\.position.rowID) == latest.rows.map(\.position.rowID).sorted())
@@ -26,6 +26,8 @@ struct LocalDisplayHistorySpanTests {
         #expect(latest.rows.last?.modelID == "fixture-model")
         #expect(latest.rows.last?.providerID == "fixture-provider")
         #expect(latest.rows.last?.record.content == "reply 79")
+
+        try verifyMixedOutcomes(in: latest, groups: groups)
 
         let cursor = try #require(latest.earlierCursor)
         let older = try #require(try database.readLocalDisplayHistorySpan(
@@ -41,6 +43,38 @@ struct LocalDisplayHistorySpanTests {
         #expect(reconstructed.map(\.persistedIsFinished) == canonical.map(\.isFinished))
         #expect(reconstructed.map(\.reasoning) == canonical.map(\.reasoning))
         #expect(try database.getMessagesBySession(sessionId: "chat-a").map(\.id) == canonical.map(\.id))
+    }
+
+    @Test("The bounded opening witness and metadata locate but do not load the complete latest-ten span")
+    func openingWitnessDoesNotReadUnselectedPayload() throws {
+        let (database, groups) = try fixture()
+        let sql = try #require(database.db)
+        // Only the selected message-table interval may reach the decoder.
+        // Keep an invalid flag in an older answer while the latest ten and
+        // their cursor still remain valid. The same row must fail decoding
+        // when explicitly selected through the older cursor.
+        try sql.run("UPDATE messages SET is_finished = ? WHERE id = ?", Int64(2), "user-100-reply-0")
+        try sql.execute("PRAGMA query_only = ON")
+
+        let boundaries = try #require(try database.readLocalDisplayTurnBoundaries(sessionID: "chat-a", count: 10))
+        let opening = try database.readPassiveOpeningTailRecords(sessionID: "chat-a", take: 60)
+        let witness = try #require(opening.witness)
+        let latest = try #require(try database.readLocalDisplayHistorySpan(sessionID: "chat-a", userAnchorCount: 10))
+        let before = try #require(latest.earlierCursor)
+        let finalRequest = try #require(groups.last?.first)
+        #expect(latest.rows.map(\.position.id) == Array(groups.suffix(10).joined()))
+        #expect(boundaries.userAnchors == latest.userAnchors && boundaries.upper == latest.upper)
+        #expect(boundaries.userAnchors.first == before && boundaries.precedingUser?.id == groups[2].first)
+        #expect(witness.sessionID == "chat-a" && witness.limit == 60)
+        #expect(witness.positions == latest.rows.suffix(60).map(\.position))
+        #expect(opening.records.map(\.id) == witness.positions.map(\.id))
+        #expect(opening.records.first?.role == "assistant" && !witness.positions.contains { $0.id == finalRequest })
+        do {
+            _ = try database.readLocalDisplayHistorySpan(sessionID: "chat-a", before: before, userAnchorCount: 10)
+            Issue.record("Explicit older page accepted an invalid persisted flag")
+        } catch DatabaseError.invalidData {
+            // The invalid older payload is detected only when selected.
+        }
     }
 
     @Test("Continuation key is exact and owned, and same-second tail append cannot shift an older page")
@@ -101,6 +135,24 @@ struct LocalDisplayHistorySpanTests {
         }
     }
 
+    private func verifyMixedOutcomes(in span: LocalDisplayHistorySpan, groups: [[String]]) throws {
+        // Persisted state does not decide whether a user anchor is counted.
+        // A failed response can be marked finished, and a stopped response's
+        // metadata still belongs to its request, not to the next request.
+        let failedID = try #require(groups[8].last)
+        let failed = try #require(span.rows.first { $0.position.id == failedID })
+        #expect(failed.content == "Synthetic provider failure" && failed.persistedIsFinished)
+        let stoppedID = try #require(groups[9].last)
+        let stopped = try #require(span.rows.first { $0.position.id == stoppedID })
+        #expect(stopped.persistedIsFinished && MessageMetadataCodec.decode(stopped.metadata).wasInterrupted)
+        let unanswered = try #require(groups[10].first)
+        let following = try #require(groups[11].first)
+        let userIDs = span.userAnchors.map(\.id)
+        let rowIDs = span.rows.map(\.position.id)
+        #expect(groups[10].count == 1 && userIDs.contains(unanswered))
+        #expect(rowIDs.drop(while: { $0 != unanswered }).prefix(2).elementsEqual([unanswered, following]))
+    }
+
     private func fixture() throws -> (DatabaseManager, [[String]]) {
         let database = DatabaseManager.createInMemory()
         let sql = try #require(database.db)
@@ -122,14 +174,19 @@ struct LocalDisplayHistorySpanTests {
             }
             try database.insertMessage(id: "foreign-\(index)", sessionId: "chat-b", role: "user", content: "other")
             var group = [anchor]
-            for answer in 0..<(index == 12 ? 80 : 2) {
+            let replyCount = index == 12 ? 80 : (index == 10 ? 0 : 2)
+            for answer in 0..<replyCount {
                 let id = "\(anchor)-reply-\(answer)"
                 let pending = index == 12 && answer == 79
-                try database.insertMessage(id: id, sessionId: "chat-a", role: "assistant", content: "reply \(answer)",
+                let failed = index == 8 && answer == 1
+                let stopped = index == 9 && answer == 1
+                let metadata: String? = stopped ? try MessageMetadataCodec.encodeInterruptedRecovery(nil) : nil
+                let content = failed ? "Synthetic provider failure" : "reply \(answer)"
+                try database.insertMessage(id: id, sessionId: "chat-a", role: "assistant", content: content,
                                            modelId: pending ? "fixture-model" : nil,
                                            providerId: pending ? "fixture-provider" : nil,
                                            reasoning: pending ? "unfinished reasoning" : nil,
-                                           metadata: pending ? "{\"sample\":\"pending\"}" : nil, isFinished: !pending)
+                                           metadata: pending ? "{\"sample\":\"pending\"}" : metadata, isFinished: !pending)
                 group.append(id)
             }
             groups.append(group)

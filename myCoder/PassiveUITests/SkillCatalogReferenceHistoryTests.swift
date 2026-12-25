@@ -6,6 +6,57 @@ import MyCoderStorage
 
 @Suite("Manual read-only reference revision comparison")
 struct SkillCatalogReferenceHistoryTests {
+
+    @Test("Bundled manual edition is comparable, not active or a claimed historical skill")
+    func bundledNewManualEditionIsPassive() throws {
+        let bundle = AgentResourceCatalog.catalogBundle
+        let skillID = "verification-before-completion"
+        let edition = "mycoder-manual-2026-12-25"
+        let document = try #require(SkillCatalogReferenceBundleLogic.read(bundle))
+        let active = try AgentResourceCatalog.loadBundled(bundle: bundle)
+        #expect(document.catalog == active)
+        let matches = active.skills.filter { $0.id == skillID }
+        #expect(matches.count == 1)
+        let skill = try #require(matches.first)
+        #expect(skill.name == "Verification Before Completion")
+        #expect(skill.description == "Verify the change by running/building before claiming it is done.")
+        #expect(skill.category == "Workflow")
+        #expect(skill.version == "1.0.0" && skill.sourceRepo == "obra/superpowers")
+        #expect(skill.bundlePath == nil && skill.relatedMCPIds == nil && skill.dependencies == [])
+        let originalMarkdown = """
+        ---
+        name: verification-before-completion
+        description: Verify the change by running/building before claiming it is done.
+        ---
+        # Verification Before Completion
+
+        Verify the change by running/building before claiming it is done.
+
+        Plans and skills are reusable artifacts: keep them general, concrete, and side-effect-aware.
+        """ + "\n"
+        #expect(skill.embeddedMarkdown == originalMarkdown)
+        #expect(!active.skills.contains { $0.id == edition || $0.version == edition })
+
+        let inventory = SkillCatalogManualInventory(skills: document.skills, updatedAt: document.updatedAt,
+                                                    referenceHistory: document.referenceHistory)
+        var browser = SkillCatalogManualBrowseState(inventory: inventory)
+        browser.setQuery(skillID)
+        let card = try #require(browser.page.cards.first { $0.id == skillID })
+        #expect(!inventory.declaredVersions.contains(edition))
+        #expect(!card.referenceArchive.hasUnavailableRecords)
+        let options = card.referenceArchive.pickerVersions(page: 0, first: .catalogEntry, second: .stored(edition))
+        #expect(options.filter { $0.version == edition }.count == 1)
+        let pair = try #require(card.compareVersions(.catalogEntry, .stored(edition)))
+        #expect(pair.first.provenance.version == skill.version && pair.first.name == skill.name)
+        #expect(pair.first.description == skill.description && pair.first.author == nil)
+        #expect(pair.second.name == "myCoder: проверка перед отметкой «выполнено»")
+        #expect(pair.second.provenance.version == edition && pair.second.category == "Ручная справка myCoder")
+        #expect(pair.second.description.hasPrefix(
+            "Новая ручная справка для myCoder. Это не архив старой версии и не обновление устанавливаемого навыка."))
+        #expect(pair.second.provenance.declaredSource == "visawestern/myCoder @ 3a32d13e (docs/CODING_STANDARDS.md; docs/audit/myCoder-next-improvement-book.html)")
+        #expect(pair.second.author == "OpenAI Dot" && pair.second.editedAt == "2026-12-25")
+        #expect(pair.second.verifiedAt == nil && pair.second.provenance.declaredRequirements == nil)
+    }
     @Test("Two explicitly stored versions compare their own metadata without altering the active catalog")
     func comparesStoredVersions() throws {
         let data = Data("""
