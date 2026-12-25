@@ -126,6 +126,8 @@ package struct ModelRoutingPanel: View {
             journalSection
             Divider()
             PassiveRecordedFileJournalView()
+            Divider()
+            PassiveStoredProjectMemoryView()
         }
         .padding(10)
         .frame(width: 380)
