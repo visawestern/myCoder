@@ -2,6 +2,25 @@ import AppKit
 import SwiftUI
 import MyCoderCore
 import MyCoderServices
+import MyCoderStorage
+
+/// The only explicit operation of a budget-omitted saved row is recovering
+/// its visible text. This has no ordinary MessageRow action authority.
+@MainActor
+package struct PassiveVisualHistoryRowControls {
+    package let pending: PassiveVisualHistoryRowReceipt?
+    package let failed: PassiveVisualHistoryRowReceipt?
+    package let isEnabled: Bool
+    package let read: @MainActor (PassiveVisualHistoryRowReceipt) -> Void
+
+    package init(pending: PassiveVisualHistoryRowReceipt?, failed: PassiveVisualHistoryRowReceipt?,
+                 isEnabled: Bool, read: @escaping @MainActor (PassiveVisualHistoryRowReceipt) -> Void) {
+        self.pending = pending
+        self.failed = failed
+        self.isEnabled = isEnabled
+        self.read = read
+    }
+}
 
 /// Only the selected bounded page is mounted. Page navigation is explicit
 /// and remounts this local scroll view; the ordinary chat's native scroll
@@ -11,18 +30,21 @@ package struct PassiveVisualHistoryPageSurface: View {
     package let rows: [PassiveVisualHistoryRow]
     package let scope: PassiveVisualHistoryScope
     package let language: AppLanguage
+    package let rowControls: PassiveVisualHistoryRowControls?
 
-    package init(rows: [PassiveVisualHistoryRow], scope: PassiveVisualHistoryScope, language: AppLanguage) {
+    package init(rows: [PassiveVisualHistoryRow], scope: PassiveVisualHistoryScope, language: AppLanguage,
+                 rowControls: PassiveVisualHistoryRowControls? = nil) {
         self.rows = rows
         self.scope = scope
         self.language = language
+        self.rowControls = rowControls
     }
 
     package var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 ForEach(rows, id: \.index) { row in
-                    PassiveVisualHistoryPreviewRow(row: row, language: language)
+                    PassiveVisualHistoryPreviewRow(row: row, language: language, controls: rowControls)
                         .background {
                             PassiveVisualHistoryRowMarker(identity: .init(scope: scope, index: row.index,
                                                                           messageID: Data(row.messageID.utf8)))
@@ -44,6 +66,7 @@ package struct PassiveVisualHistoryPageSurface: View {
 private struct PassiveVisualHistoryPreviewRow: View {
     let row: PassiveVisualHistoryRow
     let language: AppLanguage
+    let controls: PassiveVisualHistoryRowControls?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -69,6 +92,9 @@ private struct PassiveVisualHistoryPreviewRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            if row.canReadVisibleTextIndividually, let controls {
+                visibleTextControl(controls)
+            }
             if let status {
                 Text(label(status))
                     .font(.caption)
@@ -79,6 +105,28 @@ private struct PassiveVisualHistoryPreviewRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
         .accessibilityIdentifier("passiveSavedHistoryRow-\(row.index)")
+    }
+
+    /// - Input: controls bound to the current page and this exact row receipt.
+    /// - Output: an explicit bounded text-read button and row-local status.
+    /// - What: never registers an ordinary message action or opens hidden parts.
+    /// - Dependencies: source eligibility flag and page-local control state.
+    private func visibleTextControl(_ controls: PassiveVisualHistoryRowControls) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Button(label(.showSavedText)) { controls.read(row.receipt) }
+                    .disabled(!controls.isEnabled)
+                    .accessibilityIdentifier("showPassiveSavedText-\(row.index)")
+                if controls.pending == row.receipt {
+                    ProgressView().controlSize(.small)
+                }
+            }
+            if controls.failed == row.receipt {
+                Text(label(.savedTextUnavailable))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 
     private var roleLabel: String {

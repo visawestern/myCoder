@@ -46,8 +46,8 @@ package struct PassiveVisualHistoryRequest: Identifiable {
 }
 
 /// A single explicitly viewed page, not a parallel active MessageStore.
-/// The source itself owns page and byte bounds. We retain only its current
-/// immutable page; no history row is copied into canonical/model state.
+/// The source owns page and byte bounds. Retain the current immutable page
+/// and at most one explicitly recovered row, never canonical/model state.
 @MainActor
 @Observable
 package final class PassiveVisualHistoryBrowserState {
@@ -63,9 +63,20 @@ package final class PassiveVisualHistoryBrowserState {
     package private(set) var page: PassiveVisualHistoryPage?
     package private(set) var pageID = UUID()
     package private(set) var isPaging = false
+    package private(set) var materializedRow: PassiveVisualHistoryRow?
+    package private(set) var materializingReceipt: PassiveVisualHistoryRowReceipt?
+    package private(set) var failedMaterializationReceipt: PassiveVisualHistoryRowReceipt?
     @ObservationIgnored private var readID = UUID()
 
     package init() {}
+
+    /// The selected page remains immutable; at most one explicitly recovered
+    /// row replaces its exact display slot. No page cursor or row ID changes.
+    package var displayRows: [PassiveVisualHistoryRow] {
+        guard let page else { return [] }
+        guard let materializedRow else { return page.rows }
+        return page.rows.map { $0.receipt == materializedRow.receipt ? materializedRow : $0 }
+    }
 
     /// - Input: the explicit scene request and a live panel ownership check.
     /// - Output: newest bounded page or a read-only unavailable state.
@@ -122,7 +133,7 @@ package final class PassiveVisualHistoryBrowserState {
     /// - Dependencies: opaque page cursor, passive source and live scope.
     package func navigate(older: Bool, request: PassiveVisualHistoryRequest,
                           isCurrent: @MainActor () -> Bool) async {
-        guard phase == .ready, !isPaging, let opening, let page,
+        guard phase == .ready, !isPaging, materializingReceipt == nil, let opening, let page,
               let cursor = older ? page.olderCursor : page.newerCursor else { return }
         guard request.selectionIsCurrent(), isCurrent() else {
             invalidate()
@@ -145,8 +156,52 @@ package final class PassiveVisualHistoryBrowserState {
             return
         }
         self.page = next
+        clearMaterialization()
         pageID = UUID()
         isPaging = false
+    }
+
+    /// - Input: an opaque receipt issued for one budget-omitted row in this page.
+    /// - Output: at most one individually bounded, exact saved-text replacement.
+    /// - What: an explicit read only, with no canonical history, provider,
+    ///   parts hydration, action dispatch or ordinary scroll side effects.
+    /// - Dependencies: current page, exact source and write-stamp authority.
+    package func materialize(_ receipt: PassiveVisualHistoryRowReceipt, request: PassiveVisualHistoryRequest,
+                             isCurrent: @MainActor () -> Bool) async {
+        guard phase == .ready, !isPaging, materializingReceipt == nil, let opening, let page,
+              materializedRow?.receipt != receipt,
+              let expected = page.rows.first(where: { $0.receipt == receipt && $0.canReadVisibleTextIndividually })
+        else { return }
+        guard request.selectionIsCurrent(), isCurrent() else {
+            invalidate()
+            return
+        }
+        let id = UUID()
+        readID = id
+        let selectedPageID = pageID
+        materializingReceipt = receipt
+        failedMaterializationReceipt = nil
+        let source = request.source
+        let scope = request.scope
+        let read = Task.detached(priority: .utility) {
+            try? source.readRow(opening: opening, currentScope: scope, receipt: receipt) // best-effort: failed read only leaves a saved-text placeholder
+        }
+        let recovered = await withTaskCancellationHandler { await read.value } onCancel: { read.cancel() }
+        guard accepts(request, id: id, isCurrent: isCurrent), readID == id else { return }
+        guard pageID == selectedPageID, materializingReceipt == receipt,
+              (try? source.isCurrent(opening: opening, currentScope: scope)) == true, // best-effort: failed stamp denies any recovered row
+              request.selectionIsCurrent() else {
+            invalidate()
+            return
+        }
+        materializingReceipt = nil
+        guard let recovered, recovered.receipt == receipt, recovered.index == expected.index,
+              recovered.messageID.utf8.elementsEqual(expected.messageID.utf8),
+              !recovered.canReadVisibleTextIndividually else {
+            failedMaterializationReceipt = receipt
+            return
+        }
+        materializedRow = recovered
     }
 
     /// - Input: request, read identifier and current panel validation.
@@ -171,7 +226,18 @@ package final class PassiveVisualHistoryBrowserState {
         page = nil
         opening = nil
         isPaging = false
+        clearMaterialization()
         phase = .loading
+    }
+
+    /// - Input: no materialized row for the next page or visit.
+    /// - Output: no retained independent payload or pending row control.
+    /// - What: page changes never accumulate extra row bodies.
+    /// - Dependencies: one active materialization slot.
+    private func clearMaterialization() {
+        materializedRow = nil
+        materializingReceipt = nil
+        failedMaterializationReceipt = nil
     }
 
     /// - Input: none. - Output: unavailable visual surface with no stale payload.

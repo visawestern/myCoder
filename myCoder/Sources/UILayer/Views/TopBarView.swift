@@ -15,7 +15,12 @@ package enum TaskHeaderVisibility {
 package struct TopBarView: View {
     @EnvironmentObject package var appState: AppState
     @Environment(\.chatExportWindowID) private var chatExportWindowID
+    @Environment(WorkspacePanelVisibilityPresentation.self) private var scenePanelVisibility: WorkspacePanelVisibilityPresentation?
     @State private var copiedScope: ChatExportScope?
+
+    private var panelLayout: any WorkspacePanelVisibilityBacking {
+        WorkspacePanelVisibilityPresentation.resolved(scenePanelVisibility, fallback: appState.layout)
+    }
 
     package var body: some View {
         HStack(spacing: 12) {
@@ -161,8 +166,8 @@ package struct TopBarView: View {
             TopBarButton(
                 icon: "flag",
                 label: L.t(AppLocalizationKey.locGoal),
-                isActive: appState.showGoal,
-                action: { appState.showGoal.toggle() }
+                isActive: panelLayout.showGoal,
+                action: { panelLayout.showGoal.toggle() }
             )
 
             // Терминал — только иконка с тултипом (owner 2026-12-15:
@@ -170,9 +175,9 @@ package struct TopBarView: View {
             TopBarButton(
                 icon: "terminal",
                 label: L.t(AppLocalizationKey.locTerminal),
-                isActive: appState.showTerminal,
+                isActive: panelLayout.showTerminal,
                 showsLabel: false,
-                action: { appState.showTerminal.toggle() }
+                action: { panelLayout.showTerminal.toggle() }
             )
             .help(L.t(AppLocalizationKey.locTerminal))
 
@@ -181,11 +186,11 @@ package struct TopBarView: View {
             TopBarButton(
                 icon: "sparkle",
                 label: L.t("Generation log"),
-                isActive: appState.consoleVisible,
+                isActive: panelLayout.consoleVisible,
                 showsLabel: false,
                 action: {
                     withAnimation {
-                        appState.layout.activateConsole(.toolbar(hasSelectedChat: appState.selectedSession != nil))
+                        panelLayout.activateConsole(.toolbar(hasSelectedChat: appState.selectedSession != nil))
                     }
                 }
             )
@@ -380,6 +385,11 @@ package struct WorkspaceSidebarVisibilityControl: View {
 
 package struct ChatPanelCompactHeader: View {
     @EnvironmentObject package var appState: AppState
+    @Environment(WorkspacePanelVisibilityPresentation.self) private var scenePanelVisibility: WorkspacePanelVisibilityPresentation?
+
+    private var panelLayout: any WorkspacePanelVisibilityBacking {
+        WorkspacePanelVisibilityPresentation.resolved(scenePanelVisibility, fallback: appState.layout)
+    }
 
     package var body: some View {
         HStack(spacing: 12) {
@@ -387,10 +397,10 @@ package struct ChatPanelCompactHeader: View {
 
             Spacer()
 
-            Button(action: { appState.showGoal.toggle() }) {
+            Button(action: { panelLayout.showGoal.toggle() }) {
                 Image(systemName: "sidebar.right")
                     .interfaceFont(size: 14)
-                    .foregroundColor(appState.showGoal ? Color.mimo.brand : Color.mimo.textSecondary)
+                    .foregroundColor(panelLayout.showGoal ? Color.mimo.brand : Color.mimo.textSecondary)
             }
             .buttonStyle(HandCursorButtonStyle())
             .help(L.t("Git tools & progress"))

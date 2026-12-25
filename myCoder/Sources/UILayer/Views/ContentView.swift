@@ -19,6 +19,7 @@ package struct ContentView: View {
     @Environment(WorkspaceSidebarVisibility.self) private var sidebarVisibility: WorkspaceSidebarVisibility?
     @Environment(WorkspacePanelWidthPresentation.self) private var panelWidths: WorkspacePanelWidthPresentation?
     @Environment(WorkspaceConsolePlacementPresentation.self) private var consolePlacement: WorkspaceConsolePlacementPresentation?
+    @Environment(WorkspacePanelVisibilityPresentation.self) private var scenePanelVisibility: WorkspacePanelVisibilityPresentation?
     @State private var apiPendingMessage: String?
     @State private var chatExportWindowID = UUID()
     /// Стартовый сплеш (1.5 с): ток по дорожкам логотипа, затем растворение.
@@ -31,6 +32,10 @@ package struct ContentView: View {
     private let sidebarDefaultWidth: Double = 260
     /// Ширина консоли чата — свой правый сайдбар, тянется мышью (owner 2026-12-17).
     @AppStorage("chatConsoleWidth") private var storedConsoleWidth: Double = SidebarResizeLogic.consoleDefaultWidth
+
+    private var panelLayout: any WorkspacePanelVisibilityBacking {
+        WorkspacePanelVisibilityPresentation.resolved(scenePanelVisibility, fallback: appState.layout)
+    }
 
     private var sidebarWidth: Binding<Double> {
         panelWidths?.binding(for: .sidebar, persisted: $storedSidebarWidth) ?? $storedSidebarWidth
@@ -100,7 +105,7 @@ package struct ContentView: View {
                         .frame(height: 220)
                 }
                 
-                if appState.showTerminal {
+                if panelLayout.showTerminal {
                     Rectangle()
                         .fill(Color.mimo.border)
                         .frame(height: 1)
@@ -127,7 +132,7 @@ package struct ContentView: View {
             // Правая панель «Проекты»: только когда не открыта консоль —
             // это две разные правые панели, одновременно их не бывает
             // (owner: либо проекты, либо звёздочка).
-            if appState.showGoal, !appState.consoleVisible, appState.selectedSession != nil {
+            if panelLayout.showGoal, !panelLayout.consoleVisible, appState.selectedSession != nil {
                 Rectangle()
                     .fill(Color.mimo.border)
                     .frame(width: 1)
@@ -177,10 +182,11 @@ package struct ContentView: View {
     /// - Dependencies: WorkspaceConsolePlacementPresentation, LayoutState.
     private func consoleSessionID(at slot: ConsolePlacement) -> String? {
         if let consolePlacement {
-            return consolePlacement.sessionID(at: slot, visible: appState.consoleVisible,
+            return consolePlacement.sessionID(at: slot, visible: panelLayout.consoleVisible,
                 persisted: appState.consolePlacement, selected: appState.selectedSession?.id)
         }
-        return appState.layout.consoleSessionID(at: slot, selectedSessionID: appState.selectedSession?.id)
+        guard panelLayout.consoleVisible, appState.consolePlacement == slot else { return nil }
+        return appState.selectedSession?.id
     }
 
     /// Settings as a dismissable overlay instead of a modal sheet:

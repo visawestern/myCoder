@@ -187,6 +187,27 @@ enum PassiveVisualHistorySQL {
         return decoded
     }
 
+    /// - Input: exact issued row key and persisted session ID.
+    /// - Output: preflight metadata for that row only, or nil.
+    /// - What: materialize at most one exact key before inspecting bounded visible
+    ///   payload sizes; no OFFSET, normalized alias, other row or heavy payload.
+    /// - Dependencies: rowid lookup, metadataProjection and strict metadata decode.
+    static func rowMetadata(_ connection: Connection, sessionID: String, position: LocalDisplayHistoryPosition)
+        throws -> Metadata? {
+        let rows = try SQLiteSafeQuery.rows(try connection.prepare("""
+            WITH picked AS MATERIALIZED (
+                SELECT rowid AS key, created_at FROM messages
+                WHERE rowid = ? AND session_id = ? COLLATE BINARY
+                  AND id = ? COLLATE BINARY AND created_at = ? LIMIT 1
+            )
+            \(metadataProjection)
+            """, [position.rowID, sessionID, position.id, position.createdAt]))
+        guard rows.count == 1, let row = rows.first,
+              let metadata = decodeMetadata(row, sessionID: sessionID),
+              exactPosition(metadata.position, position) else { return nil }
+        return metadata
+    }
+
     // The only fields inspected outside the selected keyset are message-table
     // index keys. Correlated part queries count/size text parts of picked rows,
     // never select other part payloads or any tool arguments/results.

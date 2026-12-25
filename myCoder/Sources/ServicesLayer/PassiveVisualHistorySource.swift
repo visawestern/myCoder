@@ -45,6 +45,8 @@ package struct PassiveVisualHistoryRow: Sendable {
     package let persistedIsStreaming: Bool
     package let persistedWasInterrupted: Bool?
     package let needsMaterialization: Bool
+    package let receipt: PassiveVisualHistoryRowReceipt
+    package let canReadVisibleTextIndividually: Bool
 
     package var messageID: String { position.id }
     package var timestamp: Date { Date(timeIntervalSince1970: TimeInterval(position.createdAt)) }
@@ -124,6 +126,19 @@ package final class PassiveVisualHistorySource: Sendable {
         return .init(rows: rows, olderCursor: page.olderCursor, newerCursor: page.newerCursor)
     }
 
+    /// - Input: the source opening, current scene scope and a row receipt issued by a saved page.
+    /// - Output: that one bounded visible row or nil for stale, foreign or ineligible input.
+    /// - What: read only its independently bounded saved prose, preserving exact
+    ///   identity and unresolved hidden data; no Message, action, canonical feed or network.
+    /// - Dependencies: exact scene/visit, prepared stamp and DatabaseManager row read.
+    package func readRow(opening: Opening, currentScope: PassiveVisualHistoryScope,
+                         receipt: PassiveVisualHistoryRowReceipt) throws -> PassiveVisualHistoryRow? {
+        guard matches(opening: opening, currentScope: currentScope),
+              let row = try bridge.db.readPassiveVisualHistoryRow(interval: opening.interval, receipt: receipt),
+              bridge.db.startupReadReceipt == opening.interval.generation else { return nil }
+        return Self.visualRow(row)
+    }
+
     /// - Input: exact source-owned opening and current scene scope.
     /// - Output: true only for this instance, visit and prepared generation.
     /// - What: compare persisted identity in exact bytes.
@@ -157,6 +172,7 @@ package final class PassiveVisualHistorySource: Sendable {
         return .init(index: row.index, position: row.position, role: role, visibleTexts: texts,
             persistedIsFinished: row.finished, persistedIsStreaming: row.streaming,
             persistedWasInterrupted: row.hasMetadata ? nil : false,
-            needsMaterialization: row.needsMaterialization || suppressedText)
+            needsMaterialization: row.needsMaterialization || suppressedText,
+            receipt: row.receipt, canReadVisibleTextIndividually: row.canReadVisibleTextIndividually)
     }
 }

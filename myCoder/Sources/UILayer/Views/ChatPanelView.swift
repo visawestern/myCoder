@@ -42,6 +42,7 @@ package struct ChatPanelView: View {
     @Environment(AppUIServices.self) package var passiveStructuralUIServices: AppUIServices?
     @Environment(WorkspaceRenderedRowsPresentation.self) package var workspaceRenderedRows: WorkspaceRenderedRowsPresentation?
     @Environment(WorkspacePassiveVisualHistoryPresentation.self) package var workspacePassiveVisualHistory: WorkspacePassiveVisualHistoryPresentation?
+    @Environment(WorkspacePanelVisibilityPresentation.self) package var workspacePanelVisibility: WorkspacePanelVisibilityPresentation?
     @State package var passiveVisualHistoryRequest: PassiveVisualHistoryRequest?
     @StateObject package var messageStore: MessageStore
     @StateObject package var messageQueue = MessageQueue()

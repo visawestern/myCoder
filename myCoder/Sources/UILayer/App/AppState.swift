@@ -27,6 +27,8 @@ package class AppState: ObservableObject {
     }
     /// Раскладка окна — свой владелец (книга, п. 3.2).
     package let layout = LayoutState()
+    /// Only mounted presentation owners, not another process or action state.
+    package let panelVisibilityRegistry = WorkspacePanelPresentationRegistry()
     /// Связь с провайдерами — свой владелец (книга, п. 3.2).
     package let providerStatus = ProviderStatusState()
     let preferences: AppPreferencesState

@@ -31,7 +31,8 @@ package struct PassiveVisualHistoryBrowser: View {
                 messageState(.empty)
             case .ready:
                 if let page = state.page, let opening = state.opening {
-                    PassiveVisualHistoryPageSurface(rows: page.rows, scope: request.scope, language: language)
+                    PassiveVisualHistoryPageSurface(rows: state.displayRows, scope: request.scope, language: language,
+                                                    rowControls: rowControls)
                         .id(state.pageID)
                     pageControls(page: page, totalRows: opening.interval.rowCount)
                 }
@@ -43,6 +44,15 @@ package struct PassiveVisualHistoryBrowser: View {
         .onDisappear {
             state.cancel()
             request.leave()
+        }
+    }
+
+    /// Only the current exact page can request one independently bounded
+    /// saved-text row; ordinary chat and action dispatch are not involved.
+    private var rowControls: PassiveVisualHistoryRowControls {
+        .init(pending: state.materializingReceipt, failed: state.failedMaterializationReceipt,
+              isEnabled: !state.isPaging && state.materializingReceipt == nil) { receipt in
+            Task { await state.materialize(receipt, request: request, isCurrent: isCurrent) }
         }
     }
 
@@ -83,7 +93,7 @@ package struct PassiveVisualHistoryBrowser: View {
             Button(label(.olderPage)) {
                 Task { await state.navigate(older: true, request: request, isCurrent: isCurrent) }
             }
-            .disabled(state.isPaging || page.olderCursor == nil)
+            .disabled(state.isPaging || state.materializingReceipt != nil || page.olderCursor == nil)
             Spacer()
             if state.isPaging {
                 ProgressView()
@@ -98,7 +108,7 @@ package struct PassiveVisualHistoryBrowser: View {
             Button(label(.newerPage)) {
                 Task { await state.navigate(older: false, request: request, isCurrent: isCurrent) }
             }
-            .disabled(state.isPaging || page.newerCursor == nil)
+            .disabled(state.isPaging || state.materializingReceipt != nil || page.newerCursor == nil)
         }
     }
 

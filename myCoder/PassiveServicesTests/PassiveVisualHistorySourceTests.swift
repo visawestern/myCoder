@@ -65,6 +65,61 @@ struct PassiveVisualHistorySourceTests {
         #expect(aliasPage.rows.map(\.messageID) == ["alias-only"])
     }
 
+
+    @Test("An explicitly opened saved row recovers only ordinary prose and keeps source/visit authority exact")
+    func individualSavedProseRecovery() throws {
+        let (db, source, scope) = try fixture()
+        let prose = String(repeating: "a", count: 300_000)
+        try db.insertMessage(id: "aggregate-omitted", sessionId: scope.owner.chatID, role: "assistant",
+                             content: "fallback not displayed", metadata: "{\"wasInterrupted\":true}")
+        try db.insertMessagePart(id: "aggregate-text", messageId: "aggregate-omitted", type: "text",
+            content: "<system-reminder>not visible</system-reminder>\(prose)", sequenceOrder: 0)
+        try db.insertMessagePart(id: "aggregate-image", messageId: "aggregate-omitted", type: "image",
+            content: "synthetic omitted image", sequenceOrder: 1)
+        try db.insertMessage(id: "latest", sessionId: scope.owner.chatID, role: "assistant", content: prose)
+        let opening = try #require(try source.open(scope: scope))
+        let page = try #require(try source.readPage(opening: opening, currentScope: scope, direction: .older))
+        let omitted = try #require(page.rows.first { $0.messageID == "aggregate-omitted" })
+        let admitted = try #require(page.rows.last)
+        #expect(omitted.canReadVisibleTextIndividually && omitted.visibleTexts.isEmpty)
+        #expect(admitted.visibleText == prose && !admitted.canReadVisibleTextIndividually)
+        let result = try #require(try source.readRow(opening: opening, currentScope: scope, receipt: omitted.receipt))
+        #expect(result.receipt == omitted.receipt && result.index == omitted.index)
+        #expect(result.messageID.utf8.elementsEqual(omitted.messageID.utf8))
+        #expect(result.visibleTexts == [prose] && result.visibleText == prose)
+        #expect(result.persistedWasInterrupted == nil && result.needsMaterialization)
+        #expect(!result.canReadVisibleTextIndividually)
+        #expect(try source.isCurrent(opening: opening, currentScope: scope))
+        #expect(try source.readRow(opening: opening, currentScope: scope, receipt: admitted.receipt) == nil)
+        try rejectForeignIndividualRead(db, source: source, scope: scope, opening: opening, receipt: omitted.receipt)
+        let unchanged = try #require(try source.readPage(opening: opening, currentScope: scope, direction: .older))
+        #expect(unchanged.rows.map(\.receipt) == page.rows.map(\.receipt))
+        #expect(unchanged.rows.first { $0.receipt == omitted.receipt }?.visibleText == nil)
+        try db.insertMessage(id: "subsequent", sessionId: scope.owner.chatID, role: "user", content: "new")
+        #expect(try source.readRow(opening: opening, currentScope: scope, receipt: omitted.receipt) == nil)
+        #expect(!(try source.isCurrent(opening: opening, currentScope: scope)))
+    }
+
+    private func rejectForeignIndividualRead(
+        _ db: DatabaseManager, source: PassiveVisualHistorySource, scope: PassiveVisualHistoryScope,
+        opening: PassiveVisualHistorySource.Opening, receipt: PassiveVisualHistoryRowReceipt
+    ) throws {
+        let revised = PassiveVisualHistoryScope(owner: scope.owner, projectRoot: scope.projectRoot,
+            sessionDirectory: scope.sessionDirectory, hydrationVisitID: UUID(), sourceRevision: scope.sourceRevision)
+        #expect(try source.readRow(opening: opening, currentScope: revised, receipt: receipt) == nil)
+        let bridge = DatabaseBridge(db: db, projectHomeDirectory: FileManager.default.temporaryDirectory)
+        let otherSource = PassiveVisualHistorySource(sceneID: source.sceneID, bridge: bridge)
+        #expect(try otherSource.readRow(opening: opening, currentScope: scope, receipt: receipt) == nil)
+        let aliasOwner = ChatTurnDisplayPolicy.Owner(windowID: scope.owner.windowID,
+            chatID: scope.owner.chatID.decomposedStringWithCanonicalMapping, displayGeneration: scope.owner.displayGeneration)
+        let alias = PassiveVisualHistoryScope(owner: aliasOwner, projectRoot: scope.projectRoot,
+            sessionDirectory: scope.sessionDirectory, hydrationVisitID: scope.hydrationVisitID,
+            sourceRevision: scope.sourceRevision)
+        #expect(try source.readRow(opening: opening, currentScope: alias, receipt: receipt) == nil)
+        let aliasOpening = try #require(try source.open(scope: alias))
+        #expect(try source.readRow(opening: aliasOpening, currentScope: alias, receipt: receipt) == nil)
+    }
+
     private func fixture() throws -> (DatabaseManager, PassiveVisualHistorySource, PassiveVisualHistoryScope) {
         let db = DatabaseManager.createInMemory()
         try #require(db.isInMemory && db.dbPath == ":memory:")

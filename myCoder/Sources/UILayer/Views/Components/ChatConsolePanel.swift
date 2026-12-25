@@ -50,12 +50,16 @@ package enum ChatConsoleLineKind: Hashable {
 package struct ChatConsolePanel: View {
     @EnvironmentObject package var appState: AppState
     @Environment(WorkspaceConsolePlacementPresentation.self) private var scenePlacement: WorkspaceConsolePlacementPresentation?
+    @Environment(WorkspacePanelVisibilityPresentation.self) private var scenePanelVisibility: WorkspacePanelVisibilityPresentation?
     @ObservedObject private var store: GenerationLogStore
     private let console: ChatConsole
     private let sessionID: String
     /// Единое состояние хода (книга, п. 4.3): фаза рядом со статусом.
     /// Фазы хода приложения (`@Observable`: смена фазы перерисует панель).
     private var phases: TurnPhaseCenter { appState.environment.turnPhases }
+    private var panelLayout: any WorkspacePanelVisibilityBacking {
+        WorkspacePanelVisibilityPresentation.resolved(scenePanelVisibility, fallback: appState.layout)
+    }
     private var placement: ConsolePlacement { scenePlacement?.resolved(persisted: appState.consolePlacement) ?? appState.consolePlacement }
     @State private var filters: ChatConsoleFilters
 
@@ -127,7 +131,7 @@ package struct ChatConsolePanel: View {
                 .disabled(allEntries.isEmpty)
             consoleButton("trash", help: L.t("Clear"), action: { store.clear(sessionID: sessionID) })
                 .disabled(allEntries.isEmpty)
-            consoleButton("xmark", help: L.t("Close"), action: { appState.consoleVisible = false })
+            consoleButton("xmark", help: L.t("Close"), action: { panelLayout.consoleVisible = false })
                 .accessibilityIdentifier("chatConsoleClose")
         }
         .padding(.horizontal, 10)

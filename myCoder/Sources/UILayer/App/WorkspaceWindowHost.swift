@@ -35,16 +35,23 @@ private final class PassiveTextPoolSceneOwner: ObservableObject {
     let ownerID: UUID
     let renderedRows: WorkspaceRenderedRowsPresentation
     let visualHistory: WorkspacePassiveVisualHistoryPresentation
+    let panelVisibility: WorkspacePanelVisibilityPresentation
     let returnAuthorization: PassiveTextPoolSceneReturnAuthorization?
     private let lease: PassiveTextPoolSceneLease?
 
-    init(pool: RenderedTextViewPool?, databaseBridge: DatabaseBridge?) {
+    init(pool: RenderedTextViewPool?, databaseBridge: DatabaseBridge?,
+         panelRegistry: WorkspacePanelPresentationRegistry?, panelBacking: (any WorkspacePanelVisibilityBacking)?) {
         let sceneLease = pool?.createSceneLease()
         lease = sceneLease
         let sceneOwnerID = sceneLease?.ownerID ?? UUID()
         ownerID = sceneOwnerID
         renderedRows = WorkspaceRenderedRowsPresentation(ownerID: sceneOwnerID)
         visualHistory = WorkspacePassiveVisualHistoryPresentation(ownerID: sceneOwnerID, bridge: databaseBridge)
+        if let panelRegistry, let panelBacking {
+            panelVisibility = panelRegistry.makeOwner(ownerID: sceneOwnerID, primaryBacking: panelBacking)
+        } else {
+            panelVisibility = WorkspacePanelVisibilityPresentation(ownerID: sceneOwnerID)
+        }
         returnAuthorization = sceneLease?.returnAuthorization
     }
 }
@@ -71,9 +78,11 @@ package struct WorkspaceSidebarSceneScope: ViewModifier {
     @State private var rightPanelSpoilers = WorkspaceRightPanelSpoilerPresentation()
     @StateObject private var textPoolOwner: PassiveTextPoolSceneOwner
 
-    package init(pool: RenderedTextViewPool? = nil, databaseBridge: DatabaseBridge? = nil) {
+    package init(pool: RenderedTextViewPool? = nil, databaseBridge: DatabaseBridge? = nil,
+                 panelRegistry: WorkspacePanelPresentationRegistry? = nil,
+                 panelBacking: (any WorkspacePanelVisibilityBacking)? = nil) {
         _textPoolOwner = StateObject(wrappedValue: PassiveTextPoolSceneOwner(
-            pool: pool, databaseBridge: databaseBridge))
+            pool: pool, databaseBridge: databaseBridge, panelRegistry: panelRegistry, panelBacking: panelBacking))
     }
 
     /// - Input: the scene's content, including the actual sidebar consumers.
@@ -89,6 +98,7 @@ package struct WorkspaceSidebarSceneScope: ViewModifier {
             .environment(rightPanelSpoilers)
             .environment(textPoolOwner.renderedRows)
             .environment(textPoolOwner.visualHistory)
+            .environment(textPoolOwner.panelVisibility)
             .environment(\.passiveTextPoolOwnerID, textPoolOwner.ownerID)
             .environment(\.passiveTextPoolReturnAuthorization, textPoolOwner.returnAuthorization)
     }
@@ -118,7 +128,9 @@ package struct WorkspaceWindowHost<Content: View>: View {
         content(state)
             .environmentObject(state)
             .modifier(WorkspaceSidebarSceneScope(pool: state.uiServices.textViewPool,
-                                                 databaseBridge: state.databaseBridge))
+                                                 databaseBridge: state.databaseBridge,
+                                                 panelRegistry: state.panelVisibilityRegistry,
+                                                 panelBacking: state.layout))
             .environment(state.environment)
             .environment(state.uiServices)
             .focusedSceneObject(state)

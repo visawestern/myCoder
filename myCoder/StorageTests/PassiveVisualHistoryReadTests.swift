@@ -199,6 +199,119 @@ struct PassiveVisualHistoryReadTests {
         #expect(page.rows.allSatisfy { $0.fallback != nil })
     }
 
+
+    @Test("An aggregate-omitted row can recover only its exact bounded prose, not heavy payload or adjacent rows")
+    func individualVisibleRowRead() throws {
+        let (db, sql) = try individualReadFixture()
+        let target = "answer-é"
+        let alias = target.decomposedStringWithCanonicalMapping
+        try #require(target == alias && !target.utf8.elementsEqual(alias.utf8))
+        let text = String(repeating: "a", count: 300_000)
+        let large = String(repeating: "x", count: 524_289)
+        try db.insertMessage(id: target, sessionId: "chat", role: "assistant", content: "fallback")
+        try db.insertMessagePart(id: "visible-1", messageId: target, type: "text", content: text, sequenceOrder: 0)
+        try db.insertMessagePart(id: "visible-2", messageId: target, type: "text", content: "second", sequenceOrder: 1)
+        try db.insertMessagePart(id: "hidden-image", messageId: target, type: "image", content: large, sequenceOrder: 2)
+        try db.insertMessage(id: "corrupt", sessionId: "chat", role: "assistant", content: text)
+        try sql.run("UPDATE messages SET content = CAST(? AS TEXT) WHERE id = 'corrupt'",
+                    Blob(bytes: [UInt8](repeating: 0xff, count: 300_000)))
+        try db.insertMessage(id: alias, sessionId: "chat", role: "assistant", content: text)
+        try db.insertMessage(id: "oversize", sessionId: "chat", role: "assistant", content: large)
+        try db.insertMessage(id: "empty", sessionId: "chat", role: "assistant", content: "")
+        try sql.execute("UPDATE messages SET created_at = 42")
+        try sql.execute("PRAGMA query_only = ON")
+        let interval = try openIndividualRead(db)
+        let page = try #require(try db.readPassiveVisualHistoryPage(interval: interval, direction: .older, rowLimit: 6))
+        #expect(exactIDs(page.rows.map(\.position.id), ["request", target, "corrupt", alias, "oversize", "empty"]))
+        let omitted = try #require(page.rows.first { $0.position.id.utf8.elementsEqual(target.utf8) })
+        let admitted = try #require(page.rows.first { $0.position.id.utf8.elementsEqual(alias.utf8) })
+        let corrupt = try #require(page.rows.first { $0.position.id == "corrupt" })
+        let oversized = try #require(page.rows.first { $0.position.id == "oversize" })
+        #expect(omitted.fallback == nil && omitted.textParts.isEmpty && omitted.canReadVisibleTextIndividually)
+        #expect(admitted.fallback == text && !admitted.canReadVisibleTextIndividually)
+        #expect(!oversized.canReadVisibleTextIndividually && oversized.fallback == nil)
+        #expect(page.rows.last?.canReadVisibleTextIndividually == false)
+        #expect(corrupt.fallback == nil && corrupt.canReadVisibleTextIndividually)
+        let recovered = try #require(try db.readPassiveVisualHistoryRow(interval: interval, receipt: omitted.receipt))
+        #expect(recovered.receipt == omitted.receipt && recovered.index == omitted.index)
+        #expect(recovered.position.id.utf8.elementsEqual(target.utf8))
+        #expect(recovered.fallback == "fallback" && recovered.textParts == [text, "second"])
+        #expect(recovered.needsMaterialization && !recovered.canReadVisibleTextIndividually)
+        #expect(try db.readPassiveVisualHistoryRow(interval: interval, receipt: corrupt.receipt) == nil)
+        #expect(try db.readPassiveVisualHistoryRow(interval: interval, receipt: admitted.receipt) == nil)
+        #expect(try db.readPassiveVisualHistoryRow(interval: interval, receipt: oversized.receipt) == nil)
+        try rejectInvalidIndividualReceipts(db, interval: interval, omitted: omitted, alias: alias, oversized: oversized)
+        let unchanged = try #require(try db.readPassiveVisualHistoryPage(interval: interval, direction: .older, rowLimit: 6))
+        #expect(unchanged.rows.map(\.receipt) == page.rows.map(\.receipt))
+        #expect(unchanged.rows[1].fallback == nil && unchanged.rows[1].canReadVisibleTextIndividually)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM messages") as? Int64 == 6)
+        #expect(try sql.scalar("PRAGMA query_only") as? Int64 == 1)
+        try sql.execute("PRAGMA query_only = OFF")
+        try sql.run("UPDATE messages SET content = ? WHERE id = ?", "changed", target)
+        #expect(try db.readPassiveVisualHistoryRow(interval: interval, receipt: omitted.receipt) == nil)
+    }
+
+    @Test("Actual text-part admission limit is independent for one explicitly readable row")
+    func individualPartBudget() throws {
+        let (db, sql) = try individualReadFixture()
+        for (id, count) in [("omitted", 300), ("full", 512), ("oversize", 513)] {
+            try db.insertMessage(id: id, sessionId: "chat", role: "assistant", content: "")
+            for i in 0..<count {
+                try db.insertMessagePart(id: "\(id)-\(i)", messageId: id, type: "text",
+                    content: "\(i)", sequenceOrder: i)
+            }
+        }
+        try sql.execute("UPDATE messages SET created_at = 42")
+        try sql.execute("PRAGMA query_only = ON")
+        let interval = try openIndividualRead(db)
+        let page = try #require(try db.readPassiveVisualHistoryPage(interval: interval, direction: .older))
+        let omitted = try #require(page.rows.first { $0.position.id == "omitted" })
+        let full = try #require(page.rows.first { $0.position.id == "full" })
+        let oversized = try #require(page.rows.first { $0.position.id == "oversize" })
+        #expect(omitted.canReadVisibleTextIndividually && omitted.textParts.isEmpty)
+        #expect(!full.canReadVisibleTextIndividually && full.textParts == (0..<512).map(String.init))
+        #expect(!oversized.canReadVisibleTextIndividually && oversized.textParts.isEmpty)
+        let recovered = try #require(try db.readPassiveVisualHistoryRow(interval: interval, receipt: omitted.receipt))
+        #expect(recovered.receipt == omitted.receipt && recovered.textParts == (0..<300).map(String.init))
+        #expect(!recovered.needsMaterialization && !recovered.canReadVisibleTextIndividually)
+        #expect(try db.readPassiveVisualHistoryRow(interval: interval, receipt: oversized.receipt) == nil)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM message_parts") as? Int64 == 1325)
+    }
+
+    private func individualReadFixture() throws -> (DatabaseManager, Connection) {
+        let db = DatabaseManager.createInMemory()
+        try #require(db.isInMemory && db.dbPath == ":memory:")
+        let sql = try #require(db.db)
+        try db.insertProject(id: "fixture", name: "Fixture", path: "/fixture")
+        try db.insertSession(id: "chat", projectId: "fixture", title: "Fixture", directory: "/fixture")
+        try db.insertMessage(id: "request", sessionId: "chat", role: "user", content: "question")
+        return (db, sql)
+    }
+
+    private func openIndividualRead(_ db: DatabaseManager) throws -> PassiveVisualHistoryInterval {
+        let generation = try #require(db.startupReadReceipt)
+        return try #require(try db.openPassiveVisualHistory(sessionID: "chat", projectRoot: "/fixture",
+            sessionDirectory: "/fixture", expectedGeneration: generation))
+    }
+
+    private func rejectInvalidIndividualReceipts(
+        _ db: DatabaseManager, interval: PassiveVisualHistoryInterval, omitted: PassiveVisualHistoryStoredRow,
+        alias: String, oversized: PassiveVisualHistoryStoredRow
+    ) throws {
+        let otherOpening = try openIndividualRead(db)
+        #expect(try db.readPassiveVisualHistoryRow(interval: otherOpening, receipt: omitted.receipt) == nil)
+        // A real sibling with canonically equivalent ID is not this exact key.
+        // Internal test forging cannot bypass byte-exact SQL ownership or budgets.
+        let forgedAlias = PassiveVisualHistoryRowReceipt(position: .init(id: alias,
+            createdAt: omitted.position.createdAt, rowID: omitted.position.rowID), index: omitted.index,
+            intervalID: interval.intervalID, allowsIndividualRead: true)
+        #expect(forgedAlias != omitted.receipt)
+        #expect(try db.readPassiveVisualHistoryRow(interval: interval, receipt: forgedAlias) == nil)
+        let forgedBudget = PassiveVisualHistoryRowReceipt(position: oversized.position, index: oversized.index,
+            intervalID: interval.intervalID, allowsIndividualRead: true)
+        #expect(try db.readPassiveVisualHistoryRow(interval: interval, receipt: forgedBudget) == nil)
+    }
+
     private func collectOlder(_ db: DatabaseManager, interval: PassiveVisualHistoryInterval,
                               tail: PassiveVisualHistoryStoredPage) throws -> [PassiveVisualHistoryStoredRow] {
         var accepted = tail.rows

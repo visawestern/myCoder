@@ -10,6 +10,7 @@ import Combine
 /// показывает не больше 10 активных команд (директива 2026-11-13).
 package struct TerminalSection: View {
     @EnvironmentObject package var appState: AppState
+    @Environment(WorkspacePanelVisibilityPresentation.self) private var scenePanelVisibility: WorkspacePanelVisibilityPresentation?
     /// Свёрнутость секции и клик по её заголовку.
     package let spoiler: RightPanelSpoilerBinding
     private let notifications: NotificationCenter
@@ -30,6 +31,10 @@ package struct TerminalSection: View {
         self.spoiler = spoiler
         self.notifications = notifications
         self.readSnapshot = readSnapshot
+    }
+
+    private var panelLayout: any WorkspacePanelVisibilityBacking {
+        WorkspacePanelVisibilityPresentation.resolved(scenePanelVisibility, fallback: appState.layout)
     }
 
     private var activityScope: TerminalActivityScope? {
@@ -61,7 +66,7 @@ package struct TerminalSection: View {
                         count: tasks.count,
                         onToggle: { spoiler.toggle(.terminal) }
                     ) {
-                        Button(action: { appState.showTerminal = true }) {
+                        Button(action: { panelLayout.showTerminal = true }) {
                             Image(systemName: "arrow.up.left.and.arrow.down.right")
                                 .interfaceFont(size: 10)
                                 .foregroundColor(Color.mimo.textMuted)

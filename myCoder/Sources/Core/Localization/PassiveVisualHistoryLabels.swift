@@ -19,6 +19,8 @@ package enum PassiveVisualHistoryLabels {
         case userMessage
         case assistantMessage
         case systemMessage
+        case showSavedText
+        case savedTextUnavailable
     }
 
     /// - Input: one preview label and the mounted scene's language.
@@ -135,6 +137,18 @@ package enum PassiveVisualHistoryLabels {
         .systemMessage: [
             "System message", "Системное сообщение", "Mensaje del sistema", "Message système",
             "Systemnachricht", "系统消息", "システムメッセージ", "시스템 메시지", "Mensagem do sistema", "رسالة النظام"
+        ],
+        .showSavedText: [
+            "Show saved text", "Показать сохранённый текст", "Mostrar texto guardado", "Afficher le texte enregistré",
+            "Gespeicherten Text anzeigen", "显示已保存的文本", "保存済みのテキストを表示",
+            "저장된 텍스트 보기", "Mostrar texto salvo", "عرض النص المحفوظ"
+        ],
+        .savedTextUnavailable: [
+            "Saved text is unavailable.", "Сохранённый текст недоступен.",
+            "El texto guardado no está disponible.", "Le texte enregistré est indisponible.",
+            "Der gespeicherte Text ist nicht verfügbar.", "已保存的文本不可用。",
+            "保存済みのテキストを利用できません。", "저장된 텍스트를 사용할 수 없습니다.",
+            "O texto salvo está indisponível.", "النص المحفوظ غير متاح."
         ]
     ]
 }

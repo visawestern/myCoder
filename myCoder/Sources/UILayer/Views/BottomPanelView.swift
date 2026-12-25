@@ -3,11 +3,17 @@ import Darwin
 
 package struct BottomPanelView: View {
     @EnvironmentObject package var appState: AppState
+    @Environment(WorkspacePanelVisibilityPresentation.self) private var scenePanelVisibility: WorkspacePanelVisibilityPresentation?
     @State private var selectedTab = 0
+
+    private var panelLayout: any WorkspacePanelVisibilityBacking {
+        WorkspacePanelVisibilityPresentation.resolved(scenePanelVisibility, fallback: appState.layout)
+    }
+
     
     package var body: some View {
         VStack(spacing: 0) {
-            BottomTabBar(selectedTab: $selectedTab, onClose: { appState.showTerminal = false })
+            BottomTabBar(selectedTab: $selectedTab, onClose: { panelLayout.showTerminal = false })
                 .environmentObject(appState)
                 .environment(appState.environment)
                 .environment(appState.uiServices)

@@ -55,6 +55,29 @@ extension DatabaseManager {
         }
     }
 
+    /// - Input: a current immutable interval and the issued aggregate-omitted row receipt.
+    /// - Output: that bounded visible row only, or nil for stale/ineligible/foreign keys.
+    /// - What: repeat exact persisted owner and row checks inside the original
+    ///   epoch, reading only independently bounded prose. No canonical expansion.
+    /// - Dependencies: PassiveVisualHistorySQL, withPassiveVisualSnapshot.
+    package func readPassiveVisualHistoryRow(
+        interval: PassiveVisualHistoryInterval, receipt: PassiveVisualHistoryRowReceipt
+    ) throws -> PassiveVisualHistoryStoredRow? {
+        guard receipt.intervalID == interval.intervalID, receipt.allowsIndividualRead,
+              (0..<interval.rowCount).contains(receipt.index),
+              let lower = interval.lower, let upper = interval.upper,
+              PassiveVisualHistorySQL.inRange(receipt.position, lower: lower, upper: upper) else { return nil }
+        return try withPassiveVisualSnapshot(generation: interval.generation, requiredStamp: interval.readStamp) {
+            connection, _ in
+            guard try PassiveVisualHistorySQL.ownsSession(connection, sessionID: interval.sessionID,
+                projectRoot: interval.projectRoot, directory: interval.sessionDirectory),
+                let metadata = try PassiveVisualHistorySQL.rowMetadata(connection, sessionID: interval.sessionID,
+                    position: receipt.position) else { return nil }
+            return try PassiveVisualHistorySQL.materializeRow(connection, interval: interval,
+                metadata: metadata, receipt: receipt)
+        }
+    }
+
     /// - Input: an exact previously opened interval.
     /// - Output: whether its prepared connection and conservative write stamp are still current.
     /// - What: lightweight serialized stamp check only, no body/row query.

@@ -14,11 +14,10 @@ extension PassiveVisualHistorySQL {
         else { return nil }
         let rows = metadata.enumerated().map { offset, row in
             let payload = payloads[row.position.rowID]
-            return PassiveVisualHistoryStoredRow(index: startIndex + offset, position: row.position,
-                role: row.role, finished: row.finished, streaming: row.streaming, hasMetadata: row.hasMetadata,
-                needsMaterialization: payload == nil || row.hasReasoning || row.hasMetadata || row.hasOtherParts
-                    || row.streaming || !row.finished || row.role == "system",
-                fallback: payload?.fallback, textParts: payload?.texts ?? [])
+            let receipt = PassiveVisualHistoryRowReceipt(position: row.position, index: startIndex + offset,
+                intervalID: interval.intervalID,
+                allowsIndividualRead: payload == nil && individuallyReadable(row))
+            return storedRow(row, receipt: receipt, payload: payload)
         }
         let older = rows.first.flatMap { row -> PassiveVisualHistoryCursor? in
             guard row.index > 0 else { return nil }
@@ -29,6 +28,47 @@ extension PassiveVisualHistorySQL {
             return .init(position: row.position, index: row.index, intervalID: interval.intervalID)
         }
         return .init(rows: rows, olderCursor: older, newerCursor: newer)
+    }
+
+    /// - Input: one exact, previously aggregate-omitted row and issued receipt.
+    /// - Output: a single independently bounded stored row, retaining that identity.
+    /// - What: repeat the whole single-row preflight before preparing body queries;
+    ///   never recover oversized/malformed text or any hidden part payload.
+    /// - Dependencies: individuallyReadable, readPayloads and storedRow.
+    static func materializeRow(_ connection: Connection, interval: PassiveVisualHistoryInterval,
+                               metadata: Metadata, receipt: PassiveVisualHistoryRowReceipt)
+        throws -> PassiveVisualHistoryStoredRow? {
+        guard receipt.intervalID == interval.intervalID, receipt.allowsIndividualRead,
+              exactPosition(metadata.position, receipt.position), individuallyReadable(metadata),
+              let payloads = try readPayloads(connection, sessionID: interval.sessionID, selected: [metadata]),
+              let payload = payloads[metadata.position.rowID] else { return nil }
+        return storedRow(metadata, receipt: receipt, payload: payload)
+    }
+
+    /// - Input: exact selected row metadata, immutable receipt and optional admitted prose.
+    /// - Output: ordered stored row with honest payload completeness and eligibility.
+    /// - What: only an actual omitted independently readable row advertises recovery;
+    ///   an individually read row keeps its receipt but no longer advertises recovery.
+    /// - Dependencies: selected read payload and persisted flags.
+    private static func storedRow(_ row: Metadata, receipt: PassiveVisualHistoryRowReceipt,
+                                  payload: Payload?) -> PassiveVisualHistoryStoredRow {
+        .init(index: receipt.index, position: row.position,
+            role: row.role, finished: row.finished, streaming: row.streaming, hasMetadata: row.hasMetadata,
+            needsMaterialization: payload == nil || row.hasReasoning || row.hasMetadata || row.hasOtherParts
+                || row.streaming || !row.finished || row.role == "system",
+            receipt: receipt, canReadVisibleTextIndividually: payload == nil && receipt.allowsIndividualRead,
+            fallback: payload?.fallback, textParts: payload?.texts ?? [])
+    }
+
+    /// - Input: one row's validated preflight metadata.
+    /// - Output: true only for nonempty visible payload within both independent hard limits.
+    /// - What: do not offer a recovery read that cannot fit even on its own;
+    ///   hidden parts/status remain omitted even if some ordinary prose fits.
+    /// - Dependencies: metadata byte and part counts.
+    private static func individuallyReadable(_ row: Metadata) -> Bool {
+        row.badTextCount == 0 && row.fallbackBytes <= byteBudget
+            && row.textBytes <= byteBudget - row.fallbackBytes && row.textCount <= partBudget
+            && (row.fallbackBytes > 0 || row.textBytes > 0)
     }
 
     /// - Input: metadata for at most one 60-row viewport.
