@@ -102,9 +102,9 @@ package class MessageStore: ObservableObject {
     /// rows actually pass to `SelectableMarkdownTextView` (scaled font, theme,
     /// code settings), otherwise every prewarmed entry is a cache miss.
     package var markdownPrewarmFontSize: CGFloat = 14
-    package var markdownPrewarmTextColor: Color = Color.mimo.textPrimary
+    package var markdownPrewarmTextColor: Color
     package var markdownPrewarmCodeSettings: CodeDisplaySettings = .default
-    package var markdownPrewarmIsLightInterface: Bool = Color.mimo.isLightTheme
+    package var markdownPrewarmIsLightInterface: Bool
 
     /// Only the newest prewarm pass matters (each one covers the whole visible
     /// feed); cancelling the previous task avoids piling up work on refreshes.
@@ -152,7 +152,12 @@ package class MessageStore: ObservableObject {
          pruneBuffer: Int = 30,
          streamingWriter: StreamingMessageWriter? = nil,
          bridge: MessageHistoryBridging? = nil,
-         historyTurnPhases: TurnPhaseCenter? = nil) {
+         historyTurnPhases: TurnPhaseCenter? = nil,
+         initialRenderAppearance: (textColor: Color, isLightInterface: Bool)? = nil) {
+        // Explicit synthetic appearance avoids consulting process theme defaults.
+        // Existing callers retain exactly the former default color and theme.
+        self.markdownPrewarmTextColor = initialRenderAppearance?.textColor ?? Color.mimo.textPrimary
+        self.markdownPrewarmIsLightInterface = initialRenderAppearance?.isLightInterface ?? Color.mimo.isLightTheme
         self.historyTurnPhases = bridge == nil ? nil : historyTurnPhases
         self.injectedBridge = bridge
         self.maxVisible = maxVisible

@@ -41,6 +41,7 @@ package final class PassiveChatRemountLedger {
     private(set) package var activeLease: Lease?
     private(set) package var receipt: Receipt?
     private var lastVisit: Lease?
+    var lazyNativeAttachment: PassiveLazyNativeAttachment?
 
     /// - Input: passive scene/chat/root scope of a prospective scroll mount.
     /// - Output: whether an implicit opening tail is allowed.
@@ -63,6 +64,7 @@ package final class PassiveChatRemountLedger {
     package func claim(scope: Scope?) -> Lease {
         let lease = Lease(scope: scope, displayGeneration: UUID())
         activeLease = lease
+        lazyNativeAttachment = nil
         lastVisit = lease
         receipt = nil
         return lease
@@ -93,6 +95,7 @@ package final class PassiveChatRemountLedger {
     package func end(lease: Lease) {
         guard activeLease == lease else { return }
         activeLease = nil
+        lazyNativeAttachment = nil
     }
 }
 
@@ -333,6 +336,7 @@ package struct PassiveChatRemountMarker: NSViewRepresentable {
                 clipFrameToken = center.addObserver(forName: NSView.frameDidChangeNotification,
                                                      object: localClip, queue: nil, using: callback)
             }
+            if let lease { ledger.recordLazyNativeMapping(lease: lease, marker: self, scroll: native, clip: localClip, document: doc, window: window) }
             capture()
             if let revealController, let revealOwner, let lease, let attachmentToken {
                 revealController.attach(marker: self, scroll: native, clip: localClip,
@@ -407,6 +411,7 @@ package struct PassiveChatRemountMarker: NSViewRepresentable {
         /// - What: invalidates the reveal controller token without disabling other observers.
         /// - Dependencies: NotificationCenter, PassiveEagerRevealAnchorController.detach.
         private func stopNotifications() {
+            if let lease { ledger?.clearLazyNativeMapping(lease: lease, marker: self) }
             viewportWake.detach()
             if let attachmentToken { revealController?.detach(token: attachmentToken) }
             if let boundsToken { NotificationCenter.default.removeObserver(boundsToken) }

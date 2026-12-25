@@ -86,12 +86,13 @@ extension ChatPanelView {
     package func chatScrollArea(feed: ChatFeedSnapshot, canonicalFeed: ChatFeedSnapshot, proxy: ScrollViewProxy,
                                 passiveCapture: PassiveChatDisplayCapture, structuralStamp: StructuralStamp?,
                                 ordinaryPrepend: PassiveOrdinaryPrependRuntime.Publication?) -> some View {
+        let lazyPrepend = lazyPrependPresentation(canonical: canonicalFeed, structuralStamp: structuralStamp)
         let scroll = chatScrollView(feed: feed, passiveCapture: passiveCapture, structuralStamp: structuralStamp,
-                                    ordinaryPrepend: ordinaryPrepend)
+                                    ordinaryPrepend: ordinaryPrepend, lazyPrepend: lazyPrepend)
         let observed = chatScrollObservers(scroll, feed: feed, canonicalFeed: canonicalFeed,
                                            structuralStamp: structuralStamp, ordinaryPrepend: ordinaryPrepend, proxy: proxy)
         return chatScrollLifecycle(observed, feed: feed, structuralOwner: passiveStructuralRuntime.scope?.owner,
-                                   ordinaryScope: ordinaryPrepend?.scope, proxy: proxy)
+                                   ordinaryScope: ordinaryPrepend?.scope, lazyPrepend: lazyPrepend, proxy: proxy)
     }
 
     /// - Input: снимок фида.
@@ -99,7 +100,8 @@ extension ChatPanelView {
     /// - What: строки сообщений, индикатор генерации, якорь низа.
     /// - Dependencies: `MessageRow`, `ChatScrollSystemSignals`, `ChatScrollProbe`.
     package func chatScrollView(feed: ChatFeedSnapshot, passiveCapture: PassiveChatDisplayCapture,
-                                structuralStamp: StructuralStamp?, ordinaryPrepend: PassiveOrdinaryPrependRuntime.Publication?) -> some View {
+                                structuralStamp: StructuralStamp?, ordinaryPrepend: PassiveOrdinaryPrependRuntime.Publication?,
+                                lazyPrepend: PassiveLazyPrependRuntime.Publication? = nil) -> some View {
         let geometryStamp = structuralStamp ?? ordinaryPrepend?.stamp
         let localController: PassiveEagerRevealAnchorController? = structuralStamp != nil ? passiveStructuralRuntime.anchor
             : ordinaryPrepend.map { _ in passiveOrdinaryPrepend.geometry.controller }
@@ -109,7 +111,8 @@ extension ChatPanelView {
             projectRoot: passiveCapture.projectRoot)
         return ScrollView {
             chatFeedStack(feed: feed, passiveCapture: passiveCapture, structuralStamp: structuralStamp,
-                          ordinaryStamp: ordinaryPrepend?.stamp, proseOpeningTicket: timingTicket)
+                          ordinaryStamp: ordinaryPrepend?.stamp, lazyStamp: lazyPrepend?.stamp,
+                          proseOpeningTicket: timingTicket)
                 .background(PassiveChatRemountMarker(ledger: passiveScrollRemountLedger, scope: remountScope,
                     revealController: localController, revealOwner: geometryStamp?.owner,
                     onViewportTransition: structuralStamp == nil ? nil : { sampleStructuralIdleViewport() })
@@ -129,6 +132,7 @@ extension ChatPanelView {
                     passiveStructuralUIServices?.visibleProseOpeningTiming.cancel(intentID: timingTicket.intentID)
                 }
                 if let ordinaryPrepend { passiveOrdinaryPrepend.noteInteraction(expectedScope: ordinaryPrepend.scope) }
+                if let lazyPrepend { passiveLazyPrepend.noteInteraction(expectedScope: lazyPrepend.scope) }
                 notePassiveStructuralInteraction(notifyOrdinary: false)
             },
             onUserScrollSettled: structuralStamp == nil ? nil : { sampleStructuralIdleViewport() }))
@@ -156,6 +160,7 @@ extension ChatPanelView {
     ///   `MessageStore.visibleUsesEagerFeedStack`.
     package func chatFeedStack(feed: ChatFeedSnapshot, passiveCapture: PassiveChatDisplayCapture,
                                structuralStamp: StructuralStamp?, ordinaryStamp: StructuralStamp? = nil,
+                               lazyStamp: PassiveLazyPrependStamp? = nil,
                                proseOpeningTicket: PassiveVisibleProseOpeningTiming.Ticket? = nil) -> some View {
         PassiveChatFeedSurface.makeStack(
             usesEagerStack: messageStore.visibleUsesEagerFeedStack,
@@ -164,7 +169,8 @@ extension ChatPanelView {
             boundOwner: structuralStamp.map { .init(owner: $0.owner, projectRoot: $0.projectRoot) },
             loadingIndicator: { feedLoadingIndicator },
             rows: { feedContent(feed: feed, passiveCapture: passiveCapture,
-                                structuralStamp: structuralStamp ?? ordinaryStamp, proseOpeningTicket: proseOpeningTicket) }
+                                structuralStamp: structuralStamp ?? ordinaryStamp, lazyStamp: lazyStamp,
+                                proseOpeningTicket: proseOpeningTicket) }
         )
         .onDisappear {
             if let proseOpeningTicket {
@@ -222,11 +228,12 @@ extension ChatPanelView {
     /// - Dependencies: `MessageRow`, `ChatScrollProbe`.
     @ViewBuilder
     package func feedContent(feed: ChatFeedSnapshot, passiveCapture: PassiveChatDisplayCapture,
-                             structuralStamp: StructuralStamp?,
+                             structuralStamp: StructuralStamp?, lazyStamp: PassiveLazyPrependStamp? = nil,
                              proseOpeningTicket: PassiveVisibleProseOpeningTiming.Ticket? = nil) -> some View {
         let hydration = visiblePartsHydration
         PassiveChatFeedSurface.makeRows(
             feed: feed, frameStamp: structuralStamp, proseOpeningTicket: proseOpeningTicket,
+            lazyPrepend: lazyStamp.map { (registry: passiveLazyPrepend.registry, stamp: $0) },
             confirmedChatID: {
                 passiveCapture.confirmedChatID(
                     chatID: messageStore.currentSessionID, projectRoot: appState.toolWorkingDirectory)
@@ -348,9 +355,18 @@ extension ChatPanelView {
     /// - Dependencies: `ChatScrollBridge`, `UserMessageNavigator`.
     package func chatScrollLifecycle<Content: View>(
         _ content: Content, feed: ChatFeedSnapshot, structuralOwner: ChatTurnDisplayPolicy.Owner?,
-        ordinaryScope: PassiveOrdinaryPrependRuntime.Geometry.Scope?, proxy: ScrollViewProxy
+        ordinaryScope: PassiveOrdinaryPrependRuntime.Geometry.Scope?,
+        lazyPrepend: PassiveLazyPrependRuntime.Publication? = nil, proxy: ScrollViewProxy
     ) -> some View {
         content
+            .onChange(of: lazyPrepend?.stamp) { _, _ in
+                guard let lazyPrepend else { return }
+                passiveLazyPrepend.issueProxy(for: lazyPrepend, proxy: { id, anchor in
+                    var transaction = Transaction(animation: nil)
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { proxy.scrollTo(id, anchor: anchor) }
+                })
+            }
             .onAppear {
                 // Вложения пишутся в черновик тем же путём, что и
                 // текст: каждое изменение стора — сразу в БД.
@@ -386,6 +402,7 @@ extension ChatPanelView {
             .onDisappear {
                 passiveStructuralRuntime.disappear(expectedOwner: structuralOwner)
                 if let ordinaryScope { passiveOrdinaryPrepend.leave(expectedScope: ordinaryScope) }
+                if let lazyPrepend { passiveLazyPrepend.leave(expectedScope: lazyPrepend.scope) }
                 attachmentStore.onChange = nil
                 removeComposerInputObserver()
                 removeScrollWheelMonitor()

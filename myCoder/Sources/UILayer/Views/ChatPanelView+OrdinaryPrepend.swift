@@ -38,8 +38,28 @@ extension ChatPanelView {
     package func ordinaryPrependSourceChanged(previousRevision: UUID, revision: UUID) {
         guard let base = ordinaryPrependBaseScope else {
             passiveOrdinaryPrepend.suspend()
+            passiveLazyPrepend.suspend()
             return
         }
         passiveOrdinaryPrepend.sourceChanged(baseScope: base, previousRevision: previousRevision, revision: revision)
+        passiveLazyPrepend.sourceChanged(baseScope: base, previousRevision: previousRevision, revision: revision)
+    }
+
+    /// - Input: the actual canonical lazy feed and its current owner.
+    /// - Output: local materialized-row scope only; never changes displayed IDs.
+    /// - What: admit ordinary local lazy history, not active generation or structural filtering.
+    /// - Dependencies: existing exact panel scope and native remount ledger.
+    package func lazyPrependPresentation(canonical: ChatFeedSnapshot,
+                                         structuralStamp: StructuralStamp?) -> PassiveLazyPrependRuntime.Publication? {
+        guard structuralStamp == nil, let base = ordinaryPrependBaseScope,
+              messageStore.visibleWindowStart != nil, !messageStore.visibleUsesEagerFeedStack,
+              !visibleSessionIsStreaming, !messageStore.messages.isEmpty,
+              messageStore.hasMoreMessages || passiveLazyPrepend.hasPendingPage else {
+            passiveLazyPrepend.suspend()
+            return nil
+        }
+        return passiveLazyPrepend.stageBody(scope: base, sourceRevision: passiveStructuralRuntime.sourceRevision,
+            rawIDs: messageStore.messages.map(\.id), displayedIDs: canonical.messages.map(\.id),
+            ledger: passiveScrollRemountLedger)
     }
 }

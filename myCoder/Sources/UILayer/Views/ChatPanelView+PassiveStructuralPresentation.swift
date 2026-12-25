@@ -546,7 +546,10 @@ extension ChatPanelView {
     /// - What: cancel deferred read, native correction and stale navigation without a scroll command.
     /// - Dependencies: runtime owner and interaction receipts.
     package func notePassiveStructuralInteraction(notifyOrdinary: Bool = true) {
-        if notifyOrdinary { passiveOrdinaryPrepend.noteInteraction() }
+        if notifyOrdinary {
+            passiveOrdinaryPrepend.noteInteraction()
+            passiveLazyPrepend.noteInteraction()
+        }
         let runtime = passiveStructuralRuntime
         guard runtime.scope != nil else { return }
         runtime.lastObservedBridgeInput = ChatScrollBridge.shared.lastUserScrollAt

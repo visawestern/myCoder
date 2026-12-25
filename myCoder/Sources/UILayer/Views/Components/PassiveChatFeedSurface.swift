@@ -37,6 +37,7 @@ package enum PassiveChatFeedSurface {
         feed: ChatFeedSnapshot,
         frameStamp: PassiveEagerRevealAnchorController.Stamp?,
         proseOpeningTicket: PassiveVisibleProseOpeningTiming.Ticket? = nil,
+        lazyPrepend: (registry: PassiveLazyRowRegistry, stamp: PassiveLazyPrependStamp)? = nil,
         confirmedChatID: @escaping () -> String?,
         separator: @escaping (String) -> Separator,
         row: @escaping (Message, Int?) -> Row
@@ -57,6 +58,13 @@ package enum PassiveChatFeedSurface {
                     isLatest: message.id == feed.lastMessageID,
                     passiveAnchorStamp: frameStamp
                 )
+                .background {
+                    if let lazyPrepend,
+                       confirmedChatID()?.utf8.elementsEqual(lazyPrepend.stamp.owner.chatID.utf8) == true {
+                        PassiveLazyRowMarker(registry: lazyPrepend.registry, stamp: lazyPrepend.stamp, rowID: message.id)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
         }
     }
 }

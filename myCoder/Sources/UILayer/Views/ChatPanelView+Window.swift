@@ -45,7 +45,7 @@ extension ChatPanelView {
             offsetY: snapshot.offsetY,
             viewportHeight: snapshot.viewportHeight,
             hasMore: messageStore.hasMoreMessages || hasStructuralResidentOlderRows,
-            isLoading: messageStore.isLoadingOlder || messageStore.isPagingOlder,
+            isLoading: messageStore.isLoadingOlder || messageStore.isPagingOlder || passiveLazyPrepend.hasPendingPage,
             isFollowing: isChatBottomVisible
         ) else { return }
         loadOlderPage()
@@ -67,7 +67,7 @@ extension ChatPanelView {
             offsetY: snapshot.offsetY,
             viewportHeight: snapshot.viewportHeight,
             hasMore: messageStore.hasMoreMessages || hasStructuralResidentOlderRows,
-            isLoading: messageStore.isLoadingOlder || messageStore.isPagingOlder
+            isLoading: messageStore.isLoadingOlder || messageStore.isPagingOlder || passiveLazyPrepend.hasPendingPage
         ) else { return }
         loadOlderPage()
     }
@@ -90,9 +90,17 @@ extension ChatPanelView {
         if messageStore.visibleWindowStart != nil || !appState.serverConnected {
             Task { @MainActor in
                 let geometryRequest = passiveOrdinaryPrepend.beginPage()
+                let lazyRequest = passiveLazyPrepend.beginPage()
                 let applied = await messageStore.loadOlderFromDatabaseInBackground(
-                    sessionId: sessionID, pageSize: ChatWindowLogic.pageSize)
+                    sessionId: sessionID, pageSize: ChatWindowLogic.pageSize,
+                    beforeVisiblePrepend: {
+                        guard let lazyRequest else { return false }
+                        // This exact direct page can have been revoked by real
+                        // reader input while its existing database read ran.
+                        return passiveLazyPrepend.armWillPrepend(requestID: lazyRequest)
+                    })
                 passiveOrdinaryPrepend.finishPage(requestID: geometryRequest, applied: applied)
+                passiveLazyPrepend.finishPage(requestID: lazyRequest, applied: applied)
             }
             return
         }

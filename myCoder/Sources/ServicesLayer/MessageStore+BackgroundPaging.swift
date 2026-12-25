@@ -64,7 +64,8 @@ extension MessageStore {
     ///   `RenderedMessageStore`.
     @MainActor
     @discardableResult
-    package func loadOlderFromDatabaseInBackground(sessionId: String, pageSize: Int) async -> Bool {
+    package func loadOlderFromDatabaseInBackground(sessionId: String, pageSize: Int,
+        beforeVisiblePrepend: (@MainActor () -> Bool)? = nil) async -> Bool {
         guard !isPagingOlder else { return false }
         let before = feeds[sessionId] ?? SessionFeed()
         let knownStart = before.windowStart
@@ -98,7 +99,8 @@ extension MessageStore {
               feed.windowStart == knownStart,
               feed.messages.count == loadedCount,
               feed.messages.first?.id == firstID else { return false }
-        return applyPreparedOlderPage(prepared, to: &feed, sessionId: sessionId)
+        return applyPreparedOlderPage(prepared, to: &feed, sessionId: sessionId,
+                                      beforeVisiblePrepend: beforeVisiblePrepend)
     }
 
     /// Вставить подготовленную страницу в окно.
@@ -113,7 +115,7 @@ extension MessageStore {
     @MainActor
     package func applyPreparedOlderPage(_ page: PreparedOlderPage,
                                 to feed: inout SessionFeed,
-                                sessionId: String) -> Bool {
+                                sessionId: String, beforeVisiblePrepend: (@MainActor () -> Bool)? = nil) -> Bool {
         guard !page.fresh.isEmpty else {
             feed.windowStart = page.start
             feed.hasMoreMessages = page.hasMore
@@ -121,7 +123,9 @@ extension MessageStore {
             objectWillChange.send()
             return false
         }
-        if sessionId == visibleKey { onWillPrependOlder?() }
+        // Optional direct caller's passive scroll hook belongs only to this
+        // applied visible page. Absent/declined keeps the original generic hook.
+        if sessionId == visibleKey, beforeVisiblePrepend?() != true { onWillPrependOlder?() }
         objectWillChange.send()
         let restored = feed.restoreDetachedStreaming(in: page.fresh)
         feed.messages = restored + feed.messages
