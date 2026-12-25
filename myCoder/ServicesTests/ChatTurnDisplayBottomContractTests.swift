@@ -58,7 +58,7 @@ struct ChatTurnDisplayBottomContractTests {
         let pixel = 1 / backingScale
         let originalBottom: CGFloat = 1000
         let projection = self.projection(for: owner)
-        #expect(projection.olderCompleteTurnIDs == ["u1", "u2"])
+        #expect(projection.olderUnprotectedRequestIDs == ["u1", "u2"])
         let t0 = ContinuousClock.now
         let receipt = Policy.RenderedCacheReceipt(owner: owner, userAnchorID: "u1", lastViewedAt: t0)
         let t299 = t0.advanced(by: .seconds(299))
