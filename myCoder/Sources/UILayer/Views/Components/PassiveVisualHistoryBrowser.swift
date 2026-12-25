@@ -7,12 +7,15 @@ import MyCoderServices
 @MainActor
 package struct PassiveVisualHistoryBrowser: View {
     package let request: PassiveVisualHistoryRequest
+    package let showsClose: Bool
     package let isCurrent: @MainActor () -> Bool
     @State private var state = PassiveVisualHistoryBrowserState()
     @Environment(\.dismiss) private var dismiss
 
-    package init(request: PassiveVisualHistoryRequest, isCurrent: @escaping @MainActor () -> Bool) {
+    package init(request: PassiveVisualHistoryRequest, showsClose: Bool = true,
+                 isCurrent: @escaping @MainActor () -> Bool) {
         self.request = request
+        self.showsClose = showsClose
         self.isCurrent = isCurrent
     }
 
@@ -39,7 +42,7 @@ package struct PassiveVisualHistoryBrowser: View {
             }
         }
         .padding(16)
-        .frame(minWidth: 520, minHeight: 360)
+        .frame(minWidth: showsClose ? 520 : 0, minHeight: showsClose ? 360 : 0)
         .task(id: request.id) { await state.open(request, isCurrent: isCurrent) }
         .onDisappear {
             state.cancel()
@@ -62,7 +65,9 @@ package struct PassiveVisualHistoryBrowser: View {
                 Text(label(.title))
                     .font(.headline)
                 Spacer()
-                Button(AppLocalization.string(forEnglish: "Close", language: language)) { dismiss() }
+                if showsClose {
+                    Button(AppLocalization.string(forEnglish: "Close", language: language)) { dismiss() }
+                }
             }
             Text(label(.explanation))
                 .font(.caption)

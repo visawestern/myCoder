@@ -36,8 +36,13 @@ package struct ChatRowMenuActions {
     package let onArchive: () -> Void
     package let onDelete: () -> Void
     package let onTogglePin: (() -> Void)?
+    package let visible: Bool
+    package let admit: () -> Bool
+    package let onBeginRename: () -> Void
 
-    package init(copyID: ChatRowMenuCopyAction, title: String, isPinned: Bool, onShare: @escaping () -> Void, onExport: @escaping () -> Void, onShowInFinder: (() -> Void)? = nil, onNewTask: (() -> Void)? = nil, onArchive: @escaping () -> Void, onDelete: @escaping () -> Void, onTogglePin: (() -> Void)? = nil) {
+    package init(copyID: ChatRowMenuCopyAction, title: String, isPinned: Bool, onShare: @escaping () -> Void, onExport: @escaping () -> Void, onShowInFinder: (() -> Void)? = nil, onNewTask: (() -> Void)? = nil, onArchive: @escaping () -> Void, onDelete: @escaping () -> Void, onTogglePin: (() -> Void)? = nil,
+                 visible: Bool = true, admit: @escaping () -> Bool = { true },
+                 onBeginRename: @escaping () -> Void = {}) {
         self.copyID = copyID
         self.title = title
         self.isPinned = isPinned
@@ -48,6 +53,9 @@ package struct ChatRowMenuActions {
         self.onArchive = onArchive
         self.onDelete = onDelete
         self.onTogglePin = onTogglePin
+        self.visible = visible
+        self.admit = admit
+        self.onBeginRename = onBeginRename
     }
 }
 
@@ -75,6 +83,7 @@ private struct ChatRowContextMenuModifier: ViewModifier {
     @Binding package var isRenaming: Bool
     @Binding package var renameText: String
     @State private var showingDeleteConfirm = false
+    @State private var pendingDelete: (() -> Void)?
 
     /// - Input: содержимое строки.
     /// - Output: строка с контекстным меню и подтверждением удаления.
@@ -88,15 +97,19 @@ private struct ChatRowContextMenuModifier: ViewModifier {
         )
         content
             .contextMenu {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    menuItem(item)
+                if actions.visible {
+                    ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                        menuItem(item)
+                    }
                 }
             }
             .alert(L.t("Delete this chat?"), isPresented: $showingDeleteConfirm) {
                 Button(L.t(AppLocalizationKey.locDelete), role: .destructive) {
-                    actions.onDelete()
+                    let delete = pendingDelete
+                    pendingDelete = nil
+                    delete?()
                 }
-                Button(L.t(AppLocalizationKey.locCancel), role: .cancel) {}
+                Button(L.t(AppLocalizationKey.locCancel), role: .cancel) { pendingDelete = nil }
             } message: {
                 Text(L.t("This permanently removes the chat and its messages from the local database. It cannot be undone."))
             }
@@ -112,35 +125,42 @@ private struct ChatRowContextMenuModifier: ViewModifier {
         switch item {
         case .rename:
             Button(title) {
+                guard actions.admit() else { return }
+                actions.onBeginRename()
                 renameText = actions.title
                 isRenaming = true
             }
         case .shareTranscript:
-            Button(title) { actions.onShare() }
+            Button(title) { if actions.admit() { actions.onShare() } }
         case .copyID:
             Button(title) {
+                guard actions.admit() else { return }
                 actions.copyID.perform { copyChatIDToClipboard($0) }
             }
         case .exportTranscript:
-            Button(title) { actions.onExport() }
+            Button(title) { if actions.admit() { actions.onExport() } }
         case .divider:
             Divider()
         case .showInFinder:
             if let action = actions.onShowInFinder {
-                Button(title) { action() }
+                Button(title) { if actions.admit() { action() } }
             }
         case .newTask:
             if let action = actions.onNewTask {
-                Button(title) { action() }
+                Button(title) { if actions.admit() { action() } }
             }
         case .archive:
-            Button(title) { actions.onArchive() }
+            Button(title) { if actions.admit() { actions.onArchive() } }
         case .pin:
             if let action = actions.onTogglePin {
-                Button(title) { action() }
+                Button(title) { if actions.admit() { action() } }
             }
         case .delete:
             Button(title, role: .destructive) {
+                guard actions.admit() else { return }
+                let admit = actions.admit
+                let delete = actions.onDelete
+                pendingDelete = { if admit() { delete() } }
                 showingDeleteConfirm = true
             }
         }

@@ -3,34 +3,43 @@ import AppKit
 
 package struct SidebarView: View {
     @EnvironmentObject package var appState: AppState
+    private var scene = WorkspaceSidebarSceneAccess()
     @Environment(WorkspaceSidebarPresentation.self) private var windowPresentation: WorkspaceSidebarPresentation?
     @State private var showNewProjectMenu = false
+    @State private var newProjectAdmission: (() -> Bool)?
     
     package var body: some View {
         @Bindable var presentation = windowPresentation ?? appState.sidebar.presentation
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 SidebarActionRow(icon: SidebarLayout.newTaskIcon, label: L.t("New task"), shortcut: "⌘N") {
+                    guard scene.activeAdmitted else { return }
                     appState.startNewTask(in: appState.selectedWorkspace)
                 }
                 SidebarActionRow(icon: "bubble.left.and.bubble.right", label: L.t("New chat without a project")) {
+                    guard scene.activeAdmitted else { return }
                     appState.startProjectlessTask()
                 }
-                newProjectActionRow
-                SidebarActionRow(icon: "folder", label: L.t(AppLocalizationKey.locOpenProject), shortcut: "⌘O") {
-                    let panel = NSOpenPanel()
-                    panel.canChooseFiles = false
-                    panel.canChooseDirectories = true
-                    panel.allowsMultipleSelection = false
-                    panel.prompt = L.t("Open")
-                    panel.message = L.t(AppLocalizationKey.locSelectFolder)
-                    Task { @MainActor in
-                        if await SheetModalSupport.panel(panel) == .OK, let url = panel.url {
-                            appState.addWorkspace(path: url.path)
+                if !scene.isSecondary {
+                    newProjectActionRow
+                    SidebarActionRow(icon: "folder", label: L.t(AppLocalizationKey.locOpenProject), shortcut: "⌘O") {
+                        let admit = scene.captureAdmission()
+                        guard !scene.isSecondary, admit() else { return }
+                        let panel = NSOpenPanel()
+                        panel.canChooseFiles = false
+                        panel.canChooseDirectories = true
+                        panel.allowsMultipleSelection = false
+                        panel.prompt = L.t("Open")
+                        panel.message = L.t(AppLocalizationKey.locSelectFolder)
+                        Task { @MainActor in
+                            if await SheetModalSupport.panel(panel) == .OK, let url = panel.url, !scene.isSecondary, admit() {
+                                appState.addWorkspace(path: url.path)
+                            }
                         }
                     }
                 }
             }
+            .disabled(!scene.activeVisible)
             .padding(.horizontal, 8)
             .padding(.top, 10)
             .padding(.bottom, 8)
@@ -65,13 +74,13 @@ package struct SidebarView: View {
                         .padding(.bottom, 4)
                     if presentation.workspaceViewMode == .grid {
                         if presentation.workspacesSectionExpanded {
-                            WorkspaceGridView(workspaces: appState.displayedWorkspaces(presentation: presentation))
+                            WorkspaceGridView(workspaces: appState.displayedWorkspaces(presentation: presentation, selectedPath: scene.displayed.scope.projectPath))
                                 .padding(.horizontal, 10)
                                 .padding(.top, 4)
                         }
                         // A chat without a project keeps its own top-level row
                         // even in grid mode (F71), so it stays visible.
-                        ForEach(appState.sidebarTreeItems(presentation: presentation)) { item in
+                        ForEach(appState.sidebarTreeItems(presentation: presentation, selectedPath: scene.displayed.scope.projectPath)) { item in
                             if case .projectlessChat(let node) = item {
                                 ProjectlessChatRow(node: node)
                             }
@@ -80,7 +89,7 @@ package struct SidebarView: View {
                         // One tree, one pass: projects with their chats and
                         // every project-less chat as its own top-level row
                         // (F71). A chat can never show up twice.
-                        ForEach(appState.sidebarTreeItems(presentation: presentation)) { item in
+                        ForEach(appState.sidebarTreeItems(presentation: presentation, selectedPath: scene.displayed.scope.projectPath)) { item in
                             switch item {
                             case .project(let node):
                                 if presentation.workspacesSectionExpanded {
@@ -89,7 +98,7 @@ package struct SidebarView: View {
                                         sessions: node.sessions,
                                         isPinned: node.isPinned,
                                         childrenByParentID: node.childrenByParentID,
-                                        startsExpanded: appState.selectedWorkspace?.id == node.id
+                                        startsExpanded: scene.isWorkspaceSelected(node.workspace)
                                     )
                                 }
                             case .projectlessChat(let node):
@@ -97,7 +106,7 @@ package struct SidebarView: View {
                             }
                         }
 
-                        if appState.displayedWorkspaces(presentation: presentation).isEmpty && appState.sidebarProjectlessSessions.isEmpty {
+                        if appState.displayedWorkspaces(presentation: presentation, selectedPath: scene.displayed.scope.projectPath).isEmpty && appState.sidebarProjectlessSessions.isEmpty {
                             Text(appState.workspaces.isEmpty ? L.t("No workspaces") : "No matching workspaces")
                                 .interfaceFont(size: 12)
                                 .foregroundColor(Color.mimo.textMuted)
@@ -108,13 +117,19 @@ package struct SidebarView: View {
                 }
             }
             
-            if appState.uiServices.visibleProseOpeningTiming.isEnabled {
+            if scene.activeVisible && appState.uiServices.visibleProseOpeningTiming.isEnabled {
                 PassiveVisibleProseTimingReadout(timing: appState.uiServices.visibleProseOpeningTiming)
             }
-            SidebarFooterView()
+            if !scene.isSecondary { SidebarFooterView() }
         }
         .background(Color.mimo.backgroundAlt)
-        .sheet(isPresented: $appState.showNotifications) {
+        .onChange(of: scene.activeVisible) { _, allowed in
+            if !allowed {
+                showNewProjectMenu = false
+                newProjectAdmission = nil
+            }
+        }
+        .sheet(isPresented: notificationsVisibility) {
             NotificationsSheet()
                 .environmentObject(appState)
                 .environment(appState.environment)
@@ -131,6 +146,7 @@ package struct SidebarView: View {
     /// The actual sheet reads and dismisses its own scene's presentation
     /// flag. Standalone consumers keep the existing AppState binding.
     private var overviewVisibility: Binding<Bool> {
+        guard !scene.isSecondary else { return .constant(false) }
         if let windowPresentation {
             @Bindable var scopedPresentation = windowPresentation
             return $scopedPresentation.showWorkspacesOverview
@@ -138,8 +154,15 @@ package struct SidebarView: View {
         return $appState.showWorkspacesOverview
     }
 
+    private var notificationsVisibility: Binding<Bool> {
+        scene.isSecondary ? .constant(false) : $appState.showNotifications
+    }
+
     private var newProjectActionRow: some View {
         Button {
+            let admit = scene.captureAdmission()
+            guard !scene.isSecondary, admit() else { return }
+            newProjectAdmission = showNewProjectMenu ? nil : admit
             showNewProjectMenu.toggle()
         } label: {
             HStack(spacing: 10) {
@@ -168,10 +191,14 @@ package struct SidebarView: View {
         }
         .buttonStyle(HandCursorButtonStyle())
         .help(L.t("Create an empty project or set up a project plan"))
-        .popover(isPresented: $showNewProjectMenu, arrowEdge: .bottom) {
+        .popover(isPresented: Binding(get: { !scene.isSecondary && scene.activeVisible && showNewProjectMenu },
+                                         set: { showNewProjectMenu = $0 }), arrowEdge: .bottom) {
             NewProjectTypeMenu { mode in
+                guard !scene.isSecondary, let admit = newProjectAdmission, admit() else { return }
                 showNewProjectMenu = false
+                newProjectAdmission = nil
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                    guard !scene.isSecondary, admit() else { return }
                     appState.beginProjectCreation(mode: mode)
                 }
             }

@@ -9,12 +9,13 @@ package struct AppWindowUndoCommands: Commands {
     @FocusedObject private var focusedOwner: AppState?
     private let router: AppWindowCommandRouter
 
-    /// - Input: process registry for ordinary workspace window registrations.
+    /// - Input: process registry and exact ordinary scene admission.
     /// - Output: a command menu observing the focused workspace, not the primary owner.
-    /// - What: resolves the same window for the enabled state and the eventual action.
+    /// - What: revalidates the same scene for enabled state and eventual dispatch.
     /// - Dependencies: AppWindowCommandRouter.
-    package init(registry: AppWindowRegistry) {
-        router = AppWindowCommandRouter(registry: registry)
+    package init(registry: AppWindowRegistry,
+                 admitsScene: @escaping @MainActor (NSWindow, AppState) -> Bool = { _, _ in true }) {
+        router = AppWindowCommandRouter(registry: registry, admitsScene: admitsScene)
     }
 
     package var body: some Commands {

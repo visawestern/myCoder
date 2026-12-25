@@ -24,6 +24,7 @@ final class SessionRecordsState {
     @ObservationIgnored private var isNotifying = false
     @ObservationIgnored private var deferredDrain = false
     @ObservationIgnored private var selectionRevision: UInt64 = 0
+    @ObservationIgnored private var ownershipRevision: UInt64 = 0
 
     // Independent projections: a background row edit updates the list but
     // must not wake the selected chat, and a goal edit must not look like navigation.
@@ -34,6 +35,9 @@ final class SessionRecordsState {
 
     /// Exact visit for an already issued UI request. Even A → B → A moves it forward.
     var selectionEpoch: UInt64 { selectionRevision }
+
+    /// Pure presentation ownership stamp, including exact directory changes.
+    var ownershipEpoch: UInt64 { ownershipRevision }
 
     var selectedID: String? {
         access(keyPath: \.selectedID)
@@ -47,6 +51,22 @@ final class SessionRecordsState {
 
     private var selectedValue: ChatSession? {
         selectedIndex.map { loadedRows[$0] } ?? unloadedSelection
+    }
+
+    private var ownershipIdentity: (id: String?, directory: String?) {
+        (selectedValue?.id, selectedValue?.directory)
+    }
+
+    /// - Input: the selected ownership bytes before the existing record write.
+    /// - Output: a passive revision only when selected ID or directory changed.
+    /// - What: does not change selectionRevision, records, observation or routing.
+    /// - Dependencies: current selected record and exact optional UTF-8 identity.
+    private func noteOwnershipChange(from previous: (id: String?, directory: String?)) {
+        let current = ownershipIdentity
+        if !WorkspaceSceneSelectionScope.sameBytes(previous.id, current.id)
+            || !WorkspaceSceneSelectionScope.sameBytes(previous.directory, current.directory) {
+            ownershipRevision &+= 1
+        }
     }
 
     /// - Input: chat id.
@@ -63,6 +83,7 @@ final class SessionRecordsState {
     /// - What: promotes a newly loaded selection, retains an off-list selection.
     /// - Dependencies: selectedValue, notify.
     func replaceRows(_ replacement: [ChatSession]) {
+        let previousOwner = ownershipIdentity
         let previous = selectedValue
         let index = previous.flatMap { old in
             replacement.firstIndex(where: { $0.id == old.id })
@@ -70,6 +91,7 @@ final class SessionRecordsState {
         loadedRows = replacement
         selectedIndex = index
         unloadedSelection = index == nil ? previous : nil
+        noteOwnershipChange(from: previousOwner)
         // The replacement can supply fresher fields, but never a new selected ID.
         notify(index == nil ? [.rows] : [.rows, .selected])
     }
@@ -82,12 +104,14 @@ final class SessionRecordsState {
         guard session?.id != selectedValue?.id else {
             return SelectionReceipt(revision: selectionRevision, changed: false)
         }
+        let previousOwner = ownershipIdentity
         let index = session.flatMap { chosen in
             loadedRows.firstIndex(where: { $0.id == chosen.id })
         }
         selectedIndex = index
         unloadedSelection = index == nil ? session : nil
         selectionRevision &+= 1
+        noteOwnershipChange(from: previousOwner)
         let receipt = SelectionReceipt(revision: selectionRevision, changed: true)
         notify([.identity, .selected])
         return receipt
@@ -106,12 +130,15 @@ final class SessionRecordsState {
     /// - What: edits either the loaded record or its off-list counterpart, never both.
     /// - Dependencies: loadedRows, unloadedSelection, notify.
     func update(id: String, _ mutate: (inout ChatSession) -> Void) {
+        let previousOwner = ownershipIdentity
         if let index = loadedRows.firstIndex(where: { $0.id == id }) {
             mutate(&loadedRows[index])
+            noteOwnershipChange(from: previousOwner)
             notify(index == selectedIndex ? [.rows, .selected] : [.rows])
         } else if var unloaded = unloadedSelection, unloaded.id == id {
             mutate(&unloaded)
             unloadedSelection = unloaded
+            noteOwnershipChange(from: previousOwner)
             notify([.selected])
         }
     }

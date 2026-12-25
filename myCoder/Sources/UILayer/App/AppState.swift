@@ -29,6 +29,8 @@ package class AppState: ObservableObject {
     package let layout = LayoutState()
     /// Only mounted presentation owners, not another process or action state.
     package let panelVisibilityRegistry = WorkspacePanelPresentationRegistry()
+    package let workspaceSceneActionAdmission = WorkspaceSceneActionAdmissionRegistry()
+    package private(set) var workspaceSceneProjectOwnershipEpoch = UUID()
     /// Связь с провайдерами — свой владелец (книга, п. 3.2).
     package let providerStatus = ProviderStatusState()
     let preferences: AppPreferencesState
@@ -90,6 +92,9 @@ package class AppState: ObservableObject {
     
     @Published package var selectedWorkspace: Workspace? {
         didSet {
+            workspaceSceneProjectOwnershipEpoch = WorkspaceSceneBackendVisit.projectEpoch(
+                workspaceSceneProjectOwnershipEpoch, oldID: oldValue?.id, oldPath: oldValue?.path,
+                newID: selectedWorkspace?.id, newPath: selectedWorkspace?.path)
             if oldValue?.id != selectedWorkspace?.id || oldValue?.path != selectedWorkspace?.path {
                 presentation.projectlessBindingSelectionGeneration = UUID()
                 tabs.workspaceSelectionGeneration = UUID()

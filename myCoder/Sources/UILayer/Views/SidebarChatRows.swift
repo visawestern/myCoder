@@ -22,10 +22,17 @@ import AppKit
 package struct ProjectlessChatRow: View {
     package let node: SidebarProjectlessChatNode
     @EnvironmentObject package var appState: AppState
+    private var scene = WorkspaceSidebarSceneAccess()
     @State private var isHovered = false
     @State private var needsAttentionNow = false
     @State private var isRenaming = false
     @State private var renameText = ""
+    @State private var renameAdmission: (() -> Bool)?
+    @State private var renameTargetID: String?
+
+    package init(node: SidebarProjectlessChatNode) {
+        self.node = node
+    }
 
     /// - Input: `renameText`.
     /// - Output: none.
@@ -33,12 +40,18 @@ package struct ProjectlessChatRow: View {
     /// - Dependencies: `AppState.renameSessionInDatabaseUI`.
     private func commitRename() {
         isRenaming = false
+        let admit = renameAdmission
+        let target = renameTargetID
+        renameAdmission = nil
+        renameTargetID = nil
+        guard admit?() == true, target?.utf8.elementsEqual(node.id.utf8) == true else { return }
         appState.renameSessionInDatabaseUI(id: node.id, title: renameText)
     }
 
     /// Полное меню правого клика: у чата без проекта нет workspace, но
     /// rename/share/export/archive/delete/pin применимы по id сессии.
     private var menuActions: ChatRowMenuActions {
+        let admit = scene.captureAdmission()
         var finderAction: (() -> Void)?
         if let url = SessionRowActions.showInFinderURL(directory: node.session.directory) {
             finderAction = { appState.openFolderInFinder(url.path) }
@@ -48,12 +61,16 @@ package struct ProjectlessChatRow: View {
             title: node.title,
             isPinned: node.isPinned,
             onShare: { appState.shareSessionTranscript(sessionId: node.id) },
-            onExport: { Task { _ = await appState.exportSessionTranscript(sessionId: node.id) } },
+            onExport: { Task { if admit() { _ = await appState.exportSessionTranscript(sessionId: node.id) } } },
             onShowInFinder: finderAction,
             onNewTask: nil,
             onArchive: { appState.archiveSessionInDatabaseUI(id: node.id) },
             onDelete: { appState.deleteSessionInDatabaseUI(id: node.id) },
-            onTogglePin: { appState.toggleSidebarPin(id: SidebarPinID.chat(node.id)) }
+            onTogglePin: { appState.toggleSidebarPin(id: SidebarPinID.chat(node.id)) },
+            visible: scene.activeVisible, admit: admit, onBeginRename: {
+                renameAdmission = admit
+                renameTargetID = node.id
+            }
         )
     }
 
@@ -70,7 +87,7 @@ package struct ProjectlessChatRow: View {
     }
 
     private var isSelected: Bool {
-        SidebarSelectionLogic.isSelected(sessionID: node.id, selectedSessionID: appState.selectedSession?.id)
+        scene.isChatSelected(node.session, workspace: nil, isStandalone: true)
     }
 
     private var timeBadge: String {
@@ -83,18 +100,22 @@ package struct ProjectlessChatRow: View {
 
     package var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if isRenaming {
+            if isRenaming && scene.activeVisible {
                 ChatRowRenameField(
                     text: $renameText,
                     leadingPadding: 14,
                     isRenaming: isRenaming,
                     onCommit: commitRename,
-                    onCancel: { isRenaming = false }
+                    onCancel: {
+                        isRenaming = false
+                        renameAdmission = nil
+                        renameTargetID = nil
+                    }
                 )
             } else {
                 chatRow
             }
-            SubagentDisclosure(parentSessionID: node.id, children: node.children)
+            SubagentDisclosure(parentSessionID: node.id, children: node.children, isStandalone: true)
         }
     }
 
@@ -104,7 +125,7 @@ package struct ProjectlessChatRow: View {
         // Вся строка — единый VListItem: аватарка внутри кнопки выбора,
         // кнопка пина — оверлей поверх (owner report 2026-12-06).
         ZStack(alignment: .trailing) {
-            Button(action: { appState.selectSessionMeasuringVisibleProse(node.session) }) {
+            WorkspaceSidebarSelectionButton(selection: scene.chatSelectionAction(node.session, workspace: nil, isStandalone: true)) {
                 HStack(spacing: 8) {
                     ZStack {
                         Circle()
@@ -133,16 +154,19 @@ package struct ProjectlessChatRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 14)
-                .padding(.trailing, (node.isPinned || isHovered) ? 36 : 14)
+                .padding(.trailing, scene.activeVisible && (node.isPinned || isHovered) ? 36 : 14)
                 .padding(.vertical, 5)
                 .contentShape(Rectangle())
             }
             .buttonStyle(HandCursorButtonStyle())
             .accessibilityIdentifier("sidebar.projectlessChat")
 
-            if node.isPinned || isHovered {
+            if scene.activeVisible && (node.isPinned || isHovered) {
                 HStack(spacing: 2) {
-                    Button(action: { appState.toggleSidebarPin(id: SidebarPinID.chat(node.id)) }) {
+                    Button(action: {
+                        guard scene.activeAdmitted else { return }
+                        appState.toggleSidebarPin(id: SidebarPinID.chat(node.id))
+                    }) {
                         Image(systemName: node.isPinned ? "pin.fill" : "pin")
                             .interfaceFont(size: 11)
                             .foregroundColor(node.isPinned ? Color.mimo.brand : Color.mimo.textMuted)
@@ -166,6 +190,13 @@ package struct ProjectlessChatRow: View {
         // без кнопки меню в строке названия чата). Owner report 2026-12-14:
         // меню должно быть полным, с удалением, как у проектного чата.
         .chatRowContextMenu(menuActions, isRenaming: $isRenaming, renameText: $renameText)
+        .onChange(of: scene.activeVisible) { _, allowed in
+            if !allowed {
+                isRenaming = false
+                renameAdmission = nil
+                renameTargetID = nil
+            }
+        }
         .onAppear(perform: refreshAttention)
         .onReceive(NotificationCenter.default.publisher(for: SidebarAttentionNotification.changed)) { _ in
             refreshAttention()
@@ -183,10 +214,20 @@ package struct SessionTaskRow: View {
     package let groupColor: Color
     package var isHovered: Bool = false
     @EnvironmentObject package var appState: AppState
+    private var scene = WorkspaceSidebarSceneAccess()
     @State private var isRenaming = false
     @State private var renameText = ""
+    @State private var renameAdmission: (() -> Bool)?
+    @State private var renameTargetID: String?
     @State private var needsAttentionNow = false
     @State private var isRowHovered = false
+
+    package init(session: ChatSession, workspace: Workspace, groupColor: Color, isHovered: Bool = false) {
+        self.session = session
+        self.workspace = workspace
+        self.groupColor = groupColor
+        self.isHovered = isHovered
+    }
 
     /// «Звоночек»: чат ждёт решения пользователя (одобрение инструмента или
     /// вопрос) — строка моргает подсветкой.
@@ -208,11 +249,16 @@ package struct SessionTaskRow: View {
     /// - Dependencies: `AppState.renameSessionInDatabaseUI`.
     private func commitRename() {
         isRenaming = false
+        let admit = renameAdmission
+        let target = renameTargetID
+        renameAdmission = nil
+        renameTargetID = nil
+        guard admit?() == true, target?.utf8.elementsEqual(session.id.utf8) == true else { return }
         appState.renameSessionInDatabaseUI(id: session.id, title: renameText)
     }
     
     package var isSelected: Bool {
-        SidebarSelectionLogic.isSelected(sessionID: session.id, selectedSessionID: appState.selectedSession?.id)
+        scene.isChatSelected(session, workspace: workspace)
     }
 
     /// Действия строки видны при наведении в любом месте строки: внешнее
@@ -224,6 +270,7 @@ package struct SessionTaskRow: View {
     /// Полное меню правого клика. «Show in Finder» и «New task» зависят от
     /// workspace: у сессии без каталога пункт Finder скрыт.
     private var menuActions: ChatRowMenuActions {
+        let admit = scene.captureAdmission()
         var finderAction: (() -> Void)?
         if SessionRowActions.showInFinderURL(session: session, workspace: workspace) != nil {
             finderAction = {
@@ -237,12 +284,16 @@ package struct SessionTaskRow: View {
             title: session.title,
             isPinned: false,
             onShare: { appState.shareSessionTranscript(sessionId: session.id) },
-            onExport: { Task { _ = await appState.exportSessionTranscript(sessionId: session.id) } },
+            onExport: { Task { if admit() { _ = await appState.exportSessionTranscript(sessionId: session.id) } } },
             onShowInFinder: finderAction,
             onNewTask: { appState.startNewTask(in: workspace) },
             onArchive: { appState.archiveSessionInDatabaseUI(id: session.id) },
             onDelete: { appState.deleteSessionInDatabaseUI(id: session.id) },
-            onTogglePin: nil
+            onTogglePin: nil,
+            visible: scene.activeVisible, admit: admit, onBeginRename: {
+                renameAdmission = admit
+                renameTargetID = session.id
+            }
         )
     }
     
@@ -259,16 +310,20 @@ package struct SessionTaskRow: View {
         // паддингами и пустым местом; действия при наведении — оверлей
         // поверх неё, а не сосед в потоке (owner report 2026-12-06).
         ZStack(alignment: .trailing) {
-            if isRenaming {
+            if isRenaming && scene.activeVisible {
                 ChatRowRenameField(
                     text: $renameText,
                     leadingPadding: SidebarChatRowLayout.childIndent,
                     isRenaming: isRenaming,
                     onCommit: commitRename,
-                    onCancel: { isRenaming = false }
+                    onCancel: {
+                        isRenaming = false
+                        renameAdmission = nil
+                        renameTargetID = nil
+                    }
                 )
             } else {
-                Button(action: { appState.selectSessionMeasuringVisibleProse(session) }) {
+                WorkspaceSidebarSelectionButton(selection: scene.chatSelectionAction(session, workspace: workspace)) {
                     HStack(spacing: 8) {
                         // Color indicator strip (only for selected) — внутри
                         // кнопки, чтобы клик по полосе тоже выбирал чат.
@@ -312,16 +367,19 @@ package struct SessionTaskRow: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, SidebarChatRowLayout.childIndent)
-                    .padding(.trailing, showsHoverActions ? 32 : 14)
+                    .padding(.trailing, scene.activeVisible && showsHoverActions ? 32 : 14)
                     .padding(.vertical, 5)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(HandCursorButtonStyle())
             }
             
-            if showsHoverActions, !isRenaming {
+            if scene.activeVisible, showsHoverActions, !isRenaming {
                 HStack(spacing: 4) {
-                    Button(action: { appState.startNewTask(in: workspace) }) {
+                    Button(action: {
+                        guard scene.activeAdmitted else { return }
+                        appState.startNewTask(in: workspace)
+                    }) {
                         Image(systemName: "plus")
                             .interfaceFont(size: 10)
                             .foregroundColor(Color.mimo.textMuted)
@@ -349,6 +407,13 @@ package struct SessionTaskRow: View {
         // Те же действия — правым кликом по строке (директива владельца
         // 2026-12-13: кнопки меню в строке названия чата больше нет).
         .chatRowContextMenu(menuActions, isRenaming: $isRenaming, renameText: $renameText)
+        .onChange(of: scene.activeVisible) { _, allowed in
+            if !allowed {
+                isRenaming = false
+                renameAdmission = nil
+                renameTargetID = nil
+            }
+        }
         .onHover { hovering in isRowHovered = hovering }
         .onAppear(perform: refreshAttention)
         .onReceive(NotificationCenter.default.publisher(for: SidebarAttentionNotification.changed)) { _ in
@@ -357,127 +422,5 @@ package struct SessionTaskRow: View {
         .onReceive(appState.generation.questionChanges) { _ in
             refreshAttention()
         }
-    }
-}
-
-/// Sidebar group for standalone chats — conversations that do not belong to
-/// any project (audit 2026-09-08, user directive: such chats used to disappear
-/// because nothing listed them). Persisted in the global DB; synthetic
-/// workspace keeps SessionTaskRow happy.
-
-// MARK: - Sub-agent chats nested under their parent
-
-/// Disclosure row under a chat that spawned sub-agents: chevron + count.
-/// Collapsed by default; the expanded set lives in `AppState` and survives
-/// relaunches through `SidebarChatExpansionStore`.
-package struct SubagentDisclosure: View {
-    package let parentSessionID: String
-    package let children: [ChatSession]
-    @EnvironmentObject package var appState: AppState
-
-    private var isExpanded: Bool {
-        appState.expandedSidebarChatIDs.contains(parentSessionID)
-    }
-
-    package var body: some View {
-        if !children.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.15)) {
-                        appState.toggleSidebarChatExpansion(parentSessionID)
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                            .interfaceFont(size: 8, weight: .semibold)
-                        Image(systemName: "person.2")
-                            .interfaceFont(size: 9)
-                        Text("\(children.count)")
-                            .interfaceFont(size: 10)
-                        Spacer(minLength: 0)
-                    }
-                    .foregroundColor(Color.mimo.textMuted)
-                    .padding(.leading, SidebarChatRowLayout.childIndent + 12)
-                    .padding(.trailing, 14)
-                    .padding(.vertical, 2)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(HandCursorButtonStyle())
-                .help(L.t("Sub-agent chats"))
-
-                if isExpanded {
-                    ForEach(children) { child in
-                        SubagentSidebarRow(session: child)
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// One sub-agent chat in the sidebar. It opens the transcript read-only:
-/// the child is driven by its parent agent, so the composer is disabled.
-package struct SubagentSidebarRow: View {
-    package let session: ChatSession
-    @EnvironmentObject package var appState: AppState
-    @State private var isHovered = false
-
-    private var isSelected: Bool {
-        SidebarSelectionLogic.isSelected(
-            sessionID: session.id,
-            selectedSessionID: appState.selectedSession?.id
-        )
-    }
-
-    private var statusColor: Color {
-        switch session.subagentStatus {
-        case SubagentRunner.statusRunning: return Color.mimo.warning
-        case SubagentRunner.statusFailed: return Color.mimo.error
-        default: return Color.mimo.success
-        }
-    }
-
-    private var statusIcon: String {
-        switch session.subagentStatus {
-        case SubagentRunner.statusRunning: return RightPanelLayout.subagentRunningIcon
-        case SubagentRunner.statusFailed: return RightPanelLayout.subagentFailedIcon
-        default: return RightPanelLayout.subagentDoneIcon
-        }
-    }
-
-    package var body: some View {
-        Button(action: { appState.selectSessionMeasuringVisibleProse(session) }) {
-            HStack(spacing: 6) {
-                Image(systemName: statusIcon)
-                    .interfaceFont(size: 9, weight: .semibold)
-                    .foregroundColor(statusColor)
-                    .frame(width: 10, alignment: .center)
-                Text(session.title)
-                    .interfaceFont(size: 11)
-                    .foregroundColor(isSelected ? Color.mimo.textPrimary : Color.mimo.textSecondary)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                Image(systemName: "lock.fill")
-                    .interfaceFont(size: 8)
-                    .foregroundColor(Color.mimo.textMuted)
-                Text(session.durationLabel)
-                    .interfaceFont(size: 9)
-                    .foregroundColor(Color.mimo.textMuted)
-            }
-            .padding(.leading, SidebarChatRowLayout.childIndent + 22)
-            .padding(.trailing, 14)
-            .padding(.vertical, 3)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                isSelected
-                    ? Color.mimo.brand.opacity(0.14)
-                    : (isHovered ? Color.mimo.surfaceHover : Color.clear)
-            )
-            .cornerRadius(5)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(HandCursorButtonStyle())
-        .onHover { isHovered = $0 }
-        .help(L.t(AppLocalizationKey.locSubagentChatReadOnly))
     }
 }

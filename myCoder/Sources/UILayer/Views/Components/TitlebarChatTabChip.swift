@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 
 /// Одна вкладка чата: логотип проекта (или буква), заголовок чата, крестик.
+@MainActor
 package struct TitlebarChatTabChip: View {
     /// Вкладка целиком: id, заголовок, папка проекта, признак закреплённости.
     package let tab: ChatTab
@@ -17,11 +18,32 @@ package struct TitlebarChatTabChip: View {
     package let color: Color
     package let width: CGFloat
     @EnvironmentObject package var appState: AppState
+    private var sceneAccess = WorkspaceTitlebarSceneAccess()
     @State private var hovering = false
     @State private var logo: NSImage?
     @State private var isRenaming = false
     @State private var renameText = ""
     @State private var showingDeleteConfirm = false
+    @State private var renameReceipt: WorkspaceTitlebarAdmission.Receipt?
+    @State private var deleteReceipt: WorkspaceTitlebarAdmission.Receipt?
+
+    /// - Input: existing displayed tab, menu capabilities, title, project and appearance.
+    /// - Output: the same visual tab chip with local presentation state.
+    /// - What: captures no operational destination or scene authority during construction.
+    /// - Dependencies: existing titlebar tab inputs.
+    package init(tab: ChatTab, actions: TitlebarTabsLogic.TabContextMenuActions,
+                 canReopenClosed: Bool, title: String, project: Workspace?,
+                 wizardUnfinished: Bool = false, isSelected: Bool, color: Color, width: CGFloat) {
+        self.tab = tab
+        self.actions = actions
+        self.canReopenClosed = canReopenClosed
+        self.title = title
+        self.project = project
+        self.wizardUnfinished = wizardUnfinished
+        self.isSelected = isSelected
+        self.color = color
+        self.width = width
+    }
 
     private var isStandalone: Bool { tab.directory == ChatSession.standaloneProjectKey }
 
@@ -36,7 +58,14 @@ package struct TitlebarChatTabChip: View {
         pasteboard.setString(string, forType: .string)
     }
 
+    @ViewBuilder
     package var body: some View {
+        if sceneAccess.canPresent { admittedChip }
+    }
+
+    @ViewBuilder
+    private var admittedChip: some View {
+        let receipt = sceneAccess.capture(target: tab)
         HStack(spacing: 8) {
             avatar.frame(width: 18, height: 18)
 
@@ -65,7 +94,10 @@ package struct TitlebarChatTabChip: View {
                     .accessibilityLabel(L.t("Wizard not finished"))
             }
 
-            Button(action: { appState.closeChatTab(id: tab.id) }) {
+            Button(action: {
+                guard sceneAccess.isCurrent(receipt) else { return }
+                appState.closeChatTab(id: tab.id)
+            }) {
                 Image(systemName: "xmark")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundColor(Color.mimo.textSecondary)
@@ -94,7 +126,10 @@ package struct TitlebarChatTabChip: View {
         )
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .onTapGesture { appState.selectChatTab(id: tab.id) }
+        .onTapGesture {
+            guard sceneAccess.isCurrent(receipt) else { return }
+            appState.selectChatTab(id: tab.id)
+        }
         // Меню правой кнопки — как у вкладок браузера (owner directive
         // 2026-12-04): новый чат, переход, закрепление, переименование,
         // экспорт, копирование, закрытие (с учётом закреплённых) и удаление.
@@ -102,12 +137,14 @@ package struct TitlebarChatTabChip: View {
         // ИМЕННО этой вкладки; закреплённые массовыми командами не закрываются.
         .contextMenu {
             Button {
+                guard sceneAccess.isCurrent(receipt) else { return }
                 appState.newChatFromTitlebar()
             } label: {
                 Label(L.t("New chat"), systemImage: "plus")
             }
 
             Button {
+                guard sceneAccess.isCurrent(receipt) else { return }
                 appState.selectChatTab(id: tab.id)
             } label: {
                 Label(L.t(AppLocalizationKey.locGoToChat), systemImage: "arrow.right.circle")
@@ -117,6 +154,7 @@ package struct TitlebarChatTabChip: View {
             Divider()
 
             Button {
+                guard sceneAccess.isCurrent(receipt) else { return }
                 appState.toggleChatTabPin(id: tab.id)
             } label: {
                 Label(tab.isPinned ? L.t("Unpin tab") : L.t("Pin tab"),
@@ -124,6 +162,8 @@ package struct TitlebarChatTabChip: View {
             }
 
             Button {
+                guard sceneAccess.isCurrent(receipt), let offered = sceneAccess.capture(target: tab) else { return }
+                renameReceipt = offered
                 renameText = title
                 isRenaming = true
             } label: {
@@ -131,23 +171,29 @@ package struct TitlebarChatTabChip: View {
             }
 
             Button {
-                Task { _ = await appState.exportSessionTranscript(sessionId: tab.id, fallbackTitle: title) }
+                Task { @MainActor in
+                    guard sceneAccess.isCurrent(receipt) else { return }
+                    _ = await appState.exportSessionTranscript(sessionId: tab.id, fallbackTitle: title)
+                }
             } label: {
                 Label(L.t("Export transcript…"), systemImage: "square.and.arrow.up")
             }
 
             Menu {
                 Button {
+                    guard sceneAccess.isCurrent(receipt) else { return }
                     copyToPasteboard(title)
                 } label: {
                     Label(L.t("Copy title"), systemImage: "textformat")
                 }
                 Button {
+                    guard sceneAccess.isCurrent(receipt) else { return }
                     copyToPasteboard(tab.id)
                 } label: {
                     Label(L.t("Copy chat ID"), systemImage: "number")
                 }
                 Button {
+                    guard sceneAccess.isCurrent(receipt) else { return }
                     copyToPasteboard(tab.directory)
                 } label: {
                     Label(L.t("Copy project path"), systemImage: "folder")
@@ -160,6 +206,7 @@ package struct TitlebarChatTabChip: View {
             Divider()
 
             Button {
+                guard sceneAccess.isCurrent(receipt) else { return }
                 appState.reopenClosedChatTab()
             } label: {
                 Label(L.t("Reopen closed tab"), systemImage: "arrow.counterclockwise")
@@ -169,6 +216,7 @@ package struct TitlebarChatTabChip: View {
             Divider()
 
             Button {
+                guard sceneAccess.isCurrent(receipt) else { return }
                 appState.closeChatTab(id: tab.id)
             } label: {
                 Label(L.t(AppLocalizationKey.locCloseTab), systemImage: "xmark")
@@ -176,6 +224,7 @@ package struct TitlebarChatTabChip: View {
             .disabled(!actions.closeTab)
 
             Button {
+                guard sceneAccess.isCurrent(receipt) else { return }
                 appState.closeOtherChatTabs(keepID: tab.id)
             } label: {
                 Label(L.t(AppLocalizationKey.locCloseOtherChatTabs), systemImage: "square.on.square")
@@ -183,6 +232,7 @@ package struct TitlebarChatTabChip: View {
             .disabled(!actions.closeOthers)
 
             Button {
+                guard sceneAccess.isCurrent(receipt) else { return }
                 appState.closeChatTabsToTheLeft(id: tab.id)
             } label: {
                 Label(L.t("Close tabs to the left"), systemImage: "arrow.left.to.line")
@@ -190,6 +240,7 @@ package struct TitlebarChatTabChip: View {
             .disabled(!actions.closeToLeft)
 
             Button {
+                guard sceneAccess.isCurrent(receipt) else { return }
                 appState.closeTabsToTheRight(id: tab.id)
             } label: {
                 Label(L.t(AppLocalizationKey.locCloseTabsToRight), systemImage: "arrow.right.to.line")
@@ -197,6 +248,7 @@ package struct TitlebarChatTabChip: View {
             .disabled(!actions.closeToRight)
 
             Button {
+                guard sceneAccess.isCurrent(receipt) else { return }
                 appState.closeAllChatTabs()
             } label: {
                 Label(L.t("Close all unpinned tabs"), systemImage: "xmark.square")
@@ -206,36 +258,51 @@ package struct TitlebarChatTabChip: View {
             Divider()
 
             Button(role: .destructive) {
+                guard sceneAccess.isCurrent(receipt), let offered = sceneAccess.capture(target: tab) else { return }
+                deleteReceipt = offered
                 showingDeleteConfirm = true
             } label: {
                 Label(L.t("Delete…"), systemImage: "trash")
             }
         }
         .alert(L.t("Rename chat"), isPresented: $isRenaming) {
+            let offered = renameReceipt
             TextField(L.t("Chat title"), text: $renameText)
-            Button(L.t(AppLocalizationKey.locCancel), role: .cancel) {}
+            Button(L.t(AppLocalizationKey.locCancel), role: .cancel) {
+                if renameReceipt == offered { renameReceipt = nil }
+            }
             Button(L.t("Save title")) {
+                guard renameReceipt == offered, sceneAccess.isCurrent(offered) else { return }
+                renameReceipt = nil
                 appState.renameSessionInDatabaseUI(id: tab.id, title: renameText)
             }
         }
         .alert(L.t("Delete this chat?"), isPresented: $showingDeleteConfirm) {
-            Button(L.t(AppLocalizationKey.locCancel), role: .cancel) {}
+            let offered = deleteReceipt
+            Button(L.t(AppLocalizationKey.locCancel), role: .cancel) {
+                if deleteReceipt == offered { deleteReceipt = nil }
+            }
             Button(L.t("Delete…"), role: .destructive) {
+                guard deleteReceipt == offered, sceneAccess.isCurrent(offered) else { return }
+                deleteReceipt = nil
                 appState.deleteSessionInDatabaseUI(id: tab.id)
             }
         } message: {
             Text(L.t("This permanently removes the chat and its messages from the local database. It cannot be undone."))
         }
+        .disabled(receipt == nil)
         .help(project.map { "\($0.name) · \(title)" } ?? title)
         .accessibilityIdentifier("titlebar-chat-tab")
         // Логотип проекта (favicon/logo, Xcode AppIcon, dist/build, .app) —
         // та же находка, что в сайдбаре; без него — цветная буква.
         .task(id: project?.path ?? "") {
-            guard let path = project?.path else {
+            guard sceneAccess.isCurrent(receipt), let path = project?.path else {
                 logo = nil
                 return
             }
-            logo = await ProjectIconLoader.loadIcon(for: path)
+            let loaded = await ProjectIconLoader.loadIcon(for: path)
+            guard sceneAccess.isCurrent(receipt) else { return }
+            logo = loaded
         }
     }
 

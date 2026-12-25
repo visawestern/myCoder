@@ -36,11 +36,13 @@ private final class PassiveTextPoolSceneOwner: ObservableObject {
     let renderedRows: WorkspaceRenderedRowsPresentation
     let visualHistory: WorkspacePassiveVisualHistoryPresentation
     let panelVisibility: WorkspacePanelVisibilityPresentation
+    let sceneSelection: WorkspaceSceneSelectionPresentation
     let returnAuthorization: PassiveTextPoolSceneReturnAuthorization?
     private let lease: PassiveTextPoolSceneLease?
 
     init(pool: RenderedTextViewPool?, databaseBridge: DatabaseBridge?,
-         panelRegistry: WorkspacePanelPresentationRegistry?, panelBacking: (any WorkspacePanelVisibilityBacking)?) {
+         panelRegistry: WorkspacePanelPresentationRegistry?, panelBacking: (any WorkspacePanelVisibilityBacking)?,
+         initialSelection: WorkspaceSceneSelectionSnapshot?) {
         let sceneLease = pool?.createSceneLease()
         lease = sceneLease
         let sceneOwnerID = sceneLease?.ownerID ?? UUID()
@@ -52,6 +54,8 @@ private final class PassiveTextPoolSceneOwner: ObservableObject {
         } else {
             panelVisibility = WorkspacePanelVisibilityPresentation(ownerID: sceneOwnerID)
         }
+        sceneSelection = WorkspaceSceneSelectionPresentation(ownerID: sceneOwnerID, bridge: databaseBridge,
+                                                             initial: initialSelection)
         returnAuthorization = sceneLease?.returnAuthorization
     }
 }
@@ -77,12 +81,20 @@ package struct WorkspaceSidebarSceneScope: ViewModifier {
     @State private var consolePlacement = WorkspaceConsolePlacementPresentation()
     @State private var rightPanelSpoilers = WorkspaceRightPanelSpoilerPresentation()
     @StateObject private var textPoolOwner: PassiveTextPoolSceneOwner
+    private let actionState: AppState?
 
+    /// - Input: shared pool/bridge, optional original panel backing, scene seed and action state.
+    /// - Output: the scene's retained passive owner, not another AppState.
+    /// - What: binds actual ordinary window admission only when an explicit state is supplied.
+    /// - Dependencies: lazy StateObject and the exact scene holder.
     package init(pool: RenderedTextViewPool? = nil, databaseBridge: DatabaseBridge? = nil,
                  panelRegistry: WorkspacePanelPresentationRegistry? = nil,
-                 panelBacking: (any WorkspacePanelVisibilityBacking)? = nil) {
+                 panelBacking: (any WorkspacePanelVisibilityBacking)? = nil,
+                 initialSelection: WorkspaceSceneSelectionSnapshot? = nil, actionState: AppState? = nil) {
+        self.actionState = actionState
         _textPoolOwner = StateObject(wrappedValue: PassiveTextPoolSceneOwner(
-            pool: pool, databaseBridge: databaseBridge, panelRegistry: panelRegistry, panelBacking: panelBacking))
+            pool: pool, databaseBridge: databaseBridge, panelRegistry: panelRegistry, panelBacking: panelBacking,
+            initialSelection: initialSelection))
     }
 
     /// - Input: the scene's content, including the actual sidebar consumers.
@@ -99,10 +111,13 @@ package struct WorkspaceSidebarSceneScope: ViewModifier {
             .environment(textPoolOwner.renderedRows)
             .environment(textPoolOwner.visualHistory)
             .environment(textPoolOwner.panelVisibility)
+            .environment(textPoolOwner.sceneSelection)
             .environment(\.passiveTextPoolOwnerID, textPoolOwner.ownerID)
             .environment(\.passiveTextPoolReturnAuthorization, textPoolOwner.returnAuthorization)
             .background {
-                WorkspacePanelVisibilityWindowAttachment(owner: textPoolOwner.panelVisibility)
+                WorkspacePanelVisibilityWindowAttachment(owner: textPoolOwner.panelVisibility,
+                    selection: textPoolOwner.sceneSelection,
+                    admissionRegistry: actionState?.workspaceSceneActionAdmission, stateOwner: actionState)
                     .frame(width: 0, height: 0)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -136,7 +151,9 @@ package struct WorkspaceWindowHost<Content: View>: View {
             .modifier(WorkspaceSidebarSceneScope(pool: state.uiServices.textViewPool,
                                                  databaseBridge: state.databaseBridge,
                                                  panelRegistry: state.panelVisibilityRegistry,
-                                                 panelBacking: state.layout))
+                                                 panelBacking: state.layout,
+                                                 initialSelection: state.workspaceSceneBackendSelection,
+                                                 actionState: state))
             .environment(state.environment)
             .environment(state.uiServices)
             .focusedSceneObject(state)

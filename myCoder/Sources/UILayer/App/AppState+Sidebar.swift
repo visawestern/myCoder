@@ -14,7 +14,15 @@ extension AppState {
     /// - What: uses the same data projection as the sidebar tree.
     /// - Dependencies: sidebarKnownSessions, sidebarWorkspaces.
     package func displayedWorkspaces(presentation: WorkspaceSidebarPresentation) -> [Workspace] {
-        sidebarWorkspaces(knownSessions: sidebarKnownSessions, presentation: presentation)
+        displayedWorkspaces(presentation: presentation, selectedPath: selectedWorkspace?.path)
+    }
+
+    /// - Input: passive presentation and the exact displayed scene project path.
+    /// - Output: same shared workspace data, filtered for the displayed scene.
+    /// - What: no backend selection or filesystem lookup.
+    /// - Dependencies: existing known sessions and archive visibility.
+    package func displayedWorkspaces(presentation: WorkspaceSidebarPresentation, selectedPath: String?) -> [Workspace] {
+        sidebarWorkspaces(knownSessions: sidebarKnownSessions, presentation: presentation, selectedPath: selectedPath)
     }
 
     /// - Input: authoritative copies of chats and the drawing window's presentation.
@@ -22,12 +30,12 @@ extension AppState {
     /// - What: reuses the same chat projection as the tree.
     /// - Dependencies: WorkspaceArchiveVisibilityLogic, SidebarWorkspaceLogic.
     private func sidebarWorkspaces(
-        knownSessions: [ChatSession], presentation: WorkspaceSidebarPresentation
+        knownSessions: [ChatSession], presentation: WorkspaceSidebarPresentation, selectedPath: String?
     ) -> [Workspace] {
         let visible = WorkspaceArchiveVisibilityLogic.visible(
             workspaces,
             registry: projectRegistryEntries,
-            selectedPath: selectedWorkspace?.path
+            selectedPath: selectedPath
         )
         return presentation.projects(from: visible, knownSessions: knownSessions)
     }
@@ -73,9 +81,17 @@ extension AppState {
     /// - What: filters project branches; projectless chats are unaffected.
     /// - Dependencies: sidebarProjectRows, SidebarTreeBuilder.
     package func sidebarTreeItems(presentation: WorkspaceSidebarPresentation) -> [SidebarTreeItem] {
+        sidebarTreeItems(presentation: presentation, selectedPath: selectedWorkspace?.path)
+    }
+
+    /// - Input: passive presentation and exact displayed project path.
+    /// - Output: the same shared row projection scoped to visible project filter.
+    /// - What: no active project/chat change or new storage call.
+    /// - Dependencies: sidebarProjectRows and SidebarTreeBuilder.
+    package func sidebarTreeItems(presentation: WorkspaceSidebarPresentation, selectedPath: String?) -> [SidebarTreeItem] {
         let projectRows = sidebarProjectRows
         let workspaces = sidebarWorkspaces(
-            knownSessions: sidebarKnownSessions(using: projectRows), presentation: presentation)
+            knownSessions: sidebarKnownSessions(using: projectRows), presentation: presentation, selectedPath: selectedPath)
         return SidebarTreeBuilder.build(
             workspaces: workspaces,
             sessionsByWorkspaceID: projectRows,

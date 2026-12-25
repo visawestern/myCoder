@@ -37,7 +37,7 @@ package final class WorkspacePanelVisibilityPresentation: WorkspacePanelVisibili
     @ObservationIgnored private var attachmentID: UUID?
     @ObservationIgnored private var closedAttachmentID: UUID?
     @ObservationIgnored private var closedPrimaryEpoch: UUID?
-    @ObservationIgnored package private(set) var livePresentationID: UUID?
+    package private(set) var livePresentationID: UUID?
     private var rightPane: RightPane
     private var terminalVisible = false
 
@@ -182,6 +182,14 @@ package final class WorkspacePanelVisibilityPresentation: WorkspacePanelVisibili
             }
         }
         if livePresentationID == nil { livePresentationID = UUID() }
+    }
+
+    /// - Input: the native attachment epoch offered for action admission.
+    /// - Output: true only for this exact currently visible attachment.
+    /// - What: a detached, hidden or closed window cannot admit an ordinary action.
+    /// - Dependencies: attachment identity and live presentation receipt.
+    package func isLiveAttachment(_ id: UUID) -> Bool {
+        attachmentID == id && livePresentationID != nil
     }
 
     /// - Input: optional scene owner and the former direct-mount backing.
