@@ -55,23 +55,64 @@ struct NativePassiveBoundRowOwnerTests {
     private struct Probe: View {
         let state: BoundRowOwnerFixtureState
         let root: String
+        let usesLazyStack: Bool
 
-        var body: some View {
-            Group {
+        private var lazyStamp: PassiveLazyPrependStamp {
+            let binding = state.binding
+            let generation = binding.owner.displayGeneration
+            return .init(owner: binding.owner, projectRoot: binding.projectRoot,
+                         hydrationVisitID: generation, sourceRevision: generation, revision: generation)
+        }
+
+        @ViewBuilder
+        private var feed: some View {
+            if usesLazyStack {
                 if state.visible {
-                    BoundRowOwnerEquatableLeaf(root: root)
-                        .equatable()
-                        .modifier(PassiveTextPoolRowScope(chatID: state.rowChat, messageID: "synthetic-row"))
+                    let rowChat = state.rowChat
+                    let snapshot = ChatFeedRenderLogic.snapshot(from: [
+                        Message(id: "synthetic-row", role: .assistant, content: "Fictional bound passive text.",
+                                isFinished: true, timestamp: Date(timeIntervalSince1970: 42))
+                    ])
+                    ScrollView {
+                        PassiveChatFeedSurface.makeStack(
+                            usesEagerStack: false, viewportHeight: 180,
+                            capture: .init(chatID: state.displayedChat, projectRoot: root),
+                            boundOwner: nil, lazyOwnerStamp: lazyStamp,
+                            loadingIndicator: { EmptyView() },
+                            rows: {
+                                PassiveChatFeedSurface.makeRows(
+                                    feed: snapshot, frameStamp: nil,
+                                    confirmedChatID: { rowChat },
+                                    separator: { _ in EmptyView() },
+                                    row: { _, _ in BoundRowOwnerEquatableLeaf(root: root) })
+                            })
+                    }
                 } else {
+                    // Unmount the entire lazy feed; removing a child from a
+                    // LazyVStack need not immediately dismantle its native view.
                     Color.clear
                 }
+            } else {
+                Group {
+                    if state.visible {
+                        BoundRowOwnerEquatableLeaf(root: root)
+                            .equatable()
+                            .modifier(PassiveTextPoolRowScope(chatID: state.rowChat, messageID: "synthetic-row"))
+                    } else {
+                        Color.clear
+                    }
+                }
+                .modifier(PassiveChatDisplayScope(chatID: state.displayedChat, projectRoot: root,
+                                                  boundOwner: state.binding))
             }
-            .frame(width: 360, height: 180)
-            .modifier(PassiveChatDisplayScope(chatID: state.displayedChat, projectRoot: root,
-                                              boundOwner: state.binding))
-            .environment(\.interfaceFontScale, 1)
-            .environment(\.codeDisplaySettings, CodeDisplaySettings())
-            .environment(\.colorScheme, .light)
+        }
+
+        var body: some View {
+            feed
+                .frame(width: 360, height: 180)
+                .environment(\.interfaceFontScale, 1)
+                .environment(\.codeDisplaySettings, CodeDisplaySettings())
+                .environment(\.colorScheme, .light)
         }
     }
 
@@ -113,8 +154,9 @@ struct NativePassiveBoundRowOwnerTests {
         }
     }
 
-    @Test("Two scenes and A-B-A use exact structural generation at native return")
-    func exactBoundReceipt() async throws {
+    @Test("Two scenes and A-B-A use exact eager or lazy generation at native return",
+          arguments: [false, true])
+    func exactBoundReceipt(usesLazyStack: Bool) async throws {
         try #require(TestRunDetector.isRunningTests)
         _ = NSApplication.shared
         try #require(!NSScreen.screens.isEmpty)
@@ -127,12 +169,12 @@ struct NativePassiveBoundRowOwnerTests {
         let final = Owner(windowID: aLease.ownerID, chatID: "synthetic-a", displayGeneration: UUID())
         let aState = BoundRowOwnerFixtureState(binding: .init(owner: first, projectRoot: root))
         let bState = BoundRowOwnerFixtureState(binding: .init(owner: other, projectRoot: root))
-        let a = Mount(Probe(state: aState, root: root), index: 0, lease: aLease)
-        let b = Mount(Probe(state: bState, root: root), index: 1, lease: bLease)
+        let a = Mount(Probe(state: aState, root: root, usesLazyStack: usesLazyStack), index: 0, lease: aLease)
+        let b = Mount(Probe(state: bState, root: root, usesLazyStack: usesLazyStack), index: 1, lease: bLease)
         defer { a.close(); b.close() }
 
         let mounts = [a, b]
-        try await wait(mounts) {
+        try await wait(mounts, phase: "initial two-scene mount") {
             textView(in: a.host)?.renderPoolRowReceipt?.display == first
                 && textView(in: b.host)?.renderPoolRowReceipt?.display == other
         }
@@ -145,37 +187,39 @@ struct NativePassiveBoundRowOwnerTests {
         // A stale binding and a delayed row must both fail closed, never get
         // a newly invented independent generation for the same scene.
         aState.displayedChat = "synthetic-b"
-        try await wait(mounts) { textView(in: a.host) === aNative && aNative.renderPoolRowReceipt == nil }
+        try await wait(mounts, phase: "previous binding after displayed chat changes") { textView(in: a.host) === aNative && aNative.renderPoolRowReceipt == nil }
         aState.binding = .init(owner: middle, projectRoot: root)
         for _ in 0..<4 { try await layoutTick(mounts) }
         #expect(aNative.renderPoolRowReceipt == nil)
         aState.rowChat = "synthetic-b"
-        try await wait(mounts) { aNative.renderPoolRowReceipt?.display == middle }
+        try await wait(mounts, phase: "new binding and current row") { aNative.renderPoolRowReceipt?.display == middle }
         #expect(bNative.renderPoolRowReceipt == bReceipt)
 
         aState.displayedChat = "synthetic-a"
         aState.rowChat = "synthetic-a"
         aState.binding = .init(owner: final, projectRoot: root)
-        try await wait(mounts) { textView(in: a.host) === aNative && aNative.renderPoolRowReceipt?.display == final }
+        try await wait(mounts, phase: "return A with new generation") { textView(in: a.host) === aNative && aNative.renderPoolRowReceipt?.display == final }
         let finalReceipt = try #require(aNative.renderPoolRowReceipt)
         #expect(finalReceipt == .init(display: final, messageID: "synthetic-row"))
 
         aState.binding = .init(owner: final, projectRoot: root + "/foreign")
-        try await wait(mounts) { aNative.renderPoolRowReceipt == nil }
+        try await wait(mounts, phase: "foreign root rejected") { aNative.renderPoolRowReceipt == nil }
         aState.binding = .init(owner: final, projectRoot: root)
-        try await wait(mounts) { aNative.renderPoolRowReceipt == finalReceipt }
+        try await wait(mounts, phase: "correct root restored") { aNative.renderPoolRowReceipt == finalReceipt }
         aState.binding = .init(owner: other, projectRoot: root)
-        try await wait(mounts) { aNative.renderPoolRowReceipt == nil }
+        try await wait(mounts, phase: "foreign scene rejected") { aNative.renderPoolRowReceipt == nil }
         aState.binding = .init(owner: final, projectRoot: root)
-        try await wait(mounts) { aNative.renderPoolRowReceipt == finalReceipt }
+        try await wait(mounts, phase: "correct scene restored") { aNative.renderPoolRowReceipt == finalReceipt }
 
         // Inject only the passive pool into the actual native leaves;
         // their already-mounted weak scene authorizations remain unchanged.
+        // The scene host stays mounted while its feed is removed, so SwiftUI
+        // must dismantle the native children and return them using the lease.
         aNative.renderPool = pool
         bNative.renderPool = pool
         aState.visible = false
         bState.visible = false
-        try await wait(mounts) {
+        try await wait(mounts, phase: "actual detach and scoped pool return") {
             pool.occupancy(receipt: finalReceipt) == 1
                 && pool.occupancy(receipt: bReceipt) == 1
                 && aNative.superview == nil && aNative.window == nil
@@ -211,12 +255,19 @@ struct NativePassiveBoundRowOwnerTests {
         return nil
     }
 
-    private func wait(_ mounts: [Mount], until observed: () -> Bool) async throws {
+    private func wait(_ mounts: [Mount], phase: String, until observed: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(4)
         while !observed(), ContinuousClock.now < deadline {
             try await layoutTick(mounts)
         }
-        try #require(observed(), "The exact native structural row owner did not arrive")
+        if !observed() {
+            let status = mounts.enumerated().map { index, mount in
+                guard let leaf = textView(in: mount.host) else { return "scene \(index): no hosted leaf" }
+                return "scene \(index): leaf=\(ObjectIdentifier(leaf)), receipt=\(String(describing: leaf.renderPoolRowReceipt))"
+            }.joined(separator: "; ")
+            print("Bound native row owner timed out [\(phase)]: \(status)")
+        }
+        try #require(observed(), "The exact native structural row owner did not arrive: \(phase)")
     }
 
     private func layoutTick(_ mounts: [Mount]) async throws {

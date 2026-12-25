@@ -175,6 +175,7 @@ extension ChatPanelView {
             viewportHeight: chatViewportHeight,
             capture: passiveCapture,
             boundOwner: structuralStamp.map { .init(owner: $0.owner, projectRoot: $0.projectRoot) },
+            lazyOwnerStamp: lazyStamp,
             loadingIndicator: { feedLoadingIndicator },
             rows: { feedContent(feed: feed, passiveCapture: passiveCapture,
                                 structuralStamp: structuralStamp ?? ordinaryStamp, lazyStamp: lazyStamp,

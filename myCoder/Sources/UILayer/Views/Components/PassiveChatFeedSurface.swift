@@ -6,7 +6,7 @@ import MyCoderServices
 /// original Group/ForEach hierarchy without adding an identity wrapper.
 /// Rows, separators and loading controls remain owned by the caller.
 package enum PassiveChatFeedSurface {
-    /// - Input: stable feed choice, viewport height, captured display and existing builders.
+    /// - Input: stable feed choice, viewport height, captured display, owner stamps and builders.
     /// - Output: exactly the former production padded stack and passive display scope.
     /// - What: compose layout and scope without constructing AppState or a store.
     /// - Dependencies: ChatFeedStackLayout, PassiveChatDisplayScope.
@@ -15,6 +15,7 @@ package enum PassiveChatFeedSurface {
         usesEagerStack: Bool, viewportHeight: CGFloat,
         capture: PassiveChatDisplayCapture,
         boundOwner: PassiveChatDisplayScope.BoundOwner?,
+        lazyOwnerStamp: PassiveLazyPrependStamp? = nil,
         @ViewBuilder loadingIndicator: () -> Loading,
         @ViewBuilder rows: () -> Rows
     ) -> some View {
@@ -24,7 +25,9 @@ package enum PassiveChatFeedSurface {
         )
         .modifier(PassiveChatDisplayScope(
             chatID: capture.chatID, projectRoot: capture.projectRoot,
-            boundOwner: boundOwner))
+            boundOwner: boundOwner ?? lazyOwnerStamp.map {
+                PassiveChatDisplayScope.BoundOwner(owner: $0.owner, projectRoot: $0.projectRoot)
+            }))
     }
 
     /// - Input: immutable displayed feed, current lazy ownership check, existing row builders and frame stamp.
