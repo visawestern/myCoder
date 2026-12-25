@@ -59,6 +59,11 @@ package struct PassiveVisualHistoryPage: Sendable {
     package let newerCursor: PassiveVisualHistoryCursor?
 }
 
+package struct PassiveVisualHistoryAdjacentPrefix: Sendable {
+    package let page: PassiveVisualHistoryPage
+    package let receipt: PassiveVisualHistoryAdjacentPrefixReceipt
+}
+
 /// Immutable narrowly scoped read source for one scene. The UI owner retains
 /// and rechecks the current scope/source at publication after any async read.
 /// This source never owns a canonical feed, cursor to active history, user
@@ -137,6 +142,62 @@ package final class PassiveVisualHistorySource: Sendable {
               let row = try bridge.db.readPassiveVisualHistoryRow(interval: opening.interval, receipt: receipt),
               bridge.db.startupReadReceipt == opening.interval.generation else { return nil }
         return Self.visualRow(row)
+    }
+
+    /// - Input: original exact opening, current scene scope, actual bounded raw resident tail.
+    /// - Output: one adjacent saved predecessor page and opaque local navigation receipt.
+    /// - What: source-side metadata-only exact suffix proof, then bounded earlier
+    ///   visible prose. No duplicate resident bodies, canonical mutation or network.
+    /// - Dependencies: same owner/visit, DatabaseManager adjacent prefix read.
+    package func readAdjacentPrefix(opening: Opening, currentScope: PassiveVisualHistoryScope,
+                                   residentSuffix: [PassiveVisualHistoryResidentKey],
+                                   residentWindowStart: Int, rowLimit: Int = 40)
+        throws -> PassiveVisualHistoryAdjacentPrefix? {
+        guard matches(opening: opening, currentScope: currentScope),
+              let adjacent = try bridge.db.readPassiveVisualHistoryAdjacentPrefix(interval: opening.interval,
+                residentSuffix: residentSuffix, residentWindowStart: residentWindowStart, rowLimit: rowLimit),
+              bridge.db.startupReadReceipt == opening.interval.generation else { return nil }
+        let rows = adjacent.page.rows.compactMap(Self.visualRow)
+        guard rows.count == adjacent.page.rows.count else { return nil }
+        let page = PassiveVisualHistoryPage(rows: rows, olderCursor: adjacent.page.olderCursor,
+                                            newerCursor: adjacent.page.newerCursor)
+        return .init(page: page, receipt: adjacent.receipt)
+    }
+
+    /// - Input: exact still-current opening, issued adjacent receipt, real local prepared page and resident feed.
+    /// - Output: true only if that exact contiguous page may materialize for explicit UI navigation.
+    /// - What: the caller must still authorize its scene and native anchor. No
+    ///   canonical write or action dispatch occurs here; timestamps from lite
+    ///   Message are not treated as persisted SQLite keys.
+    /// - Dependencies: owner scope, persisted receipt and current write stamp.
+    package func authorizesPreparedPage(opening: Opening, currentScope: PassiveVisualHistoryScope,
+                                        receipt: PassiveVisualHistoryAdjacentPrefixReceipt,
+                                        currentResident: [Message], prepared: PreparedOlderPage,
+                                        currentWindowStart: Int?) throws -> Bool {
+        guard matches(opening: opening, currentScope: currentScope),
+              (1...60).contains(currentResident.count), prepared.fresh.count == receipt.rowCount,
+              currentResident.allSatisfy({ !$0.isStreaming && $0.pendingApprovalID == nil && $0.pendingApprovals.isEmpty }),
+              prepared.fresh.allSatisfy({ !$0.isStreaming }) else { return false }
+        return try bridge.db.authorizesPassiveVisualHistoryPreparedPage(interval: opening.interval, receipt: receipt,
+            currentResident: Self.residentKeys(currentResident), currentWindowStart: currentWindowStart,
+            preparedPrefix: Self.residentKeys(prepared.fresh), preparedStart: prepared.start,
+            preparedHasMore: prepared.hasMore)
+    }
+
+    /// - Input: the already-owned raw canonical message array, never a folded display.
+    /// - Output: lightweight exact ordered ID/role keys with no content or timestamp assumption.
+    /// - What: preserve IDs byte-for-byte; fresh persisted position proof is separate.
+    /// - Dependencies: MessageRole.
+    package static func residentKeys(_ messages: [Message]) -> [PassiveVisualHistoryResidentKey] {
+        messages.map { message in
+            let role: String
+            switch message.role {
+            case .user: role = "user"
+            case .assistant: role = "assistant"
+            case .system: role = "system"
+            }
+            return .init(id: message.id, role: role)
+        }
     }
 
     /// - Input: exact source-owned opening and current scene scope.

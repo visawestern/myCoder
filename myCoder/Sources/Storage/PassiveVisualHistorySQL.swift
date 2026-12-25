@@ -121,6 +121,46 @@ enum PassiveVisualHistorySQL {
         return result
     }
 
+    struct ResidentPosition {
+        let position: LocalDisplayHistoryPosition
+        let key: PassiveVisualHistoryResidentKey
+    }
+
+    /// - Input: exact persisted owner and positive bounded resident suffix size.
+    /// - Output: ordered latest keys/roles/positions, with no body or part bytes.
+    /// - What: use the existing indexed tail order, even for same-second rows;
+    ///   no normalized ID or unconstrained projection.
+    /// - Dependencies: positionColumns, strictText and decodePosition.
+    static func residentTail(_ connection: Connection, sessionID: String, count: Int)
+        throws -> [ResidentPosition]? {
+        let rows = try SQLiteSafeQuery.rows(try connection.prepare("""
+            SELECT \(positionColumns),
+                   CASE WHEN typeof(role) = 'text' AND length(CAST(role AS BLOB)) <= 32
+                        THEN CAST(role AS BLOB) END
+            FROM messages WHERE session_id = ? COLLATE BINARY
+            ORDER BY created_at DESC, rowid DESC LIMIT ?
+            """, [sessionID, Int64(count)]))
+        let decoded = rows.compactMap { row -> ResidentPosition? in
+            guard row.count == 4, let position = decodePosition(Array(row.prefix(3))),
+                  let role = strictText(row[3]), ["user", "assistant", "system"].contains(role) else { return nil }
+            return .init(position: position, key: .init(id: position.id, role: role))
+        }
+        guard decoded.count == rows.count, decoded.count == count,
+              zip(decoded, decoded.dropFirst()).allSatisfy({ less($0.1.position, $0.0.position) }) else { return nil }
+        return Array(decoded.reversed())
+    }
+
+    /// - Input: exact session owner.
+    /// - Output: absolute message count, not an array of historical bodies.
+    /// - What: prove the original local canonical window start against indexed metadata.
+    /// - Dependencies: SQLite COUNT and exact session binding.
+    static func absoluteCount(_ connection: Connection, sessionID: String) throws -> Int? {
+        let raw = try connection.scalar("SELECT COUNT(*) FROM messages WHERE session_id = ? COLLATE BINARY",
+                                        [sessionID])
+        guard let count = raw as? Int64, count >= 0 else { return nil }
+        return Int(exactly: count)
+    }
+
     /// - Input: exact ordered inclusive bounds within one session.
     /// - Output: numeric logical row count; never materializes rows.
     /// - What: an indexed range count over metadata only.

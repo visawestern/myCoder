@@ -65,6 +65,7 @@ extension MessageStore {
     @MainActor
     @discardableResult
     package func loadOlderFromDatabaseInBackground(sessionId: String, pageSize: Int,
+        authorizesPreparedPage: (@MainActor (PreparedOlderPage, [Message], Int?) -> Bool)? = nil,
         beforeVisiblePrepend: (@MainActor () -> Bool)? = nil) async -> Bool {
         guard !isPagingOlder else { return false }
         let before = feeds[sessionId] ?? SessionFeed()
@@ -73,6 +74,13 @@ extension MessageStore {
         let firstID = before.messages.first?.id
         let existingIDs = Set(before.messages.map(\.id))
         let bridge = dbBridge
+        let visit = partsHydrationVisitID
+        if authorizesPreparedPage != nil {
+            guard beforeVisiblePrepend != nil, (1...40).contains(pageSize),
+                  canAuthorizeExplicitOlderPage(sessionId: sessionId, visit: visit, bridge: bridge, feed: before) else {
+                return false
+            }
+        }
         let profile = OlderPageRenderProfile(
             fontSize: markdownPrewarmFontSize,
             textColor: markdownPrewarmTextColor,
@@ -99,8 +107,35 @@ extension MessageStore {
               feed.windowStart == knownStart,
               feed.messages.count == loadedCount,
               feed.messages.first?.id == firstID else { return false }
+        // Explicit passive navigation requires BOTH the actual page receipt
+        // and an owned native reservation. A rejected/missing hook must never
+        // fall through to the stock anchor or mutate canonical history.
+        if let authorizesPreparedPage {
+            guard !prepared.fresh.isEmpty, let beforeVisiblePrepend,
+                  canAuthorizeExplicitOlderPage(sessionId: sessionId, visit: visit, bridge: bridge, feed: feed),
+                  authorizesPreparedPage(prepared, feed.messages, feed.windowStart),
+                  beforeVisiblePrepend() else { return false }
+            // The actual reservation has already been armed exactly once.
+            return applyPreparedOlderPage(prepared, to: &feed, sessionId: sessionId, beforeVisiblePrepend: { true })
+        }
         return applyPreparedOlderPage(prepared, to: &feed, sessionId: sessionId,
                                       beforeVisiblePrepend: beforeVisiblePrepend)
+    }
+
+    /// - Input: explicit local page request and exact current canonical feed.
+    /// - Output: true only while this is the same passive, owned visible visit.
+    /// - What: this additional rejection applies only to callers that explicitly
+    ///   authorize a prepared page; ordinary background paging is unchanged.
+    /// - Dependencies: current bridge, hydration visit and protectedHistoryIDs.
+    @MainActor
+    private func canAuthorizeExplicitOlderPage(sessionId: String, visit: UUID,
+                                               bridge: any MessageHistoryBridging, feed: SessionFeed) -> Bool {
+        !Task.isCancelled && currentSessionID?.utf8.elementsEqual(sessionId.utf8) == true
+            && loadedSessionID?.utf8.elementsEqual(sessionId.utf8) == true
+            && partsHydrationVisitID == visit && dbBridge === bridge
+            && (1...60).contains(feed.messages.count) && feed.windowStart != nil
+            && !feed.hasNewerMessages && feed.detachedStreaming.isEmpty
+            && !hasUnsavedHistoryChanges && protectedHistoryIDs(sessionID: sessionId).isEmpty
     }
 
     /// Вставить подготовленную страницу в окно.

@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 import MyCoderCore
 import MyCoderStorage
@@ -118,6 +119,127 @@ struct PassiveVisualHistorySourceTests {
         #expect(try source.readRow(opening: opening, currentScope: alias, receipt: receipt) == nil)
         let aliasOpening = try #require(try source.open(scope: alias))
         #expect(try source.readRow(opening: aliasOpening, currentScope: alias, receipt: receipt) == nil)
+    }
+
+
+    @Test("Real local adjacent navigation admits the exact prepared page only; wrong/stale pages do not mutate the feed")
+    @MainActor
+    func adjacentPreparedPageNavigation() async throws {
+        let (db, store, source, scope) = try adjacentNavigationFixture()
+        let initial = store.messages.map(\.id)
+        let start = try #require(store.visibleWindowStart)
+        let opening = try #require(try source.open(scope: scope))
+        let adjacent = try #require(try source.readAdjacentPrefix(opening: opening, currentScope: scope,
+            residentSuffix: PassiveVisualHistorySource.residentKeys(store.messages), residentWindowStart: start))
+        #expect(start == 51 && adjacent.receipt.rowCount == 40)
+        let expectedPrefix = (10..<50).map { "reply-\($0)" }
+        #expect(adjacent.page.rows.map(\.messageID) == expectedPrefix && store.messages.map(\.id) == initial)
+        var hooks = 0, nativeCalls = 0
+        store.onWillPrependOlder = { hooks += 1 }
+        var wrongChecked = false
+        let wrong = await store.loadOlderFromDatabaseInBackground(sessionId: scope.owner.chatID,
+            pageSize: adjacent.receipt.rowCount, authorizesPreparedPage: { prepared, raw, currentStart in
+                wrongChecked = true
+                let reordered = PreparedOlderPage(start: prepared.start, fresh: Array(prepared.fresh.reversed()),
+                    hasMore: prepared.hasMore, olderUserMessageCount: prepared.olderUserMessageCount, renderedRows: [:])
+                return (try? source.authorizesPreparedPage(opening: opening, currentScope: scope,
+                    receipt: adjacent.receipt, currentResident: raw, prepared: reordered,
+                    currentWindowStart: currentStart)) == true
+            }, beforeVisiblePrepend: { nativeCalls += 1; return true })
+        #expect(wrongChecked && !wrong && hooks == 0 && nativeCalls == 0 && store.visibleWindowStart == start)
+        #expect(store.messages.map(\.id) == initial && !store.isPagingOlder)
+
+        // Actual detached page returned, but an unrelated synthetic DB write
+        // before its publication invalidates the original immutable epoch.
+        var staleWrote = false
+        let stale = await store.loadOlderFromDatabaseInBackground(sessionId: scope.owner.chatID,
+            pageSize: adjacent.receipt.rowCount, authorizesPreparedPage: { prepared, raw, currentStart in
+                do {
+                    try db.insertMessage(id: "foreign-late", sessionId: "foreign", role: "assistant", content: "synthetic")
+                    staleWrote = true
+                    return try source.authorizesPreparedPage(opening: opening, currentScope: scope,
+                        receipt: adjacent.receipt, currentResident: raw, prepared: prepared, currentWindowStart: currentStart)
+                } catch {
+                    Issue.record("Unexpected synthetic navigation test error: \(error)")
+                    return false
+                }
+            }, beforeVisiblePrepend: { nativeCalls += 1; return true })
+        #expect(staleWrote && !stale && hooks == 0 && nativeCalls == 0 && store.visibleWindowStart == start)
+        #expect(store.messages.map(\.id) == initial && !store.isPagingOlder)
+
+        let freshOpening = try #require(try source.open(scope: scope))
+        let fresh = try #require(try source.readAdjacentPrefix(opening: freshOpening, currentScope: scope,
+            residentSuffix: PassiveVisualHistorySource.residentKeys(store.messages), residentWindowStart: start))
+        try await rejectNativeReservation(store: store, source: source, scope: scope, opening: freshOpening,
+                                          adjacent: fresh, initialIDs: initial, start: start)
+        #expect(hooks == 0)
+        let added = await store.loadOlderFromDatabaseInBackground(sessionId: scope.owner.chatID,
+            pageSize: fresh.receipt.rowCount, authorizesPreparedPage: { prepared, raw, currentStart in
+                (try? source.authorizesPreparedPage(opening: freshOpening, currentScope: scope,
+                    receipt: fresh.receipt, currentResident: raw, prepared: prepared,
+                    currentWindowStart: currentStart)) == true
+            }, beforeVisiblePrepend: { nativeCalls += 1; return true })
+        #expect(added && hooks == 0 && nativeCalls == 1 && store.visibleWindowStart == 11 && !store.isPagingOlder)
+        #expect(store.messages.map(\.id) == expectedPrefix + initial)
+        #expect(store.currentSessionID == scope.owner.chatID)
+        #expect(try db.countMessages(sessionId: scope.owner.chatID) == 111)
+    }
+
+    @MainActor
+    private func rejectNativeReservation(
+        store: MessageStore, source: PassiveVisualHistorySource, scope: PassiveVisualHistoryScope,
+        opening: PassiveVisualHistorySource.Opening, adjacent: PassiveVisualHistoryAdjacentPrefix,
+        initialIDs: [String], start: Int
+    ) async throws {
+        var pageAuthorized = false, nativeCalls = 0
+        let reject = await store.loadOlderFromDatabaseInBackground(sessionId: scope.owner.chatID,
+            pageSize: adjacent.receipt.rowCount, authorizesPreparedPage: { prepared, raw, currentStart in
+                pageAuthorized = (try? source.authorizesPreparedPage(opening: opening, currentScope: scope,
+                    receipt: adjacent.receipt, currentResident: raw, prepared: prepared,
+                    currentWindowStart: currentStart)) == true
+                return pageAuthorized
+            }, beforeVisiblePrepend: { nativeCalls += 1; return false })
+        // A real prepared page was authorized, but the deliberately refusing
+        // native reservation callback must prevent *all* canonical mutation.
+        #expect(pageAuthorized && nativeCalls == 1 && !reject)
+        #expect(store.messages.map(\.id) == initialIDs && store.visibleWindowStart == start && !store.isPagingOlder)
+
+        var missingInvoked = false
+        let missing = await store.loadOlderFromDatabaseInBackground(sessionId: scope.owner.chatID,
+            pageSize: adjacent.receipt.rowCount, authorizesPreparedPage: { _, _, _ in
+                missingInvoked = true
+                return true
+            })
+        #expect(!missing && !missingInvoked)
+        #expect(store.messages.map(\.id) == initialIDs && store.visibleWindowStart == start && !store.isPagingOlder)
+        #expect(try source.isCurrent(opening: opening, currentScope: scope))
+    }
+
+    @MainActor
+    private func adjacentNavigationFixture()
+        throws -> (DatabaseManager, MessageStore, PassiveVisualHistorySource, PassiveVisualHistoryScope) {
+        let db = DatabaseManager.createInMemory()
+        let chat = "fixture-adjacent"
+        try db.insertProject(id: "fixture", name: "Fixture", path: "/fixture")
+        for session in [chat, "foreign"] {
+            try db.insertSession(id: session, projectId: "fixture", title: "Synthetic", directory: "/fixture")
+        }
+        try db.insertMessage(id: "request", sessionId: chat, role: "user", content: "")
+        for i in 0..<110 {
+            try db.insertMessage(id: "reply-\(i)", sessionId: chat, role: "assistant", content: "",
+                                 reasoning: "Synthetic reason", isFinished: true)
+        }
+        let bridge = DatabaseBridge(db: db, projectHomeDirectory: FileManager.default.temporaryDirectory)
+        let writer = StreamingMessageWriter(write: { _, _ in Issue.record("Unexpected synthetic writer") })
+        let store = MessageStore(streamingWriter: writer, bridge: bridge,
+            initialRenderAppearance: (Color(red: 0, green: 0, blue: 0), false))
+        store.loadFromDatabase(sessionId: chat, limit: 60)
+        store.loadedSessionID = chat
+        store.isPinnedToBottom = false
+        let owner = ChatTurnDisplayPolicy.Owner(windowID: UUID(), chatID: chat, displayGeneration: UUID())
+        let scope = PassiveVisualHistoryScope(owner: owner, projectRoot: "/fixture", sessionDirectory: "/fixture",
+                                               hydrationVisitID: store.partsHydrationVisitID, sourceRevision: UUID())
+        return (db, store, PassiveVisualHistorySource(sceneID: owner.windowID, bridge: bridge), scope)
     }
 
     private func fixture() throws -> (DatabaseManager, PassiveVisualHistorySource, PassiveVisualHistoryScope) {

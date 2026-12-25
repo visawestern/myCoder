@@ -278,6 +278,99 @@ struct PassiveVisualHistoryReadTests {
         #expect(try sql.scalar("SELECT COUNT(*) FROM message_parts") as? Int64 == 1325)
     }
 
+
+    @Test("Adjacent visual prefix verifies a metadata-only exact canonical tail and fences prepared navigation")
+    func adjacentVisualPrefixAndAdmission() throws {
+        let (db, sql, resident) = try adjacentFixture(aliasAcrossBoundary: false)
+        // This invalid resident body would fail an overlapping payload read.
+        // The new metadata proof must never read it while fetching the predecessor.
+        try sql.run("UPDATE messages SET content = CAST(X'ff' AS TEXT) WHERE id = 'reply-109'")
+        try sql.execute("PRAGMA query_only = ON")
+        let interval = try openIndividualRead(db)
+        #expect(interval.rowCount == 111)
+        #expect(try db.readPassiveVisualHistoryPage(interval: interval, direction: .older, rowLimit: 60) == nil)
+        let result = try #require(try db.readPassiveVisualHistoryAdjacentPrefix(interval: interval,
+            residentSuffix: resident, residentWindowStart: 51, rowLimit: 40))
+        #expect(result.receipt.rowCount == 40 && result.receipt.residentWindowStart == 51)
+        #expect(result.page.rows.map(\.position.id) == (10..<50).map { "reply-\($0)" })
+        #expect(result.page.rows.map(\.index) == Array(11..<51))
+        #expect(result.page.rows.allSatisfy { $0.fallback == "saved" })
+        try checkAdjacentAdmission(db, interval: interval, result: result, resident: resident)
+        #expect(try db.readPassiveVisualHistoryAdjacentPrefix(interval: interval,
+            residentSuffix: resident, residentWindowStart: 50, rowLimit: 40) == nil)
+        #expect(try db.readPassiveVisualHistoryAdjacentPrefix(interval: interval,
+            residentSuffix: Array(resident.reversed()), residentWindowStart: 51, rowLimit: 40) == nil)
+        #expect(try db.readPassiveVisualHistoryAdjacentPrefix(interval: interval,
+            residentSuffix: resident, residentWindowStart: 51, rowLimit: 41) == nil)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM messages") as? Int64 == 111)
+        try sql.execute("PRAGMA query_only = OFF")
+        try sql.run("UPDATE messages SET content = 'changed' WHERE id = 'reply-10'")
+        let prefix = result.page.rows.map { PassiveVisualHistoryResidentKey(id: $0.position.id, role: $0.role) }
+        #expect(!(try db.authorizesPassiveVisualHistoryPreparedPage(interval: interval, receipt: result.receipt,
+            currentResident: resident, currentWindowStart: 51, preparedPrefix: prefix,
+            preparedStart: 51, preparedHasMore: true)))
+    }
+
+    @Test("Canonical-equivalent sibling IDs across the adjacent seam cannot enter the existing canonical APIs")
+    func adjacentCanonicalAliasDenied() throws {
+        let (db, sql, resident) = try adjacentFixture(aliasAcrossBoundary: true)
+        let interval = try openIndividualRead(db)
+        try sql.execute("PRAGMA query_only = ON")
+        #expect(try db.readPassiveVisualHistoryAdjacentPrefix(interval: interval,
+            residentSuffix: resident, residentWindowStart: 51, rowLimit: 40) == nil)
+        // The separate passive viewer still retains both real exact IDs.
+        let tail = try #require(try db.readPassiveVisualHistoryPage(interval: interval, direction: .older, rowLimit: 60))
+        let older = try #require(try db.readPassiveVisualHistoryPage(interval: interval, direction: .older,
+            cursor: tail.olderCursor, rowLimit: 40))
+        let first = try #require(older.rows.last?.position.id)
+        let second = try #require(tail.rows.first?.position.id)
+        #expect(first == second && !first.utf8.elementsEqual(second.utf8))
+    }
+
+    private func adjacentFixture(aliasAcrossBoundary: Bool)
+        throws -> (DatabaseManager, Connection, [PassiveVisualHistoryResidentKey]) {
+        let (db, sql) = try individualReadFixture()
+        var keys: [PassiveVisualHistoryResidentKey] = []
+        for index in 0..<110 {
+            let id: String
+            if aliasAcrossBoundary && index == 49 { id = "seam-é" }
+            else if aliasAcrossBoundary && index == 50 { id = "seam-e\u{0301}" }
+            else { id = "reply-\(index)" }
+            try db.insertMessage(id: id, sessionId: "chat", role: "assistant", content: "saved")
+            keys.append(.init(id: id, role: "assistant"))
+        }
+        try sql.execute("UPDATE messages SET created_at = 42")
+        return (db, sql, Array(keys.suffix(60)))
+    }
+
+    private func checkAdjacentAdmission(
+        _ db: DatabaseManager, interval: PassiveVisualHistoryInterval,
+        result: PassiveVisualHistoryStoredAdjacentPrefix, resident: [PassiveVisualHistoryResidentKey]
+    ) throws {
+        let prefix = result.page.rows.map { PassiveVisualHistoryResidentKey(id: $0.position.id, role: $0.role) }
+        func admitted(_ expected: [PassiveVisualHistoryResidentKey], current: [PassiveVisualHistoryResidentKey]? = nil,
+                      start: Int = 51, more: Bool = true) throws -> Bool {
+            try db.authorizesPassiveVisualHistoryPreparedPage(interval: interval, receipt: result.receipt,
+                currentResident: current ?? resident, currentWindowStart: 51, preparedPrefix: expected,
+                preparedStart: start, preparedHasMore: more)
+        }
+        #expect(try admitted(prefix))
+        #expect(!(try admitted(Array(prefix.dropFirst()))))
+        #expect(!(try admitted(Array(prefix.reversed()))))
+        var wrong = prefix
+        wrong[0] = .init(id: "foreign", role: prefix[0].role)
+        #expect(!(try admitted(wrong)))
+        wrong[0] = .init(id: prefix[0].id, role: "user")
+        #expect(!(try admitted(wrong)))
+        #expect(!(try admitted(prefix, current: Array(resident.reversed()))))
+        #expect(!(try admitted(prefix, start: 50)))
+        #expect(!(try admitted(prefix, more: false)))
+        let reopened = try openIndividualRead(db)
+        #expect(!(try db.authorizesPassiveVisualHistoryPreparedPage(interval: reopened, receipt: result.receipt,
+            currentResident: resident, currentWindowStart: 51, preparedPrefix: prefix,
+            preparedStart: 51, preparedHasMore: true)))
+    }
+
     private func individualReadFixture() throws -> (DatabaseManager, Connection) {
         let db = DatabaseManager.createInMemory()
         try #require(db.isInMemory && db.dbPath == ":memory:")

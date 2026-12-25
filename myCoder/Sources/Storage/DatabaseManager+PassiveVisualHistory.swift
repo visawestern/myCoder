@@ -78,6 +78,82 @@ extension DatabaseManager {
         }
     }
 
+    /// - Input: opening, actual raw resident suffix, absolute start and bounded requested page size.
+    /// - Output: a bounded read-only adjacent prefix and exact handoff receipt, or nil.
+    /// - What: verify the latest canonical IDs/roles/order from metadata only;
+    ///   then read only preceding saved prose in the same unchanged epoch.
+    /// - Dependencies: immutable interval, residentTail and V3 page materialization.
+    package func readPassiveVisualHistoryAdjacentPrefix(
+        interval: PassiveVisualHistoryInterval, residentSuffix: [PassiveVisualHistoryResidentKey],
+        residentWindowStart: Int, rowLimit: Int = 40
+    ) throws -> PassiveVisualHistoryStoredAdjacentPrefix? {
+        guard (1...60).contains(residentSuffix.count), (1...40).contains(rowLimit),
+              residentWindowStart >= 0, interval.rowCount > residentSuffix.count,
+              let lower = interval.lower, let upper = interval.upper else { return nil }
+        return try withPassiveVisualSnapshot(generation: interval.generation, requiredStamp: interval.readStamp) {
+            connection, _ in
+            guard try PassiveVisualHistorySQL.ownsSession(connection, sessionID: interval.sessionID,
+                projectRoot: interval.projectRoot, directory: interval.sessionDirectory),
+                let total = try PassiveVisualHistorySQL.absoluteCount(connection, sessionID: interval.sessionID),
+                total >= residentSuffix.count, total - residentSuffix.count == residentWindowStart,
+                let tail = try PassiveVisualHistorySQL.residentTail(connection, sessionID: interval.sessionID,
+                    count: residentSuffix.count),
+                tail.map(\.key) == residentSuffix, let first = tail.first?.position, let last = tail.last?.position,
+                PassiveVisualHistorySQL.exactPosition(last, upper),
+                PassiveVisualHistorySQL.inRange(first, lower: lower, upper: upper) else { return nil }
+            let cursor = PassiveVisualHistoryCursor(position: first, index: interval.rowCount - tail.count,
+                                                    intervalID: interval.intervalID)
+            let count = min(rowLimit, cursor.index)
+            guard residentWindowStart >= count, count > 0,
+                  let metadata = try PassiveVisualHistorySQL.pageMetadata(connection, sessionID: interval.sessionID,
+                    lower: lower, upper: upper, direction: .older, cursor: cursor, count: count),
+                  let prefix = Self.passiveAdjacentKeys(metadata, residentSuffix: residentSuffix),
+                  let page = try PassiveVisualHistorySQL.materialize(connection, interval: interval, metadata: metadata,
+                    startIndex: cursor.index - count, direction: .older) else { return nil }
+            let receipt = PassiveVisualHistoryAdjacentPrefixReceipt(intervalID: interval.intervalID,
+                residentSuffix: residentSuffix, prefix: prefix, residentWindowStart: residentWindowStart,
+                expectedHasMore: residentWindowStart > count)
+            return .init(page: page, receipt: receipt)
+        }
+    }
+
+    /// - Input: immutable saved predecessor receipt and actual current/prepared local page keys.
+    /// - Output: exact admission only for the original current owner/epoch and unchanged bounded page.
+    /// - What: deny gaps, aliases, reordered/deduplicated rows and stale offsets
+    ///   before canonical UI navigation can apply a separately prepared page.
+    /// - Dependencies: exact receipt, owner and withPassiveVisualSnapshot.
+    package func authorizesPassiveVisualHistoryPreparedPage(
+        interval: PassiveVisualHistoryInterval, receipt: PassiveVisualHistoryAdjacentPrefixReceipt,
+        currentResident: [PassiveVisualHistoryResidentKey], currentWindowStart: Int?,
+        preparedPrefix: [PassiveVisualHistoryResidentKey], preparedStart: Int, preparedHasMore: Bool
+    ) throws -> Bool {
+        guard receipt.intervalID == interval.intervalID, currentResident == receipt.residentSuffix,
+              preparedPrefix == receipt.prefix, currentWindowStart == receipt.residentWindowStart,
+              preparedStart == receipt.residentWindowStart, preparedHasMore == receipt.expectedHasMore else {
+            return false
+        }
+        let current: Bool? = try withPassiveVisualSnapshot(generation: interval.generation,
+                                                            requiredStamp: interval.readStamp) { connection, _ in
+            try PassiveVisualHistorySQL.ownsSession(connection, sessionID: interval.sessionID,
+                projectRoot: interval.projectRoot, directory: interval.sessionDirectory)
+        }
+        return current == true
+    }
+
+    /// - Input: exact persisted predecessor metadata and verified resident keys.
+    /// - Output: the real prefix keys only if the canonical APIs can identify every row uniquely.
+    /// - What: visually independent aliases stay available in the separate viewer;
+    ///   never pass equal-under-Swift-String keys into the existing canonical dictionary APIs.
+    /// - Dependencies: validated metadata and canonical Set uniqueness.
+    private static func passiveAdjacentKeys(_ metadata: [PassiveVisualHistorySQL.Metadata],
+                                            residentSuffix: [PassiveVisualHistoryResidentKey])
+        -> [PassiveVisualHistoryResidentKey]? {
+        let prefix = metadata.map { PassiveVisualHistoryResidentKey(id: $0.position.id, role: $0.role) }
+        let ids = (prefix + residentSuffix).map(\.id)
+        guard !prefix.isEmpty, Set(ids).count == ids.count else { return nil }
+        return prefix
+    }
+
     /// - Input: an exact previously opened interval.
     /// - Output: whether its prepared connection and conservative write stamp are still current.
     /// - What: lightweight serialized stamp check only, no body/row query.

@@ -73,6 +73,47 @@ package struct PassiveVisualHistoryStoredPage: Sendable {
     package let newerCursor: PassiveVisualHistoryCursor?
 }
 
+/// An actual raw canonical resident key, not a rendered or folded message.
+package struct PassiveVisualHistoryResidentKey: Equatable, Sendable {
+    package let id: String
+    package let role: String
+
+    /// - Input: one actual raw resident ID and role.
+    /// - Output: immutable exact metadata key.
+    /// - What: no normalization, timestamp assumption or payload.
+    /// - Dependencies: stored String values.
+    package init(id: String, role: String) {
+        self.id = id
+        self.role = role
+    }
+
+    /// - Input: two raw history keys.
+    /// - Output: true only for the same exact ID bytes and role.
+    /// - What: canonical-equivalent Swift strings cannot alias storage identity.
+    /// - Dependencies: String.UTF8View.
+    package static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id.utf8.elementsEqual(rhs.id.utf8) && lhs.role.utf8.elementsEqual(rhs.role.utf8)
+    }
+}
+
+/// Opaque receipt for one contiguous, owned saved predecessor page and its
+/// fully verified resident suffix. It is not authorization to act on a
+/// saved message; it only fences explicit local UI navigation materialization.
+package struct PassiveVisualHistoryAdjacentPrefixReceipt: Sendable {
+    let intervalID: UUID
+    let residentSuffix: [PassiveVisualHistoryResidentKey]
+    let prefix: [PassiveVisualHistoryResidentKey]
+    package let residentWindowStart: Int
+    let expectedHasMore: Bool
+
+    package var rowCount: Int { prefix.count }
+}
+
+package struct PassiveVisualHistoryStoredAdjacentPrefix: Sendable {
+    package let page: PassiveVisualHistoryStoredPage
+    package let receipt: PassiveVisualHistoryAdjacentPrefixReceipt
+}
+
 /// Startup receipt identifies a prepared connection, not its write epoch.
 /// Reject mixed pages on either an observed same/other connection write.
 struct PassiveVisualHistoryReadStamp: Equatable, Sendable {
