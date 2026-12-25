@@ -29,7 +29,10 @@ package struct PassiveVisualHistoryBrowser: View {
             case .loading:
                 messageState(.loading, showsProgress: true)
             case .unavailable:
-                messageState(.unavailable)
+                // Ordinary read-only centers cannot close/reopen a sheet.
+                // Retry is explicit and tied to this failed mounted read only.
+                let retry = showsClose ? nil : state.retryPermit(request, isCurrent: isCurrent)
+                messageState(.unavailable, retry: retry)
             case .empty:
                 messageState(.empty)
             case .ready:
@@ -75,16 +78,23 @@ package struct PassiveVisualHistoryBrowser: View {
         }
     }
 
-    /// - Input: a read-only browser state label and optional activity indication.
-    /// - Output: a passive status placeholder, no canonical controls.
-    /// - What: an unavailable or empty result never becomes a fake message.
-    /// - Dependencies: PassiveVisualHistoryLabels.
-    private func messageState(_ key: PassiveVisualHistoryLabels.Key, showsProgress: Bool = false) -> some View {
+    /// - Input: a read-only browser state label, optional activity indication and exact Retry permit.
+    /// - Output: a passive status placeholder, optionally the explicit unavailable-center read.
+    /// - What: an unavailable or empty result never becomes a fake message or canonical control.
+    /// - Dependencies: PassiveVisualHistoryLabels and the exact browser state.
+    private func messageState(_ key: PassiveVisualHistoryLabels.Key, showsProgress: Bool = false,
+                              retry: PassiveVisualHistoryBrowserState.RetryPermit? = nil) -> some View {
         VStack(spacing: 8) {
             if showsProgress { ProgressView() }
             Text(label(key))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+            if let retry {
+                Button(label(.retrySavedHistory)) {
+                    Task { await state.retry(retry, request: request, isCurrent: isCurrent) }
+                }
+                .accessibilityIdentifier("retryPassiveSavedHistory")
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

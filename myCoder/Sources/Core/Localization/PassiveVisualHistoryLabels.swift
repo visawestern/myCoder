@@ -8,6 +8,7 @@ package enum PassiveVisualHistoryLabels {
         case explanation
         case loading
         case unavailable
+        case retrySavedHistory
         case empty
         case olderPage
         case newerPage
@@ -82,6 +83,13 @@ package enum PassiveVisualHistoryLabels {
             "저장된 기록을 사용할 수 없습니다. 일반 채팅은 변경되지 않았습니다.",
             "O histórico salvo está indisponível. O chat normal não foi alterado.",
             "السجل المحفوظ غير متاح. لم تتغير المحادثة العادية."
+        ],
+        .retrySavedHistory: [
+            "Retry saved history", "Повторить загрузку сохранённой истории",
+            "Reintentar el historial guardado", "Réessayer l’historique enregistré",
+            "Gespeicherten Verlauf erneut laden", "重试加载已保存的历史记录",
+            "保存済みの履歴を再読み込み", "저장된 기록 다시 불러오기",
+            "Carregar novamente o histórico salvo", "إعادة تحميل السجل المحفوظ"
         ],
         .empty: [
             "No saved messages in this range.", "В этом диапазоне нет сохранённых сообщений.",

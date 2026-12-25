@@ -58,6 +58,33 @@ package final class PassiveVisualHistoryBrowserState {
         case unavailable
     }
 
+    /// One actual open request, including the exact holder, source and bridge
+    /// objects. A matching chat or request UUID alone is not authority.
+    fileprivate struct RetryRequestIdentity: Equatable, Sendable {
+        let selection: WorkspacePassiveVisualHistoryPresentation.Selection
+        let holder: ObjectIdentifier
+        let source: ObjectIdentifier
+        let bridge: ObjectIdentifier
+
+        /// - Input: one immutable saved-history request.
+        /// - Output: exact selection and object identities, without reading data.
+        /// - What: distinguishes different source objects even for the same scope.
+        /// - Dependencies: ObjectIdentifier and the explicit request.
+        init(_ request: PassiveVisualHistoryRequest) {
+            selection = request.selection
+            holder = ObjectIdentifier(request.holder)
+            source = ObjectIdentifier(request.source)
+            bridge = ObjectIdentifier(request.bridge)
+        }
+    }
+
+    /// A Retry belongs to this particular unavailable read, not to a later
+    /// unavailable page with matching chat/selection identifiers.
+    package struct RetryPermit: Equatable, Sendable {
+        fileprivate let readID: UUID
+        fileprivate let request: RetryRequestIdentity
+    }
+
     package private(set) var phase: Phase = .loading
     package private(set) var opening: PassiveVisualHistorySource.Opening?
     package private(set) var page: PassiveVisualHistoryPage?
@@ -67,6 +94,7 @@ package final class PassiveVisualHistoryBrowserState {
     package private(set) var materializingReceipt: PassiveVisualHistoryRowReceipt?
     package private(set) var failedMaterializationReceipt: PassiveVisualHistoryRowReceipt?
     @ObservationIgnored private var readID = UUID()
+    @ObservationIgnored private var openRequest: RetryRequestIdentity?
 
     package init() {}
 
@@ -86,6 +114,7 @@ package final class PassiveVisualHistoryBrowserState {
     package func open(_ request: PassiveVisualHistoryRequest, isCurrent: @MainActor () -> Bool) async {
         cancel()
         let id = readID
+        openRequest = RetryRequestIdentity(request)
         guard request.selectionIsCurrent(), isCurrent() else {
             phase = .unavailable
             return
@@ -124,6 +153,42 @@ package final class PassiveVisualHistoryBrowserState {
         page = firstPage
         pageID = UUID()
         phase = .ready
+    }
+
+    /// - Input: the same mounted request that became unavailable and its live owner check.
+    /// - Output: a one-use explicit Retry permit, never a new selection or source.
+    /// - What: a foreign request or healthy/loading page cannot obtain a Retry.
+    /// - Dependencies: exact request identity, unavailable read ID and current selection.
+    package func retryPermit(_ request: PassiveVisualHistoryRequest,
+                             isCurrent: @MainActor () -> Bool) -> RetryPermit? {
+        let identity = RetryRequestIdentity(request)
+        guard phase == .unavailable, openRequest == identity,
+              isRetrySourceCurrent(request), isCurrent() else { return nil }
+        return .init(readID: readID, request: identity)
+    }
+
+    /// - Input: the exact unavailable read's captured button and still-current mounted request.
+    /// - Output: a fresh bounded read of the same saved history, or no change if stale.
+    /// - What: consumes the permit synchronously before awaiting the existing open;
+    ///   no previous page, old write stamp, active feed or foreign source is restored.
+    /// - Dependencies: current request/selection, exact read ID and open.
+    package func retry(_ permit: RetryPermit, request: PassiveVisualHistoryRequest,
+                       isCurrent: @MainActor () -> Bool) async {
+        guard !Task.isCancelled, phase == .unavailable, readID == permit.readID,
+              openRequest == permit.request, permit.request == RetryRequestIdentity(request),
+              isRetrySourceCurrent(request), isCurrent() else { return }
+        readID = UUID()
+        phase = .loading
+        await open(request, isCurrent: isCurrent)
+    }
+
+    /// - Input: request supplied by the mounted unavailable browser.
+    /// - Output: current exact bound source and selection, never a replacement object.
+    /// - What: even a same-chat source with a different identity is not a Retry source.
+    /// - Dependencies: scene history holder, exact request bridge and current selection.
+    private func isRetrySourceCurrent(_ request: PassiveVisualHistoryRequest) -> Bool {
+        request.selectionIsCurrent()
+            && request.holder.source(sceneID: request.scope.owner.windowID, bridge: request.bridge) === request.source
     }
 
     /// - Input: explicit previous/next page action and current exact ownership.
@@ -223,6 +288,7 @@ package final class PassiveVisualHistoryBrowserState {
     /// - Dependencies: one-shot read identifier.
     package func cancel() {
         readID = UUID()
+        openRequest = nil
         page = nil
         opening = nil
         isPaging = false
@@ -244,7 +310,11 @@ package final class PassiveVisualHistoryBrowserState {
     /// - What: invalidates local read authority, never touching canonical data.
     /// - Dependencies: cancel.
     private func invalidate() {
+        let request = openRequest
         cancel()
+        // Only the exact originating request may explicitly retry this failure.
+        // A real cancel/disappearance still drops the request altogether.
+        openRequest = request
         phase = .unavailable
     }
 }

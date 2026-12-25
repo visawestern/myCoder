@@ -244,6 +244,47 @@ struct NativePassiveVisualHistorySurfaceTests {
         })
         #expect(wrote && fixture.request.selectionIsCurrent())
         #expect(state.opening == nil && state.page == nil && state.phase == .unavailable)
+        try sql.execute("PRAGMA query_only = ON")
+        let retry = try #require(state.retryPermit(fixture.request, isCurrent: { true }))
+
+        // A source with the same scene/bridge and selection is still the
+        // wrong object; a different live scene is wrong even with the same chat.
+        let otherSource = PassiveVisualHistorySource(sceneID: fixture.request.scope.owner.windowID,
+                                                      bridge: fixture.request.bridge)
+        let wrongSource = PassiveVisualHistoryRequest(holder: fixture.request.holder,
+            selection: fixture.request.selection, source: otherSource, bridge: fixture.request.bridge, language: .english)
+        #expect(wrongSource.selectionIsCurrent())
+        #expect(state.retryPermit(wrongSource, isCurrent: { true }) == nil)
+        await state.retry(retry, request: wrongSource, isCurrent: { true })
+        #expect(state.phase == .unavailable && state.page == nil)
+
+        let scope = fixture.request.scope
+        let otherScope = PassiveVisualHistoryScope(
+            owner: .init(windowID: UUID(), chatID: scope.owner.chatID, displayGeneration: UUID()),
+            projectRoot: scope.projectRoot, sessionDirectory: scope.sessionDirectory,
+            hydrationVisitID: UUID(), sourceRevision: UUID())
+        let otherHolder = WorkspacePassiveVisualHistoryPresentation(ownerID: otherScope.owner.windowID,
+                                                                     bridge: fixture.request.bridge)
+        let other = try #require(otherHolder.select(scope: otherScope, sceneID: otherScope.owner.windowID,
+                                                    bridge: fixture.request.bridge))
+        let bound = try #require(otherHolder.source(sceneID: otherScope.owner.windowID, bridge: fixture.request.bridge))
+        let otherScene = PassiveVisualHistoryRequest(holder: otherHolder, selection: other, source: bound,
+                                                      bridge: fixture.request.bridge, language: .english)
+        #expect(otherScene.selectionIsCurrent())
+        #expect(state.retryPermit(otherScene, isCurrent: { true }) == nil)
+        await state.retry(retry, request: otherScene, isCurrent: { true })
+        await state.retry(retry, request: fixture.request, isCurrent: { false })
+        #expect(state.phase == .unavailable && state.page == nil)
+        #expect(state.retryPermit(fixture.request, isCurrent: { false }) == nil)
+
+        // Current exact Retry opens the new persisted stamp, not the old page.
+        await state.retry(retry, request: fixture.request, isCurrent: { true })
+        let fresh = try #require(state.page)
+        #expect(state.phase == .ready && fresh.rows.last?.messageID == "late-external")
+        #expect(state.retryPermit(fixture.request, isCurrent: { true }) == nil)
+        let pageID = state.pageID
+        await state.retry(retry, request: fixture.request, isCurrent: { true })
+        #expect(state.pageID == pageID && state.page?.rows.last?.messageID == "late-external")
     }
 
     @Test("A genuine empty saved interval is not published after an external write")
