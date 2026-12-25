@@ -118,4 +118,39 @@ struct RenderedMessageExactIdentityTests {
         #expect(store.occupancy(sessionID: second).pairs == 99)
     }
 
+
+    @Test("Exact reconstructible row removal preserves owners, pair accounting and later LRU")
+    func exactRowRemovalRetiresOnlyEmptyPairs() throws {
+        let first = "owner-\u{00E9}"
+        let second = first.decomposedStringWithCanonicalMapping
+        let target = "row-\u{00E9}"
+        let alias = target.decomposedStringWithCanonicalMapping
+        try #require(first == second && !first.utf8.elementsEqual(second.utf8))
+        try #require(target == alias && !target.utf8.elementsEqual(alias.utf8))
+        _ = row(first, 0, target, 11)
+        _ = row(first, 0, alias, 22)
+        _ = row(second, 0, target, 33)
+        for index in 1..<100 {
+            _ = row(first, index, "sibling", index)
+        }
+        let before = store.stats
+
+        #expect(store.removeReconstructibleRows(sessionID: first, messageIDs: [RenderedCacheID(target)]) == 1)
+        #expect(store.totalPairs == 101 && store.stats == before)
+        #expect(store.occupancy(sessionID: first).rows == 100)
+        #expect(store.occupancy(sessionID: second).rows == 1)
+        #expect(store.removeReconstructibleRows(sessionID: first, messageIDs: [RenderedCacheID(target)]) == 0)
+        #expect(store.removeReconstructibleRows(sessionID: first, messageIDs: [RenderedCacheID(alias)]) == 1)
+        #expect(store.totalPairs == 100 && store.stats == before)
+        #expect(store.occupancy(sessionID: first).pairs == 99)
+
+        _ = row(first, 100, "sibling", 100)
+        #expect(store.totalPairs == 101 && store.stats.evictions == before.evictions)
+        _ = row(first, 101, "sibling", 101)
+        #expect(store.totalPairs == 101 && store.stats.evictions == before.evictions + 1)
+        #expect(store.record(for: .init(sessionID: first, pairIndex: 1)) == nil)
+        #expect(store.record(for: .init(sessionID: first, pairIndex: 2)) != nil)
+        #expect(store.record(for: .init(sessionID: second, pairIndex: 0))?.rows[RenderedCacheID(target)]?.contentHash == 33)
+    }
+
 }

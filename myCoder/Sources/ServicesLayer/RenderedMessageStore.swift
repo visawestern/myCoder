@@ -231,6 +231,37 @@ package final class RenderedMessageStore {
         return value
     }
 
+    /// - Input: one exact chat ID and already-admitted exact derived row IDs.
+    /// - Output: number of reconstructible rows removed from this store.
+    /// - What: keeps sibling rows and does not refresh LRU or change counters.
+    ///   Retires a pair only after its final row and exact state entry agree.
+    ///   No canonical message, disk, tool, or model-context data is affected.
+    /// - Dependencies: RenderedCacheID, RenderedMessageCacheLogic.removePair.
+    package func removeReconstructibleRows(sessionID: String, messageIDs: Set<RenderedCacheID>) -> Int {
+        guard !messageIDs.isEmpty else { return 0 }
+        let keys = records.keys.filter { $0.sessionID.utf8.elementsEqual(sessionID.utf8) }
+        var removed = 0
+        for key in keys {
+            guard var record = records[key] else { continue }
+            let previousCount = record.rows.count
+            for id in messageIDs {
+                record.rows.removeValue(forKey: id)
+            }
+            let count = previousCount - record.rows.count
+            guard count > 0 else { continue }
+            if record.rows.isEmpty {
+                let retirement = RenderedMessageCacheLogic.removePair(key: key, state: state)
+                guard retirement.removed else { continue }
+                state = retirement.state
+                records.removeValue(forKey: key)
+            } else {
+                records[key] = record
+            }
+            removed += count
+        }
+        return removed
+    }
+
     /// Удалить все записи чата (например, при удалении чата).
     ///
     /// Вход: `sessionID`.

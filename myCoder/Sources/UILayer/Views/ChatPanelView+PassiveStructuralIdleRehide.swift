@@ -364,8 +364,13 @@ extension ChatPanelView {
               authorization.ownerID == release.stamp.owner.windowID else { return nil }
         let diagnosticBefore = runtime.idleDiagnosticCapture?.wantsPoolCounts(correctionRevision: release.stamp.revision) == true
             ? idleDetachedDiagnosticCount(pool: pool, release: release) : nil
-        let released = pool.releaseDetached(display: release.stamp.owner, authorizedMessageIDs: release.removedDisplayIDs,
-                                           returnedAtOrBefore: ContinuousClock().now, authorization: authorization)
+        let detached = pool.releaseDetachedRows(display: release.stamp.owner, authorizedMessageIDs: release.removedDisplayIDs,
+                                                returnedAtOrBefore: ContinuousClock().now, authorization: authorization)
+        if let scene = workspaceRenderedRows, messageStore.renderedRows === scene.store {
+            scene.releaseDetachedRows(detached, expectedOwner: release.stamp.owner, pool: pool,
+                                      authorization: authorization)
+        }
+        let released = detached.releasedViewCount
         if let diagnosticBefore {
             runtime.idleDiagnosticCapture?.recordRelease(correctionRevision: release.stamp.revision,
                 before: diagnosticBefore, after: idleDetachedDiagnosticCount(pool: pool, release: release), released: released)

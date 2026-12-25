@@ -117,8 +117,18 @@ package final class RenderedTextViewPool {
         authorizedMessageIDs: Set<String>,
         returnedAtOrBefore cutoff: ContinuousClock.Instant
     ) -> Int {
+        releaseMatchingRows(display: display, authorizedMessageIDs: authorizedMessageIDs, cutoff: cutoff)
+    }
+
+    /// - Input: display, approved identifiers, cutoff and optional receipt collector.
+    /// - Output: existing detached-layout removal count.
+    /// - What: preserves exact authorization matching for both release APIs.
+    /// - Dependencies: releaseDetached, immutable row receipt.
+    private func releaseMatchingRows(display: ChatTurnDisplayPolicy.Owner,
+                                     authorizedMessageIDs: Set<String>, cutoff: ContinuousClock.Instant,
+                                     onRemoved: ((Entry) -> Void)? = nil) -> Int {
         guard !display.chatID.isEmpty, !authorizedMessageIDs.isEmpty else { return 0 }
-        return releaseDetached(owner: display.windowID, cutoff: cutoff) { entry in
+        return releaseDetached(owner: display.windowID, cutoff: cutoff, onRemoved: onRemoved) { entry in
             guard let receipt = entry.rowReceipt, receipt.display == display,
                   receipt.display.chatID.utf8.elementsEqual(display.chatID.utf8) else { return false }
             // Swift String/Set equality accepts canonically equivalent Unicode.
@@ -144,14 +154,37 @@ package final class RenderedTextViewPool {
                                returnedAtOrBefore: cutoff)
     }
 
+    /// - Input: the same acknowledged idle release and its live scene authorization.
+    /// - Output: original removal count and receipts of actually removed live-lease entries.
+    /// - What: preserves native removal policy; legacy or unmatched lease entries yield no derived authority.
+    /// - Dependencies: releaseMatchingRows, exact scene lease.
+    func releaseScopedDetachedRows(display: ChatTurnDisplayPolicy.Owner, authorizedMessageIDs: Set<String>,
+                                   returnedAtOrBefore cutoff: ContinuousClock.Instant,
+                                   authorization: PassiveTextPoolSceneReturnAuthorization)
+        -> (count: Int, scopedRows: [PassiveTextPoolRowReceipt]) {
+        guard authorization.ownerID == display.windowID, authorization.isAuthorized(for: self) else {
+            return (0, [])
+        }
+        var rows: [PassiveTextPoolRowReceipt] = []
+        let count = releaseMatchingRows(display: display, authorizedMessageIDs: authorizedMessageIDs,
+                                        cutoff: cutoff) { entry in
+            if let receipt = entry.rowReceipt,
+               entry.sceneAuthorization?.isAuthorized(for: self, matching: authorization) == true {
+                rows.append(receipt)
+            }
+        }
+        return (count, rows)
+    }
+
     /// - Input: scene owner, detached cutoff and a synchronous eligibility predicate.
     /// - Output: number of removed layouts; updates both bucket and FIFO accounting.
     /// - What: removes only detached entries, never reparenting or mutating a view.
     /// - Dependencies: available, keyOrder and replaceBucket.
     private func releaseDetached(
-        owner: UUID, cutoff: ContinuousClock.Instant, matching matches: (Entry) -> Bool
+        owner: UUID, cutoff: ContinuousClock.Instant, onRemoved: ((Entry) -> Void)? = nil,
+        matching matches: (Entry) -> Bool
     ) -> Int {
-        removeDetached(owner: owner) { entry in
+        removeDetached(owner: owner, onRemoved: onRemoved) { entry in
             entry.returnedAt <= cutoff && matches(entry)
         }
     }
@@ -172,12 +205,15 @@ package final class RenderedTextViewPool {
     /// - Output: removed count.
     /// - What: edits only pool ownership; skips views attached to a native hierarchy.
     /// - Dependencies: available, keyOrder, replaceBucket.
-    private func removeDetached(owner: UUID, matching matches: (Entry) -> Bool) -> Int {
+    private func removeDetached(owner: UUID, onRemoved: ((Entry) -> Void)? = nil,
+                                matching matches: (Entry) -> Bool) -> Int {
         var released = 0
         for key in keyOrder.filter({ $0.owner == owner }) {
             guard let entries = available[key] else { continue }
             let retained = entries.filter { entry in
-                entry.view.superview != nil || entry.view.window != nil || !matches(entry)
+                if entry.view.superview != nil || entry.view.window != nil || !matches(entry) { return true }
+                onRemoved?(entry)
+                return false
             }
             let removed = entries.count - retained.count
             guard removed > 0 else { continue }
@@ -400,12 +436,13 @@ package final class PassiveTextPoolSceneReturnAuthorization {
         self.lease = lease
     }
 
-    /// - Input: the exact pool considering a detached view return.
+    /// - Input: the exact pool and, when specified, another authorization for the same lease.
     /// - Output: true only while the originating scene lease remains live for this pool.
     /// - What: reject late or foreign returns without keeping the scene alive.
     /// - Dependencies: weak lease, immutable owner identity and pool identity.
-    fileprivate func isAuthorized(for pool: RenderedTextViewPool) -> Bool {
+    func isAuthorized(for pool: RenderedTextViewPool,
+                      matching other: PassiveTextPoolSceneReturnAuthorization? = nil) -> Bool {
         guard let lease else { return false }
-        return lease.ownerID == ownerID && lease.pool === pool
+        return lease.ownerID == ownerID && lease.pool === pool && (other == nil || other?.lease === lease)
     }
 }

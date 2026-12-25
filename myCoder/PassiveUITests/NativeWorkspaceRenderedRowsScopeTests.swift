@@ -15,10 +15,14 @@ fileprivate final class RenderedRowsFixtureControl {
 @MainActor
 fileprivate final class RenderedRowsFixtureReceipt {
     weak var owner: WorkspaceRenderedRowsPresentation?
+    var sceneOwnerID: UUID?
+    var leaseOwnerID: UUID?
 }
 
 fileprivate struct RenderedRowsFixtureSurface: View {
     @Environment(WorkspaceRenderedRowsPresentation.self) private var owner
+    @Environment(\.passiveTextPoolOwnerID) private var sceneOwnerID
+    @Environment(\.passiveTextPoolReturnAuthorization) private var returnAuthorization
     let source: MessageStore
     let fallback: RenderedMessageStore
     let control: RenderedRowsFixtureControl
@@ -37,6 +41,8 @@ fileprivate struct RenderedRowsFixtureSurface: View {
         }
         .onAppear {
             receipt.owner = owner
+            receipt.sceneOwnerID = sceneOwnerID
+            receipt.leaseOwnerID = returnAuthorization?.ownerID
             WorkspaceRenderedRowsPresentation.bindPrewarm(source, scene: owner, fallback: fallback)
         }
     }
@@ -64,6 +70,7 @@ struct NativeWorkspaceRenderedRowsScopeTests {
         let visible = Message(role: .user, content: "Fixture row constructed by native rendering")
         let pairKey = ChatPairIndexLogic.stableKey(visible.id)
         let fallback = RenderedMessageStore()
+        let textPool = RenderedTextViewPool()
         let sourceA = MessageStore(initialRenderAppearance: (.white, false))
         let sourceB = MessageStore(initialRenderAppearance: (.white, false))
         sourceA.currentSessionID = session
@@ -72,15 +79,18 @@ struct NativeWorkspaceRenderedRowsScopeTests {
         let receiptA = RenderedRowsFixtureReceipt(), receiptB = RenderedRowsFixtureReceipt()
         let first = mount(RenderedRowsFixtureSurface(source: sourceA, fallback: fallback,
                 control: controlA, receipt: receiptA, rowMessage: visible, pairKey: pairKey, sessionID: session)
-            .modifier(WorkspaceSidebarSceneScope()), offset: 0)
+            .modifier(WorkspaceSidebarSceneScope(pool: textPool)), offset: 0)
         let second = mount(RenderedRowsFixtureSurface(source: sourceB, fallback: fallback,
                 control: controlB, receipt: receiptB, rowMessage: visible, pairKey: pairKey, sessionID: session)
-            .modifier(WorkspaceSidebarSceneScope()), offset: 440)
+            .modifier(WorkspaceSidebarSceneScope(pool: textPool)), offset: 440)
         defer { close(first); close(second) }
         try await wait([first, second]) { receiptA.owner != nil && receiptB.owner != nil }
         let ownerA = try #require(receiptA.owner)
         let ownerB = try #require(receiptB.owner)
         let storeA = ownerA.store, storeB = ownerB.store
+        #expect(ownerA.ownerID == receiptA.sceneOwnerID && ownerA.ownerID == receiptA.leaseOwnerID)
+        #expect(ownerB.ownerID == receiptB.sceneOwnerID && ownerB.ownerID == receiptB.leaseOwnerID)
+        #expect(ownerA.ownerID != ownerB.ownerID)
         #expect(storeA !== storeB && storeA !== fallback && storeB !== fallback)
         #expect(sourceA.renderedRows === storeA && sourceB.renderedRows === storeB)
 

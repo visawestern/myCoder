@@ -189,6 +189,29 @@ package enum RenderedMessageCacheLogic {
         return (next, evicted)
     }
 
+    /// - Input: one exact pair key and existing LRU state.
+    /// - Output: updated state and whether that pair was actually removed.
+    /// - What: retire an empty derived pair without recording an access or
+    ///   removing its owner's remaining pairs.
+    /// - Dependencies: RenderedCacheID, RenderedCacheState.
+    package static func removePair(key: RenderedMessageKey, state: RenderedCacheState)
+        -> (state: RenderedCacheState, removed: Bool) {
+        let owner = RenderedCacheID(key.sessionID)
+        guard var pairs = state.chatPairOrder[owner],
+              let index = pairs.firstIndex(of: key.pairIndex),
+              state.totalPairs > 0 else { return (state, false) }
+        var next = state
+        pairs.remove(at: index)
+        next.totalPairs -= 1
+        if pairs.isEmpty {
+            next.chatPairOrder[owner] = nil
+            next.globalAccessOrder.removeAll { $0 == owner }
+        } else {
+            next.chatPairOrder[owner] = pairs
+        }
+        return (next, true)
+    }
+
     /// Удалить чат целиком: все его пары освобождаются.
     ///
     /// Вход: `sessionID`; `state`.

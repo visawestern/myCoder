@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import MyCoderCore
 import MyCoderServices
@@ -8,12 +9,17 @@ import MyCoderServices
 @MainActor
 @Observable
 package final class WorkspaceRenderedRowsPresentation {
+    /// The same immutable identity as the scene's native text-pool lease.
+    /// A direct mount without a pool has its own ID but no return authority.
+    package let ownerID: UUID
     package let store = RenderedMessageStore()
     // Standalone passive mounts have no AppEnvironment. Ordinary workspace
     // rows keep the existing image-path cache and its independent policy.
     @ObservationIgnored private lazy var standaloneImagePaths = ChatImagePathExtractionCache()
 
-    package init() {}
+    package init(ownerID: UUID) {
+        self.ownerID = ownerID
+    }
 
     /// - Input: mounted chat's message store and its passive scene cache, or the existing direct-mount fallback.
     /// - Output: the prewarm/paging destination is set to the same store used by scene rows.

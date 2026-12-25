@@ -31,14 +31,16 @@ extension EnvironmentValues {
 @MainActor
 private final class PassiveTextPoolSceneOwner: ObservableObject {
     let ownerID: UUID
-    let renderedRows = WorkspaceRenderedRowsPresentation()
+    let renderedRows: WorkspaceRenderedRowsPresentation
     let returnAuthorization: PassiveTextPoolSceneReturnAuthorization?
     private let lease: PassiveTextPoolSceneLease?
 
     init(pool: RenderedTextViewPool?) {
         let sceneLease = pool?.createSceneLease()
         lease = sceneLease
-        ownerID = sceneLease?.ownerID ?? UUID()
+        let sceneOwnerID = sceneLease?.ownerID ?? UUID()
+        ownerID = sceneOwnerID
+        renderedRows = WorkspaceRenderedRowsPresentation(ownerID: sceneOwnerID)
         returnAuthorization = sceneLease?.returnAuthorization
     }
 }
