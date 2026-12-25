@@ -22,19 +22,42 @@ package enum SkillCatalogReferenceHistoryInput: Equatable {
     case recorded([SkillCatalogReferenceRevisionRecord])
 }
 
-/// Decode optional reference history from the very same owned bundle JSON.
+/// A newly authored, read-only manual guide edition, never a CatalogSkillItem.
+/// No install path, executable body, tool or provider selection exists here.
+package struct SkillCatalogManualReferenceRecord: Decodable, Equatable {
+    package let id: String
+    package let version: String
+    package let name: String
+    package let description: String
+    package let category: String
+    package let stackTags: [String]
+    package let taskTags: [String]
+    package let source: String?
+    package let requirements: [String]?
+    package let author: String?
+    package let editedAt: String?
+}
+
+package enum SkillCatalogManualReferencesInput: Equatable {
+    case unrecorded
+    case unavailable
+    case recorded([SkillCatalogManualReferenceRecord])
+}
+
+/// Decode optional manually authored references and declared history from the very same owned bundle JSON.
 /// Operational CatalogSkillItem and its install/update readers do not change.
 package struct SkillCatalogReferenceDocument: Decodable, Equatable {
     package let catalog: AgentResourceCatalogDocument
     package let referenceHistory: SkillCatalogReferenceHistoryInput
+    package let manualReferences: SkillCatalogManualReferencesInput
     package var skills: [CatalogSkillItem] { catalog.skills }
     package var updatedAt: String { catalog.updatedAt }
 
-    private enum CodingKeys: String, CodingKey { case referenceHistory }
+    private enum CodingKeys: String, CodingKey { case referenceHistory, manualReferences }
 
     /// - Input: one decoder for the named reference bundle document.
-    /// - Output: current catalog and independently optional reference history.
-    /// - What: malformed archived data does not erase the valid current catalog.
+    /// - Output: current catalog and independent optional reference sections.
+    /// - What: malformed reference data does not erase the valid current catalog.
     /// - Dependencies: existing catalog schema, literal metadata records.
     package init(from decoder: Decoder) throws {
         catalog = try AgentResourceCatalogDocument(from: decoder)
@@ -44,6 +67,12 @@ package struct SkillCatalogReferenceDocument: Decodable, Equatable {
             referenceHistory = records.map { .recorded($0) } ?? .unrecorded
         } catch {
             referenceHistory = .unavailable
+        }
+        do {
+            let records = try values.decodeIfPresent([SkillCatalogManualReferenceRecord].self, forKey: .manualReferences)
+            manualReferences = records.map { .recorded($0) } ?? .unrecorded
+        } catch {
+            manualReferences = .unavailable
         }
     }
 

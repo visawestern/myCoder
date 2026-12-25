@@ -84,7 +84,11 @@ package struct SkillCatalogReferenceCardContent: View {
                 label: SkillCatalogReferenceMetadataDisplay.declaredRequirements(card.provenance, language: language),
                 color: palette.textMuted
             )
-            SkillCatalogReferenceHistoryContent(card: card, language: language, palette: palette)
+            if let manual = card.manualReference {
+                manualMetadata(manual)
+            } else {
+                SkillCatalogReferenceHistoryContent(card: card, language: language, palette: palette)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
@@ -92,4 +96,31 @@ package struct SkillCatalogReferenceCardContent: View {
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.border, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
+
+    /// - Input: one already projected manual-only guide edition.
+    /// - Output: explicit source type, exact tags and declared author/edit date.
+    /// - What: displays no implied installation, compatibility or historical revision.
+    /// - Dependencies: literal metadata, supplied language and palette.
+    private func manualMetadata(_ manual: SkillCatalogManualReferenceMetadata) -> some View {
+        let labels = SkillCatalogManualReferenceLabels.localized(language)
+        let unknown = AppLocalization.string(.locSkillCatalogNotRecorded, language: language)
+        return VStack(alignment: .leading, spacing: 3) {
+            SkillCatalogReferenceMetadataLine(label: labels.manual, color: palette.textSecondary)
+            SkillCatalogReferenceMetadataLine(label: labels.guideID + ": " + manual.guideID, color: palette.textMuted)
+            SkillCatalogReferenceMetadataLine(label: labels.stack + ": " + manual.stackTags.joined(separator: ", "),
+                                              color: palette.textMuted)
+            SkillCatalogReferenceMetadataLine(label: labels.task + ": " + manual.taskTags.joined(separator: ", "),
+                                              color: palette.textMuted)
+            SkillCatalogReferenceMetadataLine(
+                label: AppLocalization.string(.locSkillCatalogDeclaredAuthor, language: language)
+                    + ": " + (manual.author ?? unknown), color: palette.textMuted)
+            SkillCatalogReferenceMetadataLine(
+                label: AppLocalization.string(.locSkillCatalogDeclaredEditedAt, language: language)
+                    + ": " + (manual.editedAt ?? unknown), color: palette.textMuted)
+            SkillCatalogReferenceMetadataLine(
+                label: AppLocalization.string(.locSkillCatalogVerificationNotRecorded, language: language),
+                color: palette.textMuted)
+        }
+    }
+
 }

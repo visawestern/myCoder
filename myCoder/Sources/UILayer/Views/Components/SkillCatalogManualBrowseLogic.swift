@@ -88,6 +88,20 @@ package struct SkillCatalogReferenceCard: Equatable, Identifiable {
     package let category: String?
     package let provenance: SkillCatalogDeclaredProvenance
     package let referenceArchive: SkillCatalogReferenceArchive
+    /// Present only for an authored manual-only edition, never a catalog skill.
+    package let manualReference: SkillCatalogManualReferenceMetadata?
+
+    package init(id: String, name: String, description: String, category: String?,
+                 provenance: SkillCatalogDeclaredProvenance, referenceArchive: SkillCatalogReferenceArchive,
+                 manualReference: SkillCatalogManualReferenceMetadata? = nil) {
+        self.id = id
+        self.name = name
+        self.description = description
+        self.category = category
+        self.provenance = provenance
+        self.referenceArchive = referenceArchive
+        self.manualReference = manualReference
+    }
 }
 
 /// A manual filter of declared version text only, not compatibility or recency.
@@ -102,6 +116,8 @@ package enum SkillCatalogManualVersionFilter: Hashable {
 package struct SkillCatalogManualBrowseSelection: Equatable {
     package private(set) var query = ""
     package private(set) var category: String?
+    package private(set) var stack: String?
+    package private(set) var task: String?
     package private(set) var versionFilter: SkillCatalogManualVersionFilter = .all
     package private(set) var pageIndex = 0
 
@@ -124,6 +140,26 @@ package struct SkillCatalogManualBrowseSelection: Equatable {
     package mutating func setCategory(_ value: String?) {
         guard category != value else { return }
         category = value
+        pageIndex = 0
+    }
+
+    /// - Input: the user's exact declared stack tag or nil.
+    /// - Output: updated selection at the first matching page.
+    /// - What: a stack filter never matches undeclared catalog metadata.
+    /// - Dependencies: none.
+    package mutating func setStack(_ value: String?) {
+        guard stack != value else { return }
+        stack = value
+        pageIndex = 0
+    }
+
+    /// - Input: the user's exact declared task tag or nil.
+    /// - Output: updated selection at the first matching page.
+    /// - What: a task filter never matches undeclared catalog metadata.
+    /// - Dependencies: none.
+    package mutating func setTask(_ value: String?) {
+        guard task != value else { return }
+        task = value
         pageIndex = 0
     }
 
@@ -164,16 +200,22 @@ package struct SkillCatalogManualInventory {
     package let updatedAt: String?
     package let categories: [String]
     package let declaredVersions: [String]
+    package let stackTags: [String]
+    package let taskTags: [String]
+    package let catalogEntryCount: Int
+    package let manualReferenceCount: Int
+    package let manualReferencesUnavailable: Bool
     package let invalidCount: Int
     private let validCards: [SkillCatalogReferenceCard]
 
-    /// - Input: decoded bundle records, declared catalog date and optional reference history.
+    /// - Input: decoded catalog, declared date, optional history and independent authored references.
     /// - Output: stable ordered cards and the count excluded for invalid or ambiguous identities.
     /// - What: excludes blank IDs/names and every conflicting duplicate ID.
     ///   Blank category, version, source or invalid requirements remain unknown.
     /// - Dependencies: SkillCatalogManualBrowseLogic metadata projection.
     package init(skills: [CatalogSkillItem], updatedAt: String? = nil,
-                 referenceHistory: SkillCatalogReferenceHistoryInput = .unrecorded) {
+                 referenceHistory: SkillCatalogReferenceHistoryInput = .unrecorded,
+                 manualReferences: SkillCatalogManualReferencesInput = .unrecorded) {
         let history = SkillCatalogReferenceHistoryIndex(referenceHistory)
         var counts: [String: Int] = [:]
         for skill in skills {
@@ -191,10 +233,17 @@ package struct SkillCatalogManualInventory {
                 referenceArchive: history.archive(for: item, normalizedID: id)
             )
         }
-        validCards = cards
-        invalidCount = skills.count - cards.count
-        categories = Set(cards.compactMap(\.category)).sorted()
-        declaredVersions = Set(cards.compactMap { $0.provenance.version }).sorted()
+        let manual = SkillCatalogManualReferenceProjection(manualReferences, catalogIDs: Set(counts.keys))
+        let combined = cards + manual.cards
+        validCards = combined
+        catalogEntryCount = cards.count
+        manualReferenceCount = manual.cards.count
+        manualReferencesUnavailable = manual.unavailable
+        invalidCount = skills.count - cards.count + manual.rejectedCount
+        categories = Set(combined.compactMap(\.category)).sorted()
+        declaredVersions = Set(combined.compactMap { $0.provenance.version }).sorted()
+        stackTags = Set(manual.cards.flatMap { $0.manualReference?.stackTags ?? [] }).sorted()
+        taskTags = Set(manual.cards.flatMap { $0.manualReference?.taskTags ?? [] }).sorted()
         self.updatedAt = SkillCatalogManualBrowseLogic.nonEmpty(updatedAt)
     }
 
@@ -207,7 +256,8 @@ package struct SkillCatalogManualInventory {
     package func page(for selection: SkillCatalogManualBrowseSelection) -> SkillCatalogManualPage {
         let words = selection.query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
         let requested = max(0, selection.pageIndex)
-        if words.isEmpty, selection.category == nil, selection.versionFilter == .all {
+        if words.isEmpty, selection.category == nil, selection.stack == nil, selection.task == nil,
+           selection.versionFilter == .all {
             return unfilteredPage(requested: requested)
         }
         var requestedCards: [SkillCatalogReferenceCard] = []
@@ -215,8 +265,7 @@ package struct SkillCatalogManualInventory {
         requestedCards.reserveCapacity(Self.pageSize)
         trailingCards.reserveCapacity(Self.pageSize)
         var count = 0
-        for card in validCards where matches(card, words: words, category: selection.category,
-                                              version: selection.versionFilter) {
+        for card in validCards where matches(card, words: words, selection: selection) {
             let current = count / Self.pageSize
             if count % Self.pageSize == 0 { trailingCards.removeAll(keepingCapacity: true) }
             trailingCards.append(card)
@@ -243,14 +292,16 @@ package struct SkillCatalogManualInventory {
                                       totalMatches: count, pageIndex: canonical, pageCount: pageCount)
     }
 
-    /// - Input: a reference card, manual query words, category and declared version filter.
-    /// - Output: whether the card matches every word and both exact filters.
-    /// - What: filters displayed metadata, without inferring compatibility.
-    /// - Dependencies: String.localizedCaseInsensitiveContains.
-    private func matches(_ card: SkillCatalogReferenceCard, words: [String], category: String?,
-                         version: SkillCatalogManualVersionFilter) -> Bool {
-        guard category == nil || card.category == category else { return false }
-        switch version {
+    /// - Input: a reference card, manual query words and exact selected filters.
+    /// - Output: whether the card matches every word and all declared filters.
+    /// - What: filters only literal metadata, never inferring stack compatibility.
+    /// - Dependencies: exact selectors and String.localizedCaseInsensitiveContains.
+    private func matches(_ card: SkillCatalogReferenceCard, words: [String],
+                         selection: SkillCatalogManualBrowseSelection) -> Bool {
+        guard selection.category == nil || card.category == selection.category else { return false }
+        if let stack = selection.stack, card.manualReference?.stackTags.contains(stack) != true { return false }
+        if let task = selection.task, card.manualReference?.taskTags.contains(task) != true { return false }
+        switch selection.versionFilter {
         case .all:
             break
         case .unrecorded:
@@ -259,9 +310,13 @@ package struct SkillCatalogManualInventory {
             guard card.provenance.version == value else { return false }
         }
         guard !words.isEmpty else { return true }
-        let fields = [card.id, card.name, card.description, card.category ?? "",
+        var fields = [card.id, card.name, card.description, card.category ?? "",
                       card.provenance.version ?? "", card.provenance.declaredSource ?? ""]
-            + (card.provenance.declaredRequirements ?? [])
+        fields.append(contentsOf: card.provenance.declaredRequirements ?? [])
+        if let manual = card.manualReference {
+            fields.append(contentsOf: manual.stackTags)
+            fields.append(contentsOf: manual.taskTags)
+        }
         return SkillCatalogManualBrowseLogic.matchesWords(words, fields: fields)
     }
 }
@@ -299,6 +354,26 @@ package struct SkillCatalogManualBrowseState {
     package mutating func setCategory(_ value: String?) {
         var next = selection
         next.setCategory(value)
+        publish(next)
+    }
+
+    /// - Input: the manually chosen stack tag or nil.
+    /// - Output: a coherent selection and visible page.
+    /// - What: resets pagination on a changed declared stack filter.
+    /// - Dependencies: SkillCatalogManualBrowseSelection.
+    package mutating func setStack(_ value: String?) {
+        var next = selection
+        next.setStack(value)
+        publish(next)
+    }
+
+    /// - Input: the manually chosen task tag or nil.
+    /// - Output: a coherent selection and visible page.
+    /// - What: resets pagination on a changed declared task filter.
+    /// - Dependencies: SkillCatalogManualBrowseSelection.
+    package mutating func setTask(_ value: String?) {
+        var next = selection
+        next.setTask(value)
         publish(next)
     }
 

@@ -7,6 +7,114 @@ import MyCoderStorage
 @Suite("Manual read-only reference revision comparison")
 struct SkillCatalogReferenceHistoryTests {
 
+    @Test("Bundled authored editions stay manual-only and exact stack/task/version selection finds distinct guides")
+    func bundledManualReferencesStayPassive() throws {
+        let bundle = AgentResourceCatalog.catalogBundle
+        let document = try #require(SkillCatalogReferenceBundleLogic.read(bundle))
+        let active = try AgentResourceCatalog.loadBundled(bundle: bundle)
+        #expect(document.catalog == active && active.skills.count == 52 && active.mcpServers.count == 26)
+        #expect(active.skills.allSatisfy { $0.version == "1.0.0" && !$0.id.hasPrefix("manual-") })
+        let inventory = SkillCatalogManualInventory(skills: document.skills, updatedAt: document.updatedAt,
+            referenceHistory: document.referenceHistory, manualReferences: document.manualReferences)
+        let existing = SkillCatalogManualInventory(skills: document.skills, updatedAt: document.updatedAt,
+                                                   referenceHistory: document.referenceHistory)
+        var browser = SkillCatalogManualBrowseState(inventory: inventory)
+        #expect(!inventory.manualReferencesUnavailable && inventory.invalidCount == 0)
+        #expect(inventory.catalogEntryCount == 52 && inventory.manualReferenceCount == 6)
+        #expect(browser.page.totalMatches == 58)
+        #expect(browser.page.cards.filter { $0.manualReference == nil } ==
+            existing.page(for: SkillCatalogManualBrowseSelection()).cards)
+        let manual = browser.page.cards.filter { $0.manualReference != nil }
+        #expect(manual.compactMap { $0.manualReference?.guideID } == [
+            "manual-pwa-render-planning", "manual-3d-model-workflow", "manual-3d-video-workflow",
+            "manual-swift-architecture-planning", "manual-rust-architecture-planning", "manual-react-architecture-planning"
+        ])
+        #expect(manual.allSatisfy { $0.provenance.version == "1.0" &&
+            $0.referenceArchive.versions.isEmpty && $0.manualReference?.author == "OpenAI Dot" &&
+            $0.manualReference?.editedAt == "2026-12-25" })
+        browser.setVersionFilter(.declared("1.0"))
+        #expect(browser.page.totalMatches == 6)
+        browser.setStack("pwa")
+        browser.setTask("render-planning")
+        #expect(browser.page.cards.map(\.id) == ["manual-reference:manual-pwa-render-planning@1.0"])
+        browser.setStack("3d")
+        browser.setTask("3d-model")
+        #expect(browser.page.cards.map(\.id) == ["manual-reference:manual-3d-model-workflow@1.0"])
+        browser.setQuery("geometry-verification")
+        #expect(browser.page.totalMatches == 1)
+        browser.setTask("3d-video")
+        #expect(browser.page.totalMatches == 0)
+        browser.setQuery("")
+        #expect(browser.page.cards.map(\.id) == ["manual-reference:manual-3d-video-workflow@1.0"])
+        browser.setTask("project-planning")
+        for stack in ["swift", "rust", "react"] {
+            browser.setStack(stack)
+            #expect(browser.page.cards.map(\.id) == ["manual-reference:manual-\(stack)-architecture-planning@1.0"])
+        }
+        browser.setStack("Rust")
+        #expect(browser.page.totalMatches == 0)
+        browser.setStack("rust")
+        browser.setVersionFilter(.declared("1.0.0"))
+        #expect(browser.page.totalMatches == 0)
+        browser.setStack(nil)
+        browser.setTask(nil)
+        #expect(browser.page.totalMatches == 52 && browser.page.cards.allSatisfy { $0.manualReference == nil })
+    }
+
+    @Test("Only explicitly declared editions get manual cards; duplicates/foreign collisions and invalid tags cannot alias")
+    func manualEditionIdentityAndMalformedSections() throws {
+        let current: [String: Any] = [
+            "version": 2, "updatedAt": "2026-12-25", "mcpServers": [],
+            "skills": [["id": "manual-reference:manual-collision@1.0", "name": "Existing",
+                        "description": "Current", "category": "Catalog"]]
+        ]
+        func reference(_ id: String, _ version: String, tags: [String] = ["rust"]) -> [String: Any] {
+            ["id": id, "version": version, "name": "Authored",
+             "description": "Passive guide", "category": "Manual", "stackTags": tags,
+             "taskTags": ["planning"], "embeddedMarkdown": "UNPROJECTED-CATALOG-PAYLOAD"]
+        }
+        var input = current
+        input["manualReferences"] = [
+            reference("manual-guide", "1.0"), reference("manual-guide", "2.0"),
+            reference("manual-dup", "1.0"), reference("manual-dup", "1.0"),
+            reference("manual-collision", "1.0"), reference("manual-invalid", "1.0", tags: ["Rust"]),
+            reference("foreign-guide", "1.0")
+        ]
+        let data = try JSONSerialization.data(withJSONObject: input)
+        let doc = try SkillCatalogReferenceDocument.decode(data)
+        let active = try AgentResourceCatalog.load(from: data)
+        #expect(doc.catalog == active)
+        let inventory = SkillCatalogManualInventory(skills: doc.skills, manualReferences: doc.manualReferences)
+        var state = SkillCatalogManualBrowseState(inventory: inventory)
+        #expect(inventory.catalogEntryCount == 1 && inventory.manualReferenceCount == 2 && inventory.invalidCount == 5)
+        state.setStack("rust")
+        state.setTask("planning")
+        #expect(state.page.cards.map(\.id) == ["manual-reference:manual-guide@1.0", "manual-reference:manual-guide@2.0"])
+        state.setVersionFilter(.declared("2.0"))
+        #expect(state.page.cards.map(\.id) == ["manual-reference:manual-guide@2.0"])
+        #expect(!String(describing: state.page.cards).contains("UNPROJECTED-CATALOG-PAYLOAD"))
+        input["manualReferences"] = [["id": "manual-broken"]]
+        let malformedData = try JSONSerialization.data(withJSONObject: input)
+        let malformed = try SkillCatalogReferenceDocument.decode(malformedData)
+        let failClosed = SkillCatalogManualInventory(skills: malformed.skills,
+                                                      manualReferences: malformed.manualReferences)
+        #expect(failClosed.catalogEntryCount == 1 && failClosed.manualReferenceCount == 0)
+        #expect(failClosed.manualReferencesUnavailable)
+    }
+
+    @Test("Manual-only metadata and exact filters are distinguishable in all supported locales")
+    func manualReferenceLabels() {
+        let en = SkillCatalogManualReferenceLabels.localized(.english)
+        let ru = SkillCatalogManualReferenceLabels.localized(.russian)
+        #expect(en.manual == "Manual reference (read-only, not installable)")
+        #expect(ru.manual == "Ручная справка (только чтение, не устанавливается)")
+        #expect(en.stack == "Declared stack" && en.task == "Declared task")
+        #expect(ru.stack == "Заявленный стек" && ru.task == "Заявленная задача")
+        let labels = AppLanguage.allCases.map { SkillCatalogManualReferenceLabels.localized($0) }
+        #expect(Set(labels.map(\.manual)).count == AppLanguage.allCases.count)
+        #expect(labels.allSatisfy { $0.stack != $0.task && !$0.unavailable.isEmpty })
+    }
+
     @Test("Bundled manual edition is comparable, not active or a claimed historical skill")
     func bundledNewManualEditionIsPassive() throws {
         let bundle = AgentResourceCatalog.catalogBundle

@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import MyCoderCore
 import MyCoderStorage
 
 /// Read-only reference cards from the Storage resource bundle.
@@ -58,6 +59,7 @@ package struct SkillCatalogReferenceView: View {
                     Text(verbatim: value).tag(SkillCatalogManualVersionFilter.declared(value))
                 }
             }
+            manualFilters(inventory)
             SkillCatalogReferenceMetadataLine(
                 label: SkillCatalogReferenceMetadataDisplay.catalogDate(
                     inventory.updatedAt, language: LocalizationRuntime.currentLanguage
@@ -75,19 +77,68 @@ package struct SkillCatalogReferenceView: View {
                     .foregroundColor(Color.mimo.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text(verbatim: L.t(.locSkillCatalogMatches).replacingOccurrences(of: "{0}", with: String(page.totalMatches)))
+            matchList(page, presentedRevision: state.revision)
+        }
+    }
+
+    /// - Input: the already calculated page and its display revision.
+    /// - Output: match count, empty state or bounded lazy page with navigation.
+    /// - What: renders existing results without searching or mutating selection.
+    /// - Dependencies: pageControls and referenceCard.
+    @ViewBuilder
+    private func matchList(_ page: SkillCatalogManualPage, presentedRevision: UUID) -> some View {
+        Text(verbatim: L.t(.locSkillCatalogMatches).replacingOccurrences(of: "{0}", with: String(page.totalMatches)))
+            .interfaceFont(size: 12)
+            .foregroundColor(Color.mimo.textMuted)
+        if page.cards.isEmpty {
+            Text(L.t(.locSkillCatalogNoMatches))
                 .interfaceFont(size: 12)
+                .foregroundColor(Color.mimo.textSecondary)
+        } else {
+            pageControls(page, presentedRevision: presentedRevision)
+            LazyVStack(alignment: .leading, spacing: 8) {
+                ForEach(page.cards) { skill in
+                    referenceCard(skill)
+                }
+            }
+        }
+    }
+
+    /// - Input: already projected authored reference tags and counts.
+    /// - Output: literal exact stack/task pickers and source-specific count.
+    /// - What: filters only manually declared tags, not an installed skill or agent context.
+    /// - Dependencies: SkillCatalogManualBrowseState and passive localized labels.
+    @ViewBuilder
+    private func manualFilters(_ inventory: SkillCatalogManualInventory) -> some View {
+        let labels = SkillCatalogManualReferenceLabels.localized(LocalizationRuntime.currentLanguage)
+        if inventory.manualReferencesUnavailable {
+            Text(verbatim: labels.unavailable)
+                .interfaceFont(size: 11)
+                .foregroundColor(Color.mimo.warning)
+        }
+        if inventory.manualReferenceCount > 0 {
+            Text(verbatim: "\(labels.catalogCount): \(inventory.catalogEntryCount) · \(labels.manual): \(inventory.manualReferenceCount)")
+                .interfaceFont(size: 11)
                 .foregroundColor(Color.mimo.textMuted)
-            if page.cards.isEmpty {
-                Text(L.t(.locSkillCatalogNoMatches))
-                    .interfaceFont(size: 12)
-                    .foregroundColor(Color.mimo.textSecondary)
-            } else {
-                pageControls(page, presentedRevision: state.revision)
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    ForEach(page.cards) { skill in
-                        referenceCard(skill)
-                    }
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if !inventory.stackTags.isEmpty {
+            Picker(labels.stack, selection: Binding(
+                get: { browser?.selection.stack }, set: { browser?.setStack($0) }
+            )) {
+                Text(L.t(.locAll)).tag(Optional<String>.none)
+                ForEach(inventory.stackTags, id: \.self) { value in
+                    Text(verbatim: value).tag(Optional(value))
+                }
+            }
+        }
+        if !inventory.taskTags.isEmpty {
+            Picker(labels.task, selection: Binding(
+                get: { browser?.selection.task }, set: { browser?.setTask($0) }
+            )) {
+                Text(L.t(.locAll)).tag(Optional<String>.none)
+                ForEach(inventory.taskTags, id: \.self) { value in
+                    Text(verbatim: value).tag(Optional(value))
                 }
             }
         }
@@ -139,7 +190,8 @@ package struct SkillCatalogReferenceView: View {
         unavailable = true
         guard let decoded = SkillCatalogReferenceBundleLogic.read(AgentResourceCatalog.catalogBundle) else { return }
         let inventory = SkillCatalogManualInventory(skills: decoded.skills, updatedAt: decoded.updatedAt,
-                                                    referenceHistory: decoded.referenceHistory)
+                                                    referenceHistory: decoded.referenceHistory,
+                                                    manualReferences: decoded.manualReferences)
         browser = SkillCatalogManualBrowseState(inventory: inventory)
         unavailable = false
     }
