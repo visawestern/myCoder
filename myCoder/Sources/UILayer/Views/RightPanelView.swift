@@ -6,7 +6,11 @@ import SwiftUI
 package struct RightPanelView: View {
     @EnvironmentObject package var appState: AppState
     @State private var fallbackSpoilers = WorkspaceRightPanelSpoilerPresentation()
+    @State private var disclosureLifetime = WorkspaceRightPanelDisclosureLifetime()
     @Environment(WorkspaceRightPanelSpoilerPresentation.self) private var sceneSpoilers: WorkspaceRightPanelSpoilerPresentation?
+    @Environment(WorkspaceSceneSelectionPresentation.self) private var sceneSelection: WorkspaceSceneSelectionPresentation?
+    @Environment(WorkspacePanelVisibilityPresentation.self) private var scenePanel: WorkspacePanelVisibilityPresentation?
+    @Environment(\.passiveTextPoolOwnerID) private var sceneID
 
     /// Чат, к которому привязано состояние спойлеров; `nil` — панель открыта
     /// без выбранного чата.
@@ -15,25 +19,36 @@ package struct RightPanelView: View {
     /// Current per-chat layout lives in the mounted scene. New scenes start
     /// at the app-defined defaults; there is no UserDefaults access here.
     private var binding: RightPanelSpoilerBinding {
-        (sceneSpoilers ?? fallbackSpoilers).binding(chatID: chatID)
+        if sceneSelection == nil, scenePanel == nil, sceneID == nil, sceneSpoilers?.ownerID == nil {
+            return (sceneSpoilers ?? fallbackSpoilers).binding(chatID: chatID)
+        }
+        let owner = sceneSpoilers ?? fallbackSpoilers
+        return owner.binding(scene: sceneSelection, panel: scenePanel, sceneID: sceneID,
+                             lifetime: disclosureLifetime) {
+            .init(selection: appState.workspaceSceneBackendSelection, visit: appState.workspaceSceneBackendVisit,
+                  bridge: appState.databaseBridge)
+        }
     }
     package var body: some View {
+        let currentBinding = binding
         ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 0) {
-                GitToolsSection(spoiler: binding)
+                GitToolsSection(spoiler: currentBinding)
                 Divider()
-                ChromecastSection(spoiler: binding)
+                ChromecastSection(spoiler: currentBinding)
                 Divider()
-                SubagentsSection(spoiler: binding)
+                SubagentsSection(spoiler: currentBinding)
                 Divider()
-                TerminalSection(spoiler: binding)
+                TerminalSection(spoiler: currentBinding)
                 Divider()
-                ProgressSection(spoiler: binding)
+                ProgressSection(spoiler: currentBinding)
                 Divider()
-                GoalsSection(spoiler: binding)
+                GoalsSection(spoiler: currentBinding)
             }
         }
         .background(Color.mimo.surface)
+        .onAppear { disclosureLifetime.appear() }
+        .onDisappear { disclosureLifetime.disappear() }
     }
 }
 package struct GitToolsSection: View {

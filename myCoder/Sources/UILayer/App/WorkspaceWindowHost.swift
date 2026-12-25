@@ -34,6 +34,7 @@ extension EnvironmentValues {
 private final class PassiveTextPoolSceneOwner: ObservableObject {
     let ownerID: UUID
     let renderedRows: WorkspaceRenderedRowsPresentation
+    let rightPanelSpoilers: WorkspaceRightPanelSpoilerPresentation
     let visualHistory: WorkspacePassiveVisualHistoryPresentation
     let panelVisibility: WorkspacePanelVisibilityPresentation
     let sceneSelection: WorkspaceSceneSelectionPresentation
@@ -48,6 +49,7 @@ private final class PassiveTextPoolSceneOwner: ObservableObject {
         let sceneOwnerID = sceneLease?.ownerID ?? UUID()
         ownerID = sceneOwnerID
         renderedRows = WorkspaceRenderedRowsPresentation(ownerID: sceneOwnerID)
+        rightPanelSpoilers = WorkspaceRightPanelSpoilerPresentation(ownerID: sceneOwnerID)
         visualHistory = WorkspacePassiveVisualHistoryPresentation(ownerID: sceneOwnerID, bridge: databaseBridge)
         if let panelRegistry, let panelBacking {
             panelVisibility = panelRegistry.makeOwner(ownerID: sceneOwnerID, primaryBacking: panelBacking)
@@ -79,7 +81,6 @@ package struct WorkspaceSidebarSceneScope: ViewModifier {
     @State private var presentation = WorkspaceSidebarPresentation()
     @State private var panelWidths = WorkspacePanelWidthPresentation()
     @State private var consolePlacement = WorkspaceConsolePlacementPresentation()
-    @State private var rightPanelSpoilers = WorkspaceRightPanelSpoilerPresentation()
     @StateObject private var textPoolOwner: PassiveTextPoolSceneOwner
     private let actionState: AppState?
 
@@ -107,7 +108,7 @@ package struct WorkspaceSidebarSceneScope: ViewModifier {
             .environment(presentation)
             .environment(panelWidths)
             .environment(consolePlacement)
-            .environment(rightPanelSpoilers)
+            .environment(textPoolOwner.rightPanelSpoilers)
             .environment(textPoolOwner.renderedRows)
             .environment(textPoolOwner.visualHistory)
             .environment(textPoolOwner.panelVisibility)
