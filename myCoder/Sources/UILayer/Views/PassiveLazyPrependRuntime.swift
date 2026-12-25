@@ -126,6 +126,17 @@ package final class PassiveLazyPrependRuntime {
         return id
     }
 
+    /// - Input: exact direct-page request and expected pre-apply arm state.
+    /// - Output: actual native ownership, not the older hook's stock-suppression bit.
+    /// - What: a revoked or moved-by-one-pixel reservation cannot authorize canonical apply.
+    /// - Dependencies: current local marker, same source and no competing stock anchor.
+    package func hasExactDirectPage(_ id: UUID, armed: Bool) -> Bool {
+        guard let current = page, current.id == id, current.resident == nil, current.armed == armed,
+              current.publication == nil, current.sourceRevision == nil, desired == current.old,
+              isTimely(current), let ledger, noLiveStockAnchor() else { return false }
+        return oldPositionStillCurrent(current, ledger: ledger)
+    }
+
     /// - Input: actual currently published structural window and user request to reveal older resident turns.
     /// - Output: locally committed typed window and one native reservation; nil when uncertain.
     /// - What: use same raw/source and real visible away anchor; no ordinary page hook or DB read.
@@ -306,7 +317,7 @@ package final class PassiveLazyPrependRuntime {
     private func oldPositionStillCurrent(_ current: Page, ledger: PassiveChatRemountLedger) -> Bool {
         let old = current.anchor
         guard let now = registry.sample(rowID: old.rowID, stamp: current.old.stamp, ledger: ledger),
-              sameAttachment(now, old), now.markerID == old.markerID, !now.isAtPhysicalBottom else { return false }
+              now.hasSameAttachment(as: old), now.markerID == old.markerID, !now.isAtPhysicalBottom else { return false }
         let pixel = 1 / old.scale
         return abs(now.offsetY - old.offsetY) < pixel && abs(now.viewportY - old.viewportY) < pixel
             && abs(now.rowHeight - old.rowHeight) < pixel
@@ -339,7 +350,7 @@ package final class PassiveLazyPrependRuntime {
         }
         let old = current.anchor
         guard let now = registry.sample(rowID: old.rowID, stamp: publication.stamp, ledger: ledger) else { return }
-        guard sameAttachment(now, old), !now.isAtPhysicalBottom else {
+        guard now.hasSameAttachment(as: old), !now.isAtPhysicalBottom else {
             cancelPage()
             return
         }
@@ -362,7 +373,7 @@ package final class PassiveLazyPrependRuntime {
             }
             let confirmed = registry.sample(rowID: old.rowID, stamp: publication.stamp, ledger: ledger)
             cancelPage(residentAccepted: confirmed.map {
-                sameAttachment($0, old) && !$0.isAtPhysicalBottom && abs($0.viewportY - old.viewportY) < pixel
+                $0.hasSameAttachment(as: old) && !$0.isAtPhysicalBottom && abs($0.viewportY - old.viewportY) < pixel
             } == true)
             return
         }
@@ -370,16 +381,6 @@ package final class PassiveLazyPrependRuntime {
         if abs(delta) >= pixel, target.isFinite, target >= 0, now.maxOffsetY - target >= pixel {
             _ = registry.scroll(sample: now, targetOffset: target, ledger: ledger)
         }
-    }
-
-    /// - Input: two native scalar samples from the exact known panel.
-    /// - Output: true for same local attachment/scale/viewport extent.
-    /// - What: no cross-window, remount, or resized viewport correction.
-    /// - Dependencies: remount lease and native mapping.
-    private func sameAttachment(_ lhs: PassiveLazyNativeRowSample, _ rhs: PassiveLazyNativeRowSample) -> Bool {
-        lhs.lease == rhs.lease && lhs.mapping == rhs.mapping
-            && lhs.scale == rhs.scale && lhs.scale.isFinite && lhs.scale > 0
-            && lhs.viewportHeight == rhs.viewportHeight
     }
 
     /// - Input: current read-only stock bridge compensation lifetime.

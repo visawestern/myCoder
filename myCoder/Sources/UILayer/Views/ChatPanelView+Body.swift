@@ -143,7 +143,10 @@ extension ChatPanelView {
                 }
                 notePassiveStructuralInteraction(notifyOrdinary: false)
             },
-            onUserScrollSettled: structuralStamp == nil ? nil : { sampleStructuralIdleViewport() }))
+            onUserScrollSettled: {
+                if structuralStamp != nil { sampleStructuralIdleViewport() }
+                else { _ = requestOrdinaryLatestTenPage() }
+            }))
         .background(
             // Live scroll diagnostics: the probe climbs to the
             // enclosing NSScrollView and registers it with the
@@ -206,28 +209,6 @@ extension ChatPanelView {
               scope.projectRoot.utf8.elementsEqual(capture.projectRoot.utf8),
               scope.hydrationVisitID == messageStore.partsHydrationVisitID else { return nil }
         return services.visibleProseOpeningTiming.bind(owner: scope.owner, projectRoot: scope.projectRoot)
-    }
-
-    /// Индикатор загрузки ленты (строка сверху, пока читается база).
-    /// - Input: нет (состояние читается из стора).
-    /// - Output: индикатор или пусто.
-    /// - What: общий вид для обоих стеков ленты.
-    /// - Dependencies: `ChatLoadingIndicatorLogic`.
-    @ViewBuilder
-    package var feedLoadingIndicator: some View {
-        if ChatLoadingIndicatorLogic.presentation(
-            isLoading: messageStore.isLoadingMessages,
-            messageCount: messageStore.messages.count
-        ) == .inline {
-            HStack(spacing: 8) {
-                Spacer()
-                ProgressView().scaleEffect(0.8)
-                Text(L.t(AppLocalizationKey.locLoadingMessages))
-                    .interfaceFont(size: 12)
-                    .foregroundColor(Color.mimo.textMuted)
-                Spacer()
-            }.padding(.vertical, 8)
-        }
     }
 
     /// Содержимое ленты: строки, индикатор генерации, якорь низа, пробник.
@@ -378,40 +359,10 @@ extension ChatPanelView {
                 })
                 observeLazyStructuralPublication(lazyPrepend, proxy: proxy)
             }
-            .onAppear {
-                // Вложения пишутся в черновик тем же путём, что и
-                // текст: каждое изменение стора — сразу в БД.
-                attachmentStore.onChange = { saveDraftImmediately() }
-                installComposerInputObserver()
-                installScrollWheelMonitor()
-                scrollToBottomOnAppear(proxy: proxy)
-                applyPendingMessageFocus(proxy: proxy)
-                ChatScrollBridge.shared.registerAnchorJumper { id, anchor in
-                    // Переход по якорю — уход от низа (C9).
-                    releaseTailFollow()
-                    notePassiveStructuralInteraction(lazyNavigationTargetID: id)
-                    if requestStructuralNavigation(targetID: id, intent: .bridge(anchor), proxy: proxy) { return }
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        proxy.scrollTo(id, anchor: anchor)
-                    }
-                }
-                // Рост документа / сжатие вьюпорта: пока follow
-                // включён, низ остаётся на месте (C2).
-                ChatScrollBridge.shared.onGeometryChange = {
-                    followTailOnContentGrowth()
-                }
-                // W1: вставка старой страницы сверху не двигает
-                // видимые строки.
-                installWindowHooks()
-                // Один AppKit-наблюдатель вместо трёх
-                // GeometryReader-preferences на каждый кадр.
-                ChatScrollBridge.shared.onScroll = { snapshot in
-                    applyScrollSnapshot(snapshot, proxy: proxy)
-                }
-                applyScrollSnapshot(ChatScrollBridge.shared.currentSnapshot(), proxy: proxy)
-                if let lazyPrepend { observeLazyStructuralPublication(lazyPrepend, proxy: proxy) }
-            }
+            .onAppear { installOrdinaryScrollLifecycle(lazyPrepend: lazyPrepend, proxy: proxy) }
+            .onChange(of: ordinaryLatestTenOwnerKey) { _, _ in revokeOrdinaryLatestTenRead() }
             .onDisappear {
+                revokeOrdinaryLatestTenRead(expectedStamp: lazyPrepend?.stamp)
                 passiveStructuralRuntime.disappear(expectedOwner: structuralOwner)
                 if let ordinaryScope { passiveOrdinaryPrepend.leave(expectedScope: ordinaryScope) }
                 if let lazyPrepend {
@@ -444,4 +395,45 @@ extension ChatPanelView {
                 .padding(.trailing, 12)
             }
     }
+
+    /// - Input: actual ordinary mounted scroll reader and current lazy publication.
+    /// - Output: original local scroll, composer, wheel and navigation observers installed.
+    /// - What: no new correction or tail-following policy; keep the mount's
+    ///   existing callbacks together outside the modifier type-check chain.
+    /// - Dependencies: existing ordinary scroll bridge and composer/window hooks.
+    private func installOrdinaryScrollLifecycle(lazyPrepend: PassiveLazyPrependRuntime.Publication?,
+                                                proxy: ScrollViewProxy) {
+        // Вложения пишутся в черновик тем же путём, что и
+        // текст: каждое изменение стора — сразу в БД.
+        attachmentStore.onChange = { saveDraftImmediately() }
+        installComposerInputObserver()
+        installScrollWheelMonitor()
+        scrollToBottomOnAppear(proxy: proxy)
+        applyPendingMessageFocus(proxy: proxy)
+        ChatScrollBridge.shared.registerAnchorJumper { id, anchor in
+            // Переход по якорю — уход от низа (C9).
+            releaseTailFollow()
+            notePassiveStructuralInteraction(lazyNavigationTargetID: id)
+            if requestStructuralNavigation(targetID: id, intent: .bridge(anchor), proxy: proxy) { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                proxy.scrollTo(id, anchor: anchor)
+            }
+        }
+        // Рост документа / сжатие вьюпорта: пока follow
+        // включён, низ остаётся на месте (C2).
+        ChatScrollBridge.shared.onGeometryChange = {
+            followTailOnContentGrowth()
+        }
+        // W1: вставка старой страницы сверху не двигает
+        // видимые строки.
+        installWindowHooks()
+        // Один AppKit-наблюдатель вместо трёх
+        // GeometryReader-preferences на каждый кадр.
+        ChatScrollBridge.shared.onScroll = { snapshot in
+            applyScrollSnapshot(snapshot, proxy: proxy)
+        }
+        applyScrollSnapshot(ChatScrollBridge.shared.currentSnapshot(), proxy: proxy)
+        if let lazyPrepend { observeLazyStructuralPublication(lazyPrepend, proxy: proxy) }
+    }
+
 }

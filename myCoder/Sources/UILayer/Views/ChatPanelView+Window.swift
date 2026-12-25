@@ -6,6 +6,28 @@ import AppKit
 /// прокрутке вверх, вставка сверху не двигает видимые строки, а при возврате
 /// к низу голова ленты снова срезается (`MessageStore.prune`).
 extension ChatPanelView {
+    /// Индикатор загрузки ленты (строка сверху, пока читается база).
+    /// - Input: нет (состояние читается из стора).
+    /// - Output: индикатор или пусто.
+    /// - What: общий вид для обоих стеков ленты.
+    /// - Dependencies: `ChatLoadingIndicatorLogic`.
+    @ViewBuilder
+    package var feedLoadingIndicator: some View {
+        if ChatLoadingIndicatorLogic.presentation(
+            isLoading: messageStore.isLoadingMessages,
+            messageCount: messageStore.messages.count
+        ) == .inline {
+            HStack(spacing: 8) {
+                Spacer()
+                ProgressView().scaleEffect(0.8)
+                Text(L.t(AppLocalizationKey.locLoadingMessages))
+                    .interfaceFont(size: 12)
+                    .foregroundColor(Color.mimo.textMuted)
+                Spacer()
+            }.padding(.vertical, 8)
+        }
+    }
+
     /// Подключить ленту к якорю вставки сверху.
     ///
     /// - Input: нет.
@@ -48,6 +70,9 @@ extension ChatPanelView {
             isLoading: messageStore.isLoadingOlder || messageStore.isPagingOlder || passiveLazyPrepend.hasPendingPage,
             isFollowing: isChatBottomVisible
         ) else { return }
+        // An eligible exact latest-ten gap is requested by this scene's
+        // genuine wheel/settled input, not a shared/layout-only snapshot.
+        guard !shouldDeferOrdinaryLatestTenAutomaticPaging else { return }
         loadOlderPage()
     }
 
@@ -59,6 +84,7 @@ extension ChatPanelView {
     ///   лентой у самого верха сам служит сигналом.
     /// - Dependencies: `ChatWindowLogic.shouldLoadOlderOnWheel`.
     package func loadOlderOnWheelIfNeeded(_ event: NSEvent) {
+        if requestOrdinaryLatestTenPage(event: event) { return }
         let bridge = ChatScrollBridge.shared
         guard bridge.isEventOverChat(event) else { return }
         let snapshot = bridge.currentSnapshot()
@@ -83,6 +109,7 @@ extension ChatPanelView {
     /// - Dependencies: `MessageStore.loadOlderFromDatabaseInBackground`,
     ///   `loadHistory`.
     package func loadOlderPage() {
+        guard ordinaryLatestTenPending == nil else { return }
         if revealStructuralOlderRows() { return }
         guard let sessionID = messageStore.currentSessionID,
               !messageStore.messages.isEmpty,
