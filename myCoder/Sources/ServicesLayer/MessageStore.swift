@@ -287,8 +287,12 @@ package class MessageStore: ObservableObject {
         }
         let loaded = visibleTotalMessageCount
         guard loaded > 0 else { return true }
-        let total = max(loaded, dbBridge.messageCount(sessionId: key))
-        let eager = ChatScrollLogic.usesEagerFeedStack(totalMessageCount: total)
+        // The old max(loaded, storedCount) can only increase the total.
+        // Once the local window already establishes a lazy stack (including
+        // the unknown total of a middle window), another SQLite COUNT cannot
+        // change that decision. Short tails still check the persisted count.
+        let eager = ChatScrollLogic.usesEagerFeedStack(totalMessageCount: loaded)
+            && ChatScrollLogic.usesEagerFeedStack(totalMessageCount: dbBridge.messageCount(sessionId: key))
         eagerStackDecision = (key, eager)
         return eager
     }
