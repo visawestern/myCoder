@@ -108,6 +108,7 @@ package final class PassiveStructuralPanelRuntime {
     package var readTask: Task<Void, Never>?
     package var pendingNavigation: PendingNavigation?
     package var idleDeadline = PassiveStructuralIdleDeadline()
+    var idleDiagnosticCapture: PassiveIdleDiagnosticCapture?
     private var idleEncounterDatabase: IdleDatabaseAuthority?
     package var idleTicket: PassiveStructuralIdleDeadline.Ticket?
     package var idleAuthority: IdleAuthority?
@@ -132,6 +133,7 @@ package final class PassiveStructuralPanelRuntime {
     /// - Dependencies: local anchor controller and read task.
     package func enter(_ next: Scope?) {
         guard scope != next else { return }
+        idleDiagnosticCapture = nil
         cancelRead()
         cancelIdle(keepEncounters: false)
         anchor.invalidateFrames()
@@ -167,6 +169,7 @@ package final class PassiveStructuralPanelRuntime {
     /// - What: invalidate unacknowledged geometry and delayed navigation on same-ID data updates.
     /// - Dependencies: local publication state and cancellation.
     package func sourceChanged() {
+        idleDiagnosticCapture = nil
         interactionID = UUID()
         cancelRead()
         sourceRevision = UUID()
@@ -394,6 +397,7 @@ package final class PassiveStructuralPanelRuntime {
         idleReadTask = nil
         idleTicket = ticket
         idleAuthority = authority
+        idleDiagnosticCapture?.recordArm(ticketID: ticket.id, due: ticket.due, groupCount: ticket.groupIDs.count)
         idleWakeTask = Task { @MainActor [weak self] in
             do { try await ContinuousClock().sleep(until: ticket.due) }
             catch { return }

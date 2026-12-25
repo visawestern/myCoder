@@ -56,6 +56,7 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
     @Environment(\.passiveTextPoolOwnerID) private var passivePoolOwnerID
     @Environment(\.passiveTextPoolReturnAuthorization) private var passivePoolReturnAuthorization
     @Environment(\.passiveTextPoolRowReceipt) private var passiveRowReceipt
+    @Environment(\.passiveVisibleProseRowTicket) private var proseTimingTicket
 
     private var scopedRowReceipt: PassiveTextPoolRowReceipt? {
         guard let passiveRowReceipt, let passivePoolOwnerID,
@@ -108,6 +109,7 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
             cached = pool?.dequeue(key: renderKey, owner: passivePoolOwnerID)
         }
         let textView = cached ?? PathClickTextView()
+        textView.clearProseTiming()
         textView.renderPoolKey = renderKey
         textView.renderPool = pool
         textView.renderPoolOwnerID = passivePoolOwnerID
@@ -145,6 +147,14 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
     /// - Dependencies: `MarkdownAttributedStringBuilder`, `FileOpenMenuCoordinator`.
     package func updateNSView(_ textView: NSTextView, context: Context) {
         guard let pathView = textView as? PathClickTextView else { return }
+        if pathView.proseTimingTicket != nil { pathView.clearProseTiming() }
+        defer {
+            if let ticket = proseTimingTicket, let timing = uiServices?.visibleProseOpeningTiming,
+               timing.accepts(ticket) {
+                pathView.proseTiming = timing
+                pathView.proseTimingTicket = ticket
+            }
+        }
         pathView.menuCoordinator = context.coordinator
         // The current frame can update without replacing its attributed content.
         // Missing or inconsistent scope must not retain a previous row receipt.
@@ -280,8 +290,9 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
     /// - What: Строка покидает дерево (LazyVStack уничтожил её): возвращаем view в пул для повторного использования. Сначала отцепляем, чтобы пул гарантированно принял его (защита от повторного родительства).
     /// - Dependencies: `NSTextView`, `FileOpenMenuCoordinator`, `PathClickTextView`, `PathClickTextView.renderPool`
     package static func dismantleNSView(_ nsView: NSTextView, coordinator: FileOpenMenuCoordinator) {
-        guard let textView = nsView as? PathClickTextView,
-              let key = textView.renderPoolKey else { return }
+        guard let textView = nsView as? PathClickTextView else { return }
+        textView.clearProseTiming()
+        guard let key = textView.renderPoolKey else { return }
         textView.removeFromSuperview()
         if let authorization = textView.renderPoolReturnAuthorization {
             guard authorization.ownerID == textView.renderPoolOwnerID else { return }
@@ -296,6 +307,25 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
 
 package final class PathClickTextView: NSTextView, NSTextViewDelegate {
     package weak var menuCoordinator: FileOpenMenuCoordinator?
+    package weak var proseTiming: PassiveVisibleProseOpeningTiming?
+    package var proseTimingTicket: PassiveVisibleProseOpeningTiming.RowTicket?
+
+    /// - Input: actual native dirty rect.
+    /// - Output: original AppKit draw and optional one-shot sample.
+    /// - What: no timing work on ordinary repeat draws after the ticket settles.
+    /// - Dependencies: AppKit draw and exact scene-owned prose timing.
+    package override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let ticket = proseTimingTicket, let timing = proseTiming else { return }
+        guard timing.accepts(ticket) else {
+            clearProseTiming()
+            return
+        }
+        if PassiveVisibleProseDraw.containsVisibleGlyph(self, dirtyRect: dirtyRect) {
+            timing.recordVisibleProse(ticket)
+            clearProseTiming()
+        }
+    }
     /// Ключ пула рендера (профиль attributed-строки): нужен, чтобы вернуть
     /// view в `RenderedTextViewPool` из статического `dismantleNSView`.
     package var renderPoolKey: MarkdownAttributedStringBuilder.RenderKey?

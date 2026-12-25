@@ -104,7 +104,7 @@ package struct ProjectlessChatRow: View {
         // Вся строка — единый VListItem: аватарка внутри кнопки выбора,
         // кнопка пина — оверлей поверх (owner report 2026-12-06).
         ZStack(alignment: .trailing) {
-            Button(action: { appState.selectSession(node.session) }) {
+            Button(action: { appState.selectSessionMeasuringVisibleProse(node.session) }) {
                 HStack(spacing: 8) {
                     ZStack {
                         Circle()
@@ -268,7 +268,7 @@ package struct SessionTaskRow: View {
                     onCancel: { isRenaming = false }
                 )
             } else {
-                Button(action: { appState.selectSession(session) }) {
+                Button(action: { appState.selectSessionMeasuringVisibleProse(session) }) {
                     HStack(spacing: 8) {
                         // Color indicator strip (only for selected) — внутри
                         // кнопки, чтобы клик по полосе тоже выбирал чат.
@@ -446,7 +446,7 @@ package struct SubagentSidebarRow: View {
     }
 
     package var body: some View {
-        Button(action: { appState.selectSession(session) }) {
+        Button(action: { appState.selectSessionMeasuringVisibleProse(session) }) {
             HStack(spacing: 6) {
                 Image(systemName: statusIcon)
                     .interfaceFont(size: 9, weight: .semibold)

@@ -103,12 +103,13 @@ extension ChatPanelView {
         let geometryStamp = structuralStamp ?? ordinaryPrepend?.stamp
         let localController: PassiveEagerRevealAnchorController? = structuralStamp != nil ? passiveStructuralRuntime.anchor
             : ordinaryPrepend.map { _ in passiveOrdinaryPrepend.geometry.controller }
+        let timingTicket = visibleProseOpeningTicket(capture: passiveCapture)
         let remountScope = PassiveChatRemountLedger.Scope(
             sceneID: passiveScrollSceneID, chatID: passiveCapture.chatID,
             projectRoot: passiveCapture.projectRoot)
         return ScrollView {
             chatFeedStack(feed: feed, passiveCapture: passiveCapture, structuralStamp: structuralStamp,
-                          ordinaryStamp: ordinaryPrepend?.stamp)
+                          ordinaryStamp: ordinaryPrepend?.stamp, proseOpeningTicket: timingTicket)
                 .background(PassiveChatRemountMarker(ledger: passiveScrollRemountLedger, scope: remountScope,
                     revealController: localController, revealOwner: geometryStamp?.owner,
                     onViewportTransition: structuralStamp == nil ? nil : { sampleStructuralIdleViewport() })
@@ -124,6 +125,9 @@ extension ChatPanelView {
             allowsInitialTailPlacement: isChatBottomVisible && !scrollTracking.releasedByLiveOffset,
             priorNativeTailEligible: passiveScrollRemountLedger.allowsInitialTail(for: remountScope),
             onUserScroll: {
+                if let timingTicket {
+                    passiveStructuralUIServices?.visibleProseOpeningTiming.cancel(intentID: timingTicket.intentID)
+                }
                 if let ordinaryPrepend { passiveOrdinaryPrepend.noteInteraction(expectedScope: ordinaryPrepend.scope) }
                 notePassiveStructuralInteraction(notifyOrdinary: false)
             },
@@ -151,15 +155,42 @@ extension ChatPanelView {
     /// - Dependencies: `MessageRow`, `ChatScrollProbe`,
     ///   `MessageStore.visibleUsesEagerFeedStack`.
     package func chatFeedStack(feed: ChatFeedSnapshot, passiveCapture: PassiveChatDisplayCapture,
-                               structuralStamp: StructuralStamp?, ordinaryStamp: StructuralStamp? = nil) -> some View {
+                               structuralStamp: StructuralStamp?, ordinaryStamp: StructuralStamp? = nil,
+                               proseOpeningTicket: PassiveVisibleProseOpeningTiming.Ticket? = nil) -> some View {
         PassiveChatFeedSurface.makeStack(
             usesEagerStack: messageStore.visibleUsesEagerFeedStack,
             viewportHeight: chatViewportHeight,
             capture: passiveCapture,
             boundOwner: structuralStamp.map { .init(owner: $0.owner, projectRoot: $0.projectRoot) },
             loadingIndicator: { feedLoadingIndicator },
-            rows: { feedContent(feed: feed, passiveCapture: passiveCapture, structuralStamp: structuralStamp ?? ordinaryStamp) }
+            rows: { feedContent(feed: feed, passiveCapture: passiveCapture,
+                                structuralStamp: structuralStamp ?? ordinaryStamp, proseOpeningTicket: proseOpeningTicket) }
         )
+        .onDisappear {
+            if let proseOpeningTicket {
+                passiveStructuralUIServices?.visibleProseOpeningTiming.cancel(intentID: proseOpeningTicket.intentID)
+            }
+        }
+    }
+
+    /// - Input: ordinary immutable feed's matching live capture.
+    /// - Output: scene-owned measurement ticket or nil, without layout changes.
+    /// - What: bind only the current selected actual feed before its native draw.
+    /// - Dependencies: existing scene, display scope and UI-only timer.
+    private func visibleProseOpeningTicket(
+        capture: PassiveChatDisplayCapture
+    ) -> PassiveVisibleProseOpeningTiming.Ticket? {
+        guard let scene = passiveScrollSceneID,
+              let services = passiveStructuralUIServices, services === appState.uiServices,
+              services.visibleProseOpeningTiming.hasPendingIntent,
+              let chatID = capture.confirmedChatID(chatID: messageStore.currentSessionID,
+                                                  projectRoot: appState.toolWorkingDirectory),
+              appState.selectedSession?.id.utf8.elementsEqual(chatID.utf8) == true,
+              let scope = passiveStructuralRuntime.scope, scope.owner.windowID == scene,
+              scope.owner.chatID.utf8.elementsEqual(chatID.utf8),
+              scope.projectRoot.utf8.elementsEqual(capture.projectRoot.utf8),
+              scope.hydrationVisitID == messageStore.partsHydrationVisitID else { return nil }
+        return services.visibleProseOpeningTiming.bind(owner: scope.owner, projectRoot: scope.projectRoot)
     }
 
     /// Индикатор загрузки ленты (строка сверху, пока читается база).
@@ -191,10 +222,11 @@ extension ChatPanelView {
     /// - Dependencies: `MessageRow`, `ChatScrollProbe`.
     @ViewBuilder
     package func feedContent(feed: ChatFeedSnapshot, passiveCapture: PassiveChatDisplayCapture,
-                             structuralStamp: StructuralStamp?) -> some View {
+                             structuralStamp: StructuralStamp?,
+                             proseOpeningTicket: PassiveVisibleProseOpeningTiming.Ticket? = nil) -> some View {
         let hydration = visiblePartsHydration
         PassiveChatFeedSurface.makeRows(
-            feed: feed, frameStamp: structuralStamp,
+            feed: feed, frameStamp: structuralStamp, proseOpeningTicket: proseOpeningTicket,
             confirmedChatID: {
                 passiveCapture.confirmedChatID(
                     chatID: messageStore.currentSessionID, projectRoot: appState.toolWorkingDirectory)

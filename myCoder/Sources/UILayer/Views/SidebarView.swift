@@ -108,6 +108,9 @@ package struct SidebarView: View {
                 }
             }
             
+            if appState.uiServices.visibleProseOpeningTiming.isEnabled {
+                PassiveVisibleProseTimingReadout(timing: appState.uiServices.visibleProseOpeningTiming)
+            }
             SidebarFooterView()
         }
         .background(Color.mimo.backgroundAlt)

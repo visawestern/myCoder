@@ -36,6 +36,7 @@ package enum PassiveChatFeedSurface {
     package static func makeRows<Row: View & Equatable, Separator: View>(
         feed: ChatFeedSnapshot,
         frameStamp: PassiveEagerRevealAnchorController.Stamp?,
+        proseOpeningTicket: PassiveVisibleProseOpeningTiming.Ticket? = nil,
         confirmedChatID: @escaping () -> String?,
         separator: @escaping (String) -> Separator,
         row: @escaping (Message, Int?) -> Row
@@ -48,7 +49,7 @@ package enum PassiveChatFeedSurface {
             row(message, feed.pairKeys[message.id])
                 .equatable()
                 .modifier(PassiveTextPoolRowScope(
-                    chatID: confirmedChatID(), messageID: message.id))
+                    chatID: confirmedChatID(), messageID: message.id, proseOpeningTicket: proseOpeningTicket))
                 .id(message.id)
                 .chatRowFrameReporter(
                     id: message.id,

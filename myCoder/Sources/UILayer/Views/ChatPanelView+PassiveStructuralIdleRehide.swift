@@ -132,11 +132,13 @@ extension ChatPanelView {
               let request = PassiveStructuralSpanReceipt.capture(
                 raw: raw, displayed: displayed, owner: sample.scope.owner,
                 projectRoot: sample.scope.projectRoot, revision: runtime.sourceRevision,
-                protectedIDs: rawProtection.union(sample.local.visibleIDs)),
-              let authorized = runtime.idleDeadline.take(
-                ticket: ticket, publication: sample.authority.publication,
-                eligibleGroupIDs: sample.eligibleGroups, isAtPhysicalBottom: true,
-                now: ContinuousClock().now) else { return }
+                protectedIDs: rawProtection.union(sample.local.visibleIDs)) else { return }
+        let claimNow = ContinuousClock().now
+        guard let authorized = runtime.idleDeadline.take(
+            ticket: ticket, publication: sample.authority.publication,
+            eligibleGroupIDs: sample.eligibleGroups, isAtPhysicalBottom: true, now: claimNow) else { return }
+        runtime.idleDiagnosticCapture?.recordClaim(ticketID: ticket.id, now: claimNow,
+                                                   groupCount: authorized.count)
 
         let bridge = appState.databaseBridge
         guard oldAuthority.database.matches(bridge) else {
@@ -264,6 +266,7 @@ extension ChatPanelView {
         runtime.pendingIdlePoolRelease = .init(stamp: stamp, removedDisplayIDs: removedIDs,
                                                panelInteractionID: sample.authority.panelInteractionID,
                                                oldAuthority: sample.authority)
+        runtime.idleDiagnosticCapture?.recordPrepared(correctionRevision: stamp.revision, hiddenRows: removedCount)
         passiveStructuralPublicationPulse = UUID()
     }
 
@@ -304,6 +307,7 @@ extension ChatPanelView {
     ///   Already-live or later-returned layouts are not promised to be freed.
     /// - Dependencies: fresh viewport receipt and exact pool authorization overload.
     package func releaseAcknowledgedIdleRows(_ release: PassiveStructuralPanelRuntime.IdlePoolRelease) {
+        passiveStructuralRuntime.idleDiagnosticCapture?.recordAcknowledged(correctionRevision: release.stamp.revision)
         guard let first = releaseDetachedIdleRowsIfCurrent(release) else { return }
         DispatchQueue.main.async {
             _ = releaseDetachedIdleRowsIfCurrent(release, requiredViewport: first.viewport)
@@ -358,8 +362,25 @@ extension ChatPanelView {
               let pool = passiveStructuralUIServices?.textViewPool,
               let authorization = passiveStructuralPoolAuthorization,
               authorization.ownerID == release.stamp.owner.windowID else { return nil }
+        let diagnosticBefore = runtime.idleDiagnosticCapture?.wantsPoolCounts(correctionRevision: release.stamp.revision) == true
+            ? idleDetachedDiagnosticCount(pool: pool, release: release) : nil
         let released = pool.releaseDetached(display: release.stamp.owner, authorizedMessageIDs: release.removedDisplayIDs,
                                            returnedAtOrBefore: ContinuousClock().now, authorization: authorization)
+        if let diagnosticBefore {
+            runtime.idleDiagnosticCapture?.recordRelease(correctionRevision: release.stamp.revision,
+                before: diagnosticBefore, after: idleDetachedDiagnosticCount(pool: pool, release: release), released: released)
+        }
         return (local, released)
+    }
+
+    /// - Input: existing authorized passive release and its actual native pool.
+    /// - Output: detached entry count for exactly those owner/row receipts.
+    /// - What: opt-in diagnostics only; no payload, mounted view or RAM estimate.
+    /// - Dependencies: existing byte-exact pool occupancy.
+    private func idleDetachedDiagnosticCount(pool: RenderedTextViewPool,
+                                            release: PassiveStructuralPanelRuntime.IdlePoolRelease) -> Int {
+        release.removedDisplayIDs.reduce(0) { count, id in
+            count + pool.occupancy(receipt: .init(display: release.stamp.owner, messageID: id))
+        }
     }
 }

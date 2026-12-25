@@ -11,7 +11,7 @@ extension ChatPanelView {
     /// - What: высота панели нужна только для потолка роста поля ввода.
     /// - Dependencies: `browserMinimapOverlay`.
     package func chatPanelChrome<Content: View>(_ content: Content) -> some View {
-        content
+        let chrome = content
             .background(Color.mimo.background)
             // Высота панели нужна только для потолка роста поля ввода
             // (`ComposerHeightLogic`). Пробник живёт в background и не участвует
@@ -26,6 +26,7 @@ extension ChatPanelView {
             .overlay(alignment: .bottomTrailing) {
                 browserMinimapOverlay
             }
+        return idleDiagnosticChrome(chrome)
     }
 
     /// - Input: нет.

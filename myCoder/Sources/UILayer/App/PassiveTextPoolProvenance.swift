@@ -51,6 +51,10 @@ private struct PassiveChatDisplayOwnerKey: EnvironmentKey {
     static let defaultValue: ChatTurnDisplayPolicy.Owner? = nil
 }
 
+private struct PassiveChatDisplayRootKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
 private struct PassiveTextPoolRowReceiptKey: EnvironmentKey {
     static let defaultValue: PassiveTextPoolRowReceipt? = nil
 }
@@ -59,6 +63,11 @@ extension EnvironmentValues {
     package var passiveChatDisplayOwner: ChatTurnDisplayPolicy.Owner? {
         get { self[PassiveChatDisplayOwnerKey.self] }
         set { self[PassiveChatDisplayOwnerKey.self] = newValue }
+    }
+
+    package var passiveChatDisplayRoot: String? {
+        get { self[PassiveChatDisplayRootKey.self] }
+        set { self[PassiveChatDisplayRootKey.self] = newValue }
     }
 
     package var passiveTextPoolRowReceipt: PassiveTextPoolRowReceipt? {
@@ -126,6 +135,7 @@ package struct PassiveChatDisplayScope: ViewModifier {
         let current = currentOwner(descriptor)
         content
             .environment(\.passiveChatDisplayOwner, current)
+            .environment(\.passiveChatDisplayRoot, current == nil ? nil : descriptor.projectRoot)
             .onAppear { refresh(descriptor) }
             .onChange(of: descriptor) { _, next in refresh(next) }
             .onDisappear { stamp = nil }
@@ -168,6 +178,8 @@ package struct PassiveChatDisplayScope: ViewModifier {
 package struct PassiveTextPoolRowScope: ViewModifier {
     @Environment(\.passiveTextPoolOwnerID) private var sceneID
     @Environment(\.passiveChatDisplayOwner) private var display
+    @Environment(\.passiveChatDisplayRoot) private var actualDisplayRoot
+    private let openingTiming: PassiveVisibleProseOpeningTiming.Ticket?
     private let chatID: String?
     private let messageID: String
 
@@ -175,9 +187,11 @@ package struct PassiveTextPoolRowScope: ViewModifier {
     /// - Output: a passive row environment modifier.
     /// - What: does not alter row identity, data or navigation.
     /// - Dependencies: none.
-    package init(chatID: String?, messageID: String) {
+    package init(chatID: String?, messageID: String,
+                 proseOpeningTicket: PassiveVisibleProseOpeningTiming.Ticket? = nil) {
         self.chatID = chatID
         self.messageID = messageID
+        self.openingTiming = proseOpeningTicket
     }
 
     /// - Input: existing row and current passive display stamp.
@@ -192,6 +206,17 @@ package struct PassiveTextPoolRowScope: ViewModifier {
         } else {
             receipt = nil
         }
+        let timing: PassiveVisibleProseOpeningTiming.RowTicket?
+        if let openingTiming, let chatID, openingTiming.owner.windowID == sceneID,
+           openingTiming.owner.chatID.utf8.elementsEqual(chatID.utf8), !messageID.isEmpty {
+            // This exact actual display receipt, including root, is distinct
+            // from the opening's panel visit token for short/lazy feeds.
+            timing = .init(opening: openingTiming, display: display,
+                           displayProjectRoot: actualDisplayRoot, messageID: messageID)
+        } else {
+            timing = nil
+        }
         return content.environment(\.passiveTextPoolRowReceipt, receipt)
+            .environment(\.passiveVisibleProseRowTicket, timing)
     }
 }

@@ -16,6 +16,8 @@ import Foundation
 package final class AppUIServices: Observable {
     /// Готовые текстовые view ленты с выполненной раскладкой.
     package let textViewPool: RenderedTextViewPool
+    package let visibleProseOpeningTiming = PassiveVisibleProseOpeningTiming(
+        enabled: ProcessInfo.processInfo.environment["MYCODER_QA_VISIBLE_PROSE_OPENING"] == "1")
     /// Кэш проверок здоровья MCP-серверов и лимит параллельных проверок.
     package let mcpHealth: MCPHealthSession
     /// Сессии мастера ТЗ по проектам окна.
