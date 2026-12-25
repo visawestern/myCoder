@@ -38,6 +38,8 @@ package struct ChatPanelView: View {
     @EnvironmentObject package var appState: AppState
     @Environment(\.chatExportWindowID) package var chatExportWindowID
     @Environment(\.passiveTextPoolOwnerID) package var passiveScrollSceneID
+    @Environment(\.workspacePassiveScrollHandle) private var workspacePassiveScrollHandle
+    @State private var passiveScrollScope = WorkspacePassiveScrollScope()
     @Environment(\.passiveTextPoolReturnAuthorization) package var passiveStructuralPoolAuthorization
     @Environment(AppUIServices.self) package var passiveStructuralUIServices: AppUIServices?
     @Environment(WorkspaceRenderedRowsPresentation.self) package var workspaceRenderedRows: WorkspaceRenderedRowsPresentation?
@@ -75,6 +77,7 @@ package struct ChatPanelView: View {
     @State package var passiveLazyStructural = PassiveLazyStructuralPanelRuntime()
     @State package var passiveStructuralPublicationPulse = UUID()
     @State package var passiveStructuralIdleWakeID: UUID?
+    @State package var passiveLazyIdleWakeID: UUID?
     /// Persistent content-space frames of loaded rows (merged, never replaced,
     /// so off-screen rows keep their last known position for the navigator).
     @State package var chatRowFrames: [String: CGRect] = [:]
@@ -146,6 +149,12 @@ package struct ChatPanelView: View {
     package let sseClient = SSEClient()
 
     private let didEvaluateFeedBody: ((String?) -> Void)?
+
+    /// A real scene must have its own matching handle. Only a direct mount
+    /// without either scene marker may explicitly retain the fixture fallback.
+    package var passiveScrollHandle: PassiveChatScrollHandle {
+        passiveScrollScope.resolve(sceneID: passiveScrollSceneID, injected: workspacePassiveScrollHandle)
+    }
 
     @MainActor
     package init(databaseBridge: DatabaseBridge, historyTurnPhases: TurnPhaseCenter? = nil) {
@@ -229,6 +238,9 @@ package struct ChatPanelView: View {
         }
         .onChange(of: passiveStructuralIdleWakeID) { _, wake in
             if let wake { handleStructuralIdleWake(wake) }
+        }
+        .onChange(of: passiveLazyIdleWakeID) { _, wake in
+            if let wake { handleLazyIdleWake(wake) }
         }
     }
 }

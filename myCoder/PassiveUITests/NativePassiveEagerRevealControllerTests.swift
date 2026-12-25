@@ -527,9 +527,16 @@ struct NativePassiveEagerRevealControllerTests {
         let host: NSView
         let window: NSWindow
 
-        init<V: View>(_ root: V) {
-            let frame = NSRect(x: -20_000, y: -20_000, width: 320,
+        init<V: View>(_ root: V, visibleOnScreen: Bool = false) {
+            let frame: NSRect
+            if visibleOnScreen, let screen = NSScreen.screens.first {
+                let area = screen.visibleFrame
+                frame = NSRect(x: area.midX - 160, y: area.midY - NativePassiveEagerRevealControllerTests.viewportHeight / 2,
+                               width: 320, height: NativePassiveEagerRevealControllerTests.viewportHeight)
+            } else {
+                frame = NSRect(x: -20_000, y: -20_000, width: 320,
                                height: NativePassiveEagerRevealControllerTests.viewportHeight)
+            }
             host = NSHostingView(rootView: root)
             host.frame = NSRect(origin: .zero, size: frame.size)
             window = FixtureWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -540,7 +547,10 @@ struct NativePassiveEagerRevealControllerTests {
             window.animationBehavior = .none
             window.contentView = host
             window.setFrameOrigin(frame.origin)
-            window.orderBack(nil)
+            // The normal fixture remains offscreen. Only the separate
+            // explicitly opt-in positive-window test passes true.
+            if visibleOnScreen { window.orderFrontRegardless() }
+            else { window.orderBack(nil) }
         }
 
         func close() {

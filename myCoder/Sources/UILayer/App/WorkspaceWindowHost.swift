@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import SwiftUI
 import MyCoderStorage
+import MyCoderServices
 
 /// Passive identity for detached TextKit entries. This is deliberately
 /// unrelated to chat selection, export or any active action destination.
@@ -34,6 +35,7 @@ extension EnvironmentValues {
 private final class PassiveTextPoolSceneOwner: ObservableObject {
     let ownerID: UUID
     let renderedRows: WorkspaceRenderedRowsPresentation
+    let scrollHandle: PassiveChatScrollHandle
     let rightPanelSpoilers: WorkspaceRightPanelSpoilerPresentation
     let visualHistory: WorkspacePassiveVisualHistoryPresentation
     let panelVisibility: WorkspacePanelVisibilityPresentation
@@ -49,6 +51,7 @@ private final class PassiveTextPoolSceneOwner: ObservableObject {
         let sceneOwnerID = sceneLease?.ownerID ?? UUID()
         ownerID = sceneOwnerID
         renderedRows = WorkspaceRenderedRowsPresentation(ownerID: sceneOwnerID)
+        scrollHandle = PassiveChatScrollHandle.scene(ownerID: sceneOwnerID)
         rightPanelSpoilers = WorkspaceRightPanelSpoilerPresentation(ownerID: sceneOwnerID)
         visualHistory = WorkspacePassiveVisualHistoryPresentation(ownerID: sceneOwnerID, bridge: databaseBridge)
         if let panelRegistry, let panelBacking {
@@ -114,6 +117,7 @@ package struct WorkspaceSidebarSceneScope: ViewModifier {
             .environment(textPoolOwner.panelVisibility)
             .environment(textPoolOwner.sceneSelection)
             .environment(\.passiveTextPoolOwnerID, textPoolOwner.ownerID)
+            .environment(\.workspacePassiveScrollHandle, textPoolOwner.scrollHandle)
             .environment(\.passiveTextPoolReturnAuthorization, textPoolOwner.returnAuthorization)
             .background {
                 WorkspacePanelVisibilityWindowAttachment(owner: textPoolOwner.panelVisibility,

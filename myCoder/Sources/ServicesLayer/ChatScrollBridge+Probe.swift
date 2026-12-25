@@ -48,6 +48,7 @@ package final class ChatScrollProbeView: NSView {
     private var attachmentEpoch = UUID()
     private var claim: UInt64?
     private var lease: UUID?
+    private weak var attachedBridge: ChatScrollBridge?
     private weak var attachedScroll: NSScrollView?
     private weak var attachedClip: NSClipView?
     private weak var attachedWindow: NSWindow?
@@ -60,14 +61,16 @@ package final class ChatScrollProbeView: NSView {
     func configure(_ next: ChatScrollPresentationCallbacks?) {
         guard !dismantled else { return }
         if (presentation != nil) != (next != nil) || presentation?.sceneID != next?.sceneID
-            || presentation?.owner !== next?.owner || presentation?.mountID != next?.mountID {
+            || presentation?.owner !== next?.owner || presentation?.mountID != next?.mountID
+            || presentation?.hasExplicitHandle != next?.hasExplicitHandle || presentation?.handle !== next?.handle {
             retireAttachment()
             claim = nil
         }
         presentation = next
-        if next != nil, claim == nil {
-            // Allocate before either native hierarchy's deferred attach.
-            claim = ChatScrollBridge.shared.reservePresentationClaim()
+        if let next, claim == nil {
+            // Allocate on the exact reader's bridge before either native
+            // hierarchy's deferred attach. A missing explicit handle fails closed.
+            claim = presentationBridge(next)?.reservePresentationClaim()
         }
         refreshAttachment()
     }
@@ -83,24 +86,37 @@ package final class ChatScrollProbeView: NSView {
         claim = nil
     }
 
+    /// - Input: actual reader's configured passive presentation.
+    /// - Output: its exact local bridge, explicit direct shared, or nil.
+    /// - What: a deallocated/unavailable explicit handle never falls back to shared.
+    /// - Dependencies: current weak handle and immutable scene.
+    private func presentationBridge(_ presentation: ChatScrollPresentationCallbacks) -> ChatScrollBridge? {
+        if presentation.hasExplicitHandle {
+            guard let handle = presentation.handle, handle.sceneID == presentation.sceneID else { return nil }
+            return handle.nativeBridge
+        }
+        return .shared
+    }
+
     /// - Input: a change to this exact probe's native hierarchy.
     /// - Output: existing ordinary native registration or explicit legacy attach.
     /// - What: another window's probe can neither replace callbacks nor reattach this one.
     /// - Dependencies: same actual native scroll/clip/window and exact lease.
     private func refreshAttachment() {
         guard !dismantled else { return }
-        let bridge = ChatScrollBridge.shared
         guard let presentation else {
-            if superview != nil { bridge.attach(from: self) }
+            if superview != nil { ChatScrollBridge.shared.attach(from: self) }
             return
         }
-        guard let claim, let window, let scroll = ChatScrollBridge.ownedScroll(from: self),
+        guard let bridge = presentationBridge(presentation), let claim,
+              let window, let scroll = ChatScrollBridge.ownedScroll(from: self),
               scroll.window === window, scroll.contentView.window === window else {
             if lease != nil { retireAttachment() }
             return
         }
         let clip = scroll.contentView
-        if let lease, attachedScroll === scroll, attachedClip === clip, attachedWindow === window {
+        if let lease, attachedBridge === bridge, attachedScroll === scroll,
+           attachedClip === clip, attachedWindow === window {
             // Refusal means a newer native probe owns this scroll. Do not mint
             // a new lease on an old probe's ordinary layout refresh.
             bridge.updatePresentation(lease: lease, probe: self, scroll: scroll, callbacks: presentation)
@@ -109,6 +125,7 @@ package final class ChatScrollProbeView: NSView {
         retireAttachment()
         let nextLease = UUID()
         lease = nextLease
+        attachedBridge = bridge
         attachedScroll = scroll
         attachedClip = clip
         attachedWindow = window
@@ -125,13 +142,15 @@ package final class ChatScrollProbeView: NSView {
     private func retireAttachment() {
         attachmentEpoch = UUID()
         let oldLease = lease
+        let oldBridge = attachedBridge
         let oldScroll = attachedScroll
         lease = nil
+        attachedBridge = nil
         attachedScroll = nil
         attachedClip = nil
         attachedWindow = nil
-        if let oldLease, let oldScroll {
-            ChatScrollBridge.shared.detachPresentation(lease: oldLease, probe: self, scroll: oldScroll)
+        if let oldLease, let oldBridge, let oldScroll {
+            oldBridge.detachPresentation(lease: oldLease, probe: self, scroll: oldScroll)
         }
     }
 

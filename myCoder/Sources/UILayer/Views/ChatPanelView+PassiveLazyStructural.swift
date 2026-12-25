@@ -74,17 +74,29 @@ extension ChatPanelView {
     ///   intersections are mandatory. No timer, cache release or scroll.
     /// - Dependencies: same-read lazy candidate and local native registry.
     package func sampleLazyIdleViewport() {
+        refreshLazyIdleObservation()
+        reconcileLazyIdleDeadline()
+    }
+
+    /// - Input: current actual lazy scene state.
+    /// - Output: current positive observation, independent of a scheduled wake.
+    /// - What: the wake can refresh native/store facts without rearming itself.
+    /// - Dependencies: exact current partial resident presentation.
+    func refreshLazyIdleObservation() {
         let runtime = passiveLazyStructural
         guard runtime.mayObserveIdleGeometry else {
             runtime.idleObservation.invalidate()
+            runtime.idleDeadline.invalidate()
             return
         }
         guard runtime.hasRevealedIdleRows else {
             runtime.idleObservation.clearCurrent()
+            runtime.idleDeadline.invalidate()
             return
         }
         guard lazyStructuralStillCurrent() else {
             runtime.idleObservation.invalidate()
+            runtime.idleDeadline.invalidate()
             return
         }
         runtime.observeIdleViewport(native: passiveLazyPrepend, ledger: passiveScrollRemountLedger)

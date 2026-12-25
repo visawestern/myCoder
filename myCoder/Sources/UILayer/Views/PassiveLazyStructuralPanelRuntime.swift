@@ -44,6 +44,7 @@ package final class PassiveLazyStructuralPanelRuntime {
     package var acknowledged: Publication?
     package let trim = PassiveLazyResidentTailTrim()
     let idleObservation = PassiveLazyIdleEncounterTracker()
+    let idleDeadline = PassiveLazyIdleDeadlineState()
     package var trimID: UUID?
     package var trimIssued = false
     package var reveal: PassiveLazyPrependRuntime.ResidentReveal?
@@ -91,10 +92,12 @@ package final class PassiveLazyStructuralPanelRuntime {
     func observeIdleViewport(native: PassiveLazyPrependRuntime, ledger: PassiveChatRemountLedger) {
         guard mayObserveIdleGeometry else {
             idleObservation.invalidate()
+            idleDeadline.invalidate()
             return
         }
         guard hasRevealedIdleRows else {
             idleObservation.clearCurrent()
+            idleDeadline.invalidate()
             return
         }
         guard let candidate, let window, let publication = acknowledged,
@@ -106,15 +109,22 @@ package final class PassiveLazyStructuralPanelRuntime {
               let viewport = native.registry.observedViewportReceipt(stamp: publication.stamp,
                   presentedIDs: publication.displayedIDs, ledger: ledger) else {
             idleObservation.invalidate()
+            idleDeadline.invalidate()
             return
         }
         idleObservation.record(window: window, baseline: candidate.window, publication: publication,
                                viewport: viewport, database: database)
+        if let previous = idleDeadline.request, idleObservation.current != previous.observation {
+            idleDeadline.invalidate()
+        }
     }
 
     /// - Input: actual local reading input/seek. - Output: revoke present idle observation.
     /// - What: no scroll command or operational mutation. - Dependencies: local interaction identity.
-    func noteIdleInput() { idleObservation.noteInput() }
+    func noteIdleInput() {
+        idleObservation.noteInput()
+        idleDeadline.invalidate()
+    }
 
     /// - Input: typed data-only same-read window and immutable current raw/owner/database provenance.
     /// - Output: one private candidate, never a displayed subset or native bottom claim.
@@ -136,7 +146,10 @@ package final class PassiveLazyStructuralPanelRuntime {
     /// - What: a full ordinary body is also a possible post-settle read source, not hidden authority.
     /// - Dependencies: exact owner/source/raw ID match and actual body stamp.
     package func recordPublication(_ publication: Publication?) -> Bool {
-        if desired?.stamp != publication?.stamp { idleObservation.clearCurrent() }
+        if desired?.stamp != publication?.stamp {
+            idleObservation.clearCurrent()
+            idleDeadline.invalidate()
+        }
         guard let publication else {
             desired = nil
             return false
@@ -217,6 +230,7 @@ package final class PassiveLazyStructuralPanelRuntime {
               acknowledged != nil, acknowledged == desired,
               let next = native.beginResidentReveal(window: previous, onCompletion: onCompletion) else { return false }
         idleObservation.clearCurrent()
+        idleDeadline.invalidate()
         clearObservation(native: native)
         previousRevealWindow = previous
         window = next.window
@@ -353,6 +367,7 @@ package final class PassiveLazyStructuralPanelRuntime {
     /// - Dependencies: exact trim and resident reveal request IDs.
     package func discard(native: PassiveLazyPrependRuntime) {
         idleObservation.invalidate()
+        idleDeadline.invalidate()
         if let trimID { trim.cancel(id: trimID) }
         if let reveal { native.cancelResidentReveal(requestID: reveal.requestID) }
         clearObservation(native: native)

@@ -2,22 +2,33 @@ import AppKit
 import Foundation
 import SwiftUI
 
+/// Weak handle reference avoids making the scene handle its own callback owner.
+private final class ChatScrollPresentationHandleReference {
+    weak var value: PassiveChatScrollHandle?
+    init(_ value: PassiveChatScrollHandle) { self.value = value }
+}
+
 /// The original passive scroll callbacks of one presented chat. The scene
 /// identity is only an ownership fence, never a command or backend destination.
 package struct ChatScrollPresentationCallbacks {
     package let sceneID: UUID?
     let owner: AnyObject
     let mountID: UUID
+    private let handleReference: ChatScrollPresentationHandleReference?
+    var hasExplicitHandle: Bool { handleReference != nil }
+    var handle: PassiveChatScrollHandle? { handleReference?.value }
     let anchorJumper: (String, UnitPoint) -> Void
     let onScroll: (ChatScrollBridge.Snapshot) -> Void
     let onGeometryChange: () -> Void
 
-    package init(sceneID: UUID?, owner: AnyObject, mountID: UUID, anchorJumper: @escaping (String, UnitPoint) -> Void,
+    package init(sceneID: UUID?, owner: AnyObject, mountID: UUID, handle: PassiveChatScrollHandle? = nil,
+                 anchorJumper: @escaping (String, UnitPoint) -> Void,
                  onScroll: @escaping (ChatScrollBridge.Snapshot) -> Void,
                  onGeometryChange: @escaping () -> Void) {
         self.sceneID = sceneID
         self.owner = owner
         self.mountID = mountID
+        self.handleReference = handle.map(ChatScrollPresentationHandleReference.init)
         self.anchorJumper = anchorJumper
         self.onScroll = onScroll
         self.onGeometryChange = onGeometryChange
@@ -160,7 +171,8 @@ final class ChatScrollPresentationBindings {
         guard let entry = entries[ObjectIdentifier(scroll)], entry.lease == lease,
               entry.probe === probe, entry.scroll === scroll, entry.isCurrent,
               entry.callbacks.sceneID == callbacks.sceneID, entry.callbacks.mountID == callbacks.mountID,
-              entry.callbacks.owner === callbacks.owner else { return false }
+              entry.callbacks.hasExplicitHandle == callbacks.hasExplicitHandle,
+              entry.callbacks.handle === callbacks.handle, entry.callbacks.owner === callbacks.owner else { return false }
         entry.callbacks = callbacks
         return true
     }
@@ -177,6 +189,21 @@ final class ChatScrollPresentationBindings {
         // Native clip/window replacement may occur without a new panel appearance.
         // The distinct panel lifecycle, not a probe's teardown, controls readiness.
         return true
+    }
+
+    /// - Input: the local bridge's exact bound native scroll and observer epoch.
+    /// - Output: opaque receipt only for a ready immutable scene/reader.
+    /// - What: late local work cannot borrow a new mount or native attachment.
+    /// - Dependencies: active weak native registration and reader readiness.
+    func activeReceipt(for scroll: NSScrollView, epoch: UUID) -> PassiveChatScrollReceipt? {
+        guard let entry = entries[ObjectIdentifier(scroll)], entry.scroll === scroll, entry.isCurrent,
+              let sceneID, entry.callbacks.sceneID == sceneID,
+              let clip = entry.clip, let window = entry.window, let document = scroll.documentView,
+              document.window === window, entry.probe?.isDescendant(of: document) == true,
+              activeMounts[entry.callbacks.mountID]?.value === entry.callbacks.owner else { return nil }
+        return .init(sceneID: sceneID, mountID: entry.callbacks.mountID, lease: entry.lease,
+                     scroll: ObjectIdentifier(scroll), clip: ObjectIdentifier(clip),
+                     document: ObjectIdentifier(document), window: ObjectIdentifier(window), bindingEpoch: epoch)
     }
 
     /// - Input: the bridge's currently bound actual native scroll.
@@ -243,6 +270,15 @@ extension ChatScrollBridge {
         set { legacyOnGeometryChange = newValue }
     }
 
+    /// - Input: this local bridge's actual current native attachment and active reader.
+    /// - Output: opaque immutable receipt or nil while unbound/not ready.
+    /// - What: direct fixture or diagnostic bridge cannot manufacture a local scene receipt.
+    /// - Dependencies: exact local native lease and observer epoch.
+    func currentPassiveReceipt() -> PassiveChatScrollReceipt? {
+        guard passiveSceneID != nil, let scroll = passiveBoundScrollView else { return nil }
+        return presentationBindings.activeReceipt(for: scroll, epoch: bindingEpoch)
+    }
+
     /// - Input: actual native probe view, with no window-scan fallback.
     /// - Output: its enclosing scroll, or nil while the exact hierarchy is unavailable.
     /// - What: preserves the existing ancestor lookup without borrowing a peer window.
@@ -291,6 +327,9 @@ extension ChatScrollBridge {
     @discardableResult
     func attachPresentation(lease: UUID, claim: UInt64, probe: NSView, scroll: NSScrollView,
                             callbacks: ChatScrollPresentationCallbacks) -> Bool {
+        if callbacks.hasExplicitHandle {
+            guard callbacks.handle?.nativeBridge === self else { return false }
+        }
         guard presentationBindings.register(lease: lease, claim: claim, probe: probe, scroll: scroll, callbacks: callbacks)
         else { return false }
         bind(scroll, notifyOwnedInitial: true)
@@ -304,6 +343,9 @@ extension ChatScrollBridge {
     @discardableResult
     func updatePresentation(lease: UUID, probe: NSView, scroll: NSScrollView,
                             callbacks: ChatScrollPresentationCallbacks) -> Bool {
+        if callbacks.hasExplicitHandle {
+            guard callbacks.handle?.nativeBridge === self else { return false }
+        }
         guard presentationBindings.update(lease: lease, probe: probe, scroll: scroll, callbacks: callbacks)
         else { return false }
         bind(scroll)

@@ -470,6 +470,16 @@ extension NativePassiveEagerRevealControllerTests {
 
     @Test("Actual settled SQLite lazy source uses production coordinator and generic navigator refresh revokes it")
     func lazyResidentCoordinatorSameReadAndPostSettle() async throws {
+        try await exerciseLazyResidentCoordinator(visibleWindow: false)
+    }
+
+    @Test("Opt-in actual visible lazy window proves the source-bound idle deadline with injected time",
+          .enabled(if: ProcessInfo.processInfo.environment["MYCODER_QA_POSITIVE_LAZY_IDLE_WINDOW"] == "1"))
+    func nativePositiveLazyIdleDeadline() async throws {
+        try await exerciseLazyResidentCoordinator(visibleWindow: true)
+    }
+
+    private func exerciseLazyResidentCoordinator(visibleWindow: Bool) async throws {
         try #require(TestRunDetector.isRunningTests)
         _ = NSApplication.shared
         try #require(!NSScreen.screens.isEmpty)
@@ -529,7 +539,7 @@ extension NativePassiveEagerRevealControllerTests {
         fixture.feed = canonical
         try #require(coordinator.recordPublication(fixture.publication))
         let beforeNavigatorEvents = sourceEvents
-        let mount = Mount(ProductionLazyContent(fixture: fixture))
+        let mount = Mount(ProductionLazyContent(fixture: fixture), visibleOnScreen: visibleWindow)
         let scrollBridge = ChatScrollBridge.shared
         scrollBridge.detach()
         defer { scrollBridge.detach(); mount.close() }
@@ -647,24 +657,35 @@ extension NativePassiveEagerRevealControllerTests {
         #expect(completedReveal && coordinator.acknowledged == fixture.publication && !coordinator.isTransitionPending)
         #expect(expandedFeed.count == 22 && fixture.nativeProxyCount == 1 && source == settledSource)
         #expect(store.messages.map(\.id) == rawIDs && bridge.messageCount(sessionId: session) == 300)
-        // Actual production-lazy native callback now reaches the same
-        // coordinator that owns this real acknowledged partially revealed
-        // suffix. This automatic fixture is offscreen; it must never create
-        // a positive idle encounter or a release/timer claim.
-        try #require(coordinator.hasRevealedIdleRows)
-        let signalsBeforeInput = actualIdleSignals
-        let nativeBeforeInput = try #require(fixture.runtime.registry.visibleAnchor(
-            stamp: fixture.publication.stamp, ledger: fixture.ledger))
-        try move(scroll, from: nativeBeforeInput.offsetY, to: nativeBeforeInput.offsetY + pixel)
-        let idleSignalDeadline = ContinuousClock.now + .seconds(2)
-        while actualIdleSignals <= signalsBeforeInput && ContinuousClock.now < idleSignalDeadline {
-            try await Task.sleep(for: .milliseconds(8))
+        if visibleWindow {
+            try await provePositiveIdleDeadline(fixture, coordinator: coordinator, bridge: bridge,
+                                                mount: mount, sourceRevision: settledSource, expanded: expanded)
+        } else {
+            // Actual production-lazy native callback now reaches the same
+            // coordinator that owns this real acknowledged partially revealed
+            // suffix. This automatic fixture is offscreen; it must never create
+            // a positive idle encounter or a release/timer claim.
+            try #require(coordinator.hasRevealedIdleRows)
+            let signalsBeforeInput = actualIdleSignals
+            let nativeBeforeInput = try #require(fixture.runtime.registry.visibleAnchor(
+                stamp: fixture.publication.stamp, ledger: fixture.ledger))
+            try move(scroll, from: nativeBeforeInput.offsetY, to: nativeBeforeInput.offsetY + pixel)
+            let idleSignalDeadline = ContinuousClock.now + .seconds(2)
+            while actualIdleSignals <= signalsBeforeInput && ContinuousClock.now < idleSignalDeadline {
+                try await Task.sleep(for: .milliseconds(8))
+            }
+            #expect(actualIdleSignals > signalsBeforeInput)
+            #expect(coordinator.idleObservation.current == nil)
+            let idleSource = PassiveVisualHistorySource(sceneID: fixture.baseScope.owner.windowID, bridge: bridge)
+            let idleScope = PassiveVisualHistoryScope(owner: fixture.baseScope.owner, projectRoot: root.path,
+                sessionDirectory: root.path, hydrationVisitID: fixture.baseScope.hydrationVisitID, sourceRevision: settledSource)
+            #expect(coordinator.idleDeadline.prepare(observation: coordinator.idleObservation.current,
+                source: idleSource, scope: idleScope) == nil)
+            #expect(coordinator.idleDeadline.request == nil && coordinator.idleDeadline.armed == nil)
+            let idleInput = coordinator.idleObservation.interactionID
+            coordinator.noteIdleInput()
+            #expect(coordinator.idleObservation.interactionID != idleInput && coordinator.idleObservation.current == nil)
         }
-        #expect(actualIdleSignals > signalsBeforeInput)
-        #expect(coordinator.idleObservation.current == nil)
-        let idleInput = coordinator.idleObservation.interactionID
-        coordinator.noteIdleInput()
-        #expect(coordinator.idleObservation.interactionID != idleInput && coordinator.idleObservation.current == nil)
         // Update one older *unloaded synthetic* user preview, then the actual
         // existing navigator refresh emits its generic publisher. Raw resident
         // content and IDs stay unchanged; the acknowledged window must revoke.
@@ -674,6 +695,7 @@ extension NativePassiveEagerRevealControllerTests {
         #expect(sourceEvents > beforeRefresh && source != settledSource)
         #expect(!coordinator.hasState && coordinator.window == nil && coordinator.desired == nil)
         #expect(!coordinator.hasRevealedIdleRows && coordinator.idleObservation.current == nil)
+        #expect(coordinator.idleDeadline.request == nil && coordinator.idleDeadline.armed == nil)
         #expect(store.messages.map(\.id) == rawIDs && store.messages.map(\.content) == raw.map(\.content))
         #expect(store.messages.map(\.role) == raw.map(\.role))
         #expect(store.messages.map(\.reasoning) == raw.map(\.reasoning))
@@ -681,6 +703,109 @@ extension NativePassiveEagerRevealControllerTests {
         #expect(db.startupReadReceipt == generation && !FileManager.default.fileExists(atPath: root.path))
         print("P01 coordinator actual sourceEvents=\(sourceEvents - beforeNavigatorEvents) refreshRevoked=\(!coordinator.hasState) raw=\(rawIDs.count) shown=\(expandedFeed.count) anchor=\(old.rowTopInViewport)→\(final.rowTopInViewport)")
     }
+
+    /// Opt-in only: this test is allowed to display the synthetic non-key
+    /// window. Actual registry visibility is mandatory; time alone is injected.
+    private func provePositiveIdleDeadline(
+        _ fixture: ProductionLazyFixture, coordinator: PassiveLazyStructuralPanelRuntime,
+        bridge: DatabaseBridge, mount: Mount, sourceRevision: UUID, expanded: PassiveChatPresentationWindow
+    ) async throws {
+        let earlier = try #require(expanded.presentedIDs.first)
+        let stamp = fixture.publication.stamp
+        let lease = try #require(fixture.ledger.activeLease)
+        let from = try #require(fixture.ledger.currentLazyViewport(lease: lease))
+        let scroll = try #require(fixture.ledger.currentLazyNativeScroll(lease: lease))
+        coordinator.noteIdleInput()
+        try move(scroll, from: from.sample.offsetY, to: 0)
+        _ = try await settled(mount, rowID: earlier) { $0.rowVisible }
+        let seen = try await waitPositiveIdleObservation(fixture, coordinator: coordinator, mount: mount) {
+            $0.observedGroups.contains(earlier) && !$0.viewport.isAtPhysicalBottom
+        }
+        #expect(seen.encounteredGroups.contains(earlier))
+        #expect(seen.viewport.observedVisibleIDs.contains(Data(earlier.utf8)))
+        coordinator.noteIdleInput()
+        let viewed = try #require(fixture.ledger.currentLazyViewport(lease: lease))
+        try move(scroll, from: viewed.sample.offsetY, to: viewed.sample.maxOffsetY)
+        let bottom = try await waitPositiveIdleObservation(fixture, coordinator: coordinator, mount: mount) {
+            $0.mayCheckDeadline
+        }
+        #expect(bottom.viewport.stamp == stamp && bottom.viewport.lease == lease)
+        #expect(bottom.encounteredGroups.contains(earlier) && bottom.viewport.isAtPhysicalBottom)
+        let source = PassiveVisualHistorySource(sceneID: fixture.baseScope.owner.windowID, bridge: bridge)
+        let scope = PassiveVisualHistoryScope(owner: fixture.baseScope.owner, projectRoot: fixture.baseScope.projectRoot,
+            sessionDirectory: fixture.baseScope.projectRoot, hydrationVisitID: fixture.baseScope.hydrationVisitID,
+            sourceRevision: sourceRevision)
+        let state = coordinator.idleDeadline
+        let request = try #require(state.prepare(observation: bottom, source: source, scope: scope))
+        let opening = try #require(try source.open(scope: scope))
+        let start = ContinuousClock.now
+        let ticket = try #require(state.arm(request, opening: opening, current: bottom, now: start))
+        #expect(ticket.due == start + .seconds(300))
+        coordinator.observeIdleViewport(native: fixture.runtime, ledger: fixture.ledger)
+        let at299 = try #require(coordinator.idleObservation.current)
+        #expect(state.verify(wakeID: ticket.id, current: at299, source: source, scope: scope,
+            now: start + .seconds(299)) == nil)
+        // Actual physical away/return before the due instant changes the
+        // local epoch even if the deferred observer coalesces it into one
+        // signal. The already armed ticket must not authorize at 300.
+        let beforeMove = try #require(fixture.ledger.currentLazyViewport(lease: lease))
+        let pixel = 1 / beforeMove.sample.scale
+        try move(scroll, from: beforeMove.sample.offsetY, to: beforeMove.sample.maxOffsetY - pixel)
+        let away = try #require(fixture.ledger.currentLazyViewport(lease: lease))
+        try #require(!away.sample.isAtPhysicalBottom)
+        try move(scroll, from: away.sample.offsetY, to: beforeMove.sample.maxOffsetY)
+        let returned = try await waitPositiveIdleObservation(fixture, coordinator: coordinator, mount: mount) {
+            $0.mayCheckDeadline && $0.viewport.viewportEpoch != bottom.viewport.viewportEpoch
+        }
+        #expect(state.armed == nil && state.verify(wakeID: ticket.id, current: returned, source: source, scope: scope,
+            now: start + .seconds(300)) == nil)
+        try verifyFreshPositiveDeadline(fixture, coordinator: coordinator, source: source, scope: scope,
+                                        observation: returned, earlier: earlier, now: start + .seconds(299))
+        coordinator.noteIdleInput()
+        #expect(state.armed == nil && state.verified == nil && coordinator.idleObservation.current == nil)
+    }
+
+    private func verifyFreshPositiveDeadline(_ fixture: ProductionLazyFixture,
+                                             coordinator: PassiveLazyStructuralPanelRuntime,
+                                             source: PassiveVisualHistorySource, scope: PassiveVisualHistoryScope,
+                                             observation: PassiveLazyIdleEncounterTracker.Observation,
+                                             earlier: String, now: ContinuousClock.Instant) throws {
+        let state = coordinator.idleDeadline
+        let request = try #require(state.prepare(observation: observation, source: source, scope: scope))
+        let opening = try #require(try source.open(scope: scope))
+        let ticket = try #require(state.arm(request, opening: opening, current: observation, now: now))
+        #expect(ticket.due == now + .seconds(300))
+        coordinator.observeIdleViewport(native: fixture.runtime, ledger: fixture.ledger)
+        let before = try #require(coordinator.idleObservation.current)
+        #expect(state.verify(wakeID: ticket.id, current: before, source: source, scope: scope,
+            now: now + .seconds(299)) == nil)
+        coordinator.observeIdleViewport(native: fixture.runtime, ledger: fixture.ledger)
+        let atDue = try #require(coordinator.idleObservation.current)
+        let verified = try #require(state.verify(wakeID: ticket.id, current: atDue, source: source, scope: scope,
+            now: now + .seconds(300)))
+        #expect(verified.groups == [earlier] && state.verified != nil)
+        #expect(state.verify(wakeID: ticket.id, current: atDue, source: source, scope: scope,
+            now: now + .seconds(301)) == nil)
+    }
+
+    private func waitPositiveIdleObservation(_ fixture: ProductionLazyFixture,
+                                              coordinator: PassiveLazyStructuralPanelRuntime,
+                                              mount: Mount,
+                                              matches: (PassiveLazyIdleEncounterTracker.Observation) -> Bool)
+        async throws -> PassiveLazyIdleEncounterTracker.Observation {
+        let deadline = ContinuousClock.now + .seconds(5)
+        repeat {
+            mount.host.layoutSubtreeIfNeeded()
+            mount.window.displayIfNeeded()
+            coordinator.observeIdleViewport(native: fixture.runtime, ledger: fixture.ledger)
+            if let observation = coordinator.idleObservation.current, matches(observation) { return observation }
+            try await Task.sleep(for: .milliseconds(8))
+        } while ContinuousClock.now < deadline
+        Issue.record("Opt-in native window did not supply actual positive viewport authority")
+        throw PositiveIdleFixtureError.noNativeProof
+    }
+
+    private enum PositiveIdleFixtureError: Error { case noNativeProof }
 
     @Test("Actual lazy resident explicit target waits for full native body; physical input cancels its ticket",
           arguments: [false, true])
