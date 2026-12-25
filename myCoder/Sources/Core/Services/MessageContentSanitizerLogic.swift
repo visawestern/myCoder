@@ -109,7 +109,10 @@ package enum ThinkTagLogic {
     /// - What: Thinking chunks joined for the spoiler, or "" when there is none.
     /// - Dependencies: нет
     package static func inlineThinking(in text: String) -> String {
-        extract(from: text).thinking.joined(separator: "\n\n")
+        // Every supported tag requires an ASCII '<'. Scan bytes rather than
+        // Characters so a combining mark cannot hide that delimiter.
+        guard text.utf8.contains(0x3C) else { return "" }
+        return extract(from: text).thinking.joined(separator: "\n\n")
     }
 
     /// - Input: текст.
