@@ -90,7 +90,10 @@ package struct MessageSendInfoFooterContent<Style: PrimitiveButtonStyle>: View {
             }
             if (info.providerID?.isEmpty ?? true), (info.modelID?.isEmpty ?? true), !isCustomized {
                 let details = LocalizationRuntime.t("Message details", language: language)
+                // Keep the sole details affordance readable; the timestamp
+                // may truncate in a narrow row and retains its exact help.
                 chip(icon: "info.circle", label: details, tooltip: details)
+                    .layoutPriority(1)
             }
         }
         .padding(.top, 2)

@@ -9,10 +9,18 @@ import MyCoderUI
 @MainActor @Observable
 fileprivate final class MessageSendInfoDisclosureFixture {
     let info = MessageSendInfo(sentAt: Date(timeIntervalSince1970: 300_000_000_000))
+    let language: AppLanguage
+    var width: CGFloat = 420
     var opened = false
-    var height: CGFloat = 0
+    var size: CGSize = .zero
+    var labelFrame: CGRect = .zero
+    var height: CGFloat { size.height }
     @ObservationIgnored var detailsAction: PrimitiveButtonStyleConfiguration?
     @ObservationIgnored var actionCount = 0
+
+    init(language: AppLanguage = .english) {
+        self.language = language
+    }
 }
 
 /// An actual mounted timestamp-only sender footer and its same details-card
@@ -51,10 +59,73 @@ struct NativeMessageSendInfoDisclosureTests {
         #expect(MessageSendMetadataDisplay.integerParameter(fixture.info.maxTokens, language: .english) == "Not recorded")
     }
 
+    @Test("The real timestamp-only detail button retains its label allocation at 240pt in EN and RU")
+    func narrowDetailButtonAllocation() async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        try #require(!NSScreen.screens.isEmpty)
+        for (language, unknown) in [
+            (AppLanguage.english, "Send metadata time not recorded"),
+            (.russian, "Время отправки в метаданных не указано"),
+        ] {
+            let fixture = MessageSendInfoDisclosureFixture(language: language)
+            let mount = Mount(Probe(fixture: fixture))
+            defer {
+                fixture.detailsAction = nil
+                mount.close()
+            }
+            #expect(MessageSendMetadataDisplay(sentAt: fixture.info.sentAt).timeLabel(language: language) == unknown)
+            let wide = try await measuredLabel(mount, fixture: fixture, width: 420)
+            try #require(wide.width > 24 && wide.minX >= -1 && wide.maxX <= 421)
+            fixture.width = 240
+            let narrow = try await measuredLabel(mount, fixture: fixture, width: 240)
+            // Measure the actual configured Button label's frame, not the
+            // surrounding row or a separately measured string. This tests
+            // geometric allocation and containment, not glyph/OCR or AX.
+            #expect(narrow.width + 1 >= wide.width)
+            #expect(abs(narrow.height - wide.height) <= 1)
+            #expect(narrow.minX >= -1 && narrow.maxX <= 241)
+            #expect(fixture.detailsAction != nil)
+
+            fixture.width = 420
+            let restored = try await measuredLabel(mount, fixture: fixture, width: 420)
+            #expect(abs(restored.width - wide.width) <= 1 && abs(restored.height - wide.height) <= 1)
+            #expect(!fixture.opened && fixture.actionCount == 0)
+        }
+    }
+
+    private func measuredLabel(_ mount: Mount, fixture: MessageSendInfoDisclosureFixture,
+                               width: CGFloat) async throws -> CGRect {
+        let deadline = ContinuousClock.now + .seconds(4)
+        var previous: CGRect?
+        var stable = 0
+        repeat {
+            mount.window.contentView?.layoutSubtreeIfNeeded()
+            mount.window.displayIfNeeded()
+            let frame = fixture.labelFrame
+            if abs(fixture.size.width - width) <= 1, fixture.detailsAction != nil,
+               frame.width > 0, frame.height > 0, frame.minX.isFinite, frame.maxX.isFinite {
+                stable = previous == frame ? stable + 1 : 1
+                previous = frame
+                if stable >= 3 { return frame }
+            } else {
+                previous = nil
+                stable = 0
+            }
+            try await Task.sleep(for: .milliseconds(15))
+        } while ContinuousClock.now < deadline
+        Issue.record("The mounted metadata button did not settle at the requested width")
+        throw CancellationError()
+    }
+
     private struct CaptureStyle: PrimitiveButtonStyle {
         let fixture: MessageSendInfoDisclosureFixture
         func makeBody(configuration: Configuration) -> some View {
-            configuration.label.onAppear { fixture.detailsAction = configuration }
+            configuration.label
+                .onAppear { fixture.detailsAction = configuration }
+                .onGeometryChange(for: CGRect.self) {
+                    $0.frame(in: .named("synthetic-send-metadata-container"))
+                } action: { fixture.labelFrame = $0 }
         }
     }
 
@@ -67,18 +138,19 @@ struct NativeMessageSendInfoDisclosureTests {
         var body: some View {
             VStack(alignment: .leading, spacing: 8) {
                 VStack(alignment: .leading, spacing: 6) {
-                    MessageSendInfoFooterContent(info: fixture.info, language: .english,
+                    MessageSendInfoFooterContent(info: fixture.info, language: fixture.language,
                         palette: palette, style: CaptureStyle(fixture: fixture), onOpen: {
                             fixture.actionCount += 1
                             fixture.opened = true
                         })
                     if fixture.opened {
-                        MessageSendInfoCardContent(info: fixture.info, language: .english, palette: palette)
+                        MessageSendInfoCardContent(info: fixture.info, language: fixture.language, palette: palette)
                     }
                 }
-                .frame(width: 420, alignment: .leading)
+                .frame(width: fixture.width, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fixture.height = $0 }
+                .coordinateSpace(name: "synthetic-send-metadata-container")
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { fixture.size = $0 }
                 Spacer(minLength: 0)
             }
             .padding(12)
