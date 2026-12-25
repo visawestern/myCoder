@@ -27,6 +27,18 @@ package enum SkillCatalogReferenceMetadataDisplay {
         label(.locSkillCatalogSource, value: provenance.declaredSource, language: language)
     }
 
+    /// - Input: an existing card's declared requirements and explicit language.
+    /// - Output: literal listed labels, separately from absent or explicitly empty.
+    /// - What: an empty list does not establish compatibility or installed dependencies.
+    /// - Dependencies: AppLocalization.
+    package static func declaredRequirements(_ provenance: SkillCatalogDeclaredProvenance, language: AppLanguage) -> String {
+        let value = provenance.declaredRequirements.map { labels in
+            labels.isEmpty ? AppLocalization.string(.locSkillCatalogNoneListed, language: language)
+                : labels.joined(separator: ", ")
+        }
+        return label(.locSkillCatalogDeclaredRequirements, value: value, language: language)
+    }
+
     /// - Input: the display label, optional declared value, and explicit language.
     /// - Output: a single provenance line with an honest unknown value.
     /// - What: formats only supplied metadata; does not parse or infer it.

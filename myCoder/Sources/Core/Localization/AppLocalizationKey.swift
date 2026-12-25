@@ -272,6 +272,7 @@ package enum AppLocalizationKey: String, CaseIterable {
     case locDestructiveCommandTitle, locDestructiveCommandWarning, locDestructiveRunAnyway
     case locSkillCatalogCategory, locSkillCatalogUpdated, locSkillCatalogVersion, locSkillCatalogSource
     case locSkillCatalogNotRecorded, locSkillCatalogVerificationNotRecorded
+    case locSkillCatalogDeclaredRequirements, locSkillCatalogNoneListed
     case locSkillCatalogReferenceOnly, locSkillCatalogReferenceDescription
     case locSkillCatalogMatches, locSkillCatalogNoMatches, locSkillCatalogReferenceUnavailable
     case locSkillCatalogPageRange, locSkillCatalogPreviousPage, locSkillCatalogNextPage, locSkillCatalogInvalidCards

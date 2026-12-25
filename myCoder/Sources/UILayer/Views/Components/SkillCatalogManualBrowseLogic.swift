@@ -5,6 +5,8 @@ import MyCoderStorage
 package struct SkillCatalogDeclaredProvenance: Equatable {
     package let version: String?
     package let declaredSource: String?
+    /// nil: missing/invalid declaration, []: explicitly empty list.
+    package let declaredRequirements: [String]?
 }
 
 /// The human-operated, read-only skill reference catalog's local listing filter.
@@ -47,11 +49,22 @@ package enum SkillCatalogManualBrowseLogic {
 
     /// - Input: one catalog record.
     /// - Output: declared data with absent/blank values retained as unknown.
-    /// - What: copies only the version and source already declared for this card.
-    /// - Dependencies: nonEmpty.
+    /// - What: copies only the version, source and requirements already declared.
+    /// - Dependencies: nonEmpty, declaredRequirements.
     package static func provenance(for skill: CatalogSkillItem) -> SkillCatalogDeclaredProvenance {
         SkillCatalogDeclaredProvenance(version: nonEmpty(skill.version),
-                                       declaredSource: nonEmpty(skill.sourceRepo))
+                                       declaredSource: nonEmpty(skill.sourceRepo),
+                                       declaredRequirements: declaredRequirements(skill.dependencies))
+    }
+
+    /// - Input: the catalog's optional requirement labels.
+    /// - Output: nil for an absent/invalid declaration; explicit empty stays empty.
+    /// - What: trims labels without inferring platform compatibility or probing a dependency.
+    /// - Dependencies: nonEmpty.
+    private static func declaredRequirements(_ values: [String]?) -> [String]? {
+        guard let values else { return nil }
+        let labels = values.compactMap { nonEmpty($0) }
+        return labels.count == values.count ? labels : nil
     }
 
     /// - Input: supplied catalog text.
@@ -155,7 +168,7 @@ package struct SkillCatalogManualInventory {
     /// - Input: decoded bundle records and the declared catalog update date.
     /// - Output: stable ordered cards and the count excluded for invalid or ambiguous identities.
     /// - What: excludes blank IDs/names and every conflicting duplicate ID.
-    ///   Blank category, version or source remain explicitly unknown.
+    ///   Blank category, version, source or invalid requirements remain unknown.
     /// - Dependencies: SkillCatalogManualBrowseLogic metadata projection.
     package init(skills: [CatalogSkillItem], updatedAt: String? = nil) {
         var counts: [String: Int] = [:]

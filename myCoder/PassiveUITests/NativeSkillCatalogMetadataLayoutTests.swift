@@ -118,12 +118,34 @@ struct NativeSkillCatalogMetadataLayoutTests {
         #expect(wideSize.height + 22 < narrowSize.height)
     }
 
-    private func card(version: String, source: String) throws -> SkillCatalogReferenceCard {
+    @Test("The actual card wraps declared requirements independently and restores original geometry")
+    func cardWrapsRequirements() async throws {
+        try requireSyntheticHost()
+        let short = try card(version: "v1", source: "fixture", requirements: ["Swift 6.2"])
+        let longLabel = String(repeating: "synthetic runtime ", count: 24) + "end"
+        let long = try card(version: "v1", source: "fixture", requirements: [longLabel, "macOS 26"])
+        let fixture = Fixture(sample: .card(short), width: Self.narrow)
+        let mount = Mount(Content(fixture: fixture))
+        defer { mount.close() }
+        let base = try await measure("short requirements", fixture: fixture, mount: mount)
+        fixture.present(.card(long), width: Self.narrow)
+        let narrow = try await measure("long requirements at narrow width", fixture: fixture, mount: mount)
+        #expect(narrow.height > base.height + 22)
+        fixture.present(.card(long), width: Self.wide)
+        let wide = try await measure("long requirements at wide width", fixture: fixture, mount: mount)
+        #expect(wide.height + 22 < narrow.height)
+        fixture.present(.card(short), width: Self.narrow)
+        let restored = try await measure("short requirements restored", fixture: fixture, mount: mount)
+        #expect(sameSize(restored, base))
+    }
+
+    private func card(version: String, source: String,
+                      requirements: [String]? = nil) throws -> SkillCatalogReferenceCard {
         // All non-metadata fields are identical. The fixture inventory only
         // projects its explicitly supplied in-memory record, no resource load.
         let item = CatalogSkillItem(id: "synthetic-reference", name: "Fixture card",
                                    description: "Short description", category: "Fixture",
-                                   version: version, sourceRepo: source)
+                                   version: version, dependencies: requirements, sourceRepo: source)
         let inventory = SkillCatalogManualInventory(skills: [item])
         return try #require(inventory.page(for: SkillCatalogManualBrowseSelection()).cards.first)
     }
