@@ -381,7 +381,9 @@ extension ChatPanelView {
     ///   `noteKeyEvent`, `loadOlderOnWheelIfNeeded`.
     package func installScrollWheelMonitor() {
         guard scrollEventMonitor == nil else { return }
-        scrollEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .keyDown]) { event in
+        scrollEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .keyDown, .leftMouseDown]) { event in
+            noteExactLazyStructuralInput(event)
+            if event.type == .leftMouseDown { return event }
             // Клавиши прокрутки (PageUp/Down, стрелки, Home/End, пробел) в
             // ленте — тоже жест пользователя: без этого во время стрима
             // лента тянулась вниз, как будто прокрутки не было (2026-12-12).

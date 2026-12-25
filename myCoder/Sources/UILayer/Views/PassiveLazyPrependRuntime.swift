@@ -8,17 +8,11 @@ import MyCoderServices
 package final class PassiveLazyPrependRuntime {
     package typealias Scope = PassiveOrdinaryPrependRuntime.Geometry.Scope
 
-    package struct Publication: Equatable {
-        package let scope: Scope
-        package let stamp: PassiveLazyPrependStamp
-        package let rawIDs: [String]
-        package let displayedIDs: [String]
-
-        package static func == (lhs: Self, rhs: Self) -> Bool {
-            lhs.scope == rhs.scope && lhs.stamp == rhs.stamp
-                && PassiveLazyPrependRuntime.exact(lhs.rawIDs, rhs.rawIDs)
-                && PassiveLazyPrependRuntime.exact(lhs.displayedIDs, rhs.displayedIDs)
-        }
+    private struct ResidentExpectation {
+        let revision: UUID
+        let displayedIDs: [String]
+        let onCompletion: @MainActor (UUID, Bool) -> Void
+        var mayPublish = false
     }
 
     private struct Page {
@@ -30,6 +24,7 @@ package final class PassiveLazyPrependRuntime {
         var publication: Publication?
         var proxyIssued = false
         var deadline: ContinuousClock.Instant?
+        var resident: ResidentExpectation?
     }
 
     package let registry = PassiveLazyRowRegistry()
@@ -53,7 +48,8 @@ package final class PassiveLazyPrependRuntime {
     /// - What: only one exact matched append-at-front source can retain a reservation.
     /// - Dependencies: current scope, ordered raw/display IDs, old native sample.
     package func stageBody(scope: Scope, sourceRevision: UUID, rawIDs: [String], displayedIDs: [String],
-                           ledger: PassiveChatRemountLedger) -> Publication? {
+                           ledger: PassiveChatRemountLedger,
+                           structuralWindow: PassiveChatPresentationWindow? = nil) -> Publication? {
         if self.scope != scope || self.ledger !== ledger {
             suspend()
             self.scope = scope
@@ -63,13 +59,24 @@ package final class PassiveLazyPrependRuntime {
             suspend()
             return nil
         }
+        if let structuralWindow {
+            guard structuralWindow.owner == scope.owner, Self.exactID(structuralWindow.owner.chatID, scope.owner.chatID),
+                  Self.exact(structuralWindow.presentedIDs, displayedIDs),
+                  Self.ordered(structuralWindow.canonicalIDs, in: rawIDs) else {
+                revokePage()
+                return nil
+            }
+        }
+        let structuralRevision = structuralWindow?.revision
         if let desired, desired.stamp.sourceRevision == sourceRevision,
+           desired.structuralRevision == structuralRevision,
            Self.exact(desired.rawIDs, rawIDs), Self.exact(desired.displayedIDs, displayedIDs) {
             return desired
         }
         let stamp = PassiveLazyPrependStamp(owner: scope.owner, projectRoot: scope.projectRoot,
             hydrationVisitID: scope.hydrationVisitID, sourceRevision: sourceRevision, revision: UUID())
-        let publication = Publication(scope: scope, stamp: stamp, rawIDs: rawIDs, displayedIDs: displayedIDs)
+        let publication = Publication(scope: scope, stamp: stamp, rawIDs: rawIDs, displayedIDs: displayedIDs,
+                                      structuralRevision: structuralRevision)
         acceptNewPublication(publication, ledger: ledger)
         desired = publication
         registry.enter(stamp: stamp)
@@ -82,9 +89,19 @@ package final class PassiveLazyPrependRuntime {
     /// - Dependencies: page receipt, exact byte ordering, old local marker.
     private func acceptNewPublication(_ publication: Publication, ledger: PassiveChatRemountLedger) {
         guard var current = page else { return }
+        let exactTransition: Bool
+        if let resident = current.resident {
+            exactTransition = resident.mayPublish && current.old.structuralRevision != nil
+                && current.old.stamp.sourceRevision == publication.stamp.sourceRevision
+                && Self.exact(current.old.rawIDs, publication.rawIDs)
+                && publication.structuralRevision == resident.revision
+                && Self.exact(resident.displayedIDs, publication.displayedIDs)
+        } else {
+            exactTransition = Self.isStrictPrepend(current.old.rawIDs, publication.rawIDs)
+                && publication.structuralRevision == nil && current.old.structuralRevision == nil
+        }
         guard current.armed, current.publication == nil, current.sourceRevision == publication.stamp.sourceRevision,
-              current.old.scope == publication.scope, isTimely(current), noLiveStockAnchor(),
-              Self.isStrictPrepend(current.old.rawIDs, publication.rawIDs),
+              current.old.scope == publication.scope, isTimely(current), noLiveStockAnchor(), exactTransition,
               Self.isStrictPrepend(current.old.displayedIDs, publication.displayedIDs),
               oldPositionStillCurrent(current, ledger: ledger) else {
             revokePage()
@@ -100,7 +117,7 @@ package final class PassiveLazyPrependRuntime {
     /// - Dependencies: current marker publication and bounded native registry.
     package func beginPage() -> UUID? {
         if let page, !isTimely(page) { cancelPage() }
-        guard page == nil, revokedRequestID == nil, let old = desired, let ledger,
+        guard page == nil, revokedRequestID == nil, let old = desired, old.structuralRevision == nil, let ledger,
               let anchor = registry.visibleAnchor(stamp: old.stamp, ledger: ledger),
               !anchor.isAtPhysicalBottom,
               old.displayedIDs.contains(where: { Self.exactID($0, anchor.rowID) }) else { return nil }
@@ -109,13 +126,70 @@ package final class PassiveLazyPrependRuntime {
         return id
     }
 
+    /// - Input: actual currently published structural window and user request to reveal older resident turns.
+    /// - Output: locally committed typed window and one native reservation; nil when uncertain.
+    /// - What: use same raw/source and real visible away anchor; no ordinary page hook or DB read.
+    /// - Dependencies: current native row registry, immutable window plan and exact local ledger.
+    package func beginResidentReveal(window: PassiveChatPresentationWindow, count: Int = 1,
+                                     onCompletion: @escaping @MainActor (UUID, Bool) -> Void) -> ResidentReveal? {
+        if let page, !isTimely(page) { cancelPage() }
+        guard page == nil, revokedRequestID == nil, noLiveStockAnchor(), let old = desired, let ledger,
+              old.structuralRevision == window.revision, window.owner == old.scope.owner,
+              Self.exactID(window.owner.chatID, old.scope.owner.chatID),
+              Self.exact(window.presentedIDs, old.displayedIDs), Self.ordered(window.canonicalIDs, in: old.rawIDs),
+              let anchor = registry.visibleAnchor(stamp: old.stamp, ledger: ledger), !anchor.isAtPhysicalBottom,
+              let plan = window.planOlderTurns(owner: window.owner, revision: window.revision,
+                                               preserving: anchor.rowID, count: count),
+              plan.preserveVisibleAnchorID.map({ Self.exactID($0, anchor.rowID) }) == true else { return nil }
+        var next = window
+        guard next.commit(plan), Self.isStrictPrepend(old.displayedIDs, next.presentedIDs),
+              Self.exact(next.canonicalIDs, window.canonicalIDs) else { return nil }
+        let id = UUID()
+        var current = Page(id: id, old: old, anchor: anchor)
+        current.armed = true
+        current.sourceRevision = old.stamp.sourceRevision
+        current.deadline = ContinuousClock.now + .milliseconds(650)
+        current.resident = .init(revision: next.revision, displayedIDs: next.presentedIDs,
+                                 onCompletion: onCompletion)
+        page = current
+        scheduleExpiry(id: id)
+        return .init(requestID: id, window: next)
+    }
+
+    /// - Input: actual first-body reservation and exact proposed typed resident window.
+    /// - Output: one admission bit; stale input or source rejects without a native command.
+    /// - What: re-read old physical position immediately before showing the resident prefix.
+    /// - Dependencies: current owner, local marker and one typed committed plan.
+    package func mayPublishResidentReveal(_ reveal: ResidentReveal) -> Bool {
+        guard var current = page, current.id == reveal.requestID, var resident = current.resident else { return false }
+        guard !resident.mayPublish, current.publication == nil, desired == current.old,
+              resident.revision == reveal.window.revision,
+              Self.exact(resident.displayedIDs, reveal.window.presentedIDs), isTimely(current), noLiveStockAnchor(),
+              let ledger, oldPositionStillCurrent(current, ledger: ledger) else {
+            revokePage()
+            return false
+        }
+        resident.mayPublish = true
+        current.resident = resident
+        page = current
+        return true
+    }
+
+    /// - Input: exact resident presentation request UUID. - Output: only its local cancellation.
+    /// - What: no stale/cross-owner callback can revoke an unrelated ordinary page.
+    /// - Dependencies: exact typed resident reservation.
+    package func cancelResidentReveal(requestID: UUID) {
+        guard let current = page, current.id == requestID, current.resident != nil else { return }
+        cancelPage()
+    }
+
     /// - Input: real existing will-prepend hook carrying its exact direct request UUID.
     /// - Output: true for the local reservation or exact revoked invocation; stock-free.
     /// - What: does not clear or modify any global bridge; the canonical page still applies.
     /// - Dependencies: unchanged local position, current owner and exact marker.
     package func armWillPrepend(requestID: UUID) -> Bool {
         if revokedRequestID == requestID { return true }
-        guard var current = page, current.id == requestID, !current.armed else { return false }
+        guard var current = page, current.id == requestID, current.resident == nil, !current.armed else { return false }
         // Existing stock compensation is independent authority; don't combine
         // it with a new local command or disarm it from another panel.
         guard noLiveStockAnchor() else {
@@ -163,7 +237,7 @@ package final class PassiveLazyPrependRuntime {
             revokedRequestID = nil
             return
         }
-        guard let current = page, current.id == requestID else { return }
+        guard let current = page, current.id == requestID, current.resident == nil else { return }
         if !applied || !current.armed { cancelPage() }
     }
 
@@ -272,6 +346,26 @@ package final class PassiveLazyPrependRuntime {
         let pixel = 1 / old.scale
         let delta = now.viewportY - old.viewportY
         let target = now.offsetY + delta
+        if current.resident != nil {
+            guard target.isFinite, target >= 0, now.maxOffsetY - target >= pixel else {
+                cancelPage()
+                return
+            }
+            // The resident consumer may reveal more on success only after the
+            // exact current native row really returns to the signed reading position.
+            // End observation before the native command so it cannot issue twice.
+            if let observation { registry.clearObservation(observation) }
+            observation = nil
+            if abs(delta) >= pixel && !registry.scroll(sample: now, targetOffset: target, ledger: ledger) {
+                cancelPage()
+                return
+            }
+            let confirmed = registry.sample(rowID: old.rowID, stamp: publication.stamp, ledger: ledger)
+            cancelPage(residentAccepted: confirmed.map {
+                sameAttachment($0, old) && !$0.isAtPhysicalBottom && abs($0.viewportY - old.viewportY) < pixel
+            } == true)
+            return
+        }
         cancelPage()
         if abs(delta) >= pixel, target.isFinite, target >= 0, now.maxOffsetY - target >= pixel {
             _ = registry.scroll(sample: now, targetOffset: target, ledger: ledger)
@@ -334,47 +428,17 @@ package final class PassiveLazyPrependRuntime {
     /// - Output: drops bounded IDs and removes exact local observation.
     /// - What: cancels expiry; never mutates active feed or global bridge.
     /// - Dependencies: registry and own task.
-    private func cancelPage() {
+    private func cancelPage(residentAccepted: Bool = false) {
+        let completion = page.flatMap { current in current.resident.map { (current.id, $0.onCompletion) } }
         page = nil
         residualScheduled = false
         if let observation { registry.clearObservation(observation) }
         observation = nil
         expiry?.cancel()
         expiry = nil
-    }
-
-    /// - Input: two persisted IDs. - Output: byte-exact identity.
-    /// - What: rejects Unicode canonical aliases. - Dependencies: String.UTF8View.
-    private nonisolated static func exactID(_ lhs: String, _ rhs: String) -> Bool {
-        lhs.utf8.elementsEqual(rhs.utf8)
-    }
-
-    /// - Input: ordered ID lists. - Output: byte-exact equality.
-    /// - What: no canonical-equivalent aliasing. - Dependencies: exactID.
-    private nonisolated static func exact(_ lhs: [String], _ rhs: [String]) -> Bool {
-        lhs.count == rhs.count && zip(lhs, rhs).allSatisfy { exactID($0.0, $0.1) }
-    }
-
-    /// - Input: one bounded list. - Output: exact unique valid row identities.
-    /// - What: prevents duplicate and oversize provenance. - Dependencies: UTF8, Set.
-    private nonisolated static func valid(_ ids: [String]) -> Bool {
-        !ids.isEmpty && ids.count <= 4096 && Set(ids).count == ids.count
-            && ids.allSatisfy { !$0.isEmpty && $0.utf8.count <= 1024 && !$0.utf8.contains(0) }
-    }
-
-    /// - Input: projected and canonical IDs. - Output: exact ordered subsequence.
-    /// - What: no hidden projection authority inferred. - Dependencies: exactID.
-    private nonisolated static func ordered(_ displayed: [String], in raw: [String]) -> Bool {
-        var index = 0
-        for id in raw where index < displayed.count {
-            if exactID(id, displayed[index]) { index += 1 }
+        if let completion {
+            DispatchQueue.main.async { completion.1(completion.0, residentAccepted) }
         }
-        return index == displayed.count
     }
 
-    /// - Input: previous and new IDs. - Output: true only for strict front insertion.
-    /// - What: does not tolerate unrelated changes. - Dependencies: exact.
-    private nonisolated static func isStrictPrepend(_ old: [String], _ new: [String]) -> Bool {
-        new.count > old.count && zip(new.suffix(old.count), old).allSatisfy { exactID($0.0, $0.1) }
-    }
 }

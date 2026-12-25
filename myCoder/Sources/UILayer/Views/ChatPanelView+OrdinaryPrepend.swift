@@ -49,17 +49,20 @@ extension ChatPanelView {
     /// - Output: local materialized-row scope only; never changes displayed IDs.
     /// - What: admit ordinary local lazy history, not active generation or structural filtering.
     /// - Dependencies: existing exact panel scope and native remount ledger.
-    package func lazyPrependPresentation(canonical: ChatFeedSnapshot,
+    package func lazyPrependPresentation(canonical: ChatFeedSnapshot, presented: ChatFeedSnapshot,
                                          structuralStamp: StructuralStamp?) -> PassiveLazyPrependRuntime.Publication? {
         guard structuralStamp == nil, let base = ordinaryPrependBaseScope,
               messageStore.visibleWindowStart != nil, !messageStore.visibleUsesEagerFeedStack,
               !visibleSessionIsStreaming, !messageStore.messages.isEmpty,
-              messageStore.hasMoreMessages || passiveLazyPrepend.hasPendingPage else {
+              messageStore.hasMoreMessages || passiveLazyPrepend.hasPendingPage || passiveLazyStructural.hasState else {
             passiveLazyPrepend.suspend()
+            passiveLazyStructural.discard(native: passiveLazyPrepend)
             return nil
         }
-        return passiveLazyPrepend.stageBody(scope: base, sourceRevision: passiveStructuralRuntime.sourceRevision,
-            rawIDs: messageStore.messages.map(\.id), displayedIDs: canonical.messages.map(\.id),
-            ledger: passiveScrollRemountLedger)
+        let publication = passiveLazyPrepend.stageBody(scope: base, sourceRevision: passiveStructuralRuntime.sourceRevision,
+            rawIDs: messageStore.messages.map(\.id), displayedIDs: presented.messages.map(\.id),
+            ledger: passiveScrollRemountLedger, structuralWindow: passiveLazyStructural.window)
+        recordLazyStructuralPublication(publication)
+        return publication
     }
 }

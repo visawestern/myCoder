@@ -68,7 +68,7 @@ package final class PassiveLazyRowRegistry {
     private struct Observation {
         let token: UUID
         let stamp: PassiveLazyPrependStamp
-        let rowID: String
+        let rowID: String?
         let onChange: @MainActor () -> Void
         var remainingSignals = 8
     }
@@ -109,6 +109,20 @@ package final class PassiveLazyRowRegistry {
         return token
     }
 
+    /// - Input: exact current body plus one explicit navigation acknowledgement callback.
+    /// - Output: bounded observer, never a claim that its target is visible.
+    /// - What: one coalesced wake from actual local materialized markers only while requested.
+    /// - Dependencies: exact stamp and existing eight-signal budget.
+    package func observeCurrentBody(stamp: PassiveLazyPrependStamp,
+                                    onChange: @escaping @MainActor () -> Void) -> UUID? {
+        guard self.stamp == stamp, !overflowed else { return nil }
+        let token = UUID()
+        observation = Observation(token: token, stamp: stamp, rowID: nil, onChange: onChange)
+        pendingObservation = nil
+        signalObservation(stamp: stamp, rowID: "")
+        return token
+    }
+
     /// - Input: exact pending observer token. - Output: revoke only that callback.
     /// - What: an old callback cannot revoke a newer page. - Dependencies: UUID.
     package func clearObservation(_ token: UUID) {
@@ -123,7 +137,7 @@ package final class PassiveLazyRowRegistry {
     /// - Dependencies: main queue and exact pending observer.
     private func signalObservation(stamp: PassiveLazyPrependStamp, rowID: String) {
         guard let current = observation, current.stamp == stamp,
-              current.rowID.utf8.elementsEqual(rowID.utf8), current.remainingSignals > 0,
+              current.rowID.map({ $0.utf8.elementsEqual(rowID.utf8) }) != false, current.remainingSignals > 0,
               pendingObservation == nil else { return }
         let token = current.token
         pendingObservation = token

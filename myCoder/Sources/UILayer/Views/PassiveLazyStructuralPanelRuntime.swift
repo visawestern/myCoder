@@ -1,0 +1,265 @@
+import AppKit
+import Foundation
+import MyCoderServices
+import MyCoderStorage
+
+/// The optional resident lazy presentation owns only IDs, exact read provenance,
+/// and one pending native UI transaction. Ordinary storage/provider/actions stay
+/// in their original owners; missing evidence always renders the canonical feed.
+@MainActor
+package final class PassiveLazyStructuralPanelRuntime {
+    package typealias Scope = PassiveLazyPrependRuntime.Scope
+    package typealias Publication = PassiveLazyPrependRuntime.Publication
+
+    package final class Candidate {
+        let window: PassiveChatPresentationWindow
+        let sourceRevision: UUID
+        let scope: Scope
+        let rawIDs: [String]
+        let hiddenRawIDs: [String]
+        weak var bridge: DatabaseBridge?
+        let generation: DatabaseStartupReadReceipt
+
+        init(window: PassiveChatPresentationWindow, sourceRevision: UUID, scope: Scope, rawIDs: [String],
+             hiddenRawIDs: [String], bridge: DatabaseBridge, generation: DatabaseStartupReadReceipt) {
+            self.window = window
+            self.sourceRevision = sourceRevision
+            self.scope = scope
+            self.rawIDs = rawIDs
+            self.hiddenRawIDs = hiddenRawIDs
+            self.bridge = bridge
+            self.generation = generation
+        }
+    }
+
+    package struct Navigation {
+        let pending: PassiveStructuralPanelRuntime.PendingNavigation
+        let fullWindow: PassiveChatPresentationWindow
+        var published: Publication?
+    }
+
+    package var candidate: Candidate?
+    package var window: PassiveChatPresentationWindow?
+    package var desired: Publication?
+    package var acknowledged: Publication?
+    package let trim = PassiveLazyResidentTailTrim()
+    package var trimID: UUID?
+    package var trimIssued = false
+    package var reveal: PassiveLazyPrependRuntime.ResidentReveal?
+    package var revealIssued = false
+    package var previousRevealWindow: PassiveChatPresentationWindow?
+    package var navigation: Navigation?
+    package var observation: UUID?
+    package var observedStamp: PassiveLazyPrependStamp?
+    package var timeout: Task<Void, Never>?
+    package var postReadAttemptScope: Scope?
+    package var postReadID: UUID?
+    package var postReadTask: Task<Void, Never>?
+
+    package init() {}
+
+    package var hasPendingRead: Bool { postReadTask != nil }
+    package var hasState: Bool { candidate != nil || window != nil || navigation != nil }
+    package var hasHiddenRows: Bool { window?.hasHiddenCanonicalRows == true }
+    package var isTransitionPending: Bool { trimID != nil || reveal != nil }
+
+    /// - Input: typed data-only same-read window and immutable current raw/owner/database provenance.
+    /// - Output: one private candidate, never a displayed subset or native bottom claim.
+    /// - What: keep the ordinary first body canonical; await real owner-local native geometry.
+    /// - Dependencies: verified resident structural coverage and current bridge generation.
+    package func installCandidate(window: PassiveChatPresentationWindow, sourceRevision: UUID, scope: Scope,
+                                  rawIDs: [String], hiddenRawIDs: [String], bridge: DatabaseBridge,
+                                  generation: DatabaseStartupReadReceipt) -> Bool {
+        guard !hasState, window.owner == scope.owner, window.owner.chatID.utf8.elementsEqual(scope.owner.chatID.utf8),
+              window.hasHiddenCanonicalRows, rawIDs.count <= 250, !rawIDs.isEmpty, !hiddenRawIDs.isEmpty,
+              bridge.db.startupReadReceipt == generation else { return false }
+        candidate = Candidate(window: window, sourceRevision: sourceRevision, scope: scope, rawIDs: rawIDs,
+                              hiddenRawIDs: hiddenRawIDs, bridge: bridge, generation: generation)
+        return true
+    }
+
+    /// - Input: actual ordinary lazy publication and current typed candidate if any.
+    /// - Output: exact current publication recorded or mismatch rejected.
+    /// - What: a full ordinary body is also a possible post-settle read source, not hidden authority.
+    /// - Dependencies: exact owner/source/raw ID match and actual body stamp.
+    package func recordPublication(_ publication: Publication?) -> Bool {
+        guard let publication else {
+            desired = nil
+            return false
+        }
+        if let candidate {
+            guard publication.scope == candidate.scope,
+                  publication.stamp.sourceRevision == candidate.sourceRevision,
+                  Self.exact(publication.rawIDs, candidate.rawIDs) else { return false }
+        } else if publication.structuralRevision != nil { return false }
+        desired = publication
+        return true
+    }
+
+    /// - Input: validated live candidate and current real native marker at physical bottom.
+    /// - Output: one provisional typed suffix reservation or nil.
+    /// - What: require retained row to cover viewport start plus two retained lead-in rows.
+    /// - Dependencies: actual ordinary canonical publication and exact trim controller.
+    package func beginTrim(native: PassiveLazyPrependRuntime, ledger: PassiveChatRemountLedger) -> UUID? {
+        guard let candidate, window == nil, navigation == nil, !isTransitionPending,
+              let old = desired, old.structuralRevision == nil,
+              Self.exact(old.displayedIDs, candidate.window.canonicalIDs),
+              let first = native.registry.visibleAnchor(stamp: old.stamp, ledger: ledger), first.isAtPhysicalBottom,
+              first.maxOffsetY >= 1 / first.scale, first.viewportY <= 0, first.viewportY + first.rowHeight > 0,
+              let lead = candidate.window.presentedIDs.firstIndex(where: { $0.utf8.elementsEqual(first.rowID.utf8) }),
+              lead >= 2,
+              let id = trim.arm(window: candidate.window, old: old, registry: native.registry, ledger: ledger) else { return nil }
+        clearObservation(native: native)
+        window = candidate.window
+        trimID = id
+        acknowledged = old
+        trimIssued = false
+        return id
+    }
+
+    /// - Input: exact first proposed body before its IDs are published.
+    /// - Output: current local reservation admitted or vetoed; no native scroll.
+    /// - What: one physical pixel invalidates provisional layout authority.
+    /// - Dependencies: old real marker, same source and current typed window.
+    package func prepareBody(native: PassiveLazyPrependRuntime, ledger: PassiveChatRemountLedger) -> Bool {
+        if let trimID, !trimIssued {
+            guard let previous = acknowledged ?? desired,
+                  trim.mayPublish(id: trimID, old: previous, registry: native.registry, ledger: ledger) else { return false }
+            trimIssued = true
+        }
+        if let reveal, !revealIssued {
+            guard native.mayPublishResidentReveal(reveal) else { return false }
+            revealIssued = true
+        }
+        return true
+    }
+
+    /// - Input: actual published shorter body and fresh local marker. - Output: real trim result.
+    /// - What: only confirmed local native bottom becomes acknowledged shortened presentation.
+    /// - Dependencies: exact pending trim, current publication and scoped registry.
+    package func acknowledgeTrim(publication: Publication, native: PassiveLazyPrependRuntime,
+                                 ledger: PassiveChatRemountLedger) -> PassiveLazyResidentTailTrim.Outcome {
+        guard let id = trimID, trimIssued, let window, desired == publication,
+              publication.structuralRevision == window.revision else { return .rejected }
+        let outcome = trim.acknowledge(id: id, new: publication, registry: native.registry, ledger: ledger)
+        if outcome == .confirmed {
+            trimID = nil
+            trimIssued = false
+            acknowledged = publication
+            clearObservation(native: native)
+            timeout?.cancel()
+            timeout = nil
+        }
+        return outcome
+    }
+
+    /// - Input: actual acknowledged shortened body and explicit older resident request.
+    /// - Output: pending exact same-source whole-group reveal or nil; no canonical data operation.
+    /// - What: previous accepted window remains recoverable only until first new body is issued.
+    /// - Dependencies: native visible anchor, typed window commit and current publication.
+    package func beginReveal(native: PassiveLazyPrependRuntime,
+                             onCompletion: @escaping @MainActor (UUID, Bool) -> Void) -> Bool {
+        guard let previous = window, previous.hasHiddenCanonicalRows, !isTransitionPending,
+              acknowledged != nil, acknowledged == desired,
+              let next = native.beginResidentReveal(window: previous, onCompletion: onCompletion) else { return false }
+        clearObservation(native: native)
+        previousRevealWindow = previous
+        window = next.window
+        reveal = next
+        revealIssued = false
+        return true
+    }
+
+    /// - Input: a vetoed reveal before any new body was issued.
+    /// - Output: previous still-acknowledged local window retained, or false for fail-open.
+    /// - What: never re-hide published data. Real input cannot provoke a new prepend.
+    /// - Dependencies: same old acknowledged publication and exact typed request.
+    package func cancelUnissuedReveal(native: PassiveLazyPrependRuntime) -> Bool {
+        guard let reveal, !revealIssued, let previous = previousRevealWindow,
+              let acknowledged, desired == acknowledged, acknowledged.structuralRevision == previous.revision,
+              acknowledged.stamp.sourceRevision == candidate?.sourceRevision,
+              Self.exact(previous.presentedIDs, acknowledged.displayedIDs) else { return false }
+        native.cancelResidentReveal(requestID: reveal.requestID)
+        self.reveal = nil
+        revealIssued = false
+        previousRevealWindow = nil
+        window = previous
+        return true
+    }
+
+    /// - Input: exact native terminal reveal callback and current recorded publication.
+    /// - Output: true only for accepted real reading-anchor acknowledgement.
+    /// - What: a stale callback cannot overwrite the old or a later window.
+    /// - Dependencies: exact request, owner/source and structural revision.
+    package func finishReveal(id: UUID, accepted: Bool) -> Bool {
+        guard let reveal, reveal.requestID == id, accepted, revealIssued, let publication = desired,
+              publication.structuralRevision == reveal.window.revision else { return false }
+        acknowledged = publication
+        self.reveal = nil
+        revealIssued = false
+        previousRevealWindow = nil
+        return true
+    }
+
+    /// - Input: actual current panel/source owner, current native input window and local mount lease.
+    /// - Output: same local native input scroll or nil, even before a read/candidate exists.
+    /// - What: a stale hydration/scene/source cannot mark another panel interacted. No global bridge authority.
+    /// - Dependencies: exact desired/candidate scope, current owner and the weak local remount mapping.
+    package func localInputScroll(currentScope: PassiveStructuralPanelRuntime.Scope?, currentChatID: String?,
+                                  currentRoot: String, currentVisit: UUID, ledger: PassiveChatRemountLedger,
+                                  eventWindow: NSWindow?) -> NSScrollView? {
+        guard let scope = candidate?.scope ?? desired?.scope, let currentScope,
+              hasState || hasPendingRead || postReadAttemptScope != scope,
+              currentScope.owner == scope.owner,
+              currentScope.owner.chatID.utf8.elementsEqual(scope.owner.chatID.utf8),
+              currentScope.projectRoot.utf8.elementsEqual(scope.projectRoot.utf8),
+              currentScope.hydrationVisitID == scope.hydrationVisitID,
+              currentChatID?.utf8.elementsEqual(scope.owner.chatID.utf8) == true,
+              currentRoot.utf8.elementsEqual(scope.projectRoot.utf8), currentVisit == scope.hydrationVisitID,
+              let lease = ledger.activeLease, lease.scope?.sceneID == scope.owner.windowID,
+              lease.scope?.chatID.utf8.elementsEqual(scope.owner.chatID.utf8) == true,
+              lease.scope?.projectRoot.utf8.elementsEqual(scope.projectRoot.utf8) == true,
+              let scroll = ledger.currentLazyNativeScroll(lease: lease),
+              let window = scroll.window, eventWindow === window else { return nil }
+        return scroll
+    }
+
+    /// - Input: exact current native runtime; - Output: clear only this optional observation.
+    /// - What: never cancel an unrelated ordinary page observation. - Dependencies: registry UUID.
+    package func clearObservation(native: PassiveLazyPrependRuntime) {
+        if let observation { native.registry.clearObservation(observation) }
+        observation = nil
+        observedStamp = nil
+    }
+
+    /// - Input: current native runtime; - Output: full canonical presentation is available again.
+    /// - What: retire own IDs/tasks/observation, no scrolling or other active data mutation.
+    /// - Dependencies: exact trim and resident reveal request IDs.
+    package func discard(native: PassiveLazyPrependRuntime) {
+        if let trimID { trim.cancel(id: trimID) }
+        if let reveal { native.cancelResidentReveal(requestID: reveal.requestID) }
+        clearObservation(native: native)
+        timeout?.cancel()
+        timeout = nil
+        postReadTask?.cancel()
+        postReadTask = nil
+        postReadID = nil
+        // Retain attempted owner/source identity: no repeated read in this visit.
+        candidate = nil
+        window = nil
+        desired = nil
+        acknowledged = nil
+        trimID = nil
+        trimIssued = false
+        reveal = nil
+        revealIssued = false
+        previousRevealWindow = nil
+        navigation = nil
+    }
+
+    /// - Input: ordered persisted IDs; - Output: byte-exact equality.
+    /// - What: reject Unicode canonical aliases. - Dependencies: UTF-8.
+    package static func exact(_ lhs: [String], _ rhs: [String]) -> Bool {
+        lhs.count == rhs.count && zip(lhs, rhs).allSatisfy { $0.0.utf8.elementsEqual($0.1.utf8) }
+    }
+}

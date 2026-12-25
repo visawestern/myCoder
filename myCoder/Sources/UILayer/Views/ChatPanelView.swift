@@ -65,6 +65,7 @@ package struct ChatPanelView: View {
     @State package var passiveStructuralRuntime = PassiveStructuralPanelRuntime()
     @State package var passiveOrdinaryPrepend = PassiveOrdinaryPrependRuntime()
     @State package var passiveLazyPrepend = PassiveLazyPrependRuntime()
+    @State package var passiveLazyStructural = PassiveLazyStructuralPanelRuntime()
     @State package var passiveStructuralPublicationPulse = UUID()
     @State package var passiveStructuralIdleWakeID: UUID?
     /// Persistent content-space frames of loaded rows (merged, never replaced,
@@ -191,11 +192,13 @@ package struct ChatPanelView: View {
                 let _ = noteFreshBodyWithoutOrdinaryFeed(canonical: feed, capture: passiveCapture)
                 let _ = passiveOrdinaryPrepend.suspend()
                 let _ = passiveLazyPrepend.suspend()
+                let _ = passiveLazyStructural.discard(native: passiveLazyPrepend)
                 expandedBrowserPanel
             } else if showCenteredInput {
                 let _ = noteFreshBodyWithoutOrdinaryFeed(canonical: feed, capture: passiveCapture)
                 let _ = passiveOrdinaryPrepend.suspend()
                 let _ = passiveLazyPrepend.suspend()
+                let _ = passiveLazyStructural.discard(native: passiveLazyPrepend)
                 centeredInputState
             } else {
                 let structural = structuralPresentation(canonical: feed, capture: passiveCapture)
@@ -215,6 +218,7 @@ package struct ChatPanelView: View {
         observed.onReceive(messageStore.objectWillChange) { _ in
             let previous = passiveStructuralRuntime.sourceRevision
             passiveStructuralRuntime.sourceChanged()
+            passiveLazyStructural.discard(native: passiveLazyPrepend)
             ordinaryPrependSourceChanged(previousRevision: previous, revision: passiveStructuralRuntime.sourceRevision)
         }
         .onChange(of: passiveStructuralIdleWakeID) { _, wake in

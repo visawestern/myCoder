@@ -136,7 +136,7 @@ extension ChatPanelView {
         // S11: клик в навигаторе — уход от низа СРАЗУ, ещё до подгрузки
         // страниц: иначе чанки стрима тянули ленту вниз, пока цель грузится.
         releaseTailFollow()
-        notePassiveStructuralInteraction()
+        notePassiveStructuralInteraction(lazyNavigationTargetID: messageID)
         if requestStructuralNavigation(targetID: messageID, intent: .navigator, proxy: proxy) { return }
         if messageStore.messages.contains(where: { $0.id == messageID }) {
             revealNavigatorMessage(messageID, proxy: proxy)

@@ -17,7 +17,7 @@ extension ChatPanelView {
         guard MessageFocusLogic.applies(request, to: messageStore.currentSessionID) else { return }
         guard !messageStore.isLoadingMessages else { return }
 
-        notePassiveStructuralInteraction()
+        notePassiveStructuralInteraction(lazyNavigationTargetID: request.messageID)
         if requestStructuralNavigation(targetID: request.messageID, intent: .focus(request.id), proxy: proxy) { return }
         if MessageFocusLogic.isLoaded(messageID: request.messageID, in: messageStore.messages) {
             revealFocusedMessage(request, proxy: proxy)

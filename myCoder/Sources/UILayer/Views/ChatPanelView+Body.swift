@@ -86,12 +86,16 @@ extension ChatPanelView {
     package func chatScrollArea(feed: ChatFeedSnapshot, canonicalFeed: ChatFeedSnapshot, proxy: ScrollViewProxy,
                                 passiveCapture: PassiveChatDisplayCapture, structuralStamp: StructuralStamp?,
                                 ordinaryPrepend: PassiveOrdinaryPrependRuntime.Publication?) -> some View {
-        let lazyPrepend = lazyPrependPresentation(canonical: canonicalFeed, structuralStamp: structuralStamp)
-        let scroll = chatScrollView(feed: feed, passiveCapture: passiveCapture, structuralStamp: structuralStamp,
+        // A canceled provisional lazy body may still have a captured suffix.
+        // If its current local window is gone, publish the full canonical feed.
+        let candidateFeed = !messageStore.visibleUsesEagerFeedStack && passiveLazyStructural.window == nil ? canonicalFeed : feed
+        let lazyPrepend = lazyPrependPresentation(canonical: canonicalFeed, presented: candidateFeed, structuralStamp: structuralStamp)
+        let rendered = !messageStore.visibleUsesEagerFeedStack && lazyPrepend == nil ? canonicalFeed : candidateFeed
+        let scroll = chatScrollView(feed: rendered, passiveCapture: passiveCapture, structuralStamp: structuralStamp,
                                     ordinaryPrepend: ordinaryPrepend, lazyPrepend: lazyPrepend)
-        let observed = chatScrollObservers(scroll, feed: feed, canonicalFeed: canonicalFeed,
+        let observed = chatScrollObservers(scroll, feed: rendered, canonicalFeed: canonicalFeed,
                                            structuralStamp: structuralStamp, ordinaryPrepend: ordinaryPrepend, proxy: proxy)
-        return chatScrollLifecycle(observed, feed: feed, structuralOwner: passiveStructuralRuntime.scope?.owner,
+        return chatScrollLifecycle(observed, feed: rendered, structuralOwner: passiveStructuralRuntime.scope?.owner,
                                    ordinaryScope: ordinaryPrepend?.scope, lazyPrepend: lazyPrepend, proxy: proxy)
     }
 
@@ -132,7 +136,11 @@ extension ChatPanelView {
                     passiveStructuralUIServices?.visibleProseOpeningTiming.cancel(intentID: timingTicket.intentID)
                 }
                 if let ordinaryPrepend { passiveOrdinaryPrepend.noteInteraction(expectedScope: ordinaryPrepend.scope) }
-                if let lazyPrepend { passiveLazyPrepend.noteInteraction(expectedScope: lazyPrepend.scope) }
+                if let lazyPrepend {
+                    passiveLazyPrepend.noteInteraction(expectedScope: lazyPrepend.scope)
+                    if let owner = passiveLazyStructural.candidate?.scope ?? passiveLazyStructural.desired?.scope,
+                       owner != lazyPrepend.scope { return }
+                }
                 notePassiveStructuralInteraction(notifyOrdinary: false)
             },
             onUserScrollSettled: structuralStamp == nil ? nil : { sampleStructuralIdleViewport() }))
@@ -366,6 +374,7 @@ extension ChatPanelView {
                     transaction.disablesAnimations = true
                     withTransaction(transaction) { proxy.scrollTo(id, anchor: anchor) }
                 })
+                observeLazyStructuralPublication(lazyPrepend, proxy: proxy)
             }
             .onAppear {
                 // Вложения пишутся в черновик тем же путём, что и
@@ -378,7 +387,7 @@ extension ChatPanelView {
                 ChatScrollBridge.shared.registerAnchorJumper { id, anchor in
                     // Переход по якорю — уход от низа (C9).
                     releaseTailFollow()
-                    notePassiveStructuralInteraction()
+                    notePassiveStructuralInteraction(lazyNavigationTargetID: id)
                     if requestStructuralNavigation(targetID: id, intent: .bridge(anchor), proxy: proxy) { return }
                     withAnimation(.easeOut(duration: 0.2)) {
                         proxy.scrollTo(id, anchor: anchor)
@@ -398,11 +407,17 @@ extension ChatPanelView {
                     applyScrollSnapshot(snapshot, proxy: proxy)
                 }
                 applyScrollSnapshot(ChatScrollBridge.shared.currentSnapshot(), proxy: proxy)
+                if let lazyPrepend { observeLazyStructuralPublication(lazyPrepend, proxy: proxy) }
             }
             .onDisappear {
                 passiveStructuralRuntime.disappear(expectedOwner: structuralOwner)
                 if let ordinaryScope { passiveOrdinaryPrepend.leave(expectedScope: ordinaryScope) }
-                if let lazyPrepend { passiveLazyPrepend.leave(expectedScope: lazyPrepend.scope) }
+                if let lazyPrepend {
+                    if passiveLazyStructural.candidate?.scope == lazyPrepend.scope || passiveLazyStructural.desired?.scope == lazyPrepend.scope {
+                        passiveLazyStructural.discard(native: passiveLazyPrepend)
+                    }
+                    passiveLazyPrepend.leave(expectedScope: lazyPrepend.scope)
+                }
                 attachmentStore.onChange = nil
                 removeComposerInputObserver()
                 removeScrollWheelMonitor()

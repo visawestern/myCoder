@@ -50,6 +50,14 @@ extension ChatPanelView {
         let scope = structuralScope(capture: capture)
         runtime.enter(scope)
         noteFreshOrdinaryBody(canonical: canonical, scope: scope)
+        if !messageStore.visibleUsesEagerFeedStack {
+            if runtime.desired != nil || runtime.window != nil || runtime.expectedCorrection != nil {
+                runtime.anchor.invalidateFrames()
+                runtime.discardPendingProjection()
+            }
+            return (lazyStructuralFeed(canonical: canonical, scope: scope), nil)
+        }
+        passiveLazyStructural.discard(native: passiveLazyPrepend)
         guard let scope, structuralEligible(canonical) else {
             if runtime.desired != nil || runtime.window != nil || runtime.expectedCorrection != nil {
                 runtime.anchor.invalidateFrames()
@@ -424,6 +432,7 @@ extension ChatPanelView {
     /// - What: retry only unsettled eligibility before first read; never poll or issue more SQL for an admitted visit.
     /// - Dependencies: current exact publication and pending-tail tickets.
     package func retryPassiveStructuralAdmissionAtPhysicalBottom() {
+        retryLazyStructuralTrimAtBottom()
         let runtime = passiveStructuralRuntime
         guard runtime.window == nil, !runtime.attempted, !runtime.interacted,
               runtime.readTask == nil, scrollTracking.pendingOpeningTail == nil, scrollTracking.pendingTailJump == nil,
@@ -432,7 +441,7 @@ extension ChatPanelView {
     }
 
     package var hasStructuralResidentOlderRows: Bool {
-        passiveStructuralRuntime.window?.hasHiddenCanonicalRows == true
+        passiveStructuralRuntime.window?.hasHiddenCanonicalRows == true || passiveLazyStructural.hasHiddenRows
     }
 
     /// - Input: an explicit request to browse older rows.
@@ -440,6 +449,7 @@ extension ChatPanelView {
     /// - What: reveal whole groups with exact native local anchor, before the existing DB paging path.
     /// - Dependencies: structural window and owner-local native correction.
     package func revealStructuralOlderRows() -> Bool {
+        if revealLazyStructuralOlderRows() { return true }
         let runtime = passiveStructuralRuntime
         guard var window = runtime.window, window.hasHiddenCanonicalRows else { return false }
         guard let published = runtime.published, let scope = runtime.scope,
@@ -460,96 +470,16 @@ extension ChatPanelView {
         return true
     }
 
-    /// - Input: an explicit user navigation/focus request for a potentially hidden resident row.
-    /// - Output: true when ordinary navigation must wait for exact reveal publication.
-    /// - What: no model action is changed; the original UI callback runs only on matching eager IDs.
-    /// - Dependencies: structural window and exact interaction ticket.
-    package func requestStructuralNavigation(
-        targetID: String, intent: PassiveStructuralPanelRuntime.NavigationIntent, proxy: ScrollViewProxy
-    ) -> Bool {
-        let runtime = passiveStructuralRuntime
-        guard var window = runtime.window, window.canonicalIDs.contains(targetID) else { return false }
-        // Explicit selection no longer preserves the prior reading anchor.
-        // Both already-presented and newly revealed targets receive a
-        // publication and interaction ticket before calling a proxy.
-        if !window.presentedIDs.contains(targetID) {
-            guard case .reveal(let plan) = window.planExplicitTarget(
-                targetID, owner: window.owner, revision: window.revision), window.commit(plan) else { return true }
-            releaseTailFollow()
-            runtime.anchor.cancel()
-            runtime.window = window
-            passiveStructuralPublicationPulse = UUID()
-        }
-        guard let ticket = window.navigationTicket(targetID: targetID) else { return true }
-        let pending = PassiveStructuralPanelRuntime.PendingNavigation(
-            authority: .init(ticket: ticket, interactionID: runtime.interactionID), intent: intent)
-        if structuralNavigationStillPublished(pending.authority) {
-            runStructuralNavigation(pending, proxy: proxy)
-        } else {
-            runtime.pendingNavigation = pending
-        }
-        return true
-    }
-
-    /// - Input: exact pending UI intent and live proxy.
-    /// - Output: original requested view navigation or no-op.
-    /// - What: revalidate current publication/interaction before applying any proxy action.
-    /// - Dependencies: navigator, focus and bridge UI callbacks.
-    private func runStructuralNavigation(_ pending: PassiveStructuralPanelRuntime.PendingNavigation,
-                                         proxy: ScrollViewProxy) {
-        guard structuralNavigationStillPublished(pending.authority) else { return }
-        let targetID = pending.authority.ticket.targetID
-        switch pending.intent {
-        case .navigator:
-            revealNavigatorMessage(targetID, proxy: proxy, presentationTicket: pending.authority)
-        case .focus(let requestID):
-            guard let request = appState.messageFocusRequest, request.id == requestID,
-                  request.messageID == targetID else { return }
-            revealFocusedMessage(request, proxy: proxy, presentationTicket: pending.authority)
-        case .bridge(let anchor):
-            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(targetID, anchor: anchor) }
-        }
-    }
-
-    /// - Input: optional structural navigation authority.
-    /// - Output: true for ordinary path or exact current structural ticket.
-    /// - What: reject stale delayed proxy callbacks on user input, scope, source or publication change.
-    /// - Dependencies: runtime interaction and native published IDs.
-    package func structuralNavigationStillPublished(
-        _ authority: PassiveStructuralPanelRuntime.NavigationAuthority?
-    ) -> Bool {
-        guard let authority else { return true }
-        let runtime = passiveStructuralRuntime
-        guard let state = runtime.window, let published = runtime.published,
-              runtime.interactionID == authority.interactionID else { return false }
-        return published.stamp.layoutRevision == runtime.sourceRevision
-            && state.mayNavigate(authority.ticket, publishedOwner: published.stamp.owner,
-                                 publishedRevision: published.stamp.revision, publishedIDs: published.ids)
-    }
-
-    /// Explicit canonical seek to an unloaded target may use the existing
-    /// active store paging path; reveal all previously hidden resident rows.
-    /// - Input: explicit target outside the resident window.
-    /// - Output: all canonical resident rows available to existing seek.
-    /// - What: clear only passive filtering before existing unmodified canonical history load.
-    /// - Dependencies: runtime projection and existing seek path.
-    package func exposeStructuralRowsForCanonicalSeek() {
-        let runtime = passiveStructuralRuntime
-        guard runtime.window?.hasHiddenCanonicalRows == true else { return }
-        runtime.anchor.cancel()
-        runtime.discardPendingProjection()
-        passiveStructuralPublicationPulse = UUID()
-    }
-
     /// - Input: actual local reader/nav event or cautious live signal.
     /// - Output: old passive authority canceled; pulse only for pending layout.
     /// - What: cancel deferred read, native correction and stale navigation without a scroll command.
     /// - Dependencies: runtime owner and interaction receipts.
-    package func notePassiveStructuralInteraction(notifyOrdinary: Bool = true) {
+    package func notePassiveStructuralInteraction(notifyOrdinary: Bool = true, lazyNavigationTargetID: String? = nil) {
         if notifyOrdinary {
             passiveOrdinaryPrepend.noteInteraction()
             passiveLazyPrepend.noteInteraction()
         }
+        noteLazyStructuralInteraction(navigationTargetID: lazyNavigationTargetID)
         let runtime = passiveStructuralRuntime
         guard runtime.scope != nil else { return }
         runtime.lastObservedBridgeInput = ChatScrollBridge.shared.lastUserScrollAt
