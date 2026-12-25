@@ -97,8 +97,11 @@ extension ChatPanelView {
         // Кадры строк — в content-пространстве, поэтому видимая область —
         // это просто [offsetY, offsetY + viewportHeight].
         let visible = CGRect(x: 0, y: current.offsetY, width: 1, height: current.viewportHeight)
+        // The navigator reads only user rows; the display projection only
+        // alters assistant rows. Do not fold/parse every assistant response
+        // on a layout tick while the deferred navigator index is still empty.
         let entries = messageStore.navigatorIndex.isEmpty
-            ? UserMessageIndexLogic.entries(fromMessages: displayMessages)
+            ? UserMessageIndexLogic.entries(fromMessages: messageStore.messages)
             : messageStore.navigatorIndex
         let resolved = ChatNavigatorLayoutLogic.resolvedCurrentUserMessageID(
             visibleRect: visible,
