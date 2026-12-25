@@ -64,133 +64,6 @@ struct NativePassiveScrollRootOpeningTests {
         }
     }
 
-    private struct Opening {
-        let started: ContinuousClock.Instant
-        let raw: ChatFeedSnapshot
-        let feed: ChatFeedSnapshot
-        let eager: Bool
-        let ticket: PassiveVisibleProseOpeningTiming.Ticket
-        let stamp: PassiveEagerRevealAnchorController.Stamp?
-    }
-
-    @MainActor
-    private final class Fixture {
-        let db: DatabaseManager
-        let bridge: DatabaseBridge
-        let store: MessageStore
-        let root: URL
-        let owner: ChatTurnDisplayPolicy.Owner
-        let total: Int
-        let candidate: Bool
-        let timing = PassiveVisibleProseOpeningTiming(enabled: true)
-        let ledger = PassiveChatRemountLedger()
-        let anchor = PassiveEagerRevealAnchorController()
-        let cache: WorkspaceRenderedRowsPresentation
-        let handle: PassiveChatScrollHandle
-        let nativeOwner = NSObject()
-        var button: PrimitiveButtonStyleConfiguration?
-        var opening: Opening?
-
-        init(total: Int, candidate: Bool, token: Int) throws {
-            self.total = total
-            self.candidate = candidate
-            let root = FileManager.default.temporaryDirectory
-                .appendingPathComponent("mycoder-passive-root-\(UUID().uuidString)", isDirectory: true)
-            try #require(!FileManager.default.fileExists(atPath: root.path))
-            let db = DatabaseManager.createInMemory()
-            try #require(db.isInMemory && db.dbPath == ":memory:")
-            let chat = UUID().uuidString
-            try db.insertProject(id: "fixture", name: "Fixture", path: root.path)
-            try db.insertSession(id: chat, projectId: "fixture", title: "Fixture", directory: root.path)
-            try db.inTransaction {
-                for index in 0..<total {
-                    let user = index.isMultiple(of: 2)
-                    let prose = "\(user ? "Question" : "Answer") \(String(format: "%06d", index)) sample \(String(format: "%06d", token))"
-                    try db.insertMessage(id: "m\(index)", sessionId: chat, role: user ? "user" : "assistant",
-                                         content: prose, isFinished: true)
-                }
-            }
-            let sql = try #require(db.db)
-            try sql.execute("UPDATE messages SET created_at = rowid")
-            try sql.execute("PRAGMA query_only = ON")
-            let bridge = DatabaseBridge(db: db, projectHomeDirectory: root)
-            let owner = ChatTurnDisplayPolicy.Owner(windowID: UUID(), chatID: chat, displayGeneration: UUID())
-            let cache = WorkspaceRenderedRowsPresentation(ownerID: owner.windowID)
-            let color = Color.mimo.textPrimary
-            let writer = StreamingMessageWriter(write: { _, _ in Issue.record("Unexpected history writer") })
-            let store = MessageStore(streamingWriter: writer, bridge: bridge, initialRenderAppearance: (color, true))
-            store.renderedRows = cache.store
-            store.markdownPrewarmProjectRoot = root.path
-            store.markdownPrewarmFontSize = 14
-            store.markdownPrewarmTextColor = color
-            store.markdownPrewarmCodeSettings = CodeDisplaySettings()
-            self.db = db; self.bridge = bridge; self.store = store; self.root = root
-            self.owner = owner; self.cache = cache
-            self.handle = PassiveChatScrollHandle.scene(ownerID: owner.windowID)
-        }
-
-        /// The fixture's button is the trigger; the timer starts before the
-        /// same real local tail read, not after fixture preparation or layout.
-        func open() throws -> Opening {
-            let started = ContinuousClock.now
-            try #require(timing.begin(chatID: owner.chatID, now: started) != nil)
-            store.currentSessionID = owner.chatID
-            store.loadingSessionID = owner.chatID
-            let openingID = UUID()
-            store.openingHistoryID = openingID
-            let scope = PassiveFreshOpeningIntent.Scope(owner: owner, projectRoot: root.path,
-                hydrationVisitID: store.partsHydrationVisitID, openingID: openingID)
-            let facts = PassiveFreshOpeningIntent.Conditions(isLocal: true, hasCachedOrMergedRows: false,
-                hasPublishedNonemptyBody: false, hasInteraction: false, hasFocusOrSeek: false, hasLiveOrUnsavedRows: false)
-            var intent = PassiveFreshOpeningIntent()
-            let began = intent.begin(scope: scope, previousVisitID: nil, conditions: facts)
-            try #require(began)
-            let read = store.loadFromDatabase(sessionId: owner.chatID, limit: ChatWindowLogic.initialTail,
-                deferNavigator: true, passiveOpening: .init(sessionID: owner.chatID, openingID: openingID,
-                                                            hydrationVisitID: scope.hydrationVisitID))
-            // Same fixture completion boundary as the existing local source
-            // benchmark, not the actual active ChatPanel selection lifecycle.
-            store.loadedSessionID = owner.chatID
-            store.cancelOpeningHistory()
-            let canonical = ChatFeedRenderLogic.snapshot(from: store.messages)
-            let eager = store.visibleUsesEagerFeedStack
-            try #require(canonical.count == min(total, ChatWindowLogic.initialTail))
-            try #require(!store.hasUnsavedHistoryChanges)
-            let revision = UUID()
-            var presented = canonical
-            var stamp: PassiveEagerRevealAnchorController.Stamp?
-            if candidate && total == 200 {
-                let read = try #require(read)
-                let completed = intent.complete(scope: scope, sourceRevision: revision)
-                try #require(completed)
-                let protected = try #require(store.passiveStructuralProtectedHistoryIDs(
-                    sessionID: owner.chatID, visitID: scope.hydrationVisitID))
-                let generation = try #require(db.startupReadReceipt)
-                let candidateProof = intent.consume(scope: scope, sourceRevision: revision,
-                    conditions: facts, eager: eager, databaseGeneration: generation,
-                    read: read.read, raw: store.messages, canonical: canonical, protectedRawIDs: protected)
-                let proof = try #require(candidateProof)
-                let evidence = try #require(PassiveChatPresentationWindow.Evidence.validatedFreshOpening(
-                    proof: proof, canonical: canonical, scope: scope, sourceRevision: revision, databaseGeneration: generation))
-                let window = PassiveChatPresentationWindow(canonical: canonical, evidence: evidence)
-                presented = window.presentation(canonical: canonical, owner: owner)
-                stamp = .init(owner: owner, revision: window.revision, layoutRevision: revision, projectRoot: root.path)
-            }
-            let ticket = try #require(timing.bind(owner: owner, projectRoot: root.path))
-            let result = Opening(started: started, raw: canonical, feed: presented, eager: eager, ticket: ticket, stamp: stamp)
-            opening = result
-            return result
-        }
-
-        func close() {
-            timing.cancel()
-            store.scheduleMarkdownPrewarm(for: [])
-            store.renderedPrewarmTask?.cancel()
-            store.cancelOpeningHistory()
-            store.currentSessionID = nil
-        }
-    }
-
     @MainActor
     private struct TriggerStyle: PrimitiveButtonStyle {
         let fixture: Fixture
@@ -209,13 +82,20 @@ struct NativePassiveScrollRootOpeningTests {
         var body: some SwiftUI.View {
             Group {
                 if let opening {
-                    ScrollViewReader { _ in
+                    ScrollViewReader { proxy in
                         ChatScrollPresentationMount { mountID in
                             feedRoot(opening, mountID: mountID)
                                 .onAppear {
                                     fixture.handle.activatePresentation(owner: fixture.nativeOwner, mountID: mountID)
+                                    fixture.tailProbe?.mount(proxy: proxy, mountID: mountID,
+                                        latestID: { fixture.opening?.feed.messages.last?.id },
+                                        sourceIsCurrent: {
+                                            fixture.store.currentSessionID?.utf8.elementsEqual(fixture.owner.chatID.utf8) == true
+                                                && fixture.opening?.ticket == opening.ticket
+                                        })
                                 }
                                 .onDisappear {
+                                    fixture.tailProbe?.leave(mountID: mountID)
                                     fixture.handle.deactivatePresentation(owner: fixture.nativeOwner, mountID: mountID)
                                 }
                         }
@@ -286,7 +166,7 @@ struct NativePassiveScrollRootOpeningTests {
         override var canBecomeMain: Bool { false }
     }
 
-    private struct Geometry {
+    struct Geometry {
         let visibleIDs: [String]
         let latestY: CGFloat
         let latestHeight: CGFloat
@@ -297,13 +177,15 @@ struct NativePassiveScrollRootOpeningTests {
         let latestTicketBound: Bool
     }
 
-    private struct Sample {
+    struct Sample {
         let draw: Duration?
         let geometry: Geometry
     }
 
-    private func measure(total: Int, candidate: Bool, token: Int, drawsToScreen: Bool) async throws -> Sample {
-        let fixture = try Fixture(total: total, candidate: candidate, token: token)
+    func measure(total: Int, candidate: Bool, token: Int, drawsToScreen: Bool,
+                 tailMode: NativePassiveRootTailMode? = nil) async throws -> Sample {
+        try #require(tailMode == nil || !drawsToScreen)
+        let fixture = try Fixture(total: total, candidate: candidate, token: token, tailMode: tailMode)
         defer { fixture.close() }
         let host = NSHostingView(rootView: Content(fixture: fixture))
         let frame = CGRect(origin: CGPoint(x: -20_000, y: -20_000), size: Self.viewportSize)
@@ -330,7 +212,7 @@ struct NativePassiveScrollRootOpeningTests {
         }
         let button = try #require(fixture.button)
         try #require(fixture.timing.snapshot().status == .idle && fixture.opening == nil)
-        let widthStats = NativePassiveRootWidthStats.baseline(total: total, drawsToScreen: drawsToScreen)
+        let widthStats = tailMode == nil ? NativePassiveRootWidthStats.baseline(total: total, drawsToScreen: drawsToScreen) : nil
         button.trigger()
         let opening = try #require(fixture.opening)
         try #require(fixture.timing.snapshot().samples == 0)
@@ -348,17 +230,25 @@ struct NativePassiveScrollRootOpeningTests {
     private func observe(_ fixture: Fixture, opening: Opening, host: NSView, window: NSWindow,
                          drawsToScreen: Bool) async throws -> Sample {
         let deadline = ContinuousClock.now + .seconds(8)
+        let requiresTail = drawsToScreen || fixture.tailProbe?.mode == .settle
         var prior: Geometry?
         repeat {
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
+            if let probe = fixture.tailProbe, probe.needsOnePixelCancellation,
+               let last = textViews(in: host).first(where: { prose($0) == opening.feed.messages.last?.content }),
+               let scroll = last.enclosingScrollView {
+                try probe.cancelAtOnePixel(scroll: scroll, window: window)
+            }
             let reading = fixture.timing.snapshot()
-            if let current = geometry(fixture, opening: opening, in: host, window: window, requiresPhysicalTail: drawsToScreen),
+            if let current = geometry(fixture, opening: opening, in: host, window: window, requiresPhysicalTail: requiresTail),
                let previous = prior,
                current.receipt == previous.receipt, current.visibleIDs == previous.visibleIDs,
                abs(current.latestY - previous.latestY) < current.pixel,
                abs(current.latestHeight - previous.latestHeight) < current.pixel,
-               abs(current.tailGap - previous.tailGap) < current.pixel {
+               abs(current.tailGap - previous.tailGap) < current.pixel,
+               fixture.tailProbe?.finished ?? true {
+                try fixture.tailProbe?.verify(tailGap: current.tailGap, pixel: current.pixel)
                 if !drawsToScreen {
                     try #require(current.boundTickets > 0 && current.latestTicketBound,
                                  "The clipped latest row must own its exact current fixture timer ticket")
@@ -377,7 +267,7 @@ struct NativePassiveScrollRootOpeningTests {
                     return Sample(draw: draw, geometry: current)
                 }
             }
-            prior = geometry(fixture, opening: opening, in: host, window: window, requiresPhysicalTail: drawsToScreen)
+            prior = geometry(fixture, opening: opening, in: host, window: window, requiresPhysicalTail: requiresTail)
             try await Task.sleep(for: .milliseconds(4))
         } while ContinuousClock.now < deadline
         NativePassiveRootWidthStats.reportTimeout(total: fixture.total, handle: fixture.handle, timing: fixture.timing)
