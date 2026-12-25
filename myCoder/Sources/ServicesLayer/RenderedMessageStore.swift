@@ -64,9 +64,9 @@ package struct RenderedRowData: Sendable {
 /// ответов общий номер пары, поэтому они разделяют одну запись, а
 /// лимиты кэша работают ровно в парах, как их считает пользователь.
 package struct RenderedPairRecord: Sendable {
-    package var rows: [String: RenderedRowData] = [:]
+    package var rows: [RenderedCacheID: RenderedRowData] = [:]
 
-    package init(rows: [String: RenderedRowData] = [:]) {
+    package init(rows: [RenderedCacheID: RenderedRowData] = [:]) {
         self.rows = rows
     }
 }
@@ -103,6 +103,12 @@ package final class RenderedMessageStore {
     private var state = RenderedCacheState()
     private var records: [RenderedMessageKey: RenderedPairRecord] = [:]
 
+    /// - Input: none.
+    /// - Output: an empty reconstructible row cache owned by the caller.
+    /// - What: uses the same default state, counters and pair limits.
+    /// - Dependencies: Stats, RenderedCacheState.
+    package init() {}
+
     /// Общее число пар в кэше (для диагностики и тестов).
     package var totalPairs: Int { state.totalPairs }
 
@@ -115,7 +121,7 @@ package final class RenderedMessageStore {
         var pairs = 0
         var rows = 0
         var bytes = 0
-        for (key, record) in records where key.sessionID == sessionID {
+        for (key, record) in records where key.sessionID.utf8.elementsEqual(sessionID.utf8) {
             pairs += 1
             rows += record.rows.count
             for row in record.rows.values {
@@ -178,12 +184,13 @@ package final class RenderedMessageStore {
         )
 
         guard var record = records[key] else { return build() }
-        if let existing = record.rows[messageID], existing.contentHash == contentHash {
+        let rowKey = RenderedCacheID(messageID)
+        if let existing = record.rows[rowKey], existing.contentHash == contentHash {
             stats.hits += 1
             return existing
         }
         let built = build()
-        record.rows[messageID] = built
+        record.rows[rowKey] = built
         records[key] = record
         stats.misses += 1
         return built

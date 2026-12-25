@@ -2,6 +2,41 @@ import Foundation
 
 import MyCoderCore
 import MyCoderStorage
+
+/// Persisted chat and message IDs have byte identity. Swift's ordinary
+/// String equality treats canonical Unicode spellings as equal, which is
+/// correct for prose but not for the keys used to own reconstructible rows.
+package struct RenderedCacheID: Hashable, Sendable, ExpressibleByStringLiteral {
+    package let rawValue: String
+
+    package init(_ value: String) {
+        rawValue = value
+    }
+
+    package init(stringLiteral value: String) {
+        self.init(value)
+    }
+
+    /// - Input: two stored identifier spellings.
+    /// - Output: true only for identical UTF-8 units.
+    /// - What: compares exact identity rather than visual Unicode equivalence.
+    /// - Dependencies: String.UTF8View.
+    package static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.rawValue.utf8.elementsEqual(rhs.rawValue.utf8)
+    }
+
+    /// - Input: the dictionary's hasher.
+    /// - Output: hash of the exact stored identifier.
+    /// - What: hash bytes without copying the identifier into a second key.
+    /// - Dependencies: Hasher, String.UTF8View.
+    package func hash(into hasher: inout Hasher) {
+        hasher.combine(rawValue.utf8.count)
+        for byte in rawValue.utf8 {
+            hasher.combine(byte)
+        }
+    }
+}
+
 /// Ключ записи кэша отрендеренных сообщений: пара (чат, номер пары).
 /// Номер пары — позиция пары «вопрос + ответ» в чате (0-based).
 package struct RenderedMessageKey: Hashable, Sendable {
@@ -12,6 +47,23 @@ package struct RenderedMessageKey: Hashable, Sendable {
         self.sessionID = sessionID
         self.pairIndex = pairIndex
     }
+
+    /// - Input: two pair keys.
+    /// - Output: true only for the same exact chat and pair index.
+    /// - What: keeps stored chat spellings distinct.
+    /// - Dependencies: RenderedCacheID.
+    package static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.pairIndex == rhs.pairIndex && RenderedCacheID(lhs.sessionID) == RenderedCacheID(rhs.sessionID)
+    }
+
+    /// - Input: the dictionary's hasher.
+    /// - Output: hash of the exact chat identity and pair index.
+    /// - What: matches the custom pair-key equality.
+    /// - Dependencies: RenderedCacheID, Hasher.
+    package func hash(into hasher: inout Hasher) {
+        hasher.combine(RenderedCacheID(sessionID))
+        hasher.combine(pairIndex)
+    }
 }
 
 /// Неизменяемое состояние кэша отрендеренных сообщений, над которым
@@ -19,9 +71,9 @@ package struct RenderedMessageKey: Hashable, Sendable {
 /// индексы и порядок доступа — без самих данных рендера.
 package struct RenderedCacheState: Equatable, Sendable {
     /// Пары каждого чата в порядке появления (старая → новая).
-    package var chatPairOrder: [String: [Int]] = [:]
+    package var chatPairOrder: [RenderedCacheID: [Int]] = [:]
     /// Сессии от самой старой к самой новой по последнему доступу.
-    package var globalAccessOrder: [String] = []
+    package var globalAccessOrder: [RenderedCacheID] = []
     /// Общее число пар во всех чатах.
     package var totalPairs = 0
 }
@@ -58,10 +110,11 @@ package enum RenderedMessageCacheLogic {
     /// - What: Отметить обращение к чату: он становится самым «свежим».
     /// - Dependencies: `RenderedCacheState`
     package static func recordAccess(sessionID: String, state: RenderedCacheState) -> RenderedCacheState {
-        if state.globalAccessOrder.last == sessionID { return state }
+        let owner = RenderedCacheID(sessionID)
+        if state.globalAccessOrder.last == owner { return state }
         var next = state
-        next.globalAccessOrder.removeAll { $0 == sessionID }
-        next.globalAccessOrder.append(sessionID)
+        next.globalAccessOrder.removeAll { $0 == owner }
+        next.globalAccessOrder.append(owner)
         return next
     }
 
@@ -75,7 +128,7 @@ package enum RenderedMessageCacheLogic {
     /// - What: Следующий свободный номер пары для чата: максимальный + 1.
     /// - Dependencies: `RenderedCacheState`
     package static func nextPairIndex(sessionID: String, state: RenderedCacheState) -> Int {
-        (state.chatPairOrder[sessionID]?.max() ?? -1) + 1
+        (state.chatPairOrder[RenderedCacheID(sessionID)]?.max() ?? -1) + 1
     }
 
     /// Вставить пару и выполнить эвикцию по обоим лимитам.
@@ -97,7 +150,8 @@ package enum RenderedMessageCacheLogic {
         var next = state
         var evicted: [RenderedMessageKey] = []
 
-        var pairs = next.chatPairOrder[sessionID] ?? []
+        let owner = RenderedCacheID(sessionID)
+        var pairs = next.chatPairOrder[owner] ?? []
         if !pairs.contains(pairIndex) {
             pairs.append(pairIndex)
             next.totalPairs += 1
@@ -110,10 +164,10 @@ package enum RenderedMessageCacheLogic {
             next.totalPairs -= 1
         }
         if pairs.isEmpty {
-            next.chatPairOrder[sessionID] = nil
-            next.globalAccessOrder.removeAll { $0 == sessionID }
+            next.chatPairOrder[owner] = nil
+            next.globalAccessOrder.removeAll { $0 == owner }
         } else {
-            next.chatPairOrder[sessionID] = pairs
+            next.chatPairOrder[owner] = pairs
             next = recordAccess(sessionID: sessionID, state: next)
         }
 
@@ -124,7 +178,7 @@ package enum RenderedMessageCacheLogic {
             guard let oldest = oldestPairs.first else { break }
             oldestPairs.removeFirst()
             next.totalPairs -= 1
-            evicted.append(RenderedMessageKey(sessionID: oldestSession, pairIndex: oldest))
+            evicted.append(RenderedMessageKey(sessionID: oldestSession.rawValue, pairIndex: oldest))
             if oldestPairs.isEmpty {
                 next.chatPairOrder[oldestSession] = nil
                 next.globalAccessOrder.removeFirst()
@@ -150,13 +204,14 @@ package enum RenderedMessageCacheLogic {
     ) -> (state: RenderedCacheState, removed: [RenderedMessageKey]) {
         var next = state
         var removed: [RenderedMessageKey] = []
-        if let pairs = next.chatPairOrder.removeValue(forKey: sessionID) {
+        let owner = RenderedCacheID(sessionID)
+        if let pairs = next.chatPairOrder.removeValue(forKey: owner) {
             for pair in pairs {
                 removed.append(RenderedMessageKey(sessionID: sessionID, pairIndex: pair))
             }
             next.totalPairs -= pairs.count
         }
-        next.globalAccessOrder.removeAll { $0 == sessionID }
+        next.globalAccessOrder.removeAll { $0 == owner }
         return (next, removed)
     }
 }

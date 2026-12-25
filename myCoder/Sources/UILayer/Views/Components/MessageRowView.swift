@@ -24,6 +24,7 @@ package struct MessageRow: View {
     /// Кэши отрисовки окна (книга, п. 3.4); без них (строка вне окна
     /// приложения) строка разбирается без кэша.
     @Environment(AppEnvironment.self) var environment: AppEnvironment?
+    @Environment(WorkspaceRenderedRowsPresentation.self) private var workspaceRenderedRows: WorkspaceRenderedRowsPresentation?
     @Environment(\.chatExportWindowID) var messageActionWindowID
     @State var copied = false
     @State var showRawText = false
@@ -417,9 +418,13 @@ package struct MessageRow: View {
     /// - Input: ключ пары.
     /// - Output: данные рендера строки из кэша окна (на промах — собранные).
     /// - What: одна точка доступа к кэшу строк для текста, картинок и сегментов.
-    /// - Dependencies: `AppEnvironment.renderedRows`, `RenderedPairBuilder`.
+    /// - Dependencies: `WorkspaceRenderedRowsPresentation`, `AppEnvironment.renderedRows`, `RenderedPairBuilder`.
     @MainActor
     private func cachedRow(_ key: RenderedMessageKey) -> RenderedRowData {
+        if let workspaceRenderedRows {
+            return workspaceRenderedRows.row(for: message, at: key, projectRoot: projectRoot,
+                                             imagePaths: environment?.imagePaths)
+        }
         guard let environment else {
             return RenderedPairBuilder.buildRow(message: message, projectRoot: projectRoot)
         }

@@ -24,12 +24,14 @@ extension EnvironmentValues {
     }
 }
 
-/// Unique identity retained by the actual mounted workspace scene. StateObject
-/// constructs the holder lazily once per scene; render leaves receive only the
-/// weak authorization, not the lease. Visibility changes do not retire it.
+/// Passive render ownership retained by the actual mounted workspace scene.
+/// StateObject constructs this holder lazily once per scene; text leaves receive
+/// only the weak pool authorization, while rendered row data uses a separate
+/// reconstructible store. Visibility changes do not replace either identity.
 @MainActor
 private final class PassiveTextPoolSceneOwner: ObservableObject {
     let ownerID: UUID
+    let renderedRows = WorkspaceRenderedRowsPresentation()
     let returnAuthorization: PassiveTextPoolSceneReturnAuthorization?
     private let lease: PassiveTextPoolSceneLease?
 
@@ -78,6 +80,7 @@ package struct WorkspaceSidebarSceneScope: ViewModifier {
             .environment(panelWidths)
             .environment(consolePlacement)
             .environment(rightPanelSpoilers)
+            .environment(textPoolOwner.renderedRows)
             .environment(\.passiveTextPoolOwnerID, textPoolOwner.ownerID)
             .environment(\.passiveTextPoolReturnAuthorization, textPoolOwner.returnAuthorization)
     }

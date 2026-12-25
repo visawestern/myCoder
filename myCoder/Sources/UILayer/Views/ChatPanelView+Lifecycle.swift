@@ -57,9 +57,11 @@ extension ChatPanelView {
     /// - Input: нет.
     /// - Output: нет; профиль прогрева markdown в хранилище совпадает с профилем строк.
     /// - What: шрифт, тема и настройки кода берутся те же, что у видимых строк.
-    /// - Dependencies: `InterfaceTypography.scaled`, `CodeDisplaySettings`, `appState.settings`.
+    /// - Dependencies: `WorkspaceRenderedRowsPresentation`, `InterfaceTypography.scaled`, `CodeDisplaySettings`, `appState.settings`.
     package func prepareMarkdownPrewarmProfile() {
-        messageStore.renderedRows = appState.environment.renderedRows
+        WorkspaceRenderedRowsPresentation.bindPrewarm(
+            messageStore, scene: workspaceRenderedRows, fallback: appState.environment.renderedRows
+        )
         messageStore.markdownPrewarmProjectRoot = appState.toolWorkingDirectory
         messageStore.markdownPrewarmFontSize = InterfaceTypography.scaled(
             14,
