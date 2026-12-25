@@ -1,4 +1,5 @@
 import SwiftUI
+import MyCoderCore
 
 /// Спойлер сборки контекста в чате: те же этапы, что видны в журнале
 /// композера, но внутри сообщения ассистента и с сохранением выбора
@@ -52,6 +53,8 @@ package struct ContextAssemblySpoilerView: View {
     }
 
     package var body: some View {
+        let recordedSummary = ContextAssemblyRecordedSummary(report: report)
+        let language = LocalizationRuntime.currentLanguage
         VStack(alignment: .leading, spacing: 0) {
             Button(action: toggle) {
                 HStack(spacing: 6) {
@@ -66,15 +69,7 @@ package struct ContextAssemblySpoilerView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Spacer(minLength: 0)
-                    if report.hasProblems {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .interfaceFont(size: 10)
-                            .foregroundColor(Color.mimo.warning)
-                    } else {
-                        Image(systemName: "checkmark.circle.fill")
-                            .interfaceFont(size: 10)
-                            .foregroundColor(Color.mimo.success)
-                    }
+                    ContextAssemblyRecordedStatusBadge(summary: recordedSummary, language: language)
                 }
                 .foregroundColor(Color.mimo.thinking)
                 .padding(.horizontal, 10)
@@ -85,6 +80,7 @@ package struct ContextAssemblySpoilerView: View {
 
             if isExpanded {
                 Divider()
+                ContextAssemblyRecordedDetails(summary: recordedSummary, language: language)
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(entries) { entry in
                         ContextAssemblyEntryRow(

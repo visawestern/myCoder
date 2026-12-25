@@ -20,19 +20,20 @@ struct SkillCatalogReferenceHistoryTests {
                                                    referenceHistory: document.referenceHistory)
         var browser = SkillCatalogManualBrowseState(inventory: inventory)
         #expect(!inventory.manualReferencesUnavailable && inventory.invalidCount == 0)
-        #expect(inventory.catalogEntryCount == 52 && inventory.manualReferenceCount == 7)
-        #expect(browser.page.totalMatches == 59)
+        #expect(inventory.catalogEntryCount == 52 && inventory.manualReferenceCount == 8)
+        #expect(browser.page.totalMatches == 60)
         #expect(browser.page.cards.filter { $0.manualReference == nil } ==
             existing.page(for: SkillCatalogManualBrowseSelection()).cards)
         let manual = browser.page.cards.filter { $0.manualReference != nil }
         #expect(manual.compactMap { $0.manualReference?.guideID } == [
             "manual-pwa-render-planning", "manual-3d-model-workflow", "manual-3d-video-workflow",
             "manual-swift-architecture-planning", "manual-rust-architecture-planning", "manual-react-architecture-planning",
-            "manual-static-html-source-reading"
+            "manual-static-html-source-reading", "manual-swift-architecture-planning"
         ])
-        #expect(manual.allSatisfy { $0.provenance.version == "1.0" &&
-            $0.referenceArchive.versions.isEmpty && $0.manualReference?.author == "OpenAI Dot" })
-        #expect(manual.dropLast().allSatisfy { $0.manualReference?.editedAt == "2026-12-25" })
+        #expect(manual.allSatisfy { $0.referenceArchive.versions.isEmpty && $0.manualReference?.author == "OpenAI Dot" })
+        #expect(manual.dropLast().allSatisfy { $0.provenance.version == "1.0" })
+        #expect(manual.prefix(6).allSatisfy { $0.manualReference?.editedAt == "2026-12-25" })
+        #expect(manual.suffix(2).allSatisfy { $0.manualReference?.editedAt == "2026-12-26" })
         browser.setVersionFilter(.declared("1.0"))
         #expect(browser.page.totalMatches == 7)
         browser.setStack("pwa")
@@ -96,6 +97,44 @@ struct SkillCatalogReferenceHistoryTests {
         browser.setVersionFilter(.declared("1.0.0"))
         #expect(browser.page.totalMatches == 0)
         #expect(!active.skills.contains { $0.id == "manual-static-html-source-reading" || $0.id == sourceID })
+    }
+
+    @Test("The real bundled Swift guide keeps its original edition and a source-pinned authored revision")
+    func selectsTwoRealSwiftManualEditions() throws {
+        let bundle = AgentResourceCatalog.catalogBundle
+        let document = try #require(SkillCatalogReferenceBundleLogic.read(bundle))
+        let active = try AgentResourceCatalog.loadBundled(bundle: bundle)
+        #expect(document.catalog == active && active.skills.count == 52 && active.mcpServers.count == 26)
+        let inventory = SkillCatalogManualInventory(skills: document.skills, updatedAt: document.updatedAt,
+            referenceHistory: document.referenceHistory, manualReferences: document.manualReferences)
+        var browser = SkillCatalogManualBrowseState(inventory: inventory)
+        let guide = "manual-swift-architecture-planning"
+        let firstID = "manual-reference:\(guide)@1.0"
+        let revisedID = "manual-reference:\(guide)@1.1"
+        browser.setStack("swift")
+        browser.setTask("project-planning")
+        #expect(browser.page.cards.map(\.id) == [firstID, revisedID])
+        browser.setVersionFilter(.declared("1.0"))
+        #expect(browser.page.cards.map(\.id) == [firstID])
+        let original = try #require(browser.page.cards.first)
+        #expect(original.manualReference?.guideID == guide && original.manualReference?.editedAt == "2026-12-25")
+        #expect(original.provenance.declaredSource == "Новая справка, основана на структуре visawestern/myCoder @ d396e3b2 (Package.swift; docs/CODING_STANDARDS.md). Не независимое подтверждение совместимости.")
+        #expect(original.provenance.declaredRequirements?.first == "Исходный проект Swift/SwiftPM и его фактический граф целей")
+        browser.setVersionFilter(.declared("1.1"))
+        #expect(browser.page.cards.map(\.id) == [revisedID])
+        let revised = try #require(browser.page.cards.first)
+        #expect(revised.manualReference?.guideID == guide && revised.manualReference?.editedAt == "2026-12-26")
+        #expect(revised.manualReference?.author == "OpenAI Dot" && revised.provenance.version == "1.1")
+        #expect(revised.provenance.declaredSource == "Новая авторская редакция на основе visawestern/myCoder @ d396e3b2194e1d3391a0cd7f428eccb55b06e33f, Package.swift (blob cabeb37a52abdcfe0c698e89fd20fca8b67cb999). Декларации проекта, не независимая проверка совместимости.")
+        #expect(revised.provenance.declaredRequirements == [
+            "Для примера myCoder: swift-tools-version: 6.0 (декларация Package.swift)",
+            "Минимальная цель примера: macOS 26.0 (декларация Package.swift)",
+            "Для изменения хранения — локальная синтетическая SQLite и точный контракт модуля"
+        ])
+        #expect(original.referenceArchive.versions.isEmpty && revised.referenceArchive.versions.isEmpty)
+        #expect(!active.skills.contains { $0.id == guide || $0.id == firstID || $0.id == revisedID })
+        browser.setVersionFilter(.declared("1.0.0"))
+        #expect(browser.page.totalMatches == 0)
     }
 
     @Test("Only explicitly declared editions get manual cards; duplicates/foreign collisions and invalid tags cannot alias")

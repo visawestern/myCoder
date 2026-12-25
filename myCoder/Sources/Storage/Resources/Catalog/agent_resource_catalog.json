@@ -1165,6 +1165,32 @@
         "Пользователем предоставленный HTML-документ или локальная тестовая фикстура без выполнения сценариев",
         "Ожидаемая структура и значения для ручной проверки исходника"
       ]
+    },
+    {
+      "version": "1.1",
+      "source": "Новая авторская редакция на основе visawestern/myCoder @ d396e3b2194e1d3391a0cd7f428eccb55b06e33f, Package.swift (blob cabeb37a52abdcfe0c698e89fd20fca8b67cb999). Декларации проекта, не независимая проверка совместимости.",
+      "author": "OpenAI Dot",
+      "editedAt": "2026-12-26",
+      "id": "manual-swift-architecture-planning",
+      "name": "Проектирование приложения Swift и SwiftPM: декларации и границы проверки",
+      "category": "Architecture · ручная справка",
+      "stackTags": [
+        "swift",
+        "swiftpm",
+        "macos",
+        "sqlite"
+      ],
+      "taskTags": [
+        "project-planning",
+        "architecture",
+        "module-testing"
+      ],
+      "description": "Прочитайте фактический Package.swift. В myCoder объявлены swift-tools-version: 6.0 и минимальная цель macOS 26.0, но это не матрица реально проверенных компиляторов и ОС. Зафиксируйте граф целей MyCoderCore, MyCoderStorage, MyCoderServices и MyCoderUI, владельца состояния и путь данных. Изменение чтения SQLite проверяется в MyCoderStorage на локальной синтетической базе; изменение интерфейса требует отдельного подтверждения MyCoderUI и фактического нативного представления, если заявлена отрисовка. Успех сборки не равен успеху окна. У другого проекта свои версии из манифеста.",
+      "requirements": [
+        "Для примера myCoder: swift-tools-version: 6.0 (декларация Package.swift)",
+        "Минимальная цель примера: macOS 26.0 (декларация Package.swift)",
+        "Для изменения хранения — локальная синтетическая SQLite и точный контракт модуля"
+      ]
     }
   ]
 }
