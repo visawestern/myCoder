@@ -71,13 +71,20 @@ struct PassiveOrdinaryNavigationSourceTests {
         let opening = try #require(try source.open(scope: scope))
         let first = try preceding(source, opening: opening, scope: scope, resident: store.messages, start: 56)
         let wrongSize = await store.loadOlderFromDatabaseInBackground(sessionId: scope.owner.chatID,
-            pageSize: first.rowCount - 1, ordinaryNavigationReceipt: first, authorizesPreparedPage: { _, _, _ in
+            pageSize: first.rowCount - 1, ordinaryNavigationReceipt: first, ordinaryNavigationInterval: opening.interval,
+            authorizesPreparedPage: { _, _, _ in
                 probe.authorized += 1
                 return true
             }, beforeVisiblePrepend: { probe.native += 1; return true })
         let missingAuthorizer = await store.loadOlderFromDatabaseInBackground(sessionId: scope.owner.chatID,
-            pageSize: first.rowCount, ordinaryNavigationReceipt: first, beforeVisiblePrepend: { probe.native += 1; return true })
-        #expect(!wrongSize && !missingAuthorizer && probe.authorized == 0 && probe.native == 0 && probe.stock == 0)
+            pageSize: first.rowCount, ordinaryNavigationReceipt: first, ordinaryNavigationInterval: opening.interval,
+            beforeVisiblePrepend: { probe.native += 1; return true })
+        let missingInterval = await store.loadOlderFromDatabaseInBackground(sessionId: scope.owner.chatID,
+            pageSize: first.rowCount, ordinaryNavigationReceipt: first, authorizesPreparedPage: { _, _, _ in
+                probe.authorized += 1
+                return true
+            }, beforeVisiblePrepend: { probe.native += 1; return true })
+        #expect(!wrongSize && !missingAuthorizer && !missingInterval && probe.authorized == 0 && probe.native == 0 && probe.stock == 0)
         #expect(store.messages.map(\.id) == initial && store.visibleWindowStart == 56)
         let addedFirst = await applyOrdinaryPage(store, source: source, scope: scope, opening: opening,
                                                 receipt: first, probe: probe)
@@ -268,6 +275,7 @@ struct PassiveOrdinaryNavigationSourceTests {
     ) async -> Bool {
         await store.loadOlderFromDatabaseInBackground(sessionId: scope.owner.chatID,
             pageSize: receipt.rowCount, ordinaryNavigationReceipt: passesTypedReceipt ? receipt : nil,
+            ordinaryNavigationInterval: passesTypedReceipt ? opening.interval : nil,
             authorizesPreparedPage: { prepared, raw, start in
                 let authorized = (try? source.authorizesOrdinaryPreparedPage(opening: opening,
                     currentScope: scope, receipt: receipt, currentResident: raw, prepared: prepared,

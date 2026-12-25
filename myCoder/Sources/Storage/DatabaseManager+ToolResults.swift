@@ -158,8 +158,10 @@ extension DatabaseManager {
     /// - Output: only the fields consumed by their existing display conversion.
     /// - What: skips a scan of hidden reasoning, image and context text just to measure its unused length.
     /// - Dependencies: readBatchedMessageParts. No changes to deferred hydration or result metadata.
-    func getMessagePartsForHistoryDisplay(messageIds: [String]) throws -> [String: [HistoryDisplayMessagePart]] {
-        try readBatchedMessageParts(messageIds: messageIds, includeContentLength: false) { id, messageId, row in
+    func getMessagePartsForHistoryDisplay(messageIds: [String], connection: Connection? = nil,
+                                          ownedBySessionID: String? = nil) throws -> [String: [HistoryDisplayMessagePart]] {
+        try readBatchedMessageParts(messageIds: messageIds, includeContentLength: false,
+            connection: connection, ownedBySessionID: ownedBySessionID) { id, messageId, row in
             HistoryDisplayMessagePart(
                 id: id,
                 messageId: messageId,
@@ -181,9 +183,11 @@ extension DatabaseManager {
     /// - Dependencies: SQLiteSafeQuery.
     private func readBatchedMessageParts<Part>(
         messageIds: [String], includeContentLength: Bool,
+        connection: Connection? = nil, ownedBySessionID: String? = nil,
         makePart: (String, String, [Binding?]) -> Part
     ) throws -> [String: [Part]] {
-        guard let db = db else { throw DatabaseError.notInitialized }
+        guard (connection == nil) == (ownedBySessionID == nil),
+              let db = connection ?? self.db else { throw DatabaseError.notInitialized }
         let unique = Array(Set(messageIds))
         guard !unique.isEmpty else { return [:] }
         let contentLength = includeContentLength ? ", COALESCE(LENGTH(content), 0) AS content_length" : ""
@@ -193,6 +197,8 @@ extension DatabaseManager {
             let chunk = Array(unique[start..<min(start + 400, unique.count)])
             start += chunk.count
             let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
+            let ownerFilter = ownedBySessionID == nil ? "" :
+                " AND EXISTS (SELECT 1 FROM messages AS owner WHERE owner.id = message_parts.message_id COLLATE BINARY AND typeof(owner.session_id) = 'text' AND CAST(owner.session_id AS BLOB) = ?)"
             let sql = """
                 SELECT id, message_id, type,
                        CASE WHEN type IN ('reasoning', 'compiled_context', 'image') THEN NULL ELSE content END AS content,
@@ -202,14 +208,38 @@ extension DatabaseManager {
                        (tool_result IS NOT NULL) AS has_tool_result,
                        COALESCE(LENGTH(tool_result), 0) AS tool_result_length\(contentLength)
                 FROM message_parts
-                WHERE message_id IN (\(placeholders))
+                WHERE message_id IN (\(placeholders))\(ownerFilter)
                 ORDER BY message_id, sequence_order ASC
             """
-            for row in try SQLiteSafeQuery.rows(db.prepare(sql, chunk)) {
+            var bindings: [Binding?] = chunk.map { $0 }
+            if let ownedBySessionID { bindings.append(Blob(bytes: Array(ownedBySessionID.utf8))) }
+            for row in try SQLiteSafeQuery.rows(db.prepare(sql, bindings)) {
+                if ownedBySessionID != nil, !Self.validStrictHistoryDisplayPart(row, messageIDs: chunk) {
+                    throw StrictPassiveOrdinaryPartsError.malformed
+                }
                 guard let id = row[0] as? String, let messageId = row[1] as? String else { continue }
                 grouped[messageId, default: []].append(makePart(id, messageId, row))
             }
         }
         return grouped
+    }
+
+    /// - Input: one actual owner-bound lite display part row.
+    /// - Output: valid typed fields for the existing display mapper, or denial.
+    /// - What: malformed required/optional fields cannot become synthetic empty
+    ///   parts on a strict ordinary page; legacy nil-owner reads are unchanged.
+    /// - Dependencies: exact message IDs and SQLite binding types.
+    private static func validStrictHistoryDisplayPart(_ row: [Binding?], messageIDs: [String]) -> Bool {
+        guard row.count == 10, let id = row[0] as? String, !id.isEmpty,
+              let messageID = row[1] as? String,
+              messageIDs.contains(where: { $0.utf8.elementsEqual(messageID.utf8) }),
+              row[2] is String, row[7] is Int64, let hasResult = row[8] as? Int64,
+              hasResult == 0 || hasResult == 1, let resultLength = row[9] as? Int64,
+              resultLength >= 0 else { return false }
+        return row[3...6].allSatisfy { $0 == nil || $0 is String }
+    }
+
+    private enum StrictPassiveOrdinaryPartsError: Error {
+        case malformed
     }
 }

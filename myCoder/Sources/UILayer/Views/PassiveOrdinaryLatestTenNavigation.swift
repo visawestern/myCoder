@@ -113,6 +113,7 @@ package enum PassiveOrdinaryLatestTenNavigation {
         }
         let applied = await store.loadOlderFromDatabaseInBackground(
             sessionId: capture.scope.owner.chatID, pageSize: receipt.rowCount, ordinaryNavigationReceipt: receipt,
+            ordinaryNavigationInterval: plan.opening.interval,
             authorizesPreparedPage: { prepared, resident, start in
                 guard isCurrent(true), native.hasExactDirectPage(requestID, armed: false),
                       (try? capture.source.authorizesOrdinaryPreparedPage(opening: plan.opening, // best-effort: exact actual prepared read/epoch failure denies mutation

@@ -66,9 +66,11 @@ extension MessageStore {
     @discardableResult
     package func loadOlderFromDatabaseInBackground(sessionId: String, pageSize: Int,
         ordinaryNavigationReceipt: PassiveVisualHistoryOrdinaryNavigationReceipt? = nil,
+        ordinaryNavigationInterval: PassiveVisualHistoryInterval? = nil,
         authorizesPreparedPage: (@MainActor (PreparedOlderPage, [Message], Int?) -> Bool)? = nil,
         beforeVisiblePrepend: (@MainActor () -> Bool)? = nil) async -> Bool {
-        guard !isPagingOlder, ordinaryNavigationReceipt == nil || authorizesPreparedPage != nil else { return false }
+        guard !isPagingOlder, (ordinaryNavigationReceipt == nil) == (ordinaryNavigationInterval == nil),
+              ordinaryNavigationReceipt == nil || authorizesPreparedPage != nil else { return false }
         let before = feeds[sessionId] ?? SessionFeed()
         let knownStart = before.windowStart
         let loadedCount = before.messages.count
@@ -80,13 +82,7 @@ extension MessageStore {
             guard beforeVisiblePrepend != nil, canAuthorizeExplicitOlderPage(sessionId: sessionId, visit: visit,
                 bridge: bridge, feed: before, pageSize: pageSize, ordinaryReceipt: ordinaryNavigationReceipt) else { return false }
         }
-        let profile = OlderPageRenderProfile(
-            fontSize: markdownPrewarmFontSize,
-            textColor: markdownPrewarmTextColor,
-            projectRoot: markdownPrewarmProjectRoot,
-            codeSettings: markdownPrewarmCodeSettings,
-            isLightInterface: markdownPrewarmIsLightInterface
-        )
+        let profile = currentOlderPageRenderProfile()
         isPagingOlder = true
         defer { isPagingOlder = false }
 
@@ -98,7 +94,9 @@ extension MessageStore {
                 loadedCount: loadedCount,
                 existingIDs: existingIDs,
                 pageSize: pageSize,
-                profile: profile
+                profile: profile,
+                ordinaryNavigationReceipt: ordinaryNavigationReceipt,
+                ordinaryNavigationInterval: ordinaryNavigationInterval
             )
         }.value
 
@@ -121,6 +119,17 @@ extension MessageStore {
         }
         return applyPreparedOlderPage(prepared, to: &feed, sessionId: sessionId,
                                       beforeVisiblePrepend: beforeVisiblePrepend)
+    }
+
+    /// - Input: the current window's existing prewarm appearance.
+    /// - Output: the identical sendable background rendering profile.
+    /// - What: capture exactly the previous values before detached local read.
+    /// - Dependencies: MessageStore markdown prewarm settings.
+    @MainActor
+    private func currentOlderPageRenderProfile() -> OlderPageRenderProfile {
+        .init(fontSize: markdownPrewarmFontSize, textColor: markdownPrewarmTextColor,
+              projectRoot: markdownPrewarmProjectRoot, codeSettings: markdownPrewarmCodeSettings,
+              isLightInterface: markdownPrewarmIsLightInterface)
     }
 
     /// - Input: explicit local page request and exact current canonical feed.
@@ -244,9 +253,28 @@ extension MessageStore {
                                              loadedCount: Int,
                                              existingIDs: Set<String>,
                                              pageSize: Int,
-                                             profile: OlderPageRenderProfile) -> PreparedOlderPage {
-        let start = knownStart ?? max(0, db.messageCount(sessionId: sessionId) - loadedCount)
-        let page = db.loadOlderPage(sessionId: sessionId, beforeIndex: start, pageSize: pageSize)
+                                             profile: OlderPageRenderProfile,
+                                             ordinaryNavigationReceipt: PassiveVisualHistoryOrdinaryNavigationReceipt? = nil,
+                                             ordinaryNavigationInterval: PassiveVisualHistoryInterval? = nil) -> PreparedOlderPage {
+        let start: Int
+        let page: (messages: [Message], hasMore: Bool)
+        if ordinaryNavigationReceipt != nil || ordinaryNavigationInterval != nil {
+            // An ordinary typed page is read only from its actual exact
+            // interval and issued IDs. Denial must not revive the OFFSET lane.
+            guard let receipt = ordinaryNavigationReceipt, let interval = ordinaryNavigationInterval,
+                  let knownStart, knownStart == receipt.residentWindowStart, pageSize == receipt.rowCount,
+                  let local = db as? DatabaseBridge,
+                  let direct = local.loadPassiveOrdinaryPredecessorPage(sessionId: sessionId,
+                    interval: interval, receipt: receipt) else {
+                return PreparedOlderPage(start: knownStart ?? 0, fresh: [], hasMore: false,
+                                         olderUserMessageCount: 0, renderedRows: [:])
+            }
+            start = knownStart
+            page = direct
+        } else {
+            start = knownStart ?? max(0, db.messageCount(sessionId: sessionId) - loadedCount)
+            page = db.loadOlderPage(sessionId: sessionId, beforeIndex: start, pageSize: pageSize)
+        }
         let fresh = InterruptedTurnRepairLogic.repaired(
             page.messages.filter { !existingIDs.contains($0.id) }
         )

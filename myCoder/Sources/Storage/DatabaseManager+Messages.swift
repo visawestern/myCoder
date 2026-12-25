@@ -242,7 +242,7 @@ extension DatabaseManager {
     /// - Output: the identical canonical message record for either local reader.
     /// - What: preserves all record fields without further SQL or interpretation.
     /// - Dependencies: existing message column expressions.
-    private func decodeMessageRow(_ row: Row) -> MessageRecord {
+    func decodeMessageRow(_ row: Row) -> MessageRecord {
         MessageRecord(
             id: row[messageId],
             sessionId: row[messageSessionId],

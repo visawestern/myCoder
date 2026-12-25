@@ -1,4 +1,5 @@
 import Foundation
+import SQLite
 import MyCoderCore
 
 /// Canonical lite rows and a read-only origin witness from the same tail
@@ -51,15 +52,52 @@ extension DatabaseBridge {
         }
     }
 
+    /// - Input: actual current persisted interval and its matching issued local predecessor receipt.
+    /// - Output: the original normal lite page or nil; never a positional fallback.
+    /// - What: record and owned parts payloads are read in the SAME exact
+    ///   prepared owner/generation/write snapshot. A newer epoch, malformed
+    ///   typed record/part, foreign owner or mismatched page denies the read.
+    /// - Dependencies: strict snapshot, issued IDs, unchanged canonical lite decoder.
+    package func loadPassiveOrdinaryPredecessorPage(
+        sessionId: String, interval: PassiveVisualHistoryInterval,
+        receipt: PassiveVisualHistoryOrdinaryNavigationReceipt
+    ) -> (messages: [Message], hasMore: Bool)? {
+        guard sessionId.utf8.elementsEqual(interval.sessionID.utf8),
+              receipt.exact.intervalID == interval.intervalID else { return nil }
+        let read: [Message]?? = AppLog.attempt("Read exact local ordinary predecessor page") {
+            try db.withPassiveVisualSnapshot(generation: interval.generation, requiredStamp: interval.readStamp) { connection, _ in
+                guard let records = try db.readPassiveOrdinaryPageRecords(
+                    connection: connection, interval: interval, receipt: receipt) else { return nil }
+                let decoded = decodeLiteMessageRows(records, sessionId: sessionId, strictConnection: connection)
+                guard decoded.partsReadSucceeded, decoded.messages.count == receipt.rowCount,
+                      zip(decoded.messages, receipt.predecessorIDs).allSatisfy({
+                          $0.0.id.utf8.elementsEqual($0.1.utf8)
+                      }) else { return nil }
+                return decoded.messages
+            }
+        }
+        guard let messages = read ?? nil,
+              (try? db.isPassiveVisualHistoryCurrent(interval)) == true // best-effort: changed or unreadable write epoch cannot authorize a strict local page
+        else { return nil }
+        return (messages, receipt.residentWindowStart > receipt.rowCount)
+    }
+
     /// - Input: existing message records and owning chat.
     /// - Output: identical lite message rows and whether the parts read succeeded.
     /// - What: one existing batched parts SELECT and shared canonical decoding.
     /// - Dependencies: getMessagePartsForHistoryDisplay, metadata and lite part conversion.
-    private func decodeLiteMessageRows(_ records: [MessageRecord], sessionId: String)
+    private func decodeLiteMessageRows(_ records: [MessageRecord], sessionId: String, strictConnection: Connection? = nil)
         -> (messages: [Message], partsReadSucceeded: Bool) {
         // Одним пакетом на всё окно, а не запросом на каждое сообщение.
-        let readParts = AppLog.attempt("Load message parts of \(sessionId)") {
-            try db.getMessagePartsForHistoryDisplay(messageIds: records.map(\.id))
+        let readParts: [String: [HistoryDisplayMessagePart]]?
+        if let strictConnection {
+            readParts = try? db.getMessagePartsForHistoryDisplay( // best-effort: strict owner/snapshot/typed parts denial means no canonical page, never a synthetic fallback
+                messageIds: records.map(\.id), connection: strictConnection, ownedBySessionID: sessionId)
+            guard readParts != nil else { return ([], false) }
+        } else {
+            readParts = AppLog.attempt("Load message parts of \(sessionId)") {
+                try db.getMessagePartsForHistoryDisplay(messageIds: records.map(\.id))
+            }
         }
         let partsByMessage = readParts ?? [:]
         let messages = records.map { record in
