@@ -13,7 +13,11 @@ extension EnvironmentValues {
 }
 
 package struct ContentView: View {
-    package init() {}
+    private let loadInitialContent: (@MainActor () async -> Void)?
+
+    package init(loadInitialContent: (@MainActor () async -> Void)? = nil) {
+        self.loadInitialContent = loadInitialContent
+    }
 
     @EnvironmentObject package var appState: AppState
     @Environment(WorkspaceSidebarVisibility.self) private var sidebarVisibility: WorkspaceSidebarVisibility?
@@ -156,12 +160,12 @@ package struct ContentView: View {
             consolePlacement?.seed(appState.consolePlacement)
         }
         .task {
-            appState.loadCustomProviders()
-            await appState.connectToServer()
-            async let sessions: () = appState.loadSessionsFromServer()
-            async let models: () = appState.loadOptedInStartupModelsFromServer()
-            await sessions
-            await models
+            if let loadInitialContent {
+                await loadInitialContent()
+            } else {
+                // Explicit direct mounts keep the former content-load behavior.
+                await appState.loadWorkspaceInitialContent()
+            }
         }
         .overlay { settingsOverlay }
         .overlay {

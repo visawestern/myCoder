@@ -14,7 +14,7 @@ struct MyCoderApp: App {
     var body: some Scene {
         WindowGroup {
             WorkspaceWindowHost(registry: appDelegate.windows, makeState: { appState }) { sceneState in
-                ContentView()
+                ContentView(loadInitialContent: { await process.loadWorkspaceContent(sceneState) })
                     .onAppear { process.workspaceDidAppear(sceneState) }
                     .frame(minWidth: 900, idealWidth: 1200, maxWidth: .infinity,
                            minHeight: 600, idealHeight: 750, maxHeight: .infinity)

@@ -72,6 +72,20 @@ final class MyCoderAppProcess: ObservableObject {
         // The browser engine remains lazy; opening the workspace never starts it.
     }
 
+    /// - Input: state of the ordinary workspace that mounted its content.
+    /// - Output: none; waits for the process's current content load.
+    /// - What: coalesces only overlapping mounts of the existing primary state;
+    ///   later requests still retry the original load if needed.
+    /// - Dependencies: AppLaunchCoordinator, AppState.loadWorkspaceInitialContent.
+    @MainActor
+    func loadWorkspaceContent(_ state: AppState) async {
+        guard state === appState else { return }
+        let task = launch.startWorkspaceLoad {
+            await state.loadWorkspaceInitialContent()
+        }
+        await task.value
+    }
+
     /// Process-only recovery must not run when a second window hydrates from
     /// storage: an active goal might still be running in the first window.
     /// - Input: registry home, owning database, current app language.

@@ -4,6 +4,20 @@ import AppKit
 
 /// Подключение к локальному серверу и его каталоги.
 extension AppState {
+    /// - Input: none.
+    /// - Output: none.
+    /// - What: runs the former ContentView startup operations with unchanged
+    ///   opt-in guards and ordering. The process coordinates overlapping mounts.
+    /// - Dependencies: AppLaunchCoordinator, provider and server load methods.
+    package func loadWorkspaceInitialContent() async {
+        await AppLaunchCoordinator.runWorkspaceContentLoad(
+            loadProviders: { self.loadCustomProviders() },
+            connect: { await self.connectToServer() },
+            loadSessions: { await self.loadSessionsFromServer() },
+            loadModels: { await self.loadOptedInStartupModelsFromServer() }
+        )
+    }
+
     /// The server connection is opt-in: the app never connects to a local
     /// agent on its own, because that agent's provider catalog would show up
     /// as providers the user never added.
