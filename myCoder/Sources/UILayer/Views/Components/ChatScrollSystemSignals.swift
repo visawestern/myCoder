@@ -10,10 +10,13 @@ package struct ChatScrollSystemSignals: ViewModifier {
     private let allowsInitialTailPlacement: Bool
     @State private var consumedInitialAnchor: Bool
 
-    package init(viewportHeight: Binding<CGFloat>, allowsInitialTailPlacement: Bool = true) {
+    package init(viewportHeight: Binding<CGFloat>, allowsInitialTailPlacement: Bool = true,
+                 priorNativeTailEligible: Bool = true) {
         _viewportHeight = viewportHeight
         self.allowsInitialTailPlacement = allowsInitialTailPlacement
-        _consumedInitialAnchor = State(initialValue: !allowsInitialTailPlacement)
+        // Consult the previous native visit only when this modifier mounts.
+        // Repeated body evaluation must not re-arm a consumed initial role.
+        _consumedInitialAnchor = State(initialValue: !allowsInitialTailPlacement || !priorNativeTailEligible)
     }
 
     /// - Input: лента (ScrollView).

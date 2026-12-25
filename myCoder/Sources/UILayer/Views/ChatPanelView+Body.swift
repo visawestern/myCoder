@@ -92,8 +92,13 @@ extension ChatPanelView {
     /// - What: строки сообщений, индикатор генерации, якорь низа.
     /// - Dependencies: `MessageRow`, `ChatScrollSystemSignals`, `ChatScrollProbe`.
     package func chatScrollView(feed: ChatFeedSnapshot, passiveCapture: PassiveChatDisplayCapture) -> some View {
-        ScrollView {
+        let remountScope = PassiveChatRemountLedger.Scope(
+            sceneID: passiveScrollSceneID, chatID: passiveCapture.chatID,
+            projectRoot: passiveCapture.projectRoot)
+        return ScrollView {
             chatFeedStack(feed: feed, passiveCapture: passiveCapture)
+                .background(PassiveChatRemountMarker(ledger: passiveScrollRemountLedger, scope: remountScope)
+                    .allowsHitTesting(false).accessibilityHidden(true))
         }
         .chatScrollSpaceReporter()
         // Штатные сигналы прокрутки SwiftUI (macOS 26): старт у
@@ -101,7 +106,8 @@ extension ChatPanelView {
         // модификатор, чтобы не утяжелять проверку типов body.
         .modifier(ChatScrollSystemSignals(
             viewportHeight: $chatViewportHeight,
-            allowsInitialTailPlacement: isChatBottomVisible && !scrollTracking.releasedByLiveOffset))
+            allowsInitialTailPlacement: isChatBottomVisible && !scrollTracking.releasedByLiveOffset,
+            priorNativeTailEligible: passiveScrollRemountLedger.allowsInitialTail(for: remountScope)))
         .background(
             // Live scroll diagnostics: the probe climbs to the
             // enclosing NSScrollView and registers it with the

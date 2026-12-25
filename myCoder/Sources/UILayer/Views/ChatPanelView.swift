@@ -37,6 +37,7 @@ package struct ComposerDraftSnapshot {
 package struct ChatPanelView: View {
     @EnvironmentObject package var appState: AppState
     @Environment(\.chatExportWindowID) package var chatExportWindowID
+    @Environment(\.passiveTextPoolOwnerID) package var passiveScrollSceneID
     @StateObject package var messageStore: MessageStore
     @StateObject package var messageQueue = MessageQueue()
     @StateObject package var attachmentStore = MessageAttachmentStore()
@@ -57,6 +58,8 @@ package struct ChatPanelView: View {
     /// Offset прошлого снапшота и заморозка активного сообщения навигатора.
     /// Класс, а не `@State`-значения: тик скролла не перерисовывает панель (C4).
     @State package var scrollTracking = ChatScrollTracking()
+    /// Passive last native clip receipt; never publishes per-scroll state.
+    @State package var passiveScrollRemountLedger = PassiveChatRemountLedger()
     /// Persistent content-space frames of loaded rows (merged, never replaced,
     /// so off-screen rows keep their last known position for the navigator).
     @State package var chatRowFrames: [String: CGRect] = [:]

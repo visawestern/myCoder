@@ -28,6 +28,12 @@ struct NativePassiveScrollRemountTests {
         }
         var shown = true
         var allowInitialTail = true
+        @ObservationIgnored var observeLocalClip = false
+        @ObservationIgnored let localLedger = PassiveChatRemountLedger()
+
+        var remountScope: PassiveChatRemountLedger.Scope? {
+            .init(sceneID: windowOwner, chatID: chatID, projectRoot: "synthetic-local-remount")
+        }
         var lastHeightAddition: CGFloat = 0
         var measurement: PassiveChatViewportMeasurement
 
@@ -116,6 +122,129 @@ struct NativePassiveScrollRemountTests {
         #expect(abs(thirdGrown.maxOffsetY - thirdStart.maxOffsetY - 80) < 1)
         #expect(abs(thirdGrown.offsetY - thirdStart.offsetY) < 0.05)
         #expect(!thirdGrown.isAtPhysicalBottom)
+    }
+
+    @Test("Production marker preserves a true tail and vetoes immediate stale one-pixel remount")
+    func automaticMarkerReceiptForImmediateRemount() async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        try #require(!NSScreen.screens.isEmpty)
+        let scenario = Scenario()
+        scenario.observeLocalClip = true
+        let fixture = Mount(Branch(scenario: scenario))
+        defer { fixture.close() }
+        let ledger = scenario.localLedger
+        let scope = try #require(scenario.remountScope)
+
+        let original = scenario.measurement
+        let originalBottom = try await settled(scenario, fixture) { $0.isAtPhysicalBottom }
+        let originalLease = try #require(ledger.activeLease)
+        try #require(originalLease.scope == scope)
+        try checkReceipt(ledger.receipt, matches: originalBottom, lease: originalLease)
+        let originalScroll = try #require(scrolls(fixture.host).first)
+        scenario.shown = false
+        try await waitUntilRemoved(fixture, previous: original)
+        let tailDeparture = try #require(ledger.receipt)
+        #expect(tailDeparture.lease == originalLease)
+        #expect(tailDeparture.geometry.isAtPhysicalBottom)
+        #expect(ledger.allowsInitialTail(for: scope))
+
+        scenario.replaceDisplay(allow: true)
+        scenario.shown = true
+        let readingMeasurement = scenario.measurement
+        let bottom = try await settled(scenario, fixture) { $0.isAtPhysicalBottom }
+        let scroll = try #require(scrolls(fixture.host).first)
+        #expect(scroll !== originalScroll)
+        let readingLease = try #require(ledger.activeLease)
+        #expect(readingLease != originalLease)
+        try #require(readingLease.scope == scope)
+        try checkReceipt(ledger.receipt, matches: bottom, lease: readingLease)
+        ledger.record(lease: originalLease, geometry: tailDeparture.geometry)
+        #expect(ledger.rebind(lease: originalLease, scope: scope) == nil)
+        #expect(ledger.activeLease == readingLease)
+        try checkReceipt(ledger.receipt, matches: bottom, lease: readingLease)
+
+        // No await: actual one-physical-pixel native movement, with the old UI
+        // latch still true, must synchronously change the production receipt.
+        let pixel = 1 / bottom.backingScale
+        try move(scroll, from: bottom.offsetY, to: bottom.maxOffsetY - pixel)
+        let actual = try #require(readingMeasurement.snapshot(for: readingMeasurement.owner))
+        try #require(!actual.isAtPhysicalBottom)
+        try #require(abs(actual.maxOffsetY - actual.offsetY - pixel) < 0.05)
+        try checkReceipt(ledger.receipt, matches: actual, lease: readingLease)
+        #expect(scenario.allowInitialTail)
+        scenario.shown = false
+        try await waitUntilRemoved(fixture, previous: readingMeasurement)
+        let awayDeparture = try #require(ledger.receipt)
+        #expect(awayDeparture.lease == readingLease)
+        #expect(!awayDeparture.geometry.isAtPhysicalBottom)
+        #expect(abs(awayDeparture.geometry.maxOffsetY - awayDeparture.geometry.offsetY - pixel) < 0.05)
+        #expect(!ledger.allowsInitialTail(for: scope))
+
+        // The stale UI latch remains true. No fixture veto or manual observer
+        // is involved: the actual production modifier consumes the receipt.
+        scenario.replaceDisplay(allow: true)
+        #expect(scenario.allowInitialTail)
+        scenario.shown = true
+        let remounted = try await settled(scenario, fixture) { _ in true }
+        let finalLease = try #require(ledger.activeLease)
+        #expect(finalLease != readingLease)
+        #expect(finalLease.scope == scope)
+        #expect(!remounted.isAtPhysicalBottom)
+        #expect(!remounted.visibleRowIDs.contains("row-23"))
+        scenario.lastHeightAddition = 80
+        let grown = try await settled(scenario, fixture) { $0.maxOffsetY > remounted.maxOffsetY + 70 }
+        #expect(abs(grown.offsetY - remounted.offsetY) < 0.05)
+        #expect(!grown.isAtPhysicalBottom)
+        try checkReceipt(ledger.receipt, matches: grown, lease: finalLease)
+    }
+
+    @Test("Unknown scope and reattachment invalidate receipts; stale lease cannot claim or end another visit")
+    func ledgerRejectsStaleRebindAndUnknownScope() throws {
+        let ledger = PassiveChatRemountLedger()
+        let scene = UUID()
+        let first = try #require(PassiveChatRemountLedger.Scope(
+            sceneID: scene, chatID: "same", projectRoot: "root-a"))
+        let foreign = try #require(PassiveChatRemountLedger.Scope(
+            sceneID: UUID(), chatID: "same", projectRoot: "root-a"))
+        let differentRoot = try #require(PassiveChatRemountLedger.Scope(
+            sceneID: scene, chatID: "same", projectRoot: "root-b"))
+        #expect(!ledger.allowsInitialTail(for: nil))
+        #expect(ledger.allowsInitialTail(for: first)) // first known display
+        let firstLease = ledger.claim(scope: first)
+        #expect(!ledger.allowsInitialTail(for: first)) // this visit is still unmeasured
+        let rebound = try #require(ledger.rebind(lease: firstLease, scope: first))
+        #expect(rebound != firstLease)
+        #expect(ledger.receipt == nil)
+        #expect(ledger.rebind(lease: firstLease, scope: foreign) == nil)
+        ledger.end(lease: firstLease)
+        #expect(ledger.activeLease == rebound)
+        let changed = try #require(ledger.rebind(lease: rebound, scope: differentRoot))
+        #expect(changed.scope == differentRoot)
+        #expect(ledger.receipt == nil)
+        #expect(!ledger.allowsInitialTail(for: differentRoot))
+        #expect(ledger.allowsInitialTail(for: foreign)) // new known display, never previous receipt
+        let unknown = try #require(ledger.rebind(lease: changed, scope: nil))
+        #expect(!ledger.allowsInitialTail(for: first))
+        #expect(!ledger.allowsInitialTail(for: foreign))
+        ledger.end(lease: changed)
+        #expect(ledger.activeLease == unknown)
+        ledger.end(lease: unknown)
+        #expect(ledger.activeLease == nil)
+        #expect(ledger.receipt == nil)
+    }
+
+    private func checkReceipt(
+        _ prior: PassiveChatRemountLedger.Receipt?,
+        matches sample: PassiveChatViewportMeasurement.Snapshot,
+        lease: PassiveChatRemountLedger.Lease
+    ) throws {
+        let receipt = try #require(prior)
+        #expect(receipt.lease == lease)
+        #expect(abs(receipt.geometry.offsetY - sample.offsetY) < 0.05)
+        #expect(abs(receipt.geometry.maxOffsetY - sample.maxOffsetY) < 0.05)
+        #expect(receipt.geometry.backingScale == sample.backingScale)
+        #expect(receipt.geometry.isAtPhysicalBottom == sample.isAtPhysicalBottom)
     }
 
     /// Native clip movement by exactly one physical pixel, followed by growth
@@ -243,9 +372,17 @@ struct NativePassiveScrollRemountTests {
                 )
                 .background(PassiveChatViewportMarker(measurement: measurement)
                     .allowsHitTesting(false).accessibilityHidden(true))
+                .background {
+                    if scenario.observeLocalClip {
+                        PassiveChatRemountMarker(ledger: scenario.localLedger, scope: scenario.remountScope)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
             }
             .modifier(ChatScrollSystemSignals(viewportHeight: $viewportHeight,
-                                               allowsInitialTailPlacement: scenario.allowInitialTail))
+                                               allowsInitialTailPlacement: scenario.allowInitialTail,
+                                               priorNativeTailEligible: !scenario.observeLocalClip
+                                                    || scenario.localLedger.allowsInitialTail(for: scenario.remountScope)))
         }
     }
 
@@ -282,3 +419,5 @@ struct NativePassiveScrollRemountTests {
         }
     }
 }
+
+
