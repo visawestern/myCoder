@@ -34,6 +34,17 @@ package enum RoutingJournalTimelinePresentation {
         package let startUTC: String?
         package let finishUTC: String?
         package let outcome: Outcome
+        package let recordedIntervalSeconds: Double?
+
+        init(recordedNodeID: String?, role: ModelRole, startUTC: String?, finishUTC: String?, outcome: Outcome,
+             recordedIntervalSeconds: Double? = nil) {
+            self.recordedNodeID = recordedNodeID
+            self.role = role
+            self.startUTC = startUTC
+            self.finishUTC = finishUTC
+            self.outcome = outcome
+            self.recordedIntervalSeconds = recordedIntervalSeconds
+        }
     }
 
     package struct ChronologySnapshot: Equatable, Sendable {
@@ -57,8 +68,11 @@ package enum RoutingJournalTimelinePresentation {
             let entry = entries[index]
             let outcome: Outcome = entry.error != nil ? .errorRecorded
                 : entry.finishedAt != nil ? .completionRecorded : .noTerminalRecord
+            let start = utc(entry.startedAt)
+            let finish = entry.finishedAt.flatMap(utc)
             return ChronologyRecord(recordedNodeID: recordedNodeID(entry.id), role: entry.role,
-                startUTC: utc(entry.startedAt), finishUTC: entry.finishedAt.flatMap(utc), outcome: outcome)
+                startUTC: start, finishUTC: finish, outcome: outcome,
+                recordedIntervalSeconds: recordedInterval(entry, startUTC: start, finishUTC: finish))
         }
         return .init(sessionID: sessionID, records: records, omittedOlderSuppliedRecords: selected.count > 50)
     }
@@ -103,8 +117,7 @@ package enum RoutingJournalTimelinePresentation {
     private static func row(_ entry: TurnRouteJournalEntry, ordinal: Int) -> Row {
         let start = utc(entry.startedAt)
         let finish = entry.finishedAt.flatMap(utc)
-        let interval = entry.finishedAt.map { $0.timeIntervalSince(entry.startedAt) }
-        let elapsed = interval.flatMap { start != nil && finish != nil && $0.isFinite && $0 >= 0 ? $0 : nil }
+        let elapsed = recordedInterval(entry, startUTC: start, finishUTC: finish)
         let reason = boundedReason(entry.error)
         let outcome: Outcome = entry.error != nil ? .errorRecorded
             : entry.finishedAt != nil ? .completionRecorded : .noTerminalRecord
@@ -114,6 +127,16 @@ package enum RoutingJournalTimelinePresentation {
             outcome: outcome, inputTokens: validCount(entry.usage?.inputTokens),
             outputTokens: validCount(entry.usage?.outputTokens),
             errorReason: reason.text, reasonOmitted: reason.omitted)
+    }
+
+    /// - Input: stored start/end and their already validated UTC labels.
+    /// - Output: finite, nonnegative interval or unknown.
+    /// - What: chronology and route detail use the same recorded dates; no clock or inferred duration.
+    /// - Dependencies: Date.timeIntervalSince and existing UTC validation.
+    private static func recordedInterval(_ entry: TurnRouteJournalEntry, startUTC: String?, finishUTC: String?) -> Double? {
+        guard startUTC != nil, finishUTC != nil, let finish = entry.finishedAt else { return nil }
+        let interval = finish.timeIntervalSince(entry.startedAt)
+        return interval.isFinite && interval >= 0 ? interval : nil
     }
 
     /// - Input: the recorded node ID created by TurnRouteRunner.

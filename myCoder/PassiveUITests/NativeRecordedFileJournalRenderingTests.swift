@@ -101,8 +101,16 @@ struct NativeRecordedFileJournalRenderingTests {
         #expect(enStart.time == "Recorded start (UTC): 2024-01-01T00:00:00Z")
         #expect(enError.heading == "Route error recorded")
         #expect(enError.time == "Recorded end (UTC): Not recorded")
+        #expect(enStart.interval == nil && enError.interval == "Recorded wall interval: Not recorded")
         #expect(ruError.heading == "Ошибка записана")
         #expect(ruError.time == "Записанное окончание (UTC): Не указано")
+        #expect(ruError.interval == "Интервал между записанными датами: Не указано")
+        let second = routes.records[1]
+        let enCompleted = RecordedChronologyRouteLabels(route: second, terminal: true, language: .english)
+        let ruCompleted = RecordedChronologyRouteLabels(route: second, terminal: true, language: .russian)
+        #expect(enCompleted.interval == "Recorded wall interval: 59.000 s")
+        #expect(ruCompleted.interval == "Интервал между записанными датами: 59.000 s")
+        #expect(RecordedChronologyRouteLabels(route: second, terminal: false, language: .english).interval == nil)
         #expect(chronology.dated.count == 100 && chronology.undated.count == 1)
 
         let fixture = Fixture(sample: .chronology(empty))

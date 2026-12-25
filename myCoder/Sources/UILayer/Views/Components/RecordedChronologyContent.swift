@@ -53,6 +53,7 @@ package struct RecordedChronologyRouteLabels: Equatable {
     package let role: String
     package let time: String
     package let node: String
+    package let interval: String?
     package let note: String?
 
     package init(route: RoutingJournalTimelinePresentation.ChronologyRecord, terminal: Bool,
@@ -71,6 +72,8 @@ package struct RecordedChronologyRouteLabels: Equatable {
             + ((terminal ? route.finishUTC : route.startUTC) ?? unknown)
         node = LocalizationRuntime.t("Recorded route node ID", language: language) + ": "
             + (route.recordedNodeID ?? unknown)
+        interval = terminal ? LocalizationRuntime.t("Recorded wall interval", language: language) + ": "
+            + (route.recordedIntervalSeconds.map { String(format: "%.3f s", $0) } ?? unknown) : nil
         note = !terminal && route.outcome == .noTerminalRecord
             ? LocalizationRuntime.t(outcome, language: language) : nil
     }
@@ -109,6 +112,10 @@ package struct RecordedChronologyEventRow: View {
             Text(verbatim: labels.node)
                 .foregroundColor(palette.textMuted)
                 .lineLimit(1)
+            if let interval = labels.interval {
+                Text(verbatim: interval)
+                    .foregroundColor(palette.textMuted)
+            }
             if let note = labels.note {
                 Text(verbatim: note)
                     .foregroundColor(palette.textMuted)

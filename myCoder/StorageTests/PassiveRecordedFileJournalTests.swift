@@ -141,17 +141,21 @@ struct PassiveRecordedFileJournalTests {
         #expect(chronology.undated.count == 2)
         if case .routeOutcome(let error) = chronology.dated[1].record {
             #expect(error.outcome == .errorRecorded && error.recordedNodeID == failed.id)
+            #expect(error.recordedIntervalSeconds == 2)
         } else { Issue.record("Expected recorded route error before the file operation") }
         if case .fileOperation(let file) = chronology.dated[3].record {
             #expect(file.displayPath == "recorded.swift" && file.sourceRole == .user)
             #expect(file.sourceMessageUTC == "2024-01-01T00:00:01Z")
             #expect(file.recordedUTC == "2024-01-01T00:00:03Z")
         } else { Issue.record("Expected the real file operation at the tied timestamp") }
+        if case .routeOutcome(let completed) = chronology.dated[4].record {
+            #expect(completed.recordedIntervalSeconds == 1 && completed.outcome == .completionRecorded)
+        } else { Issue.record("Expected recorded route completion interval") }
         if case .routeStart(let route) = chronology.dated[5].record {
-            #expect(route.outcome == .noTerminalRecord && route.role == .planning)
+            #expect(route.outcome == .noTerminalRecord && route.role == .planning && route.recordedIntervalSeconds == nil)
         } else { Issue.record("Unfinished record must not become a terminal event") }
         if case .routeOutcome(let error) = chronology.undated[0].record {
-            #expect(error.outcome == .errorRecorded && error.finishUTC == nil)
+            #expect(error.outcome == .errorRecorded && error.finishUTC == nil && error.recordedIntervalSeconds == nil)
         } else { Issue.record("Untimed error must remain undated") }
         #expect(Set((chronology.dated + chronology.undated).map(\.id)).count == 9)
         let description = String(describing: chronology)
@@ -168,6 +172,28 @@ struct PassiveRecordedFileJournalTests {
         let combined = try #require(PassiveRecordedChronology(journal: journal, routes: bounded))
         #expect(combined.dated.count == 101 && combined.undated.count == 1)
         #expect(combined.hasLimitedOrOmittedRecords)
+    }
+
+    @Test("Recorded route wall intervals preserve zero and fractions but never invent invalid or missing durations")
+    func recordedWallIntervals() throws {
+        let zero = syntheticRoute(sessionA, role: .execution, start: time, end: time)
+        let reversed = syntheticRoute(sessionA, role: .execution, start: time + 1, end: time)
+        let invalidEnd = syntheticRoute(sessionA, role: .execution, start: time, end: 253_402_300_800)
+        let invalidStart = syntheticRoute(sessionA, role: .execution, start: -62_135_596_801, end: time)
+        let unfinished = syntheticRoute(sessionA, role: .planning, start: time)
+        let missingErrorEnd = syntheticRoute(sessionA, role: .execution, start: time, error: "PRIVATE-ERROR")
+        let fraction = TurnRouteJournalEntry(id: UUID().uuidString, sessionID: sessionA,
+            role: .review, assignment: ModelAssignment(providerID: "PRIVATE-PROVIDER", modelID: "PRIVATE-MODEL"),
+            startedAt: Date(timeIntervalSince1970: TimeInterval(time) + 0.25),
+            finishedAt: Date(timeIntervalSince1970: TimeInterval(time) + 0.75), inputArtifacts: ["PRIVATE-ARTIFACT"])
+        let entries = [zero, reversed, invalidEnd, invalidStart, unfinished, missingErrorEnd, fraction]
+        let stored = try JSONDecoder().decode([TurnRouteJournalEntry].self, from: JSONEncoder().encode(entries))
+        let snapshot = RoutingJournalTimelinePresentation.chronologySnapshot(sessionID: sessionA, entries: stored)
+        let detail = RoutingJournalTimelinePresentation.rows(sessionID: sessionA, entries: stored)
+        #expect(snapshot.records.map(\.recordedIntervalSeconds) == [0, nil, nil, nil, nil, nil, 0.5])
+        #expect(snapshot.records.map(\.recordedIntervalSeconds) == detail.map(\.recordedIntervalSeconds))
+        #expect(snapshot.records[4].outcome == .noTerminalRecord && snapshot.records[5].outcome == .errorRecorded)
+        #expect(!String(describing: snapshot).contains("PRIVATE-"))
     }
 
     /// - Input: fictional stored record metadata. - Output: one typed route fixture.
