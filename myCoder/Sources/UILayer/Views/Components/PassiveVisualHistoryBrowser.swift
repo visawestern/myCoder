@@ -1,0 +1,112 @@
+import SwiftUI
+import MyCoderCore
+import MyCoderServices
+
+/// Explicit saved-history surface for one mounted scene. It intentionally
+/// does not replace the ordinary chat, its controls, or its scroll bridge.
+@MainActor
+package struct PassiveVisualHistoryBrowser: View {
+    package let request: PassiveVisualHistoryRequest
+    package let isCurrent: @MainActor () -> Bool
+    @State private var state = PassiveVisualHistoryBrowserState()
+    @Environment(\.dismiss) private var dismiss
+
+    package init(request: PassiveVisualHistoryRequest, isCurrent: @escaping @MainActor () -> Bool) {
+        self.request = request
+        self.isCurrent = isCurrent
+    }
+
+    private var language: AppLanguage { request.language }
+
+    package var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            header
+            Divider()
+            switch state.phase {
+            case .loading:
+                messageState(.loading, showsProgress: true)
+            case .unavailable:
+                messageState(.unavailable)
+            case .empty:
+                messageState(.empty)
+            case .ready:
+                if let page = state.page, let opening = state.opening {
+                    PassiveVisualHistoryPageSurface(rows: page.rows, scope: request.scope, language: language)
+                        .id(state.pageID)
+                    pageControls(page: page, totalRows: opening.interval.rowCount)
+                }
+            }
+        }
+        .padding(16)
+        .frame(minWidth: 520, minHeight: 360)
+        .task(id: request.id) { await state.open(request, isCurrent: isCurrent) }
+        .onDisappear {
+            state.cancel()
+            request.leave()
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(label(.title))
+                    .font(.headline)
+                Spacer()
+                Button(AppLocalization.string(forEnglish: "Close", language: language)) { dismiss() }
+            }
+            Text(label(.explanation))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// - Input: a read-only browser state label and optional activity indication.
+    /// - Output: a passive status placeholder, no canonical controls.
+    /// - What: an unavailable or empty result never becomes a fake message.
+    /// - Dependencies: PassiveVisualHistoryLabels.
+    private func messageState(_ key: PassiveVisualHistoryLabels.Key, showsProgress: Bool = false) -> some View {
+        VStack(spacing: 8) {
+            if showsProgress { ProgressView() }
+            Text(label(key))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// - Input: actual bounded page and its interval row count.
+    /// - Output: explicit older/newer page controls and numeric range.
+    /// - What: no page is fetched merely because the ordinary chat appears.
+    /// - Dependencies: page cursor availability and browser state.
+    private func pageControls(page: PassiveVisualHistoryPage, totalRows: Int) -> some View {
+        HStack {
+            Button(label(.olderPage)) {
+                Task { await state.navigate(older: true, request: request, isCurrent: isCurrent) }
+            }
+            .disabled(state.isPaging || page.olderCursor == nil)
+            Spacer()
+            if state.isPaging {
+                ProgressView()
+                    .controlSize(.small)
+            }
+            if let first = page.rows.first, let last = page.rows.last {
+                Text(verbatim: "\(first.index + 1)–\(last.index + 1) / \(totalRows)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button(label(.newerPage)) {
+                Task { await state.navigate(older: false, request: request, isCurrent: isCurrent) }
+            }
+            .disabled(state.isPaging || page.newerCursor == nil)
+        }
+    }
+
+    /// - Input: one preview label.
+    /// - Output: text in the explicit scene language.
+    /// - What: no global localization lookup or profile access.
+    /// - Dependencies: PassiveVisualHistoryLabels.
+    private func label(_ key: PassiveVisualHistoryLabels.Key) -> String {
+        PassiveVisualHistoryLabels.text(key, language: language)
+    }
+}

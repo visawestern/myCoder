@@ -12,11 +12,11 @@ extension ChatPanelView {
     package func chatColumn(feed: ChatFeedSnapshot, canonicalFeed: ChatFeedSnapshot,
                             passiveCapture: PassiveChatDisplayCapture, structuralStamp: StructuralStamp?,
                             ordinaryPrepend: PassiveOrdinaryPrependRuntime.Publication? = nil) -> some View {
-        VStack(spacing: 0) {
-            ScrollViewReader { proxy in
+        passiveVisualHistoryHost(VStack(spacing: 0) {
+            passiveVisualHistoryEntry(ScrollViewReader { proxy in
                 chatScrollArea(feed: feed, canonicalFeed: canonicalFeed, proxy: proxy,
                                passiveCapture: passiveCapture, structuralStamp: structuralStamp, ordinaryPrepend: ordinaryPrepend)
-            }
+            })
 
             ComposerAttachmentPreview(store: attachmentStore)
 
@@ -76,7 +76,7 @@ extension ChatPanelView {
                 onForceSendQueued: forceSendQueued,
                 onEditQueued: editQueuedMessage
             )
-        }
+        })
     }
 
     /// - Input: снимок фида и прокси прокрутки.

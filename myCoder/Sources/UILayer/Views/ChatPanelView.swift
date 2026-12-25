@@ -41,6 +41,8 @@ package struct ChatPanelView: View {
     @Environment(\.passiveTextPoolReturnAuthorization) package var passiveStructuralPoolAuthorization
     @Environment(AppUIServices.self) package var passiveStructuralUIServices: AppUIServices?
     @Environment(WorkspaceRenderedRowsPresentation.self) package var workspaceRenderedRows: WorkspaceRenderedRowsPresentation?
+    @Environment(WorkspacePassiveVisualHistoryPresentation.self) package var workspacePassiveVisualHistory: WorkspacePassiveVisualHistoryPresentation?
+    @State package var passiveVisualHistoryRequest: PassiveVisualHistoryRequest?
     @StateObject package var messageStore: MessageStore
     @StateObject package var messageQueue = MessageQueue()
     @StateObject package var attachmentStore = MessageAttachmentStore()

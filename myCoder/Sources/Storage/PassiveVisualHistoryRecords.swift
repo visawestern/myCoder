@@ -1,0 +1,58 @@
+import Foundation
+
+/// Immutable persisted interval identity. This is a logical display range, not
+/// a resident message array, and cannot itself authorize an operational action.
+package struct PassiveVisualHistoryInterval: Sendable {
+    package let sessionID: String
+    package let sessionDirectory: String
+    package let projectRoot: String
+    package let generation: DatabaseStartupReadReceipt
+    package let userAnchors: [LocalDisplayHistoryPosition]
+    package let precedingUser: LocalDisplayHistoryPosition?
+    package let lower: LocalDisplayHistoryPosition?
+    package let upper: LocalDisplayHistoryPosition?
+    package let rowCount: Int
+    let readStamp: PassiveVisualHistoryReadStamp
+    let intervalID: UUID
+}
+
+package enum PassiveVisualHistoryPageDirection: Equatable, Sendable {
+    case older
+    case newer
+}
+
+/// Issued only by a successful page read for the exact immutable interval.
+/// Index is its logical ordinal, not SQLite OFFSET or a canonical feed index.
+package struct PassiveVisualHistoryCursor: Sendable {
+    package let position: LocalDisplayHistoryPosition
+    package let index: Int
+    let intervalID: UUID
+}
+
+/// Source-side row, before the ordinary prose sanitizer. Only explicitly
+/// requested viewport text/fallback payload may be present. Other native parts
+/// and metadata bodies never cross this boundary.
+package struct PassiveVisualHistoryStoredRow: Sendable {
+    package let index: Int
+    package let position: LocalDisplayHistoryPosition
+    package let role: String
+    package let finished: Bool
+    package let streaming: Bool
+    package let hasMetadata: Bool
+    package let needsMaterialization: Bool
+    package let fallback: String?
+    package let textParts: [String]
+}
+
+package struct PassiveVisualHistoryStoredPage: Sendable {
+    package let rows: [PassiveVisualHistoryStoredRow]
+    package let olderCursor: PassiveVisualHistoryCursor?
+    package let newerCursor: PassiveVisualHistoryCursor?
+}
+
+/// Startup receipt identifies a prepared connection, not its write epoch.
+/// Reject mixed pages on either an observed same/other connection write.
+struct PassiveVisualHistoryReadStamp: Equatable, Sendable {
+    let totalChanges: Int
+    let dataVersion: Int64
+}

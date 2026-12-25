@@ -1,0 +1,162 @@
+import Foundation
+import MyCoderCore
+import MyCoderStorage
+
+/// Exact scene/visit identity of a passive saved-history presentation, never
+/// the operational history, selected model, command, tool or send context.
+package struct PassiveVisualHistoryScope: Equatable, Sendable {
+    package let owner: ChatTurnDisplayPolicy.Owner
+    package let projectRoot: String
+    package let sessionDirectory: String
+    package let hydrationVisitID: UUID
+    package let sourceRevision: UUID
+
+    package init(owner: ChatTurnDisplayPolicy.Owner, projectRoot: String, sessionDirectory: String,
+                 hydrationVisitID: UUID, sourceRevision: UUID) {
+        self.owner = owner
+        self.projectRoot = projectRoot
+        self.sessionDirectory = sessionDirectory
+        self.hydrationVisitID = hydrationVisitID
+        self.sourceRevision = sourceRevision
+    }
+
+    /// - Input: exact passive scene/visit identities.
+    /// - Output: true only for the same byte-exact visit and revision.
+    /// - What: canonical Unicode spellings must never alias persisted ownership.
+    /// - Dependencies: UUID and String.UTF8View.
+    package static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.owner.windowID == rhs.owner.windowID && lhs.owner.displayGeneration == rhs.owner.displayGeneration
+            && lhs.owner.chatID.utf8.elementsEqual(rhs.owner.chatID.utf8)
+            && lhs.projectRoot.utf8.elementsEqual(rhs.projectRoot.utf8)
+            && lhs.sessionDirectory.utf8.elementsEqual(rhs.sessionDirectory.utf8)
+            && lhs.hydrationVisitID == rhs.hydrationVisitID && lhs.sourceRevision == rhs.sourceRevision
+    }
+}
+
+/// One read-only visual row, not a fabricated Message. Text uses the same
+/// ordinary display sanitizer and part-over-fallback precedence; any missing
+/// heavy part/oversize/status metadata remains explicitly unresolved.
+package struct PassiveVisualHistoryRow: Sendable {
+    package let index: Int
+    package let position: LocalDisplayHistoryPosition
+    package let role: MessageRole
+    package let visibleTexts: [String]
+    package let persistedIsFinished: Bool
+    package let persistedIsStreaming: Bool
+    package let persistedWasInterrupted: Bool?
+    package let needsMaterialization: Bool
+
+    package var messageID: String { position.id }
+    package var timestamp: Date { Date(timeIntervalSince1970: TimeInterval(position.createdAt)) }
+    package var visibleText: String? { visibleTexts.isEmpty ? nil : visibleTexts.joined(separator: "\n\n") }
+}
+
+package struct PassiveVisualHistoryPage: Sendable {
+    package let rows: [PassiveVisualHistoryRow]
+    package let olderCursor: PassiveVisualHistoryCursor?
+    package let newerCursor: PassiveVisualHistoryCursor?
+}
+
+/// Immutable narrowly scoped read source for one scene. The UI owner retains
+/// and rechecks the current scope/source at publication after any async read.
+/// This source never owns a canonical feed, cursor to active history, user
+/// action, lazy part hydration, model context or scroll/timer authority.
+package final class PassiveVisualHistorySource: Sendable {
+    package struct Opening: Sendable {
+        package let scope: PassiveVisualHistoryScope
+        package let interval: PassiveVisualHistoryInterval
+        fileprivate let sourceID: UUID
+    }
+
+    package let sceneID: UUID
+    private let bridge: DatabaseBridge
+    private let sourceID = UUID()
+
+    /// - Input: explicit native scene UUID and its existing database bridge.
+    /// - Output: independent immutable read source; no global fallback.
+    /// - What: binds the source instance to the same scene and bridge.
+    /// - Dependencies: DatabaseBridge, UUID.
+    package init(sceneID: UUID, bridge: DatabaseBridge) {
+        self.sceneID = sceneID
+        self.bridge = bridge
+    }
+
+    /// - Input: exact scene session, project, saved directory, visit and source revision.
+    /// - Output: metadata-only logical interval or nil if it cannot be proven.
+    /// - What: never expands the canonical store or reads hidden payload.
+    /// - Dependencies: exact bound bridge and prepared database generation.
+    package func open(scope: PassiveVisualHistoryScope) throws -> Opening? {
+        guard scope.owner.windowID == sceneID, !scope.owner.chatID.isEmpty,
+              scope.projectRoot.utf8.count <= 4096, !scope.projectRoot.utf8.contains(0),
+              let generation = bridge.db.startupReadReceipt,
+              let interval = try bridge.db.openPassiveVisualHistory(
+                sessionID: scope.owner.chatID, projectRoot: scope.projectRoot,
+                sessionDirectory: scope.sessionDirectory,
+                expectedGeneration: generation),
+              bridge.db.startupReadReceipt == generation else { return nil }
+        return .init(scope: scope, interval: interval, sourceID: sourceID)
+    }
+
+    /// - Input: opening and still-current immutable scene scope.
+    /// - Output: exact source/visit/generation and observed write epoch match.
+    /// - What: cheap serialized stamp recheck immediately before user-visible
+    ///   publication; not permission to act or a body/row read.
+    /// - Dependencies: exact scope and DatabaseManager stamp check.
+    package func isCurrent(opening: Opening, currentScope: PassiveVisualHistoryScope) throws -> Bool {
+        guard matches(opening: opening, currentScope: currentScope) else { return false }
+        return try bridge.db.isPassiveVisualHistoryCurrent(opening.interval)
+    }
+
+    /// - Input: this source's opening, current owner-verified scope, direction and exact issued cursor.
+    /// - Output: bounded saved visual page or nil for stale/foreign/unavailable data.
+    /// - What: preserve raw persistence flags and logical IDs, sanitize only
+    ///   selected visible prose, never synthesize missing full Message state.
+    /// - Dependencies: DatabaseManager passive page, exact scene/visit and generation.
+    package func readPage(opening: Opening, currentScope: PassiveVisualHistoryScope,
+                          direction: PassiveVisualHistoryPageDirection, cursor: PassiveVisualHistoryCursor? = nil,
+                          rowLimit: Int = 20) throws -> PassiveVisualHistoryPage? {
+        guard matches(opening: opening, currentScope: currentScope),
+              let page = try bridge.db.readPassiveVisualHistoryPage(interval: opening.interval,
+                direction: direction, cursor: cursor, rowLimit: rowLimit),
+              bridge.db.startupReadReceipt == opening.interval.generation else { return nil }
+        let rows = page.rows.compactMap(Self.visualRow)
+        guard rows.count == page.rows.count else { return nil }
+        return .init(rows: rows, olderCursor: page.olderCursor, newerCursor: page.newerCursor)
+    }
+
+    /// - Input: exact source-owned opening and current scene scope.
+    /// - Output: true only for this instance, visit and prepared generation.
+    /// - What: compare persisted identity in exact bytes.
+    /// - Dependencies: source UUID, scope equality and prepared receipt.
+    private func matches(opening: Opening, currentScope: PassiveVisualHistoryScope) -> Bool {
+        opening.sourceID == sourceID && currentScope == opening.scope
+            && currentScope.owner.windowID == sceneID
+            && opening.interval.sessionID.utf8.elementsEqual(currentScope.owner.chatID.utf8)
+            && opening.interval.sessionDirectory.utf8.elementsEqual(currentScope.sessionDirectory.utf8)
+            && opening.interval.projectRoot.utf8.elementsEqual(currentScope.projectRoot.utf8)
+            && bridge.db.startupReadReceipt == opening.interval.generation
+    }
+
+    /// - Input: bounded exact storage row, with optional admitted prose.
+    /// - Output: read-only display row or nil for unknown role.
+    /// - What: preserve ordinary text-part precedence and explicit unresolved
+    ///   complex state; absent interruption metadata is not success evidence.
+    /// - Dependencies: MessageContentSanitizerLogic, MessageRole.
+    private static func visualRow(_ row: PassiveVisualHistoryStoredRow) -> PassiveVisualHistoryRow? {
+        let role: MessageRole
+        switch row.role {
+        case "user": role = .user
+        case "assistant": role = .assistant
+        case "system": role = .system
+        default: return nil
+        }
+        let texts = row.fallback.map {
+            MessageContentSanitizerLogic.displayTexts(partTexts: row.textParts, fallback: $0)
+        } ?? []
+        let suppressedText = texts.isEmpty && (row.fallback?.isEmpty == false || row.textParts.contains { !$0.isEmpty })
+        return .init(index: row.index, position: row.position, role: role, visibleTexts: texts,
+            persistedIsFinished: row.finished, persistedIsStreaming: row.streaming,
+            persistedWasInterrupted: row.hasMetadata ? nil : false,
+            needsMaterialization: row.needsMaterialization || suppressedText)
+    }
+}

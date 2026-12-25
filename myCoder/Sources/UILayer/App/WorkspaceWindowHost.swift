@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SwiftUI
+import MyCoderStorage
 
 /// Passive identity for detached TextKit entries. This is deliberately
 /// unrelated to chat selection, export or any active action destination.
@@ -26,21 +27,24 @@ extension EnvironmentValues {
 
 /// Passive render ownership retained by the actual mounted workspace scene.
 /// StateObject constructs this holder lazily once per scene; text leaves receive
-/// only the weak pool authorization, while rendered row data uses a separate
-/// reconstructible store. Visibility changes do not replace either identity.
+/// only the weak pool authorization. Reconstructible rows and the read-only
+/// visual history selection use the same scene identity, not active AppState.
+/// Visibility changes do not replace these owners.
 @MainActor
 private final class PassiveTextPoolSceneOwner: ObservableObject {
     let ownerID: UUID
     let renderedRows: WorkspaceRenderedRowsPresentation
+    let visualHistory: WorkspacePassiveVisualHistoryPresentation
     let returnAuthorization: PassiveTextPoolSceneReturnAuthorization?
     private let lease: PassiveTextPoolSceneLease?
 
-    init(pool: RenderedTextViewPool?) {
+    init(pool: RenderedTextViewPool?, databaseBridge: DatabaseBridge?) {
         let sceneLease = pool?.createSceneLease()
         lease = sceneLease
         let sceneOwnerID = sceneLease?.ownerID ?? UUID()
         ownerID = sceneOwnerID
         renderedRows = WorkspaceRenderedRowsPresentation(ownerID: sceneOwnerID)
+        visualHistory = WorkspacePassiveVisualHistoryPresentation(ownerID: sceneOwnerID, bridge: databaseBridge)
         returnAuthorization = sceneLease?.returnAuthorization
     }
 }
@@ -67,13 +71,14 @@ package struct WorkspaceSidebarSceneScope: ViewModifier {
     @State private var rightPanelSpoilers = WorkspaceRightPanelSpoilerPresentation()
     @StateObject private var textPoolOwner: PassiveTextPoolSceneOwner
 
-    package init(pool: RenderedTextViewPool? = nil) {
-        _textPoolOwner = StateObject(wrappedValue: PassiveTextPoolSceneOwner(pool: pool))
+    package init(pool: RenderedTextViewPool? = nil, databaseBridge: DatabaseBridge? = nil) {
+        _textPoolOwner = StateObject(wrappedValue: PassiveTextPoolSceneOwner(
+            pool: pool, databaseBridge: databaseBridge))
     }
 
     /// - Input: the scene's content, including the actual sidebar consumers.
     /// - Output: content with this mount's independent presentation owners.
-    /// - What: retains only passive sidebar state for the lifetime of the mount.
+    /// - What: retains passive scene presentation and the explicit read-only visual source for the mount.
     /// - Dependencies: SwiftUI State and environment.
     package func body(content: Content) -> some View {
         content
@@ -83,6 +88,7 @@ package struct WorkspaceSidebarSceneScope: ViewModifier {
             .environment(consolePlacement)
             .environment(rightPanelSpoilers)
             .environment(textPoolOwner.renderedRows)
+            .environment(textPoolOwner.visualHistory)
             .environment(\.passiveTextPoolOwnerID, textPoolOwner.ownerID)
             .environment(\.passiveTextPoolReturnAuthorization, textPoolOwner.returnAuthorization)
     }
@@ -111,7 +117,8 @@ package struct WorkspaceWindowHost<Content: View>: View {
     package var body: some View {
         content(state)
             .environmentObject(state)
-            .modifier(WorkspaceSidebarSceneScope(pool: state.uiServices.textViewPool))
+            .modifier(WorkspaceSidebarSceneScope(pool: state.uiServices.textViewPool,
+                                                 databaseBridge: state.databaseBridge))
             .environment(state.environment)
             .environment(state.uiServices)
             .focusedSceneObject(state)
