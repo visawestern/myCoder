@@ -54,6 +54,13 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
     /// Пул текстовых view окна; без контейнера view создаются заново.
     @Environment(AppUIServices.self) private var uiServices: AppUIServices?
     @Environment(\.passiveTextPoolOwnerID) private var passivePoolOwnerID
+    @Environment(\.passiveTextPoolRowReceipt) private var passiveRowReceipt
+
+    private var scopedRowReceipt: PassiveTextPoolRowReceipt? {
+        guard let passiveRowReceipt, let passivePoolOwnerID,
+              passiveRowReceipt.display.windowID == passivePoolOwnerID else { return nil }
+        return passiveRowReceipt
+    }
 
     private var scaledFontSize: CGFloat {
         InterfaceTypography.scaled(fontSize, scale: interfaceFontScale)
@@ -95,6 +102,7 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
         textView.renderPoolKey = renderKey
         textView.renderPool = pool
         textView.renderPoolOwnerID = passivePoolOwnerID
+        textView.renderPoolRowReceipt = scopedRowReceipt
         textView.isEditable = false
         textView.isSelectable = true
         textView.isRichText = true
@@ -128,6 +136,10 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
     package func updateNSView(_ textView: NSTextView, context: Context) {
         guard let pathView = textView as? PathClickTextView else { return }
         pathView.menuCoordinator = context.coordinator
+        // The current frame can update without replacing its attributed content.
+        // Missing or inconsistent scope must not retain a previous row receipt.
+        pathView.renderPoolRowReceipt = pathView.renderPoolOwnerID == passivePoolOwnerID
+            ? scopedRowReceipt : nil
         context.coordinator.projectRoot = projectRoot
         MarkdownAttributedStringBuilder.noteNSViewUpdate()
         let built = MarkdownAttributedStringBuilder.cachedBuildWithKey(
@@ -261,7 +273,8 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
         guard let textView = nsView as? PathClickTextView,
               let key = textView.renderPoolKey else { return }
         textView.removeFromSuperview()
-        textView.renderPool?.enqueue(textView, key: key, owner: textView.renderPoolOwnerID)
+        textView.renderPool?.enqueue(textView, key: key, owner: textView.renderPoolOwnerID,
+                                     rowReceipt: textView.renderPoolRowReceipt)
     }
 }
 
@@ -275,6 +288,9 @@ package final class PathClickTextView: NSTextView, NSTextViewDelegate {
     /// Passive ownership captured when this view was mounted; it is not a
     /// chat/session identity or a routing destination.
     package var renderPoolOwnerID: UUID?
+    /// Optional provenance of the current mounted passive row. The pool
+    /// captures its value at detach; it is not a visibility or release signal.
+    package var renderPoolRowReceipt: PassiveTextPoolRowReceipt?
     /// Последняя установленная строка (экземпляр из кэша рендера): по ней
     /// `updateNSView` без копирования понимает, что менять нечего.
     package var renderedAttributed: NSAttributedString?

@@ -9,10 +9,10 @@ extension ChatPanelView {
     /// - Output: колонка: лента, карточки, панель ввода.
     /// - What: обычный режим чата (не центрированный ввод и не браузер).
     /// - Dependencies: `chatScrollArea`, `BottomInputBar`, сторы панели.
-    package func chatColumn(feed: ChatFeedSnapshot) -> some View {
+    package func chatColumn(feed: ChatFeedSnapshot, passiveCapture: PassiveChatDisplayCapture) -> some View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
-                chatScrollArea(feed: feed, proxy: proxy)
+                chatScrollArea(feed: feed, proxy: proxy, passiveCapture: passiveCapture)
             }
 
             ComposerAttachmentPreview(store: attachmentStore)
@@ -80,8 +80,9 @@ extension ChatPanelView {
     /// - Output: лента с наблюдателями и оверлеями.
     /// - What: собирает ленту из трёх независимых кусков.
     /// - Dependencies: `chatScrollView`, `chatScrollObservers`, `chatScrollLifecycle`.
-    package func chatScrollArea(feed: ChatFeedSnapshot, proxy: ScrollViewProxy) -> some View {
-        let scroll = chatScrollView(feed: feed)
+    package func chatScrollArea(feed: ChatFeedSnapshot, proxy: ScrollViewProxy,
+                                passiveCapture: PassiveChatDisplayCapture) -> some View {
+        let scroll = chatScrollView(feed: feed, passiveCapture: passiveCapture)
         let observed = chatScrollObservers(scroll, feed: feed, proxy: proxy)
         return chatScrollLifecycle(observed, feed: feed, proxy: proxy)
     }
@@ -90,15 +91,17 @@ extension ChatPanelView {
     /// - Output: ScrollView ленты со штатными сигналами прокрутки и пробником моста.
     /// - What: строки сообщений, индикатор генерации, якорь низа.
     /// - Dependencies: `MessageRow`, `ChatScrollSystemSignals`, `ChatScrollProbe`.
-    package func chatScrollView(feed: ChatFeedSnapshot) -> some View {
+    package func chatScrollView(feed: ChatFeedSnapshot, passiveCapture: PassiveChatDisplayCapture) -> some View {
         ScrollView {
-            chatFeedStack(feed: feed)
+            chatFeedStack(feed: feed, passiveCapture: passiveCapture)
         }
         .chatScrollSpaceReporter()
         // Штатные сигналы прокрутки SwiftUI (macOS 26): старт у
         // низа, высота вьюпорта, фаза жеста. Вынесены в
         // модификатор, чтобы не утяжелять проверку типов body.
-        .modifier(ChatScrollSystemSignals(viewportHeight: $chatViewportHeight))
+        .modifier(ChatScrollSystemSignals(
+            viewportHeight: $chatViewportHeight,
+            allowsInitialTailPlacement: isChatBottomVisible && !scrollTracking.releasedByLiveOffset))
         .background(
             // Live scroll diagnostics: the probe climbs to the
             // enclosing NSScrollView and registers it with the
@@ -121,13 +124,15 @@ extension ChatPanelView {
     ///   решение замораживается в `MessageStore` (A2).
     /// - Dependencies: `MessageRow`, `ChatScrollProbe`,
     ///   `MessageStore.visibleUsesEagerFeedStack`.
-    package func chatFeedStack(feed: ChatFeedSnapshot) -> some View {
+    package func chatFeedStack(feed: ChatFeedSnapshot, passiveCapture: PassiveChatDisplayCapture) -> some View {
         ChatFeedStackLayout.make(
             usesEagerStack: messageStore.visibleUsesEagerFeedStack,
             viewportHeight: chatViewportHeight,
             loadingIndicator: { feedLoadingIndicator },
-            rows: { feedContent(feed: feed) }
+            rows: { feedContent(feed: feed, passiveCapture: passiveCapture) }
         )
+        .modifier(PassiveChatDisplayScope(
+            chatID: passiveCapture.chatID, projectRoot: passiveCapture.projectRoot))
     }
 
     /// Индикатор загрузки ленты (строка сверху, пока читается база).
@@ -158,7 +163,7 @@ extension ChatPanelView {
     /// - What: общий билдер для eager- и ленивого стеков.
     /// - Dependencies: `MessageRow`, `ChatScrollProbe`.
     @ViewBuilder
-    package func feedContent(feed: ChatFeedSnapshot) -> some View {
+    package func feedContent(feed: ChatFeedSnapshot, passiveCapture: PassiveChatDisplayCapture) -> some View {
         let hydration = visiblePartsHydration
         ForEach(feed.indexedMessages, id: \.element.id) { index, message in
             if let separator = feed.separators[index] {
@@ -175,6 +180,10 @@ extension ChatPanelView {
                 partsHydration: hydration
             )
                 .equatable()
+                .modifier(PassiveTextPoolRowScope(
+                    chatID: passiveCapture.confirmedChatID(
+                        chatID: messageStore.currentSessionID, projectRoot: appState.toolWorkingDirectory),
+                    messageID: message.id))
                 .id(message.id)
                 .chatRowFrameReporter(
                     id: message.id,

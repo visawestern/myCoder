@@ -161,6 +161,8 @@ package struct ChatPanelView: View {
         // Один снимок фида на проход раскладки: сообщения, пары и паузы.
         // Внутри `ForEach` эти значения обязаны быть готовыми — иначе
         // каждая строка заново пересобирает весь фид (фриз 2026-12-07).
+        let passiveCapture = PassiveChatDisplayCapture(
+            chatID: messageStore.currentSessionID, projectRoot: appState.toolWorkingDirectory)
         let feed = ChatFeedRenderLogic.snapshot(from: messageStore.messages)
         let _ = didEvaluateFeedBody?(feed.lastMessageID)
         // Тело разбито на отдельные функции с явными типами (owner
@@ -180,7 +182,7 @@ package struct ChatPanelView: View {
             } else if showCenteredInput {
                 centeredInputState
             } else {
-                chatColumn(feed: feed)
+                chatColumn(feed: feed, passiveCapture: passiveCapture)
             }
         }
         let framed = chatPanelChrome(column.safeAreaInset(edge: .bottom, spacing: 0) {

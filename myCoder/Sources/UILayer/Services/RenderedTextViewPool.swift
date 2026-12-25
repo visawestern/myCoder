@@ -1,6 +1,7 @@
 import AppKit
 
 import MyCoderCore
+import MyCoderServices
 import MyCoderStorage
 /// Пул готовых `PathClickTextView` с уже выполненной TextKit-раскладкой.
 /// Когда LazyVStack пересоздаёт строку, `SelectableMarkdownTextView` берёт
@@ -41,6 +42,7 @@ package final class RenderedTextViewPool {
     private struct Entry {
         let view: PathClickTextView
         let returnedAt: ContinuousClock.Instant
+        let rowReceipt: PassiveTextPoolRowReceipt?
     }
 
     private var available: [BucketKey: [Entry]] = [:]
@@ -74,6 +76,17 @@ package final class RenderedTextViewPool {
         return (views, profiles, orderedProfiles)
     }
 
+    /// - Input: one exact passive row receipt.
+    /// - Output: logical detached pool-entry count with that immutable receipt.
+    /// - What: ignores unknown/mismatched provenance without exposing content.
+    /// - Dependencies: available.
+    package func occupancy(receipt: PassiveTextPoolRowReceipt) -> Int {
+        available.reduce(0) { count, bucket in
+            guard bucket.key.owner == receipt.display.windowID else { return count }
+            return count + bucket.value.lazy.filter { $0.rowReceipt == receipt }.count
+        }
+    }
+
     /// - Input: the exact passive owner and a caller-authorized monotonic cutoff.
     /// - Output: number of its detached entries removed from this shared pool.
     /// - What: removes only matching detached entries returned at/before the cutoff;
@@ -81,11 +94,40 @@ package final class RenderedTextViewPool {
     /// - Dependencies: available, keyOrder, replaceBucket and ContinuousClock.
     @discardableResult
     package func releaseDetached(owner: UUID, returnedAtOrBefore cutoff: ContinuousClock.Instant) -> Int {
+        releaseDetached(owner: owner, cutoff: cutoff) { _ in true }
+    }
+
+    /// - Input: exact display generation, already-authorized row IDs, detached cutoff.
+    /// - Output: number of matching detached entries removed from the existing pool.
+    /// - What: no timer or inference of visibility, turn membership, or eligibility.
+    ///   A caller must independently prove those facts in the current live display.
+    /// - Dependencies: immutable entry receipt and the pool's detached/age filter.
+    @discardableResult
+    package func releaseDetached(
+        display: ChatTurnDisplayPolicy.Owner,
+        authorizedMessageIDs: Set<String>,
+        returnedAtOrBefore cutoff: ContinuousClock.Instant
+    ) -> Int {
+        guard !display.chatID.isEmpty, !authorizedMessageIDs.isEmpty else { return 0 }
+        return releaseDetached(owner: display.windowID, cutoff: cutoff) { entry in
+            guard let receipt = entry.rowReceipt, receipt.display == display else { return false }
+            return authorizedMessageIDs.contains(receipt.messageID)
+        }
+    }
+
+    /// - Input: scene owner, detached cutoff and a synchronous eligibility predicate.
+    /// - Output: number of removed layouts; updates both bucket and FIFO accounting.
+    /// - What: removes only detached entries, never reparenting or mutating a view.
+    /// - Dependencies: available, keyOrder and replaceBucket.
+    private func releaseDetached(
+        owner: UUID, cutoff: ContinuousClock.Instant, matching matches: (Entry) -> Bool
+    ) -> Int {
         var released = 0
         for key in keyOrder.filter({ $0.owner == owner }) {
             guard let entries = available[key] else { continue }
             let retained = entries.filter { entry in
                 entry.returnedAt > cutoff || entry.view.superview != nil || entry.view.window != nil
+                    || !matches(entry)
             }
             let removed = entries.count - retained.count
             guard removed > 0 else { continue }
@@ -127,6 +169,8 @@ package final class RenderedTextViewPool {
                 continue
             }
             replaceBucket(views, for: bucket)
+            // A returned view cannot carry its expired detached-row receipt into a new mount.
+            candidate.renderPoolRowReceipt = nil
             dequeues += 1
             return candidate
         }
@@ -144,7 +188,8 @@ package final class RenderedTextViewPool {
     /// - What: Вернуть view в пул после отцепления от иерархии.
     /// - Dependencies: `PathClickTextView`, `MarkdownAttributedStringBuilder`, `RenderKey`
     package func enqueue(_ view: PathClickTextView, key: MarkdownAttributedStringBuilder.RenderKey,
-                         owner: UUID? = nil, returnedAt: ContinuousClock.Instant = ContinuousClock.now) {
+                         owner: UUID? = nil, returnedAt: ContinuousClock.Instant = ContinuousClock.now,
+                         rowReceipt: PassiveTextPoolRowReceipt? = nil) {
         guard view.superview == nil, view.window == nil else {
             discards += 1
             return
@@ -156,7 +201,14 @@ package final class RenderedTextViewPool {
         if available[bucket] == nil {
             keyOrder.append(bucket)
         }
-        available[bucket, default: []].append(Entry(view: view, returnedAt: returnedAt))
+        let receipt: PassiveTextPoolRowReceipt?
+        if let rowReceipt, let owner, rowReceipt.display.windowID == owner,
+           !rowReceipt.display.chatID.isEmpty, !rowReceipt.messageID.isEmpty {
+            receipt = rowReceipt
+        } else {
+            receipt = nil
+        }
+        available[bucket, default: []].append(Entry(view: view, returnedAt: returnedAt, rowReceipt: receipt))
         totalCached += 1
         returns += 1
     }

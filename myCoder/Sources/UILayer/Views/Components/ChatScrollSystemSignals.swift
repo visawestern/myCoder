@@ -6,18 +6,57 @@ import SwiftUI
 /// (сборка x86 упала по таймауту type-check).
 package struct ChatScrollSystemSignals: ViewModifier {
     @Binding package var viewportHeight: CGFloat
+    @Environment(\.displayScale) private var displayScale
+    private let allowsInitialTailPlacement: Bool
+    @State private var consumedInitialAnchor: Bool
+
+    package init(viewportHeight: Binding<CGFloat>, allowsInitialTailPlacement: Bool = true) {
+        _viewportHeight = viewportHeight
+        self.allowsInitialTailPlacement = allowsInitialTailPlacement
+        _consumedInitialAnchor = State(initialValue: !allowsInitialTailPlacement)
+    }
 
     /// - Input: лента (ScrollView).
-    /// - Output: та же лента с якорем старта у низа и двумя наблюдателями.
+    /// - Output: лента с одноразовым начальным якорем и сигналами геометрии.
     /// - What: чат открывается у низа; высота вьюпорта берётся из геометрии
     ///   прокрутки; фаза жеста пользователя отмечается в мосте — только
     ///   она выключает следование за низом во время стрима.
     /// - Dependencies: `ChatScrollLogic.isUserDrivenPhase`, `ChatScrollBridge`.
     package func body(content: Content) -> some View {
-        content
-            .defaultScrollAnchor(UnitPoint.bottom, for: ScrollAnchorRole.initialOffset)
+        // The bottom anchor is for opening only. Retaining it allows native
+        // layout to pull a reader down on late growth before the physical-pixel
+        // guard runs. Once consumed or cancelled it must never re-arm on growth.
+        let backingScale = displayScale
+        return content
+            .defaultScrollAnchor(
+                allowsInitialTailPlacement && !consumedInitialAnchor ? .bottom : nil,
+                for: .initialOffset)
             .onScrollGeometryChange(for: CGFloat.self, of: Self.containerHeight, action: updateHeight)
+            .onScrollGeometryChange(for: Bool.self, of: { geometry in
+                Self.isInitialTailGeometry(geometry, backingScale: backingScale)
+            }, action: { _, atTail in
+                if atTail && !consumedInitialAnchor { consumedInitialAnchor = true }
+            })
+            .onChange(of: allowsInitialTailPlacement) { _, allowed in
+                if !allowed && !consumedInitialAnchor { consumedInitialAnchor = true }
+            }
             .onScrollPhaseChange(notePhase)
+    }
+
+    /// - Input: локальная геометрия ScrollView и физический масштаб.
+    /// - Output: получен нижний offset после раскладки в пределах ошибки <1 пикселя.
+    /// - What: одной и той же границей проверяет начальный якорь и live follow.
+    private static func isInitialTailGeometry(_ geometry: ScrollGeometry, backingScale: CGFloat) -> Bool {
+        let height = geometry.containerSize.height
+        let content = geometry.contentSize.height
+        let offset = geometry.contentOffset.y
+        let top = geometry.contentInsets.top
+        let bottom = geometry.contentInsets.bottom
+        guard height.isFinite, content.isFinite, offset.isFinite,
+              top.isFinite, bottom.isFinite, height > 0, content > 0 else { return false }
+        let maxOffset = max(-top, content - height + bottom)
+        return ChatScrollLogic.isAtPhysicalBottom(
+            offsetY: offset, maxOffsetY: maxOffset, backingScale: backingScale)
     }
 
     /// - Input: геометрия прокрутки.
@@ -43,6 +82,7 @@ package struct ChatScrollSystemSignals: ViewModifier {
     /// - Dependencies: `ChatScrollLogic`, `ChatScrollBridge`.
     private func notePhase(_ oldPhase: ScrollPhase, _ newPhase: ScrollPhase) {
         if ChatScrollLogic.isUserDrivenPhase(newPhase) {
+            if !consumedInitialAnchor { consumedInitialAnchor = true }
             ChatScrollBridge.shared.noteUserScrollIntent()
         }
     }
