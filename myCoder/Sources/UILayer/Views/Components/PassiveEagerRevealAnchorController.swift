@@ -162,6 +162,15 @@ package final class PassiveEagerRevealAnchorController {
                      interactionID: anchor.interaction, viewportEpoch: viewportTracker.epoch)
     }
 
+    /// - Input: actual current local attachment. - Output: exact native scroll mapping, or nil.
+    /// - What: geometry-verified local mapping only; never a global selected window.
+    /// - Dependencies: nativeGeometry and weak attachment.
+    package func currentPrependMapping() -> ChatScrollPrependMapping? {
+        guard let attachment, let scroll = attachment.scroll, let window = attachment.window,
+              scroll.window === window, nativeGeometry() != nil else { return nil }
+        return ChatScrollPrependMapping(scrollView: scroll)
+    }
+
     /// - Input: current attachment. - Output: scalar viewport geometry, or nil for a hidden/invalid window.
     /// - What: does not consult row frames or global window state. - Dependencies: nativeGeometry, NSWindow.
     private func viewportSample() -> PassiveEagerViewportTracker.Sample? {

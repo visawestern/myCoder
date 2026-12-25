@@ -63,6 +63,7 @@ package struct ChatPanelView: View {
     /// Passive last native clip receipt; never publishes per-scroll state.
     @State package var passiveScrollRemountLedger = PassiveChatRemountLedger()
     @State package var passiveStructuralRuntime = PassiveStructuralPanelRuntime()
+    @State package var passiveOrdinaryPrepend = PassiveOrdinaryPrependRuntime()
     @State package var passiveStructuralPublicationPulse = UUID()
     @State package var passiveStructuralIdleWakeID: UUID?
     /// Persistent content-space frames of loaded rows (merged, never replaced,
@@ -187,14 +188,17 @@ package struct ChatPanelView: View {
             // Non-web providers leave the panel as is.
             if webBrowserPanelExpanded, appState.webBrowserPanelConfig != nil {
                 let _ = noteFreshBodyWithoutOrdinaryFeed(canonical: feed, capture: passiveCapture)
+                let _ = passiveOrdinaryPrepend.suspend()
                 expandedBrowserPanel
             } else if showCenteredInput {
                 let _ = noteFreshBodyWithoutOrdinaryFeed(canonical: feed, capture: passiveCapture)
+                let _ = passiveOrdinaryPrepend.suspend()
                 centeredInputState
             } else {
                 let structural = structuralPresentation(canonical: feed, capture: passiveCapture)
+                let ordinary = ordinaryPrependPresentation(canonical: feed, structuralStamp: structural.stamp)
                 chatColumn(feed: structural.feed, canonicalFeed: feed, passiveCapture: passiveCapture,
-                           structuralStamp: structural.stamp)
+                           structuralStamp: structural.stamp, ordinaryPrepend: ordinary)
             }
         }
         let framed = chatPanelChrome(column.safeAreaInset(edge: .bottom, spacing: 0) {
@@ -206,7 +210,9 @@ package struct ChatPanelView: View {
                 chatSessionObserversB(
                     chatSessionObserversA(presented))))
         observed.onReceive(messageStore.objectWillChange) { _ in
+            let previous = passiveStructuralRuntime.sourceRevision
             passiveStructuralRuntime.sourceChanged()
+            ordinaryPrependSourceChanged(previousRevision: previous, revision: passiveStructuralRuntime.sourceRevision)
         }
         .onChange(of: passiveStructuralIdleWakeID) { _, wake in
             if let wake { handleStructuralIdleWake(wake) }

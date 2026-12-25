@@ -294,15 +294,8 @@ extension ChatScrollBridge {
     ///   перед мутацией ленты, в том же проходе главного потока.
     /// - Dependencies: `scrollView`, `ChatPrependAnchor`.
     package func armPrependAnchor(rowFrames: [String: CGRect] = [:], now: Date = Date()) {
-        guard let scrollView, let document = scrollView.documentView else { return }
-        prependAnchor = ChatPrependAnchor(
-            documentHeight: document.frame.height,
-            expiresAt: now.addingTimeInterval(ChatPrependAnchor.lifetime))
-        prependCompensated = false
-        let clip = scrollView.contentView.bounds
-        prependRowAnchor = ChatPrependRowAnchor.topVisible(
-            frames: rowFrames, offsetY: clip.origin.y,
-            viewportHeight: clip.height, now: now)
+        guard let scrollView, let mapping = ChatScrollPrependMapping(scrollView: scrollView) else { return }
+        _ = armLegacyPrependAnchor(rowFrames: rowFrames, expectedMapping: mapping, now: now)
     }
 
     /// Снять якоря вставки сверху.
@@ -318,6 +311,7 @@ extension ChatScrollBridge {
         prependAnchor = nil
         prependRowAnchor = nil
         prependCompensated = false
+        prependOwner = nil
     }
 
     /// Добить положение видимой строки после вставки сверху.
@@ -330,18 +324,10 @@ extension ChatScrollBridge {
     ///   компенсации по высоте и не во время жеста пользователя.
     /// - Dependencies: `prependRowAnchor`, `isUserScrolling`, `scrollView`.
     package func correctPrependRow(frames: [String: CGRect], now: Date = Date()) -> Bool {
-        guard let anchor = prependRowAnchor else { return false }
-        guard now < anchor.expiresAt, !isUserScrolling(now: now), let scrollView else {
-            prependRowAnchor = nil
-            return false
-        }
-        guard prependCompensated, let frame = frames[anchor.id] else { return false }
-        let clip = scrollView.contentView
-        guard let target = anchor.correctedOffset(
-            rowMinY: frame.minY, currentOffsetY: clip.bounds.origin.y) else { return false }
-        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: target))
-        scrollView.reflectScrolledClipView(clip)
-        return true
+        // A delayed preference callback from another panel must not correct
+        // an explicitly owned reservation, even if it has the same row ID.
+        guard prependOwner?.requiresOwnedRowCorrection != true else { return false }
+        return correctLegacyPrependRow(frames: frames, now: now)
     }
 
     /// Сдвинуть offset на прирост высоты документа после вставки сверху.
@@ -355,7 +341,7 @@ extension ChatScrollBridge {
     /// - Dependencies: `prependAnchor`, `ChatPrependAnchor.compensatedOffset`.
     package func compensatePrependIfNeeded(_ name: Notification.Name, now: Date = Date()) -> Bool {
         guard name == NSView.frameDidChangeNotification,
-              var anchor = prependAnchor else { return false }
+              var anchor = prependAnchor, hasCurrentLegacyPrepend() else { return false }
         guard now < anchor.expiresAt,
               let scrollView, let document = scrollView.documentView else {
             prependAnchor = nil

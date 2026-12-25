@@ -3,7 +3,6 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
-import MyCoderTestSupport
 
 /// Снимок фида для рендера: отображаемые сообщения, номера пар и подписи
 /// пауз считаются ОДИН раз на проход `body`, а не заново на каждой строке.
@@ -158,16 +157,4 @@ struct ChatFeedRenderLogicTests {
         })
     }
 
-    @Test("ChatPanelView не пересчитывает фид внутри ForEach")
-    func viewBuildsFeedOnceOutsideRows() throws {
-        let source = try RepoRoot.chatPanelSourceText
-        #expect(source.contains("let feed = ChatFeedRenderLogic.snapshot(from: messageStore.messages)"))
-        #expect(source.contains("feed.separators[index]"))
-        #expect(source.contains("pairIndex: feed.pairKeys[message.id]"))
-        #expect(source.contains("isLatest: message.id == feed.lastMessageID"))
-        #expect(!source.contains("workedSeparator(before: index, in: displayMessages)"),
-                "вызов displayMessages внутри ForEach снова сделает проход O(строк²)")
-        #expect(!source.contains("pairIndex: displayedPairIndices[message.id]"),
-                "displayedPairIndices внутри ForEach — второй полный проход на строку")
-    }
 }

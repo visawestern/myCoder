@@ -330,12 +330,12 @@ extension ChatPanelView {
     ///   прогона конвейера отображения (`displayMessages`) на каждый чанк и
     ///   каждую материализацию строки. Отображаемые id — подмножество сырых.
     /// - Dependencies: `ChatNavigatorLayoutLogic.merged`, `followTailOnContentGrowth`.
-    package func handleUserRowFrames(_ value: [String: CGRect], latestID: String?) {
+    package func handleUserRowFrames(_ value: [String: CGRect], latestID: String?, deferOwnedPrependCorrection: Bool = false) {
         let validIDs = Set(messageStore.messages.map(\.id))
         // Вставка сверху: видимая строка возвращается на свою высоту по
         // свежему замеру (приём Telegram macOS), если прирост высоты
         // включал и рост хвоста.
-        _ = ChatScrollBridge.shared.correctPrependRow(frames: value)
+        if !deferOwnedPrependCorrection { _ = ChatScrollBridge.shared.correctPrependRow(frames: value) }
 
         // Без пагинации (owner 2026-12-12) строки никогда не вставляются над
         // вьюпортом и не урезаются, поэтому сдвигов кадров от prepend нет:

@@ -72,6 +72,7 @@ package final class ChatScrollBridge {
     package var prependRowAnchor: ChatPrependRowAnchor?
     /// Компенсация по высоте уже применена — можно сверять строку.
     package var prependCompensated = false
+    var prependOwner: ChatScrollPrependOwner?
     package var userScrollOrigin: Snapshot?
     package var userScrollTowardTail: Bool?
     package var userScrollInputVersion: UInt64 = 0
@@ -177,6 +178,7 @@ package final class ChatScrollBridge {
     /// - What: снимает старый observer, сохраняет scrollView и подписывается на bounds.
     /// - Dependencies: `NotificationCenter`, `boundsObserver`.
     private func bind(_ scrollView: NSScrollView) {
+        invalidateLegacyPrependIfMappingChanged(for: scrollView)
         guard self.scrollView !== scrollView else { return }
         if let boundsObserver {
             NotificationCenter.default.removeObserver(boundsObserver)
@@ -202,6 +204,7 @@ package final class ChatScrollBridge {
     /// - What: снимает observer и обнуляет привязки.
     /// - Dependencies: `boundsObserver`, `NotificationCenter`.
     package func detach() {
+        if prependOwner != nil { disarmPrependAnchors() }
         if let boundsObserver {
             NotificationCenter.default.removeObserver(boundsObserver)
         }
@@ -463,6 +466,7 @@ package final class ChatScrollBridge {
     /// - Dependencies: `scrollView`, `observedDocumentView`.
     package func recordSample() {
         guard let boundScrollView = scrollView else { return }
+        invalidateLegacyPrependIfMappingChanged(for: boundScrollView)
         // SwiftUI может заменить documentView — подписка на его кадр
         // переезжает вместе с ним (C2).
         if boundScrollView.documentView !== observedDocumentView {

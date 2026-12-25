@@ -10,11 +10,12 @@ extension ChatPanelView {
     /// - What: обычный режим чата (не центрированный ввод и не браузер).
     /// - Dependencies: `chatScrollArea`, `BottomInputBar`, сторы панели.
     package func chatColumn(feed: ChatFeedSnapshot, canonicalFeed: ChatFeedSnapshot,
-                            passiveCapture: PassiveChatDisplayCapture, structuralStamp: StructuralStamp?) -> some View {
+                            passiveCapture: PassiveChatDisplayCapture, structuralStamp: StructuralStamp?,
+                            ordinaryPrepend: PassiveOrdinaryPrependRuntime.Publication? = nil) -> some View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 chatScrollArea(feed: feed, canonicalFeed: canonicalFeed, proxy: proxy,
-                               passiveCapture: passiveCapture, structuralStamp: structuralStamp)
+                               passiveCapture: passiveCapture, structuralStamp: structuralStamp, ordinaryPrepend: ordinaryPrepend)
             }
 
             ComposerAttachmentPreview(store: attachmentStore)
@@ -83,11 +84,14 @@ extension ChatPanelView {
     /// - What: собирает ленту из трёх независимых кусков.
     /// - Dependencies: `chatScrollView`, `chatScrollObservers`, `chatScrollLifecycle`.
     package func chatScrollArea(feed: ChatFeedSnapshot, canonicalFeed: ChatFeedSnapshot, proxy: ScrollViewProxy,
-                                passiveCapture: PassiveChatDisplayCapture, structuralStamp: StructuralStamp?) -> some View {
-        let scroll = chatScrollView(feed: feed, passiveCapture: passiveCapture, structuralStamp: structuralStamp)
+                                passiveCapture: PassiveChatDisplayCapture, structuralStamp: StructuralStamp?,
+                                ordinaryPrepend: PassiveOrdinaryPrependRuntime.Publication?) -> some View {
+        let scroll = chatScrollView(feed: feed, passiveCapture: passiveCapture, structuralStamp: structuralStamp,
+                                    ordinaryPrepend: ordinaryPrepend)
         let observed = chatScrollObservers(scroll, feed: feed, canonicalFeed: canonicalFeed,
-                                           structuralStamp: structuralStamp, proxy: proxy)
-        return chatScrollLifecycle(observed, feed: feed, structuralOwner: passiveStructuralRuntime.scope?.owner, proxy: proxy)
+                                           structuralStamp: structuralStamp, ordinaryPrepend: ordinaryPrepend, proxy: proxy)
+        return chatScrollLifecycle(observed, feed: feed, structuralOwner: passiveStructuralRuntime.scope?.owner,
+                                   ordinaryScope: ordinaryPrepend?.scope, proxy: proxy)
     }
 
     /// - Input: снимок фида.
@@ -95,18 +99,21 @@ extension ChatPanelView {
     /// - What: строки сообщений, индикатор генерации, якорь низа.
     /// - Dependencies: `MessageRow`, `ChatScrollSystemSignals`, `ChatScrollProbe`.
     package func chatScrollView(feed: ChatFeedSnapshot, passiveCapture: PassiveChatDisplayCapture,
-                                structuralStamp: StructuralStamp?) -> some View {
+                                structuralStamp: StructuralStamp?, ordinaryPrepend: PassiveOrdinaryPrependRuntime.Publication?) -> some View {
+        let geometryStamp = structuralStamp ?? ordinaryPrepend?.stamp
+        let localController: PassiveEagerRevealAnchorController? = structuralStamp != nil ? passiveStructuralRuntime.anchor
+            : ordinaryPrepend.map { _ in passiveOrdinaryPrepend.geometry.controller }
         let remountScope = PassiveChatRemountLedger.Scope(
             sceneID: passiveScrollSceneID, chatID: passiveCapture.chatID,
             projectRoot: passiveCapture.projectRoot)
         return ScrollView {
-            chatFeedStack(feed: feed, passiveCapture: passiveCapture, structuralStamp: structuralStamp)
+            chatFeedStack(feed: feed, passiveCapture: passiveCapture, structuralStamp: structuralStamp,
+                          ordinaryStamp: ordinaryPrepend?.stamp)
                 .background(PassiveChatRemountMarker(ledger: passiveScrollRemountLedger, scope: remountScope,
-                    revealController: structuralStamp == nil ? nil : passiveStructuralRuntime.anchor,
-                    revealOwner: structuralStamp?.owner,
+                    revealController: localController, revealOwner: geometryStamp?.owner,
                     onViewportTransition: structuralStamp == nil ? nil : { sampleStructuralIdleViewport() })
                     .allowsHitTesting(false).accessibilityHidden(true))
-                .passiveEagerAnchorContentExtent(stamp: structuralStamp)
+                .passiveEagerAnchorContentExtent(stamp: geometryStamp)
         }
         .chatScrollSpaceReporter()
         // Штатные сигналы прокрутки SwiftUI (macOS 26): старт у
@@ -116,7 +123,10 @@ extension ChatPanelView {
             viewportHeight: $chatViewportHeight,
             allowsInitialTailPlacement: isChatBottomVisible && !scrollTracking.releasedByLiveOffset,
             priorNativeTailEligible: passiveScrollRemountLedger.allowsInitialTail(for: remountScope),
-            onUserScroll: { notePassiveStructuralInteraction() },
+            onUserScroll: {
+                if let ordinaryPrepend { passiveOrdinaryPrepend.noteInteraction(expectedScope: ordinaryPrepend.scope) }
+                notePassiveStructuralInteraction(notifyOrdinary: false)
+            },
             onUserScrollSettled: structuralStamp == nil ? nil : { sampleStructuralIdleViewport() }))
         .background(
             // Live scroll diagnostics: the probe climbs to the
@@ -141,16 +151,15 @@ extension ChatPanelView {
     /// - Dependencies: `MessageRow`, `ChatScrollProbe`,
     ///   `MessageStore.visibleUsesEagerFeedStack`.
     package func chatFeedStack(feed: ChatFeedSnapshot, passiveCapture: PassiveChatDisplayCapture,
-                               structuralStamp: StructuralStamp?) -> some View {
-        ChatFeedStackLayout.make(
+                               structuralStamp: StructuralStamp?, ordinaryStamp: StructuralStamp? = nil) -> some View {
+        PassiveChatFeedSurface.makeStack(
             usesEagerStack: messageStore.visibleUsesEagerFeedStack,
             viewportHeight: chatViewportHeight,
+            capture: passiveCapture,
+            boundOwner: structuralStamp.map { .init(owner: $0.owner, projectRoot: $0.projectRoot) },
             loadingIndicator: { feedLoadingIndicator },
-            rows: { feedContent(feed: feed, passiveCapture: passiveCapture, structuralStamp: structuralStamp) }
+            rows: { feedContent(feed: feed, passiveCapture: passiveCapture, structuralStamp: structuralStamp ?? ordinaryStamp) }
         )
-        .modifier(PassiveChatDisplayScope(
-            chatID: passiveCapture.chatID, projectRoot: passiveCapture.projectRoot,
-            boundOwner: structuralStamp.map { .init(owner: $0.owner, projectRoot: $0.projectRoot) }))
     }
 
     /// Индикатор загрузки ленты (строка сверху, пока читается база).
@@ -184,33 +193,24 @@ extension ChatPanelView {
     package func feedContent(feed: ChatFeedSnapshot, passiveCapture: PassiveChatDisplayCapture,
                              structuralStamp: StructuralStamp?) -> some View {
         let hydration = visiblePartsHydration
-        ForEach(feed.indexedMessages, id: \.element.id) { index, message in
-            if let separator = feed.separators[index] {
-                WorkedTimeSeparator(label: separator)
-            }
-
-            MessageRow(
-                message: message,
-                projectRoot: appState.toolWorkingDirectory,
-                sessionID: messageStore.currentSessionID,
-                pairIndex: feed.pairKeys[message.id],
-                isHighlighted: message.id == highlightedMessageID,
-                theme: appState.appTheme,
-                partsHydration: hydration
-            )
-                .equatable()
-                .modifier(PassiveTextPoolRowScope(
-                    chatID: passiveCapture.confirmedChatID(
-                        chatID: messageStore.currentSessionID, projectRoot: appState.toolWorkingDirectory),
-                    messageID: message.id))
-                .id(message.id)
-                .chatRowFrameReporter(
-                    id: message.id,
-                    isUser: message.role == .user,
-                    isLatest: message.id == feed.lastMessageID,
-                    passiveAnchorStamp: structuralStamp
+        PassiveChatFeedSurface.makeRows(
+            feed: feed, frameStamp: structuralStamp,
+            confirmedChatID: {
+                passiveCapture.confirmedChatID(
+                    chatID: messageStore.currentSessionID, projectRoot: appState.toolWorkingDirectory)
+            },
+            separator: { WorkedTimeSeparator(label: $0) },
+            row: { message, pairIndex in
+                MessageRow(
+                    message: message,
+                    projectRoot: appState.toolWorkingDirectory,
+                    sessionID: messageStore.currentSessionID,
+                    pairIndex: pairIndex,
+                    isHighlighted: message.id == highlightedMessageID,
+                    theme: appState.appTheme,
+                    partsHydration: hydration
                 )
-        }
+            })
 
         // Живой индикатор генерации в самом чате:
         // строка состояния далеко внизу, а чат при
@@ -265,13 +265,15 @@ extension ChatPanelView {
     /// - Dependencies: `followTailOnContentGrowth`, `handleSessionChange`, `applyPendingMessageFocus`.
     package func chatScrollObservers<Content: View>(
         _ content: Content, feed: ChatFeedSnapshot, canonicalFeed: ChatFeedSnapshot,
-        structuralStamp: StructuralStamp?, proxy: ScrollViewProxy
+        structuralStamp: StructuralStamp?, ordinaryPrepend: PassiveOrdinaryPrependRuntime.Publication?, proxy: ScrollViewProxy
     ) -> some View {
         let structuralIDs = structuralStamp.map { _ in feed.messages.map(\.id) }
         return content
             .onPreferenceChange(PassiveEagerAnchorFrameKey.self) { packets in
                 if let structuralIDs {
                     scheduleStructuralFrames(packets, stamp: structuralStamp, ids: structuralIDs, proxy: proxy)
+                } else if let ordinaryPrepend {
+                    passiveOrdinaryPrepend.scheduleFrames(packets, publication: ordinaryPrepend)
                 }
             }
             .onPreferenceChange(ChatRowFrameKey.self) { value in
@@ -280,6 +282,10 @@ extension ChatPanelView {
                     let ids = Set(structuralIDs)
                     chatRowFrames = chatRowFrames.filter { ids.contains($0.key) }
                     handleUserRowFrames(value.filter { ids.contains($0.key) }, latestID: feed.lastMessageID)
+                } else if let ordinaryPrepend {
+                    guard passiveOrdinaryPrepend.geometry.desired == ordinaryPrepend else { return }
+                    handleUserRowFrames(value, latestID: feed.lastMessageID,
+                        deferOwnedPrependCorrection: passiveOrdinaryPrepend.deferOwnedLegacyRowCorrection(for: ordinaryPrepend))
                 } else {
                     handleUserRowFrames(value, latestID: feed.lastMessageID)
                 }
@@ -309,7 +315,8 @@ extension ChatPanelView {
     /// - What: ставит/снимает мосты прокрутки; кнопка «вниз» и навигатор.
     /// - Dependencies: `ChatScrollBridge`, `UserMessageNavigator`.
     package func chatScrollLifecycle<Content: View>(
-        _ content: Content, feed: ChatFeedSnapshot, structuralOwner: ChatTurnDisplayPolicy.Owner?, proxy: ScrollViewProxy
+        _ content: Content, feed: ChatFeedSnapshot, structuralOwner: ChatTurnDisplayPolicy.Owner?,
+        ordinaryScope: PassiveOrdinaryPrependRuntime.Geometry.Scope?, proxy: ScrollViewProxy
     ) -> some View {
         content
             .onAppear {
@@ -346,6 +353,7 @@ extension ChatPanelView {
             }
             .onDisappear {
                 passiveStructuralRuntime.disappear(expectedOwner: structuralOwner)
+                if let ordinaryScope { passiveOrdinaryPrepend.leave(expectedScope: ordinaryScope) }
                 attachmentStore.onChange = nil
                 removeComposerInputObserver()
                 removeScrollWheelMonitor()

@@ -16,10 +16,10 @@ import MyCoderUI
                     && ProcessInfo.processInfo.environment["MIMO_TEST_MODE"] == "1"))
 struct NativePassiveEagerRevealControllerTests {
     private typealias Owner = ChatTurnDisplayPolicy.Owner
-    private static let viewportHeight: CGFloat = 240
+    static let viewportHeight: CGFloat = 240
     private static let markerPrefix = "passive-reveal-"
 
-    fileprivate struct Row: Identifiable {
+    struct Row: Identifiable {
         let id: String
         let height: CGFloat
     }
@@ -62,7 +62,7 @@ struct NativePassiveEagerRevealControllerTests {
         }
     }
 
-    private struct Geometry: Equatable {
+    struct Geometry: Equatable {
         let rowID: String
         let rowTopInViewport: CGFloat
         let rowTopInDocument: CGFloat
@@ -384,7 +384,7 @@ struct NativePassiveEagerRevealControllerTests {
         throw Unsettled.geometry
     }
 
-    private func move(_ scroll: NSScrollView, from: CGFloat, to: CGFloat) throws {
+    func move(_ scroll: NSScrollView, from: CGFloat, to: CGFloat) throws {
         let doc = try #require(scroll.documentView)
         let clip = scroll.contentView
         try #require(doc.isFlipped == clip.isFlipped)
@@ -395,7 +395,7 @@ struct NativePassiveEagerRevealControllerTests {
 
     private enum Unsettled: Error { case geometry }
 
-    private func settled(_ mount: Mount, rowID: String,
+    func settled(_ mount: Mount, rowID: String,
                          matches: (Geometry) -> Bool) async throws -> Geometry {
         let deadline = ContinuousClock.now + .seconds(5)
         var previous: Geometry?
@@ -411,7 +411,7 @@ struct NativePassiveEagerRevealControllerTests {
         throw Unsettled.geometry
     }
 
-    private func scrolls(in view: NSView) -> [NSScrollView] {
+    func scrolls(in view: NSView) -> [NSScrollView] {
         if let scroll = view as? NSScrollView { return [scroll] }
         return view.subviews.flatMap { scrolls(in: $0) }
     }
@@ -497,7 +497,7 @@ struct NativePassiveEagerRevealControllerTests {
         }
     }
 
-    private struct Marker: NSViewRepresentable {
+    struct Marker: NSViewRepresentable {
         let id: String
 
         func makeNSView(context: Context) -> NSTextField {
@@ -523,7 +523,7 @@ struct NativePassiveEagerRevealControllerTests {
     }
 
     @MainActor
-    private final class Mount {
+    final class Mount {
         let host: NSView
         let window: NSWindow
 

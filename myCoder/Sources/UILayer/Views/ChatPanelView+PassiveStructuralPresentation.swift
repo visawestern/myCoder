@@ -545,7 +545,8 @@ extension ChatPanelView {
     /// - Output: old passive authority canceled; pulse only for pending layout.
     /// - What: cancel deferred read, native correction and stale navigation without a scroll command.
     /// - Dependencies: runtime owner and interaction receipts.
-    package func notePassiveStructuralInteraction() {
+    package func notePassiveStructuralInteraction(notifyOrdinary: Bool = true) {
+        if notifyOrdinary { passiveOrdinaryPrepend.noteInteraction() }
         let runtime = passiveStructuralRuntime
         guard runtime.scope != nil else { return }
         runtime.lastObservedBridgeInput = ChatScrollBridge.shared.lastUserScrollAt

@@ -16,7 +16,9 @@ extension ChatPanelView {
     /// - Dependencies: `MessageStore.onWillPrependOlder`, `ChatScrollBridge`.
     package func installWindowHooks() {
         messageStore.onWillPrependOlder = {
-            // Кадры строк — для якоря по видимой строке (Telegram macOS).
+            // Exact known ordinary mapping first, preserving stock height/row
+            // compensation. An unknown mapping retains the old fallback.
+            if passiveOrdinaryPrepend.armWillPrepend(rowFrames: chatRowFrames) { return }
             ChatScrollBridge.shared.armPrependAnchor(rowFrames: chatRowFrames)
         }
     }
@@ -87,8 +89,10 @@ extension ChatPanelView {
               !messageStore.isPagingOlder else { return }
         if messageStore.visibleWindowStart != nil || !appState.serverConnected {
             Task { @MainActor in
-                await messageStore.loadOlderFromDatabaseInBackground(
+                let geometryRequest = passiveOrdinaryPrepend.beginPage()
+                let applied = await messageStore.loadOlderFromDatabaseInBackground(
                     sessionId: sessionID, pageSize: ChatWindowLogic.pageSize)
+                passiveOrdinaryPrepend.finishPage(requestID: geometryRequest, applied: applied)
             }
             return
         }
