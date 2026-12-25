@@ -20,22 +20,22 @@ struct SkillCatalogReferenceHistoryTests {
                                                    referenceHistory: document.referenceHistory)
         var browser = SkillCatalogManualBrowseState(inventory: inventory)
         #expect(!inventory.manualReferencesUnavailable && inventory.invalidCount == 0)
-        #expect(inventory.catalogEntryCount == 52 && inventory.manualReferenceCount == 8)
-        #expect(browser.page.totalMatches == 60)
+        #expect(inventory.catalogEntryCount == 52 && inventory.manualReferenceCount == 9)
+        #expect(browser.page.totalMatches == 61)
         #expect(browser.page.cards.filter { $0.manualReference == nil } ==
             existing.page(for: SkillCatalogManualBrowseSelection()).cards)
         let manual = browser.page.cards.filter { $0.manualReference != nil }
         #expect(manual.compactMap { $0.manualReference?.guideID } == [
             "manual-pwa-render-planning", "manual-3d-model-workflow", "manual-3d-video-workflow",
             "manual-swift-architecture-planning", "manual-rust-architecture-planning", "manual-react-architecture-planning",
-            "manual-static-html-source-reading", "manual-swift-architecture-planning"
+            "manual-static-html-source-reading", "manual-swift-architecture-planning", "manual-swiftui-macos-line-wrapping"
         ])
         #expect(manual.allSatisfy { $0.referenceArchive.versions.isEmpty && $0.manualReference?.author == "OpenAI Dot" })
-        #expect(manual.dropLast().allSatisfy { $0.provenance.version == "1.0" })
+        #expect(manual.map { $0.provenance.version } == ["1.0", "1.0", "1.0", "1.0", "1.0", "1.0", "1.0", "1.1", "1.0"])
         #expect(manual.prefix(6).allSatisfy { $0.manualReference?.editedAt == "2026-12-25" })
-        #expect(manual.suffix(2).allSatisfy { $0.manualReference?.editedAt == "2026-12-26" })
+        #expect(manual.suffix(3).allSatisfy { $0.manualReference?.editedAt == "2026-12-26" })
         browser.setVersionFilter(.declared("1.0"))
-        #expect(browser.page.totalMatches == 7)
+        #expect(browser.page.totalMatches == 8)
         browser.setStack("pwa")
         browser.setTask("render-planning")
         #expect(browser.page.cards.map(\.id) == ["manual-reference:manual-pwa-render-planning@1.0"])
@@ -134,6 +134,68 @@ struct SkillCatalogReferenceHistoryTests {
         #expect(original.referenceArchive.versions.isEmpty && revised.referenceArchive.versions.isEmpty)
         #expect(!active.skills.contains { $0.id == guide || $0.id == firstID || $0.id == revisedID })
         browser.setVersionFilter(.declared("1.0.0"))
+        #expect(browser.page.totalMatches == 0)
+    }
+
+    @Test("Find the actual long SwiftUI/macOS line guide, open only its current edition, and read the declared web mismatch warning")
+    func findsLongSwiftUILineGuideAndWarning() throws {
+        let bundle = AgentResourceCatalog.catalogBundle
+        let document = try #require(SkillCatalogReferenceBundleLogic.read(bundle))
+        let active = try AgentResourceCatalog.loadBundled(bundle: bundle)
+        #expect(document.catalog == active && active.skills.count == 52 && active.mcpServers.count == 26)
+        let inventory = SkillCatalogManualInventory(skills: document.skills, updatedAt: document.updatedAt,
+            referenceHistory: document.referenceHistory, manualReferences: document.manualReferences)
+        var browser = SkillCatalogManualBrowseState(inventory: inventory)
+        let lineID = "manual-reference:manual-swiftui-macos-line-wrapping@1.0"
+        browser.setStack("swiftui")
+        browser.setTask("line-wrapping")
+        browser.setVersionFilter(.declared("1.0"))
+        browser.setQuery("SwiftUI")
+        #expect(browser.page.cards.map(\.id) == [lineID])
+        let line = try #require(browser.page.cards.first)
+        #expect(line.manualReference?.stackTags == ["swiftui", "macos", "swift"])
+        #expect(line.manualReference?.taskTags == ["line-wrapping", "layout-verification", "metadata-rendering"])
+        #expect(line.provenance.declaredSource == "Новая авторская справка: visawestern/myCoder @ e885a33f24017fb35058f6dc14bfe69ef88cda43; SkillCatalogReferenceCardContent.swift (blob de4417d2e27248dd7c3242f45560600f5f9770fe), NativeSkillCatalogMetadataLayoutTests.swift (blob 22d237b244ca506b6c1c049a374a9e278d48ce49). Геометрия локальной фикстуры, не общая совместимость ОС.")
+        #expect(line.provenance.declaredRequirements == [
+            "SwiftUI/macOS и подходящий нативный тестовый хост",
+            "Контрольные короткие и длинные строки, фиксированные ширины 280 и 620 pt для примера myCoder",
+            "Отдельная проверка точного текста и измеряемой геометрии, включая возврат исходного размера"
+        ])
+        #expect(line.manualReference?.author == "OpenAI Dot" && line.manualReference?.editedAt == "2026-12-26")
+        #expect(line.referenceArchive.versions.isEmpty)
+        let presented = browser.revision
+        browser.toggleManualDetail(cardID: lineID, presentedRevision: presented)
+        #expect(browser.expandedManualID == lineID && browser.comparisonPresentation == nil)
+        browser.setStack("macos")
+        #expect(browser.expandedManualID == nil && browser.page.cards.map(\.id) == [lineID])
+        browser.toggleManualDetail(cardID: lineID, presentedRevision: presented)
+        #expect(browser.expandedManualID == nil)
+        browser.toggleManualDetail(cardID: lineID, presentedRevision: browser.revision)
+        #expect(browser.expandedManualID == lineID)
+        browser.setTask("render-planning")
+        #expect(browser.page.totalMatches == 0 && browser.expandedManualID == nil)
+        browser.setTask("line-wrapping")
+        browser.setVersionFilter(.declared("1.1"))
+        #expect(browser.page.totalMatches == 0)
+        browser.setVersionFilter(.declared("1.0.0"))
+        #expect(browser.page.totalMatches == 0)
+        #expect(!active.skills.contains { $0.id == lineID || $0.id == "manual-swiftui-macos-line-wrapping" })
+
+        browser.setQuery("")
+        browser.setStack("static-html")
+        browser.setTask("source-reading")
+        browser.setVersionFilter(.declared("1.0"))
+        let source = try #require(browser.page.cards.first)
+        #expect(browser.page.cards.map(\.id) == ["manual-reference:manual-static-html-source-reading@1.0"])
+        #expect(source.description.contains("Если сведения появляются только после отрисовки JavaScript или зависят от состояния PWA, исходник недостаточен: для отдельной проверки используйте руководство по отображению JavaScript/PWA."))
+        browser.setTask("render-planning")
+        #expect(browser.page.totalMatches == 0)
+        browser.setStack("pwa")
+        let rendered = try #require(browser.page.cards.first)
+        #expect(browser.page.cards.map(\.id) == ["manual-reference:manual-pwa-render-planning@1.0"])
+        #expect(rendered.provenance.declaredRequirements?.contains(
+            "Браузерный движок с отрисовкой и возможность измерить готовое визуальное состояние") == true)
+        browser.setTask("source-reading")
         #expect(browser.page.totalMatches == 0)
     }
 
