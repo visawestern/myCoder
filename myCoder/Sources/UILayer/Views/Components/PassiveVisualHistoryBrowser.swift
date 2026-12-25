@@ -9,17 +9,21 @@ package struct PassiveVisualHistoryBrowser: View {
     package let request: PassiveVisualHistoryRequest
     package let showsClose: Bool
     package let isCurrent: @MainActor () -> Bool
+    // The current presentation can change language without changing the
+    // immutable saved-read request, native ownership, or task identity.
+    private let presentationLanguage: AppLanguage?
     @State private var state = PassiveVisualHistoryBrowserState()
     @Environment(\.dismiss) private var dismiss
 
     package init(request: PassiveVisualHistoryRequest, showsClose: Bool = true,
-                 isCurrent: @escaping @MainActor () -> Bool) {
+                 presentationLanguage: AppLanguage? = nil, isCurrent: @escaping @MainActor () -> Bool) {
         self.request = request
         self.showsClose = showsClose
+        self.presentationLanguage = presentationLanguage
         self.isCurrent = isCurrent
     }
 
-    private var language: AppLanguage { request.language }
+    private var language: AppLanguage { presentationLanguage ?? request.language }
 
     package var body: some View {
         VStack(alignment: .leading, spacing: 12) {

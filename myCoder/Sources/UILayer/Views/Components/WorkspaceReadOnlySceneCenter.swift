@@ -69,7 +69,8 @@ package struct WorkspaceReadOnlySceneCenter: View {
                     .padding(.top, 12)
             }
             if let mountedRead, isCurrent(mountedRead) {
-                PassiveVisualHistoryBrowser(request: mountedRead.request, showsClose: false) {
+                PassiveVisualHistoryBrowser(request: mountedRead.request, showsClose: false,
+                                            presentationLanguage: language) {
                     isCurrent(mountedRead)
                 }
                 .id(mountedRead.request.id)
