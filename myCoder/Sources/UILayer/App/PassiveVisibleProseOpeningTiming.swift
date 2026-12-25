@@ -194,6 +194,18 @@ extension EnvironmentValues {
     }
 }
 
+/// Explicit isolated fixture timing only. An ordinary app's existing UI
+/// services remain the authoritative timer whenever they are present.
+private struct PassiveVisibleProseFixtureTimingKey: EnvironmentKey {
+    static let defaultValue: PassiveVisibleProseOpeningTiming? = nil
+}
+extension EnvironmentValues {
+    package var passiveVisibleProseFixtureTiming: PassiveVisibleProseOpeningTiming? {
+        get { self[PassiveVisibleProseFixtureTimingKey.self] }
+        set { self[PassiveVisibleProseFixtureTimingKey.self] = newValue }
+    }
+}
+
 extension AppState {
     /// - Input: exact sidebar button's existing ChatSession.
     /// - Output: original selection action unchanged.

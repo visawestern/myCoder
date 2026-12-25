@@ -54,6 +54,18 @@ package enum PassiveVisibleProseDraw {
 }
 
 extension PathClickTextView {
+    /// - Input: this row's immutable ticket and existing optional passive timer.
+    /// - Output: none; binds only an accepted exact ticket, otherwise leaves it clear.
+    /// - What: shared update-time binding after the same original pooled-view reset.
+    /// - Dependencies: existing one-shot timer; the native draw gate stays unchanged.
+    func bindProseTimingIfAccepted(ticket: PassiveVisibleProseOpeningTiming.RowTicket?,
+                                   timing: PassiveVisibleProseOpeningTiming?) {
+        if let ticket, let timing, timing.accepts(ticket) {
+            proseTiming = timing
+            proseTimingTicket = ticket
+        }
+    }
+
     /// - Input: existing mounted or pooled text view. - Output: none.
     /// - What: detach its weak timing observer and immutable reservation.
     /// - Dependencies: scene-local one-shot timing.

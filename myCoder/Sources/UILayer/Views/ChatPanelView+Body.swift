@@ -118,31 +118,13 @@ extension ChatPanelView {
         let remountScope = PassiveChatRemountLedger.Scope(
             sceneID: passiveScrollSceneID, chatID: passiveCapture.chatID,
             projectRoot: passiveCapture.projectRoot)
-        return ScrollView {
-            chatFeedStack(feed: feed, passiveCapture: passiveCapture, structuralStamp: structuralStamp,
-                          ordinaryStamp: ordinaryPrepend?.stamp, lazyStamp: lazyPrepend?.stamp,
-                          proseOpeningTicket: timingTicket,
-                          usesLegacyScrollProbe: presentation == nil)
-                // Owned probe is inside the actual scroll document and outside
-                // all lazy rows: it is not tied to the bottom sentinel.
-                .background {
-                    if let presentation { ChatScrollProbe(presentation: presentation).frame(width: 0, height: 0) }
-                }
-                .background(PassiveChatRemountMarker(ledger: passiveScrollRemountLedger, scope: remountScope,
-                    revealController: localController, revealOwner: geometryStamp?.owner,
-                    onViewportTransition: passiveIdleViewportTransition(structuralStamp: structuralStamp,
-                                                                           lazyPrepend: lazyPrepend))
-                    .allowsHitTesting(false).accessibilityHidden(true))
-                .passiveEagerAnchorContentExtent(stamp: geometryStamp)
-        }
-        .chatScrollSpaceReporter()
-        // Штатные сигналы прокрутки SwiftUI (macOS 26): старт у
-        // низа, высота вьюпорта, фаза жеста. Вынесены в
-        // модификатор, чтобы не утяжелять проверку типов body.
-        .modifier(ChatScrollSystemSignals(
+        return PassiveChatScrollRoot.make(
+            presentation: presentation, ledger: passiveScrollRemountLedger, scope: remountScope,
+            geometryStamp: geometryStamp, revealController: localController,
             viewportHeight: $chatViewportHeight,
             allowsInitialTailPlacement: isChatBottomVisible && !scrollTracking.releasedByLiveOffset,
-            priorNativeTailEligible: passiveScrollRemountLedger.allowsInitialTail(for: remountScope),
+            viewportTransition: { passiveIdleViewportTransition(structuralStamp: structuralStamp,
+                                                                 lazyPrepend: lazyPrepend) },
             onUserScroll: {
                 if let timingTicket {
                     passiveStructuralUIServices?.visibleProseOpeningTiming.cancel(intentID: timingTicket.intentID)
@@ -155,11 +137,12 @@ extension ChatPanelView {
                 }
                 notePassiveStructuralInteraction(notifyOrdinary: false)
             },
-            onUserScrollSettled: { notePassiveIdleScrollSettled(structuralStamp: structuralStamp) }))
-        .background {
-            // Preserve the original unowned diagnostic fallback for direct
-            // fixtures only. The ordinary feed has its owned document probe.
-            if presentation == nil { ChatScrollProbe().frame(width: 0, height: 0) }
+            onUserScrollSettled: { notePassiveIdleScrollSettled(structuralStamp: structuralStamp) }
+        ) {
+            chatFeedStack(feed: feed, passiveCapture: passiveCapture, structuralStamp: structuralStamp,
+                          ordinaryStamp: ordinaryPrepend?.stamp, lazyStamp: lazyPrepend?.stamp,
+                          proseOpeningTicket: timingTicket,
+                          usesLegacyScrollProbe: presentation == nil)
         }
         // Консоль генерации живёт секцией правого сайдбара (owner
         // 2026-12-15): модальное окно закрывало проекты из вида.

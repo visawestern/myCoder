@@ -57,6 +57,7 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
     @Environment(\.passiveTextPoolReturnAuthorization) private var passivePoolReturnAuthorization
     @Environment(\.passiveTextPoolRowReceipt) private var passiveRowReceipt
     @Environment(\.passiveVisibleProseRowTicket) private var proseTimingTicket
+    @Environment(\.passiveVisibleProseFixtureTiming) private var fixtureProseTiming
 
     private var scopedRowReceipt: PassiveTextPoolRowReceipt? {
         guard let passiveRowReceipt, let passivePoolOwnerID,
@@ -149,11 +150,8 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
         guard let pathView = textView as? PathClickTextView else { return }
         if pathView.proseTimingTicket != nil { pathView.clearProseTiming() }
         defer {
-            if let ticket = proseTimingTicket, let timing = uiServices?.visibleProseOpeningTiming,
-               timing.accepts(ticket) {
-                pathView.proseTiming = timing
-                pathView.proseTimingTicket = ticket
-            }
+            pathView.bindProseTimingIfAccepted(ticket: proseTimingTicket,
+                timing: uiServices?.visibleProseOpeningTiming ?? fixtureProseTiming)
         }
         pathView.menuCoordinator = context.coordinator
         // The current frame can update without replacing its attributed content.
