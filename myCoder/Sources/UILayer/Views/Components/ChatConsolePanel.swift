@@ -49,12 +49,14 @@ package enum ChatConsoleLineKind: Hashable {
 /// Палитра фиксированная (не следует теме) — это и есть стиль консоли.
 package struct ChatConsolePanel: View {
     @EnvironmentObject package var appState: AppState
+    @Environment(WorkspaceConsolePlacementPresentation.self) private var scenePlacement: WorkspaceConsolePlacementPresentation?
     @ObservedObject private var store: GenerationLogStore
     private let console: ChatConsole
     private let sessionID: String
     /// Единое состояние хода (книга, п. 4.3): фаза рядом со статусом.
     /// Фазы хода приложения (`@Observable`: смена фазы перерисует панель).
     private var phases: TurnPhaseCenter { appState.environment.turnPhases }
+    private var placement: ConsolePlacement { scenePlacement?.resolved(persisted: appState.consolePlacement) ?? appState.consolePlacement }
     @State private var filters: ChatConsoleFilters
 
     package init(console: ChatConsole, sessionID: String) {
@@ -117,9 +119,9 @@ package struct ChatConsolePanel: View {
             consoleButton("doc.text.magnifyingglass", help: L.t("Open log file"), action: openLogFile)
                 .disabled(sessionID.isEmpty)
                 .accessibilityIdentifier("chatConsoleOpenLogFile")
-            consoleButton(appState.consolePlacement.toggleIcon,
-                          help: L.t("Move the console: %@", appState.consolePlacement.toggled.label),
-                          action: { appState.consolePlacement = appState.consolePlacement.toggled })
+            consoleButton(placement.toggleIcon,
+                          help: L.t("Move the console: %@", placement.toggled.label),
+                          action: moveConsolePlacement)
                 .accessibilityIdentifier("chatConsolePlacement")
             consoleButton("doc.on.doc", help: L.t(AppLocalizationKey.locCopyAll), action: copyAll)
                 .disabled(allEntries.isEmpty)
@@ -130,6 +132,18 @@ package struct ChatConsolePanel: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
+    }
+
+    /// - Input: the local console move button.
+    /// - Output: this window moves; existing saved preference still updates.
+    /// - What: does not change console visibility, chat or another mounted scene.
+    /// - Dependencies: scene placement and the original application preference.
+    private func moveConsolePlacement() {
+        if let scenePlacement {
+            scenePlacement.move(persisted: appState.consolePlacement) { appState.consolePlacement = $0 }
+        } else {
+            appState.consolePlacement = appState.consolePlacement.toggled
+        }
     }
 
     private var filterBar: some View {

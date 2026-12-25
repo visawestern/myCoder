@@ -1,4 +1,5 @@
 import SwiftUI
+import MyCoderCore
 
 private struct ChatExportWindowKey: EnvironmentKey {
     static let defaultValue: UUID? = nil
@@ -17,6 +18,7 @@ package struct ContentView: View {
     @EnvironmentObject package var appState: AppState
     @Environment(WorkspaceSidebarVisibility.self) private var sidebarVisibility: WorkspaceSidebarVisibility?
     @Environment(WorkspacePanelWidthPresentation.self) private var panelWidths: WorkspacePanelWidthPresentation?
+    @Environment(WorkspaceConsolePlacementPresentation.self) private var consolePlacement: WorkspaceConsolePlacementPresentation?
     @State private var apiPendingMessage: String?
     @State private var chatExportWindowID = UUID()
     /// Стартовый сплеш (1.5 с): ток по дорожкам логотипа, затем растворение.
@@ -72,9 +74,7 @@ package struct ContentView: View {
                 // не сжимает чат и не вызывает тяжёлую переверстку всей ленты
                 // (живой отчёт 17.12 «долго открывается и всё плывёт»).
                 .overlay(alignment: .trailing) {
-                    if let sessionID = appState.layout.consoleSessionID(
-                        at: .rightSidebar, selectedSessionID: appState.selectedSession?.id
-                    ) {
+                    if let sessionID = consoleSessionID(at: .rightSidebar) {
                         HStack(spacing: 0) {
                             // Ширина меняется перетаскиванием ручки слева от
                             // консоли (двойной щелчок — по умолчанию).
@@ -92,9 +92,7 @@ package struct ContentView: View {
 
                 // Консоль внизу, вместе с терминалом (владелец 17.12):
                 // положение выбирается кнопкой в шапке консоли.
-                if let sessionID = appState.layout.consoleSessionID(
-                    at: .bottomPanel, selectedSessionID: appState.selectedSession?.id
-                ) {
+                if let sessionID = consoleSessionID(at: .bottomPanel) {
                     Rectangle()
                         .fill(Color.mimo.border)
                         .frame(height: 1)
@@ -150,6 +148,7 @@ package struct ContentView: View {
         .environment(\.layoutDirection, appState.appLanguage.isRTL ? .rightToLeft : .leftToRight)
         .onAppear {
             panelWidths?.seed(sidebar: storedSidebarWidth, console: storedConsoleWidth)
+            consolePlacement?.seed(appState.consolePlacement)
         }
         .task {
             appState.loadCustomProviders()
@@ -170,6 +169,18 @@ package struct ContentView: View {
         // Шиты и алерт целостности БД — отдельный модификатор с явными
         // типами, чтобы цепочка body не упиралась в лимит type-check.
         .modifier(ContentViewPresentations())
+    }
+
+    /// - Input: desired console slot of this actual window.
+    /// - Output: the unchanged shared selected chat only for its local visible slot.
+    /// - What: scene-local placement; the original legacy fallback is unchanged.
+    /// - Dependencies: WorkspaceConsolePlacementPresentation, LayoutState.
+    private func consoleSessionID(at slot: ConsolePlacement) -> String? {
+        if let consolePlacement {
+            return consolePlacement.sessionID(at: slot, visible: appState.consoleVisible,
+                persisted: appState.consolePlacement, selected: appState.selectedSession?.id)
+        }
+        return appState.layout.consoleSessionID(at: slot, selectedSessionID: appState.selectedSession?.id)
     }
 
     /// Settings as a dismissable overlay instead of a modal sheet:

@@ -59,6 +59,7 @@ package struct WorkspaceSidebarSceneScope: ViewModifier {
     @State private var visibility = WorkspaceSidebarVisibility()
     @State private var presentation = WorkspaceSidebarPresentation()
     @State private var panelWidths = WorkspacePanelWidthPresentation()
+    @State private var consolePlacement = WorkspaceConsolePlacementPresentation()
     @State private var rightPanelSpoilers = WorkspaceRightPanelSpoilerPresentation()
     @StateObject private var textPoolOwner: PassiveTextPoolSceneOwner
 
@@ -75,6 +76,7 @@ package struct WorkspaceSidebarSceneScope: ViewModifier {
             .environment(visibility)
             .environment(presentation)
             .environment(panelWidths)
+            .environment(consolePlacement)
             .environment(rightPanelSpoilers)
             .environment(\.passiveTextPoolOwnerID, textPoolOwner.ownerID)
             .environment(\.passiveTextPoolReturnAuthorization, textPoolOwner.returnAuthorization)
