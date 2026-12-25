@@ -9,25 +9,25 @@ package enum MessageDisplayLogic {
     /// - What: сливает thinking-only, складывает reasoning в следующий ответ и фильтрует скрытые.
     /// - Dependencies: `mergeConsecutiveThinkingOnly`, `foldThinkingIntoFollowingReply`, `consolidateReasoningByTurn`, `shouldDisplay`.
     package static func messagesForDisplay(_ messages: [Message]) -> [Message] {
-        if messages.allSatisfy(isUnchangedPlainDisplayRow) { return messages }
+        if messages.allSatisfy({ isUnchangedCompletedDisplayRow($0, allowReasoning: false) })
+            || isUnchangedSingleCompletedReasoningFeed(messages) { return messages }
         let merged = mergeConsecutiveThinkingOnly(messages)
         let folded = foldThinkingIntoFollowingReply(merged)
         let consolidated = consolidateReasoningByTurn(folded)
         return consolidated.filter { shouldDisplay($0, in: consolidated) }
     }
 
-    /// - Input: one row from the passive display projection.
+    /// - Input: one row from the passive display projection and whether reasoning is permitted.
     /// - Output: true only when the existing display pipeline cannot alter this row.
     /// - What: ordinary completed text rows need neither thinking folds nor
-    ///   reasoning consolidation or shell removal. Non-assistant rows are
-    ///   untouched by all three operations. Any unusual assistant shape uses
-    ///   the original pipeline for the *entire* feed, preserving turn boundaries.
+    ///   shell removal. Reasoning is allowed only with separately proved
+    ///   single-reply turn boundaries. Every other shape uses the original pipeline.
     /// - Dependencies: hasVisibleText.
-    private static func isUnchangedPlainDisplayRow(_ message: Message) -> Bool {
+    static func isUnchangedCompletedDisplayRow(_ message: Message, allowReasoning: Bool) -> Bool {
         guard message.role == .assistant else { return true }
         guard message.isFinished, !message.isStreaming, !message.wasInterrupted,
               !message.isServeThinkingPlaceholder,
-              message.reasoning.isEmpty, message.reasoningSegments.isEmpty,
+              allowReasoning || (message.reasoning.isEmpty && message.reasoningSegments.isEmpty),
               message.action == nil, message.command == nil, message.files?.isEmpty != false,
               message.toolCalls?.isEmpty != false, message.toolResultMeta.isEmpty,
               message.toolProgress.cards.isEmpty, message.attachedImages?.isEmpty != false,
@@ -35,6 +35,7 @@ package enum MessageDisplayLogic {
               message.pendingApprovalID == nil, message.pendingApprovals.isEmpty,
               message.parts.allSatisfy({ part in
                   if case .text = part { return true }
+                  if case .reasoning = part { return allowReasoning }
                   return false
               }) else { return false }
         return hasVisibleText(message)
