@@ -12,6 +12,8 @@ package struct PassiveStoredProjectMemoryView: View {
     @State private var requestID: UUID?
     @State private var readTask: Task<Void, Never>?
     @State private var attempted = false
+    @State private var searchDraft = StoredMemorySearchDraft()
+    @State private var snapshotSearchVisit: UUID?
 
     private var scope: PassiveRecordedFileJournalScope? {
         .init(sessionID: appState.selectedSession?.id,
@@ -27,15 +29,22 @@ package struct PassiveStoredProjectMemoryView: View {
               authority.matchesOwner(sceneID: sceneID, selectionGeneration: selectionGeneration, scope: scope,
                                      generation: bridge.db.startupReadReceipt, bridgeIdentity: ObjectIdentifier(bridge)),
               snapshot.scope == authority.scope, snapshot.generation == authority.generation else { return nil }
+        if let search = snapshot.search {
+            guard let visit = snapshotSearchVisit, searchDraft.accepts(search, presentedVisit: visit) else { return nil }
+        }
         return snapshot
     }
 
     package var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let presentedOwner = currentSearchOwner(visit: searchDraft.visit)
+        return VStack(alignment: .leading, spacing: 4) {
             Button(L.t("Read stored memory for this chat"), action: readMemory)
                 .buttonStyle(HandCursorButtonStyle())
                 .interfaceFont(size: 10, weight: .semibold)
                 .disabled(sceneID == nil || scope == nil || requestID != nil)
+            StoredMemorySearchControls(draft: searchDraft, canSearch: presentedOwner != nil && requestID == nil,
+                language: LocalizationRuntime.currentLanguage, style: DefaultButtonStyle(), onEdit: editSearch,
+                onSearch: { query, visit in readSearch(query, visit: visit, presentedOwner: presentedOwner) })
             if requestID != nil {
                 Text(L.t("Loading…")).interfaceFont(size: 10)
             } else if let snapshot = currentSnapshot {
@@ -46,17 +55,60 @@ package struct PassiveStoredProjectMemoryView: View {
                     .foregroundColor(Color.mimo.textMuted)
             }
         }
-        .onChange(of: scope) { _, _ in reset() }
-        .onChange(of: sceneID) { _, _ in reset() }
-        .onChange(of: selectionGeneration) { _, _ in reset() }
-        .onDisappear { reset() }
+        .onChange(of: scope) { _, _ in resetOwner() }
+        .onChange(of: sceneID) { _, _ in resetOwner() }
+        .onChange(of: selectionGeneration) { _, _ in resetOwner() }
+        .onDisappear { resetOwner() }
     }
 
-    /// - Input: explicit current selected-chat read button invocation.
+    /// - Input: current draft visit and actual selected chat/scene.
+    /// - Output: exact owner receipt for the presented search control.
+    /// - What: captures ownership before a stale button could choose a successor.
+    /// - Dependencies: prepared bridge and existing passive delivery authority.
+    private func currentSearchOwner(visit: UUID) -> PassiveRecordedFileJournalDeliveryAuthority? {
+        let bridge = appState.databaseBridge
+        guard let sceneID, let scope, let generation = bridge.db.startupReadReceipt else { return nil }
+        return .init(sceneID: sceneID, requestID: visit, selectionGeneration: selectionGeneration,
+                     scope: scope, generation: generation, bridgeIdentity: ObjectIdentifier(bridge))
+    }
+
+    /// - Input: literal text edited in the local search field.
+    /// - Output: new draft and no pending previous search result.
+    /// - What: edits never initiate a storage read.
+    /// - Dependencies: exact draft visit and local reset.
+    private func editSearch(_ value: String) {
+        if searchDraft.setText(value) { reset() }
+    }
+
+    /// - Input: explicit search Button, current draft and its presented owner.
+    /// - Output: one exact owner-bound manual search if still current.
+    /// - What: refuses old draft/owner A→B→A or a second in-flight request.
+    /// - Dependencies: existing delivery authority and draft visit.
+    private func readSearch(_ query: PassiveStoredMemorySearchQuery, visit: UUID,
+                            presentedOwner: PassiveRecordedFileJournalDeliveryAuthority?) {
+        guard requestID == nil, searchDraft.accepts(query, presentedVisit: visit),
+              let presentedOwner, presentedOwner.requestID == visit else { return }
+        let bridge = appState.databaseBridge
+        guard presentedOwner.matchesOwner(sceneID: sceneID, selectionGeneration: selectionGeneration,
+                                          scope: scope, generation: bridge.db.startupReadReceipt,
+                                          bridgeIdentity: ObjectIdentifier(bridge)) else { return }
+        readMemory(search: query, searchVisit: visit)
+    }
+
+    /// - Input: explicit unfiltered read button invocation.
+    /// - Output: newest stored records and a cleared search draft.
+    /// - What: keeps the original latest-records action separate from search.
+    /// - Dependencies: existing manual read path.
+    private func readMemory() {
+        searchDraft.invalidate()
+        readMemory(search: nil, searchVisit: nil)
+    }
+
+    /// - Input: explicit current selected-chat read invocation and optional validated literal.
     /// - Output: one bounded stored preview owned by the exact current scene/visit.
     /// - What: no creation, mining, storage opening, context send, tool or task mutation.
     /// - Dependencies: prepared bridge generation and existing passive delivery authority.
-    private func readMemory() {
+    private func readMemory(search: PassiveStoredMemorySearchQuery?, searchVisit: UUID?) {
         reset()
         attempted = true
         let bridge = appState.databaseBridge
@@ -67,7 +119,7 @@ package struct PassiveStoredProjectMemoryView: View {
         requestID = id
         readTask = Task { @MainActor in
             let result = await Task.detached(priority: .userInitiated) {
-                try? bridge.db.readPassiveStoredProjectMemory(scope: scope, expectedGeneration: generation) // best-effort: failed read displays unavailable.
+                try? bridge.db.readPassiveStoredProjectMemory(scope: scope, expectedGeneration: generation, search: search) // best-effort: failed read displays unavailable.
             }.value
             let pending = requestID
             guard !Task.isCancelled, pending == authority.requestID else { return }
@@ -75,11 +127,16 @@ package struct PassiveStoredProjectMemoryView: View {
             readTask = nil
             let currentBridge = appState.databaseBridge
             guard let result, result.scope == authority.scope, result.generation == authority.generation,
+                  result.search == search,
                   authority.matchesOwner(sceneID: self.sceneID, selectionGeneration: self.selectionGeneration,
                       scope: self.scope, generation: currentBridge.db.startupReadReceipt,
                       bridgeIdentity: ObjectIdentifier(currentBridge)) else { return }
+            if let search {
+                guard let searchVisit, searchDraft.accepts(search, presentedVisit: searchVisit) else { return }
+            }
             snapshot = result
             snapshotAuthority = authority
+            snapshotSearchVisit = searchVisit
         }
     }
 
@@ -93,7 +150,17 @@ package struct PassiveStoredProjectMemoryView: View {
         requestID = nil
         snapshot = nil
         snapshotAuthority = nil
+        snapshotSearchVisit = nil
         attempted = false
+    }
+
+    /// - Input: departure, hide or a changed owner.
+    /// - Output: no retained search text or result from the earlier visit.
+    /// - What: old controls cannot reactivate the earlier query.
+    /// - Dependencies: local search draft and request reset.
+    private func resetOwner() {
+        searchDraft.invalidate()
+        reset()
     }
 
     /// - Input: already validated selected snapshot.
@@ -104,7 +171,8 @@ package struct PassiveStoredProjectMemoryView: View {
         StoredProjectMemoryContent(rows: snapshot.rows, hasEarlierRecords: snapshot.hasEarlierRecords,
             hasOmittedInvalidSources: snapshot.hasOmittedInvalidSources, language: LocalizationRuntime.currentLanguage,
             palette: StoredProjectMemoryPalette(textPrimary: Color.mimo.textPrimary,
-                textSecondary: Color.mimo.textSecondary, textMuted: Color.mimo.textMuted))
+                textSecondary: Color.mimo.textSecondary, textMuted: Color.mimo.textMuted),
+            isSearch: snapshot.search != nil)
     }
 }
 
@@ -170,6 +238,7 @@ package struct StoredProjectMemoryContent: View {
     package let hasOmittedInvalidSources: Bool
     package let language: AppLanguage
     package let palette: StoredProjectMemoryPalette
+    package var isSearch = false
 
     package var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -182,8 +251,15 @@ package struct StoredProjectMemoryContent: View {
                 .interfaceFont(size: 9)
                 .foregroundColor(palette.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
+            if isSearch {
+                Text(verbatim: StoredMemorySearchLabels.localized(language).notice)
+                    .interfaceFont(size: 9)
+                    .foregroundColor(palette.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if rows.isEmpty {
-                Text(verbatim: LocalizationRuntime.t("No stored memory with a known source in this chat", language: language))
+                Text(verbatim: isSearch ? StoredMemorySearchLabels.localized(language).empty
+                    : LocalizationRuntime.t("No stored memory with a known source in this chat", language: language))
                     .interfaceFont(size: 10)
                     .foregroundColor(palette.textMuted)
             } else {
@@ -196,7 +272,7 @@ package struct StoredProjectMemoryContent: View {
                 }
                 .frame(maxHeight: 220)
             }
-            if hasEarlierRecords {
+            if hasEarlierRecords && !isSearch {
                 Text(verbatim: LocalizationRuntime.t("Limited to the latest 50 matching stored records", language: language))
                     .interfaceFont(size: 9)
                     .foregroundColor(palette.textMuted)

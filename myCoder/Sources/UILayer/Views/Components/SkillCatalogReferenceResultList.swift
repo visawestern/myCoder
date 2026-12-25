@@ -8,22 +8,28 @@ package struct SkillCatalogReferenceResultList<Style: PrimitiveButtonStyle>: Vie
     package let page: SkillCatalogManualPage
     package let presentedRevision: UUID
     package let expandedManualID: String?
+    package let comparison: SkillCatalogManualComparisonPresentation?
     package let language: AppLanguage
     package let palette: SkillCatalogReferencePalette
     private let style: (String, UUID) -> Style
     private let onToggle: (String, UUID) -> Void
+    private let onCompare: (SkillCatalogManualComparisonAction, SkillCatalogManualComparisonReceipt) -> Void
 
     package init(page: SkillCatalogManualPage, presentedRevision: UUID, expandedManualID: String?,
+                 comparison: SkillCatalogManualComparisonPresentation? = nil,
                  language: AppLanguage, palette: SkillCatalogReferencePalette,
                  style: @escaping (String, UUID) -> Style,
-                 onToggle: @escaping (String, UUID) -> Void) {
+                 onToggle: @escaping (String, UUID) -> Void,
+                 onCompare: @escaping (SkillCatalogManualComparisonAction, SkillCatalogManualComparisonReceipt) -> Void = { _, _ in }) {
         self.page = page
         self.presentedRevision = presentedRevision
         self.expandedManualID = expandedManualID
+        self.comparison = comparison
         self.language = language
         self.palette = palette
         self.style = style
         self.onToggle = onToggle
+        self.onCompare = onCompare
     }
 
     package var body: some View {
@@ -35,6 +41,11 @@ package struct SkillCatalogReferenceResultList<Style: PrimitiveButtonStyle>: Vie
                         language: language, palette: palette, style: style(card.id, presentedRevision),
                         onToggle: { onToggle(card.id, presentedRevision) })
                         .id(ManualControlIdentity(cardID: card.id, revision: presentedRevision))
+                    if let comparison, comparison.receipt.anchorID.utf8.elementsEqual(card.id.utf8),
+                       expandedManualID?.utf8.elementsEqual(card.id.utf8) == true {
+                        SkillCatalogManualEditionComparisonContent(presentation: comparison,
+                            language: language, palette: palette, style: style, onAction: onCompare)
+                    }
                 } else {
                     SkillCatalogReferenceCardContent(card: card, language: language, palette: palette)
                 }

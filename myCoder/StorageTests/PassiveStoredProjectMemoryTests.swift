@@ -186,6 +186,117 @@ struct PassiveStoredProjectMemoryTests {
         #expect(!String(describing: memory).contains("PRIVATE-"))
     }
 
+    @Test("Literal SQLite search finds an older stored fact beyond the latest 50, with exact source ownership")
+    func literalSearchAcrossOwnedMemory() throws {
+        let fixture = try makeFixture()
+        let db = fixture.db
+        let sourceA = "source-é"
+        let sourceB = "source-e\u{301}"
+        try db.insertMessage(id: sourceA, sessionId: chatA, role: "user", content: "PRIVATE-SOURCE-BODY")
+        try db.insertMessage(id: sourceB, sessionId: chatB, role: "assistant", content: "PRIVATE-OTHER-CHAT")
+        try db.insertMessage(id: "alias-in-a", sessionId: chatA, role: "assistant", content: "PRIVATE-ALIAS")
+        try db.insertMessage(id: "other-source", sessionId: chatOther, role: "user", content: "PRIVATE-OTHER-PROJECT")
+        let storeA = ProjectMemoryStore(db: fixture.connection, prefix: ProjectTableNamespace.tablePrefix(projectID: rootA))
+        let storeB = ProjectMemoryStore(db: fixture.connection, prefix: ProjectTableNamespace.tablePrefix(projectID: rootB))
+        let literal = "needle %_ ' exact é"
+        let alias = literal.decomposedStringWithCanonicalMapping
+        let long = String(repeating: "prefix ", count: 90) + literal + " stored outcome"
+        try storeA.upsert(chunk("older", project: rootA, kind: "decision", text: long, source: sourceA,
+                               created: time, updated: time))
+        for i in 1...60 {
+            try storeA.upsert(chunk("new-\(i)", project: rootA, kind: "task", text: "unrelated \(i)",
+                                   source: sourceA, created: time, updated: time + Int64(i)))
+        }
+        try storeA.upsert(chunk("alias", project: rootA, kind: "fact", text: alias, source: "alias-in-a",
+                               created: time, updated: time + 61))
+        try storeA.upsert(chunk("foreign-chat", project: rootA, kind: "fact", text: literal, source: sourceB,
+                               created: time, updated: time + 62))
+        try storeA.upsert(chunk("foreign-project", project: rootB, kind: "fact", text: literal, source: sourceA,
+                               created: time, updated: time + 63))
+        try storeA.upsert(chunk("unlinked", project: rootA, kind: "fact", text: literal, source: nil,
+                               created: time, updated: time + 64))
+        try storeB.upsert(chunk("other", project: rootB, kind: "fact", text: literal, source: "other-source",
+                               created: time, updated: time + 65))
+        let a = try #require(scope(chatA, rootA))
+        let b = try #require(scope(chatB, rootA))
+        let query = try #require(PassiveStoredMemorySearchQuery(literal: literal))
+        let aliasQuery = try #require(PassiveStoredMemorySearchQuery(literal: alias))
+        #expect(query != aliasQuery)
+        let latest = try #require(try db.readPassiveStoredProjectMemory(scope: a, expectedGeneration: fixture.generation))
+        #expect(latest.rows.count == 50 && !latest.rows.contains { $0.recordedKind == .decision })
+        let found = try #require(try db.readPassiveStoredProjectMemory(scope: a, expectedGeneration: fixture.generation,
+                                                                      search: query))
+        try #require(found.rows.count == 1)
+        let row = try #require(found.rows.first)
+        let display = try #require(row.preview)
+        #expect(display.range(of: literal, options: .literal) != nil && display.count <= 512 && display.hasPrefix("…"))
+        #expect(row.previewTruncated && row.recordedKind == .decision && row.sourceRole == .user)
+        #expect(row.sourceMessageID.utf8.elementsEqual(sourceA.utf8) && found.search == query)
+        #expect(row.recordedCreatedUTC == "2024-01-01T00:00:00Z" && !found.hasEarlierRecords)
+        #expect(!String(describing: found.rows).contains("PRIVATE-"))
+        let foundAlias = try db.readPassiveStoredProjectMemory(scope: a, expectedGeneration: fixture.generation,
+                                                               search: aliasQuery)
+        #expect(foundAlias?.rows.map(\.sourceMessageID) == ["alias-in-a"])
+        let foundB = try db.readPassiveStoredProjectMemory(scope: b, expectedGeneration: fixture.generation, search: query)
+        #expect(foundB?.rows.count == 1 && foundB?.rows.first?.sourceMessageID.utf8.elementsEqual(sourceB.utf8) == true)
+        let returnedA = try db.readPassiveStoredProjectMemory(scope: a, expectedGeneration: fixture.generation,
+                                                              search: query)
+        #expect(returnedA == found)
+        let wrong = try #require(scope(chatA, rootB))
+        #expect(try db.readPassiveStoredProjectMemory(scope: wrong, expectedGeneration: fixture.generation, search: query) == nil)
+        let caseMismatch = try #require(PassiveStoredMemorySearchQuery(literal: literal.uppercased()))
+        let empty = try #require(try db.readPassiveStoredProjectMemory(scope: a, expectedGeneration: fixture.generation,
+                                                                      search: caseMismatch))
+        #expect(empty.rows.isEmpty && empty.search == caseMismatch)
+    }
+
+    @Test("Search result cap and strict displayed matches never expose removed or invalid text")
+    func boundedLiteralCandidates() throws {
+        let fixture = try makeFixture()
+        try fixture.db.insertMessage(id: "source", sessionId: chatA, role: "user", content: "PRIVATE")
+        let store = ProjectMemoryStore(db: fixture.connection, prefix: ProjectTableNamespace.tablePrefix(projectID: rootA))
+        for i in 0..<55 {
+            try store.upsert(chunk("match-\(i)", project: rootA, kind: "task", text: "literal-group \(i)",
+                                   source: "source", created: time, updated: time + Int64(i)))
+        }
+        let a = try #require(scope(chatA, rootA))
+        let group = try #require(PassiveStoredMemorySearchQuery(literal: "literal-group"))
+        let found = try #require(try fixture.db.readPassiveStoredProjectMemory(scope: a, expectedGeneration: fixture.generation,
+                                                                              search: group))
+        #expect(found.rows.count == 50 && found.hasEarlierRecords)
+        #expect(found.rows.first?.preview == "literal-group 54" && found.rows.last?.preview == "literal-group 5")
+        let token = "sk-fictional-memory-value1234"
+        try store.upsert(chunk("redacted", project: rootA, kind: "fact", text: "Bearer " + token,
+                               source: "source", created: time, updated: time + 70))
+        let table = ProjectTableNamespace.tableName(projectID: rootA, base: "memory_chunks")
+        try raw(fixture.connection, table: table, id: "invalid-search", bytes: Array("hidden-literal ".utf8) + [0xff],
+                kind: "fact", updated: time + 71)
+        try raw(fixture.connection, table: table, id: "overlong-search",
+                bytes: Array("hidden-literal ".utf8) + Array(repeating: UInt8(0x20), count: 4096),
+                kind: "fact", updated: time + 72)
+        let secret = try #require(PassiveStoredMemorySearchQuery(literal: token))
+        let hidden = try #require(PassiveStoredMemorySearchQuery(literal: "hidden-literal"))
+        let removed = try #require(try fixture.db.readPassiveStoredProjectMemory(scope: a, expectedGeneration: fixture.generation,
+                                                                                search: secret))
+        let invalid = try #require(try fixture.db.readPassiveStoredProjectMemory(scope: a, expectedGeneration: fixture.generation,
+                                                                                search: hidden))
+        #expect(removed.rows.isEmpty && invalid.rows.isEmpty)
+        #expect(!removed.hasOmittedInvalidSources && !invalid.hasOmittedInvalidSources)
+        let another = DatabaseManager.createInMemory()
+        let stale = try #require(another.startupReadReceipt)
+        #expect(try fixture.db.readPassiveStoredProjectMemory(scope: a, expectedGeneration: stale, search: group) == nil)
+    }
+
+    @Test("Exact literal input is printable, nonblank and bounded by UTF-8 bytes")
+    func queryValidation() {
+        #expect(PassiveStoredMemorySearchQuery(literal: "") == nil)
+        #expect(PassiveStoredMemorySearchQuery(literal: "  ") == nil)
+        #expect(PassiveStoredMemorySearchQuery(literal: "bad\nvalue") == nil)
+        #expect(PassiveStoredMemorySearchQuery(literal: String(repeating: "é", count: 128)) != nil)
+        #expect(PassiveStoredMemorySearchQuery(literal: String(repeating: "é", count: 129)) == nil)
+        #expect(PassiveStoredMemorySearchQuery(literal: " %_ ")?.literal == " %_ ")
+    }
+
     /// - Input: fictional session and project. - Output: exact local selected scope.
     /// - What: no filesystem. - Dependencies: existing passive owner.
     private func scope(_ session: String, _ root: String) -> PassiveRecordedFileJournalScope? {

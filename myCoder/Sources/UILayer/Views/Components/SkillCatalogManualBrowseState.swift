@@ -9,6 +9,9 @@ package struct SkillCatalogManualBrowseState {
     package private(set) var page: SkillCatalogManualPage
     package private(set) var revision = UUID()
     package private(set) var expandedManualID: String?
+    private var manualComparison: SkillCatalogManualEditionComparison?
+
+    package var comparisonPresentation: SkillCatalogManualComparisonPresentation? { manualComparison?.presentation }
 
     package init(inventory: SkillCatalogManualInventory) {
         self.inventory = inventory
@@ -84,10 +87,27 @@ package struct SkillCatalogManualBrowseState {
     /// - Dependencies: bounded current page and byte-exact manual identity.
     package mutating func toggleManualDetail(cardID: String, presentedRevision: UUID) {
         guard revision == presentedRevision,
-              page.cards.contains(where: {
+              let card = page.cards.first(where: {
                   $0.manualReference != nil && $0.id.utf8.elementsEqual(cardID.utf8)
               }) else { return }
-        expandedManualID = expandedManualID?.utf8.elementsEqual(cardID.utf8) == true ? nil : cardID
+        if expandedManualID?.utf8.elementsEqual(cardID.utf8) == true {
+            expandedManualID = nil
+            manualComparison = nil
+        } else {
+            expandedManualID = cardID
+            manualComparison = inventory.comparison(for: card, pageRevision: revision)
+        }
+    }
+
+    /// - Input: explicit same-guide action with the exact comparison receipt.
+    /// - Output: local selected pair or option page, never a skill selection.
+    /// - What: rejects an earlier filter/page, disclosure visit or comparison control.
+    /// - Dependencies: current manual detail and SkillCatalogManualEditionComparison.
+    package mutating func applyManualComparison(_ action: SkillCatalogManualComparisonAction,
+                                                presented: SkillCatalogManualComparisonReceipt) {
+        guard revision == presented.pageRevision,
+              expandedManualID?.utf8.elementsEqual(presented.anchorID.utf8) == true else { return }
+        manualComparison?.apply(action, presented: presented)
     }
 
     /// - Input: the requested selection.
@@ -100,6 +120,7 @@ package struct SkillCatalogManualBrowseState {
         selection = next
         page = result
         expandedManualID = nil
+        manualComparison = nil
         revision = UUID()
     }
 }

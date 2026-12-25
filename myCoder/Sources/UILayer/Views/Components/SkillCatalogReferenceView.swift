@@ -77,7 +77,8 @@ package struct SkillCatalogReferenceView: View {
                     .foregroundColor(Color.mimo.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            matchList(page, presentedRevision: state.revision, expandedManualID: state.expandedManualID)
+            matchList(page, presentedRevision: state.revision, expandedManualID: state.expandedManualID,
+                      comparison: state.comparisonPresentation)
         }
     }
 
@@ -87,7 +88,7 @@ package struct SkillCatalogReferenceView: View {
     /// - Dependencies: pageControls and SkillCatalogReferenceResultList.
     @ViewBuilder
     private func matchList(_ page: SkillCatalogManualPage, presentedRevision: UUID,
-                           expandedManualID: String?) -> some View {
+                           expandedManualID: String?, comparison: SkillCatalogManualComparisonPresentation?) -> some View {
         Text(verbatim: L.t(.locSkillCatalogMatches).replacingOccurrences(of: "{0}", with: String(page.totalMatches)))
             .interfaceFont(size: 12)
             .foregroundColor(Color.mimo.textMuted)
@@ -98,10 +99,12 @@ package struct SkillCatalogReferenceView: View {
         } else {
             pageControls(page, presentedRevision: presentedRevision)
             SkillCatalogReferenceResultList(page: page, presentedRevision: presentedRevision,
-                expandedManualID: expandedManualID, language: LocalizationRuntime.currentLanguage,
+                expandedManualID: expandedManualID, comparison: comparison, language: LocalizationRuntime.currentLanguage,
                 palette: .current, style: { _, _ in DefaultButtonStyle() },
                 onToggle: { id, revision in
                     browser?.toggleManualDetail(cardID: id, presentedRevision: revision)
+                }, onCompare: { action, receipt in
+                    browser?.applyManualComparison(action, presented: receipt)
                 })
         }
     }

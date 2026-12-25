@@ -207,6 +207,7 @@ package struct SkillCatalogManualInventory {
     package let manualReferencesUnavailable: Bool
     package let invalidCount: Int
     private let validCards: [SkillCatalogReferenceCard]
+    private let manualEditionsByGuide: [String: [SkillCatalogReferenceCard]]
 
     /// - Input: decoded catalog, declared date, optional history and independent authored references.
     /// - Output: stable ordered cards and the count excluded for invalid or ambiguous identities.
@@ -236,6 +237,7 @@ package struct SkillCatalogManualInventory {
         let manual = SkillCatalogManualReferenceProjection(manualReferences, catalogIDs: Set(counts.keys))
         let combined = cards + manual.cards
         validCards = combined
+        manualEditionsByGuide = SkillCatalogManualEditionComparison.groups(manual.cards)
         catalogEntryCount = cards.count
         manualReferenceCount = manual.cards.count
         manualReferencesUnavailable = manual.unavailable
@@ -245,6 +247,16 @@ package struct SkillCatalogManualInventory {
         stackTags = Set(manual.cards.flatMap { $0.manualReference?.stackTags ?? [] }).sorted()
         taskTags = Set(manual.cards.flatMap { $0.manualReference?.taskTags ?? [] }).sorted()
         self.updatedAt = SkillCatalogManualBrowseLogic.nonEmpty(updatedAt)
+    }
+
+    /// - Input: an already displayed, explicitly opened manual card and page revision.
+    /// - Output: independent same-guide comparison without another inventory scan.
+    /// - What: includes only validated declared manual editions, not installed resources.
+    /// - Dependencies: immutable guide index and exact comparison scope.
+    func comparison(for anchor: SkillCatalogReferenceCard, pageRevision: UUID) -> SkillCatalogManualEditionComparison? {
+        guard let guide = anchor.manualReference?.guideID,
+              let group = manualEditionsByGuide[guide] else { return nil }
+        return .init(anchor: anchor, group: group, pageRevision: pageRevision)
     }
 
     /// - Input: the user's reference filter and requested page index.
