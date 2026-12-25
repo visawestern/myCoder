@@ -65,9 +65,10 @@ extension MessageStore {
     @MainActor
     @discardableResult
     package func loadOlderFromDatabaseInBackground(sessionId: String, pageSize: Int,
+        ordinaryNavigationReceipt: PassiveVisualHistoryOrdinaryNavigationReceipt? = nil,
         authorizesPreparedPage: (@MainActor (PreparedOlderPage, [Message], Int?) -> Bool)? = nil,
         beforeVisiblePrepend: (@MainActor () -> Bool)? = nil) async -> Bool {
-        guard !isPagingOlder else { return false }
+        guard !isPagingOlder, ordinaryNavigationReceipt == nil || authorizesPreparedPage != nil else { return false }
         let before = feeds[sessionId] ?? SessionFeed()
         let knownStart = before.windowStart
         let loadedCount = before.messages.count
@@ -76,10 +77,8 @@ extension MessageStore {
         let bridge = dbBridge
         let visit = partsHydrationVisitID
         if authorizesPreparedPage != nil {
-            guard beforeVisiblePrepend != nil, (1...40).contains(pageSize),
-                  canAuthorizeExplicitOlderPage(sessionId: sessionId, visit: visit, bridge: bridge, feed: before) else {
-                return false
-            }
+            guard beforeVisiblePrepend != nil, canAuthorizeExplicitOlderPage(sessionId: sessionId, visit: visit,
+                bridge: bridge, feed: before, pageSize: pageSize, ordinaryReceipt: ordinaryNavigationReceipt) else { return false }
         }
         let profile = OlderPageRenderProfile(
             fontSize: markdownPrewarmFontSize,
@@ -112,7 +111,9 @@ extension MessageStore {
         // fall through to the stock anchor or mutate canonical history.
         if let authorizesPreparedPage {
             guard !prepared.fresh.isEmpty, let beforeVisiblePrepend,
-                  canAuthorizeExplicitOlderPage(sessionId: sessionId, visit: visit, bridge: bridge, feed: feed),
+                  canAuthorizeExplicitOlderPage(sessionId: sessionId, visit: visit, bridge: bridge,
+                    feed: feed, pageSize: pageSize, ordinaryReceipt: ordinaryNavigationReceipt),
+                  matchesOrdinaryPreparedReceipt(prepared, receipt: ordinaryNavigationReceipt),
                   authorizesPreparedPage(prepared, feed.messages, feed.windowStart),
                   beforeVisiblePrepend() else { return false }
             // The actual reservation has already been armed exactly once.
@@ -124,18 +125,37 @@ extension MessageStore {
 
     /// - Input: explicit local page request and exact current canonical feed.
     /// - Output: true only while this is the same passive, owned visible visit.
-    /// - What: this additional rejection applies only to callers that explicitly
-    ///   authorize a prepared page; ordinary background paging is unchanged.
-    /// - Dependencies: current bridge, hydration visit and protectedHistoryIDs.
+    /// - What: only an issued ordinary navigation receipt may use the bounded
+    ///   combined 130-row window. The prior inline path and stock path retain their limits.
+    /// - Dependencies: bridge, hydration visit, protected history and exact receipt.
     @MainActor
     private func canAuthorizeExplicitOlderPage(sessionId: String, visit: UUID,
-                                               bridge: any MessageHistoryBridging, feed: SessionFeed) -> Bool {
-        !Task.isCancelled && currentSessionID?.utf8.elementsEqual(sessionId.utf8) == true
-            && loadedSessionID?.utf8.elementsEqual(sessionId.utf8) == true
-            && partsHydrationVisitID == visit && dbBridge === bridge
-            && (1...60).contains(feed.messages.count) && feed.windowStart != nil
-            && !feed.hasNewerMessages && feed.detachedStreaming.isEmpty
-            && !hasUnsavedHistoryChanges && protectedHistoryIDs(sessionID: sessionId).isEmpty
+                                               bridge: any MessageHistoryBridging, feed: SessionFeed,
+                                               pageSize: Int, ordinaryReceipt: PassiveVisualHistoryOrdinaryNavigationReceipt?) -> Bool {
+        guard !Task.isCancelled, (1...40).contains(pageSize),
+              currentSessionID?.utf8.elementsEqual(sessionId.utf8) == true,
+              loadedSessionID?.utf8.elementsEqual(sessionId.utf8) == true,
+              partsHydrationVisitID == visit, dbBridge === bridge, let start = feed.windowStart,
+              !feed.hasNewerMessages, feed.detachedStreaming.isEmpty,
+              !hasUnsavedHistoryChanges, protectedHistoryIDs(sessionID: sessionId).isEmpty else { return false }
+        let residentCount = feed.messages.count
+        if let ordinaryReceipt {
+            return (1...130).contains(residentCount) && pageSize <= 130 - residentCount
+                && pageSize == ordinaryReceipt.rowCount && start == ordinaryReceipt.residentWindowStart
+        }
+        return (1...60).contains(residentCount)
+    }
+
+    /// - Input: actual separately prepared local page and optional issued ordinary receipt.
+    /// - Output: exact returned prefix identity before the source/native callbacks.
+    /// - What: a typed ordinary receipt cannot accept a different row count,
+    ///   window start or byte order. The source callback still proves full ownership/epoch.
+    /// - Dependencies: opaque receipt and prepared page.
+    private func matchesOrdinaryPreparedReceipt(_ prepared: PreparedOlderPage,
+                                                 receipt: PassiveVisualHistoryOrdinaryNavigationReceipt?) -> Bool {
+        guard let receipt else { return true }
+        return prepared.start == receipt.residentWindowStart && prepared.fresh.count == receipt.rowCount
+            && zip(prepared.fresh, receipt.predecessorIDs).allSatisfy({ $0.0.id.utf8.elementsEqual($0.1.utf8) })
     }
 
     /// Вставить подготовленную страницу в окно.

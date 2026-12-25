@@ -235,7 +235,7 @@ extension DatabaseManager {
     /// - What: serialize same-connection reads and invalidate on observed same/
     ///   other connection writes; no long-lived SQLite read transaction.
     /// - Dependencies: SQLite deferred transaction, totalChanges, data_version.
-    private func withPassiveVisualSnapshot<T>(
+    func withPassiveVisualSnapshot<T>(
         generation: DatabaseStartupReadReceipt, requiredStamp: PassiveVisualHistoryReadStamp? = nil,
         read: (Connection, PassiveVisualHistoryReadStamp) throws -> T?
     ) throws -> T? {

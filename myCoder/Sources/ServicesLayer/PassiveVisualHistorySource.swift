@@ -200,6 +200,39 @@ package final class PassiveVisualHistorySource: Sendable {
         }
     }
 
+    /// - Input: exact current opening, raw resident keys and absolute local window start.
+    /// - Output: a proven latest-ten boundary or one bounded metadata-only local navigation receipt.
+    /// - What: no resident/proposed message bodies, preview row synthesis, network or action.
+    /// - Dependencies: exact scene/visit and DatabaseManager ordinary navigation plan.
+    package func prepareOrdinaryNavigation(opening: Opening, currentScope: PassiveVisualHistoryScope,
+                                           residentSuffix: [PassiveVisualHistoryResidentKey],
+                                           residentWindowStart: Int, rowLimit: Int = 40)
+        throws -> PassiveVisualHistoryOrdinaryNavigationPlan? {
+        guard matches(opening: opening, currentScope: currentScope) else { return nil }
+        return try bridge.db.preparePassiveVisualHistoryOrdinaryNavigation(interval: opening.interval,
+            residentSuffix: residentSuffix, residentWindowStart: residentWindowStart, rowLimit: rowLimit)
+    }
+
+    /// - Input: actual local prepared page, exact current raw feed and ordinary navigation receipt.
+    /// - Output: true only for the unchanged source/owner and exact preceding rows.
+    /// - What: a separately validated native and user-navigation gate must still
+    ///   authorize application. No canonical write or active dispatch here.
+    /// - Dependencies: current scope, raw metadata and exact stored receipt.
+    package func authorizesOrdinaryPreparedPage(opening: Opening, currentScope: PassiveVisualHistoryScope,
+                                                receipt: PassiveVisualHistoryOrdinaryNavigationReceipt,
+                                                currentResident: [Message], prepared: PreparedOlderPage,
+                                                currentWindowStart: Int?) throws -> Bool {
+        guard matches(opening: opening, currentScope: currentScope),
+              (1...130).contains(currentResident.count), prepared.fresh.count == receipt.rowCount,
+              prepared.fresh.count <= 130 - currentResident.count,
+              currentResident.allSatisfy({ !$0.isStreaming && $0.pendingApprovalID == nil && $0.pendingApprovals.isEmpty }),
+              prepared.fresh.allSatisfy({ !$0.isStreaming }) else { return false }
+        return try bridge.db.authorizesPassiveVisualHistoryOrdinaryNavigation(interval: opening.interval, receipt: receipt,
+            currentResident: Self.residentKeys(currentResident), currentWindowStart: currentWindowStart,
+            preparedPrefix: Self.residentKeys(prepared.fresh), preparedStart: prepared.start,
+            preparedHasMore: prepared.hasMore)
+    }
+
     /// - Input: exact source-owned opening and current scene scope.
     /// - Output: true only for this instance, visit and prepared generation.
     /// - What: compare persisted identity in exact bytes.
