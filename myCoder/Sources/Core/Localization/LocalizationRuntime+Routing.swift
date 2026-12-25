@@ -36,6 +36,18 @@ extension LocalizationRuntime {
         "Recorded end (UTC)": "Записанное окончание (UTC)",
         "Recorded wall interval": "Интервал между записанными датами",
         "Part of the recorded error reason is omitted": "Часть записанной причины ошибки не показана",
+        "Read recorded file journal": "Прочитать журнал записанных файловых операций",
+        "Recorded file journal unavailable for this chat": "Журнал записанных файловых операций недоступен для этого чата",
+        "Recorded operations are not proof of the current file, actor, commit or publication.":
+            "Записанные операции не доказывают текущее состояние файла, исполнителя, коммит или публикацию.",
+        "No visible recorded file operations": "Нет отображаемых записанных файловых операций",
+        "Only latest 50 recorded file operations are shown": "Показаны только последние 50 записанных файловых операций",
+        "Some recorded paths are unavailable or outside this project": "Некоторые записанные пути недоступны или находятся вне этого проекта",
+        "Recorded file write": "Записанная операция записи файла",
+        "Recorded file append": "Записанная операция добавления в файл",
+        "Recorded file edit": "Записанная операция изменения файла",
+        "Recorded operation time (UTC)": "Время записи операции (UTC)",
+        "Recorded same-chat message ID": "Записанный ID сообщения этого чата",
         "Single model: every step uses the model chosen in the composer.":
             "Единая модель: все шаги идут на модель из панели ввода.",
         "Per-role routes: each step of the chain gets its own provider and model.":

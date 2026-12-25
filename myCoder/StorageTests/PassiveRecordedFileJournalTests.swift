@@ -1,0 +1,272 @@
+import Foundation
+import SQLite
+import Testing
+import MyCoderStorage
+
+@Suite("Prepared selected-project recorded file journal")
+struct PassiveRecordedFileJournalTests {
+    private let rootA = "/synthetic-recorded-journal-A"
+    private let rootB = "/synthetic-recorded-journal-B"
+    private let sessionA = "chat-A"
+    private let sessionB = "chat-B"
+    private let time: Int64 = 1_704_067_200
+
+    @Test("Only actual same-project/session recorded operations and owned message associations appear")
+    func exactScopeAndMetadata() throws {
+        let fixture = try makeFixture()
+        let db = fixture.db
+        let connection = fixture.connection
+        let a = try #require(scope(sessionA, rootA))
+        let nfc = "message-é"
+        let nfd = "message-e\u{301}"
+        try db.insertMessage(id: nfc, sessionId: sessionA, role: "assistant", content: "PRIVATE-MESSAGE-BODY")
+        try db.insertMessage(id: nfd, sessionId: sessionB, role: "assistant", content: "PRIVATE-FOREIGN-BODY")
+        try insert(connection, root: rootA, session: sessionA, action: "write_file", path: rootA + "/src/a.swift",
+                   at: time, message: nfc)
+        try insert(connection, root: rootA, session: sessionA, action: "edit_file", path: rootA + "/src/b.swift",
+                   at: time + 1, message: nfd)
+        try insert(connection, root: rootA, session: sessionA, action: "append_file", path: rootB + "/private.txt",
+                   at: time + 2)
+        try insert(connection, root: rootA, session: sessionA, action: "append_file", path: rootA + "/../outside",
+                   at: time + 3)
+        try insert(connection, root: rootA, session: sessionA, action: "run_command", path: rootA + "/command.txt",
+                   at: time + 4)
+        // Wrong owner in a valid namespace; same ID in another namespace.
+        try insert(connection, root: rootA, session: sessionB, action: "write_file", path: rootA + "/foreign.txt",
+                   at: time + 5)
+        try insert(connection, root: rootB, session: sessionA, action: "write_file", path: rootB + "/foreign.txt",
+                   at: time + 6)
+        let read = try db.readPassiveRecordedFileJournal(scope: a, expectedGeneration: fixture.generation)
+        let journal = try #require(read)
+        #expect(journal.scope == a && journal.generation == fixture.generation)
+        #expect(journal.rows.map(\.displayPath) == ["src/b.swift", "src/a.swift"])
+        #expect(journal.rows.map(\.operation) == [.edit, .write])
+        #expect(journal.rows.map(\.recordedUTC) == ["2024-01-01T00:00:01Z", "2024-01-01T00:00:00Z"])
+        #expect(journal.rows.map(\.messageID) == [nil, nfc])
+        #expect(journal.hasOmittedPaths && !journal.hasEarlierRecords)
+        #expect(!String(describing: journal).contains("PRIVATE-"))
+        let foreign = try #require(scope(sessionA, rootB))
+        #expect(try db.readPassiveRecordedFileJournal(scope: foreign, expectedGeneration: fixture.generation) == nil)
+    }
+
+    @Test("Missing journal table is unknown, existing empty selected journal is empty")
+    func absentIsNotEmpty() throws {
+        let db = DatabaseManager.createInMemory()
+        let connection = try #require(db.db)
+        let generation = try #require(db.startupReadReceipt)
+        try db.insertProject(id: rootA, name: "Synthetic A", path: rootA)
+        try db.insertSession(id: sessionA, projectId: rootA, title: "Synthetic", directory: rootA)
+        let a = try #require(scope(sessionA, rootA))
+        #expect(try db.readPassiveRecordedFileJournal(scope: a, expectedGeneration: generation) == nil)
+        let table = ProjectTableNamespace.tableName(projectID: rootA, base: "undo_stack")
+        let rows = try SQLiteSafeQuery.rows(connection.prepare(
+            "SELECT name FROM sqlite_master WHERE name = ?", [table]))
+        #expect(rows.isEmpty, "Reader must not create the missing table")
+        try createJournal(connection, root: rootA)
+        let read = try db.readPassiveRecordedFileJournal(scope: a, expectedGeneration: generation)
+        let journal = try #require(read)
+        #expect(journal.rows.isEmpty && !journal.hasEarlierRecords && !journal.hasOmittedPaths)
+    }
+
+    @Test("At most latest 50 stable timestamp/rowid records, no snapshot or command fields")
+    func boundedMetadata() throws {
+        let fixture = try makeFixture()
+        let a = try #require(scope(sessionA, rootA))
+        for item in 0..<55 {
+            try insert(fixture.connection, root: rootA, session: sessionA, action: "append_file",
+                       path: rootA + "/file-\(item).txt", at: time)
+        }
+        let read = try fixture.db.readPassiveRecordedFileJournal(scope: a, expectedGeneration: fixture.generation)
+        let journal = try #require(read)
+        #expect(journal.rows.count == 50 && journal.hasEarlierRecords && !journal.hasOmittedPaths)
+        #expect(journal.rows.first?.displayPath == "file-54.txt")
+        #expect(journal.rows.last?.displayPath == "file-5.txt")
+        #expect(!String(describing: journal).contains("PRIVATE-SNAPSHOT"))
+    }
+
+    @Test("Stale generation, mismatching workspace, invalid root and unknown association fail closed")
+    func generationAndScope() throws {
+        let fixture = try makeFixture()
+        let a = try #require(scope(sessionA, rootA))
+        let other = DatabaseManager.createInMemory()
+        let foreignGeneration = try #require(other.startupReadReceipt)
+        #expect(try fixture.db.readPassiveRecordedFileJournal(scope: a, expectedGeneration: foreignGeneration) == nil)
+        #expect(PassiveRecordedFileJournalScope(sessionID: sessionA, projectRoot: rootA, workspaceRoot: rootB) == nil)
+        #expect(scope(sessionA, "/synthetic/../outside") == nil)
+        #expect(scope(sessionA, "/") == nil && scope("", rootA) == nil)
+        fixture.db.db = fixture.db.db
+        #expect(fixture.db.startupReadReceipt == nil)
+        #expect(try fixture.db.readPassiveRecordedFileJournal(scope: a, expectedGeneration: fixture.generation) == nil)
+    }
+
+    @Test("Unicode-equivalent chat IDs and delayed cross-scene delivery cannot alias")
+    func exactChatAndSceneDelivery() throws {
+        let fixture = try makeFixture()
+        let nfc = "chat-é"
+        let nfd = "chat-e\u{301}"
+        #expect(nfc == nfd && !nfc.utf8.elementsEqual(nfd.utf8))
+        try fixture.db.insertSession(id: nfc, projectId: rootA, title: "Synthetic exact A", directory: rootA)
+        try fixture.db.insertSession(id: nfd, projectId: rootB, title: "Synthetic exact B", directory: rootB)
+        try insert(fixture.connection, root: rootA, session: nfc, action: "write_file", path: rootA + "/only-A", at: time)
+        try insert(fixture.connection, root: rootA, session: nfd, action: "write_file", path: rootA + "/alias", at: time + 1)
+        try insert(fixture.connection, root: rootB, session: nfd, action: "write_file", path: rootB + "/only-B", at: time)
+        let a = try #require(scope(nfc, rootA))
+        let b = try #require(scope(nfd, rootB))
+        let wrong = try #require(scope(nfd, rootA))
+        let readA = try fixture.db.readPassiveRecordedFileJournal(scope: a, expectedGeneration: fixture.generation)
+        let readB = try fixture.db.readPassiveRecordedFileJournal(scope: b, expectedGeneration: fixture.generation)
+        let snapshotA = try #require(readA)
+        let snapshotB = try #require(readB)
+        #expect(snapshotA.rows.map(\.displayPath) == ["only-A"])
+        #expect(snapshotB.rows.map(\.displayPath) == ["only-B"])
+        #expect(try fixture.db.readPassiveRecordedFileJournal(scope: wrong, expectedGeneration: fixture.generation) == nil)
+        let sceneA = UUID(), sceneB = UUID(), requestA = UUID(), requestB = UUID()
+        let selectionA = UUID(), selectionAfterRoundTrip = UUID()
+        let bridgeIdentity = ObjectIdentifier(fixture.db)
+        let authority = PassiveRecordedFileJournalDeliveryAuthority(sceneID: sceneA, requestID: requestA,
+            selectionGeneration: selectionA, scope: a, generation: fixture.generation, bridgeIdentity: bridgeIdentity)
+        #expect(authority.admits(snapshotA, pendingRequestID: requestA, sceneID: sceneA, selectionGeneration: selectionA, scope: a,
+                                 generation: fixture.generation, bridgeIdentity: bridgeIdentity))
+        #expect(!authority.admits(snapshotA, pendingRequestID: requestA, sceneID: sceneB, selectionGeneration: selectionA, scope: a,
+                                  generation: fixture.generation, bridgeIdentity: bridgeIdentity))
+        #expect(!authority.admits(snapshotA, pendingRequestID: requestB, sceneID: sceneA, selectionGeneration: selectionA, scope: a,
+                                  generation: fixture.generation, bridgeIdentity: bridgeIdentity))
+        #expect(!authority.admits(snapshotB, pendingRequestID: requestA, sceneID: sceneA, selectionGeneration: selectionA, scope: a,
+                                  generation: fixture.generation, bridgeIdentity: bridgeIdentity))
+        #expect(!authority.admits(snapshotA, pendingRequestID: requestA, sceneID: sceneA,
+                                  selectionGeneration: selectionAfterRoundTrip, scope: a,
+                                  generation: fixture.generation, bridgeIdentity: bridgeIdentity))
+        #expect(!authority.matchesOwner(sceneID: sceneA, selectionGeneration: selectionA, scope: wrong,
+                                        generation: fixture.generation, bridgeIdentity: bridgeIdentity))
+        let other = DatabaseManager.createInMemory()
+        let foreign = try #require(other.startupReadReceipt)
+        #expect(!authority.matchesOwner(sceneID: sceneA, selectionGeneration: selectionA, scope: a,
+                                        generation: foreign, bridgeIdentity: bridgeIdentity))
+        #expect(!authority.matchesOwner(sceneID: sceneA, selectionGeneration: selectionA, scope: a,
+                                        generation: fixture.generation, bridgeIdentity: ObjectIdentifier(other)))
+    }
+
+    @Test("Malformed SQLite TEXT bytes cannot become a valid reported path or message association")
+    func malformedStoredBytesFailClosed() throws {
+        let fixture = try makeFixture()
+        let a = try #require(scope(sessionA, rootA))
+        let validID = "valid-message"
+        let replacementID = "message-\u{FFFD}"
+        try fixture.db.insertMessage(id: validID, sessionId: sessionA, role: "assistant", content: "PRIVATE")
+        try fixture.db.insertMessage(id: replacementID, sessionId: sessionA, role: "assistant", content: "PRIVATE")
+
+        // SQLite Blob -> TEXT casts preserve raw bytes; binding a Swift String
+        // with NUL could truncate before the actual reader has a chance to reject.
+        let nulPath = Array((rootA + "/valid-prefix.txt").utf8) + [0] + Array("/../outside".utf8)
+        let invalidPath = Array((rootA + "/invalid-").utf8) + [0xff]
+        let nulMetadata = Array("{\"messageId\":\"valid-message\"}".utf8) + [0] + Array("trailing".utf8)
+        let invalidMetadata = Array("{\"messageId\":\"message-".utf8) + [0xff] + Array("\"}".utf8)
+        try insertRawText(fixture.connection, pathBytes: nulPath, metadataBytes: nil, at: time)
+        try insertRawText(fixture.connection, pathBytes: invalidPath, metadataBytes: nil, at: time + 1)
+        try insertRawText(fixture.connection, pathBytes: Array((rootA + "/nul-meta.txt").utf8),
+                          metadataBytes: nulMetadata, at: time + 2)
+        try insertRawText(fixture.connection, pathBytes: Array((rootA + "/invalid-meta.txt").utf8),
+                          metadataBytes: invalidMetadata, at: time + 3)
+        let read = try fixture.db.readPassiveRecordedFileJournal(scope: a, expectedGeneration: fixture.generation)
+        let journal = try #require(read)
+        #expect(journal.hasOmittedPaths)
+        #expect(journal.rows.map(\.displayPath) == ["invalid-meta.txt", "nul-meta.txt"])
+        #expect(journal.rows.allSatisfy { $0.messageID == nil })
+    }
+
+    @Test("Exact 4096-byte path and metadata boundary accepts valid bytes, rejects 4097")
+    func exactByteLimits() throws {
+        let fixture = try makeFixture()
+        let a = try #require(scope(sessionA, rootA))
+        let messageID = "bounded-message"
+        try fixture.db.insertMessage(id: messageID, sessionId: sessionA, role: "assistant", content: "PRIVATE")
+        // Include one two-byte UTF8 scalar: the limit is bytes, not characters.
+        let prefix = Array((rootA + "/").utf8)
+        let path4096 = prefix + [0xc3, 0xa9] + Array(repeating: UInt8(0x61), count: 4_096 - prefix.count - 2)
+        let path4097 = path4096 + [0x62]
+        let expectedRelative = String(decoding: path4096.dropFirst(prefix.count), as: UTF8.self)
+        let metaPrefix = Array("{\"messageId\":\"bounded-message\",\"padding\":\"".utf8)
+        let metaSuffix = Array("\"}".utf8)
+        let meta4096 = metaPrefix + [0xc3, 0xa9] + Array(repeating: UInt8(0x61), count: 4_096 - metaPrefix.count - metaSuffix.count - 2) + metaSuffix
+        let meta4097 = metaPrefix + [0xc3, 0xa9] + Array(repeating: UInt8(0x61), count: 4_097 - metaPrefix.count - metaSuffix.count - 2) + metaSuffix
+        #expect(path4096.count == 4_096 && path4097.count == 4_097)
+        #expect(meta4096.count == 4_096 && meta4097.count == 4_097)
+        try insertRawText(fixture.connection, pathBytes: path4096, metadataBytes: nil, at: time)
+        try insertRawText(fixture.connection, pathBytes: path4097, metadataBytes: nil, at: time + 1)
+        try insertRawText(fixture.connection, pathBytes: Array((rootA + "/exact-meta.txt").utf8),
+                          metadataBytes: meta4096, at: time + 2)
+        try insertRawText(fixture.connection, pathBytes: Array((rootA + "/long-meta.txt").utf8),
+                          metadataBytes: meta4097, at: time + 3)
+        let read = try fixture.db.readPassiveRecordedFileJournal(scope: a, expectedGeneration: fixture.generation)
+        let journal = try #require(read)
+        #expect(journal.hasOmittedPaths)
+        #expect(journal.rows.map(\.displayPath) == ["long-meta.txt", "exact-meta.txt", expectedRelative])
+        #expect(journal.rows.map(\.messageID) == [nil, messageID, nil])
+    }
+
+    /// - Input: malformed byte strings for explicitly synthetic SQLite TEXT columns.
+    /// - Output: one in-memory record retaining the raw bytes rather than Swift C strings.
+    /// - What: exercises the actual production BLOB decoding boundary; no files.
+    /// - Dependencies: SQLite CAST and Blob bindings.
+    private func insertRawText(_ connection: Connection, pathBytes: [UInt8],
+                               metadataBytes: [UInt8]?, at: Int64) throws {
+        let table = ProjectTableNamespace.tableName(projectID: rootA, base: "undo_stack")
+        let values: [Binding?] = [UUID().uuidString, sessionA, Blob(bytes: pathBytes),
+                                  metadataBytes.map { Blob(bytes: $0) }, at]
+        try connection.run("""
+            INSERT INTO "\(table)" (id,session_id,action_type,target_path,metadata,created_at,can_undo)
+            VALUES (?,?,'write_file',CAST(? AS TEXT),CAST(? AS TEXT),?,1)
+            """, values)
+    }
+
+    private func scope(_ id: String, _ root: String) -> PassiveRecordedFileJournalScope? {
+        .init(sessionID: id, projectRoot: root, workspaceRoot: root)
+    }
+
+    /// - Input: isolated fictional project and session fixture.
+    /// - Output: prepared in-memory database and two synthetic namespace tables.
+    /// - What: no real profile/files or production connection opening.
+    /// - Dependencies: actual DatabaseManager schema and test-only metadata setup.
+    private func makeFixture() throws -> (db: DatabaseManager, connection: Connection, generation: DatabaseStartupReadReceipt) {
+        let db = DatabaseManager.createInMemory()
+        try #require(db.isInMemory && db.dbPath == ":memory:")
+        let connection = try #require(db.db)
+        let generation = try #require(db.startupReadReceipt)
+        try db.insertProject(id: rootA, name: "Synthetic A", path: rootA)
+        try db.insertProject(id: rootB, name: "Synthetic B", path: rootB)
+        try db.insertSession(id: sessionA, projectId: rootA, title: "Synthetic A", directory: rootA)
+        try db.insertSession(id: sessionB, projectId: rootB, title: "Synthetic B", directory: rootB)
+        try createJournal(connection, root: rootA)
+        try createJournal(connection, root: rootB)
+        return (db, connection, generation)
+    }
+
+    /// - Input: isolated fixture connection and fictional root.
+    /// - Output: synthetic existing namespaced undo table matching stored metadata shape.
+    /// - What: a test-only schema never touches real files or production DDL.
+    /// - Dependencies: actual ProjectTableNamespace and SQLite.
+    private func createJournal(_ connection: Connection, root: String) throws {
+        let table = ProjectTableNamespace.tableName(projectID: root, base: "undo_stack")
+        try connection.execute("""
+            CREATE TABLE "\(table)" (
+              id TEXT PRIMARY KEY, session_id TEXT NOT NULL, action_type TEXT NOT NULL,
+              target_path TEXT, snapshot_id TEXT, metadata TEXT, created_at INTEGER NOT NULL,
+              can_undo INTEGER NOT NULL)
+            """)
+    }
+
+    /// - Input: fictional recorded operation metadata.
+    /// - Output: inserts only into explicitly created in-memory test table.
+    /// - What: no tool execution, file write, actual undo or data from user.
+    /// - Dependencies: SQLite bindings and synthetic message metadata.
+    private func insert(_ connection: Connection, root: String, session: String, action: String,
+                        path: String, at: Int64, message: String? = nil) throws {
+        let table = ProjectTableNamespace.tableName(projectID: root, base: "undo_stack")
+        let metadata = try message.map { id in
+            String(decoding: try JSONSerialization.data(withJSONObject: ["messageId": id]), as: UTF8.self)
+        }
+        let values: [Binding?] = [UUID().uuidString, session, action, path,
+                                  "PRIVATE-SNAPSHOT", metadata, at, Int64(1)]
+        try connection.run("INSERT INTO \"\(table)\" VALUES (?,?,?,?,?,?,?,?)", values)
+    }
+}

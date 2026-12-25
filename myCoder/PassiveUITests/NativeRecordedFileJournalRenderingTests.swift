@@ -1,0 +1,199 @@
+import AppKit
+import SwiftUI
+import Testing
+import MyCoderCore
+@testable import MyCoderStorage
+@testable import MyCoderUI
+
+/// Actual passive journal row/content rendering on fictional projected
+/// metadata. No AppState, database, user profile, active read action or focus.
+@MainActor
+@Suite("Standalone recorded file journal rendering", .serialized, .timeLimit(.minutes(1)),
+       .enabled(if: ProcessInfo.processInfo.environment["MYCODER_NATIVE_RECORDED_FILE_JOURNAL"] == "1"
+                    && ProcessInfo.processInfo.environment["MIMO_TEST_MODE"] == "1"))
+struct NativeRecordedFileJournalRenderingTests {
+    private static let palette = RecordedFileJournalPalette(
+        textPrimary: .white, textSecondary: .gray, textMuted: .gray
+    )
+    private static let width: CGFloat = 280
+
+    @Test("Actual recorded labels preserve unknown values and explicit UTC in two languages")
+    func localizedLabels() {
+        let missing = row(path: "docs/example.md", time: nil, message: nil)
+        let english = RecordedFileJournalRowLabels(row: missing, language: .english)
+        let russian = RecordedFileJournalRowLabels(row: missing, language: .russian)
+        #expect(english.operation == "Recorded file edit")
+        #expect(english.path == "docs/example.md")
+        #expect(english.time == "Recorded operation time (UTC): Not recorded")
+        #expect(english.message == "Recorded same-chat message ID: Not recorded")
+        #expect(russian.operation == "Записанная операция изменения файла")
+        #expect(russian.time == "Время записи операции (UTC): Не указано")
+        #expect(russian.message == "Записанный ID сообщения этого чата: Не указано")
+        let dated = row(path: "src/example.swift", time: "2024-01-01T00:00:00Z", message: "fictional-message")
+        let known = RecordedFileJournalRowLabels(row: dated, language: .english)
+        #expect(known.time.hasSuffix("2024-01-01T00:00:00Z"))
+        #expect(known.message.hasSuffix("fictional-message"))
+    }
+
+    @Test("The mounted real row has a bounded path preview and one-line message identity")
+    func boundedRow() async throws {
+        try requireSyntheticHost()
+        let short = row(path: "src/example.swift", message: "fixture")
+        let fixture = Fixture(sample: .row(short))
+        let mount = Mount(Content(fixture: fixture))
+        defer { mount.close() }
+        let initial = try await measure(fixture, mount: mount)
+        fixture.present(.row(row(path: String(repeating: "nested/", count: 120) + "file.swift", message: "fixture")))
+        let longPath = try await measure(fixture, mount: mount)
+        #expect(longPath.height > initial.height + 4)
+        #expect(longPath.height < initial.height + 28, "The actual preview is limited to two path lines")
+        fixture.present(.row(row(path: "src/example.swift", message: String(repeating: "synthetic-id-", count: 80))))
+        let longMessage = try await measure(fixture, mount: mount)
+        #expect(abs(longMessage.height - initial.height) <= 1, "Message ID stays one line")
+        fixture.present(.row(short))
+        let restored = try await measure(fixture, mount: mount)
+        #expect(abs(restored.height - initial.height) <= 1)
+    }
+
+    @Test("The mounted actual journal bounds the visible scroll area for 50 supplied records")
+    func boundedJournal() async throws {
+        try requireSyntheticHost()
+        let fixture = Fixture(sample: .journal([], earlier: false, omitted: false))
+        let mount = Mount(Content(fixture: fixture))
+        defer { mount.close() }
+        let emptySize = try await measure(fixture, mount: mount)
+        #expect(scrollViews(in: mount.host).isEmpty)
+        let records = (0..<50).map { index in
+            row(id: Int64(index), path: "docs/synthetic-\(index).md", time: "2024-01-01T00:00:00Z")
+        }
+        fixture.present(.journal(records, earlier: true, omitted: true))
+        let full = try await measure(fixture, mount: mount)
+        let scroll = try #require(scrollViews(in: mount.host).first)
+        #expect(scroll.contentView.bounds.height <= 221)
+        #expect(scroll.contentView.bounds.height > 20)
+        #expect(full.height > emptySize.height + 50 && full.height < 360)
+        fixture.present(.journal([], earlier: false, omitted: false))
+        let restored = try await measure(fixture, mount: mount)
+        #expect(abs(restored.height - emptySize.height) <= 1)
+    }
+
+    /// - Input: simple fictional metadata. - Output: one supplied passive row.
+    /// - What: no database or source material. - Dependencies: value fixture.
+    private func row(id: Int64 = 1, path: String, time: String? = nil,
+                     message: String? = nil) -> PassiveRecordedFileJournal.Row {
+        .init(id: id, operation: .edit, displayPath: path, recordedUTC: time, messageID: message)
+    }
+
+    private func requireSyntheticHost() throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        try #require(!NSScreen.screens.isEmpty)
+    }
+
+    private func scrollViews(in node: NSView) -> [NSScrollView] {
+        (node as? NSScrollView).map { [$0] } ?? node.subviews.flatMap { scrollViews(in: $0) }
+    }
+
+    fileprivate enum Sample {
+        case row(PassiveRecordedFileJournal.Row)
+        case journal([PassiveRecordedFileJournal.Row], earlier: Bool, omitted: Bool)
+    }
+
+    @MainActor @Observable
+    fileprivate final class Fixture {
+        var sample: Sample
+        var revision = 0
+        var sizes: [Int: CGSize] = [:]
+        init(sample: Sample) { self.sample = sample }
+        func present(_ sample: Sample) {
+            self.sample = sample
+            revision += 1
+        }
+        var size: CGSize? { sizes[revision] }
+    }
+
+    private struct Content: View {
+        @Bindable var fixture: Fixture
+
+        @ViewBuilder
+        private var content: some View {
+            switch fixture.sample {
+            case .row(let row):
+                RecordedFileJournalRow(row: row, language: .english, palette: NativeRecordedFileJournalRenderingTests.palette)
+            case .journal(let rows, let earlier, let omitted):
+                RecordedFileJournalContent(rows: rows, hasEarlierRecords: earlier, hasOmittedPaths: omitted,
+                    language: .english, palette: NativeRecordedFileJournalRenderingTests.palette)
+            }
+        }
+
+        var body: some View {
+            let revision = fixture.revision
+            VStack(alignment: .leading, spacing: 0) {
+                content
+                    .frame(width: NativeRecordedFileJournalRenderingTests.width, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                        fixture.sizes[revision] = size
+                    }
+                    .id(revision)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Color.black)
+            .environment(\.interfaceFontScale, 1)
+            .environment(\.layoutDirection, .leftToRight)
+        }
+    }
+
+    private func measure(_ fixture: Fixture, mount: Mount) async throws -> CGSize {
+        try #require(mount.host.window === mount.window)
+        let deadline = ContinuousClock.now + .seconds(3)
+        var last: CGSize?
+        var stable = 0
+        repeat {
+            mount.host.layoutSubtreeIfNeeded()
+            mount.window.displayIfNeeded()
+            if let size = fixture.size, abs(size.width - Self.width) <= 1, size.height > 4 {
+                stable = last.map { abs($0.height - size.height) <= 1 } == true ? stable + 1 : 1
+                last = size
+                if stable >= 3 { return size }
+            }
+            try await Task.sleep(for: .milliseconds(15))
+        } while ContinuousClock.now < deadline
+        throw JournalGeometryError.unstable
+    }
+
+    private enum JournalGeometryError: Error { case unstable }
+
+    private final class FixtureWindow: NSWindow {
+        override var canBecomeKey: Bool { false }
+        override var canBecomeMain: Bool { false }
+    }
+
+    @MainActor
+    private final class Mount {
+        let host: NSView
+        let window: NSWindow
+
+        init<V: View>(_ root: V) {
+            let frame = NSRect(x: -20_000, y: -20_000, width: 540, height: 600)
+            host = NSHostingView(rootView: root)
+            host.frame = NSRect(origin: .zero, size: frame.size)
+            window = FixtureWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.isRestorable = false
+            window.isExcludedFromWindowsMenu = true
+            window.ignoresMouseEvents = true
+            window.animationBehavior = .none
+            window.contentView = host
+            window.setFrameOrigin(frame.origin)
+            window.orderBack(nil)
+        }
+
+        func close() {
+            window.orderOut(nil)
+            window.contentView = nil
+            window.close()
+        }
+    }
+}
