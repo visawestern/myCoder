@@ -145,6 +145,7 @@ package enum AppLocalizationKey: String, CaseIterable {
     case locSearchWorkspaces, locSelectWorkspace, locPlanModeUnavailable, locProvider
     case locModelParameters, locParametersFor, locStopGeneration, locSendMessage
     case locSendNow, locQueueMessage, locEditQueuedMessage, locDeleteQueuedMessage
+    case locSendParameterNotRecorded
     case locPointContext, locPointContextDescription, locLocalQueryPlanner, locLocalQueryPlannerDescription
     case locCompilingPointContext, locShowCompiledContext, locCompiledContextTitle, locContextAssemblyLog
     case locContextActionsCount, locContextRequestLabel, locContextProcessingLabel, locContextResultLabel

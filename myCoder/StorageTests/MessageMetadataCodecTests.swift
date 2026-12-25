@@ -38,6 +38,60 @@ struct MessageMetadataCodecTests {
         #expect(decoded.contextSummary == "Чат без проекта — контекста нет.")
     }
 
+    @Test("Stored SQLite message metadata retains timestamp-only, zero, absent and invalid recorded fields")
+    func storedSendInfoValuesRoundTrip() throws {
+        let db = DatabaseManager.createInMemory()
+        try #require(db.isInMemory && db.dbPath == ":memory:")
+        let root = "/synthetic-send-metadata-project"
+        let session = "synthetic-send-metadata-chat"
+        let other = "synthetic-send-metadata-other-chat"
+        try db.insertProject(id: root, name: "Synthetic metadata", path: root)
+        try db.insertSession(id: session, projectId: root, title: "Synthetic metadata", directory: root)
+        try db.insertSession(id: other, projectId: root, title: "Synthetic other", directory: root)
+        let date = Date(timeIntervalSince1970: 1_704_067_200)
+        let timestampOnly = MessageSendInfo(sentAt: date)
+        let numbers = MessageSendInfo(temperature: 0, topP: 0.001, maxTokens: 0, sentAt: date)
+        let invalidDate = MessageSendInfo(sentAt: Date(timeIntervalSince1970: 300_000_000_000))
+        let expected: [(String, MessageSendInfo?, String?)] = [
+            ("timestamp-only", timestampOnly, nil),
+            ("recorded-numbers", numbers, "Synthetic recorded summary"),
+            ("invalid-date", invalidDate, nil),
+            ("no-metadata", nil, nil),
+        ]
+        for (id, info, summary) in expected {
+            let metadata = MessageMetadataCodec.encode(sendInfo: info, contextSummary: summary)
+            try db.insertMessage(id: id, sessionId: session, role: "user",
+                                 content: "Synthetic saved row", metadata: metadata)
+        }
+        let foreign = try #require(MessageMetadataCodec.encode(sendInfo: sendInfo(), contextSummary: nil))
+        try db.insertMessage(id: "other-chat-row", sessionId: other, role: "user",
+                             content: "Synthetic other row", metadata: foreign)
+
+        let rows = try db.getMessagesBySession(sessionId: session)
+        let tail = try db.getMessageTail(sessionId: session, take: expected.count)
+        #expect(rows.map(\.id) == expected.map { $0.0 })
+        #expect(tail.map(\.id) == rows.map(\.id))
+        try #require(rows.count == expected.count && tail.count == expected.count)
+        for (index, entry) in expected.enumerated() {
+            #expect(rows[index].sessionId.utf8.elementsEqual(session.utf8))
+            #expect(rows[index].metadata == tail[index].metadata)
+            if entry.1 != nil { try #require(rows[index].metadata != nil) }
+            else { #expect(rows[index].metadata == nil) }
+            let decoded = MessageMetadataCodec.decode(rows[index].metadata)
+            #expect(decoded.sendInfo == entry.1)
+            #expect(decoded.contextSummary == entry.2)
+            #expect(!decoded.wasInterrupted)
+        }
+        let absent = try #require(MessageMetadataCodec.decode(rows[0].metadata).sendInfo)
+        #expect(absent.sentAt == date && absent.temperature == nil && absent.topP == nil && absent.maxTokens == nil)
+        #expect(absent.providerID == nil && absent.modelID == nil)
+        let recorded = try #require(MessageMetadataCodec.decode(rows[1].metadata).sendInfo)
+        #expect(recorded.temperature == 0 && recorded.topP == 0.001 && recorded.maxTokens == 0)
+        #expect(MessageMetadataCodec.decode(rows[2].metadata).sendInfo?.sentAt == invalidDate.sentAt)
+        #expect(MessageMetadataCodec.decode(rows[3].metadata).sendInfo == nil)
+        #expect(try db.getMessagesBySession(sessionId: other).map(\.id) == ["other-chat-row"])
+    }
+
     @Test("Пустая причина не пишется в метаданные")
     func emptySummaryIsNil() {
         let json = MessageMetadataCodec.encode(sendInfo: sendInfo(), contextSummary: "   ")

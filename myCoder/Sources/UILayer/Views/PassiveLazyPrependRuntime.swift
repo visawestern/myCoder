@@ -3,7 +3,7 @@ import SwiftUI
 import MyCoderServices
 
 /// One local lazy feed's optional direct-page correction. It owns only bounded
-/// row identities and native scalar receipts; no canonical payload or scroll bridge.
+/// row identities and native scalar receipts; no canonical payload or global bridge.
 @MainActor
 package final class PassiveLazyPrependRuntime {
     package typealias Scope = PassiveOrdinaryPrependRuntime.Geometry.Scope
@@ -19,6 +19,7 @@ package final class PassiveLazyPrependRuntime {
         let id: UUID
         let old: Publication
         let anchor: PassiveLazyNativeRowSample
+        let origin: PassiveLazyPrependScrollOrigin
         var armed = false
         var sourceRevision: UUID?
         var publication: Publication?
@@ -30,6 +31,8 @@ package final class PassiveLazyPrependRuntime {
     package let registry = PassiveLazyRowRegistry()
     private(set) package var scope: Scope?
     private var desired: Publication?
+    private lazy var directHandle = PassiveChatScrollHandle.directFixture()
+    private var scrollHandle: PassiveChatScrollHandle?
     private var page: Page?
     // A canceled direct invocation keeps only its UUID until its own completion.
     // Its later exact hook can decline stock compensation without any scroll authority.
@@ -49,11 +52,18 @@ package final class PassiveLazyPrependRuntime {
     /// - Dependencies: current scope, ordered raw/display IDs, old native sample.
     package func stageBody(scope: Scope, sourceRevision: UUID, rawIDs: [String], displayedIDs: [String],
                            ledger: PassiveChatRemountLedger,
-                           structuralWindow: PassiveChatPresentationWindow? = nil) -> Publication? {
-        if self.scope != scope || self.ledger !== ledger {
+                           structuralWindow: PassiveChatPresentationWindow? = nil,
+                           scrollHandle offered: PassiveChatScrollHandle? = nil) -> Publication? {
+        let handle = offered ?? directHandle
+        guard handle.isDirectFixture || handle.sceneID == scope.owner.windowID else {
+            suspend()
+            return nil
+        }
+        if self.scope != scope || self.ledger !== ledger || scrollHandle !== handle {
             suspend()
             self.scope = scope
             self.ledger = ledger
+            scrollHandle = handle
         }
         guard Self.valid(rawIDs), Self.valid(displayedIDs), Self.ordered(displayedIDs, in: rawIDs) else {
             suspend()
@@ -101,7 +111,7 @@ package final class PassiveLazyPrependRuntime {
                 && publication.structuralRevision == nil && current.old.structuralRevision == nil
         }
         guard current.armed, current.publication == nil, current.sourceRevision == publication.stamp.sourceRevision,
-              current.old.scope == publication.scope, isTimely(current), noLiveStockAnchor(), exactTransition,
+              current.old.scope == publication.scope, isTimely(current), current.origin.hasNoLiveStock(boundHandle: scrollHandle), exactTransition,
               Self.isStrictPrepend(current.old.displayedIDs, publication.displayedIDs),
               oldPositionStillCurrent(current, ledger: ledger) else {
             revokePage()
@@ -120,9 +130,11 @@ package final class PassiveLazyPrependRuntime {
         guard page == nil, revokedRequestID == nil, let old = desired, old.structuralRevision == nil, let ledger,
               let anchor = registry.visibleAnchor(stamp: old.stamp, ledger: ledger),
               !anchor.isAtPhysicalBottom,
-              old.displayedIDs.contains(where: { Self.exactID($0, anchor.rowID) }) else { return nil }
+              old.displayedIDs.contains(where: { Self.exactID($0, anchor.rowID) }),
+              let handle = scrollHandle,
+              let origin = PassiveLazyPrependScrollOrigin(handle: handle, mapping: anchor.mapping) else { return nil }
         let id = UUID()
-        page = Page(id: id, old: old, anchor: anchor)
+        page = Page(id: id, old: old, anchor: anchor, origin: origin)
         return id
     }
 
@@ -133,7 +145,7 @@ package final class PassiveLazyPrependRuntime {
     package func hasExactDirectPage(_ id: UUID, armed: Bool) -> Bool {
         guard let current = page, current.id == id, current.resident == nil, current.armed == armed,
               current.publication == nil, current.sourceRevision == nil, desired == current.old,
-              isTimely(current), let ledger, noLiveStockAnchor() else { return false }
+              isTimely(current), let ledger, current.origin.hasNoLiveStock(boundHandle: scrollHandle) else { return false }
         return oldPositionStillCurrent(current, ledger: ledger)
     }
 
@@ -144,19 +156,21 @@ package final class PassiveLazyPrependRuntime {
     package func beginResidentReveal(window: PassiveChatPresentationWindow, count: Int = 1,
                                      onCompletion: @escaping @MainActor (UUID, Bool) -> Void) -> ResidentReveal? {
         if let page, !isTimely(page) { cancelPage() }
-        guard page == nil, revokedRequestID == nil, noLiveStockAnchor(), let old = desired, let ledger,
+        guard page == nil, revokedRequestID == nil, let old = desired, let ledger, let handle = scrollHandle,
+              !handle.hasLiveStockAnchor(),
               old.structuralRevision == window.revision, window.owner == old.scope.owner,
               Self.exactID(window.owner.chatID, old.scope.owner.chatID),
               Self.exact(window.presentedIDs, old.displayedIDs), Self.ordered(window.canonicalIDs, in: old.rawIDs),
               let anchor = registry.visibleAnchor(stamp: old.stamp, ledger: ledger), !anchor.isAtPhysicalBottom,
               let plan = window.planOlderTurns(owner: window.owner, revision: window.revision,
                                                preserving: anchor.rowID, count: count),
-              plan.preserveVisibleAnchorID.map({ Self.exactID($0, anchor.rowID) }) == true else { return nil }
+              plan.preserveVisibleAnchorID.map({ Self.exactID($0, anchor.rowID) }) == true,
+              let origin = PassiveLazyPrependScrollOrigin(handle: handle, mapping: anchor.mapping) else { return nil }
         var next = window
         guard next.commit(plan), Self.isStrictPrepend(old.displayedIDs, next.presentedIDs),
               Self.exact(next.canonicalIDs, window.canonicalIDs) else { return nil }
         let id = UUID()
-        var current = Page(id: id, old: old, anchor: anchor)
+        var current = Page(id: id, old: old, anchor: anchor, origin: origin)
         current.armed = true
         current.sourceRevision = old.stamp.sourceRevision
         current.deadline = ContinuousClock.now + .milliseconds(650)
@@ -175,7 +189,7 @@ package final class PassiveLazyPrependRuntime {
         guard var current = page, current.id == reveal.requestID, var resident = current.resident else { return false }
         guard !resident.mayPublish, current.publication == nil, desired == current.old,
               resident.revision == reveal.window.revision,
-              Self.exact(resident.displayedIDs, reveal.window.presentedIDs), isTimely(current), noLiveStockAnchor(),
+              Self.exact(resident.displayedIDs, reveal.window.presentedIDs), isTimely(current), current.origin.hasNoLiveStock(boundHandle: scrollHandle),
               let ledger, oldPositionStillCurrent(current, ledger: ledger) else {
             revokePage()
             return false
@@ -203,7 +217,7 @@ package final class PassiveLazyPrependRuntime {
         guard var current = page, current.id == requestID, current.resident == nil, !current.armed else { return false }
         // Existing stock compensation is independent authority; don't combine
         // it with a new local command or disarm it from another panel.
-        guard noLiveStockAnchor() else {
+        guard current.origin.hasNoLiveStock(boundHandle: scrollHandle) else {
             revokePage()
             return true
         }
@@ -228,7 +242,7 @@ package final class PassiveLazyPrependRuntime {
     /// - Dependencies: exact old publication and page identity.
     package func sourceChanged(baseScope: Scope, previousRevision: UUID, revision: UUID) {
         guard scope == baseScope else { return }
-        guard var current = page, current.armed, isTimely(current),
+        guard var current = page, current.armed, isTimely(current), current.origin.isCurrent(boundHandle: scrollHandle),
               current.sourceRevision == nil, current.old.stamp.sourceRevision == previousRevision,
               previousRevision != revision else {
             revokePage()
@@ -259,7 +273,7 @@ package final class PassiveLazyPrependRuntime {
     /// - Dependencies: new publication, exact retained attachment, old row geometry.
     package func issueProxy(for publication: Publication, proxy: (String, UnitPoint) -> Void) {
         guard var current = page, current.publication == publication,
-              desired == publication, !current.proxyIssued, isTimely(current), noLiveStockAnchor(), let ledger,
+              desired == publication, !current.proxyIssued, isTimely(current), current.origin.hasNoLiveStock(boundHandle: scrollHandle), let ledger,
               registry.isAttached(sample: current.anchor, ledger: ledger) else { return }
         let anchor = current.anchor
         let denominator = anchor.viewportHeight - anchor.rowHeight
@@ -308,6 +322,7 @@ package final class PassiveLazyPrependRuntime {
         desired = nil
         registry.enter(stamp: nil)
         ledger = nil
+        scrollHandle = nil
     }
 
     /// - Input: reserved old sample and still-mounted local ledger.
@@ -316,7 +331,8 @@ package final class PassiveLazyPrependRuntime {
     /// - Dependencies: exact native marker sample and attachment.
     private func oldPositionStillCurrent(_ current: Page, ledger: PassiveChatRemountLedger) -> Bool {
         let old = current.anchor
-        guard let now = registry.sample(rowID: old.rowID, stamp: current.old.stamp, ledger: ledger),
+        guard current.origin.isCurrent(boundHandle: scrollHandle),
+              let now = registry.sample(rowID: old.rowID, stamp: current.old.stamp, ledger: ledger),
               now.hasSameAttachment(as: old), now.markerID == old.markerID, !now.isAtPhysicalBottom else { return false }
         let pixel = 1 / old.scale
         return abs(now.offsetY - old.offsetY) < pixel && abs(now.viewportY - old.viewportY) < pixel
@@ -344,7 +360,7 @@ package final class PassiveLazyPrependRuntime {
     private func applyResidual(id: UUID) {
         guard let current = page, current.id == id, current.proxyIssued,
               let publication = current.publication, desired == publication, let ledger,
-              isTimely(current), noLiveStockAnchor(), registry.isAttached(sample: current.anchor, ledger: ledger) else {
+              isTimely(current), current.origin.hasNoLiveStock(boundHandle: scrollHandle), registry.isAttached(sample: current.anchor, ledger: ledger) else {
             cancelPage()
             return
         }
@@ -381,18 +397,6 @@ package final class PassiveLazyPrependRuntime {
         if abs(delta) >= pixel, target.isFinite, target >= 0, now.maxOffsetY - target >= pixel {
             _ = registry.scroll(sample: now, targetOffset: target, ledger: ledger)
         }
-    }
-
-    /// - Input: current read-only stock bridge compensation lifetime.
-    /// - Output: true only when no active legacy height/row anchor remains.
-    /// - What: an uncertain or other-scene stock reservation vetoes local takeover;
-    ///   never clears, acquires, or changes the global bridge.
-    /// - Dependencies: existing legacy expiry timestamps.
-    private func noLiveStockAnchor() -> Bool {
-        let bridge = ChatScrollBridge.shared
-        let now = Date()
-        return bridge.prependAnchor.map { now < $0.expiresAt } != true
-            && bridge.prependRowAnchor.map { now < $0.expiresAt } != true
     }
 
     /// - Input: the current page reservation.

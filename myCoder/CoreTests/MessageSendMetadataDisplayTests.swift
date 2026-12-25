@@ -8,13 +8,44 @@ struct MessageSendMetadataDisplayTests {
     func timestampIsUTC() {
         let first = MessageSendMetadataDisplay(sentAt: Date(timeIntervalSince1970: 1_704_067_200))
         let later = MessageSendMetadataDisplay(sentAt: Date(timeIntervalSince1970: 1_704_067_220))
+        #expect(first.recordedDate == Date(timeIntervalSince1970: 1_704_067_200))
         #expect(first.utcTime == "2024-01-01T00:00:00Z")
         #expect(later.utcTime == "2024-01-01T00:00:20Z")
         for seconds in [300_000_000_000.0, -70_000_000_000.0, Double.infinity] {
             let invalid = MessageSendMetadataDisplay(sentAt: Date(timeIntervalSince1970: seconds))
+            #expect(invalid.recordedDate == nil)
             #expect(invalid.utcTime == nil)
             #expect(invalid.timeLabel(language: .english) == "Send metadata time not recorded")
         }
+    }
+
+    @Test("Recorded zero and small values remain distinct from absent parameters")
+    func numericParameterProvenance() throws {
+        let en = AppLanguage.english
+        let ru = AppLanguage.russian
+        #expect(MessageSendMetadataDisplay.decimalParameter(0, language: en) == "0.0")
+        #expect(MessageSendMetadataDisplay.decimalParameter(0.001, language: en) == "0.001")
+        #expect(MessageSendMetadataDisplay.decimalParameter(0.867, language: en) == "0.867")
+        #expect(MessageSendMetadataDisplay.decimalParameter(nil, language: en) == "Not recorded")
+        #expect(MessageSendMetadataDisplay.decimalParameter(.infinity, language: en) == "Not recorded")
+        #expect(MessageSendMetadataDisplay.decimalParameter(.nan, language: ru) == "Не записано")
+        #expect(MessageSendMetadataDisplay.integerParameter(0, language: en) == "0")
+        #expect(MessageSendMetadataDisplay.integerParameter(4096, language: en) == "4096")
+        #expect(MessageSendMetadataDisplay.integerParameter(nil, language: ru) == "Не записано")
+        let expected = [
+            "en": "Not recorded", "ru": "Не записано", "es": "No registrado", "fr": "Non enregistré",
+            "de": "Nicht erfasst", "zh": "未记录", "ja": "記録なし", "ko": "미기록",
+            "pt": "Não registado", "ar": "غير مسجل",
+        ]
+        var seen = Set<String>()
+        for language in AppLanguage.allCases {
+            let code = String(try #require(language.localeIdentifier.split(separator: "_").first))
+            let absent = try #require(expected[code])
+            #expect(seen.insert(code).inserted)
+            #expect(MessageSendMetadataDisplay.decimalParameter(nil, language: language) == absent)
+            #expect(MessageSendMetadataDisplay.integerParameter(nil, language: language) == absent)
+        }
+        #expect(seen == Set(expected.keys))
     }
 
     @Test("UTC and unknown labels are retained for every supported locale")

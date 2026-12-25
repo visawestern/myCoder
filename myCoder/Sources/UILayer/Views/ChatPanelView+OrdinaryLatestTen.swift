@@ -93,7 +93,7 @@ extension ChatPanelView {
     /// - Input: actual current ordinary lazy local tail.
     /// - Output: whether it may still be missing part of the latest ten requests.
     /// - What: bounded raw metadata only; no extra SQL for normal ineligible
-    ///   chats, active generation, already-complete user anchors or a middle window.
+    ///   chats, active generation, a proven eleventh resident anchor or a middle window.
     /// - Dependencies: current scene and ordinary native publication.
     package var ordinaryLatestTenMayNeedProof: Bool {
         guard !messageStore.visibleUsesEagerFeedStack, !passiveLazyStructural.hasState,
@@ -108,8 +108,8 @@ extension ChatPanelView {
               workspace.path.utf8.elementsEqual(appState.toolWorkingDirectory.utf8),
               let selected = appState.selectedSession, selected.id.utf8.elementsEqual(chat.utf8),
               !selected.directory.isEmpty, messageStore.visibleWindowStart != nil,
-              !messageStore.messages.isEmpty,
-              messageStore.messages.lazy.filter({ $0.role == .user }).prefix(10).count < 10 else { return false }
+              PassiveOrdinaryLatestTenNavigation.mayNeedBoundaryProof(
+                resident: messageStore.messages, hasOlderRows: messageStore.hasMoreMessages) else { return false }
         let scope = PassiveVisualHistoryScope(owner: stamp.owner, projectRoot: workspace.path,
             sessionDirectory: selected.directory, hydrationVisitID: stamp.hydrationVisitID,
             sourceRevision: stamp.sourceRevision)
@@ -232,12 +232,13 @@ extension ChatPanelView {
 
     /// - Input: the real strict local apply result for this exact pending read.
     /// - Output: retain at most its latest lightweight metadata witness.
-    /// - What: drop it once all ten user anchors are resident; failed or stale
-    ///   reads cannot replace the witness for another publication.
+    /// - What: keep protection until the same boundary predicate no longer needs
+    ///   proof; failed or stale reads cannot replace another publication's witness.
     /// - Dependencies: actual committed apply and the current owner-bound request.
     private func retainOrdinaryLatestTenWitness(_ result: PassiveOrdinaryLatestTenNavigation.ApplyResult, readID: UUID) {
         guard result.applied, ordinaryLatestTenPending?.id == readID else { return }
-        let needsMore = messageStore.messages.lazy.filter({ $0.role == .user }).prefix(10).count < 10
+        let needsMore = PassiveOrdinaryLatestTenNavigation.mayNeedBoundaryProof(
+            resident: messageStore.messages, hasOlderRows: messageStore.hasMoreMessages)
         ordinaryLatestTenWitness = needsMore ? result.witness : nil
         ordinaryLatestTenRecovery = nil
     }

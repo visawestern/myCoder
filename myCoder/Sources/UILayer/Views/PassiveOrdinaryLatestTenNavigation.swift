@@ -52,6 +52,17 @@ package enum PassiveOrdinaryLatestTenNavigation {
         }
     }
 
+    /// - Input: current resident canonical tail and the existing older-row flag.
+    /// - Output: whether this explicit local navigation may need exact boundary proof.
+    /// - What: ten resident user anchors alone do not exclude older unanchored
+    ///   rows when the saved chat has no eleventh user. Eleven anchors prove
+    ///   the latest ten begin inside this tail; an exhausted tail needs no read.
+    /// - Dependencies: actual resident Message roles and existing page boundary.
+    package static func mayNeedBoundaryProof(resident: [Message], hasOlderRows: Bool) -> Bool {
+        hasOlderRows && !resident.isEmpty
+            && resident.lazy.filter({ $0.role == .user }).prefix(11).count < 11
+    }
+
     package struct Plan: Sendable {
         package let opening: PassiveVisualHistorySource.Opening
         package let navigation: PassiveVisualHistoryOrdinaryNavigationPlan

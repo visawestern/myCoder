@@ -13,6 +13,9 @@ package final class PassiveOrdinaryPrependRuntime {
     private struct Request {
         let id: UUID
         let old: Publication
+        let handle: PassiveChatScrollHandle
+        let attachment: PassiveChatScrollReceipt?
+        let mapping: ChatScrollPrependMapping?
         var lease: ChatScrollLegacyPrependLease?
         var observedSourceRevision: UUID?
         var issued = false
@@ -20,6 +23,8 @@ package final class PassiveOrdinaryPrependRuntime {
 
     private struct Legacy {
         let lease: ChatScrollLegacyPrependLease
+        let handle: PassiveChatScrollHandle
+        let attachment: PassiveChatScrollReceipt?
         let old: Publication
         let deadline: ContinuousClock.Instant
         var observedSourceRevision: UUID?
@@ -29,6 +34,8 @@ package final class PassiveOrdinaryPrependRuntime {
     package let geometry = Geometry()
     private(set) package var baseScope: Geometry.Scope?
     private(set) package var scope: Geometry.Scope?
+    private lazy var directHandle = PassiveChatScrollHandle.directFixture()
+    private var scrollHandle: PassiveChatScrollHandle?
     private var request: Request?
     private var legacy: Legacy?
     private var frameSubmission: UUID?
@@ -38,11 +45,8 @@ package final class PassiveOrdinaryPrependRuntime {
 
     package var hasPendingPage: Bool { request != nil }
     package var hasOwnedLegacyRowLease: Bool {
-        guard let legacy, ContinuousClock.now < legacy.deadline,
-              ChatScrollBridge.shared.ownsLegacyPrepend(legacy.lease) else { return false }
-        let now = Date()
-        return ChatScrollBridge.shared.prependAnchor.map { now < $0.expiresAt } == true
-            || ChatScrollBridge.shared.prependRowAnchor.map { now < $0.expiresAt } == true
+        guard let legacy, ContinuousClock.now < legacy.deadline, owns(legacy) else { return false }
+        return legacy.handle.hasLiveStockAnchor()
     }
 
     /// - Input: actual ordinary branch's immutable panel owner and raw/display IDs.
@@ -50,9 +54,17 @@ package final class PassiveOrdinaryPrependRuntime {
     /// - What: independent ordinary display generation and exact same-body stamp.
     /// - Dependencies: Geometry.Publication and current owner-local ledger.
     package func stageBody(baseScope: Geometry.Scope, sourceRevision: UUID,
-                           rawIDs: [String], displayedIDs: [String]) -> Publication? {
-        if self.baseScope != baseScope {
+                           rawIDs: [String], displayedIDs: [String],
+                           scrollHandle offered: PassiveChatScrollHandle? = nil) -> Publication? {
+        let handle = offered ?? directHandle
+        guard handle.isDirectFixture || handle.sceneID == baseScope.owner.windowID else {
             suspend()
+            return nil
+        }
+        if self.baseScope != baseScope || scrollHandle !== handle {
+            // Retire the exact old reservation before replacing its handle.
+            suspend()
+            scrollHandle = handle
             self.baseScope = baseScope
             let owner = ChatTurnDisplayPolicy.Owner(windowID: baseScope.owner.windowID,
                 chatID: baseScope.owner.chatID, displayGeneration: UUID())
@@ -87,9 +99,14 @@ package final class PassiveOrdinaryPrependRuntime {
     /// - What: no loading or source policy; no current exact native publication means stock only.
     /// - Dependencies: local geometry ledger.
     package func beginPage() -> UUID? {
-        guard request == nil, let old = geometry.published, let id = geometry.beginPage(from: old) else { return nil }
+        guard request == nil, let old = geometry.published, let handle = scrollHandle else { return nil }
+        let mapping = geometry.controller.currentPrependMapping(), attachment = handle.attachmentReceipt()
+        if !handle.isDirectFixture {
+            guard let mapping, handle.acceptsCurrent(attachment, expectedMapping: mapping) else { return nil }
+        }
+        guard let id = geometry.beginPage(from: old) else { return nil }
         lastResidualResult = nil
-        request = Request(id: id, old: old)
+        request = Request(id: id, old: old, handle: handle, attachment: attachment, mapping: mapping)
         return id
     }
 
@@ -108,21 +125,39 @@ package final class PassiveOrdinaryPrependRuntime {
     ///   A known local mapping must never arm a foreign globally attached clip.
     /// - Dependencies: exact actual local mapping, scoped legacy bridge lease.
     package func armWillPrepend(rowFrames: [String: CGRect]) -> Bool {
+        guard let handle = scrollHandle else { return false }
         guard let scope, let old = geometry.published, old.scope == scope, geometry.desired == old,
-              let mapping = geometry.controller.currentPrependMapping() else { return false }
-        let captured = request.map { $0.old == old && geometry.captureBeforeApply(requestID: $0.id) } == true
-        let lease = ChatScrollBridge.shared.armPrependAnchorOwned(rowFrames: rowFrames, expectedMapping: mapping)
+              let mapping = geometry.controller.currentPrependMapping() else { return !handle.isDirectFixture }
+        let attachment: PassiveChatScrollReceipt?
+        if handle.isDirectFixture {
+            attachment = handle.attachmentReceipt()
+        } else {
+            // A strict local stock hook must still belong to its exact
+            // pre-read reservation. No newly mounted clip inherits it.
+            guard let request, request.handle === handle, request.old == old, request.mapping == mapping,
+                  handle.acceptsCurrent(request.attachment, expectedMapping: mapping) else {
+                abandonRequest()
+                return true
+            }
+            // A duplicate local hook cannot replace its already issued lease.
+            if request.lease != nil { return true }
+            attachment = request.attachment
+        }
+        let captured = request.map { $0.old == old && $0.handle === handle
+            && geometry.captureBeforeApply(requestID: $0.id) } == true
+        let lease = handle.armPrependAnchorOwned(rowFrames: rowFrames, expectedMapping: mapping)
         // Bounded by the existing row-anchor window, even if no user row was
         // visible and the old fallback only has the shorter height anchor.
-        legacy = lease.map { Legacy(lease: $0, old: old, deadline: ContinuousClock.now + .milliseconds(600)) }
+        legacy = lease.map { Legacy(lease: $0, handle: handle, attachment: attachment,
+                                    old: old, deadline: ContinuousClock.now + .milliseconds(600)) }
         if captured, let lease, var current = request {
             current.lease = lease
             request = current
         } else {
             abandonRequest()
         }
-        // If a known mapping mismatches the global bridge, do not arm another
-        // window via the old unscoped fallback. The canonical page still applies.
+        // A known mapping must not arm a different handle's clip via the
+        // stock fallback. The canonical page still applies as before.
         return true
     }
 
@@ -136,7 +171,7 @@ package final class PassiveOrdinaryPrependRuntime {
         var matched: ChatScrollLegacyPrependLease?
         if var current = legacy, current.observedSourceRevision == nil,
            current.old.stamp.layoutRevision == previousRevision,
-           ContinuousClock.now < current.deadline, ChatScrollBridge.shared.ownsLegacyPrepend(current.lease) {
+           ContinuousClock.now < current.deadline, owns(current) {
             current.observedSourceRevision = revision
             legacy = current
             matched = current.lease
@@ -162,7 +197,7 @@ package final class PassiveOrdinaryPrependRuntime {
     /// - Dependencies: current owned legacy lease and actual canonical publication.
     private func prepareLegacyPublication(_ publication: Publication) {
         guard var current = legacy else { return }
-        guard ContinuousClock.now < current.deadline, ChatScrollBridge.shared.ownsLegacyPrepend(current.lease) else {
+        guard ContinuousClock.now < current.deadline, owns(current) else {
             retireLegacy()
             abandonRequest()
             return
@@ -200,7 +235,7 @@ package final class PassiveOrdinaryPrependRuntime {
         guard publication.rawIDs.count > old.rawIDs.count,
               legacy?.lease == lease, legacy?.newPublication == publication,
               legacy.map({ ContinuousClock.now < $0.deadline }) == true,
-              ChatScrollBridge.shared.ownsLegacyPrepend(lease),
+              legacy.map({ owns($0) }) == true,
               let transition = Geometry.Transition(requestID: current.id, old: old, new: publication,
                   insertedRawIDs: Array(publication.rawIDs.prefix(publication.rawIDs.count - old.rawIDs.count))),
               geometry.sealApplied(transition) else {
@@ -233,16 +268,17 @@ package final class PassiveOrdinaryPrependRuntime {
         guard geometry.desired == publication else { return }
         let rowLease = currentRowLease(for: publication)
         let residual = request.flatMap { current -> ChatScrollLegacyPrependLease? in
-            guard current.issued, let lease = current.lease, lease == rowLease else { return nil }
+            guard current.issued, let lease = current.lease, let rowLease,
+                  lease == rowLease.lease, current.handle === rowLease.handle else { return nil }
             return lease
         }
         if residual == nil, request?.issued == true { abandonRequest() }
         let result = geometry.publishFrames(packets, publication: publication) {
             // Only after the actual all-row + extent packet was validated.
             // The old stock target still uses its original rowFrames anchor.
-            guard let rowLease, ChatScrollBridge.shared.ownsLegacyPrepend(rowLease) else { return }
+            guard let rowLease, self.owns(rowLease) else { return }
             let exactFrames = Dictionary(uniqueKeysWithValues: packets.filter { $0.kind == .row }.map { ($0.rowID, $0.rect) })
-            _ = ChatScrollBridge.shared.correctPrependRowOwned(frames: exactFrames, lease: rowLease)
+            _ = rowLease.handle.correctPrependRowOwned(frames: exactFrames, lease: rowLease.lease)
         }
         if let residual {
             lastResidualResult = result
@@ -262,17 +298,27 @@ package final class PassiveOrdinaryPrependRuntime {
     /// - Input: exact current ordinary body. - Output: same native scoped legacy lease, or nil.
     /// - What: verify current document mapping as well as bridge request token.
     /// - Dependencies: local controller and scoped owner match.
-    private func currentRowLease(for publication: Publication) -> ChatScrollLegacyPrependLease? {
+    private func currentRowLease(for publication: Publication) -> Legacy? {
         guard geometry.desired == publication, let current = legacy,
               current.newPublication == publication else { return nil }
         guard ContinuousClock.now < current.deadline,
               geometry.controller.currentPrependMapping() == current.lease.mapping,
-              ChatScrollBridge.shared.ownsLegacyPrepend(current.lease) else {
+              owns(current) else {
             retireLegacy()
             abandonRequest()
             return nil
         }
-        return current.lease
+        return current
+    }
+
+    /// - Input: the exact previously issued ordinary stock lease.
+    /// - Output: whether its own handle and still-current native attachment still admit it.
+    /// - What: never switch a retained lease to another scene or a remounted clip.
+    /// - Dependencies: handle identity, opaque attachment receipt and matching native mapping.
+    private func owns(_ legacy: Legacy) -> Bool {
+        scrollHandle === legacy.handle
+            && legacy.handle.acceptsCurrent(legacy.attachment, expectedMapping: legacy.lease.mapping)
+            && legacy.handle.ownsLegacyPrepend(legacy.lease)
     }
 
     /// - Input: actual local interaction from the current panel. - Output: no pending residual movement.
@@ -303,6 +349,7 @@ package final class PassiveOrdinaryPrependRuntime {
         if let scope { geometry.leave(expectedScope: scope) }
         scope = nil
         baseScope = nil
+        scrollHandle = nil
         frameSubmission = nil
     }
 
@@ -311,7 +358,7 @@ package final class PassiveOrdinaryPrependRuntime {
     /// - What: same-page local proof failure does not call this; stock fallback stays scoped.
     /// - Dependencies: finishPrependIfOwned exact token.
     private func retireLegacy() {
-        if let legacy { _ = ChatScrollBridge.shared.finishPrependIfOwned(legacy.lease) }
+        if let legacy { _ = legacy.handle.finishPrependIfOwned(legacy.lease) }
         legacy = nil
     }
 
