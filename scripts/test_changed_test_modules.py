@@ -71,14 +71,14 @@ class ModuleSelectionTests(unittest.TestCase):
         self.write(self.logic, "unstaged")
         self.write("myCoder/ServicesTests/with space.swift")
         self.write("myCoder/LintTests/SomeTests.swift")
-        self.assertEqual(self.targets(), ["MyCoderCoreTests", "MyCoderServicesTests", "MyCoderLintTests"])
+        self.assertEqual(self.targets(), ["MyCoderCoreTests", "MyCoderPassiveServicesTests", "MyCoderServicesTests", "MyCoderLintTests"])
         self.assertEqual(self.targets(), [])
         self.commit()
         self.assertEqual(self.targets(), [])
         (self.root / self.logic).unlink()
-        self.assertEqual(self.targets(), ["MyCoderServicesTests"])
+        self.assertEqual(self.targets(), ["MyCoderPassiveServicesTests", "MyCoderServicesTests"])
         self.write(self.logic, "unstaged")
-        self.assertEqual(self.targets(), ["MyCoderServicesTests"])
+        self.assertEqual(self.targets(), ["MyCoderPassiveServicesTests", "MyCoderServicesTests"])
 
     def test_initial_clean_tree_uses_last_commit_and_tracks_later_commits(self):
         self.write(self.core, "new")
@@ -86,19 +86,20 @@ class ModuleSelectionTests(unittest.TestCase):
         self.assertEqual(self.targets(), ["MyCoderCoreTests"])
         self.write("myCoder/Sources/UILayer/App.swift")
         self.commit()
-        self.assertEqual(self.targets(), ["myCoderTests"])
-        self.assertEqual(self.targets("--since", "HEAD~2"), ["MyCoderCoreTests", "myCoderTests"])
+        self.assertEqual(self.targets(), ["MyCoderPassiveUITests", "myCoderTests"])
+        self.assertEqual(self.targets("--since", "HEAD~2"),
+                         ["MyCoderCoreTests", "MyCoderPassiveUITests", "myCoderTests"])
         self.assertEqual(self.targets(), [])
 
     def test_move_across_modules_and_shared_helpers(self):
         (self.root / self.logic).rename(self.root / "myCoder/Sources/Core/b.swift")
         self.git("add", ".")
-        self.assertEqual(self.targets(), ["MyCoderCoreTests", "MyCoderServicesTests"])
+        self.assertEqual(self.targets(), ["MyCoderCoreTests", "MyCoderPassiveServicesTests", "MyCoderServicesTests"])
         self.write("myCoder/TestSupport/Storage/DB.swift")
         self.assertEqual(self.targets(), ["MyCoderStorageTests", "MyCoderServicesTests", "myCoderTests"])
         self.write("myCoder/TestSupport/Common/Shared.swift")
         common = self.targets()
-        self.assertEqual(len(common), 6)
+        self.assertEqual(len(common), 7)
         self.assertNotIn("MyCoderLintTests", common)
 
     def test_changed_script_manual_or_docs_only_needs_no_build(self):
@@ -108,7 +109,7 @@ class ModuleSelectionTests(unittest.TestCase):
         self.assertEqual(self.targets(), [])
         self.write("Package.swift", "updated")
         targets = self.targets()
-        self.assertEqual(len(targets), 7)
+        self.assertEqual(len(targets), 9)
         self.assertNotIn("myCoderManualTests", targets)
 
     def test_filter_preserved_and_does_not_consume_pending_work(self):
@@ -130,6 +131,61 @@ class ModuleSelectionTests(unittest.TestCase):
         self.assertEqual([target for target, _ in calls], ["MyCoderCoreTests", "MyCoderServicesTests"])
         self.assertTrue(all(args[-2:] == ["--filter", pattern] for _, args in calls))
         self.assertEqual(self.targets(), ["MyCoderCoreTests"])
+
+    def test_passive_fixture_move_routes_filter_only_to_passive_module(self):
+        name = "NativePassiveFeedStackLayoutTests"
+        old = f"myCoder/Tests/{name}.swift"
+        new = f"myCoder/PassiveUITests/{name}.swift"
+        self.write(old)
+        self.commit()
+        self.assertEqual(self.targets("--filter", name), ["myCoderTests"])
+
+        destination = self.root / new
+        destination.parent.mkdir(parents=True)
+        (self.root / old).rename(destination)
+        self.git("add", ".")
+
+        calls = self.invoke("--filter", name)
+        self.assertEqual([target for target, _ in calls], ["MyCoderPassiveUITests"])
+        self.assertEqual(calls[0][1][-2:], ["--filter", name])
+        self.assertEqual(self.targets("--module", "MyCoderPassiveUITests"), ["MyCoderPassiveUITests"])
+        # A cross-module move invalidates both owners in the unfiltered change route.
+        self.assertEqual(self.targets("--since", "HEAD"), ["MyCoderPassiveUITests", "myCoderTests"])
+
+    def test_passive_service_move_routes_only_own_module_on_filter(self):
+        name = "RenderedMessageStoreTests"
+        old = f"myCoder/ServicesTests/{name}.swift"
+        new = f"myCoder/PassiveServicesTests/{name}.swift"
+        self.write(old)
+        self.commit()
+        self.assertEqual(self.targets("--filter", name), ["MyCoderServicesTests"])
+
+        destination = self.root / new
+        destination.parent.mkdir(parents=True)
+        (self.root / old).rename(destination)
+        self.git("add", ".")
+
+        calls = self.invoke("--filter", name)
+        self.assertEqual([target for target, _ in calls], ["MyCoderPassiveServicesTests"])
+        self.assertEqual(calls[0][1][-2:], ["--filter", name])
+        self.assertEqual(self.targets("--module", "MyCoderPassiveServicesTests"),
+                         ["MyCoderPassiveServicesTests"])
+        self.assertEqual(self.targets("--since", "HEAD"), ["MyCoderPassiveServicesTests", "MyCoderServicesTests"])
+
+    def test_passive_service_tracks_exact_ui_source_contracts(self):
+        owners = ["MyCoderPassiveServicesTests", "MyCoderPassiveUITests", "myCoderTests"]
+        for path in ("myCoder/Sources/UILayer/Views/ChatPanelView.swift",
+                     "myCoder/Sources/UILayer/Views/ChatPanelView+Scroll.swift",
+                     "myCoder/Sources/UILayer/Views/Components/ChatScrollSystemSignals.swift"):
+            self.write(path)
+            self.assertEqual(self.targets("--since", "HEAD"), owners)
+            self.commit()
+
+        # Unrelated view edits retain UI routing without pulling in the
+        # service target merely because another view exists in the same folder.
+        self.write("myCoder/Sources/UILayer/Views/SettingsView.swift")
+        self.assertEqual(self.targets("--since", "HEAD"),
+                         ["MyCoderPassiveUITests", "myCoderTests"])
 
     def test_successful_modules_are_not_repeated_after_partial_failure(self):
         self.write(self.core, "changed")

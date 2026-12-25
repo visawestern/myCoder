@@ -21,8 +21,10 @@ case "${1:-}" in
 esac
 target="$1"
 shift
+parallel_option_set=false
 for arg in "$@"; do
     case "$arg" in
+        --parallel|--no-parallel) parallel_option_set=true ;;
         --skip-build|--skip-build=*|--scratch-path|--scratch-path=*|--package-path|--package-path=*|-C*)
             echo "The scoped test command does not accept $arg." >&2
             exit 2
@@ -33,6 +35,12 @@ done
 unset MYCODER_INCREMENTAL_RELEASE
 export MYCODER_SCOPED_TEST_TARGET="$target"
 command=(swift test --scratch-path ".build/module-tests/$target")
+# AppKit's native feed fixtures share the main run loop and render pools. Running
+# these suites concurrently can prevent their offscreen windows from settling.
+# Keep compilation jobs and explicitly requested test execution modes unchanged.
+if [[ "$target" == MyCoderPassiveUITests && "$parallel_option_set" == false ]]; then
+    command+=(--no-parallel)
+fi
 if [[ "${MYCODER_DISABLE_SPM_SANDBOX:-0}" == 1 ]]; then
     command+=(--disable-sandbox)
 fi

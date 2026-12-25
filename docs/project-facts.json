@@ -1,10 +1,12 @@
 {
-  "generatedAt": "2026-12-23",
+  "generatedAt": "2026-12-25",
   "modules": [
     "MyCoderCore",
     "MyCoderCoreTests",
     "MyCoderLint",
     "MyCoderLintTests",
+    "MyCoderPassiveServicesTests",
+    "MyCoderPassiveUITests",
     "MyCoderServices",
     "MyCoderServicesExecution",
     "MyCoderServicesExecutionTests",
@@ -155,6 +157,17 @@
       ]
     },
     {
+      "name": "MyCoderPassiveServicesTests",
+      "kind": "testTarget",
+      "path": "myCoder/PassiveServicesTests",
+      "dependencies": [
+        "MyCoderCore",
+        "MyCoderStorage",
+        "MyCoderServices",
+        "MyCoderTestSupport"
+      ]
+    },
+    {
       "name": "MyCoderServicesTests",
       "kind": "testTarget",
       "path": "myCoder/ServicesTests",
@@ -175,6 +188,17 @@
       "path": "myCoder/LintTests",
       "dependencies": [
         "MyCoderLint"
+      ]
+    },
+    {
+      "name": "MyCoderPassiveUITests",
+      "kind": "testTarget",
+      "path": "myCoder/PassiveUITests",
+      "dependencies": [
+        "MyCoderCore",
+        "MyCoderStorage",
+        "MyCoderServices",
+        "MyCoderUI"
       ]
     },
     {
@@ -212,6 +236,8 @@
   "automaticTestTargets": [
     "MyCoderCoreTests",
     "MyCoderLintTests",
+    "MyCoderPassiveServicesTests",
+    "MyCoderPassiveUITests",
     "MyCoderServicesExecutionTests",
     "MyCoderServicesLoggingTests",
     "MyCoderServicesTests",
@@ -234,8 +260,8 @@
     "myCoder",
     "myCoderManualTests"
   ],
-  "sourceFiles": 1146,
-  "sourceLines": 186071,
-  "testAttributes": 9023,
-  "testSuites": 1327
+  "sourceFiles": 1168,
+  "sourceLines": 189968,
+  "testAttributes": 9202,
+  "testSuites": 1385
 }

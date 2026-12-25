@@ -179,6 +179,18 @@ let package = Package(
             path: "myCoder/ServicesExecutionTests",
             swiftSettings: swift6OptInSettings
         ),
+        // Focused passive service/display tests; no AppEntry or UI target.
+        // RepoRoot helpers only read the checked-out source for existing contracts.
+        .testTarget(
+            name: "MyCoderPassiveServicesTests",
+            dependencies: [
+                .byName(name: "MyCoderCore"),
+                .byName(name: "MyCoderStorage"),
+                .byName(name: "MyCoderServices"),
+                .byName(name: "MyCoderTestSupport")
+            ],
+            path: "myCoder/PassiveServicesTests"
+        ),
         .testTarget(
             name: "MyCoderServicesTests",
             dependencies: [
@@ -198,6 +210,19 @@ let package = Package(
             dependencies: ["MyCoderLint"],
             path: "myCoder/LintTests",
             swiftSettings: swift6OptInSettings
+        ),
+        // Passive scene/feed geometry and private render-pool fixtures.
+        // This suite links UI and its libraries, never the AppEntry executable.
+        // Each fixture lives exclusively in PassiveUITests.
+        .testTarget(
+            name: "MyCoderPassiveUITests",
+            dependencies: [
+                .byName(name: "MyCoderCore"),
+                .byName(name: "MyCoderStorage"),
+                .byName(name: "MyCoderServices"),
+                .byName(name: "MyCoderUI")
+            ],
+            path: "myCoder/PassiveUITests"
         ),
         // UI, AppState, вьюхи и приложение целиком.
         .testTarget(

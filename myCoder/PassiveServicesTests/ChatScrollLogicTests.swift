@@ -17,22 +17,6 @@ struct ChatScrollLogicTests {
         #expect(ChatScrollLogic.bottomReadingCushion(viewportHeight: 0) == 0)
     }
 
-    @Test("Высота вьюпорта измеряется на раскладке, а не ждёт скролл-события")
-    func viewportHeightIsMeasuredOnLayout() throws {
-        let source = try RepoRoot.chatPanelSourceText
-        // Штатный сигнал геометрии (macOS 26) подключён к высоте вьюпорта:
-        // без потребителя `chatViewportHeight` оставался 0 до первого
-        // скролла — запас снизу был 36 pt вместо 20% (проверено живым
-        // приложением). Preference-репорт остаётся для координат строк.
-        let signals = try RepoRoot.sourceText(
-            "myCoder/Sources/UILayer/Views/Components/ChatScrollSystemSignals.swift")
-        #expect(source.contains("ChatScrollSystemSignals(viewportHeight: $chatViewportHeight)"))
-        #expect(source.contains(".chatScrollSpaceReporter()"))
-        #expect(signals.contains(".onScrollGeometryChange"))
-        #expect(signals.contains("viewportHeight = newValue"))
-        #expect(source.contains("ChatScrollLogic.bottomContentPadding("))
-    }
-
     @Test("bottomContentInset — минимальный зазор, но не добавка к 20%")
     func bottomInsetIsFloorNotExtra() {
         #expect(ChatScrollLogic.bottomContentInset == 20)
@@ -407,27 +391,6 @@ struct ChatScrollLogicTests {
         #expect(!ChatScrollLogic.usesEagerFeedStack(totalMessageCount: .max))
         #expect(ChatScrollLogic.eagerFeedLimit >= 100)
         #expect(ChatScrollLogic.eagerFeedLimit <= 400)
-    }
-
-    @Test("Лента выбирает стек по сессии целиком, без вложенности (S1b)")
-    func feedStackChosenPerSession() throws {
-        let body = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Body.swift")
-        guard let start = body.range(of: "func chatFeedStack"),
-              let end = body.range(of: "func chatScrollObservers") else {
-            Issue.record("chatFeedStack/chatScrollObservers не найдены")
-            return
-        }
-        let stack = String(body[start.lowerBound..<end.lowerBound])
-        // Один стек на сессию: eager VStack для коротких, ленивый для
-        // длинных. Вложенный LazyVStack в VStack на живой проверке раздувал
-        // высоту документа и накладывал строки — такой конструкции нет.
-        // A2: решение замораживается в MessageStore на время показа чата.
-        #expect(stack.contains("messageStore.visibleUsesEagerFeedStack"))
-        #expect(stack.contains("VStack(spacing: 16)"))
-        #expect(stack.contains("LazyVStack(spacing: 16)"))
-        #expect(stack.contains("func feedContent"))
-        #expect(!stack.contains("dropLast(tailCount)"))
-        #expect(!stack.contains("suffix(tailCount)"))
     }
 
     @Test("Диагностический wheel API использует ту же карту направления")

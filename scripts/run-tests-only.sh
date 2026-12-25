@@ -10,7 +10,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$PROJECT_ROOT"
 
-AUTOMATIC_TARGETS='MyCoderCoreTests|MyCoderStorageTests|MyCoderServicesExecutionTests|MyCoderServicesLoggingTests|MyCoderServicesTests|MyCoderLintTests|myCoderTests'
+AUTOMATIC_TARGETS='MyCoderCoreTests|MyCoderStorageTests|MyCoderServicesExecutionTests|MyCoderServicesLoggingTests|MyCoderPassiveServicesTests|MyCoderServicesTests|MyCoderLintTests|MyCoderPassiveUITests|myCoderTests'
 if [[ "${1:-}" == --module ]]; then
     if [[ ! "${2:-}" =~ ^($AUTOMATIC_TARGETS)(,($AUTOMATIC_TARGETS))*$ ]]; then
         echo "Выберите тестовый модуль: $AUTOMATIC_TARGETS" >&2

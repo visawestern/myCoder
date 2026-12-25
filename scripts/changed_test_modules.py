@@ -17,8 +17,10 @@ SUITES = {
     "MyCoderStorageTests": ("StorageTests", "Sources/Storage", "TestSupport/Common", "TestSupport/Storage"),
     "MyCoderServicesExecutionTests": ("ServicesExecutionTests", "Sources/ServicesExecution", "TestSupport/Common"),
     "MyCoderServicesLoggingTests": ("ServicesLoggingTests", "Sources/ServicesLogging", "TestSupport/Common"),
+    "MyCoderPassiveServicesTests": ("PassiveServicesTests", "Sources/ServicesLayer", "TestSupport/Common"),
     "MyCoderServicesTests": ("ServicesTests", "Sources/ServicesLayer", "TestSupport/Common", "TestSupport/Storage"),
     "MyCoderLintTests": ("LintTests", "Lint"),
+    "MyCoderPassiveUITests": ("PassiveUITests", "Sources/UILayer"),
     "myCoderTests": ("Tests", "Sources/AppEntry", "Sources/UILayer", "Resources", "TestSupport/Common", "TestSupport/Storage"),
 }
 SHARED = {"Package.swift", "Package.resolved"}
@@ -39,7 +41,17 @@ def owners(path):
         return set(SUITES)
     if path.startswith(VENDORED_SQLITE):
         return set(SUITES) - {"MyCoderCoreTests", "MyCoderLintTests"}
-    return {test for test, dirs in SUITES.items() if any(path.startswith(f"myCoder/{d}/") for d in dirs)}
+    selected = {test for test, dirs in SUITES.items() if any(path.startswith(f"myCoder/{d}/") for d in dirs)}
+    # The passive service feed/scroll tests also read the exact UI source
+    # contracts via RepoRoot.chatPanelSourceText and sourceText. Follow those
+    # files without adding an unnecessary UI module build dependency.
+    ui = Path(path)
+    views = Path("myCoder/Sources/UILayer/Views")
+    chat_panel = ui.parent == views and ui.name.startswith("ChatPanelView") and ui.suffix == ".swift"
+    scroll_signals = ui == views / "Components" / "ChatScrollSystemSignals.swift"
+    if chat_panel or scroll_signals:
+        selected.add("MyCoderPassiveServicesTests")
+    return selected
 
 
 def changed(base):

@@ -38,7 +38,7 @@ in one native SwiftUI application.
 
 ## Status
 
-<!-- project-facts --> 18 SwiftPM targets · 1,146 Swift source files · 186,071 source lines · 9,023 `@Test` and 1,327 `@Suite` occurrences
+<!-- project-facts --> 20 SwiftPM targets · 1,168 Swift source files · 189,968 source lines · 9,202 `@Test` and 1,385 `@Suite` occurrences
 
 The full product capability set is described by activity in
 [`TECHNICAL_SPECIFICATION.md`](TECHNICAL_SPECIFICATION.md). The canonical user-story/status
@@ -172,6 +172,7 @@ which targets compile. `test-module.sh` scopes the graph to one automatic test
 target and its dependencies. Its isolated `.build/module-tests/<target>` cache
 cannot substitute for the full-suite runner. Filtering does not reduce files
 within the selected test target. This path rejects `--skip-build`.
+The focused `MyCoderPassiveUITests` and `MyCoderPassiveServicesTests` targets cover chat display and service checks without building AppEntry.
 
 Validation covers incremental compilation of `MyCoderLint` and scoped test
 discovery in a small offline fixture. This is not a full-app speed benchmark

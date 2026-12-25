@@ -93,8 +93,10 @@ myCoder/
 | `MyCoderStorageTests` | `testTarget` | `myCoder/StorageTests` | `SQLite (SQLite.swift)`, `MyCoderCore`, `MyCoderStorage`, `MyCoderTestSupport`, `MyCoderStorageTestSupport` |
 | `MyCoderServicesLoggingTests` | `testTarget` | `myCoder/ServicesLoggingTests` | `MyCoderCore`, `MyCoderStorage`, `MyCoderServicesLogging`, `MyCoderTestSupport` |
 | `MyCoderServicesExecutionTests` | `testTarget` | `myCoder/ServicesExecutionTests` | `MyCoderCore`, `MyCoderStorage`, `MyCoderServicesExecution`, `MyCoderTestSupport` |
+| `MyCoderPassiveServicesTests` | `testTarget` | `myCoder/PassiveServicesTests` | `MyCoderCore`, `MyCoderStorage`, `MyCoderServices`, `MyCoderTestSupport` |
 | `MyCoderServicesTests` | `testTarget` | `myCoder/ServicesTests` | `SQLite (SQLite.swift)`, `MyCoderCore`, `MyCoderStorage`, `MyCoderServices`, `MyCoderServicesExecution`, `MyCoderServicesLogging`, `MyCoderTestSupport`, `MyCoderStorageTestSupport` |
 | `MyCoderLintTests` | `testTarget` | `myCoder/LintTests` | `MyCoderLint` |
+| `MyCoderPassiveUITests` | `testTarget` | `myCoder/PassiveUITests` | `MyCoderCore`, `MyCoderStorage`, `MyCoderServices`, `MyCoderUI` |
 | `myCoderTests` | `testTarget` | `myCoder/Tests` | `myCoder`, `MyCoderCore`, `MyCoderStorage`, `MyCoderServices`, `MyCoderServicesExecution`, `MyCoderServicesLogging`, `MyCoderUI`, `MyCoderTestSupport`, `MyCoderStorageTestSupport` |
 | `myCoderManualTests` | `testTarget` | `myCoder/ManualTests` | `myCoder`, `MyCoderCore`, `MyCoderStorage`, `MyCoderServices`, `MyCoderUI` |
 <!-- project-architecture:end -->

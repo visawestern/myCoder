@@ -51,10 +51,29 @@ def source_files():
     return sorted(SOURCES.rglob("*.swift"))
 
 
+def default_package_body(text):
+    """Ограничить граф исходным Package(...), не включая условные добавления целей."""
+    package = re.search(r"\b(?:let|var)\s+package\s*=\s*Package\s*\(", text)
+    if not package:
+        return text
+    depth = 1
+    body = text[package.end():]
+    # После удаления комментариев скобки внутри строк остаются неактивными.
+    for token in re.finditer(r'"(?:\\.|[^"\\])*"|[()]', body):
+        if token[0] == "(":
+            depth += 1
+        elif token[0] == ")":
+            depth -= 1
+            if depth == 0:
+                return body[:token.start()]
+    raise ValueError("Package.swift: незакрытое объявление Package(...)")
+
+
 def target_blocks(text):
-    """Пары (вид, имя, текст объявления) для каждого таргета Package.swift."""
+    """Пары (вид, имя, текст объявления) для целей обычной сборки Package.swift."""
     token = re.compile(r'"(?:\\.|[^"\\])*"|/\*.*?\*/|//[^\n]*', re.S)
     text = token.sub(lambda match: match.group() if match.group().startswith('"') else " ", text)
+    text = default_package_body(text)
     pattern = re.compile(r'\.(target|executableTarget|testTarget)\(\s*name:\s*"([^"]+)"')
     found = list(pattern.finditer(text))
     blocks = []
