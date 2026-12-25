@@ -31,7 +31,13 @@ package final class WorkspacePanelVisibilityPresentation: WorkspacePanelVisibili
     }
 
     package let ownerID: UUID
-    private let primaryBacking: (any WorkspacePanelVisibilityBacking)?
+    private var primaryBacking: (any WorkspacePanelVisibilityBacking)?
+    private let reopenBacking: (any WorkspacePanelVisibilityBacking)?
+    @ObservationIgnored private weak var registry: WorkspacePanelPresentationRegistry?
+    @ObservationIgnored private var attachmentID: UUID?
+    @ObservationIgnored private var closedAttachmentID: UUID?
+    @ObservationIgnored private var closedPrimaryEpoch: UUID?
+    @ObservationIgnored package private(set) var livePresentationID: UUID?
     private var rightPane: RightPane
     private var terminalVisible = false
 
@@ -46,6 +52,7 @@ package final class WorkspacePanelVisibilityPresentation: WorkspacePanelVisibili
                  initiallyShowingProjects: Bool = false) {
         self.ownerID = ownerID
         self.primaryBacking = primaryBacking
+        self.reopenBacking = primaryBacking
         rightPane = initiallyShowingProjects ? .projects : .hidden
     }
 
@@ -105,6 +112,78 @@ package final class WorkspacePanelVisibilityPresentation: WorkspacePanelVisibili
         }
     }
 
+    /// - Input: the registry that created this owner.
+    /// - Output: none.
+    /// - What: allows only this exact primary to release its delegation.
+    /// - Dependencies: the passive presentation registry.
+    fileprivate func bindRegistry(_ registry: WorkspacePanelPresentationRegistry) {
+        self.registry = registry
+    }
+
+    /// - Input: a unique native attachment and its current visibility.
+    /// - Output: a transient presentation receipt only while visible.
+    /// - What: a reattachment is not a close; never claim a new primary.
+    /// - Dependencies: the exact attachment ID.
+    package func attachWindow(_ id: UUID, visible: Bool) {
+        if attachmentID != id {
+            attachmentID = id
+            // A new native attachment cannot prove a retained closed window
+            // reopened. That former primary remains independent.
+            closedAttachmentID = nil
+            closedPrimaryEpoch = nil
+            livePresentationID = visible ? UUID() : nil
+        }
+    }
+
+    /// - Input: the exact detached native attachment.
+    /// - Output: no live presentation receipt, with the primary role unchanged.
+    /// - What: ordinary detachment is not a true AppKit close.
+    /// - Dependencies: attachment ID.
+    package func detachWindow(_ id: UUID) {
+        guard attachmentID == id else { return }
+        attachmentID = nil
+        livePresentationID = nil
+    }
+
+    /// - Input: an authoritative will-close from this native attachment.
+    /// - Output: a retained owner no longer delegates to the process layout.
+    /// - What: snapshot local visibility, then release only this primary.
+    /// - Dependencies: exact attachment, registry and primary backing.
+    package func closeWindow(_ id: UUID) {
+        guard attachmentID == id, closedAttachmentID != id else { return }
+        closedAttachmentID = id
+        livePresentationID = nil
+        if let primaryBacking {
+            rightPane = primaryBacking.consoleVisible ? .console : (primaryBacking.showGoal ? .projects : .hidden)
+            terminalVisible = primaryBacking.showTerminal
+            self.primaryBacking = nil
+            closedPrimaryEpoch = registry?.releasePrimary(self)
+        }
+    }
+
+    /// - Input: exact attached native window visibility or key reopening.
+    /// - Output: a fresh presentation receipt when visible.
+    /// - What: hiding never releases the primary; only its retained close may
+    ///   reacquire if no successor exists. A secondary never gets promoted.
+    /// - Dependencies: attachment epoch, registry and original backing.
+    package func setWindowVisible(_ visible: Bool, attachmentID id: UUID) {
+        guard attachmentID == id else { return }
+        guard visible else {
+            livePresentationID = nil
+            return
+        }
+        if closedAttachmentID == id {
+            closedAttachmentID = nil
+            if let epoch = closedPrimaryEpoch {
+                closedPrimaryEpoch = nil
+                if let reopenBacking, registry?.claimReopenedPrimary(self, after: epoch) == true {
+                    primaryBacking = reopenBacking
+                }
+            }
+        }
+        if livePresentationID == nil { livePresentationID = UUID() }
+    }
+
     /// - Input: optional scene owner and the former direct-mount backing.
     /// - Output: the same backing for a direct mount, or this scene's owner.
     /// - What: ordinary controls never write another scene's visibility.
@@ -121,6 +200,7 @@ package final class WorkspacePanelVisibilityPresentation: WorkspacePanelVisibili
 @MainActor
 package final class WorkspacePanelPresentationRegistry {
     private weak var primary: WorkspacePanelVisibilityPresentation?
+    private var primaryEpoch = UUID()
 
     package init() {}
 
@@ -133,10 +213,34 @@ package final class WorkspacePanelPresentationRegistry {
         -> WorkspacePanelVisibilityPresentation {
         if primary == nil {
             let owner = WorkspacePanelVisibilityPresentation(ownerID: ownerID, primaryBacking: primaryBacking)
+            owner.bindRegistry(self)
             primary = owner
+            primaryEpoch = UUID()
             return owner
         }
         return WorkspacePanelVisibilityPresentation(ownerID: ownerID,
                                                      initiallyShowingProjects: primaryBacking.showGoal)
+    }
+
+    /// - Input: the exact owner that lost its primary presentation on close.
+    /// - Output: prior claim epoch only if this owner still had the role.
+    /// - What: a stale close must never clear a successor.
+    /// - Dependencies: owner object identity.
+    fileprivate func releasePrimary(_ owner: WorkspacePanelVisibilityPresentation) -> UUID? {
+        guard primary === owner else { return nil }
+        primary = nil
+        return primaryEpoch
+    }
+
+    /// - Input: former primary whose same retained window actually reopened and its close epoch.
+    /// - Output: whether the unclaimed original role can accept that owner.
+    /// - What: an intervening successor invalidates that receipt permanently,
+    ///   even if the successor has already closed.
+    /// - Dependencies: current weak primary identity and claim epoch.
+    fileprivate func claimReopenedPrimary(_ owner: WorkspacePanelVisibilityPresentation, after epoch: UUID) -> Bool {
+        guard primary == nil, primaryEpoch == epoch else { return false }
+        primary = owner
+        primaryEpoch = UUID()
+        return true
     }
 }

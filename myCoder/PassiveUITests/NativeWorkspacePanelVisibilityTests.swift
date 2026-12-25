@@ -200,6 +200,117 @@ struct NativeWorkspacePanelVisibilityTests {
         #expect(ObjectIdentifier(explicit) == ObjectIdentifier(secondary))
     }
 
+    @Test("Real retained native close revokes delegation and stale reopen cannot displace a successor")
+    func retainedNativeCloseAndReopen() async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        let backing = WorkspacePanelVisibilityPresentation(ownerID: UUID(), initiallyShowingProjects: true)
+        let registry = WorkspacePanelPresentationRegistry()
+        let receiptA = PanelVisibilityReceipt()
+        let first = mount(PanelVisibilitySceneSurface(receipt: receiptA)
+            .modifier(WorkspaceSidebarSceneScope(panelRegistry: registry, panelBacking: backing)), offset: 0)
+        defer { close(first) }
+        try await wait([first]) { receiptA.owner?.livePresentationID != nil && receiptA.actions.count == 7 }
+        let a = try #require(receiptA.owner)
+        let original = try #require(a.livePresentationID)
+        #expect(a.isPrimaryBacked)
+
+        let receiptB = PanelVisibilityReceipt()
+        let second = mount(PanelVisibilitySceneSurface(receipt: receiptB)
+            .modifier(WorkspaceSidebarSceneScope(panelRegistry: registry, panelBacking: backing)), offset: 440)
+        defer { close(second) }
+        try await wait([second]) { receiptB.owner?.livePresentationID != nil }
+        let b = try #require(receiptB.owner)
+        #expect(!b.isPrimaryBacked)
+
+        // Hiding and showing are not a close, but the old transient
+        // presentation receipt must not authorize a new visible visit.
+        first.orderOut(nil)
+        try await wait([second]) { a.livePresentationID == nil }
+        #expect(a.isPrimaryBacked)
+        first.orderBack(nil)
+        try await wait([first, second]) { a.livePresentationID != nil }
+        #expect(a.livePresentationID != original && a.isPrimaryBacked)
+        let beforeClose = try #require(a.livePresentationID)
+
+        // Close a retained NSWindow without dismantling its SwiftUI host.
+        first.close()
+        try await wait([second]) { a.livePresentationID == nil && !a.isPrimaryBacked }
+        #expect(receiptA.owner === a && !b.isPrimaryBacked)
+        #expect(a.showGoal && !a.consoleVisible)
+        backing.consoleVisible = true
+        #expect(a.showGoal && !a.consoleVisible && b.showGoal)
+
+        // Same actual retained window may reclaim its original vacant role;
+        // the process backing is still the source for its visible UI.
+        first.orderBack(nil)
+        try await wait([first, second]) { a.isPrimaryBacked && a.livePresentationID != nil }
+        #expect(a.livePresentationID != beforeClose && a.consoleVisible)
+        #expect(!b.isPrimaryBacked && b.showGoal)
+        let reopened = try #require(a.livePresentationID)
+
+        first.close()
+        try await wait([second]) { a.livePresentationID == nil && !a.isPrimaryBacked }
+        let receiptC = PanelVisibilityReceipt()
+        let third = mount(PanelVisibilitySceneSurface(receipt: receiptC)
+            .modifier(WorkspaceSidebarSceneScope(panelRegistry: registry, panelBacking: backing)), offset: 880)
+        defer { close(third) }
+        try await wait([third]) { receiptC.owner?.livePresentationID != nil }
+        let c = try #require(receiptC.owner)
+        #expect(c.isPrimaryBacked && !b.isPrimaryBacked)
+        backing.showGoal = true
+        try await wait([second, third]) { shows(receiptC, projects: true, console: false, terminal: false) }
+
+        first.orderBack(nil)
+        try await wait([first, second, third]) { a.livePresentationID != nil }
+        #expect(!a.isPrimaryBacked && a.livePresentationID != reopened)
+        #expect(a.consoleVisible && !a.showGoal)
+        try receiptA.trigger(.terminal)
+        try receiptA.trigger(.closeConsole)
+        try await wait([first, second, third]) {
+            shows(receiptA, projects: false, console: false, terminal: true)
+                && shows(receiptB, projects: true, console: false, terminal: false)
+                && shows(receiptC, projects: true, console: false, terminal: false)
+        }
+        first.close()
+        try await wait([second, third]) { a.livePresentationID == nil }
+        #expect(c.isPrimaryBacked && backing.showGoal && !backing.showTerminal)
+    }
+
+    @Test("Successor claim epochs and attachment replacement reject older close/reopen callbacks")
+    func staleAttachmentAndClaimEpochs() throws {
+        let backing = WorkspacePanelVisibilityPresentation(ownerID: UUID())
+        let registry = WorkspacePanelPresentationRegistry()
+        let old = registry.makeOwner(ownerID: UUID(), primaryBacking: backing)
+        let firstAttachment = UUID()
+        old.attachWindow(firstAttachment, visible: true)
+        let original = try #require(old.livePresentationID)
+        old.detachWindow(firstAttachment)
+        #expect(old.livePresentationID == nil && old.isPrimaryBacked)
+        let newAttachment = UUID()
+        old.attachWindow(newAttachment, visible: true)
+        let current = try #require(old.livePresentationID)
+        #expect(current != original)
+        old.closeWindow(firstAttachment)
+        old.setWindowVisible(false, attachmentID: firstAttachment)
+        #expect(old.isPrimaryBacked && old.livePresentationID == current)
+        old.closeWindow(newAttachment)
+        #expect(!old.isPrimaryBacked && old.livePresentationID == nil)
+
+        let successor = registry.makeOwner(ownerID: UUID(), primaryBacking: backing)
+        let successorAttachment = UUID()
+        successor.attachWindow(successorAttachment, visible: true)
+        #expect(successor.isPrimaryBacked)
+        successor.closeWindow(successorAttachment)
+        #expect(!successor.isPrimaryBacked)
+        old.setWindowVisible(true, attachmentID: newAttachment)
+        #expect(!old.isPrimaryBacked && old.livePresentationID != nil)
+        let final = registry.makeOwner(ownerID: UUID(), primaryBacking: backing)
+        #expect(final.isPrimaryBacked)
+        old.closeWindow(newAttachment)
+        #expect(final.isPrimaryBacked)
+    }
+
     private func shows(_ receipt: PanelVisibilityReceipt, projects: Bool, console: Bool, terminal: Bool) -> Bool {
         receipt.marker?.stringValue == "projects:\(projects) console:\(console) terminal:\(terminal)"
     }

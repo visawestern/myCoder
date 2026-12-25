@@ -101,6 +101,12 @@ package struct WorkspaceSidebarSceneScope: ViewModifier {
             .environment(textPoolOwner.panelVisibility)
             .environment(\.passiveTextPoolOwnerID, textPoolOwner.ownerID)
             .environment(\.passiveTextPoolReturnAuthorization, textPoolOwner.returnAuthorization)
+            .background {
+                WorkspacePanelVisibilityWindowAttachment(owner: textPoolOwner.panelVisibility)
+                    .frame(width: 0, height: 0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
     }
 }
 
