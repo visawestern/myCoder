@@ -211,7 +211,7 @@ package struct CustomProviderCard: View {
                 
                 Spacer()
 
-                Toggle("", isOn: Binding(
+                Toggle(provider.name, isOn: Binding(
                     get: { provider.isEnabled },
                     set: { appState.setProviderEnabled(provider.id, isEnabled: $0) }
                 ))
@@ -320,6 +320,7 @@ package struct AddProviderSheet: View {
                             .foregroundColor(Color.mimo.textPrimary)
                         TextField(L.t(AppLocalizationKey.locProviderNameExample), text: $name)
                             .zcodeTextFieldStyle()
+                            .accessibilityLabel(Text(verbatim: L.t(AppLocalizationKey.locName)))
                         Text(L.t(AppLocalizationKey.locProviderNameOptional))
                             .interfaceFont(size: 10)
                             .foregroundColor(Color.mimo.textMuted)
@@ -332,6 +333,7 @@ package struct AddProviderSheet: View {
                         TextField(L.t(AppLocalizationKey.locApiEndpointURL), text: $url)
                             .zcodeTextFieldStyle()
                             .interfaceFont(size: 12, design: .monospaced)
+                            .accessibilityLabel(Text(verbatim: L.t(AppLocalizationKey.locBaseUrl)))
                         if !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                            ProviderEndpointLogic.normalizedBaseURL(url) == nil {
                             Text(L.t(AppLocalizationKey.locInvalidEndpoint))

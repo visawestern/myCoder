@@ -30,6 +30,7 @@ package struct LocalProvidersSection: View {
                 TextField(Self.defaultAddress, text: $address)
                     .zcodeTextFieldStyle()
                     .interfaceFont(size: 13)
+                    .accessibilityLabel(Text(verbatim: L.t(AppLocalizationKey.locEndpoint)))
                 Button(action: { runAutoDetect() }) {
                     HStack(spacing: 4) {
                         if detecting { ProgressView().controlSize(.small) }
@@ -291,7 +292,7 @@ package struct LocalProviderRow: View {
                 .buttonStyle(HandCursorButtonStyle())
                 .disabled(refreshing)
                 .help(L.t(AppLocalizationKey.locRefreshModels))
-                Toggle("", isOn: Binding(
+                Toggle(config.displayName, isOn: Binding(
                     // Read the persisted config, not the snapshot the card was
                     // created with: switching off must not wait for another
                     // unrelated state change.

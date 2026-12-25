@@ -214,6 +214,7 @@ package struct SettingsToggleRow: View {
             Toggle(title, isOn: $isOn)
                 .toggleStyle(.switch)
                 .labelsHidden()
+                .accessibilityLabel(Text(verbatim: title))
         }
     }
 }

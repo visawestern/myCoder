@@ -49,7 +49,7 @@ extension ModelSettingsProviderColumns {
         return HStack(spacing: 8) {
             // One control for every provider row — the switch is the size of
             // the old status dot (user directive: no dots, one switch).
-            Toggle("", isOn: Binding(
+            Toggle(option.name, isOn: Binding(
                 get: { isProviderEnabled(option) },
                 set: { setProviderEnabled(option, enabled: $0) }
             ))

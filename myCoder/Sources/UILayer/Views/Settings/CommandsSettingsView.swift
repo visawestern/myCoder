@@ -236,6 +236,7 @@ package struct CommandEditorSheet: View {
                     .foregroundColor(Color.mimo.textSecondary)
                 TextField("/name", text: $name)
                     .zcodeTextFieldStyle()
+                    .accessibilityLabel(Text(verbatim: L.t(AppLocalizationKey.locCommandName)))
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -251,6 +252,7 @@ package struct CommandEditorSheet: View {
                     .interfaceFont(size: 12, weight: .semibold)
                     .foregroundColor(Color.mimo.textSecondary)
                 TextEditor(text: $template)
+                    .accessibilityLabel(Text(verbatim: L.t(AppLocalizationKey.locCommandTemplate)))
                     .font(.system(size: 12, design: .monospaced))
                     .frame(height: 180)
                     .padding(8)

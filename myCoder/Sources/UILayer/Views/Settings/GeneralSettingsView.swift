@@ -126,6 +126,7 @@ package struct GeneralSettingsView: View {
                         .lineLimit(1...6)
                         .zcodeTextFieldStyle()
                         .interfaceFont(size: 13)
+                        .accessibilityLabel(Text(verbatim: L.t(AppLocalizationKey.locHttpProxy)))
                 }
             }
 
@@ -137,7 +138,7 @@ package struct GeneralSettingsView: View {
                         : "Work autonomously; ask only when blocked")
                 ) {
                     SettingsMenuLabel(title: L.t(appState.settings.interactionMode == .askWhenUncertain
-                        ? "Ask when uncertain" : "Autonomous")) {
+                        ? "Ask when uncertain" : "Autonomous"), accessibilityTitle: L.t("Interaction mode")) {
                         ForEach(PromptInteractionMode.allCases, id: \.self) { mode in
                             Button(L.t(mode == .askWhenUncertain ? "Ask when uncertain" : "Autonomous")) {
                                 appState.updateSettings { $0.interactionMode = mode }
@@ -154,7 +155,7 @@ package struct GeneralSettingsView: View {
                         ? "Debug — adds noisy streaming diagnostics"
                         : "Info — normal events and errors")
                 ) {
-                    SettingsMenuLabel(title: L.t(appState.settings.logLevel.rawValue)) {
+                    SettingsMenuLabel(title: L.t(appState.settings.logLevel.rawValue), accessibilityTitle: L.t("Log level")) {
                         ForEach(AppSettings.LogLevel.allCases, id: \.self) { level in
                             Button(L.t(level.rawValue)) {
                                 appState.updateSettings { $0.logLevel = level }
@@ -227,7 +228,7 @@ package struct CodePreviewSettingsView: View {
             
             SettingsCard {
                 SettingsRow(title: L.t(AppLocalizationKey.locLightCodeTheme), description: L.t(AppLocalizationKey.locThemeUsedForCodeBlocksWhileTheInterfaceLightMod)) {
-                    SettingsMenuLabel(title: appState.settings.lightCodeTheme) {
+                    SettingsMenuLabel(title: appState.settings.lightCodeTheme, accessibilityTitle: L.t(AppLocalizationKey.locLightCodeTheme)) {
                         ForEach([L.t(AppLocalizationKey.locGitHubLight), L.t(AppLocalizationKey.locGitHubDark), L.t(AppLocalizationKey.locOneLight), L.t(AppLocalizationKey.locSolarizedLight)], id: \.self) { theme in
                             Button(theme) {
                                 appState.updateSettings { $0.lightCodeTheme = theme }
@@ -237,7 +238,7 @@ package struct CodePreviewSettingsView: View {
                 }
 
                 SettingsRow(title: L.t(AppLocalizationKey.locDarkCodeTheme), description: L.t(AppLocalizationKey.locThemeUsedForCodeBlocksWhileTheInterfaceDarkMode)) {
-                    SettingsMenuLabel(title: appState.settings.darkCodeTheme) {
+                    SettingsMenuLabel(title: appState.settings.darkCodeTheme, accessibilityTitle: L.t(AppLocalizationKey.locDarkCodeTheme)) {
                         ForEach([L.t(AppLocalizationKey.locGitHubDark), L.t(AppLocalizationKey.locGitHubLight), L.t(AppLocalizationKey.locOneDark), L.t(AppLocalizationKey.locSolarizedDark), L.t(AppLocalizationKey.locDracula)], id: \.self) { theme in
                             Button(theme) {
                                 appState.updateSettings { $0.darkCodeTheme = theme }

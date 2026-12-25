@@ -32,7 +32,22 @@ extension View {
 
 package struct SettingsMenuLabel<Content: View>: View {
     package let title: String
+    package let accessibilityTitle: String
+    private let appearance: PassiveRenderAppearance?
     @ViewBuilder package let menuContent: () -> Content
+
+    /// - Input: visible current value, localized setting name, optional explicit fixture appearance.
+    /// - Output: the existing menu with separate accessible name and value.
+    /// - What: retain native menu actions and visual title; no extra persistence.
+    /// - Dependencies: SwiftUI Menu and PassiveRenderAppearance.
+    package init(title: String, accessibilityTitle: String,
+                 appearance: PassiveRenderAppearance? = nil,
+                 @ViewBuilder menuContent: @escaping () -> Content) {
+        self.title = title
+        self.accessibilityTitle = accessibilityTitle
+        self.appearance = appearance
+        self.menuContent = menuContent
+    }
     
     package var body: some View {
         Menu {
@@ -41,18 +56,20 @@ package struct SettingsMenuLabel<Content: View>: View {
             HStack(spacing: 6) {
                 Text(title)
                     .interfaceFont(size: 13, weight: .medium)
-                    .foregroundColor(Color.mimo.textPrimary)
+                    .foregroundColor(appearance?.color(\.textPrimary) ?? Color.mimo.textPrimary)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(Color.mimo.controlBackground)
+            .background(appearance?.color(\.controlBackground) ?? Color.mimo.controlBackground)
             .overlay(
                 RoundedRectangle(cornerRadius: 6)
-                    .stroke(Color.mimo.border, lineWidth: 1)
+                    .stroke(appearance?.color(\.border) ?? Color.mimo.border, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: 6))
         }
         .menuStyle(.borderlessButton)
+        .accessibilityLabel(Text(verbatim: accessibilityTitle))
+        .accessibilityValue(Text(verbatim: title))
     }
 }
 

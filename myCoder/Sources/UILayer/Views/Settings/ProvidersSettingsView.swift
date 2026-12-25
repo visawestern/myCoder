@@ -171,7 +171,7 @@ package struct ProviderRowView: View {
                 
                 Spacer()
 
-                Toggle("", isOn: Binding(
+                Toggle(option.name, isOn: Binding(
                     get: { appState.isProviderEnabled(option.id) },
                     set: { appState.setProviderEnabled(option.id, isEnabled: $0) }
                 ))

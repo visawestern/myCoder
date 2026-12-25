@@ -27,7 +27,7 @@ extension ModelSettingsProviderColumns {
             // Every model row carries the same dot-sized switch (on = enabled).
             // Selection is expressed by the row highlight and the name colour,
             // so there is no dot and no extra checkmark.
-            Toggle("", isOn: Binding(
+            Toggle(shortName, isOn: Binding(
                 get: { appState.isModelEnabled(providerID: providerID, modelID: modelID) },
                 set: { isEnabled in
                     toggleModelDisabled(modelID, providerID: providerID, enabled: isEnabled)

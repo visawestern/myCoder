@@ -112,6 +112,7 @@ package struct StorageSettingsView: View {
                         }
                         .pickerStyle(.menu)
                         .frame(width: 120)
+                        .accessibilityLabel(Text(verbatim: L.t(AppLocalizationKey.locArchiveAfter)))
                         
                         Button(L.t(AppLocalizationKey.locArchiveNow)) {
                             appState.archiveOldSessions(days: Int(archiveDays))

@@ -227,6 +227,7 @@ package struct StorageCleanupContent: View {
             }
             .pickerStyle(.menu)
             .frame(width: 120)
+            .accessibilityLabel(Text(verbatim: presentation.text(.locDeleteChatsOlderThan)))
 
             Button(presentation.text(.locDelete), role: .destructive) {
                 onRequest(.deleteOlder)
