@@ -89,50 +89,29 @@ package struct ContentView: View {
     }
 
     package var body: some View {
-        HStack(spacing: 0) {
-            if sidebarVisibility?.isVisible ?? appState.sidebarVisible {
-                SidebarView()
-                    .frame(width: sidebarWidth.wrappedValue)
-
-                SidebarResizeHandle(width: sidebarWidth,
-                                    minWidth: sidebarMinWidth,
-                                    maxWidth: sidebarMaxWidth,
-                                    defaultWidth: sidebarDefaultWidth)
-            }
-
-            Group {
-                if canMountActiveWorkspace {
-                    activeWorkspaceCenter
-                } else {
-                    readOnlyWorkspaceCenter
+        WorkspacePanelShell(
+            sidebarVisible: sidebarVisibility?.isVisible ?? appState.sidebarVisible,
+            sidebarWidth: sidebarWidth,
+            admitsActiveWorkspace: { canMountActiveWorkspace },
+            showingProjects: { panelLayout.showGoal }, consoleVisible: { panelLayout.consoleVisible },
+            hasSelectedChat: { appState.selectedSession != nil },
+            borderColor: Color.mimo.border, backgroundColor: Color.mimo.background,
+            chatExportWindowID: chatExportWindowID,
+            sidebar: { SidebarView() },
+            sidebarResize: {
+                SidebarResizeHandle(width: sidebarWidth, minWidth: sidebarMinWidth,
+                                    maxWidth: sidebarMaxWidth, defaultWidth: sidebarDefaultWidth)
+            },
+            center: {
+                Group {
+                    if canMountActiveWorkspace {
+                        activeWorkspaceCenter
+                    } else {
+                        readOnlyWorkspaceCenter
+                    }
                 }
-            }
-            // F2 (owner 2026-12-12): центр не диктует ширину окна. Раньше
-            // широкое содержимое (панель композера, длинная строка) поднимало
-            // минимальную ширину центра, HStack переполнялся, и сайдбары
-            // уезжали за края экрана. Теперь центр сжимается до любой ширины,
-            // а лишнее обрезается внутри него; боковые панели всегда целы.
-            .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
-            .clipped()
-            .layoutPriority(-1)
-            .environment(\.chatExportWindowID, chatExportWindowID)
-            
-            // Правая панель — только внутри открытого чата: на стартовом
-            // экране (чат не выбран) там чужие цель/план/терминал другого
-            // чата (owner report 2026-12-07).
-            // Правая панель «Проекты»: только когда не открыта консоль —
-            // это две разные правые панели, одновременно их не бывает
-            // (owner: либо проекты, либо звёздочка).
-            if canMountActiveWorkspace, panelLayout.showGoal, !panelLayout.consoleVisible, appState.selectedSession != nil {
-                Rectangle()
-                    .fill(Color.mimo.border)
-                    .frame(width: 1)
-
-                RightPanelView()
-                    .frame(width: 300)
-            }
-        }
-        .background(Color.mimo.background)
+            },
+            rightProjects: { RightPanelView() })
         // Вкладки проектов — во всю строку заголовка окна сразу за «светофором»
         // (toolbar `unifiedCompact` без системной надписи, см. MyCoderApp).
         .modifier(TitlebarTabsToolbar())
@@ -175,66 +154,40 @@ package struct ContentView: View {
     // No command, composer, plan or Git surface is mounted for a mismatched
     // secondary visual selection.
     private var activeWorkspaceCenter: some View {
-        VStack(spacing: 0) {
-            TopBarView()
-
-            // Визард виден, только пока выбран его чат (или экран, над
-            // которым его открыли) — см. SpecWizardPresentationLogic.
-            Group {
-                if let wizardPath = appState.presentedSpecWizardPath,
-                   let workspace = appState.selectedWorkspace {
-                    SpecWizardView(projectPath: wizardPath, projectName: workspace.name)
-                        // Свой экран на каждый проект: SpecWizardView создаёт
-                        // сессию визарда в onAppear, и без id SwiftUI
-                        // переиспользовал экран прошлого проекта — ответы
-                        // уходили бы в чужой проект.
-                        .id(wizardPath)
-                } else {
-                    ChatPanelView(databaseBridge: appState.databaseBridge,
-                                  historyTurnPhases: appState.environment.turnPhases)
-                }
-            }
-            // Консоль справа — оверлей поверх чата, а не колонка: открытие
-            // не сжимает чат и не вызывает тяжёлую переверстку всей ленты
-            // (живой отчёт 17.12 «долго открывается и всё плывёт»).
-            .overlay(alignment: .trailing) {
-                if let sessionID = consoleSessionID(at: .rightSidebar) {
-                    HStack(spacing: 0) {
-                        // Ширина меняется перетаскиванием ручки слева от
-                        // консоли (двойной щелчок — по умолчанию).
-                        SidebarResizeHandle(width: consoleWidth,
-                                            minWidth: SidebarResizeLogic.consoleMinWidth,
-                                            maxWidth: SidebarResizeLogic.consoleMaxWidth,
-                                            defaultWidth: SidebarResizeLogic.consoleDefaultWidth,
-                                            trailingPanel: true)
-                            .accessibilityIdentifier("chatConsoleResizeHandle")
-                        ChatConsolePanel(console: appState.environment.console, sessionID: sessionID)
-                            .frame(width: consoleWidth.wrappedValue)
+        WorkspaceCenterPanelShell(
+            consoleWidth: consoleWidth, borderColor: Color.mimo.border,
+            consoleSessionID: { slot in consoleSessionID(at: slot) },
+            terminalVisible: { panelLayout.showTerminal },
+            top: { TopBarView() },
+            main: {
+                // Визард виден, только пока выбран его чат (или экран, над
+                // которым его открыли) — см. SpecWizardPresentationLogic.
+                Group {
+                    if let wizardPath = appState.presentedSpecWizardPath,
+                       let workspace = appState.selectedWorkspace {
+                        SpecWizardView(projectPath: wizardPath, projectName: workspace.name)
+                            // Свой экран на каждый проект: SpecWizardView создаёт
+                            // сессию визарда в onAppear, и без id SwiftUI
+                            // переиспользовал экран прошлого проекта — ответы
+                            // уходили бы в чужой проект.
+                            .id(wizardPath)
+                    } else {
+                        ChatPanelView(databaseBridge: appState.databaseBridge,
+                                      historyTurnPhases: appState.environment.turnPhases)
                     }
                 }
-            }
-
-            // Консоль внизу, вместе с терминалом (владелец 17.12):
-            // положение выбирается кнопкой в шапке консоли.
-            if let sessionID = consoleSessionID(at: .bottomPanel) {
-                Rectangle()
-                    .fill(Color.mimo.border)
-                    .frame(height: 1)
+            },
+            consoleResize: {
+                SidebarResizeHandle(width: consoleWidth, minWidth: SidebarResizeLogic.consoleMinWidth,
+                                    maxWidth: SidebarResizeLogic.consoleMaxWidth,
+                                    defaultWidth: SidebarResizeLogic.consoleDefaultWidth, trailingPanel: true)
+                    .accessibilityIdentifier("chatConsoleResizeHandle")
+            },
+            console: { sessionID in
                 ChatConsolePanel(console: appState.environment.console, sessionID: sessionID)
-                    .frame(height: 220)
-            }
-
-            if panelLayout.showTerminal {
-                Rectangle()
-                    .fill(Color.mimo.border)
-                    .frame(height: 1)
-
-                BottomPanelView()
-                    .frame(height: 240)
-            }
-
-            StatusBarView(isStreaming: appState.isStreaming, isLoading: appState.isLoading)
-        }
+            },
+            terminal: { BottomPanelView() },
+            status: { StatusBarView(isStreaming: appState.isStreaming, isLoading: appState.isLoading) })
     }
 
     @ViewBuilder
@@ -315,13 +268,38 @@ package struct SidebarResizeHandle: View {
     package let defaultWidth: Double
     /// Панель справа от ручки (консоль): тянем влево — шире.
     package var trailingPanel = false
+    private let appearance: Appearance?
+
+    /// The same native handle can be mounted with explicit fixture colors
+    /// and labels, without looking up app theme or localization preferences.
+    package struct Appearance {
+        package let border: Color
+        package let label: String
+        package let hint: String
+
+        package init(border: Color, label: String, hint: String) {
+            self.border = border
+            self.label = label
+            self.hint = hint
+        }
+    }
+
+    package init(width: Binding<Double>, minWidth: Double, maxWidth: Double,
+                 defaultWidth: Double, trailingPanel: Bool = false, appearance: Appearance? = nil) {
+        _width = width
+        self.minWidth = minWidth
+        self.maxWidth = maxWidth
+        self.defaultWidth = defaultWidth
+        self.trailingPanel = trailingPanel
+        self.appearance = appearance
+    }
 
     @State private var isHovering = false
     @State private var dragStartWidth: Double?
 
     package var body: some View {
         Rectangle()
-            .fill(Color.mimo.border)
+            .fill(appearance?.border ?? Color.mimo.border)
             .frame(width: isHovering ? 3 : 1)
             .contentShape(Rectangle().inset(by: -6))
             .onHover { hovering in
@@ -353,8 +331,8 @@ package struct SidebarResizeHandle: View {
             .onTapGesture(count: 2) {
                 width = defaultWidth
             }
-            .accessibilityLabel(L.t("Sidebar resizer"))
-            .accessibilityHint(L.t("Drag to resize the sidebar; double-click to reset."))
+            .accessibilityLabel(appearance?.label ?? L.t("Sidebar resizer"))
+            .accessibilityHint(appearance?.hint ?? L.t("Drag to resize the sidebar; double-click to reset."))
     }
 }
 
