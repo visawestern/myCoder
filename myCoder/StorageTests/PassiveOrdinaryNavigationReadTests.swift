@@ -88,6 +88,73 @@ struct PassiveOrdinaryNavigationReadTests {
             residentSuffix: Array(keys.suffix(131)), residentWindowStart: 30) == nil)
     }
 
+    @Test("An exact previous page continues beyond 130 with only adjacent saved keys")
+    func continuedMetadataFrontier() throws {
+        let (db, sql, keys) = try fixture(long: true, replyCount: 205)
+        try sql.run("UPDATE messages SET content = CAST(X'ff' AS TEXT) WHERE id IN ('reply-200', 'reply-49')")
+        try sql.execute("PRAGMA query_only = ON")
+        let interval = try opening(db)
+        #expect(interval.rowCount == 206)
+        var resident = Array(keys.suffix(60))
+        var start = keys.count - resident.count
+        let initial = try #require(try db.preparePassiveVisualHistoryOrdinaryNavigation(interval: interval,
+            residentSuffix: resident, residentWindowStart: start))
+        var plan = initial
+        var previous: PassiveVisualHistoryOrdinaryNavigationReceipt?
+        for expectedCount in [100, 140, 180, 206] {
+            guard case .preceding(let receipt) = plan else {
+                Issue.record("Missing exact continued predecessor")
+                return
+            }
+            let prefix = Array(keys[(start - receipt.rowCount)..<start])
+            #expect(receipt.rowCount <= 40 && receipt.predecessorIDs == prefix.map(\.id))
+            #expect(receipt.matchesResidentSuffix(resident, windowStart: start))
+            #expect(try db.authorizesPassiveVisualHistoryOrdinaryNavigation(interval: interval, receipt: receipt,
+                currentResident: resident, currentWindowStart: start, preparedPrefix: prefix,
+                preparedStart: start, preparedHasMore: start > prefix.count))
+            resident = prefix + resident
+            start -= prefix.count
+            #expect(resident.count == expectedCount && resident == Array(keys.suffix(expectedCount)))
+            try rejectContinuation(db, interval: interval, receipt: receipt, resident: resident, start: start)
+            if let previous {
+                #expect(try db.continuePassiveVisualHistoryOrdinaryNavigation(interval: interval,
+                    previousReceipt: previous, residentSuffix: resident, residentWindowStart: start) == nil)
+            }
+            previous = receipt
+            plan = try #require(try db.continuePassiveVisualHistoryOrdinaryNavigation(interval: interval,
+                previousReceipt: receipt, residentSuffix: resident, residentWindowStart: start))
+        }
+        guard case .complete(let firstLatest) = plan else {
+            Issue.record("Full verified logical interval should be resident")
+            return
+        }
+        #expect(firstLatest == 0 && resident == keys && start == 0)
+        #expect(try sql.scalar("PRAGMA query_only") as? Int64 == 1)
+        let last = try #require(previous)
+        let reopened = try opening(db)
+        #expect(try db.continuePassiveVisualHistoryOrdinaryNavigation(interval: reopened,
+            previousReceipt: last, residentSuffix: resident, residentWindowStart: start) == nil)
+        try sql.execute("PRAGMA query_only = OFF")
+        try sql.run("UPDATE messages SET content = 'changed' WHERE id = 'reply-49'")
+        #expect(try db.continuePassiveVisualHistoryOrdinaryNavigation(interval: interval,
+            previousReceipt: last, residentSuffix: resident, residentWindowStart: start) == nil)
+    }
+
+    private func rejectContinuation(_ db: DatabaseManager, interval: PassiveVisualHistoryInterval,
+                                    receipt: PassiveVisualHistoryOrdinaryNavigationReceipt,
+                                    resident: [PassiveVisualHistoryResidentKey], start: Int) throws {
+        var wrongRole = resident
+        wrongRole[0] = .init(id: resident[0].id, role: resident[0].role == "user" ? "assistant" : "user")
+        for keys in [wrongRole, Array(resident.reversed()), Array(resident.dropLast())] {
+            #expect(try db.continuePassiveVisualHistoryOrdinaryNavigation(interval: interval,
+                previousReceipt: receipt, residentSuffix: keys, residentWindowStart: start) == nil)
+        }
+        #expect(try db.continuePassiveVisualHistoryOrdinaryNavigation(interval: interval,
+            previousReceipt: receipt, residentSuffix: resident, residentWindowStart: start + 1) == nil)
+        #expect(try db.continuePassiveVisualHistoryOrdinaryNavigation(interval: interval,
+            previousReceipt: receipt, residentSuffix: resident, residentWindowStart: start, rowLimit: 41) == nil)
+    }
+
     private func fixture(long: Bool, replyCount: Int = 110)
         throws -> (DatabaseManager, Connection, [PassiveVisualHistoryResidentKey]) {
         let db = DatabaseManager.createInMemory()

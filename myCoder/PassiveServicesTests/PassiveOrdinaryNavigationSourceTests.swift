@@ -99,6 +99,99 @@ struct PassiveOrdinaryNavigationSourceTests {
         #expect(try db.countMessages(sessionId: scope.owner.chatID) == 116)
     }
 
+    @Test("Actual strict local MessageStore continues 60 to 206 across current presentation revisions")
+    @MainActor
+    func actualContinuedStoreGate() async throws {
+        let (db, bridge, source, seedScope, expectedIDs) = try fixture(inert: true, lastReplyCount: 180)
+        let writer = StreamingMessageWriter(write: { _, _ in Issue.record("Unexpected synthetic writer") })
+        let store = MessageStore(streamingWriter: writer, bridge: bridge,
+            initialRenderAppearance: (Color(red: 0, green: 0, blue: 0), false))
+        store.loadFromDatabase(sessionId: seedScope.owner.chatID, limit: 60)
+        store.loadedSessionID = seedScope.owner.chatID
+        store.isPinnedToBottom = false
+        let probe = GateProbe()
+        store.onWillPrependOlder = { probe.stock += 1 }
+        let firstScope = currentScope(seedScope, store: store)
+        var currentOpening = try #require(try source.open(scope: firstScope))
+        #expect(currentOpening.interval.rowCount == 206 && store.messages.count == 60)
+        let initialStart = try #require(store.visibleWindowStart)
+        var receipt = try preceding(source, opening: currentOpening, scope: firstScope,
+                                    resident: store.messages, start: initialStart)
+        for expectedCount in [100, 140, 180, 206] {
+            let scope = currentOpening.scope
+            let oldCount = store.messages.count
+            if oldCount == 140 {
+                try await rejectContinuedStorePage(store, source: source, scope: scope, opening: currentOpening,
+                                                  receipt: receipt, probe: probe)
+            }
+            let added = await applyOrdinaryPage(store, source: source, scope: scope, opening: currentOpening,
+                                               receipt: receipt, probe: probe)
+            try #require(added && store.messages.count == expectedCount)
+            #expect(exactIDs(store.messages.map(\.id), Array(expectedIDs.suffix(expectedCount))))
+            let nextScope = currentScope(seedScope, store: store)
+            let nextStart = try #require(store.visibleWindowStart)
+            if expectedCount == 100 {
+                try rejectChangedContinuationScope(source, bridge: bridge, opening: currentOpening,
+                    receipt: receipt, currentScope: nextScope, resident: store.messages, start: nextStart)
+            }
+            let next = try #require(try source.resumeOrdinaryNavigation(opening: currentOpening,
+                currentScope: nextScope, previousReceipt: receipt,
+                residentSuffix: PassiveVisualHistorySource.residentKeys(store.messages),
+                residentWindowStart: nextStart))
+            #expect(next.opening.scope == nextScope && next.opening.interval.rowCount == 206)
+            currentOpening = next.opening
+            switch next.plan {
+            case .preceding(let nextReceipt):
+                receipt = nextReceipt
+                #expect(expectedCount < 206)
+            case .complete(let firstLatest):
+                #expect(expectedCount == 206 && firstLatest == 0)
+            }
+        }
+        #expect(store.visibleWindowStart == 10 && exactIDs(store.messages.map(\.id), expectedIDs))
+        #expect(probe.authorized == 5 && probe.native == 5 && probe.stock == 0)
+        #expect(!store.isPagingOlder && store.currentSessionID == seedScope.owner.chatID)
+        #expect(try db.countMessages(sessionId: seedScope.owner.chatID) == 216)
+    }
+
+    private func rejectChangedContinuationScope(
+        _ source: PassiveVisualHistorySource, bridge: DatabaseBridge, opening: PassiveVisualHistorySource.Opening,
+        receipt: PassiveVisualHistoryOrdinaryNavigationReceipt, currentScope: PassiveVisualHistoryScope,
+        resident: [Message], start: Int
+    ) throws {
+        let keys = PassiveVisualHistorySource.residentKeys(resident)
+        let wrongVisit = PassiveVisualHistoryScope(owner: currentScope.owner, projectRoot: currentScope.projectRoot,
+            sessionDirectory: currentScope.sessionDirectory, hydrationVisitID: UUID(),
+            sourceRevision: currentScope.sourceRevision)
+        let wrongRoot = PassiveVisualHistoryScope(owner: currentScope.owner, projectRoot: "/wrong",
+            sessionDirectory: currentScope.sessionDirectory, hydrationVisitID: currentScope.hydrationVisitID,
+            sourceRevision: currentScope.sourceRevision)
+        let wrongOwner = PassiveVisualHistoryScope(owner: .init(windowID: currentScope.owner.windowID,
+            chatID: currentScope.owner.chatID, displayGeneration: UUID()), projectRoot: currentScope.projectRoot,
+            sessionDirectory: currentScope.sessionDirectory, hydrationVisitID: currentScope.hydrationVisitID,
+            sourceRevision: currentScope.sourceRevision)
+        for scope in [wrongVisit, wrongRoot, wrongOwner] {
+            #expect(try source.resumeOrdinaryNavigation(opening: opening, currentScope: scope,
+                previousReceipt: receipt, residentSuffix: keys, residentWindowStart: start) == nil)
+        }
+        let other = PassiveVisualHistorySource(sceneID: currentScope.owner.windowID, bridge: bridge)
+        #expect(try other.resumeOrdinaryNavigation(opening: opening, currentScope: currentScope,
+            previousReceipt: receipt, residentSuffix: keys, residentWindowStart: start) == nil)
+    }
+
+    @MainActor
+    private func rejectContinuedStorePage(_ store: MessageStore, source: PassiveVisualHistorySource,
+                                          scope: PassiveVisualHistoryScope, opening: PassiveVisualHistorySource.Opening,
+                                          receipt: PassiveVisualHistoryOrdinaryNavigationReceipt, probe: GateProbe) async throws {
+        let ids = store.messages.map(\.id)
+        let start = store.visibleWindowStart
+        let denied = await applyOrdinaryPage(store, source: source, scope: scope, opening: opening,
+                                            receipt: receipt, probe: probe, nativeAccepted: false)
+        #expect(!denied && store.messages.map(\.id) == ids && store.visibleWindowStart == start)
+        #expect(!store.isPagingOlder && probe.stock == 0)
+        #expect(try source.isCurrent(opening: opening, currentScope: scope))
+    }
+
     @MainActor
     private final class GateProbe {
         var authorized = 0
@@ -211,7 +304,7 @@ struct PassiveOrdinaryNavigationSourceTests {
         a.count == b.count && zip(a, b).allSatisfy { $0.0.utf8.elementsEqual($0.1.utf8) }
     }
 
-    private func fixture(inert: Bool = false) throws -> (DatabaseManager, DatabaseBridge, PassiveVisualHistorySource,
+    private func fixture(inert: Bool = false, lastReplyCount: Int = 80) throws -> (DatabaseManager, DatabaseBridge, PassiveVisualHistorySource,
                                       PassiveVisualHistoryScope, [String]) {
         let db = DatabaseManager.createInMemory()
         try #require(db.isInMemory)
@@ -226,11 +319,11 @@ struct PassiveOrdinaryNavigationSourceTests {
             let request = "u\(i)"
             try db.insertMessage(id: request, sessionId: chat, role: "user", content: inert ? "" : "question")
             var ids = [request]
-            let replyCount = i == 12 ? 80 : (i == 10 ? 0 : 2)
+            let replyCount = i == 12 ? lastReplyCount : (i == 10 ? 0 : 2)
             for j in 0..<replyCount {
                 let reply = "\(request)-a\(j)"
                 let stopped = i == 9 && j == 1
-                let unfinished = i == 12 && j == 79
+                let unfinished = i == 12 && j == lastReplyCount - 1
                 try db.insertMessage(id: reply, sessionId: chat, role: "assistant",
                     content: inert ? "" : (i == 8 && j == 1 ? "synthetic failure" : "saved answer"),
                     reasoning: inert ? "Synthetic inert reasoning" : (unfinished ? "unfinished saved reasoning" : nil),

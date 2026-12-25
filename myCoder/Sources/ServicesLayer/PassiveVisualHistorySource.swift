@@ -75,6 +75,13 @@ package final class PassiveVisualHistorySource: Sendable {
         fileprivate let sourceID: UUID
     }
 
+    /// Same persisted interval with a newly verified current presentation revision.
+    /// This remains metadata only; native navigation must authorize its own move.
+    package struct OrdinaryContinuation: Sendable {
+        package let opening: Opening
+        package let plan: PassiveVisualHistoryOrdinaryNavigationPlan
+    }
+
     package let sceneID: UUID
     private let bridge: DatabaseBridge
     private let sourceID = UUID()
@@ -213,6 +220,28 @@ package final class PassiveVisualHistorySource: Sendable {
             residentSuffix: residentSuffix, residentWindowStart: residentWindowStart, rowLimit: rowLimit)
     }
 
+    /// - Input: prior opening and issued page, exact same visit and actual newly advanced raw keys.
+    /// - Output: current revision-bound opening and another bounded adjacent plan, or nil.
+    /// - What: only an exact previously proven full sequence can advance the
+    ///   stored frontier; no new history COUNT, owner switch or body reread.
+    /// - Dependencies: bound source instance, exact visit, prepared write epoch.
+    package func resumeOrdinaryNavigation(opening: Opening, currentScope: PassiveVisualHistoryScope,
+                                           previousReceipt: PassiveVisualHistoryOrdinaryNavigationReceipt,
+                                           residentSuffix: [PassiveVisualHistoryResidentKey],
+                                           residentWindowStart: Int, rowLimit: Int = 40)
+        throws -> OrdinaryContinuation? {
+        let stable = PassiveVisualHistoryScope(owner: currentScope.owner, projectRoot: currentScope.projectRoot,
+            sessionDirectory: currentScope.sessionDirectory, hydrationVisitID: currentScope.hydrationVisitID,
+            sourceRevision: opening.scope.sourceRevision)
+        guard matches(opening: opening, currentScope: stable),
+              let plan = try bridge.db.continuePassiveVisualHistoryOrdinaryNavigation(interval: opening.interval,
+                previousReceipt: previousReceipt, residentSuffix: residentSuffix,
+                residentWindowStart: residentWindowStart, rowLimit: rowLimit),
+              bridge.db.startupReadReceipt == opening.interval.generation else { return nil }
+        let current = Opening(scope: currentScope, interval: opening.interval, sourceID: sourceID)
+        return .init(opening: current, plan: plan)
+    }
+
     /// - Input: actual local prepared page, exact current raw feed and ordinary navigation receipt.
     /// - Output: true only for the unchanged source/owner and exact preceding rows.
     /// - What: a separately validated native and user-navigation gate must still
@@ -223,8 +252,8 @@ package final class PassiveVisualHistorySource: Sendable {
                                                 currentResident: [Message], prepared: PreparedOlderPage,
                                                 currentWindowStart: Int?) throws -> Bool {
         guard matches(opening: opening, currentScope: currentScope),
-              (1...130).contains(currentResident.count), prepared.fresh.count == receipt.rowCount,
-              prepared.fresh.count <= 130 - currentResident.count,
+              !currentResident.isEmpty, (1...40).contains(prepared.fresh.count),
+              prepared.fresh.count == receipt.rowCount,
               currentResident.allSatisfy({ !$0.isStreaming && $0.pendingApprovalID == nil && $0.pendingApprovals.isEmpty }),
               prepared.fresh.allSatisfy({ !$0.isStreaming }) else { return false }
         return try bridge.db.authorizesPassiveVisualHistoryOrdinaryNavigation(interval: opening.interval, receipt: receipt,

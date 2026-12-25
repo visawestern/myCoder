@@ -140,6 +140,36 @@ enum PassiveVisualHistorySQL {
             FROM messages WHERE session_id = ? COLLATE BINARY
             ORDER BY created_at DESC, rowid DESC LIMIT ?
             """, [sessionID, Int64(count)]))
+        return decodeResidentPositions(rows, count: count)
+    }
+
+    /// - Input: exact previously verified first resident key and bounded count (including it).
+    /// - Output: ascending adjacent metadata keys ending at that exact current position.
+    /// - What: indexed keyset scan of at most 41 rows; no COUNT, OFFSET,
+    ///   earlier resident bodies, part data or unbounded previous key scan.
+    /// - Dependencies: exact tuple order, strict key/role decoder.
+    static func residentPredecessors(_ connection: Connection, sessionID: String,
+                                     through anchor: LocalDisplayHistoryPosition, count: Int)
+        throws -> [ResidentPosition]? {
+        guard (1...41).contains(count), isIdentifier(anchor.id) else { return nil }
+        let rows = try SQLiteSafeQuery.rows(try connection.prepare("""
+            SELECT \(positionColumns),
+                   CASE WHEN typeof(role) = 'text' AND length(CAST(role AS BLOB)) <= 32
+                        THEN CAST(role AS BLOB) END
+            FROM messages WHERE session_id = ? COLLATE BINARY
+              AND (created_at, rowid) <= (?, ?)
+            ORDER BY created_at DESC, rowid DESC LIMIT ?
+            """, [sessionID, anchor.createdAt, anchor.rowID, Int64(count)]))
+        guard let decoded = decodeResidentPositions(rows, count: count),
+              let last = decoded.last, exactPosition(last.position, anchor) else { return nil }
+        return decoded
+    }
+
+    /// - Input: descending bounded actual SQLite metadata rows and required row count.
+    /// - Output: strict ascending positions/keys or nil.
+    /// - What: identical decoder for initial full-tail proof and keyset continuation.
+    /// - Dependencies: decodePosition, strictText and total tuple ordering.
+    private static func decodeResidentPositions(_ rows: [[Binding?]], count: Int) -> [ResidentPosition]? {
         let decoded = rows.compactMap { row -> ResidentPosition? in
             guard row.count == 4, let position = decodePosition(Array(row.prefix(3))),
                   let role = strictText(row[3]), ["user", "assistant", "system"].contains(role) else { return nil }

@@ -14,10 +14,20 @@ package enum PassiveVisualHistoryOrdinaryNavigationPlan: Sendable {
 /// must return the exact actual rows before the caller's native admission.
 package struct PassiveVisualHistoryOrdinaryNavigationReceipt: Sendable {
     let exact: PassiveVisualHistoryAdjacentPrefixReceipt
+    let continuationFirst: LocalDisplayHistoryPosition
 
     package var rowCount: Int { exact.rowCount }
     package var residentWindowStart: Int { exact.residentWindowStart }
     package var predecessorIDs: [String] { exact.prefix.map(\.id) }
+
+    /// - Input: exact actual raw keys and their current absolute window start.
+    /// - Output: true only for the full immutable resident suffix of this issued receipt.
+    /// - What: local guard, not permission to apply or proof of current DB epoch.
+    /// - Dependencies: byte-exact resident keys and start.
+    package func matchesResidentSuffix(_ keys: [PassiveVisualHistoryResidentKey],
+                                       windowStart: Int) -> Bool {
+        windowStart == exact.residentWindowStart && keys == exact.residentSuffix
+    }
 }
 
 extension DatabaseManager {
@@ -62,7 +72,62 @@ extension DatabaseManager {
             let exact = PassiveVisualHistoryAdjacentPrefixReceipt(intervalID: interval.intervalID,
                 residentSuffix: residentSuffix, prefix: prefix, residentWindowStart: residentWindowStart,
                 expectedHasMore: residentWindowStart > count)
-            return .preceding(.init(exact: exact))
+            return .preceding(.init(exact: exact, continuationFirst: first))
+        }
+    }
+
+    /// - Input: exact prior issued page, actual current full raw keys and absolute window start.
+    /// - Output: next contiguous metadata-only predecessor or exact latest-ten completion.
+    /// - What: continue only the previously proven immutable sequence after
+    ///   its full page appears in the actual resident feed. Keep each SQL read
+    ///   to 40 new keys and the one existing anchor; no count or body reread.
+    /// - Dependencies: prior opaque receipt, same DB epoch, indexed frontier.
+    package func continuePassiveVisualHistoryOrdinaryNavigation(
+        interval: PassiveVisualHistoryInterval, previousReceipt: PassiveVisualHistoryOrdinaryNavigationReceipt,
+        residentSuffix: [PassiveVisualHistoryResidentKey], residentWindowStart: Int, rowLimit: Int = 40
+    ) throws -> PassiveVisualHistoryOrdinaryNavigationPlan? {
+        let previous = previousReceipt.exact
+        let anchor = previousReceipt.continuationFirst
+        guard previous.intervalID == interval.intervalID, (1...40).contains(rowLimit),
+              (1...40).contains(previous.rowCount), previous.residentWindowStart >= previous.rowCount,
+              residentWindowStart == previous.residentWindowStart - previous.rowCount,
+              residentSuffix.count >= previous.rowCount,
+              residentSuffix.count - previous.rowCount == previous.residentSuffix.count,
+              residentSuffix.prefix(previous.rowCount).elementsEqual(previous.prefix),
+              residentSuffix.dropFirst(previous.rowCount).elementsEqual(previous.residentSuffix),
+              interval.rowCount >= residentSuffix.count, let first = residentSuffix.first,
+              first.id.utf8.elementsEqual(anchor.id.utf8),
+              let lower = interval.lower, let upper = interval.upper,
+              PassiveVisualHistorySQL.inRange(anchor, lower: lower, upper: upper) else { return nil }
+        let missing = interval.rowCount - residentSuffix.count
+        let count = min(rowLimit, missing)
+        guard residentWindowStart >= count else { return nil }
+        return try withPassiveVisualSnapshot(generation: interval.generation, requiredStamp: interval.readStamp) {
+            connection, _ in
+            guard try PassiveVisualHistorySQL.ownsSession(connection, sessionID: interval.sessionID,
+                projectRoot: interval.projectRoot, directory: interval.sessionDirectory),
+                let adjacent = try PassiveVisualHistorySQL.residentPredecessors(connection,
+                    sessionID: interval.sessionID, through: anchor, count: count + 1),
+                let existing = adjacent.last, existing.key == first,
+                PassiveVisualHistorySQL.exactPosition(existing.position, anchor) else { return nil }
+            if count == 0 {
+                guard PassiveVisualHistorySQL.exactPosition(anchor, lower) else { return nil }
+                return .complete(firstLatestTenResidentIndex: 0)
+            }
+            guard let next = adjacent.first?.position,
+                  PassiveVisualHistorySQL.inRange(next, lower: lower, upper: upper),
+                  (count == missing) == PassiveVisualHistorySQL.exactPosition(next, lower) else { return nil }
+            let prefix = adjacent.dropLast().map(\.key)
+            // The canonical UI still uses String-keyed dictionaries. Reject
+            // alias or exact duplicate prefixes before any handoff. The
+            // preceding proof already established the resident IDs are unique.
+            var ids = Set(residentSuffix.map(\.id))
+            guard ids.count == residentSuffix.count,
+                  prefix.allSatisfy({ ids.insert($0.id).inserted }) else { return nil }
+            let exact = PassiveVisualHistoryAdjacentPrefixReceipt(intervalID: interval.intervalID,
+                residentSuffix: residentSuffix, prefix: prefix, residentWindowStart: residentWindowStart,
+                expectedHasMore: residentWindowStart > count)
+            return .preceding(.init(exact: exact, continuationFirst: next))
         }
     }
 

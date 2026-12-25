@@ -125,8 +125,9 @@ extension MessageStore {
 
     /// - Input: explicit local page request and exact current canonical feed.
     /// - Output: true only while this is the same passive, owned visible visit.
-    /// - What: only an issued ordinary navigation receipt may use the bounded
-    ///   combined 130-row window. The prior inline path and stock path retain their limits.
+    /// - What: only an issued ordinary navigation receipt may verify an
+    ///   arbitrary exact resident suffix with one bounded page. The prior
+    ///   inline and stock paths retain their original limits.
     /// - Dependencies: bridge, hydration visit, protected history and exact receipt.
     @MainActor
     private func canAuthorizeExplicitOlderPage(sessionId: String, visit: UUID,
@@ -140,8 +141,9 @@ extension MessageStore {
               !hasUnsavedHistoryChanges, protectedHistoryIDs(sessionID: sessionId).isEmpty else { return false }
         let residentCount = feed.messages.count
         if let ordinaryReceipt {
-            return (1...130).contains(residentCount) && pageSize <= 130 - residentCount
-                && pageSize == ordinaryReceipt.rowCount && start == ordinaryReceipt.residentWindowStart
+            return residentCount > 0 && pageSize == ordinaryReceipt.rowCount
+                && ordinaryReceipt.matchesResidentSuffix(PassiveVisualHistorySource.residentKeys(feed.messages),
+                                                         windowStart: start)
         }
         return (1...60).contains(residentCount)
     }
