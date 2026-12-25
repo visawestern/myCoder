@@ -465,7 +465,9 @@ package struct ModelRoutingPanel: View {
     // MARK: - Journal
 
     private var journalSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let selectedChat = sessionID
+        let count = RoutingJournalTimelinePresentation.count(sessionID: selectedChat, entries: appState.modelRouteJournal)
+        return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
                 Button {
                     showsJournal.toggle()
@@ -473,7 +475,7 @@ package struct ModelRoutingPanel: View {
                     HStack(spacing: 4) {
                         Image(systemName: showsJournal ? "chevron.down" : "chevron.right")
                             .interfaceFont(size: 8, weight: .semibold)
-                        Text(L.t("Routing journal (%d)", appState.modelRouteJournal.count))
+                        Text(L.t("Routing journal (%d)", count))
                             .interfaceFont(size: 10, weight: .semibold)
                     }
                     .foregroundColor(Color.mimo.textMuted)
@@ -481,7 +483,7 @@ package struct ModelRoutingPanel: View {
                 .buttonStyle(HandCursorButtonStyle())
                 RoutingInfoButton(topic: .journal)
                 Spacer()
-                if showsJournal && !appState.modelRouteJournal.isEmpty {
+                if showsJournal && count > 0 {
                     Button(L.t("Clear")) {
                         if let sessionID { appState.modelRouteJournalStore.clear(sessionID: sessionID) }
                         appState.modelRouteJournal = []
@@ -491,45 +493,39 @@ package struct ModelRoutingPanel: View {
                 }
             }
             if showsJournal {
-                journalList
+                journalList(sessionID: selectedChat, count: count)
             }
         }
     }
 
-    private var journalList: some View {
-        let names = snapshot?.providerNames ?? [:]
-        return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 3) {
-                ForEach(appState.modelRouteJournal, id: \.id) { entry in
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 4) {
-                            Image(systemName: entry.isCompleted ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                .interfaceFont(size: 8)
-                                .foregroundColor(entry.isCompleted ? .green : .red)
-                            Text(L.t(entry.role.displayName) + " · "
-                                 + ModelRoutingPanelLogic.assignmentLabel(entry.assignment, names: names))
-                                .interfaceFont(size: 9)
-                                .foregroundColor(Color.mimo.textSecondary)
-                                .lineLimit(1)
-                            Spacer()
-                            if let usage = entry.usage,
-                               (usage.inputTokens ?? 0) > 0 || (usage.outputTokens ?? 0) > 0 {
-                                Text("↓\(usage.inputTokens ?? 0) ↑\(usage.outputTokens ?? 0)")
-                                    .interfaceFont(size: 8)
-                                    .foregroundColor(Color.mimo.textMuted)
-                            }
-                        }
-                        if let error = entry.error {
-                            Text(error)
-                                .interfaceFont(size: 9)
-                                .foregroundColor(.red)
-                                .lineLimit(2)
-                                .help(error)
-                        }
+    /// - Input: actual selected chat and exact count from the existing snapshot.
+    /// - Output: bounded read-only timeline in recorded order.
+    /// - What: no new storage read, result-body projection or routing action.
+    /// - Dependencies: RoutingJournalTimelinePresentation.
+    private func journalList(sessionID: String?, count: Int) -> some View {
+        let rows = RoutingJournalTimelinePresentation.rows(sessionID: sessionID, entries: appState.modelRouteJournal)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(L.t("Recorded route roles and assignments are not independent proof of work or review."))
+                .interfaceFont(size: 9)
+                .foregroundColor(Color.mimo.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            if rows.isEmpty {
+                Text(L.t("No route records for this chat"))
+                    .interfaceFont(size: 10)
+                    .foregroundColor(Color.mimo.textMuted)
+            } else {
+                if count > rows.count {
+                    Text(L.t("Showing latest %d records", rows.count))
+                        .interfaceFont(size: 9)
+                        .foregroundColor(Color.mimo.textMuted)
+                }
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 3) {
+                        ForEach(rows) { entry in RoutingJournalTimelineRow(entry: entry) }
                     }
                 }
+                .frame(maxHeight: 220)
             }
         }
-        .frame(maxHeight: 160)
     }
 }

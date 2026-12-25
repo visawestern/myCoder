@@ -138,7 +138,8 @@ package struct SkillCatalogReferenceView: View {
         browser = nil
         unavailable = true
         guard let decoded = SkillCatalogReferenceBundleLogic.read(AgentResourceCatalog.catalogBundle) else { return }
-        let inventory = SkillCatalogManualInventory(skills: decoded.skills, updatedAt: decoded.updatedAt)
+        let inventory = SkillCatalogManualInventory(skills: decoded.skills, updatedAt: decoded.updatedAt,
+                                                    referenceHistory: decoded.referenceHistory)
         browser = SkillCatalogManualBrowseState(inventory: inventory)
         unavailable = false
     }

@@ -1,7 +1,7 @@
 import Foundation
 import MyCoderStorage
 
-/// Declared catalog fields only; neither field establishes compatibility or verification.
+/// Declared catalog fields only; none establishes compatibility or verification.
 package struct SkillCatalogDeclaredProvenance: Equatable {
     package let version: String?
     package let declaredSource: String?
@@ -22,7 +22,7 @@ package enum SkillCatalogManualBrowseLogic {
 
     /// - Input: catalog records, user's typed query and optional exact category.
     /// - Output: matching records in catalog order (no ranking or compatibility inference).
-    /// - What: filters descriptive metadata in response to user-supplied browse input only.
+    /// - What: filters descriptive metadata and declared requirements as literal browse text only.
     /// - Dependencies: provenance, nonEmpty.
     package static func filter(_ skills: [CatalogSkillItem], query: String,
                                category: String?) -> [CatalogSkillItem] {
@@ -33,6 +33,7 @@ package enum SkillCatalogManualBrowseLogic {
             let declared = provenance(for: skill)
             let fields = [skill.id, skill.name, skill.description, skill.category,
                           declared.version ?? "", declared.declaredSource ?? ""]
+                + (declared.declaredRequirements ?? [])
             return matchesWords(words, fields: fields)
         }
     }
@@ -61,7 +62,7 @@ package enum SkillCatalogManualBrowseLogic {
     /// - Output: nil for an absent/invalid declaration; explicit empty stays empty.
     /// - What: trims labels without inferring platform compatibility or probing a dependency.
     /// - Dependencies: nonEmpty.
-    private static func declaredRequirements(_ values: [String]?) -> [String]? {
+    package static func declaredRequirements(_ values: [String]?) -> [String]? {
         guard let values else { return nil }
         let labels = values.compactMap { nonEmpty($0) }
         return labels.count == values.count ? labels : nil
@@ -86,6 +87,7 @@ package struct SkillCatalogReferenceCard: Equatable, Identifiable {
     package let description: String
     package let category: String?
     package let provenance: SkillCatalogDeclaredProvenance
+    package let referenceArchive: SkillCatalogReferenceArchive
 }
 
 /// A manual filter of declared version text only, not compatibility or recency.
@@ -165,12 +167,14 @@ package struct SkillCatalogManualInventory {
     package let invalidCount: Int
     private let validCards: [SkillCatalogReferenceCard]
 
-    /// - Input: decoded bundle records and the declared catalog update date.
+    /// - Input: decoded bundle records, declared catalog date and optional reference history.
     /// - Output: stable ordered cards and the count excluded for invalid or ambiguous identities.
     /// - What: excludes blank IDs/names and every conflicting duplicate ID.
     ///   Blank category, version, source or invalid requirements remain unknown.
     /// - Dependencies: SkillCatalogManualBrowseLogic metadata projection.
-    package init(skills: [CatalogSkillItem], updatedAt: String? = nil) {
+    package init(skills: [CatalogSkillItem], updatedAt: String? = nil,
+                 referenceHistory: SkillCatalogReferenceHistoryInput = .unrecorded) {
+        let history = SkillCatalogReferenceHistoryIndex(referenceHistory)
         var counts: [String: Int] = [:]
         for skill in skills {
             if let id = SkillCatalogManualBrowseLogic.nonEmpty(skill.id) {
@@ -183,7 +187,8 @@ package struct SkillCatalogManualInventory {
             return SkillCatalogReferenceCard(
                 id: id, name: name, description: item.description,
                 category: SkillCatalogManualBrowseLogic.nonEmpty(item.category),
-                provenance: SkillCatalogManualBrowseLogic.provenance(for: item)
+                provenance: SkillCatalogManualBrowseLogic.provenance(for: item),
+                referenceArchive: history.archive(for: item, normalizedID: id)
             )
         }
         validCards = cards
@@ -256,6 +261,7 @@ package struct SkillCatalogManualInventory {
         guard !words.isEmpty else { return true }
         let fields = [card.id, card.name, card.description, card.category ?? "",
                       card.provenance.version ?? "", card.provenance.declaredSource ?? ""]
+            + (card.provenance.declaredRequirements ?? [])
         return SkillCatalogManualBrowseLogic.matchesWords(words, fields: fields)
     }
 }
@@ -337,8 +343,8 @@ package enum SkillCatalogReferenceBundleLogic {
     /// - Output: decoded local catalog, nil when the named resource is unavailable.
     /// - What: permits the flattened resource or Catalog subdirectory in this
     ///   bundle only, rejecting paths resolving outside of its resource root.
-    /// - Dependencies: Bundle URLs, Data(contentsOf:), AgentResourceCatalog.load(from:).
-    package static func read(_ bundle: Bundle) -> AgentResourceCatalogDocument? {
+    /// - Dependencies: Bundle URLs, Data(contentsOf:), SkillCatalogReferenceDocument.decode.
+    package static func read(_ bundle: Bundle) -> SkillCatalogReferenceDocument? {
         guard let root = bundle.resourceURL?.standardizedFileURL.resolvingSymlinksInPath(),
               let file = bundle.url(forResource: "agent_resource_catalog", withExtension: "json")
                   ?? bundle.url(forResource: "agent_resource_catalog", withExtension: "json",
@@ -348,7 +354,7 @@ package enum SkillCatalogReferenceBundleLogic {
         guard root.isFileURL, resolved.isFileURL,
               resolved.path.hasPrefix(rootPath) else { return nil }
         do {
-            return try AgentResourceCatalog.load(from: Data(contentsOf: resolved))
+            return try SkillCatalogReferenceDocument.decode(Data(contentsOf: resolved))
         } catch {
             // The calling reference view displays an explicit unavailable state.
             // Do not log paths or return a fabricated empty catalog.

@@ -84,6 +84,7 @@ package struct SkillCatalogReferenceCardContent: View {
                 label: SkillCatalogReferenceMetadataDisplay.declaredRequirements(card.provenance, language: language),
                 color: palette.textMuted
             )
+            SkillCatalogReferenceHistoryContent(card: card, language: language, palette: palette)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)

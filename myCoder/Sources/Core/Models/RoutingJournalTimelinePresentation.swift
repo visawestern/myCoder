@@ -1,0 +1,115 @@
+import Foundation
+
+/// Bounded read-only presentation of the existing routing journal. Recorded
+/// node roles and assignment IDs are not independent proof of work or review.
+package enum RoutingJournalTimelinePresentation {
+    package enum Outcome: Equatable, Sendable {
+        case completionRecorded
+        case errorRecorded
+        case noTerminalRecord
+    }
+
+    package struct Row: Identifiable, Equatable, Sendable {
+        package let id: Int
+        package let role: ModelRole
+        package let providerID: String?
+        package let modelID: String?
+        package let startUTC: String?
+        package let finishUTC: String?
+        package let recordedIntervalSeconds: Double?
+        package let outcome: Outcome
+        package let inputTokens: Int?
+        package let outputTokens: Int?
+        package let errorReason: String?
+        package let reasonOmitted: Bool
+    }
+
+    /// - Input: selected chat ID and already supplied local routing journal.
+    /// - Output: exact selected-chat count, even with stale/mixed entries.
+    /// - What: never queries storage, never treats a missing owner as this chat.
+    /// - Dependencies: byte-exact persisted owner.
+    package static func count(sessionID: String?, entries: [TurnRouteJournalEntry]) -> Int {
+        guard let sessionID, !sessionID.isEmpty else { return 0 }
+        return entries.reduce(0) { count, entry in count + (belongs(entry, to: sessionID) ? 1 : 0) }
+    }
+
+    /// - Input: selected chat ID and already supplied routing journal in recorded order.
+    /// - Output: bounded metadata rows, preserving arrival order and duplicate record IDs.
+    /// - What: no result, raw response, input artifact or model parameter is projected.
+    /// - Dependencies: exact owner, stored dates/outcomes and established error redaction.
+    package static func rows(sessionID: String?, entries: [TurnRouteJournalEntry]) -> [Row] {
+        guard let sessionID, !sessionID.isEmpty else { return [] }
+        var positions: [Int] = []
+        // The durable journal itself keeps 50 entries. Cap a malformed larger
+        // snapshot to its latest entries, then preserve their recorded order.
+        for index in entries.indices.reversed() where belongs(entries[index], to: sessionID) {
+            positions.append(index)
+            if positions.count == 50 { break }
+        }
+        return positions.reversed().map { row(entries[$0], ordinal: $0) }
+    }
+
+    /// - Input: stored journal record and selected exact chat ID.
+    /// - Output: true only for the same persisted owner bytes.
+    /// - What: a canonical-equivalent Unicode alias is not permission to display.
+    /// - Dependencies: String.UTF8View.
+    private static func belongs(_ entry: TurnRouteJournalEntry, to sessionID: String) -> Bool {
+        entry.sessionID?.utf8.elementsEqual(sessionID.utf8) == true
+    }
+
+    /// - Input: one selected stored record and its original position.
+    /// - Output: passive printable metadata with explicit uncertain values.
+    /// - What: records terminal/error status, not success of an external task.
+    /// - Dependencies: recorded dates, outcome and bounded error display.
+    private static func row(_ entry: TurnRouteJournalEntry, ordinal: Int) -> Row {
+        let start = utc(entry.startedAt)
+        let finish = entry.finishedAt.flatMap(utc)
+        let interval = entry.finishedAt.map { $0.timeIntervalSince(entry.startedAt) }
+        let elapsed = interval.flatMap { start != nil && finish != nil && $0.isFinite && $0 >= 0 ? $0 : nil }
+        let reason = boundedReason(entry.error)
+        let outcome: Outcome = entry.error != nil ? .errorRecorded
+            : entry.finishedAt != nil ? .completionRecorded : .noTerminalRecord
+        return Row(id: ordinal, role: entry.role,
+            providerID: identifier(entry.assignment.providerID), modelID: identifier(entry.assignment.modelID),
+            startUTC: start, finishUTC: finish, recordedIntervalSeconds: elapsed,
+            outcome: outcome, inputTokens: validCount(entry.usage?.inputTokens),
+            outputTokens: validCount(entry.usage?.outputTokens),
+            errorReason: reason.text, reasonOmitted: reason.omitted)
+    }
+
+    /// - Input: stored date. - Output: ISO 8601 UTC or unknown.
+    /// - What: no substitute wall clock, no fabricated timestamp.
+    /// - Dependencies: Foundation Date formatter.
+    private static func utc(_ date: Date) -> String? {
+        guard (-62_135_596_800.0...253_402_300_799.0).contains(date.timeIntervalSince1970) else { return nil }
+        return Date.ISO8601FormatStyle(timeZone: .gmt).format(date)
+    }
+
+    /// - Input: stored identifier. - Output: bounded printable ID or unknown.
+    /// - What: does not expose stored request parameters or infer current provider names.
+    /// - Dependencies: UTF8 and control-character checks.
+    private static func identifier(_ id: String) -> String? {
+        guard !id.isEmpty, id.utf8.count <= 256,
+              !id.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { return nil }
+        return SecretRedactor.redact(id)
+    }
+
+    /// - Input: recorded optional token usage. - Output: nonnegative count or unknown.
+    /// - What: missing/invalid counts do not become zero.
+    /// - Dependencies: optional scalar.
+    private static func validCount(_ value: Int?) -> Int? {
+        value.flatMap { $0 >= 0 ? $0 : nil }
+    }
+
+    /// - Input: selected stored error reason, if any.
+    /// - Output: bounded redacted reason plus explicit omission indicator.
+    /// - What: never displays oversized payloads or unsanitized help text.
+    /// - Dependencies: existing SecretRedactor.
+    private static func boundedReason(_ error: String?) -> (text: String?, omitted: Bool) {
+        guard let error, !error.isEmpty else { return (nil, false) }
+        guard error.utf8.count <= 4_096 else { return (nil, true) }
+        let redacted = SecretRedactor.redact(error)
+        guard redacted.count > 512 else { return (redacted, false) }
+        return (String(redacted.prefix(512)) + "…", true)
+    }
+}

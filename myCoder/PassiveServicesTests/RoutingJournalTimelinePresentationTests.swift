@@ -1,0 +1,119 @@
+import Foundation
+import Testing
+import MyCoderCore
+
+@Suite("Selected-chat routing timeline metadata")
+struct RoutingJournalTimelinePresentationTests {
+    private let start = Date(timeIntervalSince1970: 1_704_067_200)
+
+    @Test("Only exact selected records appear in arrival order, even with duplicate IDs")
+    func exactOwner() {
+        let session = "chat-é"
+        let alias = "chat-e\u{301}"
+        let entries = [
+            record(session: session, role: .review, date: start.addingTimeInterval(10)),
+            record(session: alias, role: .correction, date: start),
+            record(session: nil, role: .research, date: start),
+            record(session: session, role: .execution, date: start)
+        ]
+        let rows = RoutingJournalTimelinePresentation.rows(sessionID: session, entries: entries)
+        #expect(rows.map(\.id) == [0, 3])
+        #expect(rows.map(\.role) == [.review, .execution])
+        #expect(rows.map(\.startUTC) == ["2024-01-01T00:00:10Z", "2024-01-01T00:00:00Z"])
+        #expect(RoutingJournalTimelinePresentation.count(sessionID: session, entries: entries) == 2)
+        #expect(RoutingJournalTimelinePresentation.rows(sessionID: nil, entries: entries).isEmpty)
+        #expect(RoutingJournalTimelinePresentation.count(sessionID: "", entries: entries) == 0)
+    }
+
+    @Test("Stored UTC and recorded wall interval distinguish invalid times and terminal states")
+    func actualRecordedFacts() throws {
+        let entries = [
+            record(session: "chat", role: .execution, date: start, finish: start.addingTimeInterval(2.5)),
+            record(session: "chat", role: .review, date: start, finish: start.addingTimeInterval(-2), error: "Failed"),
+            record(session: "chat", role: .planning, date: start),
+            record(session: "chat", role: .correction, date: Date(timeIntervalSince1970: .infinity), finish: start)
+        ]
+        let rows = RoutingJournalTimelinePresentation.rows(sessionID: "chat", entries: entries)
+        try #require(rows.count == 4)
+        #expect(rows[0].startUTC == "2024-01-01T00:00:00Z")
+        #expect(rows[0].finishUTC == "2024-01-01T00:00:02Z")
+        #expect(rows[0].recordedIntervalSeconds == 2.5 && rows[0].outcome == .completionRecorded)
+        #expect(rows[1].recordedIntervalSeconds == nil && rows[1].outcome == .errorRecorded)
+        #expect(rows[1].errorReason == "Failed")
+        #expect(rows[2].finishUTC == nil && rows[2].outcome == .noTerminalRecord)
+        #expect(rows[3].startUTC == nil && rows[3].recordedIntervalSeconds == nil)
+    }
+
+    @Test("Unknown usage stays unknown; bounded reason cannot expose raw stored payloads")
+    func boundedFacts() throws {
+        let secret = "sk-fictional-test-value1234"
+        let entries = [
+            record(session: "chat", role: .execution, date: start, error: "Rejected Bearer " + secret,
+                   usage: .init(inputTokens: 0, outputTokens: nil)),
+            record(session: "chat", role: .review, date: start, error: String(repeating: "payload", count: 1_000),
+                   usage: .init(inputTokens: -1, outputTokens: 17))
+        ]
+        let rows = RoutingJournalTimelinePresentation.rows(sessionID: "chat", entries: entries)
+        try #require(rows.count == 2)
+        #expect(rows[0].inputTokens == 0 && rows[0].outputTokens == nil)
+        let reason = try #require(rows[0].errorReason)
+        #expect(!reason.contains(secret) && reason.contains("[masked]"))
+        #expect(rows[1].inputTokens == nil && rows[1].outputTokens == 17)
+        #expect(rows[1].errorReason == nil && rows[1].reasonOmitted)
+        #expect(rows[0].modelID == "model" && rows[0].providerID == "provider")
+        #expect(!String(describing: rows).contains("RAW-PAYLOAD"))
+    }
+
+    @Test("Malformed oversized supplied journal remains bounded")
+    func boundedJournal() {
+        let entries = (0..<70).map { _ in record(session: "chat", role: .execution, date: start) }
+        let rows = RoutingJournalTimelinePresentation.rows(sessionID: "chat", entries: entries)
+        #expect(rows.count == 50 && rows.first?.id == 20 && rows.last?.id == 69)
+        #expect(RoutingJournalTimelinePresentation.count(sessionID: "chat", entries: entries) == 70)
+    }
+
+    @Test("Recorded errors and exact chat ownership survive journal coding and reselect")
+    func persistedShapeRoundtrip() throws {
+        let original = [
+            record(session: "A", role: .execution, date: start, finish: start.addingTimeInterval(3),
+                   error: "Synthetic step failed"),
+            record(session: "B", role: .review, date: start.addingTimeInterval(8)),
+            record(session: "A", role: .correction, date: start.addingTimeInterval(10),
+                   finish: start.addingTimeInterval(12))
+        ]
+        let encoded = try JSONEncoder().encode(original)
+        let restored = try JSONDecoder().decode([TurnRouteJournalEntry].self, from: encoded)
+        let firstA = RoutingJournalTimelinePresentation.rows(sessionID: "A", entries: original)
+        let reopenedA = RoutingJournalTimelinePresentation.rows(sessionID: "A", entries: restored)
+        let reopenedB = RoutingJournalTimelinePresentation.rows(sessionID: "B", entries: restored)
+        #expect(restored == original && firstA == reopenedA)
+        #expect(reopenedA.map(\.outcome) == [.errorRecorded, .completionRecorded])
+        #expect(reopenedA.first?.errorReason == "Synthetic step failed")
+        #expect(reopenedA.first?.recordedIntervalSeconds == 3)
+        #expect(reopenedB.map(\.role) == [.review] && reopenedB.first?.outcome == .noTerminalRecord)
+        #expect(RoutingJournalTimelinePresentation.rows(sessionID: "A", entries: restored) == reopenedA)
+    }
+
+    @Test("Terminal route metadata is not evidence of a provider response")
+    func terminalRecordWithoutResponse() throws {
+        let note = TurnRouteJournalEntry(id: "route-note", sessionID: "chat", role: .execution,
+            assignment: .init(providerID: "provider", modelID: "model"), startedAt: start,
+            finishedAt: start, inputArtifacts: [])
+        let rows = RoutingJournalTimelinePresentation.rows(sessionID: "chat", entries: [note])
+        let row = try #require(rows.first)
+        #expect(row.outcome == .completionRecorded)
+        #expect(row.inputTokens == nil && row.outputTokens == nil)
+        #expect(row.errorReason == nil && row.recordedIntervalSeconds == 0)
+    }
+
+    /// - Input: synthetic stored fields. - Output: isolated routing journal record.
+    /// - What: no persistence, model call or real credentials.
+    /// - Dependencies: Core value types.
+    private func record(session: String?, role: ModelRole, date: Date, finish: Date? = nil,
+                        error: String? = nil, usage: ModelRoleUsage? = nil) -> TurnRouteJournalEntry {
+        .init(id: "duplicate-id", sessionID: session, role: role,
+              assignment: .init(providerID: "provider", modelID: "model"), startedAt: date, finishedAt: finish,
+              inputArtifacts: ["RAW-PAYLOAD"], result: "RAW-PAYLOAD", usage: usage,
+              rawResponses: ["RAW-PAYLOAD"], error: error)
+    }
+}

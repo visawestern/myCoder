@@ -25,6 +25,17 @@ extension LocalizationRuntime {
         "Loading…": "Загрузка…",
         "What is this?": "Что это?",
         "Routing journal (%d)": "Журнал маршрута (%d)",
+        "Recorded route roles and assignments are not independent proof of work or review.":
+            "Записанные роли и назначения маршрута не являются независимым доказательством выполнения или ревью.",
+        "No route records for this chat": "Нет записей маршрута для этого чата",
+        "Showing latest %d records": "Показаны последние %d записей",
+        "Route completion recorded": "Завершение записано",
+        "Route error recorded": "Ошибка записана",
+        "No terminal route record": "Итог не записан",
+        "Recorded start (UTC)": "Записанное начало (UTC)",
+        "Recorded end (UTC)": "Записанное окончание (UTC)",
+        "Recorded wall interval": "Интервал между записанными датами",
+        "Part of the recorded error reason is omitted": "Часть записанной причины ошибки не показана",
         "Single model: every step uses the model chosen in the composer.":
             "Единая модель: все шаги идут на модель из панели ввода.",
         "Per-role routes: each step of the chain gets its own provider and model.":

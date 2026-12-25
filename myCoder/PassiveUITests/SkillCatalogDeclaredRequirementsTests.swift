@@ -42,6 +42,48 @@ struct SkillCatalogDeclaredRequirementsTests {
         #expect(catalog.skills[0].relatedMCPIDs == ["unrelated-fixture"])
     }
 
+    @Test("Manual requirement search follows exact page order, category and declared version")
+    func searchesDeclaredRequirementTextOnly() {
+        let records = (0..<205).map { index in
+            let requirements: [String]? = index < 203 ? ["Swift 6.2"] : (index == 203 ? ["Swift 6.2", "  "] : nil)
+            return CatalogSkillItem(id: "fixture-\(index)", name: "Reference", description: "Description",
+                                    category: index.isMultiple(of: 2) ? "A" : "B",
+                                    relatedMCPIds: ["unrelated-fixture"],
+                                    version: index.isMultiple(of: 3) ? "1.0" : "2.0",
+                                    dependencies: requirements)
+        }
+        let expected = (0..<203).map { "fixture-\($0)" }
+        var state = SkillCatalogManualBrowseState(inventory: SkillCatalogManualInventory(skills: records))
+        state.setQuery("  swift  6.2 ")
+        #expect(state.page.totalMatches == 203 && state.page.pageCount == 3)
+        #expect(state.page.cards.map(\.id) == Array(expected.prefix(100)))
+        #expect(SkillCatalogManualBrowseLogic.filter(records, query: "swift 6.2", category: nil).map(\.id)
+                == expected)
+
+        let oldRevision = state.revision
+        state.selectPage(2, presentedRevision: oldRevision)
+        #expect(state.page.cards.map(\.id) == Array(expected.suffix(3)))
+        state.setVersionFilter(.declared("1.0"))
+        #expect(state.page.pageIndex == 0 && state.page.totalMatches == 68)
+        state.setCategory("A")
+        let combined = (0..<203).filter { $0.isMultiple(of: 6) }.map { "fixture-\($0)" }
+        #expect(state.page.cards.map(\.id) == combined)
+        #expect(state.page.totalMatches == 34)
+        state.selectPage(2, presentedRevision: oldRevision)
+        #expect(state.page.pageIndex == 0 && state.page.cards.map(\.id) == combined)
+
+        // Unknown, malformed or unrelated management data is not searchable
+        // as a declared requirement or as inferred compatibility.
+        state.setVersionFilter(.all)
+        state.setCategory(nil)
+        state.setQuery("unrelated-fixture")
+        #expect(state.page.totalMatches == 0)
+        state.setQuery("not recorded")
+        #expect(state.page.totalMatches == 0)
+        state.setQuery("macOS")
+        #expect(state.page.totalMatches == 0)
+    }
+
     @Test("The actual visible label distinguishes three meanings in every configured language")
     func exactLocalizedLabels() throws {
         let items = [

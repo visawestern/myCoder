@@ -273,6 +273,10 @@ package enum AppLocalizationKey: String, CaseIterable {
     case locSkillCatalogCategory, locSkillCatalogUpdated, locSkillCatalogVersion, locSkillCatalogSource
     case locSkillCatalogNotRecorded, locSkillCatalogVerificationNotRecorded
     case locSkillCatalogDeclaredRequirements, locSkillCatalogNoneListed
+    case locSkillCatalogCompareVersions, locSkillCatalogNoOtherVersions, locSkillCatalogHistoryUnavailable
+    case locSkillCatalogCatalogEntry, locSkillCatalogFirstVersion, locSkillCatalogSecondVersion
+    case locSkillCatalogChooseVersion, locSkillCatalogChooseDistinctVersions, locSkillCatalogDeclaredAuthor
+    case locSkillCatalogDeclaredEditedAt, locSkillCatalogDeclaredVerifiedAt
     case locSkillCatalogReferenceOnly, locSkillCatalogReferenceDescription
     case locSkillCatalogMatches, locSkillCatalogNoMatches, locSkillCatalogReferenceUnavailable
     case locSkillCatalogPageRange, locSkillCatalogPreviousPage, locSkillCatalogNextPage, locSkillCatalogInvalidCards
