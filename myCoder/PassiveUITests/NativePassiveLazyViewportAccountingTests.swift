@@ -32,9 +32,33 @@ struct NativePassiveLazyViewportAccountingTests {
     }
 
     @MainActor
+    private final class WakeProbe {
+        struct Event {
+            let lease: PassiveChatRemountLedger.Lease?
+            let epoch: UInt64
+        }
+        private(set) var events: [Event] = []
+
+        func record(_ ledger: PassiveChatRemountLedger) {
+            events.append(.init(lease: ledger.activeLease, epoch: ledger.lazyViewportEpoch))
+        }
+    }
+
+    @MainActor
     private struct Content: View {
         let fixture: Fixture
+        let probe: WakeProbe?
         @State private var viewportHeight: CGFloat = 240
+
+        init(fixture: Fixture, probe: WakeProbe? = nil) {
+            self.fixture = fixture
+            self.probe = probe
+        }
+
+        private var callback: (() -> Void)? {
+            guard let probe else { return nil }
+            return { probe.record(fixture.ledger) }
+        }
 
         var body: some View {
             ScrollView {
@@ -49,7 +73,8 @@ struct NativePassiveLazyViewportAccountingTests {
                                 }
                         }
                     })
-                    .background(PassiveChatRemountMarker(ledger: fixture.ledger, scope: fixture.scope)
+                    .background(PassiveChatRemountMarker(ledger: fixture.ledger, scope: fixture.scope,
+                        onViewportTransition: callback)
                         .allowsHitTesting(false).accessibilityHidden(true))
             }
             .modifier(ChatScrollSystemSignals(viewportHeight: $viewportHeight))
@@ -115,6 +140,74 @@ struct NativePassiveLazyViewportAccountingTests {
         #expect(fixture.ledger.currentLazyViewport(lease: lease) == nil)
         #expect(fixture.registry.observedViewportReceipt(stamp: fixture.stamp,
             presentedIDs: fixture.ids, ledger: fixture.ledger) == nil)
+    }
+
+    @Test("Actual lazy marker coalesces two physical epoch changes and discards a retired window signal")
+    func nativeLazyViewportWakeCoalesces() async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        try #require(!NSScreen.screens.isEmpty)
+        let fixture = Fixture(), oldProbe = WakeProbe()
+        let mount = Mount(Content(fixture: fixture, probe: oldProbe))
+        var retired = false
+        defer { if !retired { mount.close() } }
+        let (lease, _) = try await settled(fixture, mount: mount)
+        try await waitForWake(oldProbe, after: 0)
+        try await Task.sleep(for: .milliseconds(20))
+        let stable = try #require(fixture.ledger.currentLazyViewport(lease: lease))
+        let scroll = try #require(fixture.ledger.currentLazyNativeScroll(lease: lease))
+        let prior = oldProbe.events.count
+        let pixel = 1 / stable.sample.scale
+        // Both native bounds changes occur before the main queue can
+        // deliver the single pending wake. No observer scans rows here.
+        try moveNativeClip(scroll, delta: -pixel)
+        let away = try #require(fixture.ledger.currentLazyViewport(lease: lease))
+        try moveNativeClip(scroll, delta: pixel)
+        let back = try #require(fixture.ledger.currentLazyViewport(lease: lease))
+        #expect(away.epoch != stable.epoch && back.epoch != away.epoch && back.sample.isAtPhysicalBottom)
+        #expect(oldProbe.events.count == prior)
+        try await waitForWake(oldProbe, after: prior)
+        let delivered = oldProbe.events[prior]
+        #expect(delivered.lease == lease && delivered.epoch != away.epoch && delivered.epoch >= back.epoch)
+        try await verifyStationaryWake(fixture, probe: oldProbe, mount: mount, lease: lease)
+        #expect(fixture.registry.observedViewportReceipt(stamp: fixture.stamp,
+            presentedIDs: fixture.ids, ledger: fixture.ledger) == nil)
+
+        let beforeRetire = oldProbe.events.count
+        try moveNativeClip(scroll, delta: -pixel)
+        // The pending old wake must be revoked by the real native teardown,
+        // not replayed on a new document with the same logical chat.
+        mount.close()
+        retired = true
+        let nextProbe = WakeProbe()
+        let replacement = Mount(Content(fixture: fixture, probe: nextProbe))
+        defer { replacement.close() }
+        let (newLease, _) = try await settled(fixture, mount: replacement)
+        try await waitForWake(nextProbe, after: 0)
+        #expect(newLease != lease && oldProbe.events.count == beforeRetire)
+        #expect(nextProbe.events.contains { $0.lease == newLease })
+        #expect(fixture.registry.observedViewportReceipt(stamp: fixture.stamp,
+            presentedIDs: fixture.ids, ledger: fixture.ledger) == nil)
+    }
+
+    private func waitForWake(_ probe: WakeProbe, after count: Int) async throws {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while probe.events.count <= count && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        try #require(probe.events.count > count)
+    }
+
+    private func verifyStationaryWake(_ fixture: Fixture, probe: WakeProbe, mount: Mount,
+                                      lease: PassiveChatRemountLedger.Lease) async throws {
+        try await Task.sleep(for: .milliseconds(20))
+        let stable = try #require(fixture.ledger.currentLazyViewport(lease: lease))
+        let count = probe.events.count
+        mount.host.layoutSubtreeIfNeeded()
+        mount.window.displayIfNeeded()
+        try await Task.sleep(for: .milliseconds(20))
+        let after = try #require(fixture.ledger.currentLazyViewport(lease: lease))
+        #expect(after.epoch == stable.epoch && probe.events.count == count)
     }
 
     private func settled(_ fixture: Fixture, mount: Mount) async throws

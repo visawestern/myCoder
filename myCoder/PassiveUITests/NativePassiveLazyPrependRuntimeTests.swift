@@ -35,6 +35,7 @@ fileprivate final class ProductionLazyFixture {
     @ObservationIgnored let ledger: PassiveChatRemountLedger
     @ObservationIgnored var nativeProxyCount = 0
     @ObservationIgnored var explicitProxyCount = 0
+    @ObservationIgnored var onLazyViewportWake: (() -> Void)?
 
     init(projectRoot: String = "synthetic-production-lazy", hydrationVisitID: UUID = UUID()) throws {
         let owner = ChatTurnDisplayPolicy.Owner(windowID: UUID(), chatID: "fixture-production-lazy",
@@ -100,7 +101,8 @@ fileprivate struct ProductionLazyContent: View {
                             row: { message, _ in ProductionLazyFixtureLeaf(id: message.id, height: fixture.height(message)) })
                         Color.clear.frame(height: 1).id(ChatScrollLogic.bottomAnchorID)
                     })
-                    .background(PassiveChatRemountMarker(ledger: fixture.ledger, scope: fixture.remountScope)
+                    .background(PassiveChatRemountMarker(ledger: fixture.ledger, scope: fixture.remountScope,
+                                                          onViewportTransition: fixture.onLazyViewportWake)
                         .allowsHitTesting(false).accessibilityHidden(true))
             }
             .chatScrollSpaceReporter()
@@ -495,6 +497,12 @@ extension NativePassiveEagerRevealControllerTests {
                                  content: content, reasoning: item.role == .assistant ? "Synthetic \(item.id)" : nil, isFinished: true)
         }
         let coordinator = PassiveLazyStructuralPanelRuntime()
+        var actualIdleSignals = 0
+        fixture.onLazyViewportWake = { [weak coordinator, weak native = fixture.runtime, weak ledger = fixture.ledger] in
+            guard let coordinator, let native, let ledger else { return }
+            actualIdleSignals += 1
+            coordinator.observeIdleViewport(native: native, ledger: ledger)
+        }
         var source = UUID(), sourceEvents = 0
         // Exact production source rule: every generic publisher revokes the
         // passive candidate, even when IDs and content happen to be unchanged.
@@ -639,6 +647,24 @@ extension NativePassiveEagerRevealControllerTests {
         #expect(completedReveal && coordinator.acknowledged == fixture.publication && !coordinator.isTransitionPending)
         #expect(expandedFeed.count == 22 && fixture.nativeProxyCount == 1 && source == settledSource)
         #expect(store.messages.map(\.id) == rawIDs && bridge.messageCount(sessionId: session) == 300)
+        // Actual production-lazy native callback now reaches the same
+        // coordinator that owns this real acknowledged partially revealed
+        // suffix. This automatic fixture is offscreen; it must never create
+        // a positive idle encounter or a release/timer claim.
+        try #require(coordinator.hasRevealedIdleRows)
+        let signalsBeforeInput = actualIdleSignals
+        let nativeBeforeInput = try #require(fixture.runtime.registry.visibleAnchor(
+            stamp: fixture.publication.stamp, ledger: fixture.ledger))
+        try move(scroll, from: nativeBeforeInput.offsetY, to: nativeBeforeInput.offsetY + pixel)
+        let idleSignalDeadline = ContinuousClock.now + .seconds(2)
+        while actualIdleSignals <= signalsBeforeInput && ContinuousClock.now < idleSignalDeadline {
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        #expect(actualIdleSignals > signalsBeforeInput)
+        #expect(coordinator.idleObservation.current == nil)
+        let idleInput = coordinator.idleObservation.interactionID
+        coordinator.noteIdleInput()
+        #expect(coordinator.idleObservation.interactionID != idleInput && coordinator.idleObservation.current == nil)
         // Update one older *unloaded synthetic* user preview, then the actual
         // existing navigator refresh emits its generic publisher. Raw resident
         // content and IDs stay unchanged; the acknowledged window must revoke.
@@ -647,6 +673,7 @@ extension NativePassiveEagerRevealControllerTests {
         store.refreshNavigatorIndex(sessionId: session)
         #expect(sourceEvents > beforeRefresh && source != settledSource)
         #expect(!coordinator.hasState && coordinator.window == nil && coordinator.desired == nil)
+        #expect(!coordinator.hasRevealedIdleRows && coordinator.idleObservation.current == nil)
         #expect(store.messages.map(\.id) == rawIDs && store.messages.map(\.content) == raw.map(\.content))
         #expect(store.messages.map(\.role) == raw.map(\.role))
         #expect(store.messages.map(\.reasoning) == raw.map(\.reasoning))

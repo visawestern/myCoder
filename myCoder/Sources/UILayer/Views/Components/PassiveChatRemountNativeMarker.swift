@@ -21,6 +21,7 @@ final class PassiveChatRemountNativeMarker: NSView {
     private var clipFrameToken: NSObjectProtocol?
     private var lazyWindowTokens: [NSObjectProtocol] = []
     private var lazyWindowAttachment: UUID?
+    private var lazyViewportWakeID: UUID?
     private var attachmentToken: UUID?
     private var boundWindowIdentity: ObjectIdentifier?
     private var teardownCaptured = false
@@ -234,7 +235,13 @@ final class PassiveChatRemountNativeMarker: NSView {
             MainActor.assumeIsolated {
                 guard let self, self.lease == lease, self.attachmentToken == token,
                       self.lazyWindowAttachment == token else { return }
-                self.ledger?.closeLazyViewport(lease: lease)
+                if let ledger = self.ledger {
+                    let prior = ledger.lazyViewportEpoch
+                    ledger.closeLazyViewport(lease: lease)
+                    if ledger.lazyViewportEpoch != prior {
+                        self.requestLazyViewportWake(lease: lease, token: token)
+                    }
+                }
             }
         }
         lazyWindowTokens.append(closing)
@@ -245,9 +252,31 @@ final class PassiveChatRemountNativeMarker: NSView {
     /// - What: remove only these local notification registrations.
     /// - Dependencies: NotificationCenter.
     private func clearLazyWindowObservers() {
+        lazyViewportWakeID = nil
         for observer in lazyWindowTokens { NotificationCenter.default.removeObserver(observer) }
         lazyWindowTokens.removeAll()
         lazyWindowAttachment = nil
+    }
+
+    /// - Input: exact lazy geometry attachment whose scalar epoch changed.
+    /// - Output: at most one deferred local reader signal, never visibility authority.
+    /// - What: coalesce movement (including away and return) into the newest
+    ///   observation, fence every stale/rebound callback, and also notify loss
+    ///   of visibility. The receiving scene must independently prove visibility.
+    /// - Dependencies: attachment token, active lease, unique wake ID and main queue.
+    private func requestLazyViewportWake(lease: PassiveChatRemountLedger.Lease, token: UUID) {
+        guard revealController == nil, onViewportTransition != nil,
+              self.lease == lease, attachmentToken == token, lazyWindowAttachment == token,
+              ledger?.activeLease == lease, lazyViewportWakeID == nil else { return }
+        let wakeID = UUID()
+        lazyViewportWakeID = wakeID
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.lazyViewportWakeID == wakeID else { return }
+            self.lazyViewportWakeID = nil
+            guard self.revealController == nil, self.lease == lease, self.attachmentToken == token,
+                  self.lazyWindowAttachment == token, self.ledger?.activeLease == lease else { return }
+            self.onViewportTransition?()
+        }
     }
 
     /// - Input: marker still about to leave its local native attachment.
@@ -272,6 +301,12 @@ final class PassiveChatRemountNativeMarker: NSView {
     /// - Dependencies: ChatScrollMath, ChatScrollLogic.
     private func capture() {
         guard let ledger, let lease else { return }
+        let priorEpoch = ledger.lazyViewportEpoch
+        defer {
+            if let attachmentToken, ledger.lazyViewportEpoch != priorEpoch {
+                requestLazyViewportWake(lease: lease, token: attachmentToken)
+            }
+        }
         guard let scroll, let clip, let document, let attachedWindow,
               window === attachedWindow, enclosingScrollView === scroll,
               scroll.window === attachedWindow, scroll.contentView === clip,

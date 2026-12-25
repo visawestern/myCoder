@@ -81,6 +81,13 @@ final class ChatScrollPresentationBindings {
         }
     }
 
+    private let sceneID: UUID?
+    private var highestSceneClaim: HighestClaim?
+
+    init(sceneID: UUID? = nil) {
+        self.sceneID = sceneID
+    }
+
     private var entries: [ObjectIdentifier: Entry] = [:]
     private var highestClaims: [ObjectIdentifier: HighestClaim] = [:]
     private var activeMounts: [UUID: ActiveOwner] = [:]
@@ -120,6 +127,7 @@ final class ChatScrollPresentationBindings {
     /// - Dependencies: exact probe/window and current weak entries.
     func register(lease: UUID, claim: UInt64, probe: NSView, scroll: NSScrollView,
                   callbacks: ChatScrollPresentationCallbacks) -> Bool {
+        guard sceneID == nil || callbacks.sceneID == sceneID else { return false }
         guard let window = scroll.window, probe.window === window,
               scroll.contentView.window === window, ChatScrollBridge.ownedScroll(from: probe) === scroll else { return false }
         prune()
@@ -128,6 +136,15 @@ final class ChatScrollPresentationBindings {
            previous.callbacks.sceneID != callbacks.sceneID { return false }
         if let highest = highestClaims[key], highest.scroll === scroll {
             guard claim > highest.order || (claim == highest.order && highest.probe === probe) else { return false }
+        }
+        if sceneID != nil {
+            // A local scene has one current physical presentation even when
+            // old and new documents overlap. Lower first claims cannot revive it.
+            if let highest = highestSceneClaim {
+                guard claim > highest.order || (claim == highest.order && highest.probe === probe) else { return false }
+            }
+            highestSceneClaim = HighestClaim(order: claim, scroll: scroll, probe: probe)
+            entries.removeAll()
         }
         highestClaims[key] = HighestClaim(order: claim, scroll: scroll, probe: probe)
         entries[key] = Entry(lease: lease, claim: claim, probe: probe, scroll: scroll, callbacks: callbacks)
@@ -205,7 +222,7 @@ extension ChatScrollBridge {
     package var anchorJumper: ((String, UnitPoint) -> Void)? {
         get {
             if let owned = presentationBindings.callbacks(for: scrollView) { return owned.anchorJumper }
-            return presentationBindings.hasCurrent ? nil : legacyAnchorJumper
+            return passiveSceneID != nil || presentationBindings.hasCurrent ? nil : legacyAnchorJumper
         }
         set { legacyAnchorJumper = newValue }
     }
@@ -213,7 +230,7 @@ extension ChatScrollBridge {
     package var onScroll: ((Snapshot) -> Void)? {
         get {
             if let owned = presentationBindings.callbacks(for: scrollView) { return owned.onScroll }
-            return presentationBindings.hasCurrent ? nil : legacyOnScroll
+            return passiveSceneID != nil || presentationBindings.hasCurrent ? nil : legacyOnScroll
         }
         set { legacyOnScroll = newValue }
     }
@@ -221,7 +238,7 @@ extension ChatScrollBridge {
     package var onGeometryChange: (() -> Void)? {
         get {
             if let owned = presentationBindings.callbacks(for: scrollView) { return owned.onGeometryChange }
-            return presentationBindings.hasCurrent ? nil : legacyOnGeometryChange
+            return passiveSceneID != nil || presentationBindings.hasCurrent ? nil : legacyOnGeometryChange
         }
         set { legacyOnGeometryChange = newValue }
     }

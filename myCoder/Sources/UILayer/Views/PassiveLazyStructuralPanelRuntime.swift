@@ -43,6 +43,7 @@ package final class PassiveLazyStructuralPanelRuntime {
     package var desired: Publication?
     package var acknowledged: Publication?
     package let trim = PassiveLazyResidentTailTrim()
+    let idleObservation = PassiveLazyIdleEncounterTracker()
     package var trimID: UUID?
     package var trimIssued = false
     package var reveal: PassiveLazyPrependRuntime.ResidentReveal?
@@ -62,6 +63,58 @@ package final class PassiveLazyStructuralPanelRuntime {
     package var hasState: Bool { candidate != nil || window != nil || navigation != nil }
     package var hasHiddenRows: Bool { window?.hasHiddenCanonicalRows == true }
     package var isTransitionPending: Bool { trimID != nil || reveal != nil }
+
+    /// The prospective partially revealed body may install its callback
+    /// before acknowledgement so a later native ack needs no extra SwiftUI
+    /// rebuild. This flag never admits an observation on its own.
+    var mayObserveIdleGeometry: Bool {
+        guard let candidate, let window, window.hasHiddenCanonicalRows else { return false }
+        return window.hiddenPrefixCount < candidate.window.hiddenPrefixCount
+    }
+
+    /// Only an actually acknowledged, partially revealed original resident
+    /// suffix can supply lazy idle encounters. Ordinary lazy scrolling stays
+    /// on its old route and does not scan the native marker registry here.
+    var hasRevealedIdleRows: Bool {
+        guard mayObserveIdleGeometry, let window, let acknowledged, desired == acknowledged,
+              !isTransitionPending, navigation == nil, !hasPendingRead,
+              acknowledged.structuralRevision == window.revision else { return false }
+        return true
+    }
+
+    /// - Input: actual owner-local native geometry wake for this committed scene.
+    /// - Output: current positive group observation or invalidated state.
+    /// - What: caller first revalidates current AppState/store/protection;
+    ///   here require the actual acknowledged body, exact candidate/bridge
+    ///   generation and fresh visible-window row intersections. No timer.
+    /// - Dependencies: precise current native receipt and original structural baseline.
+    func observeIdleViewport(native: PassiveLazyPrependRuntime, ledger: PassiveChatRemountLedger) {
+        guard mayObserveIdleGeometry else {
+            idleObservation.invalidate()
+            return
+        }
+        guard hasRevealedIdleRows else {
+            idleObservation.clearCurrent()
+            return
+        }
+        guard let candidate, let window, let publication = acknowledged,
+              publication.scope == candidate.scope, publication.stamp.sourceRevision == candidate.sourceRevision,
+              Self.exact(publication.rawIDs, candidate.rawIDs),
+              let bridge = candidate.bridge,
+              let database = PassiveStructuralPanelRuntime.IdleDatabaseAuthority(bridge: bridge),
+              database.generation == candidate.generation,
+              let viewport = native.registry.observedViewportReceipt(stamp: publication.stamp,
+                  presentedIDs: publication.displayedIDs, ledger: ledger) else {
+            idleObservation.invalidate()
+            return
+        }
+        idleObservation.record(window: window, baseline: candidate.window, publication: publication,
+                               viewport: viewport, database: database)
+    }
+
+    /// - Input: actual local reading input/seek. - Output: revoke present idle observation.
+    /// - What: no scroll command or operational mutation. - Dependencies: local interaction identity.
+    func noteIdleInput() { idleObservation.noteInput() }
 
     /// - Input: typed data-only same-read window and immutable current raw/owner/database provenance.
     /// - Output: one private candidate, never a displayed subset or native bottom claim.
@@ -83,6 +136,7 @@ package final class PassiveLazyStructuralPanelRuntime {
     /// - What: a full ordinary body is also a possible post-settle read source, not hidden authority.
     /// - Dependencies: exact owner/source/raw ID match and actual body stamp.
     package func recordPublication(_ publication: Publication?) -> Bool {
+        if desired?.stamp != publication?.stamp { idleObservation.clearCurrent() }
         guard let publication else {
             desired = nil
             return false
@@ -162,6 +216,7 @@ package final class PassiveLazyStructuralPanelRuntime {
         guard let previous = window, previous.hasHiddenCanonicalRows, !isTransitionPending,
               acknowledged != nil, acknowledged == desired,
               let next = native.beginResidentReveal(window: previous, onCompletion: onCompletion) else { return false }
+        idleObservation.clearCurrent()
         clearObservation(native: native)
         previousRevealWindow = previous
         window = next.window
@@ -297,6 +352,7 @@ package final class PassiveLazyStructuralPanelRuntime {
     /// - What: retire own IDs/tasks/observation, no scrolling or other active data mutation.
     /// - Dependencies: exact trim and resident reveal request IDs.
     package func discard(native: PassiveLazyPrependRuntime) {
+        idleObservation.invalidate()
         if let trimID { trim.cancel(id: trimID) }
         if let reveal { native.cancelResidentReveal(requestID: reveal.requestID) }
         clearObservation(native: native)

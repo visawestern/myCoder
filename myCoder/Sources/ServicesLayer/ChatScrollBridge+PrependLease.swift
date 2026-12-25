@@ -81,7 +81,7 @@ extension ChatScrollBridge {
     /// - Dependencies: ChatPrependAnchor, ChatPrependRowAnchor, native clip.
     func armLegacyPrependAnchor(rowFrames: [String: CGRect], expectedMapping: ChatScrollPrependMapping,
                                 now: Date, requiresOwnedRowCorrection: Bool = false) -> ChatScrollLegacyPrependLease? {
-        guard let scrollView, let document = scrollView.documentView,
+        guard let scrollView = passiveBoundScrollView, let document = scrollView.documentView,
               ChatScrollPrependMapping(scrollView: scrollView) == expectedMapping else { return nil }
         let lease = ChatScrollLegacyPrependLease(token: UUID(), mapping: expectedMapping)
         prependOwner = ChatScrollPrependOwner(lease: lease, scroll: scrollView,
@@ -103,7 +103,7 @@ extension ChatScrollBridge {
     /// - Dependencies: current weak owner and unique lease.
     package func ownsLegacyPrepend(_ lease: ChatScrollLegacyPrependLease) -> Bool {
         guard let owner = prependOwner, owner.lease == lease else { return false }
-        return owner.matches(scrollView)
+        return owner.matches(passiveBoundScrollView)
     }
 
     /// - Input: actual current same-panel row frame publication and its exact lease.
@@ -123,7 +123,7 @@ extension ChatScrollBridge {
     /// - Dependencies: current ownership, row anchor and original correction math.
     func correctLegacyPrependRow(frames: [String: CGRect], now: Date) -> Bool {
         guard let anchor = prependRowAnchor, hasCurrentLegacyPrepend() else { return false }
-        guard now < anchor.expiresAt, !isUserScrolling(now: now), let scrollView else {
+        guard now < anchor.expiresAt, !isUserScrolling(now: now), let scrollView = passiveBoundScrollView else {
             prependRowAnchor = nil
             return false
         }
@@ -161,7 +161,7 @@ extension ChatScrollBridge {
     /// - What: deny stale geometry even before a new bind/sample arrives.
     /// - Dependencies: current exact weak ownership.
     func hasCurrentLegacyPrepend() -> Bool {
-        invalidateLegacyPrependIfMappingChanged(for: scrollView)
+        invalidateLegacyPrependIfMappingChanged(for: passiveBoundScrollView)
         return prependOwner != nil
     }
 }

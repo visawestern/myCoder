@@ -5,32 +5,10 @@ import SwiftUI
 /// Входы: выделенный чат. Выходы: вертикальный список секций.
 package struct RightPanelView: View {
     @EnvironmentObject package var appState: AppState
-    @State private var fallbackSpoilers = WorkspaceRightPanelSpoilerPresentation()
-    @State private var disclosureLifetime = WorkspaceRightPanelDisclosureLifetime()
-    @Environment(WorkspaceRightPanelSpoilerPresentation.self) private var sceneSpoilers: WorkspaceRightPanelSpoilerPresentation?
-    @Environment(WorkspaceSceneSelectionPresentation.self) private var sceneSelection: WorkspaceSceneSelectionPresentation?
-    @Environment(WorkspacePanelVisibilityPresentation.self) private var scenePanel: WorkspacePanelVisibilityPresentation?
-    @Environment(\.passiveTextPoolOwnerID) private var sceneID
+    private var disclosure = WorkspaceRightPanelDisclosureScope()
 
-    /// Чат, к которому привязано состояние спойлеров; `nil` — панель открыта
-    /// без выбранного чата.
-    private var chatID: String? { appState.selectedSession?.id }
-
-    /// Current per-chat layout lives in the mounted scene. New scenes start
-    /// at the app-defined defaults; there is no UserDefaults access here.
-    private var binding: RightPanelSpoilerBinding {
-        if sceneSelection == nil, scenePanel == nil, sceneID == nil, sceneSpoilers?.ownerID == nil {
-            return (sceneSpoilers ?? fallbackSpoilers).binding(chatID: chatID)
-        }
-        let owner = sceneSpoilers ?? fallbackSpoilers
-        return owner.binding(scene: sceneSelection, panel: scenePanel, sceneID: sceneID,
-                             lifetime: disclosureLifetime) {
-            .init(selection: appState.workspaceSceneBackendSelection, visit: appState.workspaceSceneBackendVisit,
-                  bridge: appState.databaseBridge)
-        }
-    }
     package var body: some View {
-        let currentBinding = binding
+        let currentBinding = disclosure.binding
         ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 0) {
                 GitToolsSection(spoiler: currentBinding)
@@ -47,8 +25,8 @@ package struct RightPanelView: View {
             }
         }
         .background(Color.mimo.surface)
-        .onAppear { disclosureLifetime.appear() }
-        .onDisappear { disclosureLifetime.disappear() }
+        .onAppear { disclosure.appear() }
+        .onDisappear { disclosure.disappear() }
     }
 }
 package struct GitToolsSection: View {

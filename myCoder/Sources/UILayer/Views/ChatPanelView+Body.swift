@@ -130,7 +130,8 @@ extension ChatPanelView {
                 }
                 .background(PassiveChatRemountMarker(ledger: passiveScrollRemountLedger, scope: remountScope,
                     revealController: localController, revealOwner: geometryStamp?.owner,
-                    onViewportTransition: structuralStamp == nil ? nil : { sampleStructuralIdleViewport() })
+                    onViewportTransition: passiveIdleViewportTransition(structuralStamp: structuralStamp,
+                                                                           lazyPrepend: lazyPrepend))
                     .allowsHitTesting(false).accessibilityHidden(true))
                 .passiveEagerAnchorContentExtent(stamp: geometryStamp)
         }
@@ -154,10 +155,7 @@ extension ChatPanelView {
                 }
                 notePassiveStructuralInteraction(notifyOrdinary: false)
             },
-            onUserScrollSettled: {
-                if structuralStamp != nil { sampleStructuralIdleViewport() }
-                else { _ = requestOrdinaryLatestTenPage() }
-            }))
+            onUserScrollSettled: { notePassiveIdleScrollSettled(structuralStamp: structuralStamp) }))
         .background {
             // Preserve the original unowned diagnostic fallback for direct
             // fixtures only. The ordinary feed has its owned document probe.
@@ -254,38 +252,7 @@ extension ChatPanelView {
         // строка состояния далеко внизу, а чат при
         // ожидании модели не должен выглядеть
         // зависшим (owner request 2026-12-03).
-        if visibleSessionIsStreaming {
-            HStack(spacing: 8) {
-                // Звёздочка по запросу владельца открывает консоль
-                // генерации этого чата (лог каждого действия со временем).
-                Button {
-                    // Без анимации: раскладка не должна «плыть» при открытии
-                    // консоли (живой отчёт 17.12).
-                    WorkspacePanelVisibilityPresentation.resolved(
-                        workspacePanelVisibility, fallback: appState.layout).activateConsole(.generationIndicator)
-                } label: {
-                    Image(systemName: "sparkle")
-                        .interfaceFont(size: 12)
-                        .foregroundColor(Color.mimo.brand)
-                }
-                .buttonStyle(.plain)
-                .help(L.t("Generation log"))
-                .accessibilityIdentifier("generationLogButton")
-                ProgressView()
-                    .controlSize(.small)
-                    .scaleEffect(0.7)
-                // Подпись из единого состояния хода (книга, п. 4.3).
-                GenerationPhaseText(sessionID: messageStore.currentSessionID)
-                // Ошибка запроса / повтор / ожидание одобрения — временно рядом.
-                GenerationStatusText(sessionID: messageStore.currentSessionID, retrySignal: retryNowSignal,
-                                     store: appState.environment.console.store)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 4)
-            .transition(.opacity)
-            .accessibilityIdentifier("chatGenerationIndicator")
-        }
+        if visibleSessionIsStreaming { chatFeedGenerationIndicator() }
 
         Color.clear
             .frame(height: 1)
@@ -296,6 +263,43 @@ extension ChatPanelView {
         if usesLegacyScrollProbe {
             ChatScrollProbe().frame(width: 0, height: 0)
         }
+    }
+
+    /// - Input: current visible generation state (the caller owns the condition).
+    /// - Output: the original live chat generation indicator, unchanged.
+    /// - What: isolate the existing row builder without adding a view wrapper.
+    /// - Dependencies: scene panel visibility and existing phase/status controls.
+    private func chatFeedGenerationIndicator() -> some View {
+        HStack(spacing: 8) {
+            // Звёздочка по запросу владельца открывает консоль
+            // генерации этого чата (лог каждого действия со временем).
+            Button {
+                // Без анимации: раскладка не должна «плыть» при открытии
+                // консоли (живой отчёт 17.12).
+                WorkspacePanelVisibilityPresentation.resolved(
+                    workspacePanelVisibility, fallback: appState.layout).activateConsole(.generationIndicator)
+            } label: {
+                Image(systemName: "sparkle")
+                    .interfaceFont(size: 12)
+                    .foregroundColor(Color.mimo.brand)
+            }
+            .buttonStyle(.plain)
+            .help(L.t("Generation log"))
+            .accessibilityIdentifier("generationLogButton")
+            ProgressView()
+                .controlSize(.small)
+                .scaleEffect(0.7)
+            // Подпись из единого состояния хода (книга, п. 4.3).
+            GenerationPhaseText(sessionID: messageStore.currentSessionID)
+            // Ошибка запроса / повтор / ожидание одобрения — временно рядом.
+            GenerationStatusText(sessionID: messageStore.currentSessionID, retrySignal: retryNowSignal,
+                                 store: appState.environment.console.store)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
+        .transition(.opacity)
+        .accessibilityIdentifier("chatGenerationIndicator")
     }
 
     /// - Input: лента, снимок фида, прокси.

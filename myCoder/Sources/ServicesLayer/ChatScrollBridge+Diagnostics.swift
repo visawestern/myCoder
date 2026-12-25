@@ -11,6 +11,7 @@ extension ChatScrollBridge {
     /// - What: обходит hit-test цепочку и описывает её.
     /// - Dependencies: `NSApp`, `NSEvent.mouseLocation`.
     package func hitChain(atScreenPoint screenPoint: NSPoint? = nil) -> [String: Any] {
+        guard passiveSceneID == nil else { return ["error": "passive presentation"] }
         let point = screenPoint ?? NSEvent.mouseLocation
         // Headless/CLI-контекст (SwiftPM-тесты): `NSApp` там nil, и обращение
         // к IUO роняло бы процесс фатально — API отвечает ошибкой вместо краша.
@@ -56,6 +57,7 @@ extension ChatScrollBridge {
     /// - What: обходит дерево вью и собирает вертикальные скроллы.
     /// - Dependencies: `NSApp`, `walk`.
     package func windowScrollViews() -> [(view: NSScrollView, area: CGFloat, documentHeight: CGFloat, frame: CGRect)] {
+        guard passiveSceneID == nil else { return [] }
         // Headless/CLI-контекст (SwiftPM-тесты): `NSApp` там nil, и обращение
         // к IUO роняло бы процесс фатально — API отвечает ошибкой вместо краша.
         guard let app = NSApp,
@@ -97,6 +99,7 @@ extension ChatScrollBridge {
     /// - What: предпочитает привязанный широкий, иначе самый крупный из окна.
     /// - Dependencies: `windowScrollViews`.
     package func resolvedScrollView() -> NSScrollView? {
+        if passiveSceneID != nil { return passiveBoundScrollView }
         let candidates = windowScrollViews()
         let wide = candidates.first(where: { $0.frame.width >= 400 })
         if let current = scrollView, current.window != nil {
@@ -127,7 +130,7 @@ extension ChatScrollBridge {
     /// - What: биндит window-скан кандидат, если probe не привязался, и помечает источник.
     /// - Dependencies: `resolvedScrollView`, `bind`, `monitoringSource`.
     package func ensureMonitoring() {
-        guard scrollView == nil else { return }
+        guard passiveSceneID == nil, scrollView == nil else { return }
         guard let resolved = resolvedScrollView() else { return }
         bind(resolved)
         monitoringSource = "window-scan"

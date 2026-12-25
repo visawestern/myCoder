@@ -24,14 +24,37 @@ package final class ChatScrollBridge {
     /// `AppState`; в мосте нет наблюдаемого состояния SwiftUI.
     package static let shared = ChatScrollBridge()
 
-    private init() {}
+    /// Only the existing process bridge may use diagnostic window scanning.
+    /// A nonnil immutable scene is a private passive native presentation.
+    let passiveSceneID: UUID?
+
+    private init(passiveSceneID: UUID? = nil) {
+        self.passiveSceneID = passiveSceneID
+        presentationBindings = ChatScrollPresentationBindings(sceneID: passiveSceneID)
+    }
+
+    /// - Input: the exact immutable owner of a local presented scene.
+    /// - Output: a private passive bridge, not a process diagnostic route.
+    /// - What: starts unbound with no native-window fallback.
+    /// - Dependencies: existing native lease state and scene identity.
+    static func makePassivePresentationBridge(sceneID: UUID) -> ChatScrollBridge {
+        ChatScrollBridge(passiveSceneID: sceneID)
+    }
+
+    /// The passive instance accepts only its live native lease. The shared
+    /// diagnostic instance retains its original bound-view behavior.
+    var passiveBoundScrollView: NSScrollView? {
+        guard let scrollView else { return nil }
+        if passiveSceneID != nil && !presentationBindings.owns(scrollView) { return nil }
+        return scrollView
+    }
 
     private(set) weak var scrollView: NSScrollView?
     private(set) var attachedAt: Date?
     private(set) var attachAttempts = 0
     package var monitoringSource: String?
     private var boundsObserver: NSObjectProtocol?
-    let presentationBindings = ChatScrollPresentationBindings()
+    let presentationBindings: ChatScrollPresentationBindings
     var bindingEpoch = UUID()
     var followSignalEpoch = UUID()
     private var boundClipIdentity: ObjectIdentifier?
@@ -90,6 +113,7 @@ package final class ChatScrollBridge {
     /// - What: инкрементит счётчик наблюдаемых wheel-событий.
     /// - Dependencies: `wheelEventsObserved`.
     package func noteWheelEvent() {
+        guard passiveSceneID == nil || passiveBoundScrollView != nil else { return }
         wheelEventsObserved += 1
     }
 
@@ -113,6 +137,8 @@ package final class ChatScrollBridge {
     /// - What: поднимается до enclosing NSScrollView и биндит его, иначе идёт вручную.
     /// - Dependencies: `bind`, `attachAttempts`.
     package func attach(from view: NSView) {
+        // A local presentation can attach only with its existing exact probe lease.
+        guard passiveSceneID == nil else { return }
         attachAttempts += 1
         if let scrollView = view.enclosingScrollView {
             bind(scrollView)
@@ -142,11 +168,19 @@ package final class ChatScrollBridge {
     /// - What: a queued callback from a previous native binding cannot notify its peer.
     /// - Dependencies: NotificationCenter, boundsObserver, exact native mapping.
     func bind(_ scrollView: NSScrollView, notifyOwnedInitial: Bool = false) {
+        guard passiveSceneID == nil || presentationBindings.owns(scrollView) else { return }
         invalidateLegacyPrependIfMappingChanged(for: scrollView)
         let clipIdentity = ObjectIdentifier(scrollView.contentView)
         // A new probe lease on the same physical scroll must invalidate old
         // queued callbacks as well; ordinary updates keep the existing epoch.
         if self.scrollView === scrollView, boundClipIdentity == clipIdentity, !notifyOwnedInitial { return }
+        if passiveSceneID != nil {
+            // A new native reader lease must not inherit another visit's gesture,
+            // compensation, or diagnostic sample ring.
+            lastUserScrollAt = nil
+            disarmPrependAnchors()
+            samples.removeAll()
+        }
         if let boundsObserver {
             NotificationCenter.default.removeObserver(boundsObserver)
         }
@@ -183,7 +217,7 @@ package final class ChatScrollBridge {
     /// - What: delayed notifications may not publish into a newly bound window.
     /// - Dependencies: current weak native scroll and binding epoch.
     func isCurrentNativeBinding(epoch: UUID, scroll: ObjectIdentifier, clip: ObjectIdentifier) -> Bool {
-        guard epoch == bindingEpoch, let current = scrollView else { return false }
+        guard epoch == bindingEpoch, let current = passiveBoundScrollView else { return false }
         return ObjectIdentifier(current) == scroll && ObjectIdentifier(current.contentView) == clip
     }
 
@@ -205,7 +239,8 @@ package final class ChatScrollBridge {
     func detachBoundScroll() {
         bindingEpoch = UUID()
         boundClipIdentity = nil
-        if prependOwner != nil { disarmPrependAnchors() }
+        if prependOwner != nil || passiveSceneID != nil { disarmPrependAnchors() }
+        if passiveSceneID != nil { lastUserScrollAt = nil }
         if let boundsObserver {
             NotificationCenter.default.removeObserver(boundsObserver)
         }
@@ -270,6 +305,7 @@ package final class ChatScrollBridge {
     /// - What: считает вьюпорт, высоту документа и maxOffsetY.
     /// - Dependencies: `Snapshot`.
     package func snapshot(for scrollView: NSScrollView) -> Snapshot {
+        guard passiveSceneID == nil || passiveBoundScrollView === scrollView else { return .empty }
         guard let document = scrollView.documentView else { return .empty }
         let clip = scrollView.contentView
         let viewport = clip.bounds.height
@@ -294,13 +330,13 @@ package final class ChatScrollBridge {
     /// - What: делегирует перегрузке.
     /// - Dependencies: `scrollView`, `snapshot(for:)`.
     package func snapshot() -> Snapshot {
-        guard let scrollView else { return .empty }
+        guard let scrollView = passiveBoundScrollView else { return .empty }
         return snapshot(for: scrollView)
     }
 
     /// Реальный масштаб окна чата, даже когда проба ленты ещё не привязалась.
     package var scrollBackingScale: CGFloat {
-        if let scale = scrollView?.window?.backingScaleFactor { return scale }
+        if let scale = passiveBoundScrollView?.window?.backingScaleFactor { return scale }
         return resolvedScrollView()?.window?.backingScaleFactor ?? 1
     }
 
@@ -311,7 +347,7 @@ package final class ChatScrollBridge {
     /// - What: использует окно или резолвит scroll view.
     /// - Dependencies: `snapshot(for:)`, `resolvedScrollView`.
     package func currentSnapshot() -> Snapshot {
-        if let scrollView, scrollView.window != nil {
+        if let scrollView = passiveBoundScrollView, scrollView.window != nil {
             return snapshot(for: scrollView)
         }
         guard let resolved = resolvedScrollView() else { return .empty }
@@ -328,7 +364,7 @@ package final class ChatScrollBridge {
     package func setOffset(_ offset: CGFloat) {
         // Prefer the already-bound view: this runs inside a layout pass, and a
         // window-tree scan on every prepend would itself cost frames.
-        guard let scrollView = (self.scrollView?.window != nil ? self.scrollView : resolvedScrollView()) else {
+        guard let scrollView = (passiveBoundScrollView?.window != nil ? passiveBoundScrollView : resolvedScrollView()) else {
             return
         }
         let clip = scrollView.contentView
@@ -353,7 +389,7 @@ package final class ChatScrollBridge {
     /// - What: прижатие к реальному низу без перелёта за контент.
     /// - Dependencies: `ChatScrollMath.pinTarget`.
     package func pinToBottom() {
-        guard let scrollView = (self.scrollView?.window != nil ? self.scrollView : resolvedScrollView()) else {
+        guard let scrollView = (passiveBoundScrollView?.window != nil ? passiveBoundScrollView : resolvedScrollView()) else {
             return
         }
         let snap = snapshot(for: scrollView)
@@ -371,7 +407,7 @@ package final class ChatScrollBridge {
     /// - What: keeps the same sample ring and document observation; initial delivery is exact to the new owner.
     /// - Dependencies: scrollView and observedDocumentView.
     package func recordSample(notifyEvenIfUnchanged: Bool = false) {
-        guard let boundScrollView = scrollView else { return }
+        guard let boundScrollView = passiveBoundScrollView else { return }
         invalidateLegacyPrependIfMappingChanged(for: boundScrollView)
         // SwiftUI может заменить documentView — подписка на его кадр
         // переезжает вместе с ним (C2).
