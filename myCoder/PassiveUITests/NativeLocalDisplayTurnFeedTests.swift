@@ -54,7 +54,7 @@ struct NativeLocalDisplayTurnFeedTests {
         let anchorTop: CGFloat
     }
 
-    @Test("Ten complete turns and protected tail enter real feed; older SQL page restores with fixture anchor")
+    @Test("Ten latest user requests and protected older group enter real feed; SQL page restores with fixture anchor")
     func anchoredNativeFeed() async throws {
         try #require(TestRunDetector.isRunningTests)
         try #require(ProcessInfo.processInfo.environment["MIMO_TEST_MODE"] == "1")
@@ -72,7 +72,7 @@ struct NativeLocalDisplayTurnFeedTests {
 
         // The data set is immutable throughout the test. Metadata and body
         // queries are separate, so this fixture does not claim atomicity
-        // under live appends. The completion oracle is explicit test metadata.
+        // under live appends. Outcome metadata is explicit and not a selection gate.
         let receiptValue = try db.readLocalDisplayTurnBoundaries(sessionID: session, count: 14)
         let receipt = try #require(receiptValue)
         let expected = groups.dropFirst().flatMap { $0 }
@@ -85,11 +85,11 @@ struct NativeLocalDisplayTurnFeedTests {
         let projection = Policy.project(rows: policyRows, owner: owner,
                                         contiguousRowsConfirmed: true, earlierRowsPossible: true,
                                         newerRowsPossible: false)
-        #expect(projection.boundaryStatus == .ready && projection.knownCompleteTurnCount == 12)
-        #expect(projection.olderCompleteTurnIDs == Set([groups[2][0].id]))
+        #expect(projection.boundaryStatus == .ready && projection.knownUserRequestCount == 14)
+        #expect(projection.olderUnprotectedRequestIDs == Set((2...4).map { groups[$0][0].id }))
         #expect(projection.turns.first(where: { $0.userAnchorID == groups[12][0].id })?.range.count == 66)
         let initial = projection.initialRetainedRanges.flatMap { records[$0] }
-        let expectedInitial = groups[1] + groups.dropFirst(3).flatMap { $0 }
+        let expectedInitial = groups[1] + groups.dropFirst(5).flatMap { $0 }
         _ = try verifiedRows(initial, expected: expectedInitial)
         #expect(initial.count > 60)
 
@@ -98,27 +98,27 @@ struct NativeLocalDisplayTurnFeedTests {
         defer { window.close() }
         let latestID = try #require(initial.last?.id)
         _ = try await settle(fixture, window: window, anchor: latestID)
-        #expect(!fixture.rows.contains { $0.id == groups[2][0].id })
+        #expect((2...4).allSatisfy { n in !fixture.rows.contains { $0.id == groups[n][0].id } })
 
         // Navigate only this fixture. Demonstrate the extra older protected
         // turn's real text and then capture the first recent user anchor.
         fixture.request = .init(id: groups[1][0].id)
         _ = try await settle(fixture, window: window, anchor: groups[1][0].id)
-        let anchorID = groups[3][0].id
+        let anchorID = groups[5][0].id
         fixture.request = .init(id: anchorID)
         let before = try await settle(fixture, window: window, anchor: anchorID)
 
-        // Independently reread the omitted older group, with the first
+        // Independently reread the omitted older groups, with the first
         // recent user anchor as a validated exclusive receipt.
         let oldValue = try db.readLocalDisplayTurnBoundaries(
-            sessionID: session, beforeUserID: anchorID, count: 1
+            sessionID: session, beforeUserID: anchorID, count: 3
         )
         let oldReceipt = try #require(oldValue)
-        #expect(oldReceipt.userAnchors.map(\.id) == [groups[2][0].id])
+        #expect(oldReceipt.userAnchors.map(\.id) == (2...4).map { groups[$0][0].id })
         #expect(oldReceipt.precedingUser?.id == groups[1][0].id)
         #expect(oldReceipt.upper?.id == anchorID && oldReceipt.upperIsExclusive)
         let older = try readSpan(oldReceipt, chat: session, db: db)
-        _ = try verifiedRows(older, expected: groups[2])
+        _ = try verifiedRows(older, expected: groups[2...4].flatMap { $0 })
         let at = try #require(initial.firstIndex { $0.id == anchorID })
         let restored = Array(initial.prefix(at)) + older + Array(initial.dropFirst(at))
         _ = try verifiedRows(restored, expected: expected)
@@ -141,7 +141,7 @@ struct NativeLocalDisplayTurnFeedTests {
         _ = try verifiedRows(db.getMessagesBySession(sessionId: session), expected: groups.flatMap { $0 })
         #expect(!FileManager.default.fileExists(atPath: root.path))
         print("P01_TURN_FEED initial_rows=\(initial.count) restored_rows=\(restored.count) " +
-              "known_complete=\(projection.knownCompleteTurnCount) older_page=\(older.count) " +
+              "known_requests=\(projection.knownUserRequestCount) older_page=\(older.count) " +
               "anchor_delta=\(abs(before.anchorTop - after.anchorTop)) old_visible=1")
     }
 

@@ -4,7 +4,7 @@ import Foundation
 /// describe an already available immutable display snapshot. Nothing here
 /// loads history, changes selection, scrolls, schedules work or releases data.
 package enum ChatTurnDisplayPolicy {
-    package static let completeTurnLimit = 10
+    package static let userRequestLimit = 10
     package static let renderedCacheIdleInterval: Duration = .seconds(300)
 
     /// This generation belongs to the display, not to message generation.
@@ -22,8 +22,8 @@ package enum ChatTurnDisplayPolicy {
         }
     }
 
-    /// Completion must be supplied by the owner; it is not inferred from
-    /// absence of streaming, a new user row, timestamps or a row count.
+    /// Outcome metadata is supplied by the owner for diagnostics only; it
+    /// does not determine whether a structural user request is counted.
     package enum Completion: Equatable, Sendable {
         case complete
         case incomplete
@@ -71,10 +71,10 @@ package enum ChatTurnDisplayPolicy {
     }
 
     package enum BoundaryStatus: Equatable, Sendable {
-        /// Enough complete turns are known, or no earlier rows can exist.
-        /// This does not imply that every retained turn is complete.
+        /// Ten actual user anchors are known, or no earlier rows can exist.
+        /// The terminal outcome of any retained request is irrelevant.
         case ready
-        /// Fewer than ten complete turns known and preceding rows may exist.
+        /// Fewer than ten user anchors known and preceding rows may exist.
         case earlierRowsNeeded
         /// The tail is not known to reach the end: retain all rows.
         case newerRowsNeeded
@@ -93,26 +93,27 @@ package enum ChatTurnDisplayPolicy {
         /// into a mounted display, this list is not permission to discard them;
         /// a distinct current access/viewport receipt must permit cache release.
         package let initialRetainedRanges: [Range<Int>]
-        /// Only complete, outside the initial last-ten window, unprotected turns. These
+        /// Structurally anchored, outside the initial last-ten window, unprotected requests. These
         /// anchor IDs are candidates for releasing passive rendered cache,
         /// not commands to remove a row, history or any underlying data.
-        package let olderCompleteTurnIDs: Set<String>
+        package let olderUnprotectedRequestIDs: Set<String>
 
         package var hasUnanchoredPrefix: Bool {
             turns.first?.state == .unanchoredPrefix
         }
 
-        package var knownCompleteTurnCount: Int {
-            turns.lazy.filter { $0.state == .complete }.count
+        package var knownUserRequestCount: Int {
+            turns.lazy.filter { $0.userAnchorID != nil }.count
         }
     }
 
     /// - Input: ordered display rows, owner identity, explicit continuity and history boundaries.
     ///   Continuity is a caller receipt for the entire span, not inferred from IDs.
     ///   False means disjoint or unknown, so no grouping or release may be inferred.
-    /// - Output: exact retained ranges and eligible older complete turn identities.
-    /// - What: group by user anchors, keep the last ten known complete turns plus
-    ///   all protected or unbounded/incomplete groups. Never invent a missing anchor.
+    /// - Output: exact retained ranges and eligible older unprotected request identities.
+    /// - What: group by user anchors, keep the last ten requests regardless of
+    ///   terminal outcome, plus protected groups and any unanchored prefix.
+    ///   Never invent a missing anchor or a missing structural boundary.
     /// - Dependencies: immutable caller-provided display metadata only.
     package static func project(
         rows: [Row],
@@ -125,7 +126,7 @@ package enum ChatTurnDisplayPolicy {
             return Projection(
                 owner: owner, boundaryStatus: .continuityNotConfirmed, turns: [],
                 initialRetainedRanges: rows.isEmpty ? [] : [rows.indices],
-                olderCompleteTurnIDs: []
+                olderUnprotectedRequestIDs: []
             )
         }
 
@@ -134,34 +135,34 @@ package enum ChatTurnDisplayPolicy {
             return Projection(
                 owner: owner, boundaryStatus: .invalidRows, turns: [],
                 initialRetainedRanges: rows.isEmpty ? [] : [rows.indices],
-                olderCompleteTurnIDs: []
+                olderUnprotectedRequestIDs: []
             )
         }
 
         let turns = groupRows(rows, endKnown: !newerRowsPossible)
-        let completeCount = turns.lazy.filter { $0.state == .complete }.count
+        let requestCount = turns.lazy.filter { $0.userAnchorID != nil }.count
         let boundaryStatus: BoundaryStatus
         if newerRowsPossible {
             boundaryStatus = .newerRowsNeeded
-        } else if earlierRowsPossible && completeCount < completeTurnLimit {
+        } else if earlierRowsPossible && requestCount < userRequestLimit {
             boundaryStatus = .earlierRowsNeeded
         } else {
             boundaryStatus = .ready
         }
 
-        // Protect the ten *complete* turns even when additional protected
-        // old turns or an unfinished tail increase the displayed row count.
-        // A snapshot that may lack newer rows cannot prove an old turn is
-        // outside the actual latest ten.
-        var remainingComplete = completeCount
+        // Every structural user anchor consumes one slot, including a failed,
+        // stopped, unanswered or active request. Protected older groups stay
+        // whole; an unanchored prefix cannot authorize a hidden group.
+        // A snapshot that may lack newer rows cannot prove an old group lies
+        // outside the actual latest ten requests.
+        var remainingRequests = requestCount
         var retained: [Range<Int>] = []
         var hidden: Set<String> = []
         for turn in turns {
-            if turn.state == .complete {
-                let olderThanLatestTen = remainingComplete > completeTurnLimit
-                remainingComplete -= 1
-                if boundaryStatus == .ready && olderThanLatestTen,
-                   turn.protection.isEmpty, let anchorID = turn.userAnchorID {
+            if let anchorID = turn.userAnchorID {
+                let olderThanLatestTen = remainingRequests > userRequestLimit
+                remainingRequests -= 1
+                if boundaryStatus == .ready && olderThanLatestTen, turn.protection.isEmpty {
                     hidden.insert(anchorID)
                     continue
                 }
@@ -171,7 +172,7 @@ package enum ChatTurnDisplayPolicy {
 
         return Projection(
             owner: owner, boundaryStatus: boundaryStatus, turns: turns,
-            initialRetainedRanges: retained, olderCompleteTurnIDs: hidden
+            initialRetainedRanges: retained, olderUnprotectedRequestIDs: hidden
         )
     }
 
@@ -196,8 +197,9 @@ package enum ChatTurnDisplayPolicy {
 
     /// - Input: one contiguous, nonempty group of ordered rows.
     /// - Output: its exact original range, anchor, state and union of protections.
-    /// - What: no anchor or no displayed response is never counted as a complete
-    ///   user turn; an unknown tail boundary also cannot be counted complete.
+    /// - What: compute diagnostic outcome metadata separately from structural
+    ///   membership. Every actual user anchor counts as a request, regardless
+    ///   of outcome, whether a response exists, or whether it is active.
     /// - Dependencies: the caller's explicit completion and row metadata.
     private static func turn(rows: ArraySlice<Row>, endKnown: Bool) -> Turn {
         let protection = rows.reduce(into: Set<Protection>()) { $0.formUnion($1.protection) }
@@ -214,7 +216,7 @@ package enum ChatTurnDisplayPolicy {
             state = .unknown
         case .complete:
             // Active display metadata contradicts a possibly stale complete
-            // marker. Keep that turn in addition to ten genuinely complete ones.
+            // marker. This diagnostic state never determines membership.
             if endKnown, !protection.contains(.active), rows.contains(where: { $0.kind == .response }) {
                 state = .complete
             } else {
@@ -244,7 +246,7 @@ package enum ChatTurnDisplayPolicy {
     ///   current display identity, viewport, search/seek and union of current turn protections.
     /// - Output: eligibility to release passive rendered/cache data only.
     /// - What: fail closed on stale owner, missing or backwards time, uncertain
-    ///   bottom, search/seek, protected or retained/unknown turn.
+    ///   bottom, search/seek, protected or structurally unproved/retained request.
     /// - Dependencies: the caller's monotonic clock; no timer or side effect.
     package static func mayReleaseRenderedCache(
         _ receipt: RenderedCacheReceipt,
@@ -258,7 +260,7 @@ package enum ChatTurnDisplayPolicy {
         guard projection.owner == currentOwner, receipt.owner == currentOwner,
               projection.boundaryStatus == .ready,
               confirmedBottom, !searchingOrSeeking, currentProtection.isEmpty,
-              projection.olderCompleteTurnIDs.contains(receipt.userAnchorID),
+              projection.olderUnprotectedRequestIDs.contains(receipt.userAnchorID),
               let viewedAt = receipt.lastViewedAt, now >= viewedAt else {
             return false
         }

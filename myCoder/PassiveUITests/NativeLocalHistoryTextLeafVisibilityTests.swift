@@ -61,7 +61,7 @@ struct NativeLocalHistoryTextLeafVisibilityTests {
         let protection: Set<DisplayPolicy.Protection>
     }
 
-    @Test("Read anchored private SQLite spans, apply complete-turn projection and reveal real native text")
+    @Test("Read anchored private SQLite spans, apply user-request projection and reveal real native text")
     func observeProjectedTurnAndReread() async throws {
         try #require(TestRunDetector.isRunningTests)
         try #require(ProcessInfo.processInfo.environment["MIMO_TEST_MODE"] == "1")
@@ -84,13 +84,13 @@ struct NativeLocalHistoryTextLeafVisibilityTests {
         // Test-only composition over an immutable private fixture. The separate
         // anchor/position/body reads do not establish concurrent atomicity.
         let initialValue = try database.readLocalDisplayTurnBoundaries(
-            sessionID: session, count: DisplayPolicy.completeTurnLimit + 1
+            sessionID: session, count: DisplayPolicy.userRequestLimit - 1
         )
         let initial = try #require(initialValue)
-        let initialRows = Array(groups.suffix(11)).flatMap { $0 }
-        let initialAnchors = groups.suffix(11).compactMap { $0.first?.id }
+        let initialRows = Array(groups.suffix(9)).flatMap { $0 }
+        let initialAnchors = groups.suffix(9).compactMap { $0.first?.id }
         #expect(initial.userAnchors.map(\.id) == initialAnchors)
-        #expect(initial.precedingUser?.id == groups[3][0].id)
+        #expect(initial.precedingUser?.id == groups[5][0].id)
         #expect(initial.upper?.id == allRows.last?.id)
         #expect(!initial.upperIsExclusive)
         #expect(initial.userAnchors.allSatisfy { $0.createdAt == 42 })
@@ -101,16 +101,16 @@ struct NativeLocalHistoryTextLeafVisibilityTests {
             earlierRowsPossible: true, newerRowsPossible: false
         )
         #expect(needsEarlier.boundaryStatus == .earlierRowsNeeded)
-        #expect(needsEarlier.knownCompleteTurnCount == 9)
-        #expect(needsEarlier.olderCompleteTurnIDs.isEmpty)
+        #expect(needsEarlier.knownUserRequestCount == 9)
+        #expect(needsEarlier.olderUnprotectedRequestIDs.isEmpty)
         let firstRetained = try selectedRecords(needsEarlier, records: first)
         #expect(firstRetained.map(\.id) == first.map(\.id))
 
         let previousValue = try database.readLocalDisplayTurnBoundaries(
-            sessionID: session, beforeUserID: groups[4][0].id, count: 2
+            sessionID: session, beforeUserID: groups[6][0].id, count: 4
         )
         let previous = try #require(previousValue)
-        #expect(previous.userAnchors.map(\.id) == [groups[2][0].id, groups[3][0].id])
+        #expect(previous.userAnchors.map(\.id) == (2...5).map { groups[$0][0].id })
         #expect(previous.precedingUser?.id == groups[1][0].id)
         #expect(previous.upper == initial.userAnchors.first && previous.upperIsExclusive)
         let older = try readFixtureSpan(previous, session: session, database: database)
@@ -122,10 +122,10 @@ struct NativeLocalHistoryTextLeafVisibilityTests {
             earlierRowsPossible: true, newerRowsPossible: false
         )
         #expect(projection.boundaryStatus == .ready)
-        #expect(projection.knownCompleteTurnCount == 11)
-        #expect(projection.olderCompleteTurnIDs == Set([groups[2][0].id]))
+        #expect(projection.knownUserRequestCount == 13)
+        #expect(projection.olderUnprotectedRequestIDs == Set((2...4).map { groups[$0][0].id }))
         let rendered = try selectedRecords(projection, records: combined)
-        let expectedProjection = groups.dropFirst(3).flatMap { $0 }
+        let expectedProjection = groups.dropFirst(5).flatMap { $0 }
         _ = try verifiedPolicyRows(rendered, expected: expectedProjection)
         #expect(projection.turns.first(where: { $0.userAnchorID == groups[13][0].id })?.range.count == 66)
         let latest = try #require(rendered.last)
@@ -164,10 +164,11 @@ struct NativeLocalHistoryTextLeafVisibilityTests {
             earlierRowsPossible: true, newerRowsPossible: false
         )
         #expect(withVisible.boundaryStatus == .ready)
-        #expect(withVisible.knownCompleteTurnCount == 11)
-        #expect(withVisible.olderCompleteTurnIDs.isEmpty)
+        #expect(withVisible.knownUserRequestCount == 13)
+        #expect(withVisible.olderUnprotectedRequestIDs == Set((3...4).map { groups[$0][0].id }))
         let protected = try selectedRecords(withVisible, records: combined)
-        _ = try verifiedPolicyRows(protected, expected: combinedExpected)
+        let expectedProtected = groups[2] + expectedProjection
+        _ = try verifiedPolicyRows(protected, expected: expectedProtected)
 
         let unchanged = try database.getMessagesBySession(sessionId: session)
         _ = try verifiedPolicyRows(unchanged, expected: allRows)
@@ -185,7 +186,7 @@ struct NativeLocalHistoryTextLeafVisibilityTests {
         }
         func group(anchor: String, replies: Int, completion: DisplayPolicy.Completion) -> [TurnFixtureRow] {
             // Deliberately keep user storage flags true even for the unknown
-            // and incomplete groups, to exercise the explicit completion oracle.
+            // and incomplete groups, to exercise independence from outcome metadata.
             var result = [makeRow(id: anchor, role: "user", kind: .user(completion), finished: true)]
             for i in 0..<replies {
                 let active = completion == .incomplete
