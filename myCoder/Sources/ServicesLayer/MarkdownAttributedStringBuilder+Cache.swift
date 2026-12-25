@@ -5,18 +5,29 @@ import os
 import MyCoderCore
 import MyCoderStorage
 extension MarkdownAttributedStringBuilder {
+    /// Height values are scalars, but their exact keys retain entire source
+    /// strings. Bound that independent logical UTF-8 payload as well as count.
+    /// A repeated width/profile is counted separately; this is not process RAM.
+    package static let maxHeightTextUTF8Bytes = 16_000_000
+
+    private struct HeightEntry {
+        let value: CGFloat
+        let sourceTextUTF8Bytes: Int
+    }
+
     private struct CacheState {
         var cache: [RenderKey: NSAttributedString] = [:]
         var cacheOrder: [RenderKey] = []
         var cacheCharacters = 0
-        var heightCache: [HeightKey: CGFloat] = [:]
+        var heightCache: [HeightKey: HeightEntry] = [:]
         var heightOrder: [HeightKey] = []
+        var heightTextUTF8Bytes = 0
         var generation: UInt64 = 0
         var stats = MarkdownRenderStats()
 
         /// - Input: нет (использует состояние под блокировкой).
         /// - Output: нет.
-        /// - What: выполняет FIFO-вытеснение, оставляя одну запись даже сверх бюджета символов.
+        /// - What: FIFO-вытеснение только атрибутированных строк; может оставить одну запись сверх бюджета.
         /// - Dependencies: maxCacheEntries, maxCacheCharacters.
         mutating func evictRendersIfNeeded() {
             while (cache.count > maxCacheEntries || cacheCharacters > maxCacheCharacters),
@@ -26,6 +37,24 @@ extension MarkdownAttributedStringBuilder {
                     cacheCharacters -= removed.length
                 }
             }
+        }
+
+        /// - Input: existing exact-key height cache and FIFO.
+        /// - Output: none.
+        /// - What: bounds independent retained source text, without changing a height
+        ///   or compressing/rounding its width; uses stored size under the lock.
+        /// - Dependencies: maxHeightEntries, maxHeightTextUTF8Bytes.
+        mutating func evictHeightsIfNeeded() {
+            var evictedCount = 0
+            while (heightCache.count > maxHeightEntries || heightTextUTF8Bytes > maxHeightTextUTF8Bytes),
+                  evictedCount < heightOrder.count {
+                let victim = heightOrder[evictedCount]
+                evictedCount += 1
+                if let removed = heightCache.removeValue(forKey: victim) {
+                    heightTextUTF8Bytes -= removed.sourceTextUTF8Bytes
+                }
+            }
+            if evictedCount > 0 { heightOrder.removeFirst(evictedCount) }
         }
     }
 
@@ -243,7 +272,7 @@ extension MarkdownAttributedStringBuilder {
         let lookup = cacheLock.withLock { state -> (hit: CGFloat?, generation: UInt64) in
             if let cached = state.heightCache[heightKey] {
                 state.stats.heightHits += 1
-                return (cached, state.generation)
+                return (cached.value, state.generation)
             }
             state.stats.heightMisses += 1
             return (nil, state.generation)
@@ -253,19 +282,30 @@ extension MarkdownAttributedStringBuilder {
         let started = DispatchTime.now().uptimeNanoseconds
         let height = measure()
         let elapsedMs = Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000
+        // Count the source payload outside the lock, only on a cache miss.
+        let sourceTextBytes = heightKey.render.text.utf8.count
 
         cacheLock.withLock { state in
             state.stats.heightTotalMilliseconds += elapsedMs
             state.stats.heightMaxMilliseconds = max(state.stats.heightMaxMilliseconds, elapsedMs)
-            guard state.generation == lookup.generation, state.heightCache[heightKey] == nil else { return }
-            state.heightCache[heightKey] = height
+            guard state.generation == lookup.generation, state.heightCache[heightKey] == nil,
+                  sourceTextBytes <= maxHeightTextUTF8Bytes else { return }
+            state.heightCache[heightKey] = HeightEntry(value: height, sourceTextUTF8Bytes: sourceTextBytes)
             state.heightOrder.append(heightKey)
-            while state.heightCache.count > maxHeightEntries, state.heightOrder.count > 1 {
-                let victim = state.heightOrder.removeFirst()
-                state.heightCache.removeValue(forKey: victim)
-            }
+            state.heightTextUTF8Bytes += sourceTextBytes
+            state.evictHeightsIfNeeded()
         }
         return height
+    }
+
+    /// - Input: none.
+    /// - Output: height entries, FIFO keys and logical retained source UTF-8 bytes.
+    /// - What: read-only accounting; does not inspect text, measure or touch recency.
+    /// - Dependencies: cacheLock.
+    package static func heightCacheOccupancy() -> (entries: Int, orderedEntries: Int, sourceTextUTF8Bytes: Int) {
+        cacheLock.withLock { state in
+            (state.heightCache.count, state.heightOrder.count, state.heightTextUTF8Bytes)
+        }
     }
 
     /// Snapshot of the live counters (thread-safe).
@@ -347,6 +387,7 @@ extension MarkdownAttributedStringBuilder {
             state.cacheCharacters = 0
             state.heightCache.removeAll()
             state.heightOrder.removeAll()
+            state.heightTextUTF8Bytes = 0
         }
     }
 }

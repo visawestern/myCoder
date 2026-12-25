@@ -38,6 +38,11 @@ package enum GoalVerdictPresentationLogic {
     /// - What: Вердикт распознаётся только когда JSON — это ВСЁ сообщение (допускаются ```json-фенсы и пробелы). Иначе обычный ответ с упоминанием JSON не должен превращаться в чип.
     /// - Dependencies: `Presentation`, `GoalVerdictParser.parse`
     package static func presentation(in text: String) -> Presentation? {
+        // A visible ASCII prefix cannot be removed by whitespace trimming.
+        // Only '{' or a backtick fence can start an entire verdict. Unusual
+        // Unicode and whitespace prefixes retain the original parsing path.
+        if let first = text.utf8.first, (0x21...0x7E).contains(first),
+           first != 0x7B, first != 0x60 { return nil }
         var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         trimmed = strippingFences(trimmed)
