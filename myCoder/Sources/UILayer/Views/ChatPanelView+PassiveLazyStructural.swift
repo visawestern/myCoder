@@ -158,17 +158,10 @@ extension ChatPanelView {
             discardLazyStructuralProjection()
             return
         }
-        if var navigation = runtime.navigation {
-            guard navigation.published == nil, publication.structuralRevision == nil,
-                  PassiveLazyStructuralPanelRuntime.exact(publication.displayedIDs, navigation.fullWindow.canonicalIDs),
-                  let local = passiveLazyPrepend.registry.visibleAnchor(stamp: publication.stamp, ledger: passiveScrollRemountLedger),
-                  publication.displayedIDs.contains(where: { $0.utf8.elementsEqual(local.rowID.utf8) }) else { return }
-            navigation.published = publication
-            runtime.navigation = navigation
-            runtime.clearObservation(native: passiveLazyPrepend)
-            runtime.timeout?.cancel()
-            runtime.timeout = nil
-            runStructuralNavigation(navigation.pending, proxy: proxy)
+        if runtime.navigation != nil {
+            guard let pending = runtime.acknowledgeNavigation(publication: publication,
+                native: passiveLazyPrepend, ledger: passiveScrollRemountLedger) else { return }
+            runStructuralNavigation(pending, proxy: proxy)
         } else if runtime.trimID != nil, runtime.trimIssued, let window = runtime.window,
                   publication.structuralRevision == window.revision {
             switch runtime.acknowledgeTrim(publication: publication, native: passiveLazyPrepend,
@@ -215,31 +208,15 @@ extension ChatPanelView {
     package func requestLazyStructuralNavigation(targetID: String, intent: PassiveStructuralPanelRuntime.NavigationIntent,
                                                 proxy: ScrollViewProxy) -> Bool {
         let runtime = passiveLazyStructural
-        guard var window = runtime.window, window.hasHiddenCanonicalRows,
+        guard let window = runtime.window, window.hasHiddenCanonicalRows,
               window.canonicalIDs.contains(where: { $0.utf8.elementsEqual(targetID.utf8) }) else { return false }
         guard lazyStructuralStillCurrent() else {
             discardLazyStructuralProjection()
             return false
         }
-        guard let first = window.canonicalIDs.first,
-              case .reveal(let plan) = window.planExplicitTarget(first, owner: window.owner, revision: window.revision),
-              window.commit(plan), !window.hasHiddenCanonicalRows,
-              let ticket = window.navigationTicket(targetID: targetID) else { return false }
-        // Expose all resident canonical rows before the original target callback.
-        // Keep only a bounded exact navigation ticket; no proxy retained here.
-        if let trimID = runtime.trimID { runtime.trim.cancel(id: trimID) }
-        if let reveal = runtime.reveal { passiveLazyPrepend.cancelResidentReveal(requestID: reveal.requestID) }
-        runtime.clearObservation(native: passiveLazyPrepend)
-        runtime.timeout?.cancel()
-        runtime.trimID = nil
-        runtime.trimIssued = false
-        runtime.reveal = nil
-        runtime.revealIssued = false
-        runtime.previousRevealWindow = nil
-        runtime.window = nil
-        runtime.acknowledged = nil
-        runtime.navigation = .init(pending: .init(authority: .init(ticket: ticket,
-            interactionID: passiveStructuralRuntime.interactionID), intent: intent), fullWindow: window)
+        guard let navigation = runtime.beginNavigation(targetID: targetID, intent: intent,
+            interactionID: passiveStructuralRuntime.interactionID, native: passiveLazyPrepend) else { return false }
+        let ticket = navigation.pending.authority.ticket
         runtime.timeout = Task { @MainActor in
             do { try await Task.sleep(for: .milliseconds(650)) } catch { return }
             guard runtime.navigation?.pending.authority.ticket == ticket, runtime.navigation?.published == nil else { return }
@@ -250,7 +227,7 @@ extension ChatPanelView {
         // exact full canonical body already mounted. Acknowledge its real
         // current marker immediately; otherwise await the changed body normally.
         if let publication = runtime.desired, publication.structuralRevision == nil,
-           PassiveLazyStructuralPanelRuntime.exact(publication.displayedIDs, window.canonicalIDs) {
+           PassiveLazyStructuralPanelRuntime.exact(publication.displayedIDs, navigation.fullWindow.canonicalIDs) {
             observeLazyStructuralPublication(publication, proxy: proxy)
         }
         return true
@@ -260,14 +237,8 @@ extension ChatPanelView {
     /// - What: stale owner/source/query/interaction callbacks cannot scroll a later chat.
     /// - Dependencies: typed navigation ticket and actual local native publication.
     package func lazyStructuralNavigationStillPublished(_ authority: PassiveStructuralPanelRuntime.NavigationAuthority) -> Bool {
-        let runtime = passiveLazyStructural
-        guard let navigation = runtime.navigation, let publication = navigation.published,
-              navigation.pending.authority.ticket == authority.ticket,
-              navigation.pending.authority.interactionID == authority.interactionID,
-              passiveStructuralRuntime.interactionID == authority.interactionID,
-              runtime.desired == publication, lazyStructuralStillCurrent() else { return false }
-        return navigation.fullWindow.mayNavigate(authority.ticket, publishedOwner: publication.scope.owner,
-            publishedRevision: navigation.fullWindow.revision, publishedIDs: publication.displayedIDs)
+        guard passiveLazyStructural.navigationStillPublished(authority, interactionID: passiveStructuralRuntime.interactionID) else { return false }
+        return lazyStructuralStillCurrent()
     }
 
     /// - Input: actual local input. - Output: revoke candidate/provisional work, retain acknowledged reader's suffix.

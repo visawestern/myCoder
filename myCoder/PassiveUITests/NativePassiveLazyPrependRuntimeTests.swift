@@ -34,6 +34,7 @@ fileprivate final class ProductionLazyFixture {
     @ObservationIgnored let runtime: Runtime
     @ObservationIgnored let ledger: PassiveChatRemountLedger
     @ObservationIgnored var nativeProxyCount = 0
+    @ObservationIgnored var explicitProxyCount = 0
 
     init(projectRoot: String = "synthetic-production-lazy", hydrationVisitID: UUID = UUID()) throws {
         let owner = ChatTurnDisplayPolicy.Owner(windowID: UUID(), chatID: "fixture-production-lazy",
@@ -107,7 +108,10 @@ fileprivate struct ProductionLazyContent: View {
                 onUserScroll: { fixture.runtime.noteInteraction(expectedScope: publication.scope) }))
             .environment(\.passiveTextPoolOwnerID, fixture.baseScope.owner.windowID)
             .onChange(of: fixture.requestedID) { _, id in
-                if let id { proxy.scrollTo(id, anchor: .top) }
+                if let id {
+                    fixture.explicitProxyCount += 1
+                    proxy.scrollTo(id, anchor: .top)
+                }
             }
             .onChange(of: publication.stamp) { _, _ in
                 fixture.runtime.issueProxy(for: publication, proxy: { id, anchor in
@@ -649,6 +653,139 @@ extension NativePassiveEagerRevealControllerTests {
         #expect(bridge.messageCount(sessionId: session) == 300)
         #expect(db.startupReadReceipt == generation && !FileManager.default.fileExists(atPath: root.path))
         print("P01 coordinator actual sourceEvents=\(sourceEvents - beforeNavigatorEvents) refreshRevoked=\(!coordinator.hasState) raw=\(rawIDs.count) shown=\(expandedFeed.count) anchor=\(old.rowTopInViewport)→\(final.rowTopInViewport)")
+    }
+
+    @Test("Actual lazy resident explicit target waits for full native body; physical input cancels its ticket",
+          arguments: [false, true])
+    func lazyResidentCoordinatorExplicitTarget(vetoBeforeAcknowledgement: Bool) async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        try #require(!NSScreen.screens.isEmpty)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("p01-native-seek-\(UUID())")
+        let fixture = try ProductionLazyFixture(projectRoot: root.path)
+        let coordinator = PassiveLazyStructuralPanelRuntime()
+        let db = DatabaseManager.createInMemory()
+        let bridge = DatabaseBridge(db: db, projectHomeDirectory: root)
+        let session = fixture.baseScope.owner.chatID
+        try db.insertProject(id: "fixture", name: "Fixture", path: root.path)
+        try db.insertSession(id: session, projectId: "fixture", title: "Fixture", directory: root.path)
+        for item in fixture.all {
+            try db.insertMessage(id: item.id, sessionId: session, role: item.role == .user ? "user" : "assistant",
+                                 content: item.content, isFinished: true)
+        }
+        let generation = try #require(db.startupReadReceipt)
+        let raw = bridge.loadMessageTail(sessionId: session, take: ChatWindowLogic.initialTail)
+        let rawIDs = raw.map(\.id), canonical = ChatFeedRenderLogic.snapshot(from: raw)
+        let canonicalIDs = canonical.messages.map(\.id), source = fixture.sourceRevision
+        try #require(raw.count == 60 && canonical.count == 60 && bridge.messageCount(sessionId: session) == 300)
+        let full = fixture.runtime.stageBody(scope: fixture.baseScope, sourceRevision: source,
+            rawIDs: rawIDs, displayedIDs: canonicalIDs, ledger: fixture.ledger)
+        fixture.publication = try #require(full)
+        fixture.feed = canonical
+        try #require(coordinator.recordPublication(fixture.publication))
+        let mount = Mount(ProductionLazyContent(fixture: fixture))
+        let scrollBridge = ChatScrollBridge.shared
+        scrollBridge.detach()
+        defer { coordinator.discard(native: fixture.runtime); fixture.runtime.suspend(); scrollBridge.detach(); mount.close() }
+        let last = try #require(rawIDs.last)
+        let first = try await settled(mount, rowID: last) { $0.rowVisible }
+        let scroll = try #require(scrolls(in: mount.host).first)
+        let pixel = 1 / first.backingScale
+        try move(scroll, from: first.offsetY, to: first.maxOffsetY)
+        _ = try await settled(mount, rowID: last) { $0.rowVisible && abs($0.maxOffsetY - $0.offsetY) < pixel }
+        let tail = try #require(fixture.runtime.registry.sample(rowID: last, stamp: fixture.publication.stamp, ledger: fixture.ledger))
+        try #require(tail.isAtPhysicalBottom)
+        let capture = try #require(PassiveStructuralSpanReceipt.capture(raw: raw, displayed: canonical,
+            owner: fixture.baseScope.owner, projectRoot: root.path, revision: source, protectedIDs: []))
+        let spanValue = try db.readBoundedLocalDisplayTail(sessionID: session, expectedGeneration: generation)
+        let span = try #require(spanValue)
+        let receipt = try #require(PassiveStructuralSpanReceipt.validateCanonicalTailSpan(span: span, requested: capture, current: capture))
+        let evidence = try #require(PassiveChatPresentationWindow.Evidence.validated(receipt: receipt,
+            canonical: canonical, owner: fixture.baseScope.owner, projectRoot: root.path, sourceRevision: source,
+            protectedDisplayIDs: [], confirmedBottom: tail.isAtPhysicalBottom, searchingOrSeeking: false))
+        let window = PassiveChatPresentationWindow(canonical: canonical, evidence: evidence)
+        let installed = coordinator.installCandidate(window: window, sourceRevision: source, scope: fixture.baseScope,
+            rawIDs: receipt.canonicalRawIDs, hiddenRawIDs: receipt.hiddenRawIDs, bridge: bridge, generation: generation)
+        try #require(installed)
+        let trimID = try #require(coordinator.beginTrim(native: fixture.runtime, ledger: fixture.ledger))
+        #expect(coordinator.trimID == trimID)
+        let prepared = coordinator.prepareBody(native: fixture.runtime, ledger: fixture.ledger)
+        try #require(prepared)
+        let shortened = try #require(coordinator.window)
+        let shown = shortened.presentation(canonical: canonical, owner: fixture.baseScope.owner)
+        let projected = fixture.runtime.stageBody(scope: fixture.baseScope, sourceRevision: source,
+            rawIDs: rawIDs, displayedIDs: shown.messages.map(\.id), ledger: fixture.ledger, structuralWindow: shortened)
+        fixture.publication = try #require(projected)
+        fixture.feed = shown
+        try #require(coordinator.recordPublication(fixture.publication))
+        _ = try await settled(mount, rowID: last) { $0.rowVisible }
+        let trimAck = coordinator.acknowledgeTrim(publication: fixture.publication, native: fixture.runtime, ledger: fixture.ledger)
+        try #require(trimAck == .confirmed && coordinator.hasHiddenRows && shown.count == 20)
+
+        let targetID = "prod-u121"
+        try #require(canonicalIDs.contains(targetID) && !shown.messages.map(\.id).contains(targetID))
+        let inputOwner = PassiveStructuralPanelRuntime()
+        inputOwner.enter(.init(owner: fixture.baseScope.owner, projectRoot: root.path, hydrationVisitID: fixture.baseScope.hydrationVisitID))
+        inputOwner.noteInteraction() // original explicit navigator click's interaction ticket
+        let nav = try #require(coordinator.beginNavigation(targetID: targetID, intent: .navigator,
+            interactionID: inputOwner.interactionID, native: fixture.runtime))
+        let authority = nav.pending.authority
+        #expect(nav.fullWindow.presentedIDs == canonicalIDs && coordinator.window == nil)
+        #expect(!coordinator.navigationStillPublished(authority, interactionID: inputOwner.interactionID))
+        #expect(coordinator.acknowledgeNavigation(publication: fixture.publication, native: fixture.runtime, ledger: fixture.ledger) == nil)
+        #expect(fixture.explicitProxyCount == 0)
+        // Same exact raw/source, full canonical ordinary body. No active seek,
+        // store paging, stock bridge compensation, provider or user action.
+        let navPub = fixture.runtime.stageBody(scope: fixture.baseScope, sourceRevision: source,
+            rawIDs: rawIDs, displayedIDs: canonicalIDs, ledger: fixture.ledger)
+        fixture.publication = try #require(navPub)
+        fixture.feed = canonical
+        try #require(coordinator.recordPublication(fixture.publication))
+        let deadline = ContinuousClock.now + .seconds(5)
+        var local: PassiveLazyNativeRowSample?
+        repeat {
+            mount.host.layoutSubtreeIfNeeded()
+            mount.window.displayIfNeeded()
+            local = fixture.runtime.registry.visibleAnchor(stamp: fixture.publication.stamp, ledger: fixture.ledger)
+            if local != nil { break }
+            try await Task.sleep(for: .milliseconds(8))
+        } while ContinuousClock.now < deadline
+        let mounted = try #require(local)
+        try #require(mounted.lease == tail.lease && mounted.mapping == tail.mapping)
+        #expect(fixture.explicitProxyCount == 0 && !coordinator.navigationStillPublished(authority, interactionID: inputOwner.interactionID))
+        if vetoBeforeAcknowledgement {
+            // A physical one-pixel reader movement after the body is issued,
+            // plus the existing passive input retirement, denies stale target motion.
+            let signedPixel = mounted.offsetY >= pixel ? -pixel : pixel
+            try move(scroll, from: mounted.offsetY, to: mounted.offsetY + signedPixel)
+            let moved = try #require(fixture.runtime.registry.visibleAnchor(stamp: fixture.publication.stamp, ledger: fixture.ledger))
+            try #require(abs(moved.offsetY - mounted.offsetY - signedPixel) < 0.01)
+            inputOwner.noteInteraction()
+            coordinator.discard(native: fixture.runtime)
+            #expect(coordinator.acknowledgeNavigation(publication: fixture.publication, native: fixture.runtime, ledger: fixture.ledger) == nil)
+            #expect(!coordinator.navigationStillPublished(authority, interactionID: inputOwner.interactionID))
+            #expect(fixture.explicitProxyCount == 0 && fixture.feed.count == 60)
+            let afterVeto = try #require(fixture.runtime.registry.visibleAnchor(stamp: fixture.publication.stamp, ledger: fixture.ledger))
+            #expect(afterVeto.mapping == moved.mapping && abs(afterVeto.offsetY - moved.offsetY) < 0.01)
+            print("P01 explicit resident target veto pixel=\(pixel) movement=\(moved.offsetY - mounted.offsetY) proxy=0")
+        } else {
+            let pending = try #require(coordinator.acknowledgeNavigation(publication: fixture.publication, native: fixture.runtime, ledger: fixture.ledger))
+            #expect(pending.authority.ticket.targetID == targetID)
+            try #require(coordinator.navigationStillPublished(pending.authority, interactionID: inputOwner.interactionID))
+            #expect(!coordinator.navigationStillPublished(pending.authority, interactionID: UUID()))
+            #expect(coordinator.acknowledgeNavigation(publication: fixture.publication, native: fixture.runtime, ledger: fixture.ledger) == nil)
+            // This fixture's existing explicit local ScrollViewReader proxy is
+            // invoked only after the production coordinator's real native receipt.
+            fixture.requestedID = pending.authority.ticket.targetID
+            let reached = try await settled(mount, rowID: targetID) { $0.rowVisible && abs($0.rowTopInViewport) < pixel }
+            #expect(fixture.explicitProxyCount == 1 && fixture.nativeProxyCount == 0)
+            #expect(coordinator.navigationStillPublished(pending.authority, interactionID: inputOwner.interactionID))
+            print("P01 explicit resident target=\(targetID) actualY=\(reached.rowTopInViewport) proxy=\(fixture.explicitProxyCount)")
+        }
+        #expect(fixture.publication.rawIDs == rawIDs && fixture.publication.stamp.sourceRevision == source)
+        #expect(bridge.loadMessageTail(sessionId: session, take: ChatWindowLogic.initialTail).map(\.id) == rawIDs)
+        #expect(db.startupReadReceipt == generation && bridge.messageCount(sessionId: session) == 300)
+        #expect(scrollBridge.prependAnchor == nil && scrollBridge.prependRowAnchor == nil)
     }
 
     private func productionLazyReading(_ fixture: ProductionLazyFixture, mount: Mount,

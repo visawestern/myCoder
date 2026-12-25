@@ -201,6 +201,67 @@ package final class PassiveLazyStructuralPanelRuntime {
         return true
     }
 
+    /// - Input: original explicit target/intent and current interaction ticket.
+    /// - Output: one exact full-canonical native publication handoff, or nil.
+    /// - What: preserve the original explicit plan and commit all resident rows; no native navigation command yet.
+    /// - Dependencies: typed hidden resident window and exact local cancellation.
+    package func beginNavigation(targetID: String, intent: PassiveStructuralPanelRuntime.NavigationIntent,
+                                 interactionID: UUID, native: PassiveLazyPrependRuntime) -> Navigation? {
+        guard var window, window.hasHiddenCanonicalRows,
+              window.canonicalIDs.contains(where: { $0.utf8.elementsEqual(targetID.utf8) }),
+              let first = window.canonicalIDs.first,
+              case .reveal(let plan) = window.planExplicitTarget(first, owner: window.owner, revision: window.revision),
+              window.commit(plan), !window.hasHiddenCanonicalRows,
+              let ticket = window.navigationTicket(targetID: targetID) else { return nil }
+        if let trimID { trim.cancel(id: trimID) }
+        if let reveal { native.cancelResidentReveal(requestID: reveal.requestID) }
+        clearObservation(native: native)
+        timeout?.cancel()
+        trimID = nil
+        trimIssued = false
+        reveal = nil
+        revealIssued = false
+        previousRevealWindow = nil
+        self.window = nil
+        acknowledged = nil
+        let next = Navigation(pending: .init(authority: .init(ticket: ticket, interactionID: interactionID),
+                                             intent: intent), fullWindow: window)
+        navigation = next
+        return next
+    }
+
+    /// - Input: actual current full canonical body and same local native marker.
+    /// - Output: exactly one original explicit UI intent or nil before native acknowledgement.
+    /// - What: target need not already materialize; prove the actual current full body instead.
+    /// - Dependencies: exact pending navigation and local marker registry, not a source guess.
+    package func acknowledgeNavigation(publication: Publication, native: PassiveLazyPrependRuntime,
+                                       ledger: PassiveChatRemountLedger) -> PassiveStructuralPanelRuntime.PendingNavigation? {
+        guard var navigation, desired == publication, navigation.published == nil, publication.structuralRevision == nil,
+              Self.exact(publication.displayedIDs, navigation.fullWindow.canonicalIDs),
+              let local = native.registry.visibleAnchor(stamp: publication.stamp, ledger: ledger),
+              publication.displayedIDs.contains(where: { $0.utf8.elementsEqual(local.rowID.utf8) }) else { return nil }
+        navigation.published = publication
+        self.navigation = navigation
+        clearObservation(native: native)
+        timeout?.cancel()
+        timeout = nil
+        return navigation.pending
+    }
+
+    /// - Input: original delayed UI navigation authority and current interaction ticket.
+    /// - Output: true only for the same acknowledged full resident body.
+    /// - What: no later target callback is authorized after input/source/owner retirement.
+    /// - Dependencies: original typed ticket and exact native publication.
+    package func navigationStillPublished(_ authority: PassiveStructuralPanelRuntime.NavigationAuthority,
+                                          interactionID: UUID) -> Bool {
+        guard let navigation, let publication = navigation.published,
+              navigation.pending.authority.ticket == authority.ticket,
+              navigation.pending.authority.interactionID == authority.interactionID,
+              interactionID == authority.interactionID, desired == publication else { return false }
+        return navigation.fullWindow.mayNavigate(authority.ticket, publishedOwner: publication.scope.owner,
+            publishedRevision: navigation.fullWindow.revision, publishedIDs: publication.displayedIDs)
+    }
+
     /// - Input: actual current panel/source owner, current native input window and local mount lease.
     /// - Output: same local native input scroll or nil, even before a read/candidate exists.
     /// - What: a stale hydration/scene/source cannot mark another panel interacted. No global bridge authority.
