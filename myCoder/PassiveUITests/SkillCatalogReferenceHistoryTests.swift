@@ -20,20 +20,21 @@ struct SkillCatalogReferenceHistoryTests {
                                                    referenceHistory: document.referenceHistory)
         var browser = SkillCatalogManualBrowseState(inventory: inventory)
         #expect(!inventory.manualReferencesUnavailable && inventory.invalidCount == 0)
-        #expect(inventory.catalogEntryCount == 52 && inventory.manualReferenceCount == 6)
-        #expect(browser.page.totalMatches == 58)
+        #expect(inventory.catalogEntryCount == 52 && inventory.manualReferenceCount == 7)
+        #expect(browser.page.totalMatches == 59)
         #expect(browser.page.cards.filter { $0.manualReference == nil } ==
             existing.page(for: SkillCatalogManualBrowseSelection()).cards)
         let manual = browser.page.cards.filter { $0.manualReference != nil }
         #expect(manual.compactMap { $0.manualReference?.guideID } == [
             "manual-pwa-render-planning", "manual-3d-model-workflow", "manual-3d-video-workflow",
-            "manual-swift-architecture-planning", "manual-rust-architecture-planning", "manual-react-architecture-planning"
+            "manual-swift-architecture-planning", "manual-rust-architecture-planning", "manual-react-architecture-planning",
+            "manual-static-html-source-reading"
         ])
         #expect(manual.allSatisfy { $0.provenance.version == "1.0" &&
-            $0.referenceArchive.versions.isEmpty && $0.manualReference?.author == "OpenAI Dot" &&
-            $0.manualReference?.editedAt == "2026-12-25" })
+            $0.referenceArchive.versions.isEmpty && $0.manualReference?.author == "OpenAI Dot" })
+        #expect(manual.dropLast().allSatisfy { $0.manualReference?.editedAt == "2026-12-25" })
         browser.setVersionFilter(.declared("1.0"))
-        #expect(browser.page.totalMatches == 6)
+        #expect(browser.page.totalMatches == 7)
         browser.setStack("pwa")
         browser.setTask("render-planning")
         #expect(browser.page.cards.map(\.id) == ["manual-reference:manual-pwa-render-planning@1.0"])
@@ -59,6 +60,42 @@ struct SkillCatalogReferenceHistoryTests {
         browser.setStack(nil)
         browser.setTask(nil)
         #expect(browser.page.totalMatches == 52 && browser.page.cards.allSatisfy { $0.manualReference == nil })
+    }
+
+    @Test("The real bundled static HTML and JavaScript/PWA manuals stay distinct by stack, task, and version")
+    func separatesStaticSourceAndRenderedPageGuides() throws {
+        let bundle = AgentResourceCatalog.catalogBundle
+        let document = try #require(SkillCatalogReferenceBundleLogic.read(bundle))
+        let active = try AgentResourceCatalog.loadBundled(bundle: bundle)
+        #expect(document.catalog == active && active.skills.count == 52 && active.mcpServers.count == 26)
+        let inventory = SkillCatalogManualInventory(skills: document.skills, updatedAt: document.updatedAt,
+            referenceHistory: document.referenceHistory, manualReferences: document.manualReferences)
+        var browser = SkillCatalogManualBrowseState(inventory: inventory)
+        let sourceID = "manual-reference:manual-static-html-source-reading@1.0"
+        let renderID = "manual-reference:manual-pwa-render-planning@1.0"
+        browser.setVersionFilter(.declared("1.0"))
+        browser.setStack("html")
+        #expect(Set(browser.page.cards.map(\.id)) == Set([sourceID, renderID]))
+        browser.setTask("source-reading")
+        let source = try #require(browser.page.cards.first)
+        #expect(browser.page.cards.map(\.id) == [sourceID])
+        #expect(source.manualReference?.stackTags == ["html", "static-html"])
+        #expect(source.manualReference?.editedAt == "2026-12-26")
+        #expect(source.provenance.version == "1.0" && source.referenceArchive.versions.isEmpty)
+        #expect(source.provenance.declaredRequirements?.count == 2)
+        browser.setTask("render-planning")
+        #expect(browser.page.cards.map(\.id) == [renderID])
+        browser.setStack("static-html")
+        #expect(browser.page.totalMatches == 0)
+        browser.setTask("source-reading")
+        #expect(browser.page.cards.map(\.id) == [sourceID])
+        browser.setStack("pwa")
+        #expect(browser.page.totalMatches == 0)
+        browser.setTask("render-planning")
+        #expect(browser.page.cards.map(\.id) == [renderID])
+        browser.setVersionFilter(.declared("1.0.0"))
+        #expect(browser.page.totalMatches == 0)
+        #expect(!active.skills.contains { $0.id == "manual-static-html-source-reading" || $0.id == sourceID })
     }
 
     @Test("Only explicitly declared editions get manual cards; duplicates/foreign collisions and invalid tags cannot alias")
