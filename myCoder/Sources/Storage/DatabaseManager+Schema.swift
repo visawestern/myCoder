@@ -222,6 +222,28 @@ extension DatabaseManager {
         try db.run(undoStack.createIndex(undoSessionId, ifNotExists: true))
         try db.run(undoStack.createIndex([undoSessionId, undoCreatedAt], ifNotExists: true))
     }
+
+    /// - Input: the newly opened, not yet published startup connection.
+    /// - Output: an optional user-only history read index, or the unchanged baseline access path.
+    /// - What: preserve created_at and implicit rowid order, without indexing
+    ///   assistant rows or rewriting stored messages. A failed optimization
+    ///   must not revoke the database's existing prepared-read capability.
+    ///   Only startup owns this connection exclusively; the optional DDL
+    ///   cannot inherit the required setup's long retry on a busy file.
+    /// - Dependencies: SQLite's partial index and existing diagnostic.
+    func createOptionalPassiveUserAnchorIndex(on db: Connection) {
+        let configuredTimeout = db.busyTimeout
+        db.busyTimeout = min(configuredTimeout, 0.05)
+        defer { db.busyTimeout = configuredTimeout }
+        do {
+            try db.execute("""
+                CREATE INDEX IF NOT EXISTS messages_passive_user_anchor_order
+                ON messages(session_id, created_at) WHERE role = 'user' COLLATE BINARY
+                """)
+        } catch {
+            AppLog.reportFailure("Create optional passive user anchor index", error: error)
+        }
+    }
     
     // MARK: - FTS5 Full-Text Search
     

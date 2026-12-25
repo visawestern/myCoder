@@ -337,6 +337,9 @@ package final class DatabaseManager: @unchecked Sendable {
                 AppLog.append("❌ DatabaseManager init error (\(name)): \(error)")
             }
         }
+        if allStepsSucceeded {
+            createOptionalPassiveUserAnchorIndex(on: connection)
+        }
         let receipt = allStepsSucceeded ? verifyStartupReads(on: connection) : nil
         // Keep degraded reads possible as before, but never treat a non-nil
         // handle alone as evidence. Publish both under the same lock.
