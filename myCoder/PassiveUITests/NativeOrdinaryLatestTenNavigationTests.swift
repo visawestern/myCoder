@@ -36,7 +36,7 @@ fileprivate struct LatestTenResidentLeaf: SwiftUI.View, Equatable {
 
 @MainActor
 @Observable
-fileprivate final class LatestTenNativeFixture {
+final class LatestTenNativeFixture {
     let database: DatabaseManager
     let bridge: DatabaseBridge
     let store: MessageStore
@@ -91,7 +91,8 @@ fileprivate final class LatestTenNativeFixture {
         let writer = StreamingMessageWriter(write: { _, _ in Issue.record("Unexpected synthetic writer") })
         let store = MessageStore(streamingWriter: writer, bridge: bridge,
             initialRenderAppearance: (Color(red: 0, green: 0, blue: 0), false))
-        store.loadFromDatabase(sessionId: chat, limit: ChatWindowLogic.initialTail, deferNavigator: false)
+        try loadSyntheticLatestTenHistory(store: store, db: db, sessionID: chat,
+            unfinishedID: "u12-a\(lastReplies - 1)")
         store.loadedSessionID = chat
         store.isPinnedToBottom = false
         self.store = store
@@ -175,20 +176,36 @@ fileprivate final class LatestTenNativeFixture {
             })
         if result.applied {
             witness = result.witness
-            let raw = store.messages
-            let next = ChatFeedRenderLogic.snapshot(from: raw)
-            if let staged = runtime.stageBody(scope: scope, sourceRevision: sourceRevision, rawIDs: raw.map(\.id),
-                                               displayedIDs: next.messages.map(\.id), ledger: ledger) {
-                publication = staged
-            }
-            feed = next
+            publishAppliedFeed()
         }
         return result.applied
+    }
+
+    /// The same unchanged local lazy branch as ChatPanelView.loadOlderPage,
+    /// after the verified latest-ten boundary. No remote or active selection.
+    func applyStockPage(requestID: UUID) async -> Bool {
+        let applied = await store.loadOlderFromDatabaseInBackground(sessionId: owner.chatID,
+            pageSize: ChatWindowLogic.pageSize, beforeVisiblePrepend: { [self] in
+                runtime.armWillPrepend(requestID: requestID)
+            })
+        runtime.finishPage(requestID: requestID, applied: applied)
+        if applied { witness = nil; publishAppliedFeed() }
+        return applied
+    }
+
+    private func publishAppliedFeed() {
+        let raw = store.messages
+        let next = ChatFeedRenderLogic.snapshot(from: raw)
+        if let staged = runtime.stageBody(scope: scope, sourceRevision: sourceRevision, rawIDs: raw.map(\.id),
+                                           displayedIDs: next.messages.map(\.id), ledger: ledger) {
+            publication = staged
+        }
+        feed = next
     }
 }
 
 @MainActor
-fileprivate struct LatestTenNativeContent: SwiftUI.View {
+struct LatestTenNativeContent: SwiftUI.View {
     let fixture: LatestTenNativeFixture
     @State private var viewportHeight = NativePassiveEagerRevealControllerTests.viewportHeight
 
@@ -335,8 +352,9 @@ extension NativePassiveEagerRevealControllerTests {
         #expect(fixture.database.isInMemory && scrolls(in: mount.host).first === scroll)
     }
 
-    private func performLatestTenPage(_ fixture: LatestTenNativeFixture, mount: Mount, scroll: NSScrollView,
-                                      expectedCount: Int, denyFirst: Bool, recover: Bool = false) async throws {
+    func performLatestTenPage(_ fixture: LatestTenNativeFixture, mount: Mount, scroll: NSScrollView,
+                              expectedCount: Int, denyFirst: Bool, recover: Bool = false,
+                              priorVisibleID: String? = nil) async throws {
         let old = try await latestTenReadingAnchor(fixture, mount: mount, scroll: scroll)
         if denyFirst {
             try checkLatestTenOwnedWheel(fixture, mount: mount, scroll: scroll)
@@ -356,6 +374,7 @@ extension NativePassiveEagerRevealControllerTests {
             #expect(abs(moved.offsetY - old.offsetY - 1 / old.scale) < 0.01)
         }
         let anchor = try await latestTenReadingAnchor(fixture, mount: mount, scroll: scroll)
+        if let priorVisibleID { try #require(anchor.rowID == priorVisibleID) }
         let capture = try fixture.navigationCapture()
         let request = try #require(fixture.runtime.beginPage())
         let prepared = await fixture.prepare(capture, recover: recover)
@@ -399,7 +418,7 @@ extension NativePassiveEagerRevealControllerTests {
                                                       stamp: stamp, ledger: fixture.ledger) == nil)
     }
 
-    private func latestTenReadingAnchor(_ fixture: LatestTenNativeFixture, mount: Mount,
+    func latestTenReadingAnchor(_ fixture: LatestTenNativeFixture, mount: Mount,
                                         scroll: NSScrollView) async throws -> PassiveLazyNativeRowSample {
         let current = fixture.runtime.registry.visibleAnchor(stamp: fixture.publication.stamp, ledger: fixture.ledger)
         let offset = try #require(current?.offsetY)

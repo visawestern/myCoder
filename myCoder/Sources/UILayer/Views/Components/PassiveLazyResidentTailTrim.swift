@@ -15,6 +15,9 @@ package final class PassiveLazyResidentTailTrim {
         let expectedIDs: [String]
         let anchor: PassiveLazyNativeRowSample
         let deadline: ContinuousClock.Instant
+        let idleRevision: UUID?
+        let idleViewportEpoch: UInt64?
+        let minimumRetainedLeadIn: Int
         var mayPublish = false
     }
 
@@ -28,21 +31,70 @@ package final class PassiveLazyResidentTailTrim {
     /// - Dependencies: typed window, current lazy registry and local document lease.
     package func arm(window: PassiveChatPresentationWindow, old: PassiveLazyPrependRuntime.Publication,
                      registry: PassiveLazyRowRegistry, ledger: PassiveChatRemountLedger) -> UUID? {
-        guard reservation == nil, window.owner == old.scope.owner,
+        guard window.owner == old.scope.owner,
               window.owner.chatID.utf8.elementsEqual(old.scope.owner.chatID.utf8),
-              Self.exact(window.canonicalIDs, old.displayedIDs), window.hasHiddenCanonicalRows,
+              Self.exact(window.canonicalIDs, old.displayedIDs) else { return nil }
+        return reserve(window: window, old: old, registry: registry, ledger: ledger, idleRevision: nil)
+    }
+
+    /// - Input: actual current acknowledged structural suffix and fresh typed narrower idle candidate.
+    /// - Output: one explicit provisional native re-hide reservation or nil.
+    /// - What: unlike the initial trim, the old body may already be a strict
+    ///   canonical suffix after a resident reveal. Require exact old revision,
+    ///   same canonical IDs and owner, a strictly smaller suffix, a real
+    ///   retained viewport-start marker and at least two retained lead-ins.
+    ///   The caller still owns idle/storage/protection checks and input cancellation.
+    /// - Dependencies: current structural body, exact local native lease/epoch.
+    package func armIdleRehide(currentWindow: PassiveChatPresentationWindow,
+                               candidate: PassiveChatPresentationWindow,
+                               old: PassiveLazyPrependRuntime.Publication,
+                               registry: PassiveLazyRowRegistry, ledger: PassiveChatRemountLedger) -> UUID? {
+        guard currentWindow.owner == old.scope.owner, candidate.owner == old.scope.owner,
+              currentWindow.owner.chatID.utf8.elementsEqual(old.scope.owner.chatID.utf8),
+              candidate.owner.chatID.utf8.elementsEqual(old.scope.owner.chatID.utf8),
+              old.structuralRevision == currentWindow.revision, candidate.revision != currentWindow.revision,
+              Self.exact(currentWindow.canonicalIDs, candidate.canonicalIDs),
+              Self.exact(currentWindow.presentedIDs, old.displayedIDs),
+              candidate.hiddenPrefixCount > currentWindow.hiddenPrefixCount else { return nil }
+        return reserve(window: candidate, old: old, registry: registry, ledger: ledger,
+                       idleRevision: candidate.revision)
+    }
+
+    /// - Input: exact admitted old body and shorter typed target, optional explicit idle revision.
+    /// - Output: bounded reservation tied to the old native reading geometry.
+    /// - What: preserve the original initial-trim conditions; only explicit
+    ///   idle re-hide additionally records the exact local scalar epoch so
+    ///   one physical pixel away and back still revokes it.
+    /// - Dependencies: local registry, remount ledger and exact retained suffix.
+    private func reserve(window: PassiveChatPresentationWindow, old: PassiveLazyPrependRuntime.Publication,
+                         registry: PassiveLazyRowRegistry, ledger: PassiveChatRemountLedger,
+                         idleRevision: UUID?) -> UUID? {
+        guard reservation == nil, window.hasHiddenCanonicalRows,
               let last = old.displayedIDs.last, let sample = registry.sample(rowID: last, stamp: old.stamp, ledger: ledger),
               sample.isAtPhysicalBottom, sample.maxOffsetY >= 1 / sample.scale else { return nil }
         let ids = window.presentedIDs
+        let minimumLeadIn = idleRevision == nil ? 0 : 2
         guard !ids.isEmpty, ids.count < old.displayedIDs.count,
               Self.exact(ids, Array(old.displayedIDs.suffix(ids.count))),
               let firstVisible = registry.visibleAnchor(stamp: old.stamp, ledger: ledger),
               firstVisible.isAtPhysicalBottom, Self.sameAttachment(firstVisible, sample),
               Self.coversViewportStart(firstVisible),
-              ids.contains(where: { $0.utf8.elementsEqual(firstVisible.rowID.utf8) }) else { return nil }
+              Self.hasRetainedLeadIn(firstVisible, ids: ids, minimum: minimumLeadIn) else { return nil }
+        let idleEpoch: UInt64?
+        if idleRevision != nil {
+            guard let current = ledger.currentLazyViewport(lease: sample.lease),
+                  current.sample.mapping == sample.mapping, current.sample.offsetY == sample.offsetY,
+                  current.sample.maxOffsetY == sample.maxOffsetY, current.sample.scale == sample.scale,
+                  current.sample.isAtPhysicalBottom else { return nil }
+            idleEpoch = current.epoch
+        } else {
+            idleEpoch = nil
+        }
         let id = UUID()
         reservation = .init(id: id, old: old, expectedIDs: ids, anchor: sample,
-                            deadline: ContinuousClock.now + .milliseconds(650))
+                            deadline: ContinuousClock.now + .milliseconds(650),
+                            idleRevision: idleRevision, idleViewportEpoch: idleEpoch,
+                            minimumRetainedLeadIn: minimumLeadIn)
         return id
     }
 
@@ -59,7 +111,8 @@ package final class PassiveLazyResidentTailTrim {
               let firstVisible = registry.visibleAnchor(stamp: old.stamp, ledger: ledger),
               firstVisible.isAtPhysicalBottom, Self.sameAttachment(firstVisible, current),
               Self.coversViewportStart(firstVisible),
-              pending.expectedIDs.contains(where: { $0.utf8.elementsEqual(firstVisible.rowID.utf8) }) else {
+              Self.hasRetainedLeadIn(firstVisible, ids: pending.expectedIDs, minimum: pending.minimumRetainedLeadIn),
+              pending.idleViewportEpoch.map({ ledger.currentLazyViewport(lease: current.lease)?.epoch == $0 }) != false else {
             cancel(id: id)
             return false
         }
@@ -78,6 +131,7 @@ package final class PassiveLazyResidentTailTrim {
         guard pending.mayPublish, ContinuousClock.now < pending.deadline,
               pending.old.scope == new.scope, pending.old.stamp.sourceRevision == new.stamp.sourceRevision,
               pending.old.stamp != new.stamp, Self.exact(pending.old.rawIDs, new.rawIDs),
+              pending.idleRevision.map({ new.structuralRevision == $0 }) != false,
               Self.exact(pending.expectedIDs, new.displayedIDs), registry.stamp == new.stamp,
               registry.isAttached(sample: pending.anchor, ledger: ledger) else {
             cancel(id: id)
@@ -119,6 +173,17 @@ package final class PassiveLazyResidentTailTrim {
     /// - Dependencies: native signed row position and physical extent.
     private static func coversViewportStart(_ sample: PassiveLazyNativeRowSample) -> Bool {
         sample.viewportY <= 0 && sample.viewportY + sample.rowHeight > 0
+    }
+
+    /// - Input: actual viewport-start marker and exact retained suffix.
+    /// - Output: whether enough retained native-row predecessors are logically present.
+    /// - What: initial trim keeps its existing membership guard; explicit
+    ///   re-hide requires two retained lead-in rows before this marker.
+    /// - Dependencies: byte-exact ordered row IDs.
+    private static func hasRetainedLeadIn(_ sample: PassiveLazyNativeRowSample,
+                                          ids: [String], minimum: Int) -> Bool {
+        guard let index = ids.firstIndex(where: { $0.utf8.elementsEqual(sample.rowID.utf8) }) else { return false }
+        return index >= minimum
     }
 
     /// - Input: two native samples; - Output: exact document/clip/window/scale/viewport agreement.
