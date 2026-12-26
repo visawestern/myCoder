@@ -43,29 +43,34 @@ package enum GoalVerdictPresentationLogic {
         // Unicode and whitespace prefixes retain the original parsing path.
         if let first = text.utf8.first, (0x21...0x7E).contains(first),
            first != 0x7B, first != 0x60 { return nil }
-        var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        trimmed = strippingFences(trimmed)
-        guard trimmed.hasPrefix("{"), trimmed.hasSuffix("}") else { return nil }
-        guard let verdict = GoalVerdictParser.parse(trimmed), verdict.valid else { return nil }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let body = strippingFences(trimmed),
+              body.hasPrefix("{"), body.hasSuffix("}") else { return nil }
+        guard let verdict = GoalVerdictParser.parse(body), verdict.valid else { return nil }
         return Presentation(complete: verdict.complete,
                             notDone: verdict.notDone,
                             reason: verdict.reason)
     }
 
-    /// - Input: `text` — ответ модели.
-    /// - Output: текст без внешних ```-ограждений.
-    /// - What: срезает первую строку-ограждение и закрывающее ограждение.
-    /// - Dependencies: нет.
-    private static func strippingFences(_ text: String) -> String {
+    /// - Input: the complete message, trimmed only at its outer boundary.
+    /// - Output: plain JSON or the body of a complete standalone JSON fence.
+    /// - What: never discard surrounding prose or turn an unclosed example
+    ///   into a reported verdict. Keep the contained JSON bytes intact.
+    /// - Dependencies: exact newline boundaries and UTF-8.
+    private static func strippingFences(_ text: String) -> String? {
         guard text.hasPrefix("```") else { return text }
-        var body = text
-        if let firstNewline = body.firstIndex(of: "\n") {
-            body = String(body[body.index(after: firstNewline)...])
-        }
-        if let closing = body.range(of: "```", options: .backwards) {
-            body = String(body[..<closing.lowerBound])
-        }
-        return body.trimmingCharacters(in: .whitespacesAndNewlines)
+        let bytes = text.utf8
+        guard let first = bytes.firstIndex(of: 0x0A), let last = bytes.lastIndex(of: 0x0A),
+              first < last else { return nil }
+        let opening = String(decoding: bytes[..<first], as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let language = String(opening.dropFirst(3)).trimmingCharacters(in: .whitespacesAndNewlines)
+        let closing = String(decoding: bytes[bytes.index(after: last)...], as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard language.isEmpty || language.lowercased() == "json", closing == "```" else { return nil }
+        // Only the two complete outer fence lines are removed. Backticks
+        // inside a JSON string and CRLF/non-ASCII payload bytes are untouched.
+        return String(decoding: bytes[bytes.index(after: first)..<last], as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

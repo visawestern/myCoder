@@ -41,6 +41,51 @@ struct GoalVerdictPresentationLogicTests {
         #expect(GoalVerdictPresentationLogic.presentation(in: text) == nil)
     }
 
+    @Test("Fenced JSON with trailing explanation is still the original ordinary message")
+    func fencedProseIsNotAStandaloneVerdict() {
+        let json = #"{"complete":true,"notDone":[],"reason":"claimed complete"}"#
+        let messages = [
+            "```json\n\(json)\n```\nЭто только пример, задача ещё не выполнена.",
+            "```json\n\(json)\n``` and this is only an example.",
+            "  \n```json\r\n\(json)\r\n```\r\nNot the actual verdict."
+        ]
+        for message in messages {
+            #expect(GoalVerdictPresentationLogic.presentation(in: message) == nil, "\(message)")
+        }
+    }
+
+    @Test("Incomplete or annotated fence cannot hide an ordinary message")
+    func malformedFencesAreNotVerdicts() {
+        let json = #"{"complete":false,"notDone":["missing"],"reason":"not checked"}"#
+        let messages = [
+            "```json\n\(json)",
+            "```json\n\(json)```",
+            "```json example only\n\(json)\n```",
+            "```json\n\(json)\n```\n```"
+        ]
+        for message in messages {
+            #expect(GoalVerdictPresentationLogic.presentation(in: message) == nil, "\(message)")
+        }
+    }
+
+    @Test("Plain and complete fenced JSON preserve literal and escaped backticks and recorded values")
+    func completeFencesPreserveReportedValues() throws {
+        let json = #"{"complete":false,"notDone":["literal `gap`"],"reason":"literal ``` plus escaped \u0060\u0060\u0060\nand newline"}"#
+        let plain = try #require(GoalVerdictPresentationLogic.presentation(in: " \t\n\(json)\n "))
+        #expect(plain.complete == false)
+        #expect(plain.notDone == ["literal `gap`"])
+        #expect(plain.reason == "literal ``` plus escaped ```\nand newline")
+        let variants = [
+            "```\n\(json)\n```",
+            "```json\n\(json)\n```",
+            " \t\r\n```JSON \r\n\(json)\r\n``` \t\r\n",
+            "``` json\n\(json)\n```"
+        ]
+        for message in variants {
+            #expect(GoalVerdictPresentationLogic.presentation(in: message) == plain, "\(message)")
+        }
+    }
+
     @Test("Неверный JSON не считается вердиктом")
     func invalidJSONIsNotVerdict() {
         #expect(GoalVerdictPresentationLogic.presentation(in: "{\"foo\": 1}") == nil)
