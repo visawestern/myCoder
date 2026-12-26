@@ -41,10 +41,11 @@ package struct PassiveVisualHistoryBrowser: View {
                 messageState(.empty)
             case .ready:
                 if let page = state.page, let opening = state.opening {
+                    let presentedPageID = state.pageID
                     PassiveVisualHistoryPageSurface(rows: state.displayRows, scope: request.scope, language: language,
-                                                    rowControls: rowControls)
-                        .id(state.pageID)
-                    pageControls(page: page, totalRows: opening.interval.rowCount)
+                                                    rowControls: rowControls(presentedPageID: presentedPageID))
+                        .id(presentedPageID)
+                    pageControls(page: page, presentedPageID: presentedPageID, totalRows: opening.interval.rowCount)
                 }
             }
         }
@@ -57,12 +58,17 @@ package struct PassiveVisualHistoryBrowser: View {
         }
     }
 
-    /// Only the current exact page can request one independently bounded
-    /// saved-text row; ordinary chat and action dispatch are not involved.
-    private var rowControls: PassiveVisualHistoryRowControls {
+    /// - Input: identity of the page rendering this row control.
+    /// - Output: controls for one exact bounded saved-text read.
+    /// - What: captures the rendered visit before starting the async action.
+    /// - Dependencies: page-local state and original read request.
+    private func rowControls(presentedPageID: UUID) -> PassiveVisualHistoryRowControls {
         .init(pending: state.materializingReceipt, failed: state.failedMaterializationReceipt,
               isEnabled: !state.isPaging && state.materializingReceipt == nil) { receipt in
-            Task { await state.materialize(receipt, request: request, isCurrent: isCurrent) }
+            Task {
+                await state.materialize(receipt, presentedPageID: presentedPageID,
+                                        request: request, isCurrent: isCurrent)
+            }
         }
     }
 
@@ -103,14 +109,17 @@ package struct PassiveVisualHistoryBrowser: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// - Input: actual bounded page and its interval row count.
+    /// - Input: actual bounded page, its rendered ID and interval row count.
     /// - Output: explicit older/newer page controls and numeric range.
-    /// - What: no page is fetched merely because the ordinary chat appears.
+    /// - What: a control retains the rendered page, not the page current when its task starts.
     /// - Dependencies: page cursor availability and browser state.
-    private func pageControls(page: PassiveVisualHistoryPage, totalRows: Int) -> some View {
+    private func pageControls(page: PassiveVisualHistoryPage, presentedPageID: UUID, totalRows: Int) -> some View {
         HStack {
             Button(label(.olderPage)) {
-                Task { await state.navigate(older: true, request: request, isCurrent: isCurrent) }
+                Task {
+                    await state.navigate(older: true, presentedPageID: presentedPageID,
+                                         request: request, isCurrent: isCurrent)
+                }
             }
             .disabled(state.isPaging || state.materializingReceipt != nil || page.olderCursor == nil)
             Spacer()
@@ -125,7 +134,10 @@ package struct PassiveVisualHistoryBrowser: View {
             }
             Spacer()
             Button(label(.newerPage)) {
-                Task { await state.navigate(older: false, request: request, isCurrent: isCurrent) }
+                Task {
+                    await state.navigate(older: false, presentedPageID: presentedPageID,
+                                         request: request, isCurrent: isCurrent)
+                }
             }
             .disabled(state.isPaging || state.materializingReceipt != nil || page.newerCursor == nil)
         }

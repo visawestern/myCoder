@@ -60,7 +60,7 @@ package final class PassiveVisualHistoryBrowserState {
 
     /// One actual open request, including the exact holder, source and bridge
     /// objects. A matching chat or request UUID alone is not authority.
-    fileprivate struct RetryRequestIdentity: Equatable, Sendable {
+    fileprivate struct RequestIdentity: Equatable, Sendable {
         let selection: WorkspacePassiveVisualHistoryPresentation.Selection
         let holder: ObjectIdentifier
         let source: ObjectIdentifier
@@ -82,7 +82,7 @@ package final class PassiveVisualHistoryBrowserState {
     /// unavailable page with matching chat/selection identifiers.
     package struct RetryPermit: Equatable, Sendable {
         fileprivate let readID: UUID
-        fileprivate let request: RetryRequestIdentity
+        fileprivate let request: RequestIdentity
     }
 
     package private(set) var phase: Phase = .loading
@@ -94,7 +94,7 @@ package final class PassiveVisualHistoryBrowserState {
     package private(set) var materializingReceipt: PassiveVisualHistoryRowReceipt?
     package private(set) var failedMaterializationReceipt: PassiveVisualHistoryRowReceipt?
     @ObservationIgnored private var readID = UUID()
-    @ObservationIgnored private var openRequest: RetryRequestIdentity?
+    @ObservationIgnored private var openRequest: RequestIdentity?
 
     package init() {}
 
@@ -114,7 +114,7 @@ package final class PassiveVisualHistoryBrowserState {
     package func open(_ request: PassiveVisualHistoryRequest, isCurrent: @MainActor () -> Bool) async {
         cancel()
         let id = readID
-        openRequest = RetryRequestIdentity(request)
+        openRequest = RequestIdentity(request)
         guard request.selectionIsCurrent(), isCurrent() else {
             phase = .unavailable
             return
@@ -161,7 +161,7 @@ package final class PassiveVisualHistoryBrowserState {
     /// - Dependencies: exact request identity, unavailable read ID and current selection.
     package func retryPermit(_ request: PassiveVisualHistoryRequest,
                              isCurrent: @MainActor () -> Bool) -> RetryPermit? {
-        let identity = RetryRequestIdentity(request)
+        let identity = RequestIdentity(request)
         guard phase == .unavailable, openRequest == identity,
               isRetrySourceCurrent(request), isCurrent() else { return nil }
         return .init(readID: readID, request: identity)
@@ -175,7 +175,7 @@ package final class PassiveVisualHistoryBrowserState {
     package func retry(_ permit: RetryPermit, request: PassiveVisualHistoryRequest,
                        isCurrent: @MainActor () -> Bool) async {
         guard !Task.isCancelled, phase == .unavailable, readID == permit.readID,
-              openRequest == permit.request, permit.request == RetryRequestIdentity(request),
+              openRequest == permit.request, permit.request == RequestIdentity(request),
               isRetrySourceCurrent(request), isCurrent() else { return }
         readID = UUID()
         phase = .loading
@@ -191,14 +191,15 @@ package final class PassiveVisualHistoryBrowserState {
             && request.holder.source(sceneID: request.scope.owner.windowID, bridge: request.bridge) === request.source
     }
 
-    /// - Input: explicit previous/next page action and current exact ownership.
-    /// - Output: replacement bounded page only when its exact cursor succeeds.
-    /// - What: never accumulates pages or seeks/modifies canonical history;
-    ///   the previous visual page stays available until the new read resolves.
-    /// - Dependencies: opaque page cursor, passive source and live scope.
-    package func navigate(older: Bool, request: PassiveVisualHistoryRequest,
+    /// - Input: explicit previous/next action with the rendered page ID and current exact ownership.
+    /// - Output: replacement bounded page only when that page's exact cursor succeeds.
+    /// - What: a delayed control cannot navigate a successor or a remount of the same rows.
+    ///   The current page stays visible until the new read resolves.
+    /// - Dependencies: rendered page identity, opaque cursor, passive source and live scope.
+    package func navigate(older: Bool, presentedPageID: UUID, request: PassiveVisualHistoryRequest,
                           isCurrent: @MainActor () -> Bool) async {
-        guard phase == .ready, !isPaging, materializingReceipt == nil, let opening, let page,
+        guard !Task.isCancelled, pageID == presentedPageID, openRequest == RequestIdentity(request),
+              phase == .ready, !isPaging, materializingReceipt == nil, let opening, let page,
               let cursor = older ? page.olderCursor : page.newerCursor else { return }
         guard request.selectionIsCurrent(), isCurrent() else {
             invalidate()
@@ -226,14 +227,15 @@ package final class PassiveVisualHistoryBrowserState {
         isPaging = false
     }
 
-    /// - Input: an opaque receipt issued for one budget-omitted row in this page.
+    /// - Input: rendered page ID and an opaque receipt for one budget-omitted row.
     /// - Output: at most one individually bounded, exact saved-text replacement.
-    /// - What: an explicit read only, with no canonical history, provider,
-    ///   parts hydration, action dispatch or ordinary scroll side effects.
+    /// - What: the same stored row in a remounted page does not authorize an old control;
+    ///   this remains a saved-text read, not ordinary hydration, scroll or action dispatch.
     /// - Dependencies: current page, exact source and write-stamp authority.
-    package func materialize(_ receipt: PassiveVisualHistoryRowReceipt, request: PassiveVisualHistoryRequest,
-                             isCurrent: @MainActor () -> Bool) async {
-        guard phase == .ready, !isPaging, materializingReceipt == nil, let opening, let page,
+    package func materialize(_ receipt: PassiveVisualHistoryRowReceipt, presentedPageID: UUID,
+                             request: PassiveVisualHistoryRequest, isCurrent: @MainActor () -> Bool) async {
+        guard !Task.isCancelled, pageID == presentedPageID, openRequest == RequestIdentity(request),
+              phase == .ready, !isPaging, materializingReceipt == nil, let opening, let page,
               materializedRow?.receipt != receipt,
               let expected = page.rows.first(where: { $0.receipt == receipt && $0.canReadVisibleTextIndividually })
         else { return }
@@ -243,7 +245,6 @@ package final class PassiveVisualHistoryBrowserState {
         }
         let id = UUID()
         readID = id
-        let selectedPageID = pageID
         materializingReceipt = receipt
         failedMaterializationReceipt = nil
         let source = request.source
@@ -253,7 +254,7 @@ package final class PassiveVisualHistoryBrowserState {
         }
         let recovered = await withTaskCancellationHandler { await read.value } onCancel: { read.cancel() }
         guard accepts(request, id: id, isCurrent: isCurrent), readID == id else { return }
-        guard pageID == selectedPageID, materializingReceipt == receipt,
+        guard pageID == presentedPageID, materializingReceipt == receipt,
               (try? source.isCurrent(opening: opening, currentScope: scope)) == true, // best-effort: failed stamp denies any recovered row
               request.selectionIsCurrent() else {
             invalidate()

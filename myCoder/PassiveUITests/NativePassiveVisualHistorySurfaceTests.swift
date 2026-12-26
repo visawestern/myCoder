@@ -173,7 +173,8 @@ struct NativePassiveVisualHistorySurfaceTests {
 
         // Explicit action only: the next page replaces rather than accumulates
         // the 60 earlier rendered records. Ordinary chat rows never change.
-        await state.navigate(older: true, request: fixture.request, isCurrent: { true })
+        await state.navigate(older: true, presentedPageID: state.pageID,
+                                request: fixture.request, isCurrent: { true })
         let earlier = try #require(state.page)
         #expect(state.pageID != initialPageID)
         #expect(earlier.rows.count == fixture.expected.count - tail.rows.count)
@@ -185,7 +186,8 @@ struct NativePassiveVisualHistorySurfaceTests {
         #expect(earlierAlias == laterAlias && !earlierAlias.utf8.elementsEqual(laterAlias.utf8))
         try await waitForMountedPage(host: host, window: window, page: earlier, scope: fixture.request.scope)
 
-        await state.navigate(older: false, request: fixture.request, isCurrent: { true })
+        await state.navigate(older: false, presentedPageID: state.pageID,
+                                request: fixture.request, isCurrent: { true })
         let reopenedTail = try #require(state.page)
         #expect(reopenedTail.rows.map { Data($0.messageID.utf8) } == tail.rows.map { Data($0.messageID.utf8) })
         try await waitForMountedPage(host: host, window: window, page: reopenedTail, scope: fixture.request.scope)
@@ -214,7 +216,8 @@ struct NativePassiveVisualHistorySurfaceTests {
         _ = fixture.request.holder.select(scope: foreign, sceneID: old.owner.windowID, bridge: fixture.request.bridge)
         _ = fixture.request.holder.select(scope: old, sceneID: old.owner.windowID, bridge: fixture.request.bridge)
         #expect(!fixture.request.selectionIsCurrent())
-        await state.navigate(older: true, request: fixture.request, isCurrent: { true })
+        await state.navigate(older: true, presentedPageID: state.pageID,
+                                request: fixture.request, isCurrent: { true })
         #expect(state.page == nil && state.opening == nil && state.phase == .unavailable)
         #expect(try fixture.database.getMessagesBySession(sessionId: old.owner.chatID).map(\.id) == fixture.allIDs)
     }

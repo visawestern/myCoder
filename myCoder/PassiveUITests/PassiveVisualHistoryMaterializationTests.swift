@@ -48,10 +48,12 @@ struct PassiveVisualHistoryMaterializationTests {
         let otherPage = try #require(readPage)
         let foreign = try omittedRow(Self.firstID, in: otherPage.rows)
         #expect(foreign.receipt != first.receipt)
-        await state.materialize(foreign.receipt, request: fixture.request, isCurrent: { true })
+        await state.materialize(foreign.receipt, presentedPageID: state.pageID,
+                                request: fixture.request, isCurrent: { true })
         #expect(state.materializedRow == nil && state.failedMaterializationReceipt == nil)
 
-        await state.materialize(first.receipt, request: fixture.request, isCurrent: { true })
+        await state.materialize(first.receipt, presentedPageID: state.pageID,
+                                request: fixture.request, isCurrent: { true })
         try expectRecovered(first, expectedText: fixture.firstText, state: state)
         #expect(state.pageID == pageID && state.opening?.scope == opening.scope)
         #expect(state.displayRows.map { Data($0.messageID.utf8) } == originalIDs)
@@ -59,24 +61,49 @@ struct PassiveVisualHistoryMaterializationTests {
         let originalFirst = try omittedRow(Self.firstID, in: unchangedPage.rows)
         #expect(originalFirst.receipt == first.receipt)
 
-        await state.materialize(second.receipt, request: fixture.request, isCurrent: { true })
+        await state.materialize(second.receipt, presentedPageID: state.pageID,
+                                request: fixture.request, isCurrent: { true })
         try expectRecovered(second, expectedText: fixture.secondText, state: state)
         let previous = try omittedRow(Self.firstID, in: state.displayRows)
         #expect(previous.receipt == first.receipt)
         #expect(state.displayRows.map { Data($0.messageID.utf8) } == originalIDs)
         #expect(state.pageID == pageID)
 
-        await state.navigate(older: true, request: fixture.request, isCurrent: { true })
+        await state.navigate(older: true, presentedPageID: state.pageID,
+                                request: fixture.request, isCurrent: { true })
         #expect(state.pageID != pageID)
         #expect(state.materializedRow == nil && state.materializingReceipt == nil)
         #expect(state.failedMaterializationReceipt == nil)
-        await state.navigate(older: false, request: fixture.request, isCurrent: { true })
+        await state.navigate(older: false, presentedPageID: state.pageID,
+                                request: fixture.request, isCurrent: { true })
         let returnedPage = try #require(state.page)
         // The newer-direction budget may admit a different subset; only
         // the exact order and absence of independently retained rows matter.
         #expect(state.materializedRow == nil)
         #expect(state.displayRows.map(\.receipt) == returnedPage.rows.map(\.receipt))
         #expect(state.displayRows.map { Data($0.messageID.utf8) } == originalIDs)
+
+        // Both controls retain the original mounted page ID even though
+        // the current page again has the same cursor and a matching row receipt.
+        let returnedPageID = state.pageID
+        let returnedSecond = try omittedRow(Self.secondID, in: returnedPage.rows)
+        try #require(second.receipt == returnedSecond.receipt && returnedPage.olderCursor != nil)
+        #expect(returnedPageID != pageID)
+        await state.materialize(second.receipt, presentedPageID: pageID,
+                                request: fixture.request, isCurrent: { true })
+        #expect(state.materializedRow == nil && state.failedMaterializationReceipt == nil)
+        await state.navigate(older: true, presentedPageID: pageID,
+                                request: fixture.request, isCurrent: { true })
+        #expect(state.phase == .ready && state.pageID == returnedPageID)
+        #expect(state.displayRows.map { Data($0.messageID.utf8) } == originalIDs)
+
+        await state.materialize(returnedSecond.receipt, presentedPageID: returnedPageID,
+                                request: fixture.request, isCurrent: { true })
+        try expectRecovered(returnedSecond, expectedText: fixture.secondText, state: state)
+        await state.navigate(older: true, presentedPageID: returnedPageID,
+                                request: fixture.request, isCurrent: { true })
+        #expect(state.pageID != returnedPageID && state.materializedRow == nil)
+
         let afterIDs = try fixture.database.getMessagesBySession(sessionId: scope.owner.chatID)
             .map { Data($0.id.utf8) }
         #expect(afterIDs == fixture.allIDs)
@@ -92,12 +119,14 @@ struct PassiveVisualHistoryMaterializationTests {
         let first = try omittedRow(Self.firstID, in: state.displayRows)
         let malformed = try omittedRow("malformed", in: state.displayRows)
         let pageID = state.pageID
-        await state.materialize(first.receipt, request: fixture.request, isCurrent: { true })
+        await state.materialize(first.receipt, presentedPageID: state.pageID,
+                                request: fixture.request, isCurrent: { true })
         try expectRecovered(first, expectedText: fixture.firstText, state: state)
 
         // The omitted body was not read at page-open time and cannot pass
         // strict UTF-8 validation on demand. The page stays current.
-        await state.materialize(malformed.receipt, request: fixture.request, isCurrent: { true })
+        await state.materialize(malformed.receipt, presentedPageID: state.pageID,
+                                request: fixture.request, isCurrent: { true })
         #expect(state.phase == .ready && state.pageID == pageID)
         #expect(state.failedMaterializationReceipt == malformed.receipt)
         #expect(state.materializingReceipt == nil)
@@ -115,7 +144,8 @@ struct PassiveVisualHistoryMaterializationTests {
         let first = try omittedRow(Self.firstID, in: state.displayRows)
         var checks = 0
         var wrote = false
-        await state.materialize(first.receipt, request: fixture.request, isCurrent: {
+        await state.materialize(first.receipt, presentedPageID: state.pageID,
+                                request: fixture.request, isCurrent: {
             checks += 1
             if checks == 2 {
                 // Actual detached read has returned. Simulate an external
@@ -141,7 +171,8 @@ struct PassiveVisualHistoryMaterializationTests {
             owner: .init(windowID: scope.owner.windowID, chatID: "foreign", displayGeneration: UUID()),
             projectRoot: scope.projectRoot, sessionDirectory: scope.sessionDirectory,
             hydrationVisitID: UUID(), sourceRevision: UUID())
-        await state.materialize(second.receipt, request: fixture.request, isCurrent: {
+        await state.materialize(second.receipt, presentedPageID: state.pageID,
+                                request: fixture.request, isCurrent: {
             checks += 1
             if checks == 2 {
                 _ = fixture.request.holder.select(scope: foreign, sceneID: scope.owner.windowID,
