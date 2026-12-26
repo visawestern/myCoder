@@ -15,7 +15,56 @@ package struct MessageSendMetadataDisplay {
             return
         }
         recordedDate = sentAt
-        utcTime = Date.ISO8601FormatStyle(timeZone: .gmt).format(sentAt)
+        let seconds = sentAt.timeIntervalSinceReferenceDate
+        let whole = Date(timeIntervalSinceReferenceDate: seconds.rounded(.down))
+        let base = Date.ISO8601FormatStyle(timeZone: .gmt).format(whole)
+        if let fraction = Self.fractionalDigits(seconds) {
+            utcTime = String(base.dropLast()) + "." + fraction + "Z"
+        } else {
+            utcTime = base
+        }
+    }
+
+    /// - Input: the recorded Date's original finite reference-second value.
+    /// - Output: decimal digits after the corresponding UTC whole second, or nil.
+    /// - What: use the shortest round-trippable decimal of the stored value,
+    ///   including sub-millisecond values; never append .000 to a whole second.
+    /// - Dependencies: Swift Double description and the decimal complement.
+    private static func fractionalDigits(_ seconds: Double) -> String? {
+        guard seconds != seconds.rounded(.towardZero) else { return nil }
+        let scientific = String(abs(seconds)).split(separator: "e", maxSplits: 1)
+        let mantissa = scientific[0].split(separator: ".", maxSplits: 1)
+        let exponent: Int
+        if scientific.count == 2 {
+            guard let value = Int(scientific[1]) else { return nil }
+            exponent = value
+        } else {
+            exponent = 0
+        }
+        let digits = mantissa.joined()
+        let point = mantissa[0].count + exponent
+        guard point < digits.count else { return nil }
+        var fraction = point > 0 ? String(digits.dropFirst(point))
+            : String(repeating: "0", count: -point) + digits
+        while fraction.last == "0" { fraction.removeLast() }
+        guard !fraction.isEmpty else { return nil }
+        // A negative non-integral reference interval lies in the preceding UTC second.
+        return seconds < 0 ? complementedFraction(fraction) : fraction
+    }
+
+    /// - Input: the nonzero decimal fraction of an absolute reference interval.
+    /// - Output: digits for one minus that fraction with the same decimal scale.
+    /// - What: avoid rounding negative sub-second values into the next UTC second.
+    /// - Dependencies: ASCII decimal digits.
+    private static func complementedFraction(_ fraction: String) -> String {
+        var reversed = Array(fraction.utf8.reversed())
+        var carry = 1
+        for index in reversed.indices {
+            let digit = 9 - Int(reversed[index] - 48) + carry
+            reversed[index] = UInt8(48 + digit % 10)
+            carry = digit / 10
+        }
+        return String(decoding: reversed.reversed(), as: UTF8.self)
     }
 
     /// - Input: the explicit display language.

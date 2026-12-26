@@ -19,6 +19,44 @@ struct MessageSendMetadataDisplayTests {
         }
     }
 
+    @Test("Distinct recorded times within a second keep their UTC fractional precision")
+    func sameSecondMetadataIsDistinct() throws {
+        let inputs = [Date(timeIntervalSince1970: 1_704_067_200.125),
+                      Date(timeIntervalSince1970: 1_704_067_200.875),
+                      Date(timeIntervalSinceReferenceDate: 0.000125),
+                      Date(timeIntervalSinceReferenceDate: 0.000875)]
+        let encoded = try JSONEncoder().encode(inputs)
+        let stored = try JSONDecoder().decode([Date].self, from: encoded)
+        #expect(stored == inputs)
+        let values = stored.map { MessageSendMetadataDisplay(sentAt: $0) }
+        #expect(values.map(\.recordedDate) == stored.map { Optional($0) })
+        let expected: [String?] = [
+            "2024-01-01T00:00:00.125Z", "2024-01-01T00:00:00.875Z",
+            "2001-01-01T00:00:00.000125Z", "2001-01-01T00:00:00.000875Z"
+        ]
+        #expect(values.map(\.utcTime) == expected)
+        #expect(values[0].timeLabel(language: .russian)
+            == "Время из метаданных отправки (UTC): 2024-01-01T00:00:00.125Z")
+    }
+
+    @Test("UTC formatting crosses the reference-second boundary without fabricated precision")
+    func fractionalReferenceBoundary() {
+        let inputs: [(Double, String)] = [
+            (-1, "2000-12-31T23:59:59Z"),
+            (-0.125, "2000-12-31T23:59:59.875Z"),
+            (-0.00000025, "2000-12-31T23:59:59.99999975Z"),
+            (0, "2001-01-01T00:00:00Z"),
+            (0.00000025, "2001-01-01T00:00:00.00000025Z"),
+            (1, "2001-01-01T00:00:01Z")
+        ]
+        for (seconds, expected) in inputs {
+            let date = Date(timeIntervalSinceReferenceDate: seconds)
+            let display = MessageSendMetadataDisplay(sentAt: date)
+            #expect(display.recordedDate == date)
+            #expect(display.utcTime == expected)
+        }
+    }
+
     @Test("Recorded zero and small values remain distinct from absent parameters")
     func numericParameterProvenance() throws {
         let en = AppLanguage.english
