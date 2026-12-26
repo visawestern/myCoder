@@ -88,7 +88,58 @@ struct NativeWorkspaceReadOnlySceneCenterTests {
         }
     }
 
-    @Test("Actual two mismatch centers mount only their exact saved rows and retain peer ownership")
+    /// Receives the actual scene owners from the production modifier. This
+    /// fixture adds only existing passive sidebar controls and the saved center.
+    @MainActor
+    private struct ScopedCenterMount: SwiftUI.View {
+        @Environment(WorkspaceSceneSelectionPresentation.self) private var selection
+        @Environment(WorkspacePanelVisibilityPresentation.self) private var panel
+        @Environment(WorkspacePassiveVisualHistoryPresentation.self) private var history
+        @Environment(\.passiveTextPoolOwnerID) private var sceneID
+
+        let bridge: DatabaseBridge
+        let backend: WorkspaceSceneSelectionSnapshot
+        let first: (workspace: Workspace, chat: ChatSession)
+        let second: (workspace: Workspace, chat: ChatSession)
+        let capture: ScopedCenterCapture
+
+        private struct ButtonLifetime: Hashable {
+            let nativeID: UUID
+            let visitID: UUID?
+        }
+
+        var body: some SwiftUI.View {
+            if let sceneID {
+                let local = WorkspaceSidebarLocalSelection(holder: selection, panel: panel,
+                                                          sceneID: sceneID, bridge: bridge, backend: backend)
+                let target = local.isChatSelected(first.chat, workspace: first.workspace) ? second : first
+                VStack(spacing: 0) {
+                    if let nativeID = panel.livePresentationID {
+                        WorkspaceSidebarSelectionButton(selection: local.chatAction(target.chat, workspace: target.workspace)) {
+                            Text(target.chat.title)
+                        }
+                        .buttonStyle(CaptureStyle(controls: capture.switches))
+                        .id(ButtonLifetime(nativeID: nativeID, visitID: selection.selection?.visitID))
+                    }
+                    WorkspaceReadOnlySceneCenter(selectionOwner: selection, panelOwner: panel, historyOwner: history,
+                        sceneID: sceneID, bridge: bridge, snapshot: local.displayed, language: .english)
+                }
+                .onAppear {
+                    capture.selectedOwners = (selection, panel, history, sceneID)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private final class ScopedCenterCapture {
+        let switches = CapturedControls()
+        var selectedOwners: (selection: WorkspaceSceneSelectionPresentation,
+                             panel: WorkspacePanelVisibilityPresentation,
+                             history: WorkspacePassiveVisualHistoryPresentation, sceneID: UUID)?
+    }
+
+    @Test("Actual workspace host scopes bind sidebar and saved center to the same independent native scene")
     func separateMountedReadOnlyCenters() async throws {
         try #require(TestRunDetector.isRunningTests)
         _ = NSApplication.shared
@@ -110,38 +161,53 @@ struct NativeWorkspaceReadOnlySceneCenterTests {
             projectTitle: nil, chatTitle: nil)
         let snapshotA = snapshot(project: "project-a", path: rootA, chat: chatA, title: "First")
         let snapshotB = snapshot(project: "project-b", path: rootB, chat: chatB, title: "Second")
-        let panelA = WorkspacePanelVisibilityPresentation(ownerID: UUID())
-        let panelB = WorkspacePanelVisibilityPresentation(ownerID: UUID())
-        let a = WorkspaceSceneSelectionPresentation(ownerID: panelA.ownerID, bridge: bridge, initial: snapshotA)
-        let b = WorkspaceSceneSelectionPresentation(ownerID: panelB.ownerID, bridge: bridge, initial: snapshotB)
-        let historyA = WorkspacePassiveVisualHistoryPresentation(ownerID: panelA.ownerID, bridge: bridge)
-        let historyB = WorkspacePassiveVisualHistoryPresentation(ownerID: panelB.ownerID, bridge: bridge)
-        #expect(!a.allowsActiveBackend(backend: backend, sceneID: panelA.ownerID, bridge: bridge, isPrimary: false))
-        #expect(!b.allowsActiveBackend(backend: backend, sceneID: panelB.ownerID, bridge: bridge, isPrimary: false))
-
-        let first = mount(CenterMount(selection: a, panel: panelA, history: historyA, bridge: bridge, backend: backend),
-                          offset: 0)
-        let second = mount(CenterMount(selection: b, panel: panelB, history: historyB, bridge: bridge, backend: backend),
-                           offset: 640)
+        let choiceA = (workspace: Workspace(id: "project-a", name: "First project", path: rootA),
+                       chat: ChatSession(id: chatA, title: "First saved chat", directory: rootA))
+        let choiceB = (workspace: Workspace(id: "project-b", name: "Second project", path: rootB),
+                       chat: ChatSession(id: chatB, title: "Second saved chat", directory: rootB))
+        let captureA = ScopedCenterCapture(), captureB = ScopedCenterCapture()
+        let first = mount(ScopedCenterMount(bridge: bridge, backend: backend, first: choiceA, second: choiceB,
+                                            capture: captureA)
+            .modifier(WorkspaceSidebarSceneScope(databaseBridge: bridge, initialSelection: snapshotA)), offset: 0)
+        let second = mount(ScopedCenterMount(bridge: bridge, backend: backend, first: choiceA, second: choiceB,
+                                             capture: captureB)
+            .modifier(WorkspaceSidebarSceneScope(databaseBridge: bridge, initialSelection: snapshotB)), offset: 640)
         defer {
             close(first)
             close(second)
         }
+        try await wait([first, second]) { captureA.selectedOwners != nil && captureB.selectedOwners != nil }
+        let ownersA = try #require(captureA.selectedOwners), ownersB = try #require(captureB.selectedOwners)
+        let (a, panelA, historyA, sceneA) = ownersA
+        let (b, panelB, historyB, sceneB) = ownersB
+        #expect(sceneA == a.ownerID && sceneA == panelA.ownerID && sceneA == historyA.ownerID)
+        #expect(sceneB == b.ownerID && sceneB == panelB.ownerID && sceneB == historyB.ownerID)
+        #expect(sceneA != sceneB && a !== b && panelA !== panelB && historyA !== historyB)
+        #expect(!a.allowsActiveBackend(backend: backend, sceneID: sceneA, bridge: bridge, isPrimary: panelA.isPrimaryBacked))
+        #expect(!b.allowsActiveBackend(backend: backend, sceneID: sceneB, bridge: bridge, isPrimary: panelB.isPrimaryBacked))
         let firstIDs = identifiers(prefix: "first")
         let secondIDs = identifiers(prefix: "second")
         let initialA = try await waitForRows(first, history: historyA, chat: chatA, root: rootA, expected: firstIDs)
         let initialB = try await waitForRows(second, history: historyB, chat: chatB, root: rootB, expected: secondIDs)
         #expect(initialA.scope.owner.windowID == panelA.ownerID && initialB.scope.owner.windowID == panelB.ownerID)
 
-        // An explicit local selection replaces only the second actual center.
-        #expect(b.selectLocal(snapshotA, sceneID: panelB.ownerID, bridge: bridge, isPrimary: false))
+        // The real sidebar button must update only the matching mounted center.
+        try await wait([first, second]) { captureA.switches.soleEnabled != nil && captureB.switches.soleEnabled != nil }
+        let staleAButton = try #require(captureA.switches.soleEnabled)
+        let switchToA = try #require(captureB.switches.soleEnabled)
+        switchToA.configuration.trigger()
         let switchedB = try await waitForRows(second, history: historyB, chat: chatA, root: rootA, expected: firstIDs)
         #expect(switchedB.selectionID != initialB.selectionID)
         #expect(switchedB.scope.owner.windowID == panelB.ownerID)
         #expect(historyA.isCurrent(initialA, sceneID: panelA.ownerID, bridge: bridge))
         #expect(visibleRowsMatch(first, scope: initialA.scope, expected: firstIDs))
 
-        #expect(b.selectLocal(snapshotB, sceneID: panelB.ownerID, bridge: bridge, isPrimary: false))
+        try await wait([second]) {
+            guard let control = captureB.switches.soleEnabled else { return false }
+            return control.id != switchToA.id
+        }
+        let switchToB = try #require(captureB.switches.soleEnabled)
+        switchToB.configuration.trigger()
         let returnedB = try await waitForRows(second, history: historyB, chat: chatB, root: rootB, expected: secondIDs)
         #expect(returnedB.selectionID != switchedB.selectionID && returnedB.selectionID != initialB.selectionID)
         #expect(!historyB.isCurrent(initialB, sceneID: panelB.ownerID, bridge: bridge))
@@ -156,8 +222,16 @@ struct NativeWorkspaceReadOnlySceneCenterTests {
         #expect(reopenedB.scope.hydrationVisitID == returnedB.scope.hydrationVisitID)
         #expect(historyA.isCurrent(initialA, sceneID: panelA.ownerID, bridge: bridge))
 
+        let visitB = try #require(b.selection)
+        let liveB = try #require(panelB.livePresentationID)
+        let clipB = try #require(second.contentView.flatMap { previewScroll($0, window: second, scope: reopenedB.scope)?.contentView })
         first.close()
         try await wait([second]) { panelA.livePresentationID == nil }
+        staleAButton.configuration.trigger()
+        try await layout([second])
+        #expect(!first.isVisible && second.isVisible)
+        #expect(panelB.livePresentationID == liveB && b.isCurrent(visitB, sceneID: sceneB, bridge: bridge))
+        #expect(second.contentView.flatMap { previewScroll($0, window: second, scope: reopenedB.scope)?.contentView } === clipB)
         #expect(historyB.isCurrent(reopenedB, sceneID: panelB.ownerID, bridge: bridge))
         #expect(visibleRowsMatch(second, scope: reopenedB.scope, expected: secondIDs))
         #expect(a.displayed(backend: backend, isPrimary: false).scope == snapshotA.scope)
