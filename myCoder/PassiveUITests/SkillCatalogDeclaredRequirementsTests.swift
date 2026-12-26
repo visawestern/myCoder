@@ -6,6 +6,56 @@ import MyCoderStorage
 
 @Suite("Declared catalog requirements in the passive reference page")
 struct SkillCatalogDeclaredRequirementsTests {
+    @Test("Real bundled active-card metadata preserves absent, empty and listed requirements")
+    func bundledActiveCardDeclarationsStayLiteral() throws {
+        let bundle = AgentResourceCatalog.catalogBundle
+        let document = try #require(SkillCatalogReferenceBundleLogic.read(bundle))
+        let active = try AgentResourceCatalog.loadBundled(bundle: bundle)
+        #expect(document.catalog == active)
+        #expect(active.skills.count == 52 && active.mcpServers.count == 26)
+
+        let inventory = SkillCatalogManualInventory(skills: document.skills, updatedAt: document.updatedAt,
+            referenceHistory: document.referenceHistory, manualReferences: document.manualReferences)
+        let page = inventory.page(for: SkillCatalogManualBrowseSelection())
+        let cards = page.cards.filter { $0.manualReference == nil }
+        try #require(inventory.catalogEntryCount == 52)
+        try #require(cards.map(\.id) == active.skills.map(\.id))
+
+        // These are only literal catalog declarations, never dependency probes.
+        var absent = 0
+        var empty = 0
+        var listed = 0
+        for (item, card) in zip(active.skills, cards) {
+            let requirements = item.dependencies
+            #expect(card.provenance.declaredRequirements == requirements)
+            #expect(card.provenance.version == item.version)
+            #expect(card.provenance.declaredSource == item.sourceRepo)
+
+            let english: String
+            let russian: String
+            if let requirements {
+                if requirements.isEmpty {
+                    empty += 1
+                    english = "None listed"
+                    russian = "Не перечислены"
+                } else {
+                    listed += 1
+                    english = requirements.joined(separator: ", ")
+                    russian = english
+                }
+            } else {
+                absent += 1
+                english = "Not recorded"
+                russian = "Не указано"
+            }
+            #expect(SkillCatalogReferenceMetadataDisplay.declaredRequirements(card.provenance, language: .english)
+                    == "Declared requirements: " + english)
+            #expect(SkillCatalogReferenceMetadataDisplay.declaredRequirements(card.provenance, language: .russian)
+                    == "Заявленные требования: " + russian)
+        }
+        #expect(absent == 6 && empty == 38 && listed == 8)
+    }
+
     @Test("Actual decoded page distinguishes declared labels, explicit empty and unknown")
     func pagePreservesDeclaration() throws {
         let data = Data("""

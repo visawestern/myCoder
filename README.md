@@ -3,7 +3,7 @@
 # myCoder
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Swift tools](https://img.shields.io/badge/swift--tools--version-5.9-orange.svg)](Package.swift)
+[![Swift tools](https://img.shields.io/badge/swift--tools--version-6.0-orange.svg)](Package.swift)
 [![Platform](https://img.shields.io/badge/Platform-macOS%2026%2B-lightgrey.svg)](https://www.apple.com/macos/)
 [![Localization](https://img.shields.io/badge/Localization%20-10%20languages-green.svg)](#what-mycoder-does)
 

@@ -973,3 +973,126 @@ extension NativePassiveEagerRevealControllerTests {
         return own + node.subviews.flatMap { productionLazyMarkers(in: $0, markerID: markerID) }
     }
 }
+
+@MainActor
+extension NativePassiveEagerRevealControllerTests {
+    @Test("Native lazy trim retains the whole protected old request or refuses to trim the first protected request",
+          arguments: [120, 135])
+    func nativeLazyProtectedResidentGroup(protectedGroup: Int) async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        try #require(!NSScreen.screens.isEmpty)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("lazy-protected-" + UUID().uuidString)
+        let fixture = try ProductionLazyFixture(projectRoot: root.path)
+        let session = fixture.baseScope.owner.chatID
+        let database = DatabaseManager.createInMemory()
+        try #require(database.isInMemory && database.dbPath == ":memory:")
+        let bridge = DatabaseBridge(db: database, projectHomeDirectory: root)
+        try database.insertProject(id: "fixture", name: "Fixture", path: root.path)
+        try database.insertSession(id: session, projectId: "fixture", title: "Fixture", directory: root.path)
+        for item in fixture.all {
+            try database.insertMessage(id: item.id, sessionId: session, role: item.role == .user ? "user" : "assistant",
+                                       content: item.content, isFinished: true)
+        }
+        let raw = bridge.loadMessageTail(sessionId: session, take: ChatWindowLogic.initialTail)
+        let rawIDs = raw.map(\.id), canonical = ChatFeedRenderLogic.snapshot(from: raw)
+        let generation = try #require(database.startupReadReceipt)
+        let initialIDs = Array(fixture.all.suffix(60)).map(\.id)
+        try #require(rawIDs == initialIDs && canonical.messages.map(\.id) == rawIDs)
+        try #require(bridge.messageCount(sessionId: session) == 300)
+        let source = fixture.sourceRevision, owner = fixture.baseScope.owner
+        let initial = fixture.runtime.stageBody(scope: fixture.baseScope, sourceRevision: source,
+            rawIDs: rawIDs, displayedIDs: rawIDs, ledger: fixture.ledger)
+        let canonicalPublication = try #require(initial)
+        fixture.publication = canonicalPublication
+        fixture.feed = canonical
+        let mount = Mount(ProductionLazyContent(fixture: fixture))
+        let scrollBridge = ChatScrollBridge.shared
+        scrollBridge.detach()
+        defer { fixture.runtime.suspend(); scrollBridge.detach(); mount.close() }
+        let last = try #require(rawIDs.last)
+        let first = try await settled(mount, rowID: last) { $0.rowVisible }
+        let scroll = try #require(scrolls(in: mount.host).first)
+        let pixel = 1 / first.backingScale
+        try move(scroll, from: first.offsetY, to: first.maxOffsetY)
+        _ = try await settled(mount, rowID: last) { $0.rowVisible && abs($0.maxOffsetY - $0.offsetY) < pixel }
+        let bottom = try #require(fixture.runtime.registry.sample(rowID: last,
+            stamp: fixture.publication.stamp, ledger: fixture.ledger))
+        try #require(bottom.isAtPhysicalBottom)
+
+        // Protect exactly one synthetic saved old assistant row; no application
+        // action, user pin, pending approval, data mutation or eviction is invoked.
+        let protectedID = "prod-a\(protectedGroup)", protectedUserID = "prod-u\(protectedGroup)"
+        let old = try #require(PassiveStructuralSpanReceipt.capture(raw: raw, displayed: canonical,
+            owner: owner, projectRoot: root.path, revision: source, protectedIDs: []))
+        let protected = try #require(PassiveStructuralSpanReceipt.capture(raw: raw, displayed: canonical,
+            owner: owner, projectRoot: root.path, revision: source, protectedIDs: [protectedID]))
+        let spanValue = try database.readLocalDisplayHistorySpan(sessionID: session,
+            userAnchorCount: raw.lazy.filter { $0.role == .user }.count)
+        let span = try #require(spanValue)
+        let unprotectedReceipt = try #require(PassiveStructuralSpanReceipt.validateCanonicalTailSpan(
+            span: span, requested: old, current: old))
+        #expect(unprotectedReceipt.hiddenRawIDs.count == 40)
+        // A previously captured unprotected read cannot authorize the new
+        // protected publication, even though the SQLite snapshot is unchanged.
+        let stale = PassiveStructuralSpanReceipt.validateCanonicalTailSpan(span: span, requested: old, current: protected)
+        #expect(stale == nil)
+        let receipt = try #require(PassiveStructuralSpanReceipt.validateCanonicalTailSpan(
+            span: span, requested: protected, current: protected))
+        let hiddenCount = (protectedGroup - 120) * 2
+        let expected = Array(rawIDs.dropFirst(hiddenCount))
+        #expect(receipt.hiddenRawIDs == Array(rawIDs.prefix(hiddenCount)))
+        #expect(receipt.hiddenDisplayedIDs == receipt.hiddenRawIDs)
+        let evidence = try #require(PassiveChatPresentationWindow.Evidence.validated(
+            receipt: receipt, canonical: canonical, owner: owner, projectRoot: root.path, sourceRevision: source,
+            protectedDisplayIDs: [protectedID], confirmedBottom: bottom.isAtPhysicalBottom, searchingOrSeeking: false))
+        let window = PassiveChatPresentationWindow(canonical: canonical, evidence: evidence)
+        let projection = window.presentation(canonical: canonical, owner: owner)
+        #expect(window.hiddenPrefixCount == hiddenCount && projection.messages.map(\.id) == expected)
+        #expect(Array(expected.prefix(2)) == [protectedUserID, protectedID])
+        #expect(projection.messages.filter { $0.role == .user }.count == 30 - hiddenCount / 2)
+
+        let trim = PassiveLazyResidentTailTrim()
+        if hiddenCount == 0 {
+            #expect(!window.hasHiddenCanonicalRows)
+            let denied = trim.arm(window: window, old: fixture.publication,
+                registry: fixture.runtime.registry, ledger: fixture.ledger)
+            #expect(denied == nil && fixture.publication == canonicalPublication && fixture.feed.count == 60)
+        } else {
+            let permit = try #require(trim.arm(window: window, old: fixture.publication,
+                registry: fixture.runtime.registry, ledger: fixture.ledger))
+            let mayPublish = trim.mayPublish(id: permit, old: fixture.publication,
+                registry: fixture.runtime.registry, ledger: fixture.ledger)
+            try #require(mayPublish)
+            let projected = fixture.runtime.stageBody(scope: fixture.baseScope, sourceRevision: source,
+                rawIDs: rawIDs, displayedIDs: expected, ledger: fixture.ledger, structuralWindow: window)
+            fixture.publication = try #require(projected)
+            fixture.feed = projection
+            _ = try await settled(mount, rowID: last) { $0.rowVisible }
+            let outcome = trim.acknowledge(id: permit, new: fixture.publication,
+                registry: fixture.runtime.registry, ledger: fixture.ledger)
+            try #require(outcome == .confirmed)
+            _ = try await settled(mount, rowID: last) { $0.rowVisible && abs($0.maxOffsetY - $0.offsetY) < pixel }
+        }
+
+        // Inspect both protected group rows in the actual offscreen native tree.
+        // This local fixture seek is not a real application navigation action.
+        fixture.requestedID = protectedUserID
+        _ = try await settled(mount, rowID: protectedUserID) { $0.rowVisible }
+        _ = try await settled(mount, rowID: protectedID) { $0.rowVisible }
+        let user = try #require(fixture.runtime.registry.sample(rowID: protectedUserID,
+            stamp: fixture.publication.stamp, ledger: fixture.ledger))
+        let assistant = try #require(fixture.runtime.registry.sample(rowID: protectedID,
+            stamp: fixture.publication.stamp, ledger: fixture.ledger))
+        #expect(user.lease == bottom.lease && assistant.lease == user.lease && user.mapping == assistant.mapping)
+        #expect(user.viewportY < assistant.viewportY && fixture.explicitProxyCount == 1)
+        #expect(fixture.nativeProxyCount == 0 && !fixture.runtime.hasPendingPage)
+        #expect(fixture.publication.rawIDs == rawIDs && fixture.publication.displayedIDs == expected)
+        let stored = try database.getMessagesBySession(sessionId: session)
+        let reread = bridge.loadMessageTail(sessionId: session, take: ChatWindowLogic.initialTail)
+        #expect(stored.map(\.id) == fixture.all.map(\.id) && bridge.messageCount(sessionId: session) == 300)
+        #expect(reread.map(\.id) == rawIDs && reread.map(\.content) == raw.map(\.content))
+        #expect(database.startupReadReceipt == generation && !FileManager.default.fileExists(atPath: root.path))
+        print("P01 protected native group=\(protectedGroup) raw=\(rawIDs.count) shown=\(expected.count)")
+    }
+}

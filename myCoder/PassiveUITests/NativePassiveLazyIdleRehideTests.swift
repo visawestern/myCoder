@@ -276,6 +276,7 @@ extension NativePassiveEagerRevealControllerTests {
         #expect(try sql.scalar("PRAGMA query_only") as? Int64 == 1)
         #expect(ChatScrollBridge.shared.prependAnchor == nil && ChatScrollBridge.shared.prependRowAnchor == nil)
         #expect(!FileManager.default.fileExists(atPath: root.path))
+        try await provePublishedPixelVeto(fixture, current: revealed, candidate: candidate, trim: trim, mount: replacement)
     }
 
     private func makeRehideDatabase(chat: String, root: String) throws -> DatabaseManager {
@@ -489,6 +490,37 @@ extension NativePassiveEagerRevealControllerTests {
         try #require(returned.sample.isAtPhysicalBottom && returned.epoch != state.epoch)
         #expect(!trim.mayPublish(id: ticket, old: old, registry: fixture.runtime.registry, ledger: fixture.ledger))
         #expect(fixture.publication.displayedIDs == current.presentedIDs)
+    }
+
+    /// Real same-window motion between body publication and delayed acknowledgement.
+    private func provePublishedPixelVeto(_ fixture: IdleRehideFixture, current: PassiveChatPresentationWindow,
+                                         candidate: PassiveChatPresentationWindow, trim: PassiveLazyResidentTailTrim,
+                                         mount: Mount) async throws {
+        try fixture.publish(current)
+        let bottom = try await rehideBottom(fixture, mount: mount, phase: "late-pixel-setup")
+        let old = fixture.publication
+        let deadlineLowerBound = ContinuousClock.now + .milliseconds(650)
+        let ticket = try #require(trim.armIdleRehide(currentWindow: current, candidate: candidate, old: old,
+            registry: fixture.runtime.registry, ledger: fixture.ledger))
+        try #require(trim.mayPublish(id: ticket, old: old, registry: fixture.runtime.registry, ledger: fixture.ledger))
+        try fixture.publish(candidate)
+        let measured = try await rehideMeasuredClip(fixture, mount: mount, phase: "late-pixel-body")
+        let pixel = 1 / measured.sample.scale
+        let target = measured.sample.maxOffsetY - pixel
+        try #require(target >= 0)
+        // The fixture deliberately supplies no input notification: native geometry itself must veto.
+        try move(measured.scroll, from: measured.sample.offsetY, to: target)
+        let away = try await rehideNativeSample(fixture, mount: mount, rowID: bottom.rowID, phase: "late-pixel-away") {
+            !$0.isAtPhysicalBottom && abs($0.maxOffsetY - $0.offsetY - pixel) < 0.001
+        }
+        try #require(away.lease == bottom.lease && away.maxOffsetY <= bottom.maxOffsetY)
+        try #require(ContinuousClock.now < deadlineLowerBound)
+        let denied = trim.acknowledgeIdleRehide(id: ticket, new: fixture.publication,
+            registry: fixture.runtime.registry, ledger: fixture.ledger)
+        let after = try #require(fixture.ledger.currentLazyViewport(lease: away.lease))
+        #expect(ContinuousClock.now < deadlineLowerBound)
+        #expect(denied.0 == .rejected && denied.1 == nil)
+        #expect(after.sample.offsetY == away.offsetY && !after.sample.isAtPhysicalBottom)
     }
 
     private func proveForeignRehideVeto(_ fixture: IdleRehideFixture, current: PassiveChatPresentationWindow,

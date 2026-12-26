@@ -167,7 +167,8 @@ package final class PassiveLazyResidentTailTrim {
 
     /// - Input: exact new published same-source suffix and current real last-row marker.
     /// - Output: pending/no marker, one confirmed local native bottom, or fail-open rejection.
-    /// - What: consumes before its single absolute local clip correction; no delayed pin.
+    /// - What: consumes before any initial-trim local clip correction. Idle re-hide
+    ///   never pins an away reader after body publication.
     /// - Dependencies: same native attachment, source/raw IDs, current marker and local cancellation.
     package func acknowledge(id: UUID, new: PassiveLazyPrependRuntime.Publication,
                              registry: PassiveLazyRowRegistry, ledger: PassiveChatRemountLedger) -> Outcome {
@@ -190,8 +191,11 @@ package final class PassiveLazyResidentTailTrim {
             return .rejected
         }
         cancel(id: id)
-        if !sample.isAtPhysicalBottom && !registry.scroll(sample: sample, targetOffset: sample.maxOffsetY, ledger: ledger) {
-            return .rejected
+        if !sample.isAtPhysicalBottom {
+            // An idle re-hide cannot resume follow after publication: the
+            // reader may now be even one physical pixel away from the bottom.
+            guard pending.idleRevision == nil,
+                  registry.scroll(sample: sample, targetOffset: sample.maxOffsetY, ledger: ledger) else { return .rejected }
         }
         guard let confirmed = registry.sample(rowID: pending.anchor.rowID, stamp: new.stamp, ledger: ledger),
               Self.sameAttachment(confirmed, pending.anchor), confirmed.isAtPhysicalBottom else { return .rejected }
