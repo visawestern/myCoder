@@ -235,6 +235,48 @@ struct PassiveInlineHistoryStateTests {
         try expectUnchanged(fixture)
     }
 
+    @Test("Latest-ten logical 106 is known before prose; exact issued older cursor transfers bounded 40 then 6 only")
+    func contiguousContinuation() async throws {
+        let fixture = try makeFixture(), state = PassiveInlineHistoryState()
+        await state.prepare(fixture.requestA, isCurrent: { true })
+        #expect(state.intervalRowCount == 106 && state.unreadPrefixCount == 46 && state.stagedRows.isEmpty)
+        let adjacent = try #require(state.readPermit(fixture.requestA, isCurrent: { true }))
+        await state.readAdjacent(adjacent, request: fixture.requestA, isCurrent: { true })
+        let firstID = try #require(state.stagedPageID)
+        let first = try #require(state.takeStagedPage(firstID, request: fixture.requestA, isCurrent: { true }))
+        #expect(first.logicalRowCount == 106 && first.unreadPrefixCount == 6 && first.rows.count == 40)
+        #expect(state.unreadPrefixCount == 6 && state.isPresentationCurrent(firstID, request: fixture.requestA))
+        let abandoned = try #require(state.continuationPermit(pageID: firstID, request: fixture.requestA, isCurrent: { true }))
+        state.discard(abandoned, request: fixture.requestA)
+        #expect(state.isPresentationCurrent(firstID, request: fixture.requestA) && state.unreadPrefixCount == 6)
+        let next = try #require(state.continuationPermit(pageID: firstID, request: fixture.requestA, isCurrent: { true }))
+        #expect(next != abandoned)
+        await state.readContinuation(abandoned, request: fixture.requestA, isCurrent: {
+            Issue.record("Retired continuation reached a new exact frontier")
+            return true
+        })
+        #expect(state.phase == .transferred && state.stagedRows.isEmpty)
+        await state.readContinuation(next, request: fixture.requestA, isCurrent: { true })
+        try #require(state.phase == .staged)
+        #expect(state.isPresentationCurrent(firstID, request: fixture.requestA))
+        state.discard(adjacent, request: fixture.requestA)
+        #expect(state.phase == .staged && state.stagedRows.count == 6)
+        let olderID = try #require(state.stagedPageID)
+        let older = try #require(state.takeStagedPage(olderID, request: fixture.requestA, isCurrent: { true }))
+        #expect(older.unreadPrefixCount == 0 && older.logicalRowCount == 106 && state.unreadPrefixCount == 0)
+        #expect((older.rows + first.rows).map(\.index) == Array(0..<46))
+        #expect((older.rows + first.rows).map(\.messageID) + fixture.requestA.capture.rawKeys.map(\.id) == fixture.expectedA)
+        #expect(state.continuationPermit(pageID: firstID, request: fixture.requestA, isCurrent: { true }) == nil)
+        #expect(state.continuationPermit(pageID: olderID, request: fixture.requestA, isCurrent: { true }) == nil)
+        #expect(!state.isPresentationCurrent(firstID, request: fixture.requestA))
+        #expect(state.isPresentationCurrent(olderID, request: fixture.requestA))
+        state.leavePresentation(pageID: firstID, request: fixture.requestA)
+        #expect(state.isPresentationCurrent(olderID, request: fixture.requestA))
+        state.leavePresentation(pageID: olderID, request: fixture.requestA)
+        #expect(state.phase == .idle && !state.isPresentationCurrent(olderID, request: fixture.requestA))
+        try expectUnchanged(fixture)
+    }
+
     private func expectUnchanged(_ fixture: Fixture) throws {
         let sql = try #require(fixture.database.db)
         let a = try fixture.database.getMessagesBySession(sessionId: "a")

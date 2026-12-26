@@ -79,6 +79,18 @@ package final class PassiveLazyRowRegistry {
         return token
     }
 
+    package var isObservationVacant: Bool { observation == nil }
+
+    /// - Input: exact current body and one independent passive publisher.
+    /// - Output: observation token only when no other consumer owns the registry slot.
+    /// - What: an inline preview must not replace a pending normal/resident page observer.
+    /// - Dependencies: same immutable stamp and bounded existing signal budget.
+    package func observeCurrentBodyIfVacant(stamp: PassiveLazyPrependStamp,
+                                             onChange: @escaping @MainActor () -> Void) -> UUID? {
+        guard isObservationVacant else { return nil }
+        return observeCurrentBody(stamp: stamp, onChange: onChange)
+    }
+
     /// - Input: exact pending observer token. - Output: revoke only that callback.
     /// - What: an old callback cannot revoke a newer page. - Dependencies: UUID.
     package func clearObservation(_ token: UUID) {

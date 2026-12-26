@@ -74,6 +74,135 @@ package enum PassiveVisualHistoryRows {
     }
 }
 
+/// Stable preview-only key; neither its row index nor Unicode spelling can
+/// alias the normal MessageRow's String identity or another saved page.
+package struct PassiveInlinePreviewRowKey: Hashable, Sendable {
+    package let pageID: UUID
+    package let index: Int
+    package let messageID: Data
+}
+
+package enum PassiveInlineHistoryAnchorTarget: Sendable {
+    case canonical(String)
+    case preview(PassiveInlinePreviewRowKey)
+}
+
+/// The latest-ten logical interval and its actually transferred contiguous
+/// preview prefix. A revoked source is never readable; the private geometry
+/// rows exist only to keep the already-mounted layout inert, not as actions.
+@MainActor
+package struct PassiveInlineHistoryPresentation {
+    fileprivate struct Entry {
+        let key: PassiveInlinePreviewRowKey
+        let row: PassiveVisualHistoryRow
+
+        var nativeID: String { "\(key.pageID.uuidString):\(key.index)" }
+    }
+
+    package let id: UUID
+    package let scope: PassiveVisualHistoryScope
+    package let nativeStamp: PassiveLazyPrependStamp
+    package let previewStamp: PassiveLazyPrependStamp
+    package let logicalRowCount: Int
+    package let unreadPrefixCount: Int
+    package let contentAuthorized: Bool
+    fileprivate let entries: [Entry]
+
+    package var rows: [PassiveVisualHistoryRow] { contentAuthorized ? entries.map(\.row) : [] }
+    package var geometryRowCount: Int { entries.count }
+    package var hasOlder: Bool { contentAuthorized && unreadPrefixCount > 0 }
+
+    /// - Input: first one-use bounded page at its exact logical frontier.
+    /// - Output: local preview presentation with a unique independent marker stamp.
+    /// - What: no canonical Message row, registry or action namespace.
+    /// - Dependencies: original immutable page and initial interval.
+    package static func initial(_ page: PassiveInlineHistoryState.StagedPage) -> Self {
+        let stamp = page.nativeStamp
+        let preview = PassiveLazyPrependStamp(owner: stamp.owner, projectRoot: stamp.projectRoot,
+            hydrationVisitID: stamp.hydrationVisitID, sourceRevision: stamp.sourceRevision, revision: UUID())
+        return .init(id: page.id, scope: page.scope, nativeStamp: stamp, previewStamp: preview,
+                     logicalRowCount: page.logicalRowCount, unreadPrefixCount: page.unreadPrefixCount,
+                     contentAuthorized: true, entries: makeEntries(page))
+    }
+
+    /// - Input: exact next source-issued contiguous predecessor page.
+    /// - Output: extended interval presentation with every older preview key stable, or nil.
+    /// - What: never duplicate, reorder, re-key or overwrite an already shown row.
+    /// - Dependencies: current exact source stamp and absolute interval positions.
+    package func prepending(_ page: PassiveInlineHistoryState.StagedPage) -> Self? {
+        guard contentAuthorized, page.scope == scope, page.nativeStamp == nativeStamp,
+              page.logicalRowCount == logicalRowCount, page.id != id,
+              page.rows.count == unreadPrefixCount - page.unreadPrefixCount,
+              page.rows.map(\.index) == Array(page.unreadPrefixCount..<unreadPrefixCount),
+              Set(page.rows.map { Data($0.messageID.utf8) }).isDisjoint(with: Set(entries.map(\.key.messageID))) else { return nil }
+        return .init(id: page.id, scope: scope, nativeStamp: nativeStamp, previewStamp: previewStamp,
+                     logicalRowCount: logicalRowCount, unreadPrefixCount: page.unreadPrefixCount,
+                     contentAuthorized: true, entries: Self.makeEntries(page) + entries)
+    }
+
+    /// - Input: actual preview registry's exact marker identity.
+    /// - Output: the distinct typed SwiftUI anchor key in this authorized presentation only.
+    /// - What: no canonical key conversions or lookup by equivalent Unicode spelling.
+    /// - Dependencies: page-local marker and immutable row key.
+    package func target(nativeID: String) -> PassiveInlinePreviewRowKey? {
+        guard contentAuthorized else { return nil }
+        return entries.first { $0.nativeID.utf8.elementsEqual(nativeID.utf8) }?.key
+    }
+
+    /// - Input: revoked displayed payload authority with a still-mounted reader.
+    /// - Output: geometrically identical private entries, no readable rows or preview anchor.
+    /// - What: preserve layout without exposing stale text, links, selection or navigation.
+    /// - Dependencies: original immutable row shapes and exact presentation identity.
+    package func redacted() -> Self {
+        .init(id: id, scope: scope, nativeStamp: nativeStamp, previewStamp: previewStamp,
+              logicalRowCount: logicalRowCount, unreadPrefixCount: unreadPrefixCount,
+              contentAuthorized: false, entries: entries)
+    }
+
+    /// - Input: this bounded transferred page only. - Output: its stable namespaced keys.
+    /// - What: avoid canonical String identity collisions. - Dependencies: exact UTF-8 storage row.
+    private static func makeEntries(_ page: PassiveInlineHistoryState.StagedPage) -> [Entry] {
+        page.rows.map { row in
+            .init(key: .init(pageID: page.id, index: row.index, messageID: Data(row.messageID.utf8)), row: row)
+        }
+    }
+}
+
+@MainActor
+extension PassiveVisualHistoryRows {
+    /// - Input: this scene's inline presentation and its separate preview-native registry.
+    /// - Output: one same-stack preview row loop with stable typed identities.
+    /// - What: source-revoked rows are hidden, noninteractive and inaccessible geometry only.
+    /// - Dependencies: exact preview stamp and existing passive row surface; no canonical markers.
+    @ViewBuilder
+    package static func makeInline(_ page: PassiveInlineHistoryPresentation?, language: AppLanguage,
+                                   registry: PassiveLazyRowRegistry) -> some View {
+        if let page {
+            ForEach(page.entries, id: \.key) { entry in
+                PassiveVisualHistoryPreviewRow(row: entry.row, language: language, controls: nil,
+                                               allowsTextSelection: page.contentAuthorized)
+                    .opacity(page.contentAuthorized ? 1 : 0)
+                    .allowsHitTesting(page.contentAuthorized)
+                    .accessibilityHidden(!page.contentAuthorized)
+                    .id(entry.key)
+                    .background {
+                        // Geometry identity has no navigation/interaction authority.
+                        // Keep the same actual layout subtree when text is revoked.
+                        PassiveVisualHistoryRowMarker(identity: .init(scope: page.scope, index: entry.key.index,
+                                                                      messageID: entry.key.messageID))
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                    .background {
+                        if page.contentAuthorized {
+                            PassiveLazyRowMarker(registry: registry, stamp: page.previewStamp, rowID: entry.nativeID)
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
+            }
+        }
+    }
+}
+
 /// A saved row is deliberately not a synthesized Message or MessageRow.
 /// Plain selectable text gives access to stored prose without exposing tool
 /// controls, approval buttons, image loading, or invented active actions.
@@ -82,6 +211,15 @@ private struct PassiveVisualHistoryPreviewRow: View {
     let row: PassiveVisualHistoryRow
     let language: AppLanguage
     let controls: PassiveVisualHistoryRowControls?
+    let allowsTextSelection: Bool
+
+    init(row: PassiveVisualHistoryRow, language: AppLanguage, controls: PassiveVisualHistoryRowControls?,
+         allowsTextSelection: Bool = true) {
+        self.row = row
+        self.language = language
+        self.controls = controls
+        self.allowsTextSelection = allowsTextSelection
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -94,8 +232,7 @@ private struct PassiveVisualHistoryPreviewRow: View {
                     .foregroundStyle(.secondary)
             }
             ForEach(Array(row.visibleTexts.enumerated()), id: \.offset) { _, text in
-                Text(verbatim: text)
-                    .textSelection(.enabled)
+                displayText(text)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if row.needsMaterialization {
@@ -120,6 +257,19 @@ private struct PassiveVisualHistoryPreviewRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
         .accessibilityIdentifier("passiveSavedHistoryRow-\(row.index)")
+    }
+
+    /// - Input: one saved row's text.
+    /// - Output: same measured text with selection only for an authorized visible row.
+    /// - What: geometry-only stale shell cannot retain an interactive text-selection subtree.
+    /// - Dependencies: explicit presentation authorization.
+    @ViewBuilder
+    private func displayText(_ text: String) -> some View {
+        if allowsTextSelection {
+            Text(verbatim: text).textSelection(.enabled)
+        } else {
+            Text(verbatim: text).textSelection(.disabled)
+        }
     }
 
     /// - Input: controls bound to the current page and this exact row receipt.

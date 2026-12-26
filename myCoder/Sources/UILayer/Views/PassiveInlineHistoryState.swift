@@ -20,7 +20,7 @@ package struct PassiveInlineHistoryRequest {
 
     /// - Input: the supplied immutable ordinary local tail and exact scene holder.
     /// - Output: whether this request can use only that existing bound read source.
-    /// - What: no continuation, foreign source, fabricated owner or oversized initial tail.
+    /// - What: no foreign source, fabricated owner or oversized canonical tail.
     /// - Dependencies: scene source binding, native stamp and exact metadata keys.
     fileprivate var isBound: Bool {
         let scope = capture.scope, stamp = capture.nativeStamp, keys = capture.rawKeys
@@ -40,7 +40,7 @@ package struct PassiveInlineHistoryRequest {
     }
 }
 
-/// At most one staged adjacent saved preview. This state owns neither a scroll
+/// At most one staged adjacent cursor page at a time. This state owns neither a scroll
 /// anchor nor presentation permission: a future native caller must separately
 /// authorize any actual insertion. No canonical actions or page apply hooks.
 @MainActor
@@ -85,6 +85,7 @@ package final class PassiveInlineHistoryState {
         fileprivate let visit: UUID
         fileprivate let token: UUID
         fileprivate let identity: Identity
+        fileprivate let predecessorPageID: UUID?
     }
 
     /// Immutable page from this exact prepared visit. Transfer gives neither
@@ -94,6 +95,8 @@ package final class PassiveInlineHistoryState {
         package let scope: PassiveVisualHistoryScope
         package let nativeStamp: PassiveLazyPrependStamp
         package let rows: [PassiveVisualHistoryRow]
+        package let logicalRowCount: Int
+        package let unreadPrefixCount: Int
     }
 
     private struct Preparation: Sendable {
@@ -110,6 +113,7 @@ package final class PassiveInlineHistoryState {
     package private(set) var phase: Phase = .idle
     package private(set) var intervalRowCount: Int?
     package private(set) var missingRowCount = 0
+    package private(set) var unreadPrefixCount = 0
     package private(set) var stagedRows: [PassiveVisualHistoryRow] = []
     package private(set) var stagedPageID: UUID?
     @ObservationIgnored private var identity: Identity?
@@ -119,6 +123,11 @@ package final class PassiveInlineHistoryState {
     @ObservationIgnored private var prepared: Prepared?
     @ObservationIgnored private var stagedOpening: PassiveVisualHistorySource.Opening?
     @ObservationIgnored private var transferredPageID: UUID?
+    @ObservationIgnored private var transferredPermitToken: UUID?
+    @ObservationIgnored private var activePermitToken: UUID?
+    @ObservationIgnored private var olderCursor: PassiveVisualHistoryCursor?
+    @ObservationIgnored private var stagedOlderCursor: PassiveVisualHistoryCursor?
+    @ObservationIgnored private var continuationToken = UUID()
     @ObservationIgnored private var visitID = UUID()
     @ObservationIgnored private var readID = UUID()
 
@@ -178,6 +187,7 @@ package final class PassiveInlineHistoryState {
             }
             intervalRowCount = result.opening.interval.rowCount
             missingRowCount = missing
+            unreadPrefixCount = missing
             prepared = .init(token: UUID(), opening: result.opening, receipt: receipt)
             phase = .ready
         }
@@ -196,7 +206,7 @@ package final class PassiveInlineHistoryState {
             invalidate()
             return nil
         }
-        return .init(visit: visitID, token: prepared.token, identity: wanted)
+        return .init(visit: visitID, token: prepared.token, identity: wanted, predecessorPageID: nil)
     }
 
     /// - Input: a captured explicit read permit, same actual scene and local owner.
@@ -206,7 +216,7 @@ package final class PassiveInlineHistoryState {
     package func readAdjacent(_ permit: ReadPermit, request: PassiveInlineHistoryRequest,
                               isCurrent: @MainActor () -> Bool) async {
         let wanted = Identity(request)
-        guard permit.identity == wanted, permit.visit == visitID,
+        guard permit.identity == wanted, permit.visit == visitID, permit.predecessorPageID == nil,
               let prepared, permit.token == prepared.token,
               accepts(request, identity: wanted, visit: permit.visit, id: readID,
                       phase: .ready, isCurrent: isCurrent) else { return }
@@ -214,6 +224,7 @@ package final class PassiveInlineHistoryState {
             invalidate()
             return
         }
+        activePermitToken = permit.token
         phase = .reading
         readID = UUID()
         let id = readID
@@ -235,10 +246,70 @@ package final class PassiveInlineHistoryState {
             invalidate()
             return
         }
-        stagedRows = adjacent.page.rows
+        stage(adjacent.page, opening: opening)
+        self.prepared = nil
+    }
+
+    /// - Input: current transferred preview frontier and explicit next older inspection.
+    /// - Output: one permit for its source-issued older cursor, never a new opening.
+    /// - What: the logical latest-ten range stays unchanged while rows materialize in bounded pages.
+    /// - Dependencies: exact page receipt, original DB epoch and local owner.
+    package func continuationPermit(pageID: UUID, request: PassiveInlineHistoryRequest,
+                                    isCurrent: @MainActor () -> Bool) -> ReadPermit? {
+        let wanted = Identity(request)
+        guard transferredPageID == pageID, unreadPrefixCount > 0, olderCursor != nil,
+              isTransferredPageCurrent(pageID, request: request, isCurrent: isCurrent) else { return nil }
+        return .init(visit: visitID, token: continuationToken, identity: wanted, predecessorPageID: pageID)
+    }
+
+    /// - Input: exact one-use continuation receipt from the currently displayed older frontier.
+    /// - Output: one staged contiguous page immediately before that frontier.
+    /// - What: no generic latest read, new interval, canonical operation or implicit retry.
+    /// - Dependencies: original source opening, issued cursor, index range and owner.
+    package func readContinuation(_ permit: ReadPermit, request: PassiveInlineHistoryRequest,
+                                  isCurrent: @MainActor () -> Bool) async {
+        let wanted = Identity(request)
+        guard let previous = permit.predecessorPageID, previous == transferredPageID,
+              permit.token == continuationToken, permit.visit == visitID, permit.identity == wanted,
+              let opening = stagedOpening, let cursor = olderCursor,
+              unreadPrefixCount > 0, isTransferredPageCurrent(previous, request: request, isCurrent: isCurrent)
+              else { return }
+        activePermitToken = permit.token
+        continuationToken = UUID()
+        phase = .reading
+        readID = UUID()
+        let id = readID, frontier = unreadPrefixCount, count = min(frontier, 40)
+        let source = request.capture.source, scope = wanted.scope
+        let read = Task.detached(priority: .utility) { () -> PassiveVisualHistoryPage? in
+            guard !Task.isCancelled else { return nil }
+            do {
+                return try source.readPage(opening: opening, currentScope: scope, direction: .older,
+                                           cursor: cursor, rowLimit: count)
+            } catch { return nil } // unreadable older proof authorizes no publication
+        }
+        let result = await withTaskCancellationHandler { await read.value } onCancel: { read.cancel() }
+        guard accepts(request, identity: wanted, visit: permit.visit, id: id,
+                      phase: .reading, isCurrent: isCurrent) else { return }
+        guard let result, openingIsCurrent(opening, request: request), !Task.isCancelled,
+              transferredPageID == previous, unreadPrefixCount == frontier,
+              result.rows.count == count, result.rows.map(\.index) == Array((frontier - count)..<frontier),
+              (result.olderCursor != nil) == (frontier > count), result.newerCursor != nil,
+              exactDistinct(result.rows, rawKeys: wanted.rawKeys) else {
+            invalidate()
+            return
+        }
+        stage(result, opening: opening)
+    }
+
+    /// - Input: verified one contiguous page from this visit.
+    /// - Output: one staged transfer token and its actual source-issued older cursor.
+    /// - What: displayed frontier does not advance until native admission consumes the page.
+    /// - Dependencies: original opening and page receipt.
+    private func stage(_ page: PassiveVisualHistoryPage, opening: PassiveVisualHistorySource.Opening) {
+        stagedRows = page.rows
         stagedPageID = UUID()
         stagedOpening = opening
-        self.prepared = nil
+        stagedOlderCursor = page.olderCursor
         phase = .staged
     }
 
@@ -256,11 +327,19 @@ package final class PassiveInlineHistoryState {
             invalidate()
             return nil
         }
+        guard let first = stagedRows.first, let count = intervalRowCount,
+              let token = activePermitToken, first.index == unreadPrefixCount - stagedRows.count else { return nil }
         let page = StagedPage(id: pageID, scope: wanted.scope, nativeStamp: wanted.nativeStamp,
-                              rows: stagedRows)
+                              rows: stagedRows, logicalRowCount: count, unreadPrefixCount: first.index)
+        unreadPrefixCount = first.index
+        olderCursor = stagedOlderCursor
         stagedRows = []
         stagedPageID = nil
+        stagedOlderCursor = nil
         transferredPageID = pageID
+        transferredPermitToken = token
+        activePermitToken = nil
+        continuationToken = UUID()
         phase = .transferred
         return page
     }
@@ -282,6 +361,22 @@ package final class PassiveInlineHistoryState {
         return true
     }
 
+    /// - Input: current rendered frontier and its original bound request.
+    /// - Output: source/write-epoch authorization without any observable mutation during body rendering.
+    /// - What: prior rows remain readable while their next page is only reading/staged; expired data never renders.
+    /// - Dependencies: exact source instance, visit and original local database generation.
+    package func isPresentationCurrent(_ pageID: UUID, request: PassiveInlineHistoryRequest) -> Bool {
+        let wanted = Identity(request)
+        // transferredPageID/opening are retired together on invalidation.
+        // Do not observe the transient reading/staged phase from SwiftUI's
+        // existing page body: no published payload changed during that read.
+        guard transferredPageID == pageID, identity == wanted, boundObjectsMatch(request),
+              let opening = stagedOpening else { return false }
+        let visit = visitID, read = readID
+        return openingIsCurrent(opening, request: request) && visit == visitID && read == readID
+            && transferredPageID == pageID
+    }
+
     /// - Input: a canceled native publisher's exact prior read permit.
     /// - Output: retire only that permit's own still-bound visit.
     /// - What: release staged rows without revoking a newer A→B→A visit.
@@ -290,7 +385,30 @@ package final class PassiveInlineHistoryState {
         let wanted = Identity(request)
         guard permit.visit == visitID, permit.identity == wanted, identity == wanted,
               boundObjectsMatch(request) else { return }
-        invalidate()
+        if let previous = permit.predecessorPageID, previous == transferredPageID,
+           activePermitToken == permit.token || (phase == .transferred && continuationToken == permit.token) {
+            // Actual movement cancels only this unshown continuation. The
+            // previously proven visual frontier and cursor remain intact.
+            readID = UUID()
+            continuationToken = UUID()
+            activePermitToken = nil
+            stagedRows = []
+            stagedPageID = nil
+            stagedOlderCursor = nil
+            phase = .transferred
+        } else if activePermitToken == permit.token || prepared?.token == permit.token
+                    || (phase == .transferred && transferredPermitToken == permit.token) {
+            invalidate()
+        }
+    }
+
+    /// - Input: departing exact transferred frontier and original source binding.
+    /// - Output: retire only that displayed visit, including any detached continuation.
+    /// - What: a stale page cannot clear a replacement scene that reopened the same chat.
+    /// - Dependencies: immutable page token and original request objects.
+    package func leavePresentation(pageID: UUID, request: PassiveInlineHistoryRequest) {
+        guard transferredPageID == pageID, identity == Identity(request), boundObjectsMatch(request) else { return }
+        cancel()
     }
 
     /// - Input: the current visit's dismissal, remount, input or source invalidation.
@@ -371,9 +489,17 @@ package final class PassiveInlineHistoryState {
               zip(page.rows, receipt.predecessorIDs).allSatisfy({
                   $0.0.messageID.utf8.elementsEqual($0.1.utf8)
               }) else { return false }
-        let resident = Set(keys.map { Data($0.id.utf8) })
-        let prefix = Set(page.rows.map { Data($0.messageID.utf8) })
-        return prefix.count == count && resident.isDisjoint(with: prefix)
+        return exactDistinct(page.rows, rawKeys: keys)
+    }
+
+    /// - Input: one contiguous verified source page and exact unmodified raw suffix.
+    /// - Output: distinct page IDs byte-disjoint from the canonical raw rows.
+    /// - What: a cursor's bounded page cannot synthesize a duplicate canonical row.
+    /// - Dependencies: byte-exact stored keys; SQLite unique message IDs and contiguous interval proof.
+    private func exactDistinct(_ rows: [PassiveVisualHistoryRow], rawKeys: [PassiveVisualHistoryResidentKey]) -> Bool {
+        let resident = Set(rawKeys.map { Data($0.id.utf8) })
+        let prefix = Set(rows.map { Data($0.messageID.utf8) })
+        return prefix.count == rows.count && resident.isDisjoint(with: prefix)
     }
 
     /// - Input: expired current local proof.
@@ -394,8 +520,14 @@ package final class PassiveInlineHistoryState {
         prepared = nil
         stagedOpening = nil
         transferredPageID = nil
+        transferredPermitToken = nil
+        activePermitToken = nil
+        olderCursor = nil
+        stagedOlderCursor = nil
+        continuationToken = UUID()
         intervalRowCount = nil
         missingRowCount = 0
+        unreadPrefixCount = 0
         stagedRows = []
         stagedPageID = nil
     }
