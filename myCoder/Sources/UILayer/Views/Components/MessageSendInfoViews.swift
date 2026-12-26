@@ -45,6 +45,34 @@ package struct MessageSendInfoFooter: View {
     }
 }
 
+/// Localized passive footer labels, with recorded provider/model IDs kept literal.
+package enum MessageSendInfoFooterLocalization {
+    /// - Input: recorded provider ID and explicit language.
+    /// - Output: localized tooltip with the unchanged ID.
+    /// - What: no provider lookup or ID normalization.
+    /// - Dependencies: AppLocalization.
+    package static func providerTooltip(_ recordedID: String, language: AppLanguage) -> String {
+        AppLocalization.string(.locProvider, language: language) + ": " + recordedID
+    }
+
+    /// - Input: recorded model ID and explicit language.
+    /// - Output: localized tooltip with the unchanged ID.
+    /// - What: no model lookup or ID normalization.
+    /// - Dependencies: AppLocalization.
+    package static func modelTooltip(_ recordedID: String, language: AppLanguage) -> String {
+        AppLocalization.string(.locModelPlaceholder, language: language) + ": " + recordedID
+    }
+
+    /// - Input: the current explicit presentation language.
+    /// - Output: the existing short and full parameter labels.
+    /// - What: no claim of dispatched parameter values.
+    /// - Dependencies: AppLocalization.
+    package static func parameterChip(language: AppLanguage) -> (label: String, tooltip: String) {
+        (AppLocalization.string(.locParams, language: language),
+         AppLocalization.string(.locParameters, language: language))
+    }
+}
+
 /// Actual compact controls, with a single explicit passive detail action.
 /// These are already supplied send parameters, not an actual dispatch log.
 package struct MessageSendInfoFooterContent<Style: PrimitiveButtonStyle>: View {
@@ -80,13 +108,16 @@ package struct MessageSendInfoFooterContent<Style: PrimitiveButtonStyle>: View {
                 .help(Text(verbatim: display.timeLabel(language: language)))
 
             if let provider = info.providerID, !provider.isEmpty {
-                chip(icon: "network", label: provider, tooltip: "Provider: \(provider)")
+                chip(icon: "network", label: provider,
+                     tooltip: MessageSendInfoFooterLocalization.providerTooltip(provider, language: language))
             }
             if let model = info.modelID, !model.isEmpty {
-                chip(icon: "cpu", label: model, tooltip: "Model: \(model)")
+                chip(icon: "cpu", label: model,
+                     tooltip: MessageSendInfoFooterLocalization.modelTooltip(model, language: language))
             }
             if isCustomized {
-                chip(icon: "slider.horizontal.3", label: "params", tooltip: "Send parameters")
+                let labels = MessageSendInfoFooterLocalization.parameterChip(language: language)
+                chip(icon: "slider.horizontal.3", label: labels.label, tooltip: labels.tooltip)
             }
             if (info.providerID?.isEmpty ?? true), (info.modelID?.isEmpty ?? true), !isCustomized {
                 let details = LocalizationRuntime.t("Message details", language: language)
@@ -120,7 +151,7 @@ package struct MessageSendInfoFooterContent<Style: PrimitiveButtonStyle>: View {
             .foregroundColor(palette.textSecondary)
         }
         .buttonStyle(style)
-        .help(tooltip)
+        .help(Text(verbatim: tooltip))
     }
 }
 

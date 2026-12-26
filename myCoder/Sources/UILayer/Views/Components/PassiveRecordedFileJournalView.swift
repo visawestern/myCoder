@@ -10,9 +10,11 @@ package struct PassiveRecordedFileJournalView: View {
     @State private var snapshot: PassiveRecordedFileJournal?
     @State private var chronology: PassiveRecordedChronology?
     @State private var snapshotAuthority: PassiveRecordedFileJournalDeliveryAuthority?
+    @State private var snapshotBackendVisit: WorkspaceSceneBackendVisit?
     @State private var requestID: UUID?
     @State private var readTask: Task<Void, Never>?
     @State private var attempted = false
+    @State private var readVisit = PassiveRecordedFileJournalReadVisit()
 
     private var scope: PassiveRecordedFileJournalScope? {
         .init(sessionID: appState.selectedSession?.id,
@@ -25,6 +27,7 @@ package struct PassiveRecordedFileJournalView: View {
     private var currentSnapshot: PassiveRecordedFileJournal? {
         let bridge = appState.databaseBridge
         guard let snapshot, let authority = snapshotAuthority,
+              snapshotBackendVisit == appState.workspaceSceneBackendVisit,
               authority.matchesOwner(sceneID: sceneID, selectionGeneration: selectionGeneration,
                                      scope: scope, generation: bridge.db.startupReadReceipt,
                                      bridgeIdentity: ObjectIdentifier(bridge)),
@@ -33,11 +36,12 @@ package struct PassiveRecordedFileJournalView: View {
     }
 
     package var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Button(L.t("Read recorded file journal"), action: readJournal)
+        let presented = readControlReceipt(bridge: appState.databaseBridge)
+        return VStack(alignment: .leading, spacing: 4) {
+            PassiveRecordedFileJournalReadButton(title: L.t("Read recorded file journal"),
+                presented: presented, pending: requestID != nil, onRead: readJournal)
                 .buttonStyle(HandCursorButtonStyle())
                 .interfaceFont(size: 10, weight: .semibold)
-                .disabled(sceneID == nil || scope == nil || requestID != nil)
             if requestID != nil {
                 Text(L.t("Loading…")).interfaceFont(size: 10)
             } else if let snapshot = currentSnapshot {
@@ -51,21 +55,36 @@ package struct PassiveRecordedFileJournalView: View {
         .onChange(of: scope) { _, _ in reset() }
         .onChange(of: sceneID) { _, _ in reset() }
         .onChange(of: selectionGeneration) { _, _ in reset() }
+        .onChange(of: appState.workspaceSceneBackendVisit) { _, _ in reset() }
         .onDisappear { reset() }
     }
 
-    /// - Input: explicit selected-chat read button invocation.
+    /// - Input: the current prepared bridge and mounted view.
+    /// - Output: exact receipt of the owner represented by a rendered read button.
+    /// - What: captures the selected visit before an asynchronous or retained control can fire.
+    /// - Dependencies: local visit and existing delivery authority.
+    private func readControlReceipt(bridge: DatabaseBridge) -> PassiveRecordedFileJournalReadReceipt? {
+        readVisit.receipt(sceneID: sceneID, selectionGeneration: selectionGeneration,
+            backendVisit: appState.workspaceSceneBackendVisit, scope: scope,
+            generation: bridge.db.startupReadReceipt, bridgeIdentity: ObjectIdentifier(bridge))
+    }
+
+    /// - Input: explicit read button's captured receipt, not the successor's selection.
     /// - Output: one bounded local metadata snapshot, only while owner remains current.
-    /// - What: does not open a database, inspect files, schedule a tool or change history.
-    /// - Dependencies: captured prepared bridge generation and scoped read.
-    private func readJournal() {
-        reset()
-        attempted = true
+    /// - What: refuse stale controls before clearing state, reading or capturing route metadata.
+    /// - Dependencies: current prepared bridge and one-use local visit.
+    private func readJournal(_ presented: PassiveRecordedFileJournalReadReceipt) {
         let bridge = appState.databaseBridge
-        guard let sceneID, let scope, let generation = bridge.db.startupReadReceipt else { return }
+        let current = readControlReceipt(bridge: bridge)
+        guard readVisit.consume(presented, current: current, hasPendingRead: requestID != nil) else { return }
+        resetReadState()
+        attempted = true
         let id = UUID()
-        let authority = PassiveRecordedFileJournalDeliveryAuthority(sceneID: sceneID, requestID: id,
-            selectionGeneration: selectionGeneration, scope: scope, generation: generation, bridgeIdentity: ObjectIdentifier(bridge))
+        let offered = presented.authority
+        let scope = offered.scope, generation = offered.generation
+        let authority = PassiveRecordedFileJournalDeliveryAuthority(sceneID: offered.sceneID, requestID: id,
+            selectionGeneration: offered.selectionGeneration, scope: scope, generation: generation,
+            bridgeIdentity: offered.bridgeIdentity)
         // Capture only projected role/time/outcome metadata already supplied
         // to this selected chat's route panel. The SQLite read is independent.
         let routes = RoutingJournalTimelinePresentation.chronologySnapshot(
@@ -80,26 +99,38 @@ package struct PassiveRecordedFileJournalView: View {
             requestID = nil
             readTask = nil
             let currentBridge = appState.databaseBridge
-            guard let result, authority.admits(result, pendingRequestID: pending, sceneID: self.sceneID,
+            guard let result, presented.backendVisit == appState.workspaceSceneBackendVisit,
+                  authority.admits(result, pendingRequestID: pending, sceneID: self.sceneID,
                 selectionGeneration: self.selectionGeneration, scope: self.scope, generation: currentBridge.db.startupReadReceipt,
                 bridgeIdentity: ObjectIdentifier(currentBridge)) else { return }
             snapshot = result
             chronology = PassiveRecordedChronology(journal: result, routes: routes)
             snapshotAuthority = authority
+            snapshotBackendVisit = presented.backendVisit
         }
     }
 
-    /// - Input: selected scope changing or explicit new read.
-    /// - Output: no stale local snapshot/task authority.
-    /// - What: cancel this view's display only; never mutate stored facts.
-    /// - Dependencies: current view-owned state.
+    /// - Input: selected scope changing or disappearance.
+    /// - Output: no stale rendered control, snapshot or pending read authority.
+    /// - What: even a later identical scope must use a new manual read Button.
+    /// - Dependencies: current view-owned visit and state.
     private func reset() {
+        readVisit.invalidate()
+        resetReadState()
+    }
+
+    /// - Input: an invalidated owner or newly consumed read control.
+    /// - Output: no old local snapshot/task.
+    /// - What: cancel only this view's display; never mutate stored facts.
+    /// - Dependencies: current view-owned state.
+    private func resetReadState() {
         readTask?.cancel()
         readTask = nil
         requestID = nil
         snapshot = nil
         chronology = nil
         snapshotAuthority = nil
+        snapshotBackendVisit = nil
         attempted = false
     }
 
@@ -122,6 +153,80 @@ package struct PassiveRecordedFileJournalView: View {
                     .interfaceFont(size: 10, weight: .semibold)
             }
         }
+    }
+}
+
+/// Exact read-only selection receipt. The backend epoch also rejects coalesced
+/// same-ID directory/project ABA before any SwiftUI owner-reset callback.
+package struct PassiveRecordedFileJournalReadReceipt: Equatable, Sendable {
+    package let authority: PassiveRecordedFileJournalDeliveryAuthority
+    package let backendVisit: WorkspaceSceneBackendVisit
+}
+
+/// One local rendered-button visit, separate from an admitted query's request ID.
+package struct PassiveRecordedFileJournalReadVisit {
+    package private(set) var id = UUID()
+
+    package init() {}
+
+    /// - Input: exact current scene, selected owner and prepared bridge.
+    /// - Output: immutable receipt for this presentation, or nil without a known owner.
+    /// - What: a button without authority cannot start a saved-journal read.
+    /// - Dependencies: current local visit and existing delivery authority.
+    package func receipt(sceneID: UUID?, selectionGeneration: UUID, backendVisit: WorkspaceSceneBackendVisit,
+                         scope: PassiveRecordedFileJournalScope?, generation: DatabaseStartupReadReceipt?,
+                         bridgeIdentity: ObjectIdentifier) -> PassiveRecordedFileJournalReadReceipt? {
+        guard let sceneID, let scope, let generation else { return nil }
+        let authority = PassiveRecordedFileJournalDeliveryAuthority(sceneID: sceneID, requestID: id,
+            selectionGeneration: selectionGeneration, scope: scope, generation: generation, bridgeIdentity: bridgeIdentity)
+        return .init(authority: authority, backendVisit: backendVisit)
+    }
+
+    /// - Input: receipt captured by the displayed control and freshly sampled same-owner receipt.
+    /// - Output: one-use admission iff both represent this exact current visit.
+    /// - What: reject a stale or pending read before any underlying query can begin.
+    /// - Dependencies: byte-exact owner, scene/bridge identity and UUID.
+    package mutating func consume(_ presented: PassiveRecordedFileJournalReadReceipt,
+                                  current: PassiveRecordedFileJournalReadReceipt?,
+                                  hasPendingRead: Bool) -> Bool {
+        guard !hasPendingRead, presented.authority.requestID == id,
+              let current, current == presented else { return false }
+        invalidate()
+        return true
+    }
+
+    /// - Input: one selection/display retirement or consumed control.
+    /// - Output: a new local Button visit, not a changed active selection.
+    /// - What: previous same-scope controls cannot become current again.
+    /// - Dependencies: UUID.
+    package mutating func invalidate() { id = UUID() }
+}
+
+/// Actual manual journal Button with immutable presented ownership.
+@MainActor
+package struct PassiveRecordedFileJournalReadButton: View {
+    private let title: String
+    private let presented: PassiveRecordedFileJournalReadReceipt?
+    private let pending: Bool
+    private let onRead: @MainActor (PassiveRecordedFileJournalReadReceipt) -> Void
+
+    package init(title: String, presented: PassiveRecordedFileJournalReadReceipt?, pending: Bool,
+                 onRead: @escaping @MainActor (PassiveRecordedFileJournalReadReceipt) -> Void) {
+        self.title = title
+        self.presented = presented
+        self.pending = pending
+        self.onRead = onRead
+    }
+
+    package var body: some View {
+        Button {
+            guard !pending, let presented else { return }
+            onRead(presented)
+        } label: {
+            Text(verbatim: title)
+        }
+        .disabled(pending || presented == nil)
+        .id(presented?.authority.requestID)
     }
 }
 

@@ -443,3 +443,186 @@ extension NativePassiveEagerRevealControllerTests {
         throw CocoaError(.coderInvalidValue)
     }
 }
+
+/// Test-only composition: one ordinary native scroll document, one untouched
+/// canonical tail, plus exact separately owned read-only saved prefix rows.
+@MainActor @Observable
+fileprivate final class LatestTenMixedVisualPrefix {
+    let scope: PassiveVisualHistoryScope
+    var rows: [PassiveVisualHistoryRow] = []
+    var requestedCanonicalID: String?
+    @ObservationIgnored var explicitFixtureSeekCount = 0
+
+    init(scope: PassiveVisualHistoryScope) { self.scope = scope }
+}
+
+@MainActor
+fileprivate struct LatestTenMixedNativeContent: SwiftUI.View {
+    let fixture: LatestTenNativeFixture
+    let prefix: LatestTenMixedVisualPrefix
+    @State private var viewportHeight = NativePassiveEagerRevealControllerTests.viewportHeight
+
+    var body: some SwiftUI.View {
+        let publication = fixture.publication, feed = fixture.feed
+        ScrollViewReader { proxy in
+            ScrollView {
+                PassiveChatFeedSurface.makeStack(usesEagerStack: false, viewportHeight: viewportHeight,
+                    capture: fixture.capture, boundOwner: nil, loadingIndicator: { EmptyView() }, rows: {
+                        PassiveVisualHistoryRows.make(rows: prefix.rows, scope: prefix.scope, language: .english)
+                        PassiveChatFeedSurface.makeRows(feed: feed, frameStamp: nil,
+                            lazyPrepend: (registry: fixture.runtime.registry, stamp: publication.stamp),
+                            confirmedChatID: { fixture.capture.chatID }, separator: { _ in Color.clear.frame(height: 1) },
+                            row: { message, pair in
+                                LatestTenResidentLeaf(message: message, sessionID: fixture.owner.chatID,
+                                    root: fixture.scope.projectRoot, pairIndex: pair)
+                            })
+                        Color.clear.frame(height: 1).id(ChatScrollLogic.bottomAnchorID)
+                    })
+                    .background(PassiveChatRemountMarker(ledger: fixture.ledger, scope: fixture.remountScope)
+                        .allowsHitTesting(false).accessibilityHidden(true))
+            }
+            .chatScrollSpaceReporter()
+            .modifier(ChatScrollSystemSignals(viewportHeight: $viewportHeight,
+                onUserScroll: { fixture.runtime.noteInteraction(expectedScope: publication.scope) }))
+            .environment(\.passiveTextPoolOwnerID, fixture.owner.windowID)
+            .environment(\.chatExportWindowID, fixture.owner.windowID)
+            .onChange(of: prefix.requestedCanonicalID) { _, id in
+                if let id {
+                    prefix.explicitFixtureSeekCount += 1
+                    proxy.scrollTo(id, anchor: .bottom)
+                }
+            }
+        }
+    }
+}
+
+@MainActor
+extension NativePassiveEagerRevealControllerTests {
+    @Test("One native scroll shows an exact read-only saved prefix and the ordinary latest-ten tail without canonical loading")
+    func nativeMixedReadOnlyLatestTenPrefix() async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        try #require(!NSScreen.screens.isEmpty)
+        let fixture = try LatestTenNativeFixture()
+        let raw = fixture.store.messages
+        let rawIDs = raw.map(\.id)
+        let capture = try fixture.navigationCapture()
+        let opening = try #require(try capture.source.open(scope: capture.scope))
+        try #require(raw.count == 60 && fixture.expected.count == 106 && opening.interval.rowCount == 106)
+        let prefix = LatestTenMixedVisualPrefix(scope: capture.scope)
+        // Only the logical interval is open before the first real resident mount.
+        #expect(prefix.rows.isEmpty)
+        let mount = Mount(LatestTenMixedNativeContent(fixture: fixture, prefix: prefix))
+        let stock = ChatScrollBridge.shared
+        stock.detach()
+        defer { fixture.subscription?.cancel(); fixture.runtime.suspend(); stock.detach(); mount.close() }
+        let tailID = try #require(rawIDs.last)
+        _ = try await settled(mount, rowID: tailID) { $0.rowVisible }
+        let scroll = try #require(scrolls(in: mount.host).first)
+        let document = try #require(scroll.documentView)
+        let revision = fixture.sourceRevision
+        try #require(revision == capture.scope.sourceRevision)
+        try #require(scrolls(in: mount.host).count == 1)
+
+        // Explicit fixture inspection obtains the actual adjacent prefix, not
+        // the duplicate latest page and not an ordinary MessageStore prepend.
+        let adjacent = try #require(try capture.source.readAdjacentPrefix(opening: opening,
+            currentScope: capture.scope, residentSuffix: capture.rawKeys, residentWindowStart: capture.windowStart))
+        #expect(adjacent.receipt.rowCount == 40)
+        #expect(adjacent.page.rows.map(\.index) == Array(6..<46))
+        try #require(try capture.source.isCurrent(opening: opening, currentScope: capture.scope))
+        prefix.rows = adjacent.page.rows
+        let firstAdjacent = try #require(prefix.rows.first)
+        try await inspectMixedPrefixTop(firstAdjacent, scope: capture.scope, fixture: fixture, mount: mount, scroll: scroll)
+
+        // Only after visiting that prefix, use its issued predecessor cursor.
+        let olderCursor = try #require(adjacent.page.olderCursor)
+        let oldest = try #require(try capture.source.readPage(opening: opening, currentScope: capture.scope,
+            direction: .older, cursor: olderCursor, rowLimit: 40))
+        #expect(oldest.rows.map(\.index) == Array(0..<6) && oldest.olderCursor == nil)
+        try #require(try capture.source.isCurrent(opening: opening, currentScope: capture.scope))
+        prefix.rows = oldest.rows + prefix.rows
+        let first = try #require(prefix.rows.first)
+        try await inspectMixedPrefixTop(first, scope: capture.scope, fixture: fixture, mount: mount, scroll: scroll)
+        let prefixIDs = prefix.rows.map(\.messageID)
+        #expect(prefix.rows.map(\.index) == Array(0..<46))
+        #expect((prefixIDs + rawIDs).map { Data($0.utf8) } == fixture.expected.map { Data($0.utf8) })
+        #expect(Set((prefixIDs + rawIDs).map { Data($0.utf8) }).count == 106)
+        #expect(prefix.rows.filter { $0.role == .user }.map(\.messageID) == (3...12).map { "u\($0)" })
+        #expect(prefix.rows.contains { $0.messageID == "u8-a1" && $0.visibleText == "Synthetic failure" })
+        #expect(prefix.rows.contains { $0.messageID == "u9-a1" && $0.needsMaterialization })
+        #expect(prefixIDs.contains("u10") && !prefixIDs.contains(where: { $0.hasPrefix("u10-a") }))
+        #expect(raw.last?.id == tailID)
+        // The visually mounted earlier identity has no ordinary native row authority.
+        #expect(fixture.runtime.registry.sample(rowID: first.messageID,
+            stamp: fixture.publication.stamp, ledger: fixture.ledger) == nil)
+
+        // Visit the canonical tail again in the SAME document. This explicit
+        // local fixture seek is not evidence of automatic anchor restoration.
+        prefix.requestedCanonicalID = tailID
+        _ = try await settled(mount, rowID: tailID) { $0.rowVisible }
+        #expect(fixture.runtime.registry.sample(rowID: tailID,
+            stamp: fixture.publication.stamp, ledger: fixture.ledger) != nil)
+        #expect(prefix.explicitFixtureSeekCount == 1 && fixture.proxyCount == 0)
+        #expect(scrolls(in: mount.host).count == 1 && scrolls(in: mount.host).first === scroll
+            && scroll.documentView === document)
+        let current = fixture.store.messages
+        #expect(current.map(\.id) == rawIDs && current.map(\.content) == raw.map(\.content))
+        #expect(current.map(\.role) == raw.map(\.role) && current.map(\.reasoning) == raw.map(\.reasoning))
+        #expect(current.map(\.isFinished) == raw.map(\.isFinished)
+            && current.map { $0.parts.map(\.id) } == raw.map { $0.parts.map(\.id) })
+        #expect(fixture.publication.rawIDs == rawIDs && fixture.publication.displayedIDs == fixture.feed.messages.map(\.id))
+        #expect(fixture.sourceRevision == revision && fixture.stockHookCount == 0 && !fixture.runtime.hasPendingPage)
+        #expect(stock.prependAnchor == nil && stock.prependRowAnchor == nil)
+        let sql = try #require(fixture.database.db)
+        #expect(fixture.database.isInMemory && fixture.bridge.messageCount(sessionId: fixture.owner.chatID) == 116)
+        let savedTail = try #require(try fixture.database.getMessageTail(sessionId: fixture.owner.chatID, take: 1).first)
+        #expect(savedTail.id == tailID && !savedTail.isFinished)
+        #expect(try sql.scalar("PRAGMA query_only") as? Int64 == 1)
+        try #require(try capture.source.isCurrent(opening: opening, currentScope: capture.scope))
+        print("P01 mixed read-only prefix=\(prefix.rows.count) canonical=\(current.count) logical=\(fixture.expected.count)")
+    }
+
+    /// Explicit test-only inspection within the actual same native document;
+    /// no authority to restore a reader's anchor after production publication.
+    private func inspectMixedPrefixTop(_ row: PassiveVisualHistoryRow, scope: PassiveVisualHistoryScope,
+                                       fixture: LatestTenNativeFixture, mount: Mount,
+                                       scroll: NSScrollView) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        let expected = PassiveVisualHistoryMountedRowIdentity(scope: scope, index: row.index,
+                                                               messageID: Data(row.messageID.utf8))
+        var consecutive = false
+        while ContinuousClock.now < deadline {
+            mount.host.layoutSubtreeIfNeeded()
+            mount.window.displayIfNeeded()
+            if let lease = fixture.ledger.activeLease,
+               fixture.ledger.currentLazyNativeScroll(lease: lease) === scroll,
+               let viewport = fixture.ledger.currentLazyViewport(lease: lease) {
+                if viewport.sample.offsetY >= 1 / viewport.sample.scale {
+                    try move(scroll, from: viewport.sample.offsetY, to: 0)
+                    consecutive = false
+                } else {
+                    let matches = mixedVisualMarkers(in: mount.host).filter { $0.identity == expected }
+                    if matches.count == 1, let marker = matches.first,
+                       marker.window === mount.window, marker.enclosingScrollView === scroll,
+                       let doc = scroll.documentView, marker.isDescendant(of: doc),
+                       !marker.isHiddenOrHasHiddenAncestor {
+                        let clip = scroll.contentView
+                        let overlap = marker.convert(marker.bounds, to: clip).intersection(clip.bounds)
+                        if !overlap.isNull && overlap.width > 0 && overlap.height > 0 {
+                            if consecutive { return }
+                            consecutive = true
+                        } else { consecutive = false }
+                    } else { consecutive = false }
+                }
+            } else { consecutive = false }
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        throw CocoaError(.coderInvalidValue)
+    }
+
+    private func mixedVisualMarkers(in view: NSView) -> [NativePassiveVisualHistoryRowMarkerView] {
+        let own = (view as? NativePassiveVisualHistoryRowMarkerView).map { [$0] } ?? []
+        return own + view.subviews.flatMap { mixedVisualMarkers(in: $0) }
+    }
+}

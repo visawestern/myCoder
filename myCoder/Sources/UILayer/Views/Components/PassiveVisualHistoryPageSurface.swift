@@ -43,18 +43,33 @@ package struct PassiveVisualHistoryPageSurface: View {
     package var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-                ForEach(rows, id: \.index) { row in
-                    PassiveVisualHistoryPreviewRow(row: row, language: language, controls: rowControls)
-                        .background {
-                            PassiveVisualHistoryRowMarker(identity: .init(scope: scope, index: row.index,
-                                                                          messageID: Data(row.messageID.utf8)))
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                        }
-                }
+                PassiveVisualHistoryRows.make(rows: rows, scope: scope, language: language,
+                                              rowControls: rowControls)
             }
             .padding(.vertical, 6)
             .padding(.horizontal, 4)
+        }
+    }
+}
+
+/// Row-only saved-history presentation for a caller's own existing stack.
+/// It installs neither a ScrollView nor the ordinary native row/action bridge.
+@MainActor
+package enum PassiveVisualHistoryRows {
+    /// - Input: verified passive rows and exact source scope.
+    /// - Output: the same row loop and native identity markers as the saved-history page.
+    /// - What: no new scroll container, active Message or ordinary action registration.
+    /// - Dependencies: passive row view and its exact native marker.
+    package static func make(rows: [PassiveVisualHistoryRow], scope: PassiveVisualHistoryScope,
+                             language: AppLanguage, rowControls: PassiveVisualHistoryRowControls? = nil) -> some View {
+        ForEach(rows, id: \.index) { row in
+            PassiveVisualHistoryPreviewRow(row: row, language: language, controls: rowControls)
+                .background {
+                    PassiveVisualHistoryRowMarker(identity: .init(scope: scope, index: row.index,
+                                                                  messageID: Data(row.messageID.utf8)))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
         }
     }
 }
