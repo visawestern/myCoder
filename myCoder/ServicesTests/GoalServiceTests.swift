@@ -12,6 +12,31 @@ struct GoalServiceTests {
         FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     }
 
+    @Test("An unscoped command checks the resolved chat before touching its goal")
+    func protectResolvedGoalOwner() throws {
+        let h = home()
+        defer { _ = AppLog.attempt("Remove isolated goals") { try FileManager.default.removeItem(at: h) } }
+        let goal = UserGoal(title: "First", chatID: "busy")
+        try GoalStore.upsert(goal, homeDirectory: h)
+        let before = GoalStore.load(homeDirectory: h)
+        enum Rejection: Error { case busy }
+        for command in [GoalCommand.start, .pause, .resume, .edit(title: "Second"), .delete(index: 0)] {
+            var resolved: String?
+            #expect(throws: Rejection.self) {
+                _ = try GoalService.apply(command, homeDirectory: h, language: .english) { chat in
+                    resolved = chat
+                    throw Rejection.busy
+                }
+            }
+            #expect(resolved == "busy")
+            #expect(GoalStore.load(homeDirectory: h) == before)
+        }
+        for index in [-1, 1] {
+            let result = try GoalService.apply(.delete(index: index), homeDirectory: h, language: .english)
+            #expect(result.goals == before)
+        }
+    }
+
     @Test("Создание и список")
     func createAndList() throws {
         let h = home(); defer { try? FileManager.default.removeItem(at: h) }

@@ -184,7 +184,7 @@ extension AppActionRouter {
         if let text { userInfo["text"] = text }
         if !images.isEmpty { userInfo["images"] = images }
         if !files.isEmpty { userInfo["files"] = files }
-        NotificationCenter.default.post(name: .composerInputRequested, object: nil, userInfo: userInfo)
+        NotificationCenter.default.post(name: .composerInputRequested, object: appState.environment, userInfo: userInfo)
         return ["applied": true, "sessionId": sessionID, "mode": mode]
     }
 

@@ -37,11 +37,11 @@ extension MyCoderAPIServer {
         var target = resolved
         let env = state.environment
         let chat = target.chatID
-        guard !env.headlessTurns.isRunning(chat) else { return .failure(.busy) }
+        guard !env.isBusyInAnotherWindow(chat), !env.headlessTurns.isRunning(chat) else { return .failure(.busy) }
         target.previousID = state.databaseBridge.loadMessageTail(sessionId: chat, take: 1).last?.id
         if !headless {
             let claim = APISendClaim(state)
-            NotificationCenter.default.post(name: .apiSendRequested, object: nil,
+            NotificationCenter.default.post(name: .apiSendRequested, object: env,
                 userInfo: ["message": message, "chatId": chat, "dispatchClaim": claim])
             if !claim.take(state) { return .success(target) }
         }

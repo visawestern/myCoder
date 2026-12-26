@@ -74,6 +74,7 @@ package struct GoalStatusPanel: View {
                 planList(for: goal)
                 Divider()
                 actions(for: goal)
+                    .disabled(environment?.isBusyInAnotherWindow(goal.chatID ?? context.chatID) == true)
                 Divider()
                 GoalPromptView(
                     text: GoalPanelContent.prompt(
@@ -130,11 +131,12 @@ package struct GoalStatusPanel: View {
     /// - What: Apply a soft state transition from the composer row. Input: target state. Output: none; start launches the full goal prompt through the normal send path, pause only persists the state. Depends on GoalStore, GoalLauncher and the goal-changed notification.
     /// - Dependencies: `UserGoal`, `State`, `GoalLauncher.launch`, `GoalStore.setState`, `NotificationCenter.default`
     private func apply(_ state: UserGoal.State) {
-        guard let goal else { return }
+        guard let goal, environment?.isBusyInAnotherWindow(goal.chatID ?? context.chatID) != true else { return }
         if state == .active {
             // Старт/Продолжить из панели композера — автономный запуск:
             // полный промпт уходит в чат как юзер.
-            _ = GoalLauncher.launch(
+            guard let environment else { return }
+            _ = environment.launchWorkspaceGoal(
                 goalID: goal.id,
                 homeDirectory: home,
                 language: language,
@@ -156,7 +158,7 @@ package struct GoalStatusPanel: View {
     /// - What: Hard stop: pause the goal AND abort the turn that is currently running for this chat. Input: none (uses the visible goal). Output: none. Depends on GoalStore, the owning window's stop notification and the goal-changed notification. A stopped goal stays resumable.
     /// - Dependencies: `GoalStore.setState`, `NotificationCenter.default`
     private func stopGoal() {
-        guard let goal, let environment else { return }
+        guard let goal, let environment, !environment.isBusyInAnotherWindow(goal.chatID ?? context.chatID) else { return }
         _ = try? GoalStore.setState(id: goal.id, state: .paused, homeDirectory: home)
         WindowGenerationStopNotification.post(to: environment)
         NotificationCenter.default.post(name: .init("myCoderGoalStoreChanged"), object: nil)
@@ -171,7 +173,7 @@ package struct GoalStatusPanel: View {
     /// - What: Delete the visible goal after the confirmation dialog. Input: none. the panel reloads and shows the "no goal" state.
     /// - Dependencies: `GoalStore.remove`, `NotificationCenter.default`
     private func deleteGoal() {
-        guard let goal else { return }
+        guard let goal, environment?.isBusyInAnotherWindow(goal.chatID ?? context.chatID) != true else { return }
         _ = try? GoalStore.remove(id: goal.id, homeDirectory: home)
         NotificationCenter.default.post(name: .init("myCoderGoalStoreChanged"), object: nil)
         reload(context: context)
@@ -217,6 +219,7 @@ package struct GoalStatusPanel: View {
             .buttonStyle(HandCursorButtonStyle())
 
             controls(for: goal)
+                .disabled(environment?.isBusyInAnotherWindow(goal.chatID ?? context.chatID) == true)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 4)

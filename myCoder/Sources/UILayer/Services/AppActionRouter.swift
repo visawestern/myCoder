@@ -254,6 +254,9 @@ package final class AppActionRouter {
             return ["id": id, "title": title]
         case "session.delete":
             let id = try requireString("id", params)
+            guard appState.canModifyWorkspaceChat(id) else {
+                throw AppActionError.failed(L.t("This chat is running in another window"))
+            }
             appState.deleteSessionInDatabaseUI(id: id)
             return ["deleted": id]
         case "session.export":
@@ -300,6 +303,9 @@ package final class AppActionRouter {
                 "modelId": target.modelID
             ]
         case "chat.stop":
+            if appState.environment.isBusyInAnotherWindow((params["chatId"] as? String) ?? appState.selectedSession?.id) {
+                return ["status": "idle"]
+            }
             if let chat = (params["chatId"] as? String) ?? appState.selectedSession?.id,
                appState.environment.headlessTurns.stop(chat) { return ["status": "stopping"] }
             if let chat = params["chatId"] as? String, chat != appState.selectedSession?.id {
@@ -328,7 +334,7 @@ package final class AppActionRouter {
             let control = String(action.split(separator: ".").last ?? "")
             NotificationCenter.default.post(
                 name: .apiCompactionControlRequested,
-                object: nil,
+                object: appState.environment,
                 userInfo: ["action": control]
             )
             return ["status": "requested", "action": control]
@@ -343,7 +349,7 @@ package final class AppActionRouter {
             }
             NotificationCenter.default.post(
                 name: .apiCompactionControlRequested,
-                object: nil,
+                object: appState.environment,
                 userInfo: [
                     "action": "chooseModel",
                     "providerID": providerID,
@@ -405,7 +411,7 @@ package final class AppActionRouter {
                 throw AppActionError.missingParameter("answers")
             }
             NotificationCenter.default.post(
-                name: .submitPlanQuestionAnswers, object: nil,
+                name: .submitPlanQuestionAnswers, object: appState.environment,
                 userInfo: ["answers": answers])
             return ["submitted": true, "count": answers.count]
 
@@ -417,7 +423,7 @@ package final class AppActionRouter {
             appState.environment.approvals.resolve(id: approvalID, approved: approved)
             NotificationCenter.default.post(
                 name: .localToolApprovalResolved,
-                object: nil,
+                object: appState.environment,
                 userInfo: ["approvalID": approvalID, "approved": approved]
             )
             return ["status": "resolved", "approvalID": approvalID, "approved": approved]
@@ -436,11 +442,11 @@ package final class AppActionRouter {
             }
             switch action {
             case "ui.mouseMove":
-                return ChatScrollBridge.shared.moveMouse(axX: x.doubleValue, axY: y.doubleValue)
+                return appState.environment.chatScrollBridge.moveMouse(axX: x.doubleValue, axY: y.doubleValue)
             case "ui.rightClick":
-                return ChatScrollBridge.shared.rightClickMouse(axX: x.doubleValue, axY: y.doubleValue)
+                return appState.environment.chatScrollBridge.rightClickMouse(axX: x.doubleValue, axY: y.doubleValue)
             default:
-                return ChatScrollBridge.shared.clickMouse(axX: x.doubleValue, axY: y.doubleValue)
+                return appState.environment.chatScrollBridge.clickMouse(axX: x.doubleValue, axY: y.doubleValue)
             }
         case "ui.menu":
             return try accessibility.menu()
@@ -532,9 +538,12 @@ package final class AppActionRouter {
                 params: params,
                 defaultChatID: appState.selectedSession?.id
             )
+            guard appState.canModifyWorkspaceChat(request.chatID) else {
+                throw AppActionError.failed(L.t("This chat is running in another window"))
+            }
             NotificationCenter.default.post(
                 name: .rollbackRequested,
-                object: nil,
+                object: appState.environment,
                 userInfo: ["messageId": request.messageID, "chatId": request.chatID ?? ""]
             )
             return ["ok": true, "messageId": request.messageID, "chatId": request.chatID ?? ""]

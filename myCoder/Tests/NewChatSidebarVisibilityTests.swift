@@ -25,7 +25,7 @@ struct NewChatSidebarVisibilityTests {
 
         let appState = AppState()
         appState.clearInMemoryState()
-        let workspace = appState.addWorkspace(path: projectPath)
+        let workspace = try #require(appState.addWorkspace(path: projectPath))
 
         // The sidebar caches a project's chats. The cache must not hide a
         // chat that was created afterwards.
@@ -62,7 +62,7 @@ struct NewChatSidebarVisibilityTests {
 
         let appState = AppState()
         appState.clearInMemoryState()
-        let workspace = appState.addWorkspace(path: projectPath)
+        let workspace = try #require(appState.addWorkspace(path: projectPath))
 
         // Regression: tests used to write temp sidebar projects into the real
         // ~/.mycoder/projects.json. The registry root must be sandboxed.
@@ -84,7 +84,7 @@ struct NewChatSidebarVisibilityTests {
 
         let appState = AppState()
         appState.clearInMemoryState()
-        let workspace = appState.addWorkspace(path: projectPath)
+        let workspace = try #require(appState.addWorkspace(path: projectPath))
 
         let session = ChatSession(id: UUID().uuidString, title: "Server chat", directory: workspace.path)
         appState.upsertSession(session)

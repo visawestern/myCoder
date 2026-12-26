@@ -71,9 +71,18 @@ struct AppActionRouterProjectTests {
         let opened = state.workspaces.first {
             ChatSession.normalizedPath($0.path) == ChatSession.normalizedPath(project.path)
         }
-        // Имя workspace берётся из последнего компонента пути (addWorkspace),
-        // параметр `name` уходит в строку БД проекта.
-        #expect(opened?.name == project.lastPathComponent)
+        // The immediate selection and the shared catalog must agree before
+        // and after a second window reloads the project by its directory.
+        let id = try #require(opened?.id)
+        #expect(opened?.name == "Notes" && state.selectedWorkspace?.name == "Notes")
+        let sibling = makeState()
+        await sibling.loadProjectsFromDatabase()
+        #expect(sibling.workspaces.first { $0.id == id }?.name == "Notes")
+        let reopened = try #require(sibling.addWorkspace(path: project.path))
+        #expect(reopened.name == "Notes" && reopened.id == id)
+        #expect(state.databaseBridge.loadProjects().first { $0.id == id }?.name == "Notes")
+        await state.loadProjectsFromDatabase()
+        #expect(state.workspaces.first { $0.id == id }?.name == "Notes")
         cleanup(projectPath: project.path, directories: [project])
     }
 

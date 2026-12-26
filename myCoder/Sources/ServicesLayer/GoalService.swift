@@ -12,14 +12,15 @@ package enum GoalService {
     /// prompts (продолжай по плану, адвокат дьявола) live in
     /// `GoalVerificationPromptBuilder`; these short confirmations are plain
     /// strings for v1.
-    /// - Input: `command` — GoalCommand, `homeDirectory` — URL, `language` — AppLanguage, `context` — GoalContext
+    /// - Input: command, home directory, language, scope and optional window check for the resolved chat.
     /// - Output: (goals: [UserGoal], reply: String, createdGoalID: UUID?)
     /// - What: Apply a parsed `/goal` command. Returns the updated goal list and a chat reply (confirmation / errors). Does not start long verification work — that belongs to `GoalVerificationService`. The localized *core* prompts (продолжай по плану, адвокат дьявола) live in `GoalVerificationPromptBuilder`; these short confirmations are plain strings for v1.
     /// - Dependencies: `GoalCommand`, `AppLanguage`, `GoalContext`, `UserGoal`, `GoalStore.load`, `GoalStore.upsert`
     package static func apply(_ command: GoalCommand,
                       homeDirectory: URL,
                       language: AppLanguage,
-                      context: GoalContext = GoalContext()) throws -> (goals: [UserGoal], reply: String, createdGoalID: UUID?) {
+                      context: GoalContext = GoalContext(),
+                      validateTarget: (String?) throws -> Void = { _ in }) throws -> (goals: [UserGoal], reply: String, createdGoalID: UUID?) {
         switch command {
         case .create(let title):
             guard !title.trimmingCharacters(in: .whitespaces).isEmpty else {
@@ -31,6 +32,7 @@ package enum GoalService {
                 projectPath: normalized(context.projectPath),
                 chatID: normalized(context.chatID)
             )
+            try validateTarget(goal.chatID)
             try GoalStore.upsert(goal, homeDirectory: homeDirectory)
             notifyChanged()
             return (GoalStore.load(homeDirectory: homeDirectory), "Цель создана: \(title)", goal.id)
@@ -40,6 +42,7 @@ package enum GoalService {
             guard let goal = target(in: goals, context: context) else {
                 return (goals, "Нет цели. Сначала задай её: /goal <текст>", nil)
             }
+            try validateTarget(goal.chatID)
             try GoalStore.setState(id: goal.id, state: .active, homeDirectory: homeDirectory)
             notifyChanged()
             let planReady = GoalPlanStatusLogic.ready(goal.plan)
@@ -50,8 +53,9 @@ package enum GoalService {
 
         case .pause:
             let goals = GoalStore.load(homeDirectory: homeDirectory)
-            guard let goal = target(in: goals, context: context),
-                  (try? GoalStore.setState(id: goal.id, state: .paused, homeDirectory: homeDirectory)) == true else {
+            guard let goal = target(in: goals, context: context) else { return (goals, "Нет активной цели.", nil) }
+            try validateTarget(goal.chatID)
+            guard try GoalStore.setState(id: goal.id, state: .paused, homeDirectory: homeDirectory) else {
                 return (goals, "Нет активной цели.", nil)
             }
             notifyChanged()
@@ -59,8 +63,9 @@ package enum GoalService {
 
         case .resume:
             let goals = GoalStore.load(homeDirectory: homeDirectory)
-            guard let goal = target(in: goals, context: context),
-                  (try? GoalStore.setState(id: goal.id, state: .active, homeDirectory: homeDirectory)) == true else {
+            guard let goal = target(in: goals, context: context) else { return (goals, "Нет цели для возобновления.", nil) }
+            try validateTarget(goal.chatID)
+            guard try GoalStore.setState(id: goal.id, state: .active, homeDirectory: homeDirectory) else {
                 return (goals, "Нет цели для возобновления.", nil)
             }
             notifyChanged()
@@ -69,10 +74,11 @@ package enum GoalService {
         case .delete(let index):
             let goals = GoalStore.load(homeDirectory: homeDirectory)
             let scoped = scopedGoals(goals, context: context)
-            guard !scoped.isEmpty else {
+            guard scoped.indices.contains(index ?? 0) else {
                 return (goals, "Нет целей для удаления.", nil)
             }
-            let target = scoped[min(index ?? 0, scoped.count - 1)]
+            let target = scoped[index ?? 0]
+            try validateTarget(target.chatID)
             _ = try GoalStore.remove(id: target.id, homeDirectory: homeDirectory)
             notifyChanged()
             return (GoalStore.load(homeDirectory: homeDirectory), "Цель удалена: \(target.title)", nil)
@@ -85,6 +91,7 @@ package enum GoalService {
             guard let normalized = GoalEditingLogic.normalizedTitle(title) else {
                 return (goals, "Пустое название цели.", nil)
             }
+            try validateTarget(goal.chatID)
             try GoalStore.updateTitle(id: goal.id, title: normalized, homeDirectory: homeDirectory)
             notifyChanged()
             return (GoalStore.load(homeDirectory: homeDirectory), "Цель обновлена: \(normalized)", nil)

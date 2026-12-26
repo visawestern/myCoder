@@ -63,6 +63,7 @@ package struct GoalsSection: View {
                                 onAction: { action in apply(action, to: goal) },
                                 onEdit: { newTitle in applyEdit(newTitle, to: goal) }
                             )
+                            .disabled(appState.environment.isBusyInAnotherWindow(goal.chatID ?? goalContext.chatID))
                         }
                     }
                 }
@@ -148,7 +149,8 @@ package struct GoalsSection: View {
     }
 
     private var canCreate: Bool {
-        !newGoalTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !appState.environment.isBusyInAnotherWindow(goalContext.chatID)
+            && !newGoalTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// - Input: нет.
@@ -159,6 +161,7 @@ package struct GoalsSection: View {
         let trimmed = newGoalTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let context = goalContext
+        guard appState.canModifyWorkspaceChat(context.chatID) else { return }
         // Создание из открытого чата привязывает цель к ЭТОМУ чату и
         // запускает её здесь (owner 2026-12-08: раньше «+» уводил текст
         // цели в новый standalone-чат — «доделай план» из N3 уехал в чужие
@@ -168,7 +171,7 @@ package struct GoalsSection: View {
             language: language, context: context),
               let goalID = outcome.createdGoalID else { return }
         if let chatID = context.chatID {
-            _ = GoalLauncher.launch(
+            _ = appState.environment.launchWorkspaceGoal(
                 goalID: goalID, homeDirectory: home,
                 language: language, fallbackChatID: chatID)
         } else if let goal = outcome.goals.first(where: { $0.id == goalID }) {
@@ -190,7 +193,7 @@ package struct GoalsSection: View {
     private func launchInDedicatedChat(_ goal: UserGoal) {
         let session = appState.createStandaloneSession(title: goal.title)
         appState.selectSession(session)
-        _ = GoalLauncher.launch(
+        _ = appState.environment.launchWorkspaceGoal(
             goalID: goal.id,
             homeDirectory: home,
             language: language,
@@ -254,6 +257,7 @@ package struct GoalsSection: View {
     /// - What: запускает/возобновляет в чате цели, открывает новый чат и обрабатывает остальные действия.
     /// - Dependencies: `GoalRow.Action`, `UserGoal`, `GoalStore`.
     private func apply(_ action: GoalRow.Action, to goal: UserGoal) {
+        guard appState.canModifyWorkspaceChat(goal.chatID ?? goalContext.chatID) else { return }
         switch action {
         case .start, .resume:
             // Старт/возобновление — в чате самой цели: привязанную цель
@@ -261,7 +265,7 @@ package struct GoalsSection: View {
             if let chatID = goal.chatID,
                let session = appState.sessions.first(where: { $0.id == chatID }) {
                 appState.selectSession(session)
-                _ = GoalLauncher.launch(
+                _ = appState.environment.launchWorkspaceGoal(
                     goalID: goal.id,
                     homeDirectory: home,
                     language: language,
@@ -270,7 +274,7 @@ package struct GoalsSection: View {
             } else if let chatID = goalContext.chatID {
                 // Непривязанная цель из панели этого чата стартует здесь же
                 // и привязывается к нему (GoalLauncher.bind), а не в новом.
-                _ = GoalLauncher.launch(
+                _ = appState.environment.launchWorkspaceGoal(
                     goalID: goal.id,
                     homeDirectory: home,
                     language: language,
@@ -292,6 +296,7 @@ package struct GoalsSection: View {
     /// - What: обновляет title в store и анимированно перезагружает список.
     /// - Dependencies: `GoalStore.updateTitle`, `reload`.
     private func applyEdit(_ newTitle: String, to goal: UserGoal) {
+        guard appState.canModifyWorkspaceChat(goal.chatID ?? goalContext.chatID) else { return }
         _ = try? GoalStore.updateTitle(id: goal.id, title: newTitle, homeDirectory: home)
         withAnimation(.easeOut(duration: 0.15)) { reload() }
     }

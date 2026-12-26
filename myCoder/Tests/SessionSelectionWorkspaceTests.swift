@@ -16,7 +16,7 @@ struct SessionSelectionWorkspaceTests {
         let state = AppState(defaults: defaults)
         let path = NSTemporaryDirectory() + "session-selection-\(UUID().uuidString)"
         try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
-        let project = state.addWorkspace(path: path)
+        let project = try #require(state.addWorkspace(path: path))
         let projectChat = state.createProjectSession(in: project, title: "project chat")
         state.selectSession(projectChat)
         #expect(state.selectedWorkspace?.id == project.id)

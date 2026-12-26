@@ -19,14 +19,25 @@ import MyCoderStorage
 /// frame and made long chats stutter).
 @MainActor
 package final class ChatScrollBridge {
-    /// Общий экземпляр процесса (книга, п. 3.4): у приложения одна лента чата,
-    /// её `NSScrollView` регистрируется из AppKit-представления, где нет
-    /// `AppState`; в мосте нет наблюдаемого состояния SwiftUI.
+    /// Общий экземпляр процесса только для диагностики без привязки к окну.
+    /// Обычный чат и API с оконным маршрутом используют мост своего владельца.
     package static let shared = ChatScrollBridge()
-
-    /// Only the existing process bridge may use diagnostic window scanning.
-    /// A nonnil immutable scene is a private passive native presentation.
     let passiveSceneID: UUID?
+
+    /// - Input: none.
+    /// - Output: one unbound bridge for an ordinary workspace.
+    /// - What: keep scroll samples, anchors and native callbacks local to its window.
+    /// - Dependencies: ChatScrollPresentationBindings.
+    static func workspace() -> ChatScrollBridge { ChatScrollBridge() }
+
+    /// - Input: a local AppKit event.
+    /// - Output: whether this bridge owns the window of that event.
+    /// - What: reject the same event in other windows' local monitors.
+    /// - Dependencies: scrollView.
+    package func ownsWindow(of event: NSEvent) -> Bool {
+        guard let window = scrollView?.window else { return false }
+        return event.window === window
+    }
 
     private init(passiveSceneID: UUID? = nil) {
         self.passiveSceneID = passiveSceneID

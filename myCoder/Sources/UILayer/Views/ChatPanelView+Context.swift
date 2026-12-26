@@ -393,7 +393,7 @@ extension ChatPanelView {
                 command,
                 homeDirectory: home,
                 language: appState.appLanguage,
-                context: context
+                context: context, validateTarget: appState.requireWritableGoalChat
             )
             // Создание цели сразу запускает её (директива 2026-11-13):
             // start/resume/создание отправляют полный промпт цели в чат как
@@ -411,7 +411,7 @@ extension ChatPanelView {
             reply = GoalFeedText.commandFailed(error.localizedDescription)
         }
         if let launchedGoalID {
-            _ = GoalLauncher.launch(
+            _ = appState.environment.launchWorkspaceGoal(
                 goalID: launchedGoalID,
                 homeDirectory: home,
                 language: appState.appLanguage,

@@ -57,6 +57,7 @@ package struct FileChangeSummaryRow: View {
 /// chat panel forwards the answer to the driver's approval mailbox.
 
 package struct WebToolApprovalCardView: View {
+    @Environment(AppEnvironment.self) private var environment: AppEnvironment?
     package let approvalID: String
     package let tool: String
     package let message: String
@@ -199,10 +200,11 @@ package struct WebToolApprovalCardView: View {
         let name = notificationName
         let id = approvalID
         let toolName = tool
+        let owner = environment
         DispatchQueue.main.async {
             NotificationCenter.default.post(
                 name: name,
-                object: nil,
+                object: owner,
                 userInfo: [
                     "approvalID": id,
                     "tool": toolName,

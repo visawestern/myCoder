@@ -8,6 +8,32 @@ import Testing
 @Suite("Tool approval center", .serialized)
 struct ToolApprovalCenterTests {
 
+    @Test("A dismissed owner cancels both pre-registered and already waiting prompts")
+    func cancelBeforeOrWhileAwaiting() async {
+        let center = ToolApprovalCenter(events: AppEventBus())
+        center.register(.fixture(id: "peer"), sessionID: "b", assistantID: "sibling")
+        for shouldSuspend in [false, true] {
+            let id = shouldSuspend ? "during" : "early"
+            let task = Task { @MainActor in
+                center.register(.fixture(id: id), sessionID: "a", assistantID: "closing")
+                return await center.awaitVerdict(id: id)
+            }
+            if shouldSuspend {
+                while center.pendingCount(in: "a") == 0 { await Task.yield() }
+            }
+            task.cancel()
+            for _ in 0..<100 {
+                await Task.yield()
+                if center.pendingCount(in: "a") == 0 { break }
+            }
+            #expect(center.pendingCount(in: "a") == 0)
+            center.cancelPending(in: "a")
+            #expect(await task.value == false)
+            #expect(center.pendingCount(in: "b") == 1)
+        }
+        center.cancelPending(in: "b")
+    }
+
     @Test("A verdict answered before the loop awaits is buffered")
     @MainActor
     func buffersEarlyVerdict() async {

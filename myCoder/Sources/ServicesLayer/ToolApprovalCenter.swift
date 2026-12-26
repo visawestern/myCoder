@@ -66,17 +66,18 @@ package final class ToolApprovalCenter {
     /// - What: Suspends until the user resolves this approval. If a verdict was already buffered, returns it immediately.
     /// - Dependencies: нет
     package func awaitVerdict(id: String) async -> Bool {
+        if Task.isCancelled { resolve(id: id, approved: false) }
         if let buffered = bufferedVerdicts.removeValue(forKey: id) {
             registrations.removeValue(forKey: id)
-            return buffered
+            return !Task.isCancelled && buffered
         }
-        return await withCheckedContinuation { continuation in
-            if let buffered = bufferedVerdicts.removeValue(forKey: id) {
-                registrations.removeValue(forKey: id)
-                continuation.resume(returning: buffered)
-            } else {
+        guard !Task.isCancelled else { return false }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
                 waiters[id] = continuation
             }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.resolve(id: id, approved: false) }
         }
     }
 

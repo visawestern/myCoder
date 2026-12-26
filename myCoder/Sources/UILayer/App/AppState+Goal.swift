@@ -82,7 +82,7 @@ extension AppState {
     /// - Output: нет.
     /// - What: показывает уведомление и через 2.5 с убирает его, если задача не отменена.
     /// - Dependencies: `UndoActionFeedbackTone`, `MainActor.run`, `Task.sleep`.
-    private func publishShellActionNotice(
+    func publishShellActionNotice(
         _ message: String,
         tone: UndoActionFeedbackTone
     ) {

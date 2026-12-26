@@ -9,6 +9,9 @@ import MyCoderCore
 @MainActor
 @Observable
 package final class TurnPhaseCenter {
+    /// A read-only view of sibling activity for history repair. Never used to stop a peer.
+    @ObservationIgnored weak var workspaceActivity: WorkspaceChatActivity?
+
     package struct Turn: Equatable, Sendable {
         package let sessionID: String?
         package let assistantID: String?

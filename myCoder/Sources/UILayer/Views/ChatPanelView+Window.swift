@@ -41,7 +41,7 @@ extension ChatPanelView {
             // Exact known ordinary mapping first, preserving stock height/row
             // compensation. An unknown mapping retains the old fallback.
             if passiveOrdinaryPrepend.armWillPrepend(rowFrames: chatRowFrames) { return }
-            ChatScrollBridge.shared.armPrependAnchor(rowFrames: chatRowFrames)
+            chatScrollBridge.armPrependAnchor(rowFrames: chatRowFrames)
         }
     }
 
@@ -85,7 +85,7 @@ extension ChatPanelView {
     /// - Dependencies: `ChatWindowLogic.shouldLoadOlderOnWheel`.
     package func loadOlderOnWheelIfNeeded(_ event: NSEvent) {
         if requestOrdinaryLatestTenPage(event: event) { return }
-        let bridge = ChatScrollBridge.shared
+        let bridge = chatScrollBridge
         guard bridge.isEventOverChat(event) else { return }
         let snapshot = bridge.currentSnapshot()
         guard ChatWindowLogic.shouldLoadOlderOnWheel(

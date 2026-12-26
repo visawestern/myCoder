@@ -11,6 +11,14 @@ extension DatabaseBridge {
     /// - What: reads all project rows
     /// - Dependencies: DatabaseManager.getAllProjects
     package func loadProjects() -> [Workspace] {
+        loadProjectsIfAvailable() ?? []
+    }
+
+    /// - Input: the shared project database.
+    /// - Output: nil on read failure, an empty array for a genuinely empty catalog.
+    /// - What: a window regaining focus can retain its last known project list.
+    /// - Dependencies: DatabaseManager.getAllProjects.
+    package func loadProjectsIfAvailable() -> [Workspace]? {
         do {
             let records = try db.getAllProjects()
             return records.map { record in
@@ -24,22 +32,19 @@ extension DatabaseBridge {
             }
         } catch {
            AppLog.append("❌ Failed to load projects: \(error)")
-            return []
+            return nil
         }
     }
 
     /// Создать или обновить проект в БД
     /// - Input: id, name, path, git fields
-    /// - Output: none
+    /// - Output: true only when the registry accepted the change.
     /// - What: inserts or updates one project row
     /// - Dependencies: DatabaseManager
-    package func upsertProject(id: String, name: String, path: String, gitRemote: String? = nil, gitBranch: String? = nil) {
+    @discardableResult
+    package func upsertProject(id: String, name: String, path: String, gitRemote: String? = nil, gitBranch: String? = nil) -> Bool {
         do {
-            // Проверяем существование
-            let existing = AppLog.attempt("Look up project \(id)") {
-                try db.getAllProjects().first(where: { $0.id == id })
-            } ?? nil
-
+            let existing = try db.getAllProjects().first(where: { $0.id == id })
             if let existing {
                 // Update mutable fields on existing records (name, branch, remote)
                 // instead of silently ignoring changes.
@@ -59,8 +64,10 @@ extension DatabaseBridge {
                     gitBranch: gitBranch
                 )
             }
+            return true
         } catch {
-           AppLog.append("❌ Failed to upsert project: \(error)")
+            AppLog.append("❌ Failed to upsert project: \(error)")
+            return false
         }
     }
 

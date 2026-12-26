@@ -42,6 +42,7 @@ package enum PassiveChatScrollRoot {
         .modifier(ChatScrollSystemSignals(
             viewportHeight: viewportHeight,
             allowsInitialTailPlacement: allowsInitialTailPlacement,
+            presentation: presentation,
             priorNativeTailEligible: ledger.allowsInitialTail(for: scope),
             onUserScroll: onUserScroll,
             onUserScrollSettled: onUserScrollSettled))

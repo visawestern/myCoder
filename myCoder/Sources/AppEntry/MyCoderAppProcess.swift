@@ -1,86 +1,165 @@
+import AppKit
 import Combine
 import Foundation
 
-/// Owns process startup, not selection changes in a workspace window.
-/// Keeps an explicit primary owner for the existing API and launch recovery;
-/// a different scene cannot switch their owning AppState.
+extension WorkspaceWindowPersistenceScope {
+    var restorationID: String {
+        switch self {
+        case .primary: return "primary"
+        case .scene(let id): return id.uuidString
+        }
+    }
+}
+
+/// Process services outlive windows. WorkspaceWindowHost owns each AppState:
+/// keeping only weak references here lets a closed scene release its UI.
+@MainActor
 final class MyCoderAppProcess: ObservableObject {
-    let appState: AppState
-    /// Same-account scenes and the primary API owner must use this scope.
-    let providerAccount: AppProviderAccountScope
-    let objectWillChange: ObservableObjectPublisher
-    private let launch: AppLaunchCoordinator
-
     @MainActor
-    init() {
+    private final class Workspace {
+        weak var state: AppState?
         let launch = AppLaunchCoordinator()
-        let isTesting = TestRunDetector.isRunningTests
-        let fileConsole = isTesting ? nil : ChatConsole(
-            store: GenerationLogStore(),
-            fileSink: .appLogs(homeDirectory: FileManager.default.homeDirectoryForCurrentUser))
-        let providerAccount = AppProviderAccountScope()
-        let state = AppState(environment: AppEnvironment(
-            console: fileConsole,
-            markInterruptedTasks: !isTesting,
-            providerAccount: providerAccount
-        ))
-        self.providerAccount = providerAccount
-        self.appState = state
-        // The App's menus still observe the exact publisher they did before
-        // the wrapper; no copy or notification relay changes their updates.
-        self.objectWillChange = state.objectWillChange
-        self.launch = launch
+        var hydration: Task<Void, Never>?
 
-        guard !isTesting else { return }
-        // Gate passive sidebar reads before any window can mount its list.
+        init(_ state: AppState) {
+            self.state = state
+        }
+    }
+
+    let providerAccount: AppProviderAccountScope
+    private let databaseBridge: DatabaseBridge
+    private let defaults: UserDefaults
+    private let console: ChatConsole
+    private let preferences: AppPreferencesState
+    private let workspaceServices = WorkspaceSharedServices()
+    private var theme: AppThemeController?
+    private var workspaces: [Workspace] = []
+    private var launched = false
+    private var multipleWindows = false
+    private var installedServices = false
+
+    init(defaults: UserDefaults = .standard, databaseBridge: DatabaseBridge = .shared) {
+        self.defaults = defaults
+        preferences = AppPreferencesState(defaults: defaults)
+        self.databaseBridge = databaseBridge
+        providerAccount = AppProviderAccountScope(defaults: defaults)
+        console = ChatConsole(store: GenerationLogStore(), fileSink: TestRunDetector.isRunningTests ? nil :
+            .appLogs(homeDirectory: FileManager.default.homeDirectoryForCurrentUser))
+    }
+
+    /// - Input: a scene restoration hint, if supplied by SwiftUI.
+    /// - Output: a new owner for navigation, panels, subscriptions and generation.
+    /// - What: shares only storage, appearance, log writer and provider account.
+    /// - Dependencies: AppState, AppEnvironment, WorkspaceWindowPersistenceScope.
+    func makeWorkspaceState(restoring hint: String? = nil) -> AppState {
+        workspaces.removeAll { $0.state == nil }
+        let first = !launched
+        launched = true
+        multipleWindows = multipleWindows || !workspaces.isEmpty
+        let desired: WorkspaceWindowPersistenceScope = hint.flatMap(UUID.init(uuidString:))
+            .map(WorkspaceWindowPersistenceScope.scene) ?? .primary
+        let collision = workspaces.contains { $0.state?.windowPersistence == desired }
+        let scope: WorkspaceWindowPersistenceScope = collision ? .scene(UUID()) : desired
+        let environment = AppEnvironment(
+            console: console,
+            internalModelDefaults: defaults, expectedTaskDatabase: databaseBridge,
+            markInterruptedTasks: first && !TestRunDetector.isRunningTests,
+            providerAccount: providerAccount, workspaceServices: workspaceServices)
+        let state = AppState(defaults: defaults, databaseBridge: databaseBridge, environment: environment,
+                             windowPersistence: scope, themeController: theme, preferences: preferences)
+        theme = state.themeController
+        let workspace = Workspace(state)
+        workspaces.append(workspace)
+        guard !TestRunDetector.isRunningTests else { return state }
         state.sidebar.localStartupReads.begin()
-        launch.startOnce(
+        workspace.hydration = workspace.launch.startOnce(
             recover: {
+                guard first else { return }
                 Self.recoverDatabase(home: state.registryHomeDirectory, database: state.databaseBridge.db,
                                      language: state.appLanguage)
             },
             hydrate: {
-                // Release local reads even if hydration yields no usable tree.
-                // The opt-in reconnect callback remains independent.
                 defer { state.sidebar.localStartupReads.finish() }
                 await state.initializeDatabase()
             },
             reconnect: { state.restoreOptedInServerConnectionAfterLaunch() }
         )
+        return state
     }
 
-    /// - Input: the state of the workspace SwiftUI actually mounted.
-    /// - Output: no return value.
-    /// - What: installs window event subscriptions and leaves the existing API bound to the primary owner.
-    /// - Dependencies: AppEventBus, MyCoderAPIServer, StuckCursorFix and PromptArchiveService.
-    @MainActor
-    func workspaceDidAppear(_ state: AppState) {
-        let isPrimary = state === appState
-        if isPrimary {
-            __myCoderAppState = appState
+    /// - Input: any native window in the paste responder chain.
+    /// - Output: true while any scene still knows this exact window.
+    /// - What: rejects pasting through an old or suspended registration.
+    /// - Dependencies: WorkspaceSceneActionAdmissionRegistry.
+    func hasWorkspaceAttachment(for window: NSWindow) -> Bool {
+        workspaces.contains { $0.state?.workspaceSceneActionAdmission.hasWorkspaceAttachment(for: window) == true }
+    }
+
+    /// - Input: currently focused windows from front to back and the live registry.
+    /// - Output: the active workspace or the only remaining unambiguous owner.
+    /// - What: resolves anew for each request, ignoring closed and detached scenes.
+    /// - Dependencies: AppWindowRegistry.
+    static func apiOwner(in registry: AppWindowRegistry, windows: [NSWindow]) -> AppState? {
+        for window in windows {
+            var candidate: NSWindow? = window
+            var visited = Set<ObjectIdentifier>()
+            while let current = candidate, visited.insert(ObjectIdentifier(current)).inserted {
+                if let state = registry.state(for: current) { return state }
+                candidate = current.sheetParent ?? current.parent
+            }
         }
-        StuckCursorFix.install()
+        let live = registry.liveStates()
+        return live.count == 1 ? live.first : nil
+    }
+
+    /// - Input: state and exact-window registry of the mounted scene.
+    /// - Output: none.
+    /// - What: installs scene events independently and binds one process listener.
+    /// - Dependencies: AppEventBus, MyCoderAPIServer, StuckCursorFix and PromptArchiveService.
+    func workspaceDidAppear(_ state: AppState, registry: AppWindowRegistry) {
         state.environment.events.install(appState: state)
-        guard isPrimary else { return }
-        // Preserve the existing retry on a later primary appearance if the
-        // listener could not start. Secondary focus/mount never starts it.
+        guard !TestRunDetector.isRunningTests else { return }
+        if !installedServices {
+            installedServices = true
+            StuckCursorFix.install()
+            MyCoderAPIServer.shared.appStateProvider = { [weak registry] in
+                guard let registry else { return nil }
+                let focused = [NSApp.keyWindow, NSApp.mainWindow].compactMap { $0 }
+                return Self.apiOwner(in: registry, windows: focused + NSApp.orderedWindows)
+            }
+        }
+        // start is idempotent and retries if a previous listener failed.
         MyCoderAPIServer.shared.start()
         let promptArchive = state.environment.promptArchive
         DispatchQueue.global(qos: .utility).async {
             promptArchive.preloadIfNeeded()
         }
-        // The browser engine remains lazy; opening the workspace never starts it.
+    }
+
+    /// - Input: the state of the exact newly focused workspace.
+    /// - Output: a refresh task if another workspace could have updated storage.
+    /// - What: picks up shared catalog changes without replaying selection restoration.
+    /// - Dependencies: AppState database and sidebar reads.
+    @discardableResult
+    func workspaceDidBecomeKey(_ state: AppState) -> Task<Void, Never>? {
+        guard multipleWindows, let workspace = workspaces.first(where: { $0.state === state }) else { return nil }
+        return Task { [weak state] in
+            await workspace.hydration?.value
+            guard let state else { return }
+            await state.loadProjectsFromDatabase(preservingTasks: true)
+            state.reloadSidebarChildrenForSelectedProject()
+            if state.selectedWorkspace != nil { state.refreshSidebarProjectlessSessions() }
+        }
     }
 
     /// - Input: state of the ordinary workspace that mounted its content.
-    /// - Output: none; waits for the process's current content load.
-    /// - What: coalesces only overlapping mounts of the existing primary state;
-    ///   later requests still retry the original load if needed.
+    /// - Output: none.
+    /// - What: overlapping mounts join only this window's own pending load.
     /// - Dependencies: AppLaunchCoordinator, AppState.loadWorkspaceInitialContent.
-    @MainActor
     func loadWorkspaceContent(_ state: AppState) async {
-        guard state === appState else { return }
-        let task = launch.startWorkspaceLoad {
+        guard let workspace = workspaces.first(where: { $0.state === state }) else { return }
+        let task = workspace.launch.startWorkspaceLoad {
+            await workspace.hydration?.value
             await state.loadWorkspaceInitialContent()
         }
         await task.value

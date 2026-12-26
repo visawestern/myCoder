@@ -125,6 +125,9 @@ private final class RegistrationView: NSView {
         self.lease = nil
         if registry?.suspendForReopen(lease) == true {
             closedLease = lease
+            if let state, registry?.liveStates().contains(where: { $0 === state }) == false {
+                state.workspaceWillClose()
+            }
         }
     }
 

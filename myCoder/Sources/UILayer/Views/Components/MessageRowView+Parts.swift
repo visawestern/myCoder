@@ -159,7 +159,7 @@ extension MessageRow {
                 PlanQuestionCardView(questions: questions) { answers in
                     NotificationCenter.default.post(
                         name: .submitPlanQuestionAnswers,
-                        object: nil,
+                        object: environment,
                         userInfo: ["answers": answers]
                     )
                 }

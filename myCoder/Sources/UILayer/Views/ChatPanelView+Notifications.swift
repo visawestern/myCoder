@@ -90,6 +90,10 @@ extension ChatPanelView {
     /// - What: гасит активные процессы чата, берёт фид или срез из БД и откатывает.
     /// - Dependencies: `stopEverythingForRollback`, `messageStore`, `DatabaseBridge`.
     package func performRollback(targetMessageID: String, sessionID: String) async {
+        let environment = appState.environment
+        guard appState.canModifyWorkspaceChat(sessionID),
+              let token = environment.workspaceActivity.reserve(sessionID, for: environment.turnPhases) else { return }
+        defer { environment.workspaceActivity.release(sessionID, token: token) }
         // Сначала гасим всё активное в чате — иначе агент домойшет файлы
         // параллельно с восстановлением, и откат «откатывает» не то.
         await stopEverythingForRollback(sessionID: sessionID)
@@ -168,6 +172,8 @@ extension ChatPanelView {
     /// - What: отказывает сабагент-чату, иначе отправляет сообщение из API.
     /// - Dependencies: `SubagentChatAccessLogic`, `messageStore`.
     package func handleAPISendRequest(_ notification: Notification) {
+        guard (notification.object as? AppEnvironment) === appState.environment,
+              appState.canModifyWorkspaceChat(notification.userInfo?["chatId"] as? String) else { return }
         if let claim = notification.userInfo?["dispatchClaim"] as? APISendClaim,
            !claim.take(appState) { return }
         guard let message = notification.userInfo?["message"] as? String, !message.isEmpty else { return }
@@ -262,7 +268,8 @@ extension ChatPanelView {
     ///   2026-12-05): ждёт пустой очереди, затем активируется один раз.
     /// - Dependencies: `GoalActivationLogic.canActivate`, `sendMessage`.
     package func flushPendingGoalLaunch() {
-        guard let pending = pendingGoalLaunch else { return }
+        guard let pending = pendingGoalLaunch,
+              !appState.environment.isBusyInAnotherWindow(pending.chatID) else { return }
         guard GoalActivationLogic.canActivate(
             isLoading: appState.isLoading,
             queuedCount: messageQueue.pendingMessages.count) else { return }

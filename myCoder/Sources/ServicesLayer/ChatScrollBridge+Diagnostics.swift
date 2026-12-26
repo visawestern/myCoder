@@ -57,7 +57,7 @@ extension ChatScrollBridge {
     /// - What: обходит дерево вью и собирает вертикальные скроллы.
     /// - Dependencies: `NSApp`, `walk`.
     package func windowScrollViews() -> [(view: NSScrollView, area: CGFloat, documentHeight: CGFloat, frame: CGRect)] {
-        guard passiveSceneID == nil else { return [] }
+        guard self === Self.shared else { return [] }
         // Headless/CLI-контекст (SwiftPM-тесты): `NSApp` там nil, и обращение
         // к IUO роняло бы процесс фатально — API отвечает ошибкой вместо краша.
         guard let app = NSApp,
@@ -99,7 +99,7 @@ extension ChatScrollBridge {
     /// - What: предпочитает привязанный широкий, иначе самый крупный из окна.
     /// - Dependencies: `windowScrollViews`.
     package func resolvedScrollView() -> NSScrollView? {
-        if passiveSceneID != nil { return passiveBoundScrollView }
+        if self !== Self.shared { return passiveBoundScrollView }
         let candidates = windowScrollViews()
         let wide = candidates.first(where: { $0.frame.width >= 400 })
         if let current = scrollView, current.window != nil {
@@ -130,7 +130,7 @@ extension ChatScrollBridge {
     /// - What: биндит window-скан кандидат, если probe не привязался, и помечает источник.
     /// - Dependencies: `resolvedScrollView`, `bind`, `monitoringSource`.
     package func ensureMonitoring() {
-        guard passiveSceneID == nil, scrollView == nil else { return }
+        guard self === Self.shared, scrollView == nil else { return }
         guard let resolved = resolvedScrollView() else { return }
         bind(resolved)
         monitoringSource = "window-scan"

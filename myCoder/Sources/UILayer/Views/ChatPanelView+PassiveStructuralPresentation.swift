@@ -482,8 +482,8 @@ extension ChatPanelView {
         noteLazyStructuralInteraction(navigationTargetID: lazyNavigationTargetID)
         let runtime = passiveStructuralRuntime
         guard runtime.scope != nil else { return }
-        runtime.lastObservedBridgeInput = ChatScrollBridge.shared.lastUserScrollAt
-        runtime.observedLiveScroll = ChatScrollBridge.shared.isLiveScrolling
+        runtime.lastObservedBridgeInput = chatScrollBridge.lastUserScrollAt
+        runtime.observedLiveScroll = chatScrollBridge.isLiveScrolling
         let transitionPending = runtime.provisionalInitialTrim != nil || runtime.expectedCorrection != nil
             || runtime.freshInitialStamp != nil
         if !runtime.interacted || runtime.window != nil || transitionPending || runtime.pendingNavigation != nil {
@@ -506,7 +506,7 @@ extension ChatPanelView {
         let runtime = passiveStructuralRuntime
         guard runtime.scope != nil, runtime.window != nil || runtime.expectedCorrection != nil
                 || runtime.pendingNavigation != nil || runtime.readTask != nil else { return }
-        let bridge = ChatScrollBridge.shared
+        let bridge = chatScrollBridge
         let newInput = bridge.isUserScrolling() && bridge.lastUserScrollAt != nil
             && bridge.lastUserScrollAt != runtime.lastObservedBridgeInput
         let liveStarted = bridge.isLiveScrolling && !runtime.observedLiveScroll

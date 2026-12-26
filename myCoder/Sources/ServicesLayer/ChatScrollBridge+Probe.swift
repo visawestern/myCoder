@@ -62,6 +62,8 @@ package final class ChatScrollProbeView: NSView {
         guard !dismantled else { return }
         if (presentation != nil) != (next != nil) || presentation?.sceneID != next?.sceneID
             || presentation?.owner !== next?.owner || presentation?.mountID != next?.mountID
+            || presentation?.hasWorkspaceBridge != next?.hasWorkspaceBridge
+            || presentation?.workspaceBridge !== next?.workspaceBridge
             || presentation?.hasExplicitHandle != next?.hasExplicitHandle || presentation?.handle !== next?.handle {
             retireAttachment()
             claim = nil
@@ -95,7 +97,7 @@ package final class ChatScrollProbeView: NSView {
             guard let handle = presentation.handle, handle.sceneID == presentation.sceneID else { return nil }
             return handle.nativeBridge
         }
-        return .shared
+        return presentation.signalBridge
     }
 
     /// - Input: a change to this exact probe's native hierarchy.

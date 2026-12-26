@@ -17,12 +17,15 @@ struct ChatScrollPresentationMount<Content: View>: View {
 }
 
 extension ChatPanelView {
+    var chatScrollBridge: ChatScrollBridge { appState.environment.chatScrollBridge }
+
     /// - Input: the existing ordinary scroll reader and its local owner.
     /// - Output: the same passive callback functions for the actual native probe.
     /// - What: no new scroll policy; only callback ownership follows native attachment.
     /// - Dependencies: existing tail follow, structural navigation and local scroll snapshot handling.
     package func ordinaryScrollPresentation(proxy: ScrollViewProxy, mountID: UUID) -> ChatScrollPresentationCallbacks {
-        .init(sceneID: passiveScrollSceneID, owner: scrollTracking, mountID: mountID, anchorJumper: { id, anchor in
+        .init(sceneID: passiveScrollSceneID, owner: scrollTracking, mountID: mountID,
+              workspaceBridge: chatScrollBridge, anchorJumper: { id, anchor in
             // Переход по якорю — уход от низа (C9).
             releaseTailFollow()
             notePassiveStructuralInteraction(lazyNavigationTargetID: id)

@@ -15,6 +15,7 @@ import MyCoderCore
 package final class LayoutState {
     /// Куда сохранять выбор раскладки (тесты дают свой домен).
     @ObservationIgnored package var defaults: UserDefaults
+    @ObservationIgnored package var persistence: WorkspaceWindowPersistenceScope = .primary
 
     private enum RightPane {
         case hidden
@@ -80,18 +81,29 @@ package final class LayoutState {
         let wasShowingProjects = rightPane == .projects
         rightPane = pane
         if wasShowingProjects != showGoal {
-            defaults.set(showGoal, forKey: Self.showGoalKey)
+            defaults.set(showGoal, forKey: key(Self.showGoalKey))
         }
     }
 
     /// Где показывать консоль: справа в сайдбаре или внизу с терминалом.
     package var consolePlacement: ConsolePlacement = .rightSidebar {
-        didSet { defaults.set(consolePlacement.rawValue, forKey: Self.consolePlacementKey) }
+        didSet { defaults.set(consolePlacement.rawValue, forKey: key(Self.consolePlacementKey)) }
     }
     package var sidebarVisible = true
 
     package static let showGoalKey = "com.mycoder.showGoal"
     package static let consolePlacementKey = "com.mycoder.consolePlacement"
+
+    /// - Input: the existing primary preference key.
+    /// - Output: the exact historical key or its scene-local counterpart.
+    /// - What: keeps secondary layout writes out of the first window's defaults.
+    /// - Dependencies: WorkspaceWindowPersistenceScope.
+    private func key(_ original: String) -> String {
+        switch persistence {
+        case .primary: return original
+        case .scene(let id): return "com.mycoder.window.\(id.uuidString.lowercased())." + original
+        }
+    }
 
     /// - Input: домен настроек.
     /// - Output: раскладка по умолчанию (без чтения сохранённого).
@@ -106,8 +118,8 @@ package final class LayoutState {
     /// - What: восстанавливает сохранённые «Проекты» и место консоли.
     /// - Dependencies: `defaults`.
     package func restore() {
-        showGoal = defaults.bool(forKey: Self.showGoalKey)
+        showGoal = defaults.bool(forKey: key(Self.showGoalKey))
         consolePlacement = ConsolePlacement(
-            rawValue: defaults.string(forKey: Self.consolePlacementKey) ?? "") ?? .rightSidebar
+            rawValue: defaults.string(forKey: key(Self.consolePlacementKey)) ?? "") ?? .rightSidebar
     }
 }

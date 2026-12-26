@@ -228,7 +228,7 @@ struct SpecWizardPresentationTests {
     func legacyWizardOnlyOnStartScreen() async throws {
         let (state, _) = makeState()
         let path = makeProjectDir()
-        let workspace = state.addWorkspace(path: path)
+        let workspace = try #require(state.addWorkspace(path: path))
         _ = DatabaseBridge.shared.saveSpecWizardDraft(SpecWizardDraft(status: .draft), projectPath: path)
         let chat = state.createProjectSession(in: workspace, title: "old chat")
 

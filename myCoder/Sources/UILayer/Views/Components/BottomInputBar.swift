@@ -85,7 +85,11 @@ package struct BottomInputBar: View {
 
     /// A second send while the context is still compiling would race with the
     /// first. The composer keeps the text and the loader explains the wait.
-    private var canSendNow: Bool { canSend && !isCompilingContext }
+    private var busyInAnotherWindow: Bool {
+        appState.environment.isBusyInAnotherWindow(appState.selectedSession?.id)
+    }
+
+    private var canSendNow: Bool { canSend && !isCompilingContext && !busyInAnotherWindow }
 
     /// Goal scope of the open chat: its own project wins over the selected
     /// workspace; a standalone chat has no project (goal stays chat-bound).
@@ -144,7 +148,15 @@ package struct BottomInputBar: View {
                 isLoadingMessages: isLoadingMessages
             )
 
-            GoalStatusPanel(context: goalContext, lastAssistantReply: lastAssistantReply)
+            if busyInAnotherWindow {
+                Label(L.t("This chat is running in another window"), systemImage: "macwindow.on.rectangle")
+                    .interfaceFont(size: 11)
+                    .foregroundColor(Color.mimo.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 4)
+            } else {
+                GoalStatusPanel(context: goalContext, lastAssistantReply: lastAssistantReply)
+            }
 
             if isReadOnlyChat {
                 readOnlyChatNotice

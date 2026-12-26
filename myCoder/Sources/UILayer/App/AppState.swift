@@ -131,6 +131,7 @@ package class AppState: ObservableObject {
     /// Appearance is shared by workspace windows; selection and layout are not.
     package let themeController: AppThemeController
     private var themeChanges: AnyCancellable?
+    private var languageChanges: AnyCancellable?
 
     package var mimoClient: MimoServeClient {
         didSet { if oldValue !== mimoClient { server.accessConfigReadID = nil } }
@@ -171,7 +172,8 @@ package class AppState: ObservableObject {
          environment: AppEnvironment? = nil,
          uiServices: AppUIServices? = nil,
          windowPersistence: WorkspaceWindowPersistenceScope = .primary,
-         themeController: AppThemeController? = nil) {
+         themeController: AppThemeController? = nil,
+         preferences: AppPreferencesState? = nil) {
         self.themeController = themeController ?? AppThemeController(defaults: defaults)
         self.windowPersistence = windowPersistence
         self.databaseBridge = databaseBridge
@@ -193,7 +195,7 @@ package class AppState: ObservableObject {
             : (defaults.object(forKey: ServerProviderCatalogStore.portKey) as? Int ?? port)
         self.mimoClient = MimoServeClient(host: initialHost, port: initialPort)
         self.defaults = defaults
-        self.preferences = AppPreferencesState(defaults: defaults)
+        self.preferences = preferences ?? AppPreferencesState(defaults: defaults)
         server.serverHost = initialHost
         server.serverPort = initialPort
         server.serverConnectionManager = MimoServeConnectionManager(client: mimoClient)
@@ -211,8 +213,9 @@ package class AppState: ObservableObject {
         if let saved = launch.customCatalog, let decoded = CustomProvider.decodeList(saved) {
             customProviders = decoded.providers.filter { !$0.type.supportsDirectAPI }
         }
-        preferences.migrateInheritedContextMode(defaults: defaults)
+        self.preferences.migrateInheritedContextMode(defaults: defaults)
         layout.defaults = defaults
+        layout.persistence = windowPersistence
         layout.restore()
         inputDropdownEnabled = defaults.object(forKey: "com.mycoder.inputDropdownEnabled") as? Bool ?? true
         selectedVariant = {
@@ -237,10 +240,14 @@ package class AppState: ObservableObject {
         // Sync LocalizationRuntime with the loaded language
         LocalizationRuntime.currentLanguage = appLanguage
 
+        self.uiServices.ceo.workspaceState = self
         installNotificationObservers()
 
         // Existing SwiftUI environment readers still receive appearance changes.
         // An injected controller is already owned by the process, not this scene.
+        languageChanges = self.preferences.languageChanges.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
         themeChanges = self.themeController.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }

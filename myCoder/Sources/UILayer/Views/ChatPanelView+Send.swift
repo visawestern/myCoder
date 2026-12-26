@@ -106,6 +106,8 @@ extension ChatPanelView {
     /// - What: проверяет доступ, валидирует ввод и запускает отправку в выбранный маршрут.
     /// - Dependencies: `SubagentChatAccessLogic`, `L.t`, `messageText`, `attachmentStore`.
     package func sendMessage() {
+        let targetSessionID = messageStore.currentSessionID ?? appState.selectedSession?.id
+        guard appState.canModifyWorkspaceChat(targetSessionID) else { return }
         // A sub-agent chat is managed by its parent agent: user messages
         // would race the parent's writes into the same transcript.
         guard SubagentChatAccessLogic.canCompose(appState.selectedSession) else {
@@ -261,7 +263,9 @@ extension ChatPanelView {
         
         // Capture the target chat now: the task may start after the user has
         // already switched to another chat.
-        let targetSessionID = messageStore.currentSessionID ?? appState.selectedSession?.id
+        let environment = appState.environment
+        guard let reservation = environment.workspaceActivity.reserve(targetSessionID, for: environment.turnPhases)
+        else { return }
         // Run the whole turn off the main actor so the UI never freezes while
         // the model/tools work (user directive 2026-10-30: интерфейс не
         // блокируется при отправке). UI updates inside hop back to main via
@@ -273,6 +277,7 @@ extension ChatPanelView {
                 images: images,
                 sessionID: targetSessionID
             )
+            await environment.workspaceActivity.release(targetSessionID, token: reservation)
         }
     }
 

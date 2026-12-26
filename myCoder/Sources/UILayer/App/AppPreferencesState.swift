@@ -1,13 +1,15 @@
+import Combine
 import Foundation
 import Observation
 
 import MyCoderCore
 
-/// Window-scoped owner for settings and the inherited context-mode preference.
+/// Settings shared by ordinary windows in the same defaults domain.
 /// A chat's override belongs to its own SessionRecordsState record, never here.
 @MainActor
 @Observable
-final class AppPreferencesState {
+package final class AppPreferencesState {
+    let languageChanges = PassthroughSubject<Void, Never>()
     var values: AppSettings
     private var contextPreferenceRevision = 0
     @ObservationIgnored private var contextNotificationPending = false
@@ -16,7 +18,7 @@ final class AppPreferencesState {
     /// - Output: scoped preferences.
     /// - What: preserves the existing AppSettings decoding and storage keys.
     /// - Dependencies: AppSettings.load.
-    init(defaults: UserDefaults) {
+    package init(defaults: UserDefaults) {
         values = AppSettings.load(from: defaults)
     }
 

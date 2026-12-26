@@ -90,7 +90,9 @@ package enum GoalLauncher {
     package static func launch(goalID: UUID,
                        homeDirectory: URL,
                        language: AppLanguage,
-                       fallbackChatID: String?) -> Bool {
+                       fallbackChatID: String?,
+                       owner: AppEnvironment? = nil,
+                       mayLaunch: (String?) -> Bool = { _ in true }) -> Bool {
         guard let goal = GoalStore.load(homeDirectory: homeDirectory).first(where: { $0.id == goalID }),
               goal.state != .done else {
             return false
@@ -102,6 +104,7 @@ package enum GoalLauncher {
         // Bind FIRST, then set the state: the upsert carries the old goal
         // value and would otherwise overwrite the freshly-active state.
         let chatID = normalized(goal.chatID) ?? normalized(fallbackChatID)
+        guard mayLaunch(chatID) else { return false }
         if normalized(goal.chatID) == nil, let chatID {
             var bound = goal
             bound.chatID = chatID
@@ -120,7 +123,7 @@ package enum GoalLauncher {
         }
         NotificationCenter.default.post(
             name: Notification.Name("apiSendRequested"),
-            object: nil,
+            object: owner,
             userInfo: userInfo
         )
         return true

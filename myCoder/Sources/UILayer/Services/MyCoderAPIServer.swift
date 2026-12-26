@@ -13,7 +13,7 @@ final class APIServerAppStateBinding {
     nonisolated init() {}
 
     /// - Input: the injected state provider, if installed.
-    /// - Output: that provider's result, or the production global when none is installed.
+    /// - Output: that provider's result, or the legacy owner when none is installed.
     /// - What: does not replace an explicit nil from the provider with a different window.
     /// - Dependencies: AppState, __myCoderAppState.
     func currentAppState() -> AppState? {
@@ -63,8 +63,8 @@ package final class MyCoderAPIServer {
     /// (`MYCODER_API_TOKEN` или `~/.mycoder/api-token`).
     package var apiToken: String?
     let appStateBinding = APIServerAppStateBinding()
-    /// Источник `AppState` для хендлеров. nil — process-wide глобал
-    /// `__myCoderAppState` (прод). Тесты подменяют замыканием: чужой suite не
+    /// В приложении провайдер выбирает живое окно на каждый запрос. Без
+    /// провайдера остаётся прежний `__myCoderAppState` для тестов. Чужой suite не
     /// должен видеть и мутировать состояние этого сервера (DI-шов в стиле
     /// `apiTokenProvider`).
     @MainActor

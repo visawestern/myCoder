@@ -171,6 +171,16 @@ extension ChatPanelView {
     /// - Dependencies: `MessageStore`, `AppState`.
     package func chatSessionObserversB<Content: View>(_ content: Content) -> some View {
         content
+            .onChange(of: appState.environment.workspaceActivity.activeElsewhere(
+                outside: appState.environment.turnPhases
+            )) { before, after in
+                for id in before.subtracting(after) where !appState.environment.isBusyInAnotherWindow(id) {
+                    messageStore.reconcileWorkspaceTurn(sessionID: id)
+                }
+                if let target = pendingGoalLaunch?.chatID, before.contains(target), !after.contains(target) {
+                    flushPendingGoalLaunch()
+                }
+            }
             .onChange(of: appState.pendingQuestionRequest) { _, _ in
                 handleOrchestratorQuestion()
             }
@@ -199,7 +209,8 @@ extension ChatPanelView {
     /// The panel must still display the same selected session at delivery.
     private var visibleMessageActionScope: ChatMessageActionScope? {
         let sessionID = messageStore.currentSessionID
-        guard sessionID == appState.selectedSession?.id else { return nil }
+        guard sessionID == appState.selectedSession?.id,
+              !appState.environment.isBusyInAnotherWindow(sessionID) else { return nil }
         return ChatMessageActionScope(windowID: chatExportWindowID, sessionID: sessionID)
     }
 
@@ -229,7 +240,8 @@ extension ChatPanelView {
                     await performRollback(targetMessageID: target.messageID, sessionID: target.sessionID)
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(for: .rollbackRequested)) { notification in
+            .onReceive(NotificationCenter.default.publisher(
+                for: .rollbackRequested, object: appState.environment)) { notification in
                 handleRollbackRequest(notification)
             }
             .onReceive(NotificationCenter.default.publisher(for: .stopGeneration)
@@ -247,22 +259,29 @@ extension ChatPanelView {
         content
             .onReceive(NotificationCenter.default.publisher(
                 for: Notification.Name("openFileInInternalBrowser"))) { notification in
+                guard let window = NSApp.keyWindow,
+                      appState.workspaceSceneActionAdmission.allowsActiveBackend(for: window, state: appState)
+                else { return }
                 handleOpenFileInInternalBrowser(notification)
             }
-            .onReceive(NotificationCenter.default.publisher(for: .apiSendRequested)) { notification in
+            .onReceive(NotificationCenter.default.publisher(for: .apiSendRequested, object: appState.environment)) { notification in
                 handleAPISendRequest(notification)
             }
-            .onReceive(NotificationCenter.default.publisher(for: .apiCompactionControlRequested)) { notification in
+            .onReceive(NotificationCenter.default.publisher(
+                for: .apiCompactionControlRequested, object: appState.environment)) { notification in
                 handleAPICompactionControl(notification)
             }
-            .onReceive(NotificationCenter.default.publisher(for: .submitPlanQuestionAnswers)) { notification in
+            .onReceive(NotificationCenter.default.publisher(
+                for: .submitPlanQuestionAnswers, object: appState.environment)) { notification in
                 guard let answers = notification.userInfo?["answers"] as? [[String]] else { return }
                 submitQuestionAnswers(answers)
             }
-            .onReceive(NotificationCenter.default.publisher(for: .localToolApprovalResolved)) { notification in
+            .onReceive(NotificationCenter.default.publisher(
+                for: .localToolApprovalResolved, object: appState.environment)) { notification in
                 handleLocalToolApprovalResolved(notification)
             }
-            .onReceive(NotificationCenter.default.publisher(for: .webToolApprovalResolved)) { notification in
+            .onReceive(NotificationCenter.default.publisher(
+                for: .webToolApprovalResolved, object: appState.environment)) { notification in
                 handleWebToolApprovalResolved(notification)
             }
             .onReceive(NotificationCenter.default.publisher(for: .copyEntireChat)) { _ in

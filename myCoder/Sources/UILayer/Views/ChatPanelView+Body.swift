@@ -375,7 +375,7 @@ extension ChatPanelView {
                 scrollTracking.pendingOpeningTail = nil
                 scrollTracking.pendingTailJump = nil
                 // End readiness only for this panel; native probe teardown owns the binding.
-                ChatScrollBridge.shared.deactivatePresentation(owner: scrollTracking, mountID: mountID)
+                chatScrollBridge.deactivatePresentation(owner: scrollTracking, mountID: mountID)
                 removeWindowHooks()
             }
             .overlay(alignment: .bottomTrailing) {
@@ -410,7 +410,7 @@ extension ChatPanelView {
         installWindowHooks()
         // The exact native probe is now ready to deliver this panel's existing
         // callbacks and its own initial snapshot, never a peer's global sample.
-        ChatScrollBridge.shared.activatePresentation(owner: scrollTracking, mountID: mountID)
+        chatScrollBridge.activatePresentation(owner: scrollTracking, mountID: mountID)
         if let lazyPrepend { observeLazyStructuralPublication(lazyPrepend, proxy: proxy) }
     }
 

@@ -5,65 +5,49 @@ import AppKit
 /// Создание проектов и мастер спецификации.
 extension AppState {
     
+    /// - Input: local directory and optional branch.
+    /// - Output: the opened project or nil on a failed write.
+    /// - What: persist the project before selection can trigger indexing or a new chat.
+    /// - Dependencies: registerWorkspace.
     @discardableResult
-    @MainActor
-    /// - Input: путь и ветка.
-    /// - Output: существующий или созданный workspace.
-    /// - What: нормализует путь, переиспользует проект, иначе создаёт и выбирает.
-    /// - Dependencies: `ChatSession.normalizedPath`, `createOrUpdateProject`, `selectWorkspace`.
-    package func addWorkspace(path: String, branch: String? = nil) -> Workspace {
-        let normalized = ChatSession.normalizedPath(path)
-        if let existing = workspaces.first(where: { ChatSession.normalizedPath($0.path) == normalized }) {
-            createOrUpdateProject(id: existing.id, name: existing.name, path: normalized, gitBranch: existing.branch)
-            selectWorkspace(existing)
-            return existing
-        }
-        
-        // Round 14 (п.17/п.18): a project's id is its canonical path — never a
-        // fresh UUID, so the DB row, registry entry, sessions and navigation
-        // all agree on ONE identity (the old code minted a second UUID here).
-        let workspace = Workspace(
-            id: ProjectIdentityLogic.projectID(for: normalized),
-            name: (normalized as NSString).lastPathComponent,
-            path: normalized,
-            branch: branch,
-            tasks: []
-        )
-        workspaces.append(workspace)
-        selectWorkspace(workspace, reloadSessions: false)
-        // The database row IS the registration: Storage/Sidebar read the
-        // `projects` table, so no side registry needs to be updated here.
-        createOrUpdateProject(id: workspace.id, name: workspace.name, path: normalized, gitBranch: branch)
-        return workspace
+    package func addWorkspace(path: String, branch: String? = nil) -> Workspace? {
+        registerWorkspace(path: path, branch: branch, newProjectName: nil)
     }
 
-    /// Создать новый проект: добавляет workspace и сохраняет в БД
-    @MainActor
-    /// - Input: `name` — String, `path` — String
-    /// - Output: нет
-    /// - What: Создать новый проект: добавляет workspace и сохраняет в БД
-    /// - Dependencies: `ChatSession.normalizedPath`, `ProjectIdentityLogic.projectID`, `AppUIServices.specWizard`
-    package func createNewProject(name: String, path: String) {
-        let normalizedPath = ChatSession.normalizedPath(path)
-        // Round 14 (п.18): the id must be the canonical path (same as
-        // addWorkspace), NOT a random UUID — the two callers used to emit two
-        // different ids for the same folder.
-        let projectId = ProjectIdentityLogic.projectID(for: normalizedPath)
-        
-        // Сохраняем в БД
-        createOrUpdateProject(id: projectId, name: name, path: normalizedPath)
-        
-        // Clear any stale wizard draft from a previous project at this path
-        databaseBridge.clearSpecWizardDraft(projectPath: normalizedPath)
-        
-        // Evict any stale wizard session for this path so a new project
-        // gets a fresh session (not a cached session from a previous project
-        // at the same location).
-        uiServices.specWizard.evict(projectPath: normalizedPath)
-        
-        // Добавляем workspace если его ещё нет (addWorkspace also registers
-        // the project in the registry — Round 14 п.11).
-        addWorkspace(path: normalizedPath)
+    /// - Input: the name and directory of a new project.
+    /// - Output: the workspace, or nil without dismissing the sheet on failure.
+    /// - What: discard an old wizard draft only after successful creation.
+    /// - Dependencies: registerWorkspace.
+    @discardableResult
+    package func createNewProject(name: String, path: String) -> Workspace? {
+        registerWorkspace(path: path, branch: nil, newProjectName: name)
+    }
+
+    /// - Input: directory, branch and an optional explicit new-project name.
+    /// - Output: the local selection backed by the shared registry.
+    /// - What: use one write for creation and avoid showing a phantom folder to just one window.
+    /// - Dependencies: ProjectIdentityLogic, createOrUpdateProject, selectWorkspace.
+    private func registerWorkspace(path: String, branch: String?, newProjectName: String?) -> Workspace? {
+        let normalized = ChatSession.normalizedPath(path)
+        let index = workspaces.firstIndex { ChatSession.normalizedPath($0.path) == normalized }
+        // A sibling may have created or renamed the folder since this sidebar was refreshed.
+        let stored = databaseBridge.loadProjectsIfAvailable()?.first { ChatSession.normalizedPath($0.path) == normalized }
+        let local = index.map { workspaces[$0] }
+        var workspace = stored ?? local ?? Workspace(
+            id: ProjectIdentityLogic.projectID(for: normalized),
+            name: (normalized as NSString).lastPathComponent,
+            path: normalized, branch: branch, tasks: [])
+        if let newProjectName { workspace.name = newProjectName }
+        if let local, local.id == workspace.id { workspace.tasks = local.tasks }
+        guard createOrUpdateProject(id: workspace.id, name: workspace.name,
+                                    path: normalized, gitBranch: workspace.branch) else { return nil }
+        if newProjectName != nil {
+            databaseBridge.clearSpecWizardDraft(projectPath: normalized)
+            uiServices.specWizard.evict(projectPath: normalized)
+        }
+        if let index { workspaces[index] = workspace } else { workspaces.append(workspace) }
+        selectWorkspace(workspace)
+        return workspace
     }
 
     // MARK: - Spec wizard entry

@@ -41,7 +41,7 @@ extension AppState {
     package func setLanguage(_ language: AppLanguage) {
         updateSettings { $0.language = language.rawValue }
         LocalizationRuntime.currentLanguage = language
-        // Force UI refresh by bumping the language counter
-        objectWillChange.send()
+        // Invalidate existing environment readers in every window sharing these preferences.
+        preferences.languageChanges.send()
     }
 }

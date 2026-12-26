@@ -34,7 +34,7 @@ struct AppStateProjectsTests {
         let root = try tempProjectRoot()
         defer { try? FileManager.default.removeItem(at: root) }
 
-        let workspace = state.addWorkspace(path: root.path)
+        let workspace = try #require(state.addWorkspace(path: root.path))
         #expect(workspace.path == root.path)
         #expect(workspace.id == ProjectIdentityLogic.projectID(for: root.path))
         #expect(state.workspaces.map(\.id).contains(workspace.id))
@@ -49,8 +49,8 @@ struct AppStateProjectsTests {
         let root = try tempProjectRoot()
         defer { try? FileManager.default.removeItem(at: root) }
 
-        let first = state.addWorkspace(path: root.path)
-        let second = state.addWorkspace(path: root.path)
+        let first = try #require(state.addWorkspace(path: root.path))
+        let second = try #require(state.addWorkspace(path: root.path))
         #expect(first.id == second.id)
         #expect(state.workspaces.count == 1, "дубля нет")
     }
@@ -61,8 +61,8 @@ struct AppStateProjectsTests {
         let root = try tempProjectRoot()
         defer { try? FileManager.default.removeItem(at: root) }
 
-        let first = state.addWorkspace(path: root.path)
-        let second = state.addWorkspace(path: root.path + "/")
+        let first = try #require(state.addWorkspace(path: root.path))
+        let second = try #require(state.addWorkspace(path: root.path + "/"))
         #expect(first.id == second.id)
         #expect(state.workspaces.count == 1)
     }
@@ -99,7 +99,7 @@ struct AppStateProjectsTests {
         defer { try? FileManager.default.removeItem(at: rootA) }
         defer { try? FileManager.default.removeItem(at: rootB) }
 
-        let workspaceA = state.addWorkspace(path: rootA.path)
+        let workspaceA = try #require(state.addWorkspace(path: rootA.path))
         _ = state.addWorkspace(path: rootB.path)
         state.selectWorkspace(workspaceA)
         let sessionID = try #require(state.createLocalSessionForSend(title: "s"))
@@ -120,7 +120,7 @@ struct AppStateProjectsTests {
         defer { try? FileManager.default.removeItem(at: rootA) }
         defer { try? FileManager.default.removeItem(at: rootB) }
 
-        let workspaceA = state.addWorkspace(path: rootA.path)
+        let workspaceA = try #require(state.addWorkspace(path: rootA.path))
         _ = state.addWorkspace(path: rootB.path)
         DatabaseBridge.shared.saveSpecWizardDraft(
             SpecWizardDraft(status: .draft), projectPath: rootB.path)
@@ -282,7 +282,7 @@ struct AppStateProjectsTests {
         let state = makeState()
         let root = try tempProjectRoot()
         defer { try? FileManager.default.removeItem(atPath: root.path) }
-        let workspace = state.addWorkspace(path: root.path)
+        let workspace = try #require(state.addWorkspace(path: root.path))
         let (db, node, _) = try seedSpecNode(root: root.path)
         let wizard = SpecWizardSession(
             projectPath: root.path, projectName: "P", database: db,

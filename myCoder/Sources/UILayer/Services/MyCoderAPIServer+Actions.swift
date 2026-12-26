@@ -182,7 +182,8 @@ extension MyCoderAPIServer {
         }
         if requestedChatID != nil, named == nil { return .failure(.chatNotFound) }
         if let chat = requestedChatID,
-           appState.environment.headlessTurns.isRunning(chat)
+           appState.environment.isBusyInAnotherWindow(chat)
+            || appState.environment.headlessTurns.isRunning(chat)
             || (headless && appState.environment.turnPhases.phase(for: chat)?.isActive == true) {
             return .failure(.busy)
         }

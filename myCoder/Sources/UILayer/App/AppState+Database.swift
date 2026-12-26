@@ -44,12 +44,14 @@ extension AppState {
     
     /// Загрузить проекты из локальной БД
     @MainActor
-    /// - Input: нет
+    /// - Input: при возврате фокуса сохранить задачи неизменившихся проектов.
     /// - Output: нет
     /// - What: Загрузить проекты из локальной БД
     /// - Dependencies: `Workspace`, `AppLog.append`, `Loaded`
-    package func loadProjectsFromDatabase() async {
-        let projects = db.loadProjects()
+    package func loadProjectsFromDatabase(preservingTasks: Bool = false) async {
+        guard let projects = db.loadProjectsIfAvailable() else { return }
+        let previous = Dictionary((preservingTasks ? workspaces : []).map { ($0.id, $0) },
+                                  uniquingKeysWith: { first, _ in first })
         
         // Convert to Workspace format (tasks will be populated from sessions)
         let workspacesList = projects.map { project in
@@ -58,7 +60,7 @@ extension AppState {
                 name: project.name,
                 path: project.path,
                 branch: project.branch,
-                tasks: [] // Will be populated from sessions
+                tasks: previous[project.id].flatMap { $0.path == project.path ? $0.tasks : nil } ?? []
             )
         }
         
@@ -138,24 +140,21 @@ extension AppState {
     /// Создать новый проект/workspace в БД
     @MainActor
     /// - Input: `id` — String, `name` — String, `path` — String, `gitRemote` — String?, `gitBranch` — String?
-    /// - Output: нет
-    /// - What: Создать новый проект/workspace в БД
-    /// - Dependencies: нет
-    package func createOrUpdateProject(id: String, name: String, path: String, gitRemote: String? = nil, gitBranch: String? = nil) {
-        db.upsertProject(
-            id: id,
-            name: name,
-            path: path,
-            gitRemote: gitRemote,
-            gitBranch: gitBranch
-        )
-        
-        // Reload projects
-        Task {
-            await loadProjectsFromDatabase()
+    /// - Output: whether the project can be selected in this window.
+    /// - What: publish the shared catalog only after a successful database write.
+    /// - Dependencies: DatabaseBridge.upsertProject.
+    @discardableResult
+    package func createOrUpdateProject(id: String, name: String, path: String,
+                                       gitRemote: String? = nil, gitBranch: String? = nil) -> Bool {
+        guard db.upsertProject(id: id, name: name, path: path, gitRemote: gitRemote, gitBranch: gitBranch) else {
+            shellActionNoticeTone = .error
+            shellActionNotice = L.t("Could not save the project. Try again.")
+            return false
         }
+        Task { [weak self] in await self?.loadProjectsFromDatabase(preservingTasks: true) }
+        return true
     }
-    
+
     /// Создать новую сессию в БД
     @MainActor
     /// - Input: `id` — String, `projectId` — String, `title` — String, `directory` — String, `branch` — String?

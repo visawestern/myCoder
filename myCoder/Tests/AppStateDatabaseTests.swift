@@ -123,7 +123,7 @@ struct AppStateDatabaseTests {
         let state = makeState()
         let root = try tempProjectRoot()
         defer { try? FileManager.default.removeItem(atPath: root.path) }
-        let workspace = state.addWorkspace(path: root.path)
+        let workspace = try #require(state.addWorkspace(path: root.path))
         // Standalone-чат, созданный ДО загрузки проектных сессий.
         state.createStandaloneSession(title: "Kept solo")
         // Проектная сессия в БД.
@@ -149,7 +149,7 @@ struct AppStateDatabaseTests {
             try? FileManager.default.removeItem(atPath: rootA.path)
             try? FileManager.default.removeItem(atPath: rootB.path)
         }
-        let wsA = state.addWorkspace(path: rootA.path)
+        let wsA = try #require(state.addWorkspace(path: rootA.path))
         state.addWorkspace(path: rootB.path)
         // Выбран проект B; грузим сессии A — переключатель не должен применить.
         DatabaseBridge.shared.createSession(
@@ -237,7 +237,7 @@ struct AppStateDatabaseTests {
         let state = makeState()
         let root = try tempProjectRoot()
         defer { try? FileManager.default.removeItem(atPath: root.path) }
-        let workspace = state.addWorkspace(path: root.path)
+        let workspace = try #require(state.addWorkspace(path: root.path))
 
         state.createSessionInDatabase(id: "made-1", projectId: workspace.path,
                                       title: "Made", directory: root.path)

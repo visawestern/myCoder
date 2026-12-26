@@ -18,6 +18,9 @@ extension MessageStore {
         var ids = unacknowledgedHistoryIDs(sessionID: sessionID)
         ids.formUnion(((feed?.messages ?? []) + (feed?.detachedStreaming ?? [])).lazy.filter(\.isStreaming).map(\.id))
         if let id = activeHistoryAssistantID(sessionID: sessionID) { ids.insert(id) }
+        if let activity = historyTurnPhases?.workspaceActivity {
+            ids.formUnion(activity.protectedAssistantIDs(in: sessionID))
+        }
         return ids
     }
 
@@ -45,8 +48,7 @@ extension MessageStore {
         dbBridge.persistInterruptedTurns(
             original: raw, repaired: messages, excluding: protectedIDs, sessionId: sessionID,
             mayRepair: { id in
-                activeHistoryAssistantID(sessionID: sessionID) != id
-                    && !unacknowledgedHistoryIDs(sessionID: sessionID).contains(id)
+                !protectedHistoryIDs(sessionID: sessionID).contains(id)
             }
         )
         return (messages, protectedIDs)

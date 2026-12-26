@@ -8,18 +8,11 @@ import Darwin
 @main
 struct MyCoderApp: App {
     @StateObject private var process = MyCoderAppProcess()
-    private var appState: AppState { process.appState }
     @NSApplicationDelegateAdaptor(MyCoderAppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        WindowGroup {
-            WorkspaceWindowHost(registry: appDelegate.windows, makeState: { appState }) { sceneState in
-                ContentView(loadInitialContent: { await process.loadWorkspaceContent(sceneState) })
-                    .onAppear { process.workspaceDidAppear(sceneState) }
-                    .frame(minWidth: 900, idealWidth: 1200, maxWidth: .infinity,
-                           minHeight: 600, idealHeight: 750, maxHeight: .infinity)
-                    .background(Color.mimo.background)
-            }
+        WindowGroup(id: WorkspaceScene.id) {
+            WorkspaceScene(process: process, registry: appDelegate.windows)
         }
         .defaultSize(width: 1200, height: 750)
         // Компактная строка заголовка без системной надписи: вкладки чатов живут
@@ -61,6 +54,7 @@ struct MyCoderApp: App {
                         .perform(.newTask, forKeyWindow: NSApp?.keyWindow)
                 }
                 .keyboardShortcut("n", modifiers: .command)
+                NewWorkspaceWindowButton()
             }
             CommandMenu(L.t(AppLocalizationKey.locFind)) {
                 Button(L.t(AppLocalizationKey.locSearchTasks)) {
@@ -123,10 +117,50 @@ struct MyCoderApp: App {
             if let state = appDelegate.windows.state(for: candidate) {
                 return state.workspaceSceneActionAdmission.allowsActiveBackend(for: candidate, state: state)
             }
-            if appState.workspaceSceneActionAdmission.hasWorkspaceAttachment(for: candidate) { return false }
+            if process.hasWorkspaceAttachment(for: candidate) { return false }
             current = candidate.sheetParent ?? candidate.parent
         }
         // A native non-workspace sheet keeps the old explicit responder fallback.
         return true
+    }
+}
+
+/// A stable restoration hint belongs to the window itself. The retained
+/// StateObject inside WorkspaceWindowHost creates one live owner per mount.
+@MainActor
+struct WorkspaceScene: View {
+    static let id = "workspace"
+    let process: MyCoderAppProcess
+    let registry: AppWindowRegistry
+    @SceneStorage("com.mycoder.workspace.scope") private var restorationID: String?
+
+    var body: some View {
+        let hint = restorationID
+        return WorkspaceWindowHost(registry: registry, makeState: {
+            process.makeWorkspaceState(restoring: hint)
+        }) { state in
+            ContentView(loadInitialContent: { await process.loadWorkspaceContent(state) })
+                .onAppear {
+                    restorationID = state.windowPersistence.restorationID
+                    process.workspaceDidAppear(state, registry: registry)
+                }
+                .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
+                    guard let window = note.object as? NSWindow,
+                          registry.state(for: window) === state else { return }
+                    process.workspaceDidBecomeKey(state)
+                }
+                .frame(minWidth: 900, idealWidth: 1200, maxWidth: .infinity,
+                       minHeight: 600, idealHeight: 750, maxHeight: .infinity)
+                .background(Color.mimo.background)
+        }
+    }
+}
+
+private struct NewWorkspaceWindowButton: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button(L.t("New window")) { openWindow(id: WorkspaceScene.id) }
+            .keyboardShortcut("n", modifiers: [.command, .shift])
     }
 }

@@ -24,18 +24,19 @@ extension ChatPanelView {
         queuedSince: TurnTimeline.QueueStart? = nil,
         retryTimeline: TurnTimeline? = nil
     ) async {
-        let gateSessionID = explicitSessionID
-            ?? retryPlan?.sessionID
-            ?? appState.selectedSession?.id
+        guard !Task.isCancelled else { return }
+        let gateSessionID = explicitSessionID ?? retryPlan?.sessionID ?? appState.selectedSession?.id
+        let activity = appState.environment.workspaceActivity
+        guard appState.canModifyWorkspaceChat(gateSessionID),
+              let reservation = activity.reserve(gateSessionID, for: appState.environment.turnPhases) else { return }
+        defer { activity.release(gateSessionID, token: reservation) }
         if AnswerQualityGate.userOrderedNoStop(in: text) {
             NoStopOrderStore.setOrdered(sessionID: gateSessionID ?? "")
         }
         let candidate = ChatCompletionCandidate()
         await ChatCompletionCandidate.$current.withValue(candidate) {
             await performDirectSend(
-                text: text,
-                files: files,
-                images: images,
+                text: text, files: files, images: images,
                 agentModeOverride: agentModeOverride,
                 retryCount: retryCount,
                 retryPlan: retryPlan,
@@ -49,6 +50,7 @@ extension ChatPanelView {
         // Цель в оркестраторе создаётся только по явному запросу в задаче
         // (owner report 2026-12-07): обычное задание цель не плодит. План
         // существующей активной цели при этом достраивается при пустом плане.
+        guard !Task.isCancelled else { return }
         await ensureOrchestratorGoal(sessionID: gateSessionID, request: text)
         // Одна цепочка продолжений на ход (оркестрация, 2026-12-15): если
         // приёмщик вернул работу на доработку, вложенный ход уже прошёл и
@@ -379,7 +381,7 @@ extension ChatPanelView {
                 context: appState.goalContext(for: sessionID)
             )
             _ = try? GoalStore.upsert(finalGoal, homeDirectory: home)
-            _ = GoalLauncher.launch(
+            _ = appState.environment.launchWorkspaceGoal(
                 goalID: finalGoal.id,
                 homeDirectory: home,
                 language: appState.appLanguage,

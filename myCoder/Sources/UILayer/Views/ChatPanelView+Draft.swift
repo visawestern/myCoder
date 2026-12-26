@@ -194,7 +194,7 @@ extension ChatPanelView {
     package func installComposerInputObserver() {
         guard composerInputObserverToken == nil else { return }
         composerInputObserverToken = NotificationCenter.default.addObserver(
-            forName: .composerInputRequested, object: nil, queue: .main
+            forName: .composerInputRequested, object: appState.environment, queue: .main
         ) { notification in
             handleComposerInput(notification)
         }

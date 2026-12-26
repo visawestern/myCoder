@@ -14,20 +14,30 @@ package struct ChatScrollPresentationCallbacks {
     package let sceneID: UUID?
     let owner: AnyObject
     let mountID: UUID
+    let hasWorkspaceBridge: Bool
+    package private(set) weak var workspaceBridge: ChatScrollBridge?
     private let handleReference: ChatScrollPresentationHandleReference?
     var hasExplicitHandle: Bool { handleReference != nil }
     var handle: PassiveChatScrollHandle? { handleReference?.value }
+    /// A vanished scoped presentation cannot silently become a process diagnostic.
+    @MainActor package var signalBridge: ChatScrollBridge? {
+        if hasExplicitHandle { return handle?.nativeBridge }
+        return hasWorkspaceBridge ? workspaceBridge : .shared
+    }
     let anchorJumper: (String, UnitPoint) -> Void
     let onScroll: (ChatScrollBridge.Snapshot) -> Void
     let onGeometryChange: () -> Void
 
     package init(sceneID: UUID?, owner: AnyObject, mountID: UUID, handle: PassiveChatScrollHandle? = nil,
+                 workspaceBridge: ChatScrollBridge? = nil,
                  anchorJumper: @escaping (String, UnitPoint) -> Void,
                  onScroll: @escaping (ChatScrollBridge.Snapshot) -> Void,
                  onGeometryChange: @escaping () -> Void) {
         self.sceneID = sceneID
         self.owner = owner
         self.mountID = mountID
+        self.hasWorkspaceBridge = workspaceBridge != nil
+        self.workspaceBridge = workspaceBridge
         self.handleReference = handle.map(ChatScrollPresentationHandleReference.init)
         self.anchorJumper = anchorJumper
         self.onScroll = onScroll
@@ -172,6 +182,8 @@ final class ChatScrollPresentationBindings {
               entry.probe === probe, entry.scroll === scroll, entry.isCurrent,
               entry.callbacks.sceneID == callbacks.sceneID, entry.callbacks.mountID == callbacks.mountID,
               entry.callbacks.hasExplicitHandle == callbacks.hasExplicitHandle,
+              entry.callbacks.hasWorkspaceBridge == callbacks.hasWorkspaceBridge,
+              entry.callbacks.workspaceBridge === callbacks.workspaceBridge,
               entry.callbacks.handle === callbacks.handle, entry.callbacks.owner === callbacks.owner else { return false }
         entry.callbacks = callbacks
         return true
@@ -329,6 +341,8 @@ extension ChatScrollBridge {
                             callbacks: ChatScrollPresentationCallbacks) -> Bool {
         if callbacks.hasExplicitHandle {
             guard callbacks.handle?.nativeBridge === self else { return false }
+        } else if callbacks.hasWorkspaceBridge, callbacks.workspaceBridge !== self {
+            return false
         }
         guard presentationBindings.register(lease: lease, claim: claim, probe: probe, scroll: scroll, callbacks: callbacks)
         else { return false }
@@ -345,6 +359,8 @@ extension ChatScrollBridge {
                             callbacks: ChatScrollPresentationCallbacks) -> Bool {
         if callbacks.hasExplicitHandle {
             guard callbacks.handle?.nativeBridge === self else { return false }
+        } else if callbacks.hasWorkspaceBridge, callbacks.workspaceBridge !== self {
+            return false
         }
         guard presentationBindings.update(lease: lease, probe: probe, scroll: scroll, callbacks: callbacks)
         else { return false }

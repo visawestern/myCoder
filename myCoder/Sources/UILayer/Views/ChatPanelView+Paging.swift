@@ -87,12 +87,12 @@ extension ChatPanelView {
     /// - Input: `snapshot` — ChatScrollBridge.Snapshot?
     /// - Output: нет
     /// - What: The user message the navigator should mark as current: resolved from the persistent row frames against the visible viewport band.
-    /// - Dependencies: `ChatScrollBridge`, `Snapshot`, `ChatScrollBridge.shared`, `CGRect`, `UserMessageIndexLogic.entries`, `ChatNavigatorLayoutLogic.resolvedCurrentUserMessageID`
+    /// - Dependencies: `ChatScrollBridge`, `Snapshot`, `chatScrollBridge`, `CGRect`, `UserMessageIndexLogic.entries`, `ChatNavigatorLayoutLogic.resolvedCurrentUserMessageID`
     package func updateCurrentVisibleUserMessage(snapshot: ChatScrollBridge.Snapshot? = nil) {
         // Идёт переход навигатора: строки по пути к цели не должны мигать
         // активными (C9). Цель уже назначена активной в момент клика.
         guard !scrollTracking.isCurrentMessageFrozen() else { return }
-        let current = snapshot ?? ChatScrollBridge.shared.currentSnapshot()
+        let current = snapshot ?? chatScrollBridge.currentSnapshot()
         guard current.viewportHeight > 0 else { return }
         // Кадры строк — в content-пространстве, поэтому видимая область —
         // это просто [offsetY, offsetY + viewportHeight].
@@ -162,7 +162,7 @@ extension ChatPanelView {
     /// - Input: `messageID` — String, `proxy` — ScrollViewProxy
     /// - Output: нет
     /// - What: Scroll to one message without animation and mark it active immediately.
-    /// - Dependencies: `ScrollViewProxy`, `DispatchQueue.main`, `ChatScrollBridge.shared`, `ChatNavigatorLayoutLogic.isFrameVisible`
+    /// - Dependencies: `ScrollViewProxy`, `DispatchQueue.main`, `chatScrollBridge`, `ChatNavigatorLayoutLogic.isFrameVisible`
     package func revealNavigatorMessage(_ messageID: String, proxy: ScrollViewProxy,
                                          presentationTicket: PassiveStructuralPanelRuntime.NavigationAuthority? = nil) {
         guard structuralNavigationStillPublished(presentationTicket) else { return }
@@ -186,7 +186,7 @@ extension ChatPanelView {
         // поэтому поздний повтор никогда не тащит читателя обратно.
         for delay in [0.15, 0.4] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                let snapshot = ChatScrollBridge.shared.currentSnapshot()
+                let snapshot = chatScrollBridge.currentSnapshot()
                 guard !ChatNavigatorLayoutLogic.isFrameVisible(
                     chatRowFrames[messageID],
                     offsetY: snapshot.offsetY,

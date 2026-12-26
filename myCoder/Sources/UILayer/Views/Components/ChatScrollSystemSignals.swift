@@ -7,14 +7,17 @@ import SwiftUI
 package struct ChatScrollSystemSignals: ViewModifier {
     @Binding package var viewportHeight: CGFloat
     @Environment(\.displayScale) private var displayScale
+    private let bridge: ChatScrollBridge?
     private let allowsInitialTailPlacement: Bool
     private let onUserScroll: (() -> Void)?
     private let onUserScrollSettled: (() -> Void)?
     @State private var consumedInitialAnchor: Bool
 
     package init(viewportHeight: Binding<CGFloat>, allowsInitialTailPlacement: Bool = true,
+                 presentation: ChatScrollPresentationCallbacks? = nil,
                  priorNativeTailEligible: Bool = true, onUserScroll: (() -> Void)? = nil,
                  onUserScrollSettled: (() -> Void)? = nil) {
+        self.bridge = presentation == nil ? .shared : presentation?.signalBridge
         _viewportHeight = viewportHeight
         self.allowsInitialTailPlacement = allowsInitialTailPlacement
         self.onUserScroll = onUserScroll
@@ -93,7 +96,7 @@ package struct ChatScrollSystemSignals: ViewModifier {
         if ChatScrollLogic.isUserDrivenPhase(newPhase) {
             if !consumedInitialAnchor { consumedInitialAnchor = true }
             onUserScroll?()
-            ChatScrollBridge.shared.noteUserScrollIntent()
+            bridge?.noteUserScrollIntent()
         } else if Self.shouldNotifyUserScrollSettled(from: oldPhase, to: newPhase) {
             onUserScrollSettled?()
         }

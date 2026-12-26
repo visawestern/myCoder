@@ -50,6 +50,7 @@ package final class CEOModeController: ObservableObject {
     package static let critiqueHeader = "Critique (no solution hints):"
 
     @Published package private(set) var snapshot = CEOModeSnapshot()
+    weak var workspaceState: AppState?
     package var ports: Ports
     private var epoch = 0
     private var runGeneration: Int?
@@ -155,7 +156,7 @@ package final class CEOModeController: ObservableObject {
         guard run.generation == epoch, runGeneration == run.generation else { return }
         if run.applyGoals {
             for goal in CEOGoalDeriver.goals(for: snapshot.plan) {
-                try? await (ports.applyGoal ?? Self.applyGoalDefault)(goal)
+                try? await (ports.applyGoal ?? self.applyGoalDefault)(goal)
                 guard run.generation == epoch else { return }
             }
         }
@@ -178,7 +179,7 @@ package final class CEOModeController: ObservableObject {
         guard let id = snapshot.currentModuleID,
               let chatID = snapshot.chats[id] else { return }
         let generation = epoch
-        _ = try await (ports.sendTask ?? Self.sendTaskDefault)(chatID, text)
+        _ = try await (ports.sendTask ?? self.sendTaskDefault)(chatID, text)
         guard generation == epoch else { return }
         snapshot.critiques[id, default: []].append("customer: \(text)")
         save()
@@ -269,11 +270,11 @@ package final class CEOModeController: ObservableObject {
     private func openMissingChats(_ generation: Int) async throws -> Bool {
         let missing = orderedModules().filter { snapshot.chats[$0.id] == nil }
         guard !missing.isEmpty else { return true }
-        _ = await (ports.selectProject ?? Self.selectProjectDefault)(snapshot.projectPath)
+        _ = await (ports.selectProject ?? self.selectProjectDefault)(snapshot.projectPath)
         guard generation == epoch else { return false }
         for module in missing {
             let title = "CEO · \(module.id) · \(module.title)"
-            let chatID = try await (ports.openChat ?? Self.openChatDefault)(title)
+            let chatID = try await (ports.openChat ?? self.openChatDefault)(title)
             guard generation == epoch else { return false }
             snapshot.chats[module.id] = chatID
             save()
@@ -324,7 +325,7 @@ package final class CEOModeController: ObservableObject {
             let message = Self.iterationMessage(module, critique: pendingCritique(for: module.id))
             let answer: String
             do {
-                answer = try await (ports.sendTask ?? Self.sendTaskDefault)(chatID, message)
+                answer = try await (ports.sendTask ?? self.sendTaskDefault)(chatID, message)
             } catch {
                 guard generation == epoch else { return }
                 interrupt(moduleID: module.id, error: error)

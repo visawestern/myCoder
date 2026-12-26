@@ -32,11 +32,12 @@ extension AppActionRouter {
                    appState: AppState,
                    params: [String: Any] = [:]) throws -> [String: Any] {
         let context = goalContext(appState: appState, params: params)
+        try appState.requireWritableGoalChat(context.chatID)
         let outcome = try GoalService.apply(
             command,
             homeDirectory: Self.homeDirectory,
             language: appState.appLanguage,
-            context: context
+            context: context, validateTarget: appState.requireWritableGoalChat
         )
         // Создание цели сразу запускает её (директива 2026-11-13):
         // start/resume/создание отправляют полный промпт цели в чат через
@@ -54,7 +55,7 @@ extension AppActionRouter {
             launchedGoalID = nil
         }
         if let launchedGoalID {
-            _ = GoalLauncher.launch(
+            _ = appState.environment.launchWorkspaceGoal(
                 goalID: launchedGoalID,
                 homeDirectory: Self.homeDirectory,
                 language: appState.appLanguage,
@@ -77,7 +78,7 @@ extension AppActionRouter {
             sessionDirectory: session?.directory,
             selectedWorkspacePath: appState.selectedWorkspace?.path
         )
-        if let chatID = params["chatID"] as? String {
+        if let chatID = (params["chatID"] ?? params["chatId"]) as? String {
             let trimmed = chatID.trimmingCharacters(in: .whitespacesAndNewlines)
             context.chatID = trimmed.isEmpty ? nil : trimmed
         }

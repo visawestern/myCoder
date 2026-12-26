@@ -147,7 +147,10 @@ package struct NewProjectSheet: View {
         switch result {
         case .valid(let name, let path):
             validationError = nil
-            appState.createNewProject(name: name, path: path)
+            guard appState.createNewProject(name: name, path: path) != nil else {
+                validationError = L.t("Could not save the project. Try again.")
+                return
+            }
             // Новый проект сразу получает вкладку: чат или визард.
             appState.openNewProjectTab(path: path, mode: appState.projectCreationMode)
             dismiss()

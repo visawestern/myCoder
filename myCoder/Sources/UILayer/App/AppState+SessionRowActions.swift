@@ -43,7 +43,7 @@ extension AppState {
     /// - What: Hard-delete a chat from the sidebar. Dependent rows (messages, parts, tool calls) are removed explicitly in the DB; the in-memory list is updated only after a successful delete.
     /// - Dependencies: `ModelRouteJournalStore`, `ModelRoutingStore`, `ProjectTodoStore.dropSessionTable`
     package func deleteSessionInDatabaseUI(id: String) {
-        guard db.deleteSession(id: id) else { return }
+        guard canModifyWorkspaceChat(id), db.deleteSession(id: id) else { return }
         // The sidebar tree renders its own caches, so removing the chat from
         // `sessions` alone left a dead row that opened an empty chat.
         removeSessionFromInMemoryState(id: id)

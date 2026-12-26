@@ -19,9 +19,9 @@ extension CEOModeController {
     /// - Output: Bool
     /// - What: Выбирает проект задачи, если он открыт; иначе чат создаётся в текущем.
     /// - Dependencies: нет
-    static func selectProjectDefault(_ projectPath: String) async -> Bool {
-        guard let state = __myCoderAppState,
-              let target = workspace(matching: projectPath, in: state.workspaces) else { return false }
+    func selectProjectDefault(_ projectPath: String) async -> Bool {
+        guard let state = workspaceState,
+              let target = Self.workspace(matching: projectPath, in: state.workspaces) else { return false }
         if state.selectedWorkspace?.id != target.id {
             state.selectWorkspace(target)
         }
@@ -32,10 +32,10 @@ extension CEOModeController {
     ///
     /// - Input: title — заголовок нового чата.
     /// - Output: String — id созданного чата; бросает AppActionError.failed.
-    /// - What: Берёт глобальный AppState; без него или если чат не создан — ошибка. Иначе вызывает createLocalSessionForSend.
-    /// - Dependencies: __myCoderAppState, AppState.createLocalSessionForSend(title:)
-    static func openChatDefault(_ title: String) async throws -> String {
-        guard let state = __myCoderAppState else {
+    /// - What: Берёт AppState своего окна; без него или если чат не создан — ошибка. Иначе вызывает createLocalSessionForSend.
+    /// - Dependencies: workspaceState, AppState.createLocalSessionForSend(title:)
+    func openChatDefault(_ title: String) async throws -> String {
+        guard let state = workspaceState else {
             throw AppActionError.failed("app not ready: cannot open CEO chat")
         }
         guard let id = state.createLocalSessionForSend(title: title) else {
@@ -49,16 +49,22 @@ extension CEOModeController {
     /// - Input: chatID — id чата; text — текст сообщения.
     /// - Output: String — текст нового ответа ассистента; бросает ошибку по таймауту (180 с).
     /// - What: Через awaitFreshAnswer публикует .apiSendRequested с message и chatId и опрашивает БД каждые 1,5 с, пока не появится завершённый ответ ассистента.
-    /// - Dependencies: NotificationCenter, DatabaseBridge.shared.loadMessages, awaitFreshAnswer
-    static func sendTaskDefault(_ chatID: String, _ text: String) async throws -> String {
-        try await awaitFreshAnswer(
+    /// - Dependencies: NotificationCenter, state.databaseBridge.loadMessages, awaitFreshAnswer
+    func sendTaskDefault(_ chatID: String, _ text: String) async throws -> String {
+        guard let state = workspaceState else {
+            throw AppActionError.failed("app not ready: cannot send CEO task")
+        }
+        guard !state.environment.isBusyInAnotherWindow(chatID) else {
+            throw AppActionError.failed(L.t("This chat is running in another window"))
+        }
+        return try await Self.awaitFreshAnswer(
             post: {
                 NotificationCenter.default.post(
                     name: .apiSendRequested,
-                    object: nil,
-                    userInfo: ["message": text, "chatId": chatID])
+                    object: state.environment,
+                    userInfo: ["message": text, "chatId": chatID, "dispatchClaim": APISendClaim(state)])
             },
-            load: { DatabaseBridge.shared.loadMessages(sessionId: chatID) },
+            load: { state.databaseBridge.loadMessages(sessionId: chatID) },
             timeout: 180,
             pollNanoseconds: 1_500_000_000)
     }
@@ -68,12 +74,12 @@ extension CEOModeController {
     /// - Input: goal — цель, выведенная из плана.
     /// - Output: нет; бросает ошибку GoalService.
     /// - What: Вызывает GoalService.apply(.create) с заголовком цели, домашним каталогом роутера и языком приложения (по умолчанию английский).
-    /// - Dependencies: GoalService, AppActionRouter.homeDirectory, __myCoderAppState
-    static func applyGoalDefault(_ goal: CEOGoal) async throws {
+    /// - Dependencies: GoalService, AppActionRouter.homeDirectory, workspaceState
+    func applyGoalDefault(_ goal: CEOGoal) async throws {
         _ = try GoalService.apply(
             .create(title: goal.title),
             homeDirectory: AppActionRouter.homeDirectory,
-            language: __myCoderAppState?.appLanguage ?? .english)
+            language: workspaceState?.appLanguage ?? .english)
     }
 
     /// Возвращает URL файла снапшота режима CEO.

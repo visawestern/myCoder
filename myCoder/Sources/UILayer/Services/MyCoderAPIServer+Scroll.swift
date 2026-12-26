@@ -2,7 +2,15 @@ import Foundation
 
 import MyCoderCore
 import MyCoderStorage
+import MyCoderServices
+
 extension MyCoderAPIServer {
+    /// Only an unbound diagnostic fixture may use the process scanner.
+    @MainActor private var selectedScrollBridge: ChatScrollBridge? {
+        if let state = currentAppState() { return state.environment.chatScrollBridge }
+        return appStateProvider == nil ? .shared : nil
+    }
+
     // MARK: - Scroll API
 
     /// GET /api/scroll — report the live chat scroll state: offset, content
@@ -17,8 +25,9 @@ extension MyCoderAPIServer {
         let sampleLimit = query.components(separatedBy: "&")
             .first(where: { $0.hasPrefix("samples=") })
             .flatMap { Int($0.dropFirst("samples=".count)) } ?? 0
-        let state = await Self.mainRead {
-            ChatScrollBridge.shared.state(
+        let state = await Self.mainRead { () -> [String: Any] in
+            guard let bridge = self.selectedScrollBridge else { return ["ok": false, "error": "No active window"] }
+            return bridge.state(
                 includeSamples: sampleLimit > 0,
                 sampleLimit: sampleLimit > 0 ? min(sampleLimit, 200) : 0
             )
@@ -47,6 +56,7 @@ extension MyCoderAPIServer {
         let action = json?["action"] as? String ?? ""
         let receivedAt = Date()
         let result = await Self.mainRead { () -> [String: Any] in
+            guard let bridge = self.selectedScrollBridge else { return ["ok": false, "error": "No active window"] }
             let taskStartedAt = Date()
             // diag дописывается к КАЖДОМУ ответу явно: прежний defer мутировал
             // локальную копию после вычисления `return result`, поэтому diag
@@ -73,19 +83,19 @@ extension MyCoderAPIServer {
                 guard let pixels = json?["pixels"] as? Double else {
                     return finish(["ok": false, "error": "pixels required (Double)"])
                 }
-                return finish(ChatScrollBridge.shared.scrollBy(
+                return finish(bridge.scrollBy(
                     pixels: CGFloat(pixels),
                     source: "api"
                 ))
             case "toTop":
-                return finish(ChatScrollBridge.shared.scrollToTop(source: "api"))
+                return finish(bridge.scrollToTop(source: "api"))
             case "toBottom":
-                return finish(ChatScrollBridge.shared.scrollToBottom(source: "api"))
+                return finish(bridge.scrollToBottom(source: "api"))
             case "toAnchor":
                 guard let anchor = json?["anchor"] as? String, !anchor.isEmpty else {
                     return finish(["ok": false, "error": "anchor required (messageId)"])
                 }
-                return finish(ChatScrollBridge.shared.scroll(toAnchor: anchor))
+                return finish(bridge.scroll(toAnchor: anchor))
             case "wheel":
                 guard let pixels = json?["pixels"] as? NSNumber else {
                     return finish(["ok": false, "error": "pixels required (Int)"])
@@ -93,7 +103,7 @@ extension MyCoderAPIServer {
                 let direction = json?["direction"] as? String ?? "down"
                 let times = (json?["times"] as? Int) ?? 20
                 let intervalMs = (json?["intervalMs"] as? Int) ?? 16
-                return finish(ChatScrollBridge.shared.postWheel(
+                return finish(bridge.postWheel(
                     pixels: pixels.int32Value,
                     times: times,
                     intervalMilliseconds: intervalMs,
@@ -105,13 +115,13 @@ extension MyCoderAPIServer {
                     return finish(["ok": false, "error": "x and y required (Numbers)"])
                 }
                 if action == "mouseMove" {
-                    return finish(ChatScrollBridge.shared.moveMouse(
+                    return finish(bridge.moveMouse(
                         axX: x.doubleValue, axY: y.doubleValue))
                 }
-                return finish(ChatScrollBridge.shared.clickMouse(
+                return finish(bridge.clickMouse(
                     axX: x.doubleValue, axY: y.doubleValue))
             case "debugHit":
-                return finish(ChatScrollBridge.shared.hitChain())
+                return finish(bridge.hitChain())
             default:
                 return finish(["ok": false, "error": "unknown action \(action)"])
             }

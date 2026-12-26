@@ -369,7 +369,7 @@ package struct WorkspaceDropdown: View {
         panel.allowsMultipleSelection = false
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
-            appState.addWorkspace(path: url.path)
+            guard appState.addWorkspace(path: url.path) != nil else { return }
             isPresented = false
         }
     }

@@ -23,7 +23,9 @@ extension AppActionRouter {
         let name = (params["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             ?? (path as NSString).lastPathComponent
         let mode = ProjectCreationMode(rawValue: (params["mode"] as? String) ?? "empty") ?? .empty
-        appState.createNewProject(name: name, path: path)
+        guard appState.createNewProject(name: name, path: path) != nil else {
+            throw AppActionError.failed("Could not save the project. Try again.")
+        }
         appState.openNewProjectTab(path: path, mode: mode)
         if mode == .wizard {
             _ = try appState.uiServices.specWizard.session(
@@ -70,12 +72,14 @@ extension AppActionRouter {
             appState.selectWorkspace(existing)
             return ["status": "opened", "workspace": workspaceRow(existing)]
         }
-        let workspace: Workspace
+        let opened: Workspace?
         if let name = params["name"] as? String, !name.isEmpty {
-            appState.createNewProject(name: name, path: path)
-            workspace = appState.selectedWorkspace ?? appState.addWorkspace(path: path)
+            opened = appState.createNewProject(name: name, path: path)
         } else {
-            workspace = appState.addWorkspace(path: path)
+            opened = appState.addWorkspace(path: path)
+        }
+        guard let workspace = opened else {
+            throw AppActionError.failed("Could not save the project. Try again.")
         }
         return ["status": "opened", "workspace": workspaceRow(workspace)]
     }

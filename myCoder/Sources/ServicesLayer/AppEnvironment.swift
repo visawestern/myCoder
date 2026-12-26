@@ -43,9 +43,11 @@ package final class AppEnvironment: Observable {
     // MARK: Ход и инструменты
 
     /// Черновики композера: очередь записи и кэш неудачных записей по чатам.
-    nonisolated package let drafts = ChatDraftWriter()
+    nonisolated package let drafts: ChatDraftWriter
     /// Архив промптов: импорт и отбор фрагментов для ходов.
-    nonisolated package let promptArchive = PromptArchiveService()
+    nonisolated package let promptArchive: PromptArchiveService
+    package let workspaceActivity: WorkspaceChatActivity
+    package let chatScrollBridge: ChatScrollBridge
 
     /// Живой журнал и история принадлежат этому окружению, а не процессу.
     nonisolated package let console: ChatConsole
@@ -101,7 +103,13 @@ package final class AppEnvironment: Observable {
     package init(completionSound: CompletionSoundPlayer? = nil, console: ChatConsole? = nil,
                  internalModelDefaults: UserDefaults = .standard, expectedTaskDatabase: DatabaseBridge = .shared,
                  markInterruptedTasks: Bool = false, codeGraph: CodeGraphAutoUpdater? = nil,
-                 providerAccount: AppProviderAccountScope? = nil) {
+                 providerAccount: AppProviderAccountScope? = nil,
+                 workspaceServices: WorkspaceSharedServices? = nil) {
+        let workspace = workspaceServices ?? WorkspaceSharedServices()
+        drafts = workspace.drafts
+        promptArchive = workspace.promptArchive
+        workspaceActivity = workspace.activity
+        chatScrollBridge = workspaceServices == nil ? .shared : .workspace()
         let account = providerAccount ?? AppProviderAccountScope(defaults: internalModelDefaults)
         self.console = console ?? ChatConsole(store: GenerationLogStore())
         let events = AppEventBus()
@@ -120,8 +128,8 @@ package final class AppEnvironment: Observable {
         quotaGate = account.quota
         modelCooldowns = account.cooldowns
         toolCallRepairStats = ToolCallRepairStats()
-        toolServices = ToolRuntimeServices()
-        self.codeGraph = codeGraph ?? CodeGraphAutoUpdater()
+        toolServices = ToolRuntimeServices(lsp: workspace.lsp, mcp: workspace.mcp)
+        self.codeGraph = codeGraph ?? workspace.codeGraph
         orchestratorQuestions = OrchestratorQuestionTracker()
         goalDispatcher = OrchestratorGoalDispatcher()
         let expectedTasks = ExpectedTaskStore(bridge: expectedTaskDatabase, markInterrupted: markInterruptedTasks)
@@ -129,6 +137,7 @@ package final class AppEnvironment: Observable {
         expectedTaskDispatcher = ExpectedTaskDispatcher(store: expectedTasks)
         worktreeWorkers = WorktreeWorkerCoordinator(tasks: expectedTasks)
         self.completionSound = completionSound ?? CompletionSoundPlayer()
+        workspaceActivity.register(turnPhases)
     }
 
     /// - Input: файловый приёмник в отдельном каталоге окружения.
