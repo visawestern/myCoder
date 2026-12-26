@@ -31,14 +31,62 @@ struct AppStateSessionOwnershipContinuationsTests {
                 }
             }
         }
-        state.selectSession(ChatSession(id: "b"))
+        var completed = 0
+        state.selectSession(ChatSession(id: "b"), afterStableSelection: { completed += 1 })
 
+        // The final ID may be b again, but the initiating selection no longer owns it.
+        #expect(completed == 0)
         let expected = reentry == "other" ? "c" : (reentry == "none" ? nil : "b")
         #expect(state.selectedSessionID == expected)
         // The selection entry point always fills this cache, even for an empty checklist.
         #expect(state.stepsBySessionID["b"] == nil)
         for _ in 0..<8 { await Task.yield() }
         #expect(try db.getAllSessionsAcrossProjects().first { $0.id == "b" }?.isArchived == true)
+    }
+
+    @Test("Only a genuine navigation completion grants the observation-only diagnostic")
+    func normalNavigationCompletesDiagnosticOnce() throws {
+        let (state, _) = try stateWithArchivedChat()
+        var selected: [WorkspaceSceneBackendVisit] = []
+        let original = state.workspaceSceneBackendVisit
+        state.selectSession(ChatSession(id: "b"), afterStableSelection: {
+            selected.append(state.workspaceSceneBackendVisit)
+        })
+        #expect(state.selectedSessionID == "b")
+        #expect(state.stepsBySessionID["b"]?.isEmpty == true)
+        #expect(state.workspaceSceneBackendVisit != original)
+        #expect(selected == [state.workspaceSceneBackendVisit])
+        state.selectSession(ChatSession(id: "b"), afterStableSelection: {
+            selected.append(state.workspaceSceneBackendVisit)
+        })
+        #expect(selected == [state.workspaceSceneBackendVisit])
+    }
+
+    @Test("Synchronous directory ABA leaves original selection effects intact but cannot seal a diagnostic")
+    func nestedDirectoryABARejectsDiagnosticCompletion() throws {
+        let (state, _) = try stateWithArchivedChat()
+        let target = try #require(state.sessions.first { $0.id == "b" })
+        let directory = target.directory
+        let initialVisit = state.workspaceSceneBackendVisit
+        let initialRevision = state.sessionRecords.selectionEpoch
+        withObservationTracking {
+            _ = state.selectedSessionID
+        } onChange: {
+            MainActor.assumeIsolated {
+                state.updateSessionRecord(id: "b") { $0.directory = directory + "/another-visit" }
+                state.updateSessionRecord(id: "b") { $0.directory = directory }
+            }
+        }
+        var completed = 0
+        state.selectSession(target, afterStableSelection: { completed += 1 })
+
+        #expect(state.selectedSessionID == "b")
+        #expect(state.selectedSession?.directory == directory)
+        #expect(state.sessionRecords.selectionEpoch == initialRevision &+ 1)
+        #expect(state.workspaceSceneBackendVisit.chatOwnershipEpoch == initialVisit.chatOwnershipEpoch &+ 3)
+        // The ordinary active selection still completed; only its diagnostic is denied.
+        #expect(state.stepsBySessionID["b"]?.isEmpty == true)
+        #expect(completed == 0)
     }
 
     @Test("An explicit same-ID selection still restores and unarchives its chat")

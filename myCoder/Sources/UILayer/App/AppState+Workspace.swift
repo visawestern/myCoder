@@ -90,6 +90,15 @@ extension AppState {
     ///   keeps the cached row and existing selection available for retry.
     /// - Dependencies: databaseBridge.sessionExistence, SessionSelectionGuardLogic.
     package func selectSession(_ session: ChatSession) {
+        selectSession(session, afterStableSelection: nil)
+    }
+
+    /// - Input: the same chat and an optional diagnostic completion.
+    /// - Output: the original action; observation only after this selection survives.
+    /// - What: an Observation callback can synchronously leave and return to the
+    ///   same chat. Never let a post-return ID comparison certify that different visit.
+    /// - Dependencies: original selection receipt and passive backend ownership epoch.
+    func selectSession(_ session: ChatSession, afterStableSelection: (() -> Void)?) {
         // A sidebar cache can outlive the chat it points at (deleted through
         // the API, another window, or an older build). Selecting such a row
         // used to open a permanently empty chat; drop the row instead.
@@ -125,6 +134,9 @@ extension AppState {
         // A synchronous Observation reader can navigate while the selection
         // signal is delivered. Only this exact revision may continue restoring
         // display and persistence for the selected chat.
+        // Project ownership is already set by the original selection path.
+        // Capture it before the chat write can synchronously notify readers.
+        let diagnosticProjectEpoch = afterStableSelection.map { _ in workspaceSceneProjectOwnershipEpoch }
         guard let receipt = selectSessionRecord(current), let selected = selectedSession else { return }
         // Чат визарда показывает свой незаконченный визард.
         presentSpecWizardIfWizardChat(selected)
@@ -151,6 +163,12 @@ extension AppState {
         Task { @MainActor [weak self] in
             guard let self, self.sessionRecords.isCurrent(receipt) else { return }
             try? self.databaseBridge.db.unarchiveSession(id: selectedID) // best-effort: it may have been deleted after selection.
+        }
+        if let afterStableSelection, let diagnosticProjectEpoch, receipt.changed,
+           sessionRecords.isCurrent(receipt),
+           workspaceSceneProjectOwnershipEpoch == diagnosticProjectEpoch,
+           sessionRecords.ownershipEpoch == receipt.ownershipEpoch {
+            afterStableSelection()
         }
     }
 

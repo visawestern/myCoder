@@ -197,7 +197,8 @@ extension ChatPanelView {
               scope.owner.chatID.utf8.elementsEqual(chatID.utf8),
               scope.projectRoot.utf8.elementsEqual(capture.projectRoot.utf8),
               scope.hydrationVisitID == messageStore.partsHydrationVisitID else { return nil }
-        return services.visibleProseOpeningTiming.bind(owner: scope.owner, projectRoot: scope.projectRoot)
+        return services.visibleProseOpeningTiming.bind(owner: scope.owner, projectRoot: scope.projectRoot,
+                                                       panel: workspacePanelVisibility)
     }
 
     /// Содержимое ленты: строки, индикатор генерации, якорь низа, пробник.

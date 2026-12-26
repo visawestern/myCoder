@@ -239,9 +239,11 @@ struct WorkspaceSidebarSceneAccess: DynamicProperty {
             guard let parent = workspace ?? (isStandalone ? appState.standaloneWorkspace : nil) else { return { false } }
             return local?.chatAction(session, workspace: parent) ?? { false }
         }
+        let receipt = appState.uiServices.visibleProseOpeningTiming.isEnabled
+            ? PassiveVisibleProseOpeningTiming.SceneReceipt(sceneID: sceneID, panel: panel) : nil
         return {
             guard self.activeAdmitted else { return false }
-            self.appState.selectSessionMeasuringVisibleProse(session)
+            self.appState.selectSessionMeasuringVisibleProse(session, scene: receipt)
             return true
         }
     }

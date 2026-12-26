@@ -18,6 +18,9 @@ final class SessionRecordsState {
     struct SelectionReceipt: Sendable {
         fileprivate let revision: UInt64
         let changed: Bool
+        // Diagnostic receipt only: unchanged active revision semantics. Capture
+        // the actual chat/directory ownership before notifying synchronous readers.
+        let ownershipEpoch: UInt64
     }
 
     @ObservationIgnored private var pending: Set<Projection> = []
@@ -102,7 +105,7 @@ final class SessionRecordsState {
     /// - Dependencies: loadedRows, selectedValue, notify.
     func select(_ session: ChatSession?) -> SelectionReceipt {
         guard session?.id != selectedValue?.id else {
-            return SelectionReceipt(revision: selectionRevision, changed: false)
+            return SelectionReceipt(revision: selectionRevision, changed: false, ownershipEpoch: ownershipRevision)
         }
         let previousOwner = ownershipIdentity
         let index = session.flatMap { chosen in
@@ -112,7 +115,7 @@ final class SessionRecordsState {
         unloadedSelection = index == nil ? session : nil
         selectionRevision &+= 1
         noteOwnershipChange(from: previousOwner)
-        let receipt = SelectionReceipt(revision: selectionRevision, changed: true)
+        let receipt = SelectionReceipt(revision: selectionRevision, changed: true, ownershipEpoch: ownershipRevision)
         notify([.identity, .selected])
         return receipt
     }

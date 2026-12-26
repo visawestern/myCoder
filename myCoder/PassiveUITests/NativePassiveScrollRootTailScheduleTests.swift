@@ -165,6 +165,7 @@ extension NativePassiveScrollRootOpeningTests {
         let total: Int
         let candidate: Bool
         let timing = PassiveVisibleProseOpeningTiming(enabled: true)
+        let timingScene: VisibleProseTimingFixture
         let ledger = PassiveChatRemountLedger()
         let anchor = PassiveEagerRevealAnchorController()
         let cache: WorkspaceRenderedRowsPresentation
@@ -209,6 +210,7 @@ extension NativePassiveScrollRootOpeningTests {
             store.markdownPrewarmCodeSettings = CodeDisplaySettings()
             self.db = db; self.bridge = bridge; self.store = store; self.root = root
             self.owner = owner; self.cache = cache
+            timingScene = .init(owner: owner, root: root.path)
             let handle = PassiveChatScrollHandle.scene(ownerID: owner.windowID)
             self.handle = handle
             self.tailProbe = tailMode.map { NativePassiveRootTailScheduleProbe(mode: $0, owner: owner, handle: handle) }
@@ -218,7 +220,7 @@ extension NativePassiveScrollRootOpeningTests {
         /// same real local tail read, not after fixture preparation or layout.
         func open() throws -> Opening {
             let started = ContinuousClock.now
-            try #require(timing.begin(chatID: owner.chatID, now: started) != nil)
+            try #require(timingScene.begin(timing, chatID: owner.chatID, now: started) != nil)
             store.currentSessionID = owner.chatID
             store.loadingSessionID = owner.chatID
             let openingID = UUID()
@@ -261,7 +263,7 @@ extension NativePassiveScrollRootOpeningTests {
                 presented = window.presentation(canonical: canonical, owner: owner)
                 stamp = .init(owner: owner, revision: window.revision, layoutRevision: revision, projectRoot: root.path)
             }
-            let ticket = try #require(timing.bind(owner: owner, projectRoot: root.path))
+            let ticket = try #require(timing.bind(owner: owner, projectRoot: root.path, panel: timingScene.panel))
             let result = Opening(started: started, raw: canonical, feed: presented, eager: eager, ticket: ticket, stamp: stamp)
             opening = result
             return result
@@ -269,7 +271,7 @@ extension NativePassiveScrollRootOpeningTests {
 
         func close() {
             tailProbe?.retire()
-            timing.cancel()
+            if let opening { timing.cancel(intentID: opening.ticket.intentID) }
             store.scheduleMarkdownPrewarm(for: [])
             store.renderedPrewarmTask?.cancel()
             store.cancelOpeningHistory()
