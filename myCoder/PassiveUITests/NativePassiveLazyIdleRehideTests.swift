@@ -25,8 +25,8 @@ private final class IdleRehideFixture {
     @ObservationIgnored let ledger: PassiveChatRemountLedger
     @ObservationIgnored var correctionProxyCount = 0
 
-    init(raw: [Message], chat: String, projectRoot: String) throws {
-        let owner = ChatTurnDisplayPolicy.Owner(windowID: UUID(), chatID: chat, displayGeneration: UUID())
+    init(raw: [Message], chat: String, projectRoot: String, sceneID: UUID = UUID()) throws {
+        let owner = ChatTurnDisplayPolicy.Owner(windowID: sceneID, chatID: chat, displayGeneration: UUID())
         let scope = PassiveLazyPrependRuntime.Scope(owner: owner, projectRoot: projectRoot, hydrationVisitID: UUID())
         let runtime = PassiveLazyPrependRuntime(), ledger = PassiveChatRemountLedger()
         let source = UUID()
@@ -106,6 +106,101 @@ private struct IdleRehideContent: SwiftUI.View {
     }
 }
 
+/// A manually seeded detached sibling of the real geometry fixture. It
+/// proves scoped derived eviction only when an exact native ack is supplied;
+/// it does not assert that shrinking a LazyVStack dismantles its views.
+@MainActor
+private final class IdleRehideDetachedProbe {
+    let pool = RenderedTextViewPool()
+    lazy var lease = pool.createSceneLease()
+    private lazy var scene = WorkspaceRenderedRowsPresentation(ownerID: lease.ownerID)
+    private let imagePaths = ChatImagePathExtractionCache(resolve: { _, _ in nil })
+    private let key = MarkdownAttributedStringBuilder.RenderKey(
+        text: "fictional lazy detached layout", fontSize: 14, textColorRGBA: 0xFFFFFFFF,
+        isLight: false, lightTheme: "GitHub Light", darkTheme: "GitHub Dark",
+        codeFontSize: 13, showLineNumbers: false, wrapLongLines: true, appTheme: .dark)
+    private weak var detachedTarget: PathClickTextView?
+    private weak var retainedSibling: PathClickTextView?
+    private weak var unpooledControl: PathClickTextView?
+    // Give Swift Testing only scalar lifetime checks. Capturing the native
+    // view itself in a #require/#expect expression can prolong its lifetime.
+    private var targetIsAlive: Bool { detachedTarget != nil }
+    private var siblingIsAlive: Bool { retainedSibling != nil }
+    private var unpooledIsAlive: Bool { unpooledControl != nil }
+    private var targetIsDetached: Bool {
+        guard let target = detachedTarget else { return false }
+        return target.superview == nil && target.window == nil
+    }
+
+    private func seedRow(_ row: Message, owner: ChatTurnDisplayPolicy.Owner,
+                         projectRoot: String, cutoff: ContinuousClock.Instant,
+                         trackTarget: Bool) {
+        let pair = RenderedMessageKey(sessionID: owner.chatID, pairIndex: 0)
+        _ = scene.row(for: row, at: pair, projectRoot: projectRoot, imagePaths: imagePaths)
+        let view = PathClickTextView()
+        pool.enqueue(view, key: key, authorization: lease.returnAuthorization, returnedAt: cutoff,
+                     rowReceipt: .init(display: owner, messageID: row.id))
+        if trackTarget {
+            detachedTarget = view
+        } else {
+            retainedSibling = view
+        }
+    }
+
+    func seed(_ fixture: IdleRehideFixture, removed: String, retained: String,
+              cutoff: ContinuousClock.Instant) throws {
+        let owner = fixture.baseScope.owner
+        let removedRow = try #require(fixture.raw.first(where: { $0.id == removed }))
+        let retainedRow = try #require(fixture.raw.first(where: { $0.id == retained }))
+        try #require(removedRow.role == .assistant)
+        autoreleasepool {
+            let unpooled = PathClickTextView()
+            unpooledControl = unpooled
+            seedRow(removedRow, owner: owner, projectRoot: fixture.baseScope.projectRoot,
+                    cutoff: cutoff, trackTarget: true)
+            seedRow(retainedRow, owner: owner, projectRoot: fixture.baseScope.projectRoot,
+                    cutoff: cutoff, trackTarget: false)
+        }
+        try #require(targetIsDetached && siblingIsAlive)
+        #expect(scene.store.occupancy(sessionID: owner.chatID).rows == 2)
+    }
+
+    func expectUnreleased(owner: ChatTurnDisplayPolicy.Owner, id: String) {
+        #expect(pool.occupancy(receipt: .init(display: owner, messageID: id)) == 1)
+        #expect(targetIsAlive && siblingIsAlive)
+        #expect(scene.store.occupancy(sessionID: owner.chatID).rows == 2)
+    }
+
+    func assertExplicitRelease(owner: ChatTurnDisplayPolicy.Owner, ids: [String], removed: String,
+                               retained: String, cutoff: ContinuousClock.Instant) {
+        let authorization = lease.returnAuthorization
+        let detached = autoreleasepool {
+            pool.releaseDetachedRows(display: owner, authorizedMessageIDs: Set(ids),
+                                     returnedAtOrBefore: cutoff, authorization: authorization)
+        }
+        #expect(detached.releasedViewCount == 1)
+        #expect(detached.scopedRows == [.init(display: owner, messageID: removed)])
+        #expect(scene.releaseDetachedRows(detached, expectedOwner: owner,
+                                          pool: pool, authorization: authorization) == 1)
+        #expect(scene.store.occupancy(sessionID: owner.chatID).rows == 1)
+        #expect(pool.occupancy(receipt: .init(display: owner, messageID: retained)) == 1)
+        let pair = RenderedMessageKey(sessionID: owner.chatID, pairIndex: 0)
+        #expect(scene.store.record(for: pair)?.rows[RenderedCacheID(retained)] != nil)
+    }
+
+    func assertReclaimedNativeLifetimes() async throws {
+        // AppKit may finalize a native view on a later main-actor turn.
+        // Isolate this bounded wait from the preceding geometry/epoch test.
+        let deadline = ContinuousClock.now + .seconds(4)
+        while (targetIsAlive || unpooledIsAlive), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(!unpooledIsAlive, "The never-pooled control must deallocate")
+        #expect(!targetIsAlive, "The released native view must actually deallocate")
+        #expect(siblingIsAlive, "The retained sibling must remain alive")
+    }
+}
+
 @MainActor
 extension NativePassiveEagerRevealControllerTests {
     @Test("Actual lazy resident reveal can be explicitly re-hidden at the exact bottom; pixel and remount veto old tickets")
@@ -130,7 +225,9 @@ extension NativePassiveEagerRevealControllerTests {
         let bridge = DatabaseBridge(db: db, projectHomeDirectory: root)
         let raw = bridge.loadMessageTail(sessionId: chat, take: ChatWindowLogic.initialTail)
         try #require(raw.count == 60 && raw.allSatisfy(\.isFinished) && bridge.messageCount(sessionId: chat) == 300)
-        let fixture = try IdleRehideFixture(raw: raw, chat: chat, projectRoot: root.path)
+        let detached = IdleRehideDetachedProbe()
+        let fixture = try IdleRehideFixture(raw: raw, chat: chat, projectRoot: root.path,
+                                           sceneID: detached.lease.ownerID)
         let firstMount = Mount(IdleRehideContent(fixture: fixture))
         var firstClosed = false
         ChatScrollBridge.shared.detach()
@@ -170,7 +267,8 @@ extension NativePassiveEagerRevealControllerTests {
         #expect(!fixture.runtime.registry.isAttached(sample: oldSample, ledger: fixture.ledger))
         #expect(!trim.mayPublish(id: stale, old: old, registry: fixture.runtime.registry, ledger: fixture.ledger))
         #expect(fixture.publication.displayedIDs == revealed.presentedIDs)
-        try await publishVerifiedRehide(fixture, current: revealed, candidate: candidate, trim: trim, mount: replacement)
+        try await publishVerifiedRehide(fixture, current: revealed, candidate: candidate,
+                                        trim: trim, mount: replacement, detached: detached)
         #expect(fixture.publication.rawIDs == raw.map(\.id) && fixture.publication.stamp.sourceRevision == fixture.sourceRevision)
         #expect(fixture.publication.displayedIDs == initial.presentedIDs && fixture.correctionProxyCount == 1)
         #expect(bridge.messageCount(sessionId: chat) == 300 && db.startupReadReceipt == generation)
@@ -407,21 +505,60 @@ extension NativePassiveEagerRevealControllerTests {
 
     private func publishVerifiedRehide(_ fixture: IdleRehideFixture, current: PassiveChatPresentationWindow,
                                        candidate: PassiveChatPresentationWindow, trim: PassiveLazyResidentTailTrim,
-                                       mount: Mount) async throws {
-        let old = fixture.publication
+                                       mount: Mount, detached: IdleRehideDetachedProbe) async throws {
+        let old = fixture.publication, owner = fixture.baseScope.owner
+        let expectedHidden = Array(old.displayedIDs.prefix(old.displayedIDs.count - candidate.presentedIDs.count))
+        let removed = try #require(expectedHidden.last)
+        let retained = try #require(candidate.presentedIDs.last)
+        let cutoff = ContinuousClock.now
+        try detached.seed(fixture, removed: removed, retained: retained, cutoff: cutoff)
+
+        let premature = try #require(trim.armIdleRehide(currentWindow: current, candidate: candidate, old: old,
+            registry: fixture.runtime.registry, ledger: fixture.ledger))
+        let denied = trim.acknowledgeIdleRehide(id: premature, new: old, registry: fixture.runtime.registry,
+                                               ledger: fixture.ledger)
+        #expect(denied.0 == .rejected && denied.1 == nil)
+        detached.expectUnreleased(owner: owner, id: removed)
+
+        let rehideDeadline = ContinuousClock.now + .milliseconds(650)
         let ticket = try #require(trim.armIdleRehide(currentWindow: current, candidate: candidate, old: old,
             registry: fixture.runtime.registry, ledger: fixture.ledger))
         try #require(trim.mayPublish(id: ticket, old: old, registry: fixture.runtime.registry, ledger: fixture.ledger))
         try fixture.publish(candidate)
         let last = try #require(fixture.publication.displayedIDs.last)
         _ = try await rehideSettled(fixture, mount: mount, rowID: last, phase: "rehide-body") { $0.rowVisible }
-        let accepted = trim.acknowledge(id: ticket, new: fixture.publication,
+        let accepted = trim.acknowledgeIdleRehide(id: ticket, new: fixture.publication,
             registry: fixture.runtime.registry, ledger: fixture.ledger)
-        try #require(accepted == .confirmed)
+        try #require(accepted.0 == .confirmed)
+        let acknowledgement = try #require(accepted.1)
+        let ids = try #require(acknowledgement.exactHiddenIDs(current: fixture.publication,
+            registry: fixture.runtime.registry, ledger: fixture.ledger))
+        try #require(ids == expectedHidden)
+        #expect(acknowledgement.exactHiddenIDs(current: old, registry: fixture.runtime.registry,
+                                               ledger: fixture.ledger) == nil)
+        #expect(acknowledgement.exactHiddenIDs(current: fixture.publication, registry: PassiveLazyRowRegistry(),
+                                               ledger: PassiveChatRemountLedger()) == nil)
         let confirmed = try #require(fixture.runtime.registry.sample(rowID: last,
             stamp: fixture.publication.stamp, ledger: fixture.ledger))
         #expect(confirmed.isAtPhysicalBottom)
-        #expect(trim.acknowledge(id: ticket, new: fixture.publication,
-            registry: fixture.runtime.registry, ledger: fixture.ledger) == .rejected)
+        let duplicate = trim.acknowledgeIdleRehide(id: ticket, new: fixture.publication,
+            registry: fixture.runtime.registry, ledger: fixture.ledger)
+        #expect(duplicate.0 == .rejected && duplicate.1 == nil)
+
+        detached.expectUnreleased(owner: owner, id: removed)
+        detached.assertExplicitRelease(owner: owner, ids: ids, removed: removed, retained: retained, cutoff: cutoff)
+        let scroll = try #require(scrolls(in: mount.host).first)
+        try move(scroll, from: confirmed.offsetY, to: confirmed.maxOffsetY - 1 / confirmed.scale)
+        let away = try #require(fixture.ledger.currentLazyViewport(lease: confirmed.lease))
+        try #require(!away.sample.isAtPhysicalBottom)
+        try move(scroll, from: away.sample.offsetY, to: confirmed.maxOffsetY)
+        let returned = try #require(fixture.ledger.currentLazyViewport(lease: confirmed.lease))
+        try #require(returned.sample.isAtPhysicalBottom)
+        // A deadline expiry must not masquerade as the one-pixel epoch veto.
+        let invalidated = acknowledgement.exactHiddenIDs(current: fixture.publication,
+            registry: fixture.runtime.registry, ledger: fixture.ledger)
+        try #require(ContinuousClock.now < rehideDeadline)
+        #expect(invalidated == nil)
+        try await detached.assertReclaimedNativeLifetimes()
     }
 }

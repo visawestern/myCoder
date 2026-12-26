@@ -9,6 +9,50 @@ import MyCoderServices
 package final class PassiveLazyResidentTailTrim {
     package enum Outcome: Equatable { case awaitingMarker, confirmed, rejected }
 
+    /// The exact rows removed from one genuinely acknowledged lazy body.
+    /// This is geometry metadata only, not storage, idle or pool authority.
+    @MainActor
+    package final class IdleRehideAcknowledgement {
+        private weak var registry: PassiveLazyRowRegistry?
+        private weak var ledger: PassiveChatRemountLedger?
+        private let publication: PassiveLazyPrependRuntime.Publication
+        private let sample: PassiveLazyNativeRowSample
+        private let viewportEpoch: UInt64
+        private let expiresAt: ContinuousClock.Instant
+        private let removedIDs: [String]
+
+        fileprivate init(publication: PassiveLazyPrependRuntime.Publication,
+                         sample: PassiveLazyNativeRowSample, viewportEpoch: UInt64,
+                         expiresAt: ContinuousClock.Instant, removedIDs: [String],
+                         registry: PassiveLazyRowRegistry, ledger: PassiveChatRemountLedger) {
+            self.publication = publication
+            self.sample = sample
+            self.viewportEpoch = viewportEpoch
+            self.expiresAt = expiresAt
+            self.removedIDs = removedIDs
+            self.registry = registry
+            self.ledger = ledger
+        }
+
+        /// - Input: current native body, row registry and document ledger.
+        /// - Output: byte-exact removed IDs only while this same local geometry is still current.
+        /// - What: reject stale, foreign, remounted or moved-away-and-back readers. This
+        ///   proves neither actual TextKit detachment nor current store protection/idle policy.
+        /// - Dependencies: same weak local owners, exact content publication and geometric epoch.
+        package func exactHiddenIDs(current: PassiveLazyPrependRuntime.Publication,
+                                    registry: PassiveLazyRowRegistry, ledger: PassiveChatRemountLedger) -> [String]? {
+            guard self.registry === registry, self.ledger === ledger, ContinuousClock.now < expiresAt,
+                  current.stamp == publication.stamp, current.structuralRevision == publication.structuralRevision,
+                  PassiveLazyResidentTailTrim.exact(current.rawIDs, publication.rawIDs),
+                  PassiveLazyResidentTailTrim.exact(current.displayedIDs, publication.displayedIDs),
+                  let fresh = registry.sample(rowID: sample.rowID, stamp: current.stamp, ledger: ledger),
+                  fresh == sample, fresh.isAtPhysicalBottom,
+                  let viewport = ledger.currentLazyViewport(lease: fresh.lease),
+                  viewport.epoch == viewportEpoch, viewport.sample.isAtPhysicalBottom else { return nil }
+            return removedIDs
+        }
+    }
+
     private struct Reservation {
         let id: UUID
         let old: PassiveLazyPrependRuntime.Publication
@@ -152,6 +196,32 @@ package final class PassiveLazyResidentTailTrim {
         guard let confirmed = registry.sample(rowID: pending.anchor.rowID, stamp: new.stamp, ledger: ledger),
               Self.sameAttachment(confirmed, pending.anchor), confirmed.isAtPhysicalBottom else { return .rejected }
         return .confirmed
+    }
+
+    /// - Input: explicit idle re-hide reservation and the actual later native body.
+    /// - Output: native outcome and an exact geometry-only acknowledgement, if demonstrable.
+    /// - What: do not manufacture a release receipt for initial trim, prepublication, or
+    ///   an unmeasured/foreign/stale native body. Never touch either cache or canonical rows.
+    /// - Dependencies: exclusive native acknowledgement and actual post-correction viewport.
+    package func acknowledgeIdleRehide(
+        id: UUID, new: PassiveLazyPrependRuntime.Publication,
+        registry: PassiveLazyRowRegistry, ledger: PassiveChatRemountLedger
+    ) -> (Outcome, IdleRehideAcknowledgement?) {
+        guard let pending = reservation, pending.id == id, pending.idleRevision != nil else {
+            return (.rejected, nil)
+        }
+        let outcome = acknowledge(id: id, new: new, registry: registry, ledger: ledger)
+        guard outcome == .confirmed,
+              let sample = registry.sample(rowID: pending.anchor.rowID, stamp: new.stamp, ledger: ledger),
+              sample.isAtPhysicalBottom,
+              let viewport = ledger.currentLazyViewport(lease: sample.lease),
+              viewport.sample.isAtPhysicalBottom, viewport.sample.mapping == sample.mapping,
+              viewport.sample.offsetY == sample.offsetY, viewport.sample.maxOffsetY == sample.maxOffsetY,
+              viewport.sample.scale == sample.scale else { return (outcome, nil) }
+        let removed = pending.old.displayedIDs.prefix(pending.old.displayedIDs.count - new.displayedIDs.count)
+        return (outcome, .init(publication: new, sample: sample, viewportEpoch: viewport.epoch,
+                               expiresAt: pending.deadline, removedIDs: Array(removed),
+                               registry: registry, ledger: ledger))
     }
 
     /// - Input: exact reservation ID, from owner-local cancellation/deadline.
