@@ -49,7 +49,11 @@ package struct PassiveRecordedFileJournal: Equatable, Sendable {
         package let id: Int64
         package let operation: Operation
         package let displayPath: String
+        /// The journal entry's creation second, not proven file-mutation time.
         package let recordedUTC: String?
+        /// Literal can_undo integer (0/1) in this captured database read only.
+        /// Not current rollback availability, permission or evidence of success.
+        package let storedUndoFlag: Bool?
         /// Only an actually existing same-session message association.
         package let messageID: String?
         /// The existing source row's metadata, not an attributed file-operation actor.
@@ -57,11 +61,13 @@ package struct PassiveRecordedFileJournal: Equatable, Sendable {
         package let sourceMessageUTC: String?
 
         package init(id: Int64, operation: Operation, displayPath: String, recordedUTC: String?,
-                     messageID: String?, sourceRole: SourceRole? = nil, sourceMessageUTC: String? = nil) {
+                     messageID: String?, sourceRole: SourceRole? = nil, sourceMessageUTC: String? = nil,
+                     storedUndoFlag: Bool? = nil) {
             self.id = id
             self.operation = operation
             self.displayPath = displayPath
             self.recordedUTC = recordedUTC
+            self.storedUndoFlag = storedUndoFlag
             self.messageID = messageID
             self.sourceRole = messageID == nil ? nil : sourceRole
             self.sourceMessageUTC = messageID == nil ? nil : sourceMessageUTC
@@ -132,6 +138,7 @@ extension DatabaseManager {
         let displayPath: String
         let recordedUTC: String?
         let candidateMessageID: String?
+        let storedUndoFlag: Bool?
     }
 
     /// Metadata from the exact source message in the same captured transaction.
@@ -162,7 +169,7 @@ extension DatabaseManager {
                 return PassiveRecordedFileJournal.Row(id: entry.rowID, operation: entry.operation,
                     displayPath: entry.displayPath, recordedUTC: entry.recordedUTC,
                     messageID: messageID.map { SecretRedactor.redact($0) },
-                    sourceRole: source?.role, sourceMessageUTC: source?.utc)
+                    sourceRole: source?.role, sourceMessageUTC: source?.utc, storedUndoFlag: entry.storedUndoFlag)
             }
             result = .init(scope: scope, generation: expectedGeneration, rows: rows,
                 hasEarlierRecords: raw.count > 50, hasOmittedPaths: candidates.count < min(raw.count, 50))
@@ -200,7 +207,8 @@ extension DatabaseManager {
                    THEN CAST(target_path AS BLOB) END,
               created_at,
               CASE WHEN typeof(metadata) = 'text' AND length(CAST(metadata AS BLOB)) <= 4096
-                   THEN CAST(metadata AS BLOB) END
+                   THEN CAST(metadata AS BLOB) END,
+              CASE WHEN typeof(can_undo) = 'integer' AND can_undo IN (0, 1) THEN can_undo END
             FROM "\(table)" WHERE session_id = ? COLLATE BINARY
               AND typeof(action_type) = 'text' AND action_type COLLATE BINARY IN ('write_file', 'append_file', 'edit_file')
             ORDER BY created_at DESC, rowid DESC LIMIT 51
@@ -213,14 +221,19 @@ extension DatabaseManager {
     /// - What: no current path resolution; lexical relative name is historical text only.
     /// - Dependencies: strict path projection and bounded optional association.
     private static func journalCandidate(_ row: [Binding?], root: String) -> JournalCandidate? {
-        guard row.count == 5, let rowID = row[0] as? Int64,
+        guard row.count == 6, let rowID = row[0] as? Int64,
               let rawAction = strictJournalText(row[1]),
               let action = PassiveRecordedFileJournal.Operation(rawValue: rawAction),
               let path = strictJournalText(row[2]), let relative = journalRelativePath(path, root: root) else { return nil }
         let utc = (row[3] as? Int64).flatMap(journalUTC)
         let candidate = journalMessageID(strictJournalText(row[4]))
+        let storedUndoFlag: Bool? = switch row[5] as? Int64 {
+        case .some(0): false
+        case .some(1): true
+        default: nil
+        }
         return JournalCandidate(rowID: rowID, operation: action, displayPath: SecretRedactor.redact(relative),
-                                recordedUTC: utc, candidateMessageID: candidate)
+                                recordedUTC: utc, candidateMessageID: candidate, storedUndoFlag: storedUndoFlag)
     }
 
     /// - Input: bounded selected raw SQLite BLOB projected from a TEXT column.
@@ -250,7 +263,7 @@ extension DatabaseManager {
         return relative
     }
 
-    /// - Input: stored operation time in seconds. - Output: UTC or unknown.
+    /// - Input: stored creation time in seconds. - Output: UTC or unknown.
     /// - What: no invented current timestamp. - Dependencies: Foundation date formatter.
     private static func journalUTC(_ seconds: Int64) -> String? {
         guard (-62_135_596_800...253_402_300_799).contains(seconds) else { return nil }

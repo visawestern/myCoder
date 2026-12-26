@@ -56,6 +56,47 @@ struct PassiveRecordedFileJournalTests {
         #expect(try db.readPassiveRecordedFileJournal(scope: foreign, expectedGeneration: fixture.generation) == nil)
     }
 
+    @Test("Only stored integer undo markers are projected; no rollback or operation time is inferred")
+    func literalStoredUndoFlag() throws {
+        let fixture = try makeFixture()
+        let selected = try #require(scope(sessionA, rootA))
+        let table = ProjectTableNamespace.tableName(projectID: rootA, base: "undo_stack")
+        let values: [(name: String, stored: Binding, expected: Bool?)] = [
+            ("set", Int64(1), true), ("cleared", Int64(0), false),
+            ("negative", Int64(-1), nil), ("other-integer", Int64(2), nil),
+            ("real", Double(0.5), nil), ("text", "true", nil), ("blob", Blob(bytes: [0x31]), nil)
+        ]
+        for (index, value) in values.enumerated() {
+            let path = rootA + "/" + value.name
+            try insert(fixture.connection, root: rootA, session: sessionA, action: "edit_file",
+                       path: path, at: time + Int64(index))
+            try fixture.connection.run("UPDATE \"\(table)\" SET can_undo = ? WHERE target_path = ? COLLATE BINARY",
+                                       [value.stored, path])
+        }
+        try insert(fixture.connection, root: rootA, session: sessionB, action: "edit_file",
+                   path: rootA + "/foreign", at: time + 100)
+        // No snapshot is resolved, and this actual reader must work while SQLite
+        // explicitly forbids writes. A non-usable marker is not proof of undo success.
+        try fixture.connection.execute("PRAGMA query_only = ON")
+        let journal = try #require(try fixture.db.readPassiveRecordedFileJournal(
+            scope: selected, expectedGeneration: fixture.generation))
+        let rows = Dictionary(uniqueKeysWithValues: journal.rows.map { ($0.displayPath, $0) })
+        #expect(rows.count == values.count && rows["foreign"] == nil)
+        for value in values {
+            let row = try #require(rows[value.name])
+            #expect(row.storedUndoFlag == value.expected)
+            #expect(row.messageID == nil && row.sourceRole == nil)
+        }
+        #expect(rows["set"]?.recordedUTC == "2024-01-01T00:00:00Z")
+        #expect(rows["cleared"]?.recordedUTC == "2024-01-01T00:00:01Z")
+        let routes = RoutingJournalTimelinePresentation.chronologySnapshot(sessionID: sessionA, entries: [])
+        let timeline = try #require(PassiveRecordedChronology(journal: journal, routes: routes))
+        let ordered = values.map { value in rows[value.name] }.compactMap { $0 }
+        #expect(timeline.dated.map(\.record) == ordered.map(PassiveRecordedChronology.Record.fileOperation))
+        #expect(timeline.dated.map(\.utc) == ordered.map(\.recordedUTC))
+        #expect(!String(describing: journal).contains("PRIVATE-SNAPSHOT"))
+    }
+
     @Test("Existing source roles and UTC stay distinct from operation time; invalid source fields stay unknown")
     func sourceMetadataIsOnlyExistingMessageMetadata() throws {
         let fixture = try makeFixture()

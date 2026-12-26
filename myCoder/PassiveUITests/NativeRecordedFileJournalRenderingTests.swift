@@ -24,12 +24,12 @@ struct NativeRecordedFileJournalRenderingTests {
         let russian = RecordedFileJournalRowLabels(row: missing, language: .russian)
         #expect(english.operation == "Recorded file edit")
         #expect(english.path == "docs/example.md")
-        #expect(english.time == "Recorded operation time (UTC): Not recorded")
+        #expect(english.time == "Journal entry created (UTC): Not recorded")
         #expect(english.message == "Recorded same-chat message ID: Not recorded")
         #expect(english.sourceRole == "Existing stored source message role: Not recorded")
         #expect(english.sourceTime == "Existing stored source message time (UTC): Not recorded")
         #expect(russian.operation == "Записанная операция изменения файла")
-        #expect(russian.time == "Время записи операции (UTC): Не указано")
+        #expect(russian.time == "Время создания записи журнала (UTC): Не указано")
         #expect(russian.message == "Записанный ID сообщения этого чата: Не указано")
         #expect(russian.sourceRole == "Роль существующего сохранённого сообщения-источника: Не указано")
         #expect(russian.sourceTime == "Время существующего сохранённого сообщения-источника (UTC): Не указано")
@@ -37,6 +37,25 @@ struct NativeRecordedFileJournalRenderingTests {
         let known = RecordedFileJournalRowLabels(row: dated, language: .english)
         #expect(known.time.hasSuffix("2024-01-01T00:00:00Z"))
         #expect(known.message.hasSuffix("fictional-message"))
+    }
+
+    @Test("Stored undo flag is a captured database fact, with no inferred permission or outcome")
+    func localizedStoredUndoFlag() {
+        let values: [(flag: Bool?, en: String, ru: String)] = [
+            (true, "1 (set)", "1 (установлен)"), (false, "0 (not set)", "0 (не установлен)"),
+            (nil, "Not recorded", "Не указано")
+        ]
+        for value in values {
+            let projected = row(path: "src/fictional.swift", time: "2024-01-01T00:00:00Z",
+                                storedUndoFlag: value.flag)
+            let english = RecordedFileJournalRowLabels(row: projected, language: .english)
+            let russian = RecordedFileJournalRowLabels(row: projected, language: .russian)
+            #expect(english.undoFlag == "Stored undo flag at read (not current availability, permission or result): " + value.en)
+            #expect(russian.undoFlag ==
+                "Флаг отмены в записи при чтении (не текущая доступность, разрешение или результат): " + value.ru)
+            #expect(english.time == "Journal entry created (UTC): 2024-01-01T00:00:00Z")
+            #expect(russian.time == "Время создания записи журнала (UTC): 2024-01-01T00:00:00Z")
+        }
     }
 
     @Test("The source role and source UTC are separate from recorded file-operation metadata")
@@ -54,7 +73,7 @@ struct NativeRecordedFileJournalRenderingTests {
             let english = RecordedFileJournalRowLabels(row: projected, language: .english)
             let russian = RecordedFileJournalRowLabels(row: projected, language: .russian)
             #expect(english.operation == "Recorded file edit")
-            #expect(english.time == "Recorded operation time (UTC): 2024-01-01T00:02:00Z")
+            #expect(english.time == "Journal entry created (UTC): 2024-01-01T00:02:00Z")
             #expect(english.sourceTime == "Existing stored source message time (UTC): 2024-01-01T00:01:00Z")
             #expect(english.sourceRole == "Existing stored source message role: " + englishRole)
             #expect(russian.sourceRole == "Роль существующего сохранённого сообщения-источника: " + russianRole)
@@ -131,16 +150,16 @@ struct NativeRecordedFileJournalRenderingTests {
     @Test("The mounted real row has a bounded path preview and one-line message identity")
     func boundedRow() async throws {
         try requireSyntheticHost()
-        let short = row(path: "src/example.swift", message: "fixture")
+        let short = row(path: "src/example.swift", message: "fixture", storedUndoFlag: true)
         let fixture = Fixture(sample: .row(short))
         let mount = Mount(Content(fixture: fixture))
         defer { mount.close() }
         let initial = try await measure(fixture, mount: mount)
-        fixture.present(.row(row(path: String(repeating: "nested/", count: 120) + "file.swift", message: "fixture")))
+        fixture.present(.row(row(path: String(repeating: "nested/", count: 120) + "file.swift", message: "fixture", storedUndoFlag: true)))
         let longPath = try await measure(fixture, mount: mount)
         #expect(longPath.height > initial.height + 4)
         #expect(longPath.height < initial.height + 28, "The actual preview is limited to two path lines")
-        fixture.present(.row(row(path: "src/example.swift", message: String(repeating: "synthetic-id-", count: 80))))
+        fixture.present(.row(row(path: "src/example.swift", message: String(repeating: "synthetic-id-", count: 80), storedUndoFlag: true)))
         let longMessage = try await measure(fixture, mount: mount)
         #expect(abs(longMessage.height - initial.height) <= 1, "Message ID stays one line")
         fixture.present(.row(short))
@@ -173,8 +192,9 @@ struct NativeRecordedFileJournalRenderingTests {
     /// - Input: simple fictional metadata. - Output: one supplied passive row.
     /// - What: no database or source material. - Dependencies: value fixture.
     private func row(id: Int64 = 1, path: String, time: String? = nil,
-                     message: String? = nil) -> PassiveRecordedFileJournal.Row {
-        .init(id: id, operation: .edit, displayPath: path, recordedUTC: time, messageID: message)
+                     message: String? = nil, storedUndoFlag: Bool? = nil) -> PassiveRecordedFileJournal.Row {
+        .init(id: id, operation: .edit, displayPath: path, recordedUTC: time, messageID: message,
+              storedUndoFlag: storedUndoFlag)
     }
 
     private func requireSyntheticHost() throws {

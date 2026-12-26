@@ -57,6 +57,11 @@ extension LocalizationRuntime {
         "Recorded file append": "Записанная операция добавления в файл",
         "Recorded file edit": "Записанная операция изменения файла",
         "Recorded operation time (UTC)": "Время записи операции (UTC)",
+        "Journal entry created (UTC)": "Время создания записи журнала (UTC)",
+        "Stored undo flag at read (not current availability, permission or result)":
+            "Флаг отмены в записи при чтении (не текущая доступность, разрешение или результат)",
+        "1 (set)": "1 (установлен)",
+        "0 (not set)": "0 (не установлен)",
         "Recorded same-chat message ID": "Записанный ID сообщения этого чата",
         "Read stored memory for this chat": "Прочитать сохранённую память этого чата",
         "Stored memory unavailable for this chat": "Сохранённая память этого чата недоступна",

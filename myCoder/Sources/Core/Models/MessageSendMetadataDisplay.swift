@@ -78,6 +78,25 @@ package struct MessageSendMetadataDisplay {
         return LocalizationRuntime.t("Send metadata time (UTC)", language: language) + ": " + utcTime
     }
 
+    /// - Input: the exact optional recorded provider/model/variant text.
+    /// - Output: original nonblank text or nil for absent/whitespace-only text.
+    /// - What: use trimming only to classify visibility; never normalize an ID.
+    /// - Dependencies: Foundation whitespace and newline character set.
+    package static func nonblankRecordedText(_ value: String?) -> String? {
+        guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return value
+    }
+
+    /// - Input: a recorded textual parameter and explicit display language.
+    /// - Output: its original text, an explicitly recorded blank, or not recorded.
+    /// - What: preserve literal nonblank bytes and distinguish blank from absence.
+    /// - Dependencies: nonblankRecordedText and exact typed localization keys.
+    package static func recordedTextParameter(_ value: String?, language: AppLanguage) -> String {
+        guard let value else { return unknownParameter(language: language) }
+        return nonblankRecordedText(value)
+            ?? AppLocalization.string(.locSendParameterRecordedBlank, language: language)
+    }
+
     /// - Input: a recorded numeric parameter and explicit display language.
     /// - Output: its round-trippable finite decimal value, or unknown.
     /// - What: preserves a recorded zero and small values rather than rounding to two places.
@@ -97,8 +116,8 @@ package struct MessageSendMetadataDisplay {
     }
 
     /// - Input: explicit display language.
-    /// - Output: the label for an absent recorded numeric parameter.
-    /// - What: distinguishes unknown from a stored zero.
+    /// - Output: the label for an absent recorded parameter.
+    /// - What: distinguishes unknown from a stored zero or blank string.
     /// - Dependencies: the exact typed key in AppLocalization.
     private static func unknownParameter(language: AppLanguage) -> String {
         AppLocalization.string(.locSendParameterNotRecorded, language: language)

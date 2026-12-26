@@ -99,6 +99,8 @@ package struct MessageSendInfoFooterContent<Style: PrimitiveButtonStyle>: View {
 
     package var body: some View {
         let display = MessageSendMetadataDisplay(sentAt: info.sentAt)
+        let provider = MessageSendMetadataDisplay.nonblankRecordedText(info.providerID)
+        let model = MessageSendMetadataDisplay.nonblankRecordedText(info.modelID)
         HStack(spacing: 6) {
             Text(verbatim: display.recordedDate?.formatted(date: .omitted, time: .shortened)
                 ?? display.timeLabel(language: language))
@@ -107,11 +109,11 @@ package struct MessageSendInfoFooterContent<Style: PrimitiveButtonStyle>: View {
                 .lineLimit(1)
                 .help(Text(verbatim: display.timeLabel(language: language)))
 
-            if let provider = info.providerID, !provider.isEmpty {
+            if let provider {
                 chip(icon: "network", label: provider,
                      tooltip: MessageSendInfoFooterLocalization.providerTooltip(provider, language: language))
             }
-            if let model = info.modelID, !model.isEmpty {
+            if let model {
                 chip(icon: "cpu", label: model,
                      tooltip: MessageSendInfoFooterLocalization.modelTooltip(model, language: language))
             }
@@ -119,7 +121,7 @@ package struct MessageSendInfoFooterContent<Style: PrimitiveButtonStyle>: View {
                 let labels = MessageSendInfoFooterLocalization.parameterChip(language: language)
                 chip(icon: "slider.horizontal.3", label: labels.label, tooltip: labels.tooltip)
             }
-            if (info.providerID?.isEmpty ?? true), (info.modelID?.isEmpty ?? true), !isCustomized {
+            if provider == nil, model == nil, !isCustomized {
                 let details = LocalizationRuntime.t("Message details", language: language)
                 // Keep the sole details affordance readable; the timestamp
                 // may truncate in a narrow row and retains its exact help.
@@ -204,9 +206,14 @@ package struct MessageSendInfoCardContent: View {
 
     private var parameterRows: some View {
         Group {
-            row(AppLocalization.string(.locProvider, language: language), info.providerID ?? "—")
-            row(LocalizationRuntime.t("Model", language: language), info.modelID ?? "—")
-            if let variant = info.variant { row(LocalizationRuntime.t("Variant", language: language), variant) }
+            row(AppLocalization.string(.locProvider, language: language),
+                MessageSendMetadataDisplay.recordedTextParameter(info.providerID, language: language))
+            row(LocalizationRuntime.t("Model", language: language),
+                MessageSendMetadataDisplay.recordedTextParameter(info.modelID, language: language))
+            if let variant = info.variant {
+                row(LocalizationRuntime.t("Variant", language: language),
+                    MessageSendMetadataDisplay.recordedTextParameter(variant, language: language))
+            }
             row(AppLocalization.string(.locTemperature, language: language),
                 MessageSendMetadataDisplay.decimalParameter(info.temperature, language: language))
             row(AppLocalization.string(.locTopP, language: language),

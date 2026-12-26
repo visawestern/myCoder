@@ -38,7 +38,7 @@ struct MessageMetadataCodecTests {
         #expect(decoded.contextSummary == "Чат без проекта — контекста нет.")
     }
 
-    @Test("Stored SQLite message metadata retains timestamp-only, zero, absent and invalid recorded fields")
+    @Test("Stored SQLite metadata retains timestamp-only, blank and literal text, zero, absent and invalid fields")
     func storedSendInfoValuesRoundTrip() throws {
         let db = DatabaseManager.createInMemory()
         try #require(db.isInMemory && db.dbPath == ":memory:")
@@ -52,11 +52,16 @@ struct MessageMetadataCodecTests {
         let timestampOnly = MessageSendInfo(sentAt: date)
         let numbers = MessageSendInfo(temperature: 0, topP: 0.001, maxTokens: 0, sentAt: date)
         let invalidDate = MessageSendInfo(sentAt: Date(timeIntervalSince1970: 300_000_000_000))
+        let blankIDs = MessageSendInfo(modelID: "", providerID: " \t\n", variant: "\u{00A0}", sentAt: date)
+        let literalIDs = MessageSendInfo(modelID: "fixture/model-e\u{0301}:β ", providerID: " fixture/Рrovider:% ",
+            variant: " \u{00E9} ", sentAt: date)
         let expected: [(String, MessageSendInfo?, String?)] = [
             ("timestamp-only", timestampOnly, nil),
             ("recorded-numbers", numbers, "Synthetic recorded summary"),
             ("invalid-date", invalidDate, nil),
             ("no-metadata", nil, nil),
+            ("blank-ids", blankIDs, nil),
+            ("literal-ids", literalIDs, nil),
         ]
         for (id, info, summary) in expected {
             let metadata = MessageMetadataCodec.encode(sendInfo: info, contextSummary: summary)
@@ -84,11 +89,23 @@ struct MessageMetadataCodecTests {
         }
         let absent = try #require(MessageMetadataCodec.decode(rows[0].metadata).sendInfo)
         #expect(absent.sentAt == date && absent.temperature == nil && absent.topP == nil && absent.maxTokens == nil)
-        #expect(absent.providerID == nil && absent.modelID == nil)
+        #expect(absent.providerID == nil && absent.modelID == nil && absent.variant == nil)
         let recorded = try #require(MessageMetadataCodec.decode(rows[1].metadata).sendInfo)
         #expect(recorded.temperature == 0 && recorded.topP == 0.001 && recorded.maxTokens == 0)
         #expect(MessageMetadataCodec.decode(rows[2].metadata).sendInfo?.sentAt == invalidDate.sentAt)
         #expect(MessageMetadataCodec.decode(rows[3].metadata).sendInfo == nil)
+        for (index, original) in [(4, blankIDs), (5, literalIDs)] {
+            let decoded = try #require(MessageMetadataCodec.decode(rows[index].metadata).sendInfo)
+            let provider = try #require(decoded.providerID)
+            let model = try #require(decoded.modelID)
+            let variant = try #require(decoded.variant)
+            let originalProvider = try #require(original.providerID)
+            let originalModel = try #require(original.modelID)
+            let originalVariant = try #require(original.variant)
+            #expect(provider.utf8.elementsEqual(originalProvider.utf8))
+            #expect(model.utf8.elementsEqual(originalModel.utf8))
+            #expect(variant.utf8.elementsEqual(originalVariant.utf8))
+        }
         #expect(try db.getMessagesBySession(sessionId: other).map(\.id) == ["other-chat-row"])
     }
 

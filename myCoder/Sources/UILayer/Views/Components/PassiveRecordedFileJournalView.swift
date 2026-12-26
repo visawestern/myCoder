@@ -250,6 +250,7 @@ package struct RecordedFileJournalRowLabels: Equatable {
     package let operation: String
     package let path: String
     package let time: String
+    package let undoFlag: String
     package let message: String
     package let sourceRole: String
     package let sourceTime: String
@@ -264,7 +265,12 @@ package struct RecordedFileJournalRowLabels: Equatable {
         let unknown = LocalizationRuntime.t(AppLocalizationKey.locSkillCatalogNotRecorded.rawValue, language: language)
         operation = LocalizationRuntime.t(key, language: language)
         path = row.displayPath
-        time = LocalizationRuntime.t("Recorded operation time (UTC)", language: language) + ": " + (row.recordedUTC ?? unknown)
+        time = LocalizationRuntime.t("Journal entry created (UTC)", language: language) + ": " + (row.recordedUTC ?? unknown)
+        let flag = row.storedUndoFlag.map { value in
+            LocalizationRuntime.t(value ? "1 (set)" : "0 (not set)", language: language)
+        } ?? unknown
+        undoFlag = LocalizationRuntime.t("Stored undo flag at read (not current availability, permission or result)", language: language)
+            + ": " + flag
         message = LocalizationRuntime.t("Recorded same-chat message ID", language: language) + ": " + (row.messageID ?? unknown)
         let role: String
         switch row.sourceRole {
@@ -339,6 +345,10 @@ package struct RecordedFileJournalRow: View {
                 .help(Text(verbatim: labels.path))
             Text(verbatim: labels.time)
                 .foregroundColor(palette.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: labels.undoFlag)
+                .foregroundColor(palette.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
             Text(verbatim: labels.message)
                 .foregroundColor(palette.textMuted)
                 .lineLimit(1)

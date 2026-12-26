@@ -86,6 +86,40 @@ struct MessageSendMetadataDisplayTests {
         #expect(seen == Set(expected.keys))
     }
 
+    @Test("Absent, recorded blank and literal textual parameters remain distinct")
+    func textualParameterProvenance() throws {
+        let expected: [(AppLanguage, String, String)] = [
+            (.english, "Not recorded", "Recorded blank value"),
+            (.russian, "Не записано", "Записано пустое значение"),
+            (.spanish, "No registrado", "Valor vacío registrado"),
+            (.french, "Non enregistré", "Valeur vide enregistrée"),
+            (.german, "Nicht erfasst", "Leerer Wert erfasst"),
+            (.chineseSimplified, "未记录", "已记录空白值"),
+            (.japanese, "記録なし", "空白の値が記録されています"),
+            (.korean, "미기록", "빈 값이 기록됨"),
+            (.portuguese, "Não registado", "Valor vazio registado"),
+            (.arabic, "غير مسجل", "تم تسجيل قيمة فارغة")
+        ]
+        #expect(expected.map { $0.0 } == AppLanguage.allCases)
+        let blankValues = ["", " \t\n", "\u{00A0}", "\u{3000}\r"]
+        let literalValues = [" fixture/Рrovider:% ", "fixture/model-e\u{0301}:β ", " \u{00E9} "]
+        #expect(MessageSendMetadataDisplay.nonblankRecordedText(nil) == nil)
+        for (language, absent, recordedBlank) in expected {
+            #expect(MessageSendMetadataDisplay.recordedTextParameter(nil, language: language) == absent)
+            #expect(absent != recordedBlank)
+            for blank in blankValues {
+                #expect(MessageSendMetadataDisplay.nonblankRecordedText(blank) == nil)
+                #expect(MessageSendMetadataDisplay.recordedTextParameter(blank, language: language) == recordedBlank)
+            }
+            for literal in literalValues {
+                let value = try #require(MessageSendMetadataDisplay.nonblankRecordedText(literal))
+                #expect(value.utf8.elementsEqual(literal.utf8))
+                let displayed = MessageSendMetadataDisplay.recordedTextParameter(literal, language: language)
+                #expect(displayed.utf8.elementsEqual(literal.utf8))
+            }
+        }
+    }
+
     @Test("UTC and unknown labels are retained for every supported locale")
     func exactLocalizedMetadataLabels() throws {
         // Independent fully expanded user-facing labels, not the resolver.

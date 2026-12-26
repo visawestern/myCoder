@@ -517,12 +517,19 @@ extension NativePassiveEagerRevealControllerTests {
         stock.detach()
         defer { fixture.subscription?.cancel(); fixture.runtime.suspend(); stock.detach(); mount.close() }
         let tailID = try #require(rawIDs.last)
-        _ = try await settled(mount, rowID: tailID) { $0.rowVisible }
+        _ = try await settled(mount, rowID: tailID) { geometry in
+            guard geometry.rowVisible, let lease = fixture.ledger.activeLease,
+                  let native = fixture.ledger.currentLazyNativeScroll(lease: lease) else { return false }
+            return native.window === mount.window && native.documentView?.window === mount.window
+        }
         let scroll = try #require(scrolls(in: mount.host).first)
         let document = try #require(scroll.documentView)
+        let lease = try #require(fixture.ledger.activeLease)
         let revision = fixture.sourceRevision
         try #require(revision == capture.scope.sourceRevision)
-        try #require(scrolls(in: mount.host).count == 1)
+        try #require(scrolls(in: mount.host).count == 1
+            && document.window === mount.window
+            && fixture.ledger.currentLazyNativeScroll(lease: lease) === scroll)
 
         // Explicit fixture inspection obtains the actual adjacent prefix, not
         // the duplicate latest page and not an ordinary MessageStore prepend.
@@ -533,7 +540,8 @@ extension NativePassiveEagerRevealControllerTests {
         try #require(try capture.source.isCurrent(opening: opening, currentScope: capture.scope))
         prefix.rows = adjacent.page.rows
         let firstAdjacent = try #require(prefix.rows.first)
-        try await inspectMixedPrefixTop(firstAdjacent, scope: capture.scope, fixture: fixture, mount: mount, scroll: scroll)
+        try await inspectMixedPrefixTop(firstAdjacent, scope: capture.scope, fixture: fixture, mount: mount,
+                                       scroll: scroll, document: document, lease: lease)
 
         // Only after visiting that prefix, use its issued predecessor cursor.
         let olderCursor = try #require(adjacent.page.olderCursor)
@@ -543,7 +551,8 @@ extension NativePassiveEagerRevealControllerTests {
         try #require(try capture.source.isCurrent(opening: opening, currentScope: capture.scope))
         prefix.rows = oldest.rows + prefix.rows
         let first = try #require(prefix.rows.first)
-        try await inspectMixedPrefixTop(first, scope: capture.scope, fixture: fixture, mount: mount, scroll: scroll)
+        try await inspectMixedPrefixTop(first, scope: capture.scope, fixture: fixture, mount: mount,
+                                       scroll: scroll, document: document, lease: lease)
         let prefixIDs = prefix.rows.map(\.messageID)
         #expect(prefix.rows.map(\.index) == Array(0..<46))
         #expect((prefixIDs + rawIDs).map { Data($0.utf8) } == fixture.expected.map { Data($0.utf8) })
@@ -564,8 +573,10 @@ extension NativePassiveEagerRevealControllerTests {
         #expect(fixture.runtime.registry.sample(rowID: tailID,
             stamp: fixture.publication.stamp, ledger: fixture.ledger) != nil)
         #expect(prefix.explicitFixtureSeekCount == 1 && fixture.proxyCount == 0)
-        #expect(scrolls(in: mount.host).count == 1 && scrolls(in: mount.host).first === scroll
-            && scroll.documentView === document)
+        try #require(scrolls(in: mount.host).count == 1 && scrolls(in: mount.host).first === scroll
+            && scroll.documentView === document && document.window === mount.window
+            && fixture.ledger.activeLease == lease
+            && fixture.ledger.currentLazyNativeScroll(lease: lease) === scroll)
         let current = fixture.store.messages
         #expect(current.map(\.id) == rawIDs && current.map(\.content) == raw.map(\.content))
         #expect(current.map(\.role) == raw.map(\.role) && current.map(\.reasoning) == raw.map(\.reasoning))
@@ -587,7 +598,8 @@ extension NativePassiveEagerRevealControllerTests {
     /// no authority to restore a reader's anchor after production publication.
     private func inspectMixedPrefixTop(_ row: PassiveVisualHistoryRow, scope: PassiveVisualHistoryScope,
                                        fixture: LatestTenNativeFixture, mount: Mount,
-                                       scroll: NSScrollView) async throws {
+                                       scroll: NSScrollView, document: NSView,
+                                       lease: PassiveChatRemountLedger.Lease) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         let expected = PassiveVisualHistoryMountedRowIdentity(scope: scope, index: row.index,
                                                                messageID: Data(row.messageID.utf8))
@@ -595,8 +607,12 @@ extension NativePassiveEagerRevealControllerTests {
         while ContinuousClock.now < deadline {
             mount.host.layoutSubtreeIfNeeded()
             mount.window.displayIfNeeded()
-            if let lease = fixture.ledger.activeLease,
-               fixture.ledger.currentLazyNativeScroll(lease: lease) === scroll,
+            // The original attachment must survive prefix publication even
+            // while the lazy geometry settles. Never accept a replacement
+            // document or the same scroll object under a new marker lease.
+            try #require(scroll.documentView === document && document.window === mount.window
+                && fixture.ledger.activeLease == lease)
+            if fixture.ledger.currentLazyNativeScroll(lease: lease) === scroll,
                let viewport = fixture.ledger.currentLazyViewport(lease: lease) {
                 if viewport.sample.offsetY >= 1 / viewport.sample.scale {
                     try move(scroll, from: viewport.sample.offsetY, to: 0)
@@ -605,12 +621,16 @@ extension NativePassiveEagerRevealControllerTests {
                     let matches = mixedVisualMarkers(in: mount.host).filter { $0.identity == expected }
                     if matches.count == 1, let marker = matches.first,
                        marker.window === mount.window, marker.enclosingScrollView === scroll,
-                       let doc = scroll.documentView, marker.isDescendant(of: doc),
-                       !marker.isHiddenOrHasHiddenAncestor {
+                       marker.isDescendant(of: document), !marker.isHiddenOrHasHiddenAncestor {
                         let clip = scroll.contentView
                         let overlap = marker.convert(marker.bounds, to: clip).intersection(clip.bounds)
                         if !overlap.isNull && overlap.width > 0 && overlap.height > 0 {
-                            if consecutive { return }
+                            if consecutive {
+                                try #require(scrolls(in: mount.host).count == 1
+                                    && scrolls(in: mount.host).first === scroll
+                                    && fixture.ledger.activeLease == lease)
+                                return
+                            }
                             consecutive = true
                         } else { consecutive = false }
                     } else { consecutive = false }

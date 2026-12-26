@@ -8,7 +8,7 @@ import MyCoderUI
 
 @MainActor @Observable
 fileprivate final class MessageSendInfoDisclosureFixture {
-    let info = MessageSendInfo(sentAt: Date(timeIntervalSince1970: 300_000_000_000))
+    let info: MessageSendInfo
     let language: AppLanguage
     var width: CGFloat = 420
     var opened = false
@@ -16,10 +16,13 @@ fileprivate final class MessageSendInfoDisclosureFixture {
     var labelFrame: CGRect = .zero
     var height: CGFloat { size.height }
     @ObservationIgnored var detailsAction: PrimitiveButtonStyleConfiguration?
+    @ObservationIgnored var mountedButtons: Set<UUID> = []
     @ObservationIgnored var actionCount = 0
 
-    init(language: AppLanguage = .english) {
+    init(language: AppLanguage = .english,
+         info: MessageSendInfo = MessageSendInfo(sentAt: Date(timeIntervalSince1970: 300_000_000_000))) {
         self.language = language
+        self.info = info
     }
 }
 
@@ -57,6 +60,41 @@ struct NativeMessageSendInfoDisclosureTests {
         #expect(fixture.actionCount == 1)
         #expect(MessageSendMetadataDisplay.decimalParameter(fixture.info.temperature, language: .english) == "Not recorded")
         #expect(MessageSendMetadataDisplay.integerParameter(fixture.info.maxTokens, language: .english) == "Not recorded")
+    }
+
+    @Test("Blank recorded IDs keep one real visible detail action without invisible chips")
+    func blankIDsHaveOneReadableDetailAction() async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        try #require(!NSScreen.screens.isEmpty)
+        let cases: [(provider: String?, model: String?, variant: String?)] = [
+            (nil, nil, nil), (" \t\n", nil, nil), (nil, "\u{00A0}", nil),
+            (" \n", "\u{3000}", nil), ("", " \t", "\n")
+        ]
+        var baselineWidth: CGFloat?
+        for entry in cases {
+            let info = MessageSendInfo(modelID: entry.model, providerID: entry.provider,
+                variant: entry.variant, sentAt: Date(timeIntervalSince1970: 300_000_000_000))
+            let fixture = MessageSendInfoDisclosureFixture(info: info)
+            let mount = Mount(Probe(fixture: fixture))
+            defer {
+                fixture.detailsAction = nil
+                mount.close()
+            }
+            let frame = try await measuredLabel(mount, fixture: fixture, width: 420)
+            #expect(fixture.mountedButtons.count == 1)
+            #expect(frame.width > 24)
+            if entry.variant == nil {
+                if let baselineWidth { #expect(abs(frame.width - baselineWidth) <= 1) }
+                else { baselineWidth = frame.width }
+            }
+            let closed = fixture.height
+            let action = try #require(fixture.detailsAction)
+            action.trigger()
+            try await wait(mount) { fixture.opened && fixture.height > closed + 80 }
+            #expect(fixture.actionCount == 1)
+            #expect(fixture.mountedButtons.count == 1)
+        }
     }
 
     @Test("The real timestamp-only detail button retains its label allocation at 240pt in EN and RU")
@@ -121,11 +159,25 @@ struct NativeMessageSendInfoDisclosureTests {
     private struct CaptureStyle: PrimitiveButtonStyle {
         let fixture: MessageSendInfoDisclosureFixture
         func makeBody(configuration: Configuration) -> some View {
-            configuration.label
-                .onAppear { fixture.detailsAction = configuration }
-                .onGeometryChange(for: CGRect.self) {
-                    $0.frame(in: .named("synthetic-send-metadata-container"))
-                } action: { fixture.labelFrame = $0 }
+            CapturedLabel(fixture: fixture, configuration: configuration)
+        }
+
+        private struct CapturedLabel: View {
+            let fixture: MessageSendInfoDisclosureFixture
+            let configuration: PrimitiveButtonStyleConfiguration
+            @State private var mountID = UUID()
+
+            var body: some View {
+                configuration.label
+                    .onAppear {
+                        fixture.detailsAction = configuration
+                        fixture.mountedButtons.insert(mountID)
+                    }
+                    .onDisappear { _ = fixture.mountedButtons.remove(mountID) }
+                    .onGeometryChange(for: CGRect.self) {
+                        $0.frame(in: .named("synthetic-send-metadata-container"))
+                    } action: { fixture.labelFrame = $0 }
+            }
         }
     }
 
