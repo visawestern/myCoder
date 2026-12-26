@@ -1,54 +1,27 @@
 import Foundation
 
-/// Компактный ярлык селектора маршрутизации в композере.
-///
-/// Зачем: ярлык «Единая: <полный gguf-id>» показывал то же имя модели, что и
-/// соседний селектор модели, а с `.fixedSize()` пара длинных строк раздувала
-/// окно шире экрана (живой прогон 2026-11-21). Логика чистая: имя модели
-/// обрезается посередине, полное значение остаётся в `help`/поповере.
-///
-/// Вход: режим маршрутизации, id модели и число настроенных ролей.
-/// Выход: строка ярлыка.
-/// Зависимости: только Foundation.
+/// Formatting stays independent of the system locale and the active window.
+/// The composer supplies the language chosen in the app's settings.
 package enum ModelRoutingLabelLogic {
-    /// Максимальная длина имени модели в ярлыке.
     package static let maxModelLabelLength = 20
-    /// Префикс одиночного режима (контракт `modelRoutingShortLabel`).
-    package static let singlePrefix = "Единая: "
-    /// Префикс посолевого режима с номером по номеру ролей.
-    package static let perRolePrefix = "Маршруты: "
 
-    /// «Единая: <модель, обрезанная посередине>».
-    ///
-    /// Пустое/пробельное имя — прочерк, как и в прежнем контракте.
-    /// - Input: `model` — String
-    /// - Output: String
-    /// - What: «Единая: <модель, обрезанная посередине>».
-    /// - Dependencies: нет
-    package static func single(model: String) -> String {
+    /// - Input: assignment ID and the selected interface language.
+    /// - Output: a localized description for the single-model mode.
+    /// - What: keep the abbreviated assignment in the hint, outside the chip title.
+    /// - Dependencies: LocalizationRuntime, truncated.
+    package static func single(model: String, language: AppLanguage) -> String {
         let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return singlePrefix + "—" }
-        return singlePrefix + truncated(trimmed, limit: maxModelLabelLength)
+        let value = trimmed.isEmpty ? "—" : truncated(trimmed, limit: maxModelLabelLength)
+        return String(format: LocalizationRuntime.t("Single: %@", language: language), value)
     }
 
-    /// «Маршруты: N».
-    /// - Input: `count` — Int
-    /// - Output: String
-    /// - What: «Маршруты: N».
-    /// - Dependencies: нет
-    package static func perRole(count: Int) -> String {
-        perRolePrefix + "\(count)"
-    }
-
-    /// «Маршруты: готово/всего» (S12).
-    ///
-    /// Вход: число ролей цепочки с моделью и длина цепочки.
-    /// Выход: «Маршруты: 6/6»; при пустой цепочке — как `perRole(count:)`.
-    /// Что: ярлык считает роли цепочки, получившие модель (свою или основную).
-    /// Зависимости: нет.
-    package static func perRole(ready: Int, total: Int) -> String {
-        guard total > 0 else { return perRole(count: ready) }
-        return perRolePrefix + "\(ready)/\(total)"
+    /// - Input: ready role count, optional total and the selected interface language.
+    /// - Output: a localized title including readiness.
+    /// - What: omit the denominator for an empty route chain.
+    /// - Dependencies: LocalizationRuntime.
+    package static func perRole(ready: Int, total: Int, language: AppLanguage) -> String {
+        let count = total > 0 ? "\(ready)/\(total)" : "\(ready)"
+        return String(format: LocalizationRuntime.t("Routes: %@", language: language), count)
     }
 
     /// Обрезка строки посередине с многоточием; не удлиняет исходную строку.

@@ -64,16 +64,13 @@ package struct ModelPickerDropdown: View {
                 Image(systemName: "chevron.down")
                     .interfaceFont(size: 8, weight: .semibold)
             }
-            .frame(maxWidth: InputLayout.modelSelectorMaxWidth)
-            .clipped()
             .foregroundColor(displayName == nil ? Color.mimo.textMuted : Color.mimo.textSecondary)
-            .help(displayName ?? "")
+            .composerChip()
         }
         .buttonStyle(HandCursorButtonStyle())
-        // Без fixedSize: метку урезает фрейм тулбара (минимум ~10 символов
-        // гарантирован InputLayout.selectorMinWidth), а не вылезает за него
-        // поверх кнопки отправки (owner 2026-12-12).
-        .layoutPriority(1)
+        .accessibilityIdentifier("composerModelChip")
+        .accessibilityLabel(displayName ?? L.t(AppLocalizationKey.locModelPlaceholder))
+        .help(displayName ?? L.t(AppLocalizationKey.locModelPlaceholder))
         .popover(isPresented: $presentation.isPresented, arrowEdge: .bottom) {
             dropdownContent
         }

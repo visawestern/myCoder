@@ -33,3 +33,50 @@ extension View {
             .clipped()
     }
 }
+
+private struct ComposerChipWidthKey: EnvironmentKey {
+    static let defaultValue: CGFloat = InputLayout.composerSelectorMaxWidth
+}
+
+extension EnvironmentValues {
+    /// Maximum width of the entire bordered control, including both insets.
+    var composerChipWidth: CGFloat {
+        get { self[ComposerChipWidthKey.self] }
+        set { self[ComposerChipWidthKey.self] = newValue }
+    }
+}
+
+/// Keep the border and its padding inside the label so the whole chip is clickable.
+private struct ComposerChip: ViewModifier {
+    @Environment(\.composerChipWidth) private var width
+    @Environment(\.interfaceFontScale) private var scale
+
+    /// - Input: the label and toolbar dimensions from the environment.
+    /// - Output: the whole bordered button label.
+    /// - What: fit the text inside the scaled insets and keep the border clickable.
+    /// - Dependencies: ComposerToolbarLayout, interfaceFontScale.
+    func body(content: Content) -> some View {
+        let outline = RoundedRectangle(cornerRadius: 7 * scale, style: .continuous)
+        let inset = (width <= ComposerToolbarLayout.compactSelectorWidth * scale ? 6 : 8) * scale
+        content
+            .lineLimit(1)
+            .frame(maxWidth: max(1, width - 2 * inset))
+            .fixedSize(horizontal: true, vertical: true)
+            .padding(.horizontal, inset)
+            .frame(minWidth: min(width, 30 * scale), minHeight: 24 * scale)
+            .background(outline.fill(Color.mimo.brand.opacity(0.05)))
+            .overlay(outline.strokeBorder(Color.mimo.textSecondary.opacity(0.45), lineWidth: 1)
+                .allowsHitTesting(false))
+            .contentShape(outline)
+    }
+}
+
+extension View {
+    /// - Input: a route, provider or model selector label.
+    /// - Output: a bounded chip with a shared baseline and visible outline.
+    /// - What: apply the toolbar's individual width budget without clipping the border.
+    /// - Dependencies: ComposerChip.
+    func composerChip() -> some View {
+        modifier(ComposerChip())
+    }
+}

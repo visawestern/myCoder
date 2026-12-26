@@ -56,7 +56,7 @@ package struct AccessLevelMenu: View {
                 Image(systemName: appState.accessLevel.icon)
                     .interfaceFont(size: 11)
                 if !compact {
-                    Text(ComposerSelectorLabelLogic.truncate(appState.accessLevel.displayName))
+                    Text(appState.accessLevel.displayName)
                         .interfaceFont(size: 11)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -174,18 +174,24 @@ package struct ProviderSelectorMenu: View {
                     Image(systemName: "server.rack")
                         .interfaceFont(size: 11)
                 } else {
-                    Text(ComposerSelectorLabelLogic.truncate(selectedName))
+                    Text(selectedName)
                         .interfaceFont(size: 11)
                         .lineLimit(1)
-                        .truncationMode(.middle)
+                        .truncationMode(.tail)
+                    Image(systemName: "chevron.down")
+                        .interfaceFont(size: 8, weight: .semibold)
                 }
             }
-            .frame(maxWidth: InputLayout.composerSelectorMaxWidth)
-            .clipped()
             .foregroundColor(appState.selectedProviderID.isEmpty ? Color.mimo.textMuted : Color.mimo.textSecondary)
-            .help(selectedName)
+            .composerChip()
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(HandCursorButtonStyle())
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("composerProviderChip")
+        .accessibilityLabel(selectedName)
+        .help(selectedName)
     }
 }
 
@@ -343,25 +349,68 @@ package struct MessageInputToolbar: View {
         )
     }
 
+    private var showsAccessLevel: Bool {
+        !PlanModeToolPolicy.isReadOnlyMode(appState.agentMode) && appState.effectiveContextMode != .orchestrator
+    }
+
     /// - Input: the model controls being rendered.
     /// - Output: the width and visibility budget for the toolbar.
     /// - What: reserves slots for the active model selectors and fixed controls.
     /// - Dependencies: `ComposerToolbarLayout`, agent mode and measured width.
     private func toolbarLayout(for modelControls: ComposerToolbarModelControls) -> ComposerToolbarLayout {
-        let accessWidthSlots = PlanModeToolPolicy.isReadOnlyMode(appState.agentMode) ? 0 : 1
+        let accessWidthSlots = showsAccessLevel ? 1 : 0
         return ComposerToolbarLayout.make(
             containerWidth: toolbarWidth,
             scale: interfaceFontScale,
             secondaryCount: 1 + accessWidthSlots + modelControls.secondarySelectorCount,
             hasParameters: modelControls.hasParameters,
-            isLoading: isLoading
+            isLoading: isLoading,
+            routingUsesModelWidth: modelControls.routingUsesModelWidth,
+            hasVariant: modelControls.ordered.contains(.variant)
         )
     }
 
     package var body: some View {
         let controls = modelControls
         let layout = toolbarLayout(for: controls)
-        let selectorWidth = layout.selectorWidth
+        let stack = layout.wraps
+            ? AnyLayout(VStackLayout(alignment: .trailing, spacing: InputLayout.toolbarSpacing))
+            : AnyLayout(HStackLayout(spacing: InputLayout.toolbarSpacing))
+        stack {
+            leadingControls(selectorWidth: layout.selectorWidth)
+            HStack(spacing: InputLayout.toolbarSpacing) {
+                ForEach(controls.ordered, id: \.self) { control in
+                    modelControl(control, layout: layout)
+                }
+
+                SendStopButton(
+                    isLoading: isLoading,
+                    canSend: canSend,
+                    onSend: onSend,
+                    onStop: onStop,
+                    disabledReason: disabledReason
+                )
+                .fixedSize()
+            }
+            .fixedSize()
+        }
+        .environment(\.composerSelectorCompact, layout.compactSecondary)
+        .padding(.trailing, ComposerToolbarLayout.trailingInset * interfaceFontScale)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { toolbarWidth = proxy.size.width }
+                    .onChange(of: proxy.size.width) { _, newValue in toolbarWidth = newValue }
+            }
+        )
+    }
+
+    /// - Input: available width per secondary selector.
+    /// - Output: the leading actions, with the same access policy as the width calculation.
+    /// - What: keep the current agent, permissions and context menus on one row.
+    /// - Dependencies: InputLayout, ComposerToolbarLayout.
+    private func leadingControls(selectorWidth: CGFloat) -> some View {
         HStack(spacing: InputLayout.toolbarSpacing) {
             Button(action: { showPlusMenu = true }) {
                 Image(systemName: "plus")
@@ -378,7 +427,7 @@ package struct MessageInputToolbar: View {
                     canUseTools: canUseTools
                 )
             }
-            
+
             // Mode selector comes first; the access-level selector is hidden
             // in read-only modes (plan/compose), where no approval prompts are
             // shown at all (user directive 2026-11-05).
@@ -387,8 +436,7 @@ package struct MessageInputToolbar: View {
 
             // В режиме оркестратора селектор доступа не действует: изменения
             // одобряет оркестратор (owner 2026-12-13), поэтому он скрыт.
-            if !PlanModeToolPolicy.isReadOnlyMode(appState.agentMode),
-               appState.effectiveContextMode != .orchestrator {
+            if showsAccessLevel {
                 AccessLevelMenu()
                     .composerSelectorChrome(maxWidth: selectorWidth)
             }
@@ -399,31 +447,9 @@ package struct MessageInputToolbar: View {
             ContextModePicker()
                 .composerSelectorChrome(maxWidth: ComposerToolbarLayout.contextWidth * interfaceFontScale)
 
-            Spacer(minLength: ComposerToolbarLayout.spacerMin)
-
-            ForEach(controls.ordered, id: \.self) { control in
-                modelControl(control, layout: layout, wideRouting: controls.routingUsesModelWidth)
-            }
-
-            SendStopButton(
-                isLoading: isLoading,
-                canSend: canSend,
-                onSend: onSend,
-                onStop: onStop,
-                disabledReason: disabledReason
-            )
-            .fixedSize()
+            Spacer(minLength: ComposerToolbarLayout.spacerMin * interfaceFontScale)
         }
-        .environment(\.composerSelectorCompact, layout.compactSecondary)
-        .padding(.trailing, ComposerToolbarLayout.trailingInset * interfaceFontScale)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            GeometryReader { proxy in
-                Color.clear
-                    .onAppear { toolbarWidth = proxy.size.width }
-                    .onChange(of: proxy.size.width) { _, newValue in toolbarWidth = newValue }
-            }
-        )
     }
 
     /// - Input: a model control and its calculated width budget.
@@ -433,19 +459,20 @@ package struct MessageInputToolbar: View {
     @ViewBuilder
     private func modelControl(
         _ control: ComposerToolbarModelControls.Control,
-        layout: ComposerToolbarLayout,
-        wideRouting: Bool
+        layout: ComposerToolbarLayout
     ) -> some View {
         switch control {
         case .routing:
             ModelRoutingMenu()
-                .composerSelectorChrome(maxWidth: wideRouting ? layout.modelWidth : layout.selectorWidth)
+                .environment(\.composerSelectorCompact, layout.compactRouting)
+                .environment(\.composerChipWidth, layout.routingWidth)
         case .provider:
             ProviderSelectorMenu()
-                .composerSelectorChrome(maxWidth: layout.selectorWidth)
+                .environment(\.composerSelectorCompact, layout.compactProvider)
+                .environment(\.composerChipWidth, layout.providerWidth)
         case .model:
             ModelPickerDropdown()
-                .composerSelectorChrome(maxWidth: layout.modelWidth)
+                .environment(\.composerChipWidth, layout.modelWidth)
         case .parameters:
             ModelParametersButton()
         case .forceAllTools:

@@ -53,4 +53,63 @@ struct ComposerToolbarLayoutTests {
         #expect(!layout.compactSecondary)
         #expect(layout.selectorWidth == InputLayout.composerSelectorMaxWidth * 0.85)
     }
+
+    /// - Input: the default composer at 100% with parameters and tools.
+    /// - Output: the route, provider and model each get a readable label.
+    /// - What: the routing mode no longer shares a column with the model ID.
+    /// - Dependencies: ComposerToolbarLayout, InputLayout.
+    @Test("На обычной ширине видны три подписи, в том числе во время ответа")
+    func separateChips() {
+        for loading in [false, true] {
+            let layout = ComposerToolbarLayout.make(
+                containerWidth: InputLayout.cardMaxWidth - 2 * InputLayout.toolbarHorizontalPadding,
+                scale: 1, secondaryCount: 4, hasParameters: true, isLoading: loading)
+            #expect(!layout.wraps)
+            #expect(!layout.compactRouting && !layout.compactProvider)
+            #expect(layout.routingWidth >= 90)
+            #expect(layout.providerWidth >= 120)
+            #expect(layout.modelWidth >= 90)
+        }
+        let withProjectPanel = ComposerToolbarLayout.make(
+            containerWidth: 610, scale: 1, secondaryCount: 4, hasParameters: true, isLoading: true)
+        #expect(!withProjectPanel.compactRouting && !withProjectPanel.compactProvider)
+        #expect(withProjectPanel.modelWidth >= 82)
+    }
+
+    /// - Input: both routing modes, widths down to 360pt, three zoom levels.
+    /// - Output: space for all real controls, including variant, tools and stop.
+    /// - What: the narrowest layouts wrap rather than overlap the send button.
+    /// - Dependencies: ComposerToolbarModelControls, ComposerToolbarLayout.
+    @Test("Меню помещаются при любом наборе инструментов и в режиме по ролям")
+    func actualControlGroupsFit() {
+        for mode in [ModelRoutingMode.single, .perRole] {
+            for variant in [true, false] {
+                let controls = ComposerToolbarModelControls(
+                    mode: mode, hasModelParameters: true, hasVariants: variant)
+                for zoom in AppSettings.Zoom.allCases {
+                    checkWidths(controls: controls, scale: zoom.fontScale)
+                }
+            }
+        }
+    }
+
+    private func checkWidths(controls: ComposerToolbarModelControls, scale: CGFloat) {
+        let count = controls.secondarySelectorCount + 2
+        let variant = controls.ordered.contains(.variant)
+        for width in stride(from: CGFloat(360), through: 960, by: 10) {
+            let layout = ComposerToolbarLayout.make(
+                containerWidth: width, scale: scale, secondaryCount: count,
+                hasParameters: controls.hasParameters, isLoading: true,
+                routingUsesModelWidth: controls.routingUsesModelWidth, hasVariant: variant)
+            let total = layout.totalWidth(scale: scale, secondaryCount: count,
+                hasParameters: controls.hasParameters, isLoading: true, hasVariant: variant)
+            #expect(total <= width + 0.5, "scale \(scale), width \(width), total \(total)")
+            if controls.routingUsesModelWidth {
+                #expect(!layout.compactRouting)
+                #expect(layout.modelWidth == 0 && layout.providerWidth == 0)
+            } else {
+                #expect(layout.modelWidth >= ComposerToolbarLayout.minModelWidth * scale)
+            }
+        }
+    }
 }

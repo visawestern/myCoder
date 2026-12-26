@@ -1,13 +1,16 @@
 import SwiftUI
 
-/// M1 routing selector in the composer: the button shows «Единая: модель» or
-/// «Маршруты: готово/всего»; the popover is `ModelRoutingPanel`.
+/// The model has its own chip in single mode. Keep the full assignment
+/// available on hover and announce it to VoiceOver even in icon-only mode.
 package struct ModelRoutingMenu: View {
     @EnvironmentObject package var appState: AppState
     @Environment(\.composerSelectorCompact) private var compact
     @State private var isOpen = false
 
     package var body: some View {
+        let fullLabel = appState.modelRoutingShortLabel()
+        let title = appState.modelRoutingConfiguration.mode == .single
+            ? LocalizationRuntime.t("Single", language: appState.appLanguage) : fullLabel
         Button {
             isOpen.toggle()
         } label: {
@@ -18,20 +21,24 @@ package struct ModelRoutingMenu: View {
                     .foregroundColor(appState.modelRoutingConfiguration.mode == .perRole
                                      ? Color.mimo.brand : Color.mimo.textMuted)
                 if !compact {
-                    Text(ComposerSelectorLabelLogic.truncate(appState.modelRoutingShortLabel()))
-                        .interfaceFont(size: 11)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 4) {
+                            Text(title).interfaceFont(size: 11)
+                            Image(systemName: "chevron.down")
+                                .interfaceFont(size: 8, weight: .semibold)
+                        }
+                        .fixedSize()
+                        Color.clear.frame(width: 0, height: 0)
+                    }
                 }
-                Image(systemName: "chevron.down")
-                    .interfaceFont(size: 8, weight: .semibold)
             }
-            .frame(maxWidth: InputLayout.composerSelectorMaxWidth)
-            .clipped()
             .foregroundColor(Color.mimo.textSecondary)
-            .help(appState.modelRoutingShortLabel())
+            .composerChip()
         }
         .buttonStyle(HandCursorButtonStyle())
+        .accessibilityIdentifier("composerRoutingChip")
+        .accessibilityLabel(fullLabel)
+        .help(fullLabel)
         .popover(isPresented: $isOpen, arrowEdge: .bottom) {
             // S12: содержимое — отдельный вид со снимком данных в @State:
             // каталог, имена провайдеров и предупреждения считаются один раз

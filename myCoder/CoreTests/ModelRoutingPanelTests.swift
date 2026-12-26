@@ -34,8 +34,8 @@ struct ModelRoutingPanelTests {
         let empty = ModelAssignment(providerID: "", modelID: "")
         let one = ModelRoutingConfiguration(mode: .perRole, assignments: [.execution: primary])
         #expect(ModelRoutingPanelLogic.readyRoleCount(configuration: one, primary: empty, roles: roles) == 1)
-        #expect(ModelRoutingLabelLogic.perRole(ready: 6, total: 6) == "Маршруты: 6/6")
-        #expect(ModelRoutingLabelLogic.perRole(ready: 2, total: 0) == "Маршруты: 2")
+        #expect(ModelRoutingLabelLogic.perRole(ready: 6, total: 6, language: .russian) == "Маршруты: 6/6")
+        #expect(ModelRoutingLabelLogic.perRole(ready: 2, total: 0, language: .russian) == "Маршруты: 2")
     }
 
     /// - Input: каталог двух провайдеров и строки поиска.

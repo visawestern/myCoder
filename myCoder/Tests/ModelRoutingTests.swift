@@ -186,7 +186,10 @@ struct ModelRoutingTests {
     func shortLabel() {
         let state = AppState(defaults: TestDefaults("routing-label"))
         state.modelRoutingConfiguration = config(.single)
-        #expect(state.modelRoutingShortLabel().contains("Единая"))
+        #expect(state.appLanguage == .english)
+        #expect(state.modelRoutingShortLabel().hasPrefix("Single: "))
+        state.updateSettings { $0.language = AppLanguage.russian.rawValue }
+        #expect(state.modelRoutingShortLabel().hasPrefix("Единая: "))
 
         state.modelRoutingConfiguration = config(.perRole, [
             .planning: assignment("p1", "m1"),
@@ -201,6 +204,8 @@ struct ModelRoutingTests {
         )
         #expect(ready >= 2)
         #expect(state.modelRoutingShortLabel() == "Маршруты: \(ready)/\(roles.count)")
+        state.updateSettings { $0.language = AppLanguage.english.rawValue }
+        #expect(state.modelRoutingShortLabel() == "Routes: \(ready)/\(roles.count)")
     }
 
     @Test("saveModelRouting: область чата и проекта")

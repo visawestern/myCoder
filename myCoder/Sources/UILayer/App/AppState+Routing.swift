@@ -130,21 +130,16 @@ extension AppState {
         }
     }
 
-    /// Short label for the composer selector: «Единая: provider/model» or
-    /// «Маршруты: готово/всего» по ролям цепочки текущего режима (S12).
-    ///
-    /// Вход: нет. Выход: строка состояния селекта.
-    /// Зависимости: `modelRoutingConfiguration`, `primaryModelAssignment`.
+    /// - Input: the current route, primary model and app language.
+    /// - Output: localized assignment hint or count of ready roles.
+    /// - What: count roles with either a dedicated model or a primary fallback.
+    /// - Dependencies: ModelRoutingLabelLogic, TurnRouteGraph, ModelRoutingPanelLogic.
     @MainActor
-    /// - Input: нет
-    /// - Output: String
-    /// - What: Short label for the composer selector: «Единая: provider/model» or «Маршруты: готово/всего» по ролям цепочки текущего режима (S12).
-    /// - Dependencies: `ModelRoutingLabelLogic.single`, `TurnRouteGraph.build`, `ModelRoutingPanelLogic.readyRoleCount`, `ModelRoutingLabelLogic.perRole`
     package func modelRoutingShortLabel() -> String {
         switch modelRoutingConfiguration.mode {
         case .single:
             let assignment = primaryModelAssignment()
-            return ModelRoutingLabelLogic.single(model: assignment.modelID)
+            return ModelRoutingLabelLogic.single(model: assignment.modelID, language: appLanguage)
         case .perRole:
             // S12: роль без своего назначения работает на основной модели —
             // она тоже готова. Раньше считались только явные назначения
@@ -158,7 +153,7 @@ extension AppState {
                 primary: primaryModelAssignment(),
                 roles: roles
             )
-            return ModelRoutingLabelLogic.perRole(ready: ready, total: roles.count)
+            return ModelRoutingLabelLogic.perRole(ready: ready, total: roles.count, language: appLanguage)
         }
     }
 

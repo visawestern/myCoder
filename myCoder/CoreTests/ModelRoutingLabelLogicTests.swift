@@ -9,34 +9,54 @@ import Foundation
 @Suite("Model Routing Label")
 struct ModelRoutingLabelLogicTests {
 
+    @Test("English controls never use a Russian prefix in the title, tooltip or role count")
+    func englishRoutingLabels() {
+        #expect(LocalizationRuntime.t("Single", language: .english) == "Single")
+        #expect(ModelRoutingLabelLogic.single(model: "mock-a", language: .english) == "Single: mock-a")
+        #expect(ModelRoutingLabelLogic.perRole(ready: 5, total: 6, language: .english) == "Routes: 5/6")
+        #expect(ModelRoutingLabelLogic.perRole(ready: 0, total: 0, language: .english) == "Routes: 0")
+        #expect(LocalizationRuntime.t("Single", language: .russian) == "Единая")
+    }
+
+    @Test("Route formats preserve model names and counts in every supported language")
+    func routingFormats() {
+        for language in AppLanguage.allCases {
+            let label = ModelRoutingLabelLogic.single(model: "demo-42", language: language)
+            let roles = ModelRoutingLabelLogic.perRole(ready: 2, total: 3, language: language)
+            #expect(label.contains("demo-42"))
+            #expect(roles.contains("2/3"))
+            #expect(!roles.contains("%@") && !label.contains("%@"))
+        }
+    }
+
     @Test("Single mode keeps the Единая prefix and caps the model name")
     func singleCapsModel() {
-        let label = ModelRoutingLabelLogic.single(model: "Huihui-Qwen3.8-27B-abliterated-Swift-1.5-GSQ-RCQ-IQ3_XXS-mtp.gguf")
+        let label = ModelRoutingLabelLogic.single(model: "Huihui-Qwen3.8-27B-abliterated-Swift-1.5-GSQ-RCQ-IQ3_XXS-mtp.gguf", language: .russian)
         #expect(label.hasPrefix("Единая: "))
-        #expect(label.count <= ModelRoutingLabelLogic.singlePrefix.count + ModelRoutingLabelLogic.maxModelLabelLength)
+        #expect(label.count <= "Единая: ".count + ModelRoutingLabelLogic.maxModelLabelLength)
         #expect(!label.contains("IQ3_XXS-mtp.gguf"))
     }
 
     @Test("A short model name is shown in full")
     func shortModelUnchanged() {
-        #expect(ModelRoutingLabelLogic.single(model: "gpt-4o-mini") == "Единая: gpt-4o-mini")
-        #expect(ModelRoutingLabelLogic.single(model: "ab") == "Единая: ab")
+        #expect(ModelRoutingLabelLogic.single(model: "gpt-4o-mini", language: .russian) == "Единая: gpt-4o-mini")
+        #expect(ModelRoutingLabelLogic.single(model: "ab", language: .russian) == "Единая: ab")
     }
 
     @Test("An empty model name becomes the em placeholder")
     func emptyModel() {
-        #expect(ModelRoutingLabelLogic.single(model: "") == "Единая: —")
+        #expect(ModelRoutingLabelLogic.single(model: "", language: .russian) == "Единая: —")
     }
 
     @Test("Whitespace-only model is treated as empty")
     func whitespaceModel() {
-        #expect(ModelRoutingLabelLogic.single(model: "   ") == "Единая: —")
+        #expect(ModelRoutingLabelLogic.single(model: "   ", language: .russian) == "Единая: —")
     }
 
     @Test("Per-role label keeps the exact count contract")
     func perRoleCount() {
-        #expect(ModelRoutingLabelLogic.perRole(count: 0) == "Маршруты: 0")
-        #expect(ModelRoutingLabelLogic.perRole(count: 2) == "Маршруты: 2")
+        #expect(ModelRoutingLabelLogic.perRole(ready: 0, total: 0, language: .russian) == "Маршруты: 0")
+        #expect(ModelRoutingLabelLogic.perRole(ready: 2, total: 0, language: .russian) == "Маршруты: 2")
     }
 
     @Test("Middle truncation makes an ellipsis marker")
