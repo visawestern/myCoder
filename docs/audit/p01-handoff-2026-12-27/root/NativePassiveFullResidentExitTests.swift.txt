@@ -1,0 +1,311 @@
+import AppKit
+import Foundation
+import Observation
+import class SQLite.Connection
+import SwiftUI
+import Testing
+import MyCoderCore
+import MyCoderServices
+import MyCoderStorage
+@testable import MyCoderUI
+
+@MainActor
+@Observable
+private final class FullResidentExitFixture {
+    let owner: ChatTurnDisplayPolicy.Owner
+    let root: String
+    let scope: PassiveLazyPrependRuntime.Scope
+    let capture: PassiveChatDisplayCapture
+    let native: PassiveLazyPrependRuntime
+    let ledger: PassiveChatRemountLedger
+    let db: DatabaseManager
+    let bridge: DatabaseBridge
+    let raw: [Message]
+    let source: UUID
+    let allIDs: [String]
+    var publication: PassiveLazyPrependRuntime.Publication
+    var feed: ChatFeedSnapshot
+    var target: String?
+    @ObservationIgnored var proxyCount = 0
+
+    init() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("synthetic-full-resident-exit-\(UUID())").path
+        let owner = ChatTurnDisplayPolicy.Owner(windowID: UUID(), chatID: "fixture-full-resident-exit",
+                                                displayGeneration: UUID())
+        let scope = PassiveLazyPrependRuntime.Scope(owner: owner, projectRoot: root, hydrationVisitID: UUID())
+        let capture = PassiveChatDisplayCapture(chatID: owner.chatID, projectRoot: root)
+        let db = DatabaseManager.createInMemory()
+        let bridge = DatabaseBridge(db: db, projectHomeDirectory: URL(fileURLWithPath: root))
+        let native = PassiveLazyPrependRuntime(), ledger = PassiveChatRemountLedger(), source = UUID()
+        try db.insertProject(id: "fixture", name: "Fixture", path: root)
+        try db.insertSession(id: owner.chatID, projectId: "fixture", title: "Fixture", directory: root)
+        var ids: [String] = []
+        for index in 0..<150 {
+            for (suffix, role) in [("u", "user"), ("a", "assistant")] {
+                let id = "exit-\(suffix)\(index)"
+                try db.insertMessage(id: id, sessionId: owner.chatID, role: role, content: "",
+                                     reasoning: role == "assistant" ? "Synthetic fixture" : nil, isFinished: true)
+                ids.append(id)
+            }
+        }
+        let connection = try #require(db.db)
+        try connection.execute("PRAGMA query_only=ON")
+        let raw = bridge.loadMessageTail(sessionId: owner.chatID, take: 60)
+        let feed = ChatFeedRenderLogic.snapshot(from: raw)
+        let publication = try #require(native.stageBody(scope: scope, sourceRevision: source,
+            rawIDs: raw.map(\.id), displayedIDs: feed.messages.map(\.id), ledger: ledger))
+        self.root = root
+        self.owner = owner
+        self.scope = scope
+        self.capture = capture
+        self.db = db
+        self.bridge = bridge
+        self.native = native
+        self.ledger = ledger
+        self.source = source
+        self.allIDs = ids
+        self.raw = raw
+        self.feed = feed
+        self.publication = publication
+    }
+
+    var remountScope: PassiveChatRemountLedger.Scope? {
+        .init(sceneID: owner.windowID, chatID: owner.chatID, projectRoot: root)
+    }
+
+    func height(_ row: Message) -> CGFloat {
+        let index = Int(row.id.dropFirst(6)) ?? 0
+        if row.id == "exit-a124" { return 380 }
+        return row.role == .user ? 28 : CGFloat(36 + 9 * (index % 5))
+    }
+
+    func stage(_ feed: ChatFeedSnapshot, raw: [Message],
+               structural: PassiveChatPresentationWindow? = nil, revision: UUID? = nil) throws {
+        publication = try #require(native.stageBody(scope: scope, sourceRevision: revision ?? source,
+            rawIDs: raw.map(\.id), displayedIDs: feed.messages.map(\.id), ledger: ledger,
+            structuralWindow: structural))
+        self.feed = feed
+    }
+}
+
+@MainActor
+private struct FullResidentExitLeaf: SwiftUI.View, Equatable {
+    let id: String
+    let height: CGFloat
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id && lhs.height == rhs.height
+    }
+
+    var body: some SwiftUI.View {
+        NativePassiveEagerRevealControllerTests.Marker(id: id).frame(width: 240, height: height)
+    }
+}
+
+@MainActor
+private struct FullResidentExitContent: SwiftUI.View {
+    let fixture: FullResidentExitFixture
+    @State private var viewport = NativePassiveEagerRevealControllerTests.viewportHeight
+
+    var body: some SwiftUI.View {
+        let publication = fixture.publication
+        ScrollViewReader { proxy in
+            ScrollView {
+                PassiveChatFeedSurface.makeStack(usesEagerStack: false, viewportHeight: viewport,
+                    capture: fixture.capture, boundOwner: nil, loadingIndicator: { EmptyView() }, rows: {
+                        PassiveChatFeedSurface.makeRows(feed: fixture.feed, frameStamp: nil,
+                            lazyPrepend: (registry: fixture.native.registry, stamp: publication.stamp),
+                            confirmedChatID: { fixture.capture.chatID },
+                            separator: { _ in Color.clear.frame(height: 1) },
+                            row: { row, _ in FullResidentExitLeaf(id: row.id, height: fixture.height(row)) })
+                        Color.clear.frame(height: 1).id(ChatScrollLogic.bottomAnchorID)
+                    })
+                    .background(PassiveChatRemountMarker(ledger: fixture.ledger, scope: fixture.remountScope)
+                        .allowsHitTesting(false).accessibilityHidden(true))
+            }
+            .chatScrollSpaceReporter()
+            .modifier(ChatScrollSystemSignals(viewportHeight: $viewport,
+                onUserScroll: { fixture.native.noteInteraction(expectedScope: publication.scope) }))
+            .onChange(of: fixture.target) { _, target in
+                if let target { proxy.scrollTo(target, anchor: .top) }
+            }
+            .onChange(of: publication.stamp) { _, _ in
+                fixture.native.issueProxy(for: publication, proxy: { id, anchor in
+                    fixture.proxyCount += 1
+                    proxy.scrollTo(id, anchor: anchor)
+                })
+            }
+        }
+    }
+}
+
+@MainActor
+extension NativePassiveEagerRevealControllerTests {
+    @Test("Fully restored resident60 requires same-ID canonical exit before one actual local older page",
+          arguments: [false, true])
+    func nativeFullResidentExitBeforeOlderPage(vetoWithPhysicalPixel: Bool) async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        try #require(!NSScreen.screens.isEmpty)
+        let fixture = try FullResidentExitFixture()
+        let mount = Mount(FullResidentExitContent(fixture: fixture))
+        let stock = ChatScrollBridge.shared
+        stock.detach()
+        defer { fixture.native.suspend(); stock.detach(); mount.close() }
+        let native = fixture.native, ledger = fixture.ledger, raw = fixture.raw
+        let rawIDs = raw.map(\.id), canonical = ChatFeedRenderLogic.snapshot(from: raw)
+        try #require(rawIDs == Array(fixture.allIDs.suffix(60)))
+        let last = try #require(rawIDs.last)
+        let layout = try await settled(mount, rowID: last) { $0.rowVisible }
+        let scroll = try #require(scrolls(in: mount.host).first)
+        let document = try #require(scroll.documentView)
+        let pixel = 1 / layout.backingScale
+        try move(scroll, from: layout.offsetY, to: layout.maxOffsetY)
+        _ = try await settled(mount, rowID: last) { $0.rowVisible && abs($0.offsetY - $0.maxOffsetY) < pixel }
+        let bottom = try #require(native.registry.sample(rowID: last, stamp: fixture.publication.stamp, ledger: ledger))
+        try #require(bottom.isAtPhysicalBottom)
+        let baseline = try makeFullExitBaseline(fixture: fixture, canonical: canonical, confirmedBottom: bottom.isAtPhysicalBottom)
+        let trim = PassiveLazyResidentTailTrim()
+        let oldPublication = fixture.publication
+        let trimID = try #require(trim.arm(window: baseline, old: oldPublication, registry: native.registry, ledger: ledger))
+        try #require(trim.mayPublish(id: trimID, old: oldPublication, registry: native.registry, ledger: ledger))
+        try fixture.stage(baseline.presentation(canonical: canonical, owner: fixture.owner), raw: raw, structural: baseline)
+        _ = try await settled(mount, rowID: last) { $0.rowVisible }
+        try #require(trim.acknowledge(id: trimID, new: fixture.publication, registry: native.registry, ledger: ledger) == .confirmed)
+        try #require(fixture.feed.count == 20)
+
+        let anchorID = "exit-u141"
+        fixture.target = anchorID
+        let aligned = try await settled(mount, rowID: anchorID) { $0.rowVisible && abs($0.rowTopInViewport) < pixel }
+        try move(scroll, from: aligned.offsetY, to: aligned.offsetY + 8)
+        let reading = try await settled(mount, rowID: anchorID) { $0.rowVisible && abs($0.rowTopInViewport + 8) < pixel }
+        var accepted = false
+        let reveal = try #require(native.beginResidentReveal(window: baseline,
+            count: baseline.hiddenPrefixCount,
+            onCompletion: { _, value in accepted = value }))
+        try #require(!reveal.window.hasHiddenCanonicalRows && reveal.window.presentedIDs == rawIDs)
+        try #require(native.mayPublishResidentReveal(reveal))
+        try fixture.stage(canonical, raw: raw, structural: reveal.window)
+        _ = try await settled(mount, rowID: anchorID) {
+            $0.rowVisible && abs($0.rowTopInViewport - reading.rowTopInViewport) < pixel
+        }
+        let completionDeadline = ContinuousClock.now + .milliseconds(650)
+        while !accepted && ContinuousClock.now < completionDeadline { try await Task.sleep(for: .milliseconds(8)) }
+        try #require(accepted && !native.hasPendingPage)
+        try #require(fixture.feed.count == 60 && fixture.publication.structuralRevision == reveal.window.revision)
+        // The real resident reveal has ended. Existing ordinary beginPage is
+        // still correctly unavailable while the structural stamp is present.
+        #expect(native.beginPage() == nil)
+
+        let source = PassiveVisualHistorySource(sceneID: fixture.owner.windowID, bridge: fixture.bridge)
+        let sourceScope = PassiveVisualHistoryScope(owner: fixture.owner, projectRoot: fixture.root,
+            sessionDirectory: fixture.root, hydrationVisitID: fixture.scope.hydrationVisitID,
+            sourceRevision: fixture.source)
+        let opening = try #require(try source.open(scope: sourceScope))
+        let fullStamp = fixture.publication
+        let anchor = try #require(native.registry.visibleAnchor(stamp: fullStamp.stamp, ledger: ledger))
+        let oldGeometry = try #require(ledger.currentLazyViewport(lease: anchor.lease))
+        let exit = PassiveFullResidentExitTransaction()
+        let started = ContinuousClock.now
+        let ticket = try #require(exit.reserve(baseline: baseline, revealed: reveal.window,
+            acknowledged: fullStamp, desired: fullStamp, source: source, opening: opening,
+            native: native, ledger: ledger))
+        let reservedEpoch = try #require(exit.expectedViewportEpoch)
+        try #require(exit.mayPublish(ticket, current: fullStamp))
+        #expect(!exit.mayPublish(ticket, current: fullStamp))
+        let beforeExitProxy = fixture.proxyCount
+        try fixture.stage(canonical, raw: raw)
+        try #require(fixture.publication.structuralRevision == nil && fixture.publication.stamp != fullStamp.stamp)
+        _ = try await settled(mount, rowID: anchor.rowID) {
+            $0.rowVisible && abs($0.rowTopInViewport - anchor.viewportY) < pixel
+        }
+        try #require(scrolls(in: mount.host).first === scroll && scroll.documentView === document)
+        if vetoWithPhysicalPixel {
+            let current = try #require(ledger.currentLazyViewport(lease: anchor.lease))
+            let delta = current.sample.offsetY >= pixel ? -pixel : pixel
+            try move(scroll, from: current.sample.offsetY, to: current.sample.offsetY + delta)
+            let moved = try #require(ledger.currentLazyViewport(lease: anchor.lease))
+            try #require(moved.epoch != current.epoch && abs(moved.sample.offsetY - current.sample.offsetY - delta) < pixel)
+            let result = exit.acknowledge(ticket, current: fixture.publication)
+            print("P01 full exit negative reservedEpoch=\(reservedEpoch) preMoveEpoch=\(current.epoch) "
+                + "afterMoveEpoch=\(moved.epoch) rejection=\(String(describing: exit.rejection))")
+            #expect(result == .rejected)
+            #expect(fixture.proxyCount == beforeExitProxy && fixture.feed.count == 60)
+            #expect(!native.hasPendingPage)
+            try requireFullExitStoreUnchanged(fixture)
+            return
+        }
+        let exitResult = exit.acknowledge(ticket, current: fixture.publication)
+        if exitResult != .admitted {
+            let viewport = ledger.currentLazyViewport(lease: anchor.lease)
+            let row = native.registry.sample(rowID: anchor.rowID, stamp: fixture.publication.stamp, ledger: ledger)
+            print("P01 full exit positive", "rejection=\(String(describing: exit.rejection))",
+                  "elapsed=\(ContinuousClock.now - started)", "reservedEpoch=\(reservedEpoch)",
+                  "actualEpoch=\(String(describing: viewport?.epoch))")
+            print("P01 full exit offsets", "oldOffset=\(anchor.offsetY)",
+                  "newOffset=\(String(describing: row?.offsetY))", "oldMax=\(anchor.maxOffsetY)",
+                  "newMax=\(String(describing: row?.maxOffsetY))", "oldAnchor=\(anchor.viewportY)",
+                  "newAnchor=\(String(describing: row?.viewportY))")
+            print("P01 full exit clip", "old=\(oldGeometry.sample.clipBounds)",
+                  "new=\(String(describing: viewport?.sample.clipBounds))")
+            print("P01 full exit document", "old=\(oldGeometry.sample.documentBounds)",
+                  "new=\(String(describing: viewport?.sample.documentBounds))")
+            print("P01 full exit visible", "old=\(oldGeometry.sample.visibleDocumentRect)",
+                  "new=\(String(describing: viewport?.sample.visibleDocumentRect))",
+                  "oldWindow=\(oldGeometry.sample.isWindowVisibleOnScreen)",
+                  "newWindow=\(String(describing: viewport?.sample.isWindowVisibleOnScreen))")
+        }
+        try #require(exitResult == .admitted)
+        #expect(exit.acknowledge(ticket, current: fixture.publication) == .rejected)
+        #expect(fixture.proxyCount == beforeExitProxy)
+        let beforePage = try #require(native.registry.visibleAnchor(stamp: fixture.publication.stamp, ledger: ledger))
+        let request = try #require(native.beginPage())
+        // The existing read-only ordinary SQLite path reads exactly once.
+        // The fixture does not invoke any AppState, provider, tool or live file.
+        let stored = fixture.bridge.loadOlderPage(sessionId: fixture.owner.chatID, beforeIndex: 240, pageSize: 40)
+        let prefix = stored.messages
+        try #require(prefix.map(\.id) == Array(fixture.allIDs[200..<240]) && stored.hasMore)
+        try #require(native.armWillPrepend(requestID: request))
+        let combined = prefix + raw, nextRevision = UUID()
+        native.sourceChanged(baseScope: fixture.scope, previousRevision: fixture.source, revision: nextRevision)
+        native.finishPage(requestID: request, applied: true)
+        try fixture.stage(ChatFeedRenderLogic.snapshot(from: combined), raw: combined, revision: nextRevision)
+        _ = try await settled(mount, rowID: beforePage.rowID) {
+            $0.rowVisible && abs($0.rowTopInViewport - beforePage.viewportY) < pixel
+        }
+        let final = try #require(native.registry.sample(rowID: beforePage.rowID,
+            stamp: fixture.publication.stamp, ledger: ledger))
+        #expect(fixture.feed.messages.map(\.id) == Array(fixture.allIDs.suffix(100)))
+        #expect(abs(final.viewportY - beforePage.viewportY) < pixel && final.lease == beforePage.lease)
+        #expect(fixture.proxyCount == beforeExitProxy + 1)
+        #expect(scrolls(in: mount.host).first === scroll && scroll.documentView === document)
+        try requireFullExitStoreUnchanged(fixture)
+    }
+
+    private func makeFullExitBaseline(fixture: FullResidentExitFixture, canonical: ChatFeedSnapshot,
+                                      confirmedBottom: Bool) throws -> PassiveChatPresentationWindow {
+        let generation = try #require(fixture.db.startupReadReceipt)
+        let capture = try #require(PassiveStructuralSpanReceipt.capture(raw: fixture.raw, displayed: canonical,
+            owner: fixture.owner, projectRoot: fixture.root, revision: fixture.source, protectedIDs: []))
+        let span = try #require(try fixture.db.readBoundedLocalDisplayTail(
+            sessionID: fixture.owner.chatID, expectedGeneration: generation))
+        let receipt = try #require(PassiveStructuralSpanReceipt.validateCanonicalTailSpan(
+            span: span, requested: capture, current: capture))
+        let evidence = try #require(PassiveChatPresentationWindow.Evidence.validated(receipt: receipt,
+            canonical: canonical, owner: fixture.owner, projectRoot: fixture.root, sourceRevision: fixture.source,
+            protectedDisplayIDs: [], confirmedBottom: confirmedBottom, searchingOrSeeking: false))
+        return .init(canonical: canonical, evidence: evidence)
+    }
+
+    private func requireFullExitStoreUnchanged(_ fixture: FullResidentExitFixture) throws {
+        #expect(fixture.bridge.messageCount(sessionId: fixture.owner.chatID) == 300)
+        let raw = fixture.bridge.loadMessageTail(sessionId: fixture.owner.chatID, take: 60)
+        #expect(raw.map(\.id) == fixture.raw.map(\.id))
+        #expect(raw.map(\.content) == fixture.raw.map(\.content))
+        #expect(raw.map(\.reasoning) == fixture.raw.map(\.reasoning))
+        let sql = try #require(fixture.db.db)
+        #expect(try sql.scalar("PRAGMA query_only") as? Int64 == 1)
+        #expect(!FileManager.default.fileExists(atPath: fixture.root))
+    }
+}

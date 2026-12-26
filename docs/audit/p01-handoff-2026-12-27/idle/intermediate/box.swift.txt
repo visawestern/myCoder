@@ -1,0 +1,105 @@
+import AppKit
+import CryptoKit
+import Foundation
+import Observation
+import MyCoderCore
+import MyCoderServices
+import MyCoderStorage
+
+/// Every copy of the inline presentation shares this one payload owner. A
+/// detached child can release exactly its admitted saved prose without
+/// changing the logical interval, row receipt, role, key or original page.
+@MainActor
+@Observable
+package final class PassiveInlinePreviewPayload {
+    package struct Shape: Equatable, Sendable {
+        package let width: CGFloat
+        package let height: CGFloat
+        package let scale: CGFloat
+
+        package var isValid: Bool {
+            width.isFinite && width > 0 && height.isFinite && height > 0 && scale.isFinite && scale > 0
+        }
+    }
+
+    package let key: PassiveInlinePreviewRowKey
+    package let role: MessageRole
+    package let receipt: PassiveVisualHistoryRowReceipt
+    package let byteCount: Int
+    @ObservationIgnored private let fingerprint: Data
+    @ObservationIgnored private let finished: Bool
+    @ObservationIgnored private let streaming: Bool
+    @ObservationIgnored private let interruption: Bool?
+    @ObservationIgnored private let unresolved: Bool
+    @ObservationIgnored private let omittedReadEligible: Bool
+    package private(set) var row: PassiveVisualHistoryRow?
+    package private(set) var shell: Shape?
+
+    package init(key: PassiveInlinePreviewRowKey, row: PassiveVisualHistoryRow) {
+        self.key = key
+        role = row.role
+        receipt = row.receipt
+        byteCount = row.visibleTexts.reduce(0) { $0 + $1.utf8.count }
+        fingerprint = Self.digest(row.visibleTexts)
+        finished = row.persistedIsFinished
+        streaming = row.persistedIsStreaming
+        interruption = row.persistedWasInterrupted
+        unresolved = row.needsMaterialization
+        omittedReadEligible = row.canReadVisibleTextIndividually
+        self.row = row
+    }
+
+    package var isPersistedReleasable: Bool {
+        byteCount > 0 && finished && !streaming && interruption == false && !unresolved
+    }
+
+    package var mayRelease: Bool { row != nil && isPersistedReleasable }
+
+    package var retainedProseBytes: Int { row == nil ? 0 : byteCount }
+
+    /// - Input: genuine detached child's positive exact native shape, after external idle/source proof.
+    /// - Output: retire only this owning prose value, preserving receipt/key/size and logical identity.
+    /// - What: unfinished, streamed, interrupted/unknown or unresolved rows are not eligible.
+    /// - Dependencies: immutable persisted metadata and actual measured geometry.
+    @discardableResult
+    func release(shape: Shape) -> Bool {
+        guard mayRelease, shape.isValid else { return false }
+        shell = shape
+        row = nil
+        return true
+    }
+
+    /// - Input: exact original bounded page reread and current remounted shell measurement.
+    /// - Output: restore the same sanitized text only, or nil mutation on unknown geometry/identity.
+    /// - What: different width/scale requires a separate safe layout path, never a silent jump.
+    /// - Dependencies: original receipt, metadata, digest and native shell geometry.
+    @discardableResult
+    func restore(_ value: PassiveVisualHistoryRow, currentShape: Shape) -> Bool {
+        guard row == nil, let shell, currentShape.isValid, shell.scale == currentShape.scale,
+              abs(shell.width - currentShape.width) < 1 / shell.scale,
+              abs(shell.height - currentShape.height) < 1 / shell.scale,
+              value.index == key.index, Data(value.messageID.utf8) == key.messageID,
+              value.receipt == receipt, value.role == role, value.persistedIsFinished == finished,
+              value.persistedIsStreaming == streaming, value.persistedWasInterrupted == interruption,
+              value.needsMaterialization == unresolved, value.canReadVisibleTextIndividually == omittedReadEligible,
+              Self.digest(value.visibleTexts) == fingerprint else { return false }
+        row = value
+        self.shell = nil
+        return true
+    }
+
+    /// - Input: sanitized stored prose strings of this one bounded page row.
+    /// - Output: compact content fingerprint, not retained saved prose.
+    /// - What: exact UTF-8 and string boundaries distinguish different render payloads.
+    /// - Dependencies: SHA256 from the platform; no external data or provider.
+    private static func digest(_ texts: [String]) -> Data {
+        var hash = SHA256()
+        for text in texts {
+            let bytes = Data(text.utf8)
+            var length = UInt64(bytes.count).bigEndian
+            withUnsafeBytes(of: &length) { hash.update(bufferPointer: $0) }
+            hash.update(data: bytes)
+        }
+        return Data(hash.finalize())
+    }
+}

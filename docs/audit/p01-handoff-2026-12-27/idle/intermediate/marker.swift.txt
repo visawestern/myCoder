@@ -1,0 +1,155 @@
+import AppKit
+import SwiftUI
+import MyCoderServices
+
+/// Only the native representable in this file can issue a lifecycle receipt.
+/// A copied key, synthetic absence or arbitrary caller cannot manufacture
+/// genuine child destruction for the idle coordinator.
+@MainActor
+package struct PassiveInlinePayloadNativeLifecycle {
+    package enum Event {
+        case mounted(box: PassiveInlinePreviewPayload, stamp: PassiveLazyPrependStamp, token: UUID,
+                     mapping: ChatScrollPrependMapping, shape: PassiveInlinePreviewPayload.Shape)
+        case unavailable(key: PassiveInlinePreviewRowKey, token: UUID)
+        case reconfigured(key: PassiveInlinePreviewRowKey, token: UUID)
+        case dismantled(key: PassiveInlinePreviewRowKey, token: UUID)
+    }
+
+    package let event: Event
+    fileprivate init(_ event: Event) { self.event = event }
+}
+
+/// Lifecycle-only background marker of an actual inline preview child.
+/// No canonical registry, hit target, global access, or operational action.
+@MainActor
+package struct PassiveInlinePayloadMarker: NSViewRepresentable {
+    let box: PassiveInlinePreviewPayload
+    let stamp: PassiveLazyPrependStamp
+    let coordinator: PassiveInlinePayloadIdleCoordinator
+
+    /// - Input: exact preview payload, immutable scene stamp and lifecycle ledger.
+    /// - Output: only this child's native lifecycle representable.
+    /// - What: no row or scroll command is constructed.
+    /// - Dependencies: native AppKit marker.
+    package init(box: PassiveInlinePreviewPayload, stamp: PassiveLazyPrependStamp,
+                 coordinator: PassiveInlinePayloadIdleCoordinator) {
+        self.box = box
+        self.stamp = stamp
+        self.coordinator = coordinator
+    }
+
+    /// - Input: actual SwiftUI child creation.
+    /// - Output: transparent native lifecycle node.
+    /// - What: unknown geometry is not a positive encounter.
+    /// - Dependencies: Marker.configure.
+    package func makeNSView(context: Context) -> NSView {
+        let marker = Marker()
+        marker.configure(box: box, stamp: stamp, coordinator: coordinator)
+        return marker
+    }
+
+    /// - Input: actual child update. - Output: refreshed exact native identity.
+    /// - What: a reused node cannot inherit another row's receipt.
+    /// - Dependencies: Marker.configure.
+    package func updateNSView(_ view: NSView, context: Context) {
+        (view as? Marker)?.configure(box: box, stamp: stamp, coordinator: coordinator)
+    }
+
+    /// - Input: actual SwiftUI representable destruction.
+    /// - Output: genuine exact child dismantle receipt.
+    /// - What: only this framework callback counts as dismantle, not viewport absence/window nil.
+    /// - Dependencies: opaque marker token.
+    package static func dismantleNSView(_ view: NSView, coordinator: ()) {
+        (view as? Marker)?.dismantle()
+    }
+
+    /// - Input: preview row's real proposed background dimensions.
+    /// - Output: identical positive size, no added layout height.
+    /// - What: measured native extent only. - Dependencies: ProposedViewSize.
+    package func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> CGSize? {
+        guard let width = proposal.width, let height = proposal.height,
+              width.isFinite, width > 0, height.isFinite, height > 0 else { return nil }
+        return CGSize(width: width, height: height)
+    }
+
+    @MainActor
+    private final class Marker: NSView {
+        private weak var ledger: PassiveInlinePayloadIdleCoordinator?
+        private var box: PassiveInlinePreviewPayload?
+        private var stamp: PassiveLazyPrependStamp?
+        private var token = UUID()
+
+        /// - Input: native hit test. - Output: nil, every time.
+        /// - What: never intercept preview selection or reader input. - Dependencies: NSView.
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        /// - Input: actual current view's exact payload owner and stamp.
+        /// - Output: stable marker token until a different child replaces it.
+        /// - What: reconfiguration is not genuine dismantle.
+        /// - Dependencies: original object identity and opaque token.
+        func configure(box next: PassiveInlinePreviewPayload, stamp nextStamp: PassiveLazyPrependStamp,
+                       coordinator: PassiveInlinePayloadIdleCoordinator) {
+            if box !== next || stamp != nextStamp || ledger !== coordinator {
+                if let box { ledger?.record(.init(.reconfigured(key: box.key, token: token))) }
+                token = UUID()
+                box = next
+                stamp = nextStamp
+                ledger = coordinator
+            }
+            refresh()
+        }
+
+        /// - Input: actual native window attachment transition.
+        /// - Output: refreshed measured lifecycle only. - What: window loss is not destruction.
+        /// - Dependencies: native view lifecycle.
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            refresh()
+        }
+
+        /// - Input: actual native hierarchy transition.
+        /// - Output: refreshed measured lifecycle only. - What: superview loss is not destruction.
+        /// - Dependencies: native view lifecycle.
+        override func viewDidMoveToSuperview() {
+            super.viewDidMoveToSuperview()
+            refresh()
+        }
+
+        /// - Input: actual native row layout.
+        /// - Output: measured child's positive dimensions if attached.
+        /// - What: no inferred size of nonmaterialized rows. - Dependencies: actual NSView bounds.
+        override func layout() {
+            super.layout()
+            refresh()
+        }
+
+        /// - Input: actual native marker's current local hierarchy.
+        /// - Output: exact attached shape/mapping, or unavailable without dismantle authorization.
+        /// - What: no scene scan, payload read, or scroll operation.
+        /// - Dependencies: same document, clip, window/backing scale.
+        private func refresh() {
+            guard let ledger, let box, let stamp else { return }
+            guard let window, let scroll = enclosingScrollView, scroll.window === window,
+                  let document = scroll.documentView, isDescendant(of: document), !isHiddenOrHasHiddenAncestor,
+                  let mapping = ChatScrollPrependMapping(scrollView: scroll),
+                  mapping.window != nil else {
+                ledger.record(.init(.unavailable(key: box.key, token: token)))
+                return
+            }
+            let shape = PassiveInlinePreviewPayload.Shape(width: bounds.width, height: bounds.height,
+                                                           scale: window.backingScaleFactor)
+            ledger.record(.init(.mounted(box: box, stamp: stamp, token: token, mapping: mapping, shape: shape)))
+        }
+
+        /// - Input: only the framework's actual representable dismantle.
+        /// - Output: one exact child destruction receipt and no retained payload owner.
+        /// - What: no timer or prose release occurs inside native teardown.
+        /// - Dependencies: previously measured marker identity.
+        func dismantle() {
+            if let box { ledger?.record(.init(.dismantled(key: box.key, token: token))) }
+            box = nil
+            stamp = nil
+            ledger = nil
+        }
+    }
+}

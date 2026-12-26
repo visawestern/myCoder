@@ -1,0 +1,196 @@
+import Foundation
+import MyCoderCore
+import MyCoderServices
+import MyCoderStorage
+
+/// A transferred preview can be re-read only through the exact existing
+/// bounded page recipe. The per-row recovery receipt used for omitted prose
+/// is intentionally NOT used or broadened for already admitted text.
+@MainActor
+package final class PassiveInlinePageReloadLedger {
+    package enum Recipe: Sendable {
+        case adjacent(rowLimit: Int)
+        case older(cursor: PassiveVisualHistoryCursor, rowLimit: Int)
+
+        fileprivate var count: Int {
+            switch self {
+            case .adjacent(let limit), .older(_, let limit): return limit
+            }
+        }
+    }
+
+    fileprivate struct RowProof: Equatable, Sendable {
+        let index: Int
+        let bytes: Data
+        let receipt: PassiveVisualHistoryRowReceipt
+
+        init(_ row: PassiveVisualHistoryRow) {
+            index = row.index
+            bytes = Data(row.messageID.utf8)
+            receipt = row.receipt
+        }
+    }
+
+    private struct Owner: Equatable {
+        let holder: ObjectIdentifier
+        let bridge: ObjectIdentifier
+        let source: ObjectIdentifier
+        let scope: PassiveVisualHistoryScope
+        let rawKeys: [PassiveVisualHistoryResidentKey]
+        let windowStart: Int
+        let nativeStamp: PassiveLazyPrependStamp
+
+        @MainActor
+        init(_ request: PassiveInlineHistoryRequest) {
+            let capture = request.capture
+            holder = ObjectIdentifier(request.holder)
+            bridge = ObjectIdentifier(capture.bridge)
+            source = ObjectIdentifier(capture.source)
+            scope = capture.scope
+            rawKeys = capture.rawKeys
+            windowStart = capture.windowStart
+            nativeStamp = capture.nativeStamp
+        }
+    }
+
+    private struct Plan {
+        let owner: Owner
+        let opening: PassiveVisualHistorySource.Opening
+        let recipe: Recipe
+        let proof: [RowProof]
+    }
+
+    package struct Permit: Equatable, Sendable {
+        fileprivate let visit: UUID
+        fileprivate let pageID: UUID
+        fileprivate let token: UUID
+        fileprivate let requested: Set<Data>
+    }
+
+    private var visit = UUID()
+    private var plans: [UUID: Plan] = [:]
+    private var offered: [UUID: UUID] = [:]
+    private var reading: [UUID: UUID] = [:]
+
+    package init() {}
+
+    /// - Input: exact one-use transferred page, original opening and its actual bounded read recipe.
+    /// - Output: lightweight reload proof, no prose or operational message retained.
+    /// - What: record only that existing page's absolute ordinal/byte ID/issued row receipts.
+    /// - Dependencies: scene-bound source, current write epoch and original recipe.
+    @discardableResult
+    package func record(pageID: UUID, request: PassiveInlineHistoryRequest,
+                        opening: PassiveVisualHistorySource.Opening, recipe: Recipe,
+                        rows: [PassiveVisualHistoryRow]) -> Bool {
+        let owner = Owner(request), proof = rows.map(RowProof.init)
+        guard plans[pageID] == nil, (1...40).contains(recipe.count), proof.count == recipe.count,
+              let first = proof.first, proof.map(\.index) == Array(first.index..<(first.index + proof.count)),
+              Set(proof.map(\.bytes)).count == proof.count,
+              opening.scope == owner.scope, current(opening: opening, owner: owner, request: request) else { return false }
+        plans[pageID] = Plan(owner: owner, opening: opening, recipe: recipe, proof: proof)
+        return true
+    }
+
+    /// - Input: exact prospective release rows from an already transferred page.
+    /// - Output: whether that original bounded replay remains available under the same source epoch.
+    /// - What: no body read and no new permit; unloading without a reload proof is forbidden.
+    /// - Dependencies: lightweight issued row receipts and current exact source.
+    package func canReload(pageID: UUID, requested: Set<Data>, request: PassiveInlineHistoryRequest) -> Bool {
+        guard let plan = plans[pageID], !requested.isEmpty,
+              requested.isSubset(of: Set(plan.proof.map(\.bytes))) else { return false }
+        return current(opening: plan.opening, owner: plan.owner, request: request)
+    }
+
+    /// - Input: actual remounted/revisited released rows from a previously transferred page.
+    /// - Output: a one-use permit for their original bounded page, not any generic cursor.
+    /// - What: deny forged IDs, wrong owner and duplicate simultaneous reloads.
+    /// - Dependencies: exact page plan, requested original row byte IDs and live scene authorization.
+    package func permit(pageID: UUID, requested: Set<Data>, request: PassiveInlineHistoryRequest,
+                        isCurrent: @MainActor () -> Bool) -> Permit? {
+        let original = visit
+        guard let plan = plans[pageID], offered[pageID] == nil, reading[pageID] == nil,
+              !requested.isEmpty, requested.isSubset(of: Set(plan.proof.map(\.bytes))),
+              !Task.isCancelled, current(opening: plan.opening, owner: plan.owner, request: request),
+              isCurrent(), !Task.isCancelled, original == visit, offered[pageID] == nil,
+              reading[pageID] == nil, plans[pageID] != nil,
+              current(opening: plan.opening, owner: plan.owner, request: request) else { return nil }
+        let token = UUID()
+        offered[pageID] = token
+        return .init(visit: original, pageID: pageID, token: token, requested: requested)
+    }
+
+    /// - Input: consumed one-use permit and same local source owner.
+    /// - Output: exact requested saved rows from that same bounded page and unchanged write epoch.
+    /// - What: never return unrequested sibling payloads, widen interval, call a provider, or use row-recovery bypass.
+    /// - Dependencies: original page recipe, exact issued receipts, current scene and cancellation.
+    package func read(_ permit: Permit, request: PassiveInlineHistoryRequest,
+                      isCurrent: @MainActor () -> Bool) async -> [PassiveVisualHistoryRow]? {
+        let pageID = permit.pageID
+        guard permit.visit == visit, offered[pageID] == permit.token, reading[pageID] == nil,
+              let plan = plans[pageID], !Task.isCancelled,
+              current(opening: plan.opening, owner: plan.owner, request: request), isCurrent(),
+              !Task.isCancelled, permit.visit == visit, offered[pageID] == permit.token else { return nil }
+        offered[pageID] = nil
+        reading[pageID] = permit.token
+        let source = request.capture.source, opening = plan.opening, recipe = plan.recipe
+        let scope = plan.owner.scope, keys = plan.owner.rawKeys, start = plan.owner.windowStart
+        let task = Task.detached(priority: .utility) { () -> PassiveVisualHistoryPage? in
+            guard !Task.isCancelled else { return nil }
+            do {
+                switch recipe {
+                case .adjacent(let count):
+                    return try source.readAdjacentPrefix(opening: opening, currentScope: scope,
+                        residentSuffix: keys, residentWindowStart: start, rowLimit: count)?.page
+                case .older(let cursor, let count):
+                    return try source.readPage(opening: opening, currentScope: scope, direction: .older,
+                                               cursor: cursor, rowLimit: count)
+                }
+            } catch { return nil } // unavailable saved preview, no other read path
+        }
+        let page = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        guard permit.visit == visit, reading[pageID] == permit.token else { return nil }
+        let authorized = !Task.isCancelled && current(opening: opening, owner: plan.owner, request: request)
+            && isCurrent() && !Task.isCancelled
+        guard permit.visit == visit, reading[pageID] == permit.token else { return nil }
+        reading[pageID] = nil
+        guard authorized, current(opening: opening, owner: plan.owner, request: request),
+              !Task.isCancelled, let page, page.rows.map(RowProof.init) == plan.proof else { return nil }
+        let requestedRows = page.rows.filter { permit.requested.contains(Data($0.messageID.utf8)) }
+        return requestedRows.count == permit.requested.count ? requestedRows : nil
+    }
+
+    /// - Input: exact current reload permit when its visible child departs.
+    /// - Output: retire only that pending/issued page read; detached delivery is fenced.
+    /// - What: another page/owner's read cannot be cancelled by a stale marker.
+    /// - Dependencies: visit and opaque token.
+    package func cancel(_ permit: Permit) {
+        guard permit.visit == visit else { return }
+        if offered[permit.pageID] == permit.token { offered[permit.pageID] = nil }
+        if reading[permit.pageID] == permit.token { reading[permit.pageID] = nil }
+    }
+
+    /// - Input: actual scene/source visit retirement.
+    /// - Output: no retained page plans or reusable reload permit.
+    /// - What: a detached read cannot repopulate another A→B→A visit.
+    /// - Dependencies: monotonic identity replacement.
+    package func retire() {
+        visit = UUID()
+        plans = [:]
+        offered = [:]
+        reading = [:]
+    }
+
+    /// - Input: actual proposed original page/scene and current bound request.
+    /// - Output: only its identical source, original canonical keys and DB write epoch.
+    /// - What: matching chat names or copied row IDs never create source read authority.
+    /// - Dependencies: exact object identities and service isCurrent.
+    private func current(opening: PassiveVisualHistorySource.Opening, owner: Owner,
+                         request: PassiveInlineHistoryRequest) -> Bool {
+        let capture = request.capture
+        guard owner == Owner(request), request.holder.ownerID == owner.scope.owner.windowID,
+              request.holder.source(sceneID: owner.scope.owner.windowID, bridge: capture.bridge) === capture.source,
+              capture.source.sceneID == owner.scope.owner.windowID, opening.scope == owner.scope else { return false }
+        do { return try capture.source.isCurrent(opening: opening, currentScope: owner.scope) }
+        catch { return false }
+    }
+}

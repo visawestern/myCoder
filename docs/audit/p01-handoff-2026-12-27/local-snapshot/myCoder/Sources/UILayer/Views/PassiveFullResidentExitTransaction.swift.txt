@@ -1,0 +1,206 @@
+import Foundation
+import MyCoderCore
+import MyCoderServices
+
+/// Proposed owner-local handshake between an exactly acknowledged fully
+/// revealed resident suffix and ordinary older-page admission. No page read,
+/// MessageStore mutation, scroll, task, retry or global bridge is owned here.
+@MainActor
+package final class PassiveFullResidentExitTransaction {
+    package struct Ticket {
+        package let id: UUID
+    }
+
+    package enum Outcome: Equatable {
+        case awaitingMarker, admitted, rejected
+    }
+
+    package enum Rejection: Equatable {
+        case wrongTicket, expired, conflictingPage, attachment, storageEpoch, publicationScope, publicationRevision,
+             publicationIDs, registryStamp, viewportUnavailable, viewportEpoch, viewportMapping, markerIdentity,
+             markerMapping, physicalBottom, offset, extent, anchorY, rowHeight, viewportHeight
+    }
+
+    private struct Pending {
+        let ticket: Ticket
+        let old: PassiveLazyPrependRuntime.Publication
+        let anchor: PassiveLazyNativeRowSample
+        let epoch: UInt64
+        let source: PassiveVisualHistorySource
+        let opening: PassiveVisualHistorySource.Opening
+        let runtime: PassiveLazyPrependRuntime
+        let ledger: PassiveChatRemountLedger
+        let deadline: ContinuousClock.Instant
+        var issued = false
+    }
+
+    private var pending: Pending?
+    package private(set) var rejection: Rejection?
+    package var expectedViewportEpoch: UInt64? { pending?.epoch }
+    package init() {}
+
+    /// - Input: previously verified original baseline and actual full-resident body.
+    /// - Output: one local same-ID exit reservation, or nil.
+    /// - What: only a fully exposed typed window may retire to an ordinary
+    ///   body, in the actual away reader's viewport; no hidden rows or page action.
+    /// - Dependencies: exact local store/source provenance and current native marker.
+    package func reserve(baseline: PassiveChatPresentationWindow, revealed: PassiveChatPresentationWindow,
+                         acknowledged old: PassiveLazyPrependRuntime.Publication,
+                         desired: PassiveLazyPrependRuntime.Publication,
+                         source: PassiveVisualHistorySource, opening: PassiveVisualHistorySource.Opening,
+                         native: PassiveLazyPrependRuntime, ledger: PassiveChatRemountLedger) -> Ticket? {
+        let scope = opening.scope
+        guard pending == nil, old == desired, old.structuralRevision == revealed.revision,
+              baseline.hasHiddenCanonicalRows, !revealed.hasHiddenCanonicalRows,
+              baseline.owner == revealed.owner, revealed.owner == old.scope.owner,
+              baseline.owner.chatID.utf8.elementsEqual(revealed.owner.chatID.utf8),
+              revealed.owner.chatID.utf8.elementsEqual(old.scope.owner.chatID.utf8),
+              PassiveLazyPrependRuntime.exact(baseline.canonicalIDs, revealed.canonicalIDs),
+              PassiveLazyPrependRuntime.exact(revealed.canonicalIDs, old.displayedIDs),
+              PassiveLazyPrependRuntime.exact(revealed.presentedIDs, old.displayedIDs),
+              PassiveLazyPrependRuntime.ordered(old.displayedIDs, in: old.rawIDs),
+              scope.owner == old.scope.owner, scope.owner.chatID.utf8.elementsEqual(old.scope.owner.chatID.utf8),
+              scope.projectRoot.utf8.elementsEqual(old.scope.projectRoot.utf8),
+              scope.hydrationVisitID == old.scope.hydrationVisitID,
+              scope.sourceRevision == old.stamp.sourceRevision,
+              source.sceneID == old.scope.owner.windowID,
+              (try? source.isCurrent(opening: opening, currentScope: scope)) == true,
+              !native.hasPendingPage, native.registry.stamp == old.stamp,
+              let anchor = native.registry.visibleAnchor(stamp: old.stamp, ledger: ledger),
+              !anchor.isAtPhysicalBottom,
+              let viewport = ledger.currentLazyViewport(lease: anchor.lease),
+              viewport.sample.mapping == anchor.mapping, viewport.sample.offsetY == anchor.offsetY,
+              viewport.sample.maxOffsetY == anchor.maxOffsetY,
+              viewport.sample.scale == anchor.scale, !viewport.sample.isAtPhysicalBottom else { return nil }
+        let ticket = Ticket(id: UUID())
+        rejection = nil
+        pending = .init(ticket: ticket, old: old, anchor: anchor, epoch: viewport.epoch,
+                        source: source, opening: opening, runtime: native, ledger: ledger,
+                        deadline: ContinuousClock.now + .milliseconds(650))
+        return ticket
+    }
+
+    /// - Input: exact current still-typed publication and existing reservation.
+    /// - Output: single permission to publish identical IDs as an ordinary body.
+    /// - What: reject old callbacks and one physical pixel away-and-back; no scroll.
+    /// - Dependencies: exact original native receipt and scope/write epoch.
+    package func mayPublish(_ ticket: Ticket, current: PassiveLazyPrependRuntime.Publication) -> Bool {
+        guard var saved = pending, saved.ticket.id == ticket.id, !saved.issued else { return false }
+        guard current == saved.old, sameSource(saved),
+              saved.runtime.registry.stamp == saved.old.stamp,
+              let sample = saved.runtime.registry.sample(rowID: saved.anchor.rowID,
+                   stamp: saved.old.stamp, ledger: saved.ledger),
+              sample.markerID == saved.anchor.markerID,
+              matchesPosition(sample, saved: saved) else {
+            pending = nil
+            return false
+        }
+        saved.issued = true
+        pending = saved
+        return true
+    }
+
+    /// - Input: actual newly mounted ordinary publication with exactly the old IDs.
+    /// - Output: await its real marker or consume one permission for existing ordinary paging.
+    /// - What: no new paging function, automatic movement or proxy correction;
+    ///   caller must use its existing route only after admitted, once.
+    /// - Dependencies: same clip/document/lease, fresh viewport/DB receipt and old anchor.
+    package func acknowledge(_ ticket: Ticket, current: PassiveLazyPrependRuntime.Publication) -> Outcome {
+        rejection = nil
+        guard let saved = pending, saved.ticket.id == ticket.id, saved.issued else {
+            rejection = .wrongTicket
+            return .rejected
+        }
+        if let failure = sourceRejection(saved) { return rejectCurrent(failure) }
+        guard current.scope == saved.old.scope else { return rejectCurrent(.publicationScope) }
+        guard current.stamp.sourceRevision == saved.old.stamp.sourceRevision,
+              current.stamp != saved.old.stamp, current.structuralRevision == nil else {
+            return rejectCurrent(.publicationRevision)
+        }
+        guard PassiveLazyPrependRuntime.exact(current.rawIDs, saved.old.rawIDs),
+              PassiveLazyPrependRuntime.exact(current.displayedIDs, saved.old.displayedIDs) else {
+            return rejectCurrent(.publicationIDs)
+        }
+        guard saved.runtime.registry.stamp == current.stamp else { return rejectCurrent(.registryStamp) }
+        guard let viewport = saved.ledger.currentLazyViewport(lease: saved.anchor.lease) else {
+            return rejectCurrent(.viewportUnavailable)
+        }
+        guard viewport.epoch == saved.epoch else { return rejectCurrent(.viewportEpoch) }
+        guard viewport.sample.mapping == saved.anchor.mapping else { return rejectCurrent(.viewportMapping) }
+        guard let sample = saved.runtime.registry.sample(rowID: saved.anchor.rowID,
+            stamp: current.stamp, ledger: saved.ledger) else { return .awaitingMarker }
+        if let failure = positionRejection(sample, saved: saved) { return rejectCurrent(failure) }
+        pending = nil
+        return .admitted
+    }
+
+    /// - Input: first failed guard of this exact consumed exit.
+    /// - Output: terminal reason, with no retained pending authority.
+    /// - What: diagnostics contain no IDs, text, path or execution behavior.
+    /// - Dependencies: exact existing one-shot state.
+    private func rejectCurrent(_ failure: Rejection) -> Outcome {
+        rejection = failure
+        pending = nil
+        return .rejected
+    }
+
+    /// - Input: reader interaction/source retirement for the captured ticket.
+    /// - Output: cancel only that original pending exit.
+    /// - What: stale cancellation cannot retire a newer exact request.
+    /// - Dependencies: immutable ticket identity.
+    package func cancel(_ ticket: Ticket) {
+        if pending?.ticket.id == ticket.id { pending = nil }
+    }
+
+    /// - Input: original pending exact source and native attachment.
+    /// - Output: still-current local storage and native ownership.
+    /// - What: no use of a replacement source or conflicting pending page.
+    /// - Dependencies: immutable opening/write epoch and weak native lease.
+    private func sameSource(_ saved: Pending) -> Bool {
+        sourceRejection(saved) == nil
+    }
+
+    /// - Input: exact pending source and attachment.
+    /// - Output: first failed source/attachment guard, or nil.
+    /// - What: preserve original proof; no fallback or extended lifetime.
+    /// - Dependencies: same weak native mapping and immutable storage epoch.
+    private func sourceRejection(_ saved: Pending) -> Rejection? {
+        guard ContinuousClock.now < saved.deadline else { return .expired }
+        guard !saved.runtime.hasPendingPage else { return .conflictingPage }
+        guard saved.runtime.registry.isAttached(sample: saved.anchor, ledger: saved.ledger) else { return .attachment }
+        guard (try? saved.source.isCurrent(opening: saved.opening, currentScope: saved.opening.scope)) == true else {
+            return .storageEpoch
+        }
+        return nil
+    }
+
+    /// - Input: actual marker sample before or after same-ID publication.
+    /// - Output: exact original reading position with identical scalar epoch.
+    /// - What: no inferred anchor and no permission after movement, remount,
+    ///   or changed viewport/content size. A new marker stamp is expected.
+    /// - Dependencies: actual current native mapping and physical pixel scale.
+    private func matchesPosition(_ sample: PassiveLazyNativeRowSample, saved: Pending) -> Bool {
+        positionRejection(sample, saved: saved) == nil
+    }
+
+    /// - Input: native sample and original scalar range.
+    /// - Output: first denied unchanged-position fact, or nil.
+    /// - What: all physical-pixel, identity and epoch fences unchanged.
+    /// - Dependencies: actual native marker and current attached viewport.
+    private func positionRejection(_ sample: PassiveLazyNativeRowSample, saved: Pending) -> Rejection? {
+        let old = saved.anchor, pixel = 1 / old.scale
+        guard sample.rowID.utf8.elementsEqual(old.rowID.utf8), sample.lease == old.lease else { return .markerIdentity }
+        guard sample.mapping == old.mapping, sample.scale == old.scale else { return .markerMapping }
+        guard !sample.isAtPhysicalBottom else { return .physicalBottom }
+        guard abs(sample.offsetY - old.offsetY) < pixel else { return .offset }
+        guard abs(sample.maxOffsetY - old.maxOffsetY) < pixel else { return .extent }
+        guard abs(sample.viewportY - old.viewportY) < pixel else { return .anchorY }
+        guard abs(sample.rowHeight - old.rowHeight) < pixel else { return .rowHeight }
+        guard abs(sample.viewportHeight - old.viewportHeight) < pixel else { return .viewportHeight }
+        guard let viewport = saved.ledger.currentLazyViewport(lease: old.lease) else { return .viewportUnavailable }
+        guard viewport.epoch == saved.epoch else { return .viewportEpoch }
+        guard viewport.sample.mapping == old.mapping else { return .viewportMapping }
+        guard !viewport.sample.isAtPhysicalBottom else { return .physicalBottom }
+        return nil
+    }
+}

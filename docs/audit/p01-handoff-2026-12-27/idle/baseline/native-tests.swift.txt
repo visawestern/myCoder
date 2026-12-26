@@ -1,0 +1,100 @@
+import AppKit
+import Foundation
+import Observation
+import SwiftUI
+import Testing
+import MyCoderCore
+import MyCoderServices
+import MyCoderStorage
+@testable import MyCoderUI
+
+/// Actual native representable lifecycle, not a positive onscreen idle
+/// proof. The local test intentionally removes one fixture child to verify
+/// framework dismantle recording; it never fakes a visible bottom receipt.
+@MainActor
+@Observable
+private final class InlinePayloadMarkerFixture {
+    let box: PassiveInlinePreviewPayload
+    let stamp: PassiveLazyPrependStamp
+    let coordinator = PassiveInlinePayloadIdleCoordinator()
+    var showChild = true
+
+    init(box: PassiveInlinePreviewPayload, stamp: PassiveLazyPrependStamp) {
+        self.box = box
+        self.stamp = stamp
+    }
+}
+
+@MainActor
+private struct InlinePayloadMarkerContent: SwiftUI.View {
+    let fixture: InlinePayloadMarkerFixture
+
+    var body: some SwiftUI.View {
+        ScrollView {
+            VStack(spacing: 0) {
+                if fixture.showChild {
+                    Text(verbatim: fixture.box.row?.visibleText ?? "")
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 120)
+                        .background {
+                            PassiveInlinePayloadMarker(box: fixture.box, stamp: fixture.stamp,
+                                                       coordinator: fixture.coordinator)
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                } else {
+                    Color.clear.frame(height: 120)
+                }
+                Color.clear.frame(height: 300)
+            }
+        }
+    }
+}
+
+@MainActor
+extension NativePassiveEagerRevealControllerTests {
+    @Test("Actual native preview child dismantle without positive encounter and true bottom cannot release saved prose")
+    func nativeInlinePayloadMarkerDismantle() async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        try #require(!NSScreen.screens.isEmpty)
+        let ordinary = try LatestTenNativeFixture()
+        defer { ordinary.subscription?.cancel(); ordinary.runtime.suspend() }
+        let original = try ordinary.navigationCapture()
+        let holder = WorkspacePassiveVisualHistoryPresentation(ownerID: ordinary.owner.windowID, bridge: ordinary.bridge)
+        let source = try #require(holder.source(sceneID: ordinary.owner.windowID, bridge: ordinary.bridge))
+        let request = PassiveInlineHistoryRequest(holder: holder, capture: .init(source: source,
+            scope: original.scope, bridge: original.bridge, rawKeys: original.rawKeys,
+            windowStart: original.windowStart, nativeStamp: original.nativeStamp))
+        let state = PassiveInlineHistoryState()
+        await state.prepare(request, isCurrent: { true })
+        let permit = try #require(state.readPermit(request, isCurrent: { true }))
+        await state.readAdjacent(permit, request: request, isCurrent: { true })
+        let id = try #require(state.stagedPageID)
+        let staged = try #require(state.takeStagedPage(id, request: request, isCurrent: { true }))
+        let page = PassiveInlineHistoryPresentation.initial(staged)
+        let box = try #require(page.payloadBoxes.first(where: { $0.mayRelease }))
+        let fixture = InlinePayloadMarkerFixture(box: box, stamp: page.previewStamp)
+        let mount = Mount(InlinePayloadMarkerContent(fixture: fixture))
+        defer { fixture.coordinator.retire(); mount.close() }
+        try await waitPayloadLifecycle(mount) { fixture.coordinator.mountedChildCount == 1 }
+        let bytes = box.retainedProseBytes
+        try #require(bytes > 0 && fixture.coordinator.dismantledChildCount == 0)
+        fixture.showChild = false
+        try await waitPayloadLifecycle(mount) { fixture.coordinator.dismantledChildCount == 1 }
+        #expect(fixture.coordinator.mountedChildCount == 0 && fixture.coordinator.positiveEncounterCount == 0)
+        #expect(!fixture.coordinator.hasArmedDeadline && fixture.coordinator.releasedRows == 0)
+        #expect(box.row != nil && box.retainedProseBytes == bytes)
+        #expect(page.logicalPreviewKeys.count == 40 && page.logicalRowCount == 106)
+    }
+
+    private func waitPayloadLifecycle(_ mount: Mount, matches: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while ContinuousClock.now < deadline {
+            mount.host.layoutSubtreeIfNeeded()
+            mount.window.displayIfNeeded()
+            if matches() { return }
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        throw CocoaError(.coderInvalidValue)
+    }
+}

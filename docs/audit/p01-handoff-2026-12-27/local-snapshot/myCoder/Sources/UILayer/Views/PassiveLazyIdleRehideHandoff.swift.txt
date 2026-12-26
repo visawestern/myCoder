@@ -1,0 +1,131 @@
+import Foundation
+import MyCoderCore
+import MyCoderServices
+import MyCoderStorage
+
+/// Independent of the deadline reducer: publication itself invalidates that
+/// reducer's old stamp. This exact, temporary native transaction may complete
+/// only for its own previously acknowledged body. It never releases caches.
+@MainActor
+struct PassiveLazyIdleRehideHandoff {
+    let verified: PassiveLazyIdleDeadlineState.Verified
+    let reservationID: UUID
+    let old: PassiveLazyPrependRuntime.Publication
+    let previous: PassiveChatPresentationWindow
+    let target: PassiveChatPresentationWindow
+
+    var sourceIsCurrent: Bool {
+        let armed = verified.armed
+        do { return try armed.request.source.isCurrent(opening: armed.opening, currentScope: armed.request.scope) }
+        catch { return false }
+    }
+
+    var removedIDs: [String] {
+        guard target.presentedIDs.count < old.displayedIDs.count else { return [] }
+        return Array(old.displayedIDs.prefix(old.displayedIDs.count - target.presentedIDs.count))
+    }
+
+    /// - Input: actual still-published old body and its current native receipt.
+    /// - Output: true only before the first new body on the same unmoved viewport.
+    /// - What: the expired ticket cannot borrow a successor's publication, write stamp
+    ///   or away-and-return epoch. No scrolling or storage mutation.
+    /// - Dependencies: original native observation and exact local registry/ledger.
+    func admitsOld(publication: PassiveLazyPrependRuntime.Publication, native: PassiveLazyPrependRuntime,
+                   ledger: PassiveChatRemountLedger) -> Bool {
+        guard publication == old, sourceIsCurrent,
+              let viewport = native.registry.observedViewportReceipt(stamp: old.stamp,
+                   presentedIDs: old.displayedIDs, ledger: ledger) else { return false }
+        return viewport == verified.armed.request.observation.viewport
+            && viewport.isAtPhysicalBottom && viewport.isScrollable
+    }
+
+    /// - Input: proposed native publication after the old reservation was issued.
+    /// - Output: true only for its exact target revision and retained suffix.
+    /// - What: source/raw keys are unchanged; no newer display/owner is accepted.
+    /// - Dependencies: byte-exact native publication identities.
+    func matchesNew(_ publication: PassiveLazyPrependRuntime.Publication) -> Bool {
+        publication.scope == old.scope && publication.stamp.sourceRevision == old.stamp.sourceRevision
+            && publication.stamp != old.stamp && publication.structuralRevision == target.revision
+            && PassiveLazyStructuralPanelRuntime.exact(publication.rawIDs, old.rawIDs)
+            && PassiveLazyStructuralPanelRuntime.exact(publication.displayedIDs, target.presentedIDs)
+    }
+
+    /// - Input: freshly revalidated full-span proof and original expired claim.
+    /// - Output: a narrower typed suffix only for completely authorized groups.
+    /// - What: native marker absence is not visibility proof; retained viewport
+    ///   coverage/lead-ins are separately mandatory at reservation and publication.
+    /// - Dependencies: matched canonical storage capture and typed group boundary.
+    static func candidate(canonical: ChatFeedSnapshot, evidence: PassiveChatPresentationWindow.Evidence,
+                          previous: PassiveChatPresentationWindow, baseline: PassiveChatPresentationWindow,
+                          verified: PassiveLazyIdleDeadlineState.Verified,
+                          current: PassiveLazyIdleEncounterTracker.Observation) -> PassiveChatPresentationWindow? {
+        let requested = verified.armed.request.observation
+        guard current == requested, current.mayCheckDeadline, !verified.groups.isEmpty,
+              verified.groups.isSubset(of: current.eligibleGroups.intersection(current.encounteredGroups)),
+              previous.revision == current.publication.presentationRevision,
+              previous.owner == current.visit.display.owner,
+              previous.owner.chatID.utf8.elementsEqual(current.visit.display.owner.chatID.utf8),
+              !current.viewport.observedVisibleIDs.isEmpty,
+              PassiveLazyStructuralPanelRuntime.exact(previous.presentedIDs, current.publication.presentedIDs),
+              PassiveLazyStructuralPanelRuntime.exact(previous.canonicalIDs, baseline.canonicalIDs),
+              baseline.owner == previous.owner,
+              baseline.owner.chatID.utf8.elementsEqual(previous.owner.chatID.utf8),
+              let next = previous.idleRehideCandidate(canonical: canonical, evidence: evidence,
+                  baselineHiddenIDs: Array(baseline.canonicalIDs.prefix(baseline.hiddenPrefixCount)),
+                  authorizedGroupIDs: verified.groups),
+              next.hiddenPrefixCount <= baseline.hiddenPrefixCount,
+              current.viewport.observedVisibleIDs.isSubset(of: Set(next.presentedIDs.map { Data($0.utf8) }))
+              else { return nil }
+        return next
+    }
+}
+
+extension PassiveLazyStructuralPanelRuntime {
+    /// - Input: exact consumed idle deadline and newly validated narrower display window.
+    /// - Output: one native reservation, retaining the former acknowledged suffix until publication.
+    /// - What: no evictions; active data and legacy scroll correction remain untouched.
+    /// - Dependencies: current verified claim, same source and native bottom/lead-in check.
+    func beginIdleRehide(target: PassiveChatPresentationWindow, verified: PassiveLazyIdleDeadlineState.Verified,
+                         native: PassiveLazyPrependRuntime, ledger: PassiveChatRemountLedger) -> UUID? {
+        guard hasRevealedIdleRows, idleRehide == nil, trimID == nil, let previous = window,
+              let old = acknowledged, desired == old, let baseline = candidate?.window,
+              target.hiddenPrefixCount <= baseline.hiddenPrefixCount,
+              idleDeadline.verified?.armed.ticket == verified.armed.ticket,
+              idleObservation.current == verified.armed.request.observation,
+              (try? verified.armed.request.source.isCurrent(opening: verified.armed.opening,
+                                                            currentScope: verified.armed.request.scope)) == true,
+              let id = trim.armIdleRehide(currentWindow: previous, candidate: target, old: old,
+                                           registry: native.registry, ledger: ledger) else { return nil }
+        let handoff = PassiveLazyIdleRehideHandoff(verified: verified, reservationID: id, old: old,
+                                                 previous: previous, target: target)
+        guard handoff.admitsOld(publication: old, native: native, ledger: ledger) else {
+            trim.cancel(id: id)
+            return nil
+        }
+        clearObservation(native: native)
+        window = target
+        trimID = id
+        trimIssued = false
+        idleRehide = handoff
+        return id
+    }
+
+    /// - Input: local veto while the old broader body still owns the viewport.
+    /// - Output: the same already acknowledged suffix, not a speculative rebuild.
+    /// - What: restore only an unissued proposal; once issued use the generic
+    ///   fail-open path, without corrective native scroll.
+    /// - Dependencies: exact old acknowledgement and matching pending trim.
+    func cancelUnissuedIdleRehide(native: PassiveLazyPrependRuntime) -> Bool {
+        guard let idleRehide, trimID == idleRehide.reservationID, !trimIssued,
+              desired == idleRehide.old, acknowledged == idleRehide.old else { return false }
+        trim.cancel(id: idleRehide.reservationID)
+        clearObservation(native: native)
+        timeout?.cancel()
+        timeout = nil
+        self.idleRehide = nil
+        trimID = nil
+        window = idleRehide.previous
+        idleDeadline.invalidate()
+        return true
+    }
+}

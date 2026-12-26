@@ -1,0 +1,125 @@
+#if DEBUG
+import Foundation
+import AppKit
+import SwiftUI
+import MyCoderCore
+import MyCoderStorage
+import MyCoderServices
+
+/// Explicit owner for the ordinary-opening diagnostic's synthetic state.
+/// Only the routine selection/opening Git refresh is recorded here; no
+/// new command, routing, or permission is provided.
+@MainActor
+package final class OrdinaryOpeningQAIsolation {
+    private weak var owner: AppState?
+    private let syntheticRoot: String
+    private let chatIDs: [String]
+    package private(set) var scheduledGitRefreshes: [String] = []
+    package private(set) var acceptedClicks: [String] = []
+    package private(set) var completedClicks: [String] = []
+    package private(set) var latestClickBegan: ContinuousClock.Instant?
+
+    /// - Input: exact synthetic app state, lexical fixture root and allowed chats.
+    /// - Output: a fixture that cannot attach to another or an on-disk database.
+    /// - What: construction is explicit and limited to a dedicated test process.
+    /// - Dependencies: test-run mode, in-memory database and a bounded temp root.
+    package init(state: AppState, syntheticRoot: String, chatIDs: [String]) {
+        let prefix = "/private/tmp/mycoder-ordinary-opening-"
+        precondition(TestRunDetector.isRunningTests && state.databaseBridge.db.isInMemory
+            && state.databaseBridge.db.dbPath == ":memory:")
+        precondition(syntheticRoot.hasPrefix(prefix) && syntheticRoot.count > prefix.count
+            && !syntheticRoot.dropFirst(prefix.count).contains("/")
+            && !syntheticRoot.utf8.contains(0))
+        precondition(!chatIDs.isEmpty && chatIDs.allSatisfy { !$0.isEmpty })
+        owner = state
+        self.syntheticRoot = syntheticRoot
+        self.chatIDs = chatIDs
+    }
+
+    /// - Input: state offering this diagnostic fixture. - Output: exact in-memory ownership.
+    /// - What: no implicit fallback to another state or a replaced real database.
+    /// - Dependencies: object identity and the existing storage facts.
+    package func owns(_ state: AppState) -> Bool {
+        owner === state && state.databaseBridge.db.isInMemory && state.databaseBridge.db.dbPath == ":memory:"
+    }
+
+    /// - Input: a scheduled refresh for this synthetic state and exact selected chat.
+    /// - Output: a countable receipt only; the normal Git task is not dispatched.
+    /// - What: an unexpected session or root fails the fixture rather than executes.
+    /// - Dependencies: explicit owner, allowed chat IDs and lexical root.
+    package func recordGitScheduling(_ sessionID: String?, state: AppState) {
+        precondition(owns(state) && state.ordinaryOpeningQAIsolation === self)
+        guard let sessionID, permits(sessionID),
+              let chat = state.sessions.first(where: { $0.id.utf8.elementsEqual(sessionID.utf8) }),
+              chat.directory.utf8.elementsEqual(syntheticRoot.utf8) else {
+            preconditionFailure("Unexpected Git scheduling in ordinary-opening QA")
+        }
+        scheduledGitRefreshes.append(sessionID)
+    }
+
+    fileprivate func permits(_ chatID: String) -> Bool {
+        chatIDs.contains { $0.utf8.elementsEqual(chatID.utf8) }
+    }
+
+    fileprivate func beginClick(_ session: ChatSession, workspace: Workspace, state: AppState) {
+        precondition(owns(state) && state.ordinaryOpeningQAIsolation === self && permits(session.id)
+            && session.directory.utf8.elementsEqual(syntheticRoot.utf8)
+            && workspace.path.utf8.elementsEqual(syntheticRoot.utf8))
+        precondition(acceptedClicks.count == completedClicks.count && !acceptedClicks.contains(session.id))
+        latestClickBegan = ContinuousClock.now
+    }
+
+    fileprivate func finishClick(_ id: String, accepted: Bool) {
+        precondition(accepted, "The real ordinary sidebar action refused the QA click")
+        acceptedClicks.append(id)
+    }
+
+    /// - Input: the exact synthetic chat whose full component observation ended.
+    /// - Output: permits a new cold click, not another application operation.
+    /// - What: prevents overlapping or cached opening measurements in this fixture.
+    /// - Dependencies: the existing ordered click receipts.
+    package func completeObservation(_ id: String) {
+        precondition(acceptedClicks.count == completedClicks.count + 1 && acceptedClicks.last == id)
+        completedClicks.append(id)
+    }
+
+    /// - Input: an already mounted native prose row and its exact clip.
+    /// - Output: laid-out intersecting glyph evidence only, not a screen draw.
+    /// - What: the QA observer reuses the same existing glyph eligibility logic.
+    /// - Dependencies: actual NSTextView layout and PassiveVisibleProseDraw.
+    package static func containsClippedGlyph(view: PathClickTextView, scroll: NSScrollView) -> Bool {
+        guard view.enclosingScrollView === scroll, !view.isHiddenOrHasHiddenAncestor else { return false }
+        let rect = view.visibleRect.intersection(view.convert(scroll.contentView.bounds, from: scroll.contentView))
+        return PassiveVisibleProseDraw.containsLaidOutProseGlyph(view, visible: rect)
+    }
+}
+
+/// The actual ordinary sidebar's selection adapter and Button, exposed only
+/// for a synthetic diagnostic; the host contains no other sidebar actions.
+@MainActor
+package struct OrdinaryOpeningQASavedChatButton: View {
+    @EnvironmentObject private var state: AppState
+    private var scene = WorkspaceSidebarSceneAccess()
+    private let fixture: OrdinaryOpeningQAIsolation
+    private let workspace: Workspace
+    private let session: ChatSession
+
+    package init(fixture: OrdinaryOpeningQAIsolation, workspace: Workspace, session: ChatSession) {
+        self.fixture = fixture
+        self.workspace = workspace
+        self.session = session
+    }
+
+    package var body: some View {
+        let action = scene.chatSelectionAction(session, workspace: workspace)
+        WorkspaceSidebarSelectionButton(selection: {
+            fixture.beginClick(session, workspace: workspace, state: state)
+            let accepted = action()
+            fixture.finishClick(session.id, accepted: accepted)
+            return accepted
+        }) {
+            Text(verbatim: session.title)
+        }
+    }
+}
+#endif

@@ -1,0 +1,394 @@
+import AppKit
+import Foundation
+import MyCoderServices
+
+/// One scene's read-only preview child lifecycle and real native idle gate.
+/// The ledger never owns active history, tools, model context, or a global
+/// scroll target. It cannot remove any logical latest-ten identity.
+@MainActor
+package final class PassiveInlinePayloadIdleCoordinator {
+    private struct Child {
+        let box: PassiveInlinePreviewPayload
+        let stamp: PassiveLazyPrependStamp
+        let token: UUID
+        var mapping: ChatScrollPrependMapping
+        var shape: PassiveInlinePreviewPayload.Shape
+        var encounter: PassiveChatRemountLedger.Lease?
+        var encounterWidth: CGFloat?
+        var mounted: Bool
+        var dismantled: Bool
+    }
+
+    private final class Context {
+        weak var transaction: PassiveInlineHistoryAnchorTransaction?
+        weak var runtime: PassiveLazyPrependRuntime?
+        weak var ledger: PassiveChatRemountLedger?
+        weak var state: PassiveInlineHistoryState?
+        let request: PassiveInlineHistoryRequest
+        let publication: PassiveLazyPrependRuntime.Publication
+        let handle: PassiveChatScrollHandle
+        let pageID: UUID
+
+        init(transaction: PassiveInlineHistoryAnchorTransaction, runtime: PassiveLazyPrependRuntime,
+             ledger: PassiveChatRemountLedger, state: PassiveInlineHistoryState,
+             request: PassiveInlineHistoryRequest, publication: PassiveLazyPrependRuntime.Publication,
+             handle: PassiveChatScrollHandle, pageID: UUID) {
+            self.transaction = transaction
+            self.runtime = runtime
+            self.ledger = ledger
+            self.state = state
+            self.request = request
+            self.publication = publication
+            self.handle = handle
+            self.pageID = pageID
+        }
+    }
+
+    private struct Deadline {
+        let id: UUID
+        let context: Context
+        let receipt: PassiveLazyViewportReceipt
+        let origin: PassiveLazyPrependScrollOrigin
+        let groups: [[PassiveInlinePreviewRowKey]]
+        let started: ContinuousClock.Instant
+    }
+
+    private struct Reload {
+        let permit: PassiveInlinePageReloadLedger.Permit
+        let ledger: PassiveInlinePageReloadLedger
+        let task: Task<Void, Never>
+    }
+
+    private var children: [PassiveInlinePreviewRowKey: Child] = [:]
+    private var idle: Deadline?
+    private var expiry: Task<Void, Never>?
+    private var reloading: [UUID: Reload] = [:]
+    private var latestContext: Context?
+    private var followupPageID: UUID?
+    package private(set) var releasedBytes = 0
+    package private(set) var releasedRows = 0
+
+    package init() {}
+
+    package var mountedChildCount: Int { children.values.filter(\.mounted).count }
+    package var dismantledChildCount: Int { children.values.filter(\.dismantled).count }
+    package var positiveEncounterCount: Int { children.values.filter { $0.encounter != nil }.count }
+    package var hasArmedDeadline: Bool { idle != nil }
+
+    /// - Input: actual preview marker attachment/size, not a SwiftUI body estimate.
+    /// - Output: one local child lifecycle registration.
+    /// - What: a new native marker or mapping invalidates any old positive encounter/dismantle proof.
+    /// - Dependencies: immutable preview stamp, exact typed key and native mapping.
+    package func mounted(box: PassiveInlinePreviewPayload, stamp: PassiveLazyPrependStamp, token: UUID,
+                         mapping: ChatScrollPrependMapping, shape: PassiveInlinePreviewPayload.Shape) {
+        guard shape.isValid else { return }
+        let key = box.key
+        if var child = children[key], child.box === box, child.stamp == stamp,
+           child.token == token, child.mapping == mapping, !child.dismantled {
+            if child.shape != shape {
+                child.encounter = nil
+                child.encounterWidth = nil
+                cancelIdle()
+            }
+            child.shape = shape
+            child.mounted = true
+            children[key] = child
+        } else {
+            cancelIdle()
+            children[key] = .init(box: box, stamp: stamp, token: token, mapping: mapping,
+                                  shape: shape, encounter: nil, encounterWidth: nil, mounted: true, dismantled: false)
+        }
+    }
+
+    /// - Input: exact actual native marker temporarily losing hierarchy/window attachment.
+    /// - Output: unavailable child; not a genuine SwiftUI dismantle receipt.
+    /// - What: a detached view or reused marker alone cannot authorize release.
+    /// - Dependencies: exact immutable row and token.
+    package func unavailable(key: PassiveInlinePreviewRowKey, token: UUID) {
+        guard var child = children[key], child.token == token, !child.dismantled else { return }
+        child.mounted = false
+        children[key] = child
+        cancelIdle()
+    }
+
+    /// - Input: actual representable reconfiguration, rather than child destruction.
+    /// - Output: exact previous marker proof erased.
+    /// - What: a recycled native marker cannot transfer its encounter to another row.
+    /// - Dependencies: UUID and exact typed key.
+    package func reconfigured(key: PassiveInlinePreviewRowKey, token: UUID) {
+        guard children[key]?.token == token else { return }
+        children[key] = nil
+        cancelIdle()
+    }
+
+    /// - Input: actual NSViewRepresentable.dismantleNSView for the same child.
+    /// - Output: one genuine independently recorded dismantled marker.
+    /// - What: absent/offscreen rows without a positive encounter are never treated as released candidates.
+    /// - Dependencies: exact prior mounted token, shape, native mapping and later positive bottom.
+    package func dismantled(key: PassiveInlinePreviewRowKey, token: UUID) {
+        guard var child = children[key], child.token == token, !child.dismantled else { return }
+        child.mounted = false
+        child.dismantled = true
+        children[key] = child
+        cancelIdle()
+        cancelReload(pageID: key.pageID)
+        scheduleLifecycleObservation()
+    }
+
+    /// - Input: ordinary local viewport transition, exact inline source and original canonical publication.
+    /// - Output: a positive encounter or one bounded 300s idle deadline, plus exact inspected reload admission.
+    /// - What: all unknown/peer/busy/nonbottom samples veto idle; no periodic row traversal.
+    /// - Dependencies: actual onscreen native receipts, original DB epoch and genuine child lifecycle.
+    package func observe(transaction: PassiveInlineHistoryAnchorTransaction, page: PassiveInlineHistoryPresentation,
+                         runtime: PassiveLazyPrependRuntime, ledger: PassiveChatRemountLedger,
+                         state: PassiveInlineHistoryState, request: PassiveInlineHistoryRequest,
+                         publication: PassiveLazyPrependRuntime.Publication, handle: PassiveChatScrollHandle) {
+        let context = Context(transaction: transaction, runtime: runtime, ledger: ledger, state: state,
+                              request: request, publication: publication, handle: handle, pageID: page.id)
+        latestContext = context
+        observeCurrent(context)
+    }
+
+    /// - Input: latest genuine native viewport or child-dismantle callback.
+    /// - Output: revalidate exact current scene, receipt and observed eligible groups.
+    /// - What: no positive receipt is inferred from a child absence or an old frame.
+    /// - Dependencies: actual local native state and original source.
+    private func observeCurrent(_ context: Context) {
+        guard let actual = currentPage(context), let transaction = context.transaction,
+              let ledger = context.ledger, let state = context.state else { noteInteraction(); return }
+        if let preview = transaction.previewRegistry.observedViewportReceipt(stamp: actual.previewStamp,
+                                                                              presentedIDs: actual.nativeIDs, ledger: ledger),
+           let viewport = ledger.currentLazyViewport(lease: preview.lease), viewport.epoch == preview.viewportEpoch,
+           let origin = PassiveLazyPrependScrollOrigin(handle: context.handle, mapping: preview.mapping),
+           origin.hasNoLiveStock(boundHandle: context.handle) {
+            encounter(page: actual, receipt: preview, clipWidth: viewport.sample.clipBounds.width)
+            reloadVisible(page: actual, receipt: preview, context: context)
+        }
+        guard let bottom = bottomReceipt(context),
+              let viewport = ledger.currentLazyViewport(lease: bottom.lease), viewport.epoch == bottom.viewportEpoch,
+              let origin = PassiveLazyPrependScrollOrigin(handle: context.handle, mapping: bottom.mapping),
+              origin.hasNoLiveStock(boundHandle: context.handle), !context.handle.isLiveScrolling else { cancelIdle(); return }
+        let groups = eligibleGroups(page: actual, bottom: bottom, width: viewport.sample.clipBounds.width,
+                                    state: state, request: context.request)
+        guard !groups.isEmpty else { cancelIdle(); return }
+        if let idle, idle.context.pageID == actual.id, idle.receipt == bottom,
+           idle.groups == groups, idle.origin.hasNoLiveStock(boundHandle: context.handle) { return }
+        cancelIdle()
+        let ticket = Deadline(id: UUID(), context: context, receipt: bottom, origin: origin,
+                              groups: groups, started: ContinuousClock.now)
+        idle = ticket
+        expiry = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(300)) } catch { return }
+            self?.take(id: ticket.id, now: .now)
+        }
+    }
+
+    /// - Input: actual local user input or independently invalidated read/viewport.
+    /// - Output: revoke only this scene's pending deadline and prepublication rereads.
+    /// - What: no input can accelerate a release or trigger an automatic scroll.
+    /// - Dependencies: exact current idle/reload tokens.
+    package func noteInteraction() {
+        cancelIdle()
+        let pages = Array(reloading.keys)
+        for pageID in pages { cancelReload(pageID: pageID) }
+    }
+
+    /// - Input: actual scene/source/presentation departure.
+    /// - Output: no retained child, deadline or read proof.
+    /// - What: peer scene and canonical text pool are unaffected.
+    /// - Dependencies: local lifecycle records.
+    package func retire() {
+        noteInteraction()
+        children = [:]
+        latestContext = nil
+        followupPageID = nil
+    }
+
+    /// - Input: actual current reader's preview native receipt.
+    /// - Output: positive encounter only for its already materialized, exact owned children.
+    /// - What: not a guess based on index or arbitrary offscreen creation.
+    /// - Dependencies: same mapping, lease and preview identity.
+    private func encounter(page: PassiveInlineHistoryPresentation, receipt: PassiveLazyViewportReceipt, clipWidth: CGFloat) {
+        for id in receipt.observedVisibleIDs {
+            guard let native = String(data: id, encoding: .utf8), let key = page.target(nativeID: native),
+                  var child = children[key], child.mounted, !child.dismantled,
+                  child.stamp == receipt.stamp, child.mapping == receipt.mapping else { continue }
+            child.encounter = receipt.lease
+            child.encounterWidth = clipWidth
+            children[key] = child
+        }
+    }
+
+    /// - Input: exact current inline page and positive canonical bottom receipt.
+    /// - Output: only complete earlier preview user groups with every member genuinely dismantled.
+    /// - What: the first partial/last crossing-canonical group, protected states and unvisited rows are excluded.
+    /// - Dependencies: contiguous logical entries, original page replay and actual child encounter.
+    private func eligibleGroups(page: PassiveInlineHistoryPresentation, bottom: PassiveLazyViewportReceipt,
+                                width: CGFloat, state: PassiveInlineHistoryState, request: PassiveInlineHistoryRequest) -> [[PassiveInlinePreviewRowKey]] {
+        let boxes = page.payloadBoxes
+        let starts = boxes.indices.filter { boxes[$0].role == .user }
+        guard starts.count >= 2 else { return [] }
+        var result: [[PassiveInlinePreviewRowKey]] = []
+        for (start, end) in zip(starts, starts.dropFirst()) {
+            let group = Array(boxes[start..<end])
+            guard group.contains(where: { $0.role == .assistant }), group.allSatisfy({ box in
+                guard box.mayRelease, let child = children[box.key] else { return false }
+                return child.box === box && child.stamp == page.previewStamp && child.dismantled && !child.mounted
+                    && child.encounter == bottom.lease && child.mapping == bottom.mapping && child.shape.isValid
+                    && child.encounterWidth.map { abs($0 - width) < 1 / child.shape.scale } == true
+            }) else { continue }
+            let byPage = Dictionary(grouping: group, by: { $0.key.pageID })
+            guard byPage.allSatisfy({ pageID, rows in
+                state.reloadLedger.canReload(pageID: pageID, requested: Set(rows.map { $0.key.messageID }),
+                                             request: request)
+            }) else { continue }
+            result.append(group.map(\.key))
+        }
+        return result
+    }
+
+    /// - Input: deadline's own opaque identity and real monotonic time.
+    /// - Output: release only its still-exact complete detached groups once after five minutes.
+    /// - What: no scroll, canonical trimming, omitted-prose bypass, or logical row removal.
+    /// - Dependencies: unchanged native epoch, same owner/source, current page and child proofs.
+    private func take(id: UUID, now: ContinuousClock.Instant) {
+        guard let ticket = idle, ticket.id == id else { return }
+        guard Self.deadlineDue(started: ticket.started, now: now) else { return }
+        guard let page = currentPage(ticket.context), let receipt = bottomReceipt(ticket.context),
+              receipt == ticket.receipt, let state = ticket.context.state, let ledger = ticket.context.ledger,
+              let viewport = ledger.currentLazyViewport(lease: receipt.lease), viewport.epoch == receipt.viewportEpoch,
+              ticket.origin.hasNoLiveStock(boundHandle: ticket.context.handle), !ticket.context.handle.isLiveScrolling,
+              eligibleGroups(page: page, bottom: receipt, width: viewport.sample.clipBounds.width,
+                             state: state, request: ticket.context.request) == ticket.groups
+              else { cancelIdle(); return }
+        cancelIdle()
+        for group in ticket.groups {
+            let members = group.compactMap { children[$0] }
+            guard members.count == group.count, members.allSatisfy({ $0.box.mayRelease && $0.shape.isValid }) else { continue }
+            for child in members where child.box.release(shape: child.shape) {
+                releasedRows += 1
+                releasedBytes += child.box.byteCount
+            }
+        }
+    }
+
+    /// - Input: real monotonic start/observed time.
+    /// - Output: true only at or after the full five-minute interval.
+    /// - What: no wall-clock adjustment or shortened idle threshold.
+    /// - Dependencies: ContinuousClock.
+    static func deadlineDue(started: ContinuousClock.Instant, now: ContinuousClock.Instant) -> Bool {
+        started.duration(to: now) >= .seconds(300)
+    }
+
+    /// - Input: captured exact original scene and its current passive stack.
+    /// - Output: still-current transferred inline page only, never a new source fallback.
+    /// - What: an active competing page, source change or new presentation retires the old proof.
+    /// - Dependencies: transaction, canonical native stamp and original DB epoch.
+    private func currentPage(_ context: Context) -> PassiveInlineHistoryPresentation? {
+        guard let transaction = context.transaction, !transaction.hasPendingPresentation,
+              let runtime = context.runtime, runtime.registry.stamp == context.publication.stamp,
+              !runtime.hasPendingPage, let state = context.state,
+              let page = transaction.publishedPage, page.id == context.pageID, page.contentAuthorized,
+              page.nativeStamp == context.publication.stamp,
+              state.isPresentationCurrent(page.id, request: context.request) else { return nil }
+        return page
+    }
+
+    /// - Input: exact existing canonical native publication.
+    /// - Output: actual positive onscreen, scrollable, true physical bottom receipt or nil.
+    /// - What: a preview's absent marker is not evidence of bottom.
+    /// - Dependencies: unchanged exact canonical source/registry and local remount ledger.
+    private func bottomReceipt(_ context: Context) -> PassiveLazyViewportReceipt? {
+        guard currentPage(context) != nil, let runtime = context.runtime, let ledger = context.ledger,
+              let receipt = runtime.registry.observedViewportReceipt(stamp: context.publication.stamp,
+                  presentedIDs: context.publication.displayedIDs, ledger: ledger),
+              receipt.isAtPhysicalBottom, receipt.isScrollable else { return nil }
+        return receipt
+    }
+
+    /// - Input: genuinely remounted, positively intersecting preview shells.
+    /// - Output: exact original bounded-page read only for their current visible byte IDs.
+    /// - What: no eager background reload, no new source, and no visible publication at a different width.
+    /// - Dependencies: exact marker/viewport/source/shape proofs and original replay ledger.
+    private func reloadVisible(page: PassiveInlineHistoryPresentation, receipt: PassiveLazyViewportReceipt,
+                               context: Context) {
+        guard let state = context.state else { return }
+        let keys = receipt.observedVisibleIDs.compactMap { bytes -> PassiveInlinePreviewRowKey? in
+            guard let native = String(data: bytes, encoding: .utf8), let key = page.target(nativeID: native),
+                  let child = children[key], child.mounted, child.encounter == receipt.lease,
+                  child.box.row == nil, let shell = child.box.shell, shell.scale == child.shape.scale,
+                  abs(shell.width - child.shape.width) < 1 / shell.scale else { return nil }
+            return key
+        }
+        for (pageID, requested) in Dictionary(grouping: keys, by: \.pageID) {
+            guard reloading[pageID] == nil,
+                  let permit = state.reloadLedger.permit(pageID: pageID, requested: Set(requested.map(\.messageID)),
+                                                         request: context.request, isCurrent: { true }) else { continue }
+            let tokens = Dictionary(uniqueKeysWithValues: requested.compactMap { key in children[key].map { (key, $0.token) } })
+            let task = Task { [weak self] in
+                let rows = await state.reloadLedger.read(permit, request: context.request,
+                    isCurrent: { [weak self] in self?.reloadStillCurrent(receipt, tokens: tokens, context: context) == true })
+                guard let self, self.reloading[pageID]?.permit == permit else { return }
+                self.reloading[pageID] = nil
+                guard let rows, self.reloadStillCurrent(receipt, tokens: tokens, context: context) else { return }
+                for row in rows {
+                    guard let key = requested.first(where: { $0.messageID == Data(row.messageID.utf8) }),
+                          let child = self.children[key], child.token == tokens[key] else { continue }
+                    _ = child.box.restore(row, currentShape: child.shape)
+                }
+            }
+            reloading[pageID] = .init(permit: permit, ledger: state.reloadLedger, task: task)
+        }
+    }
+
+    /// - Input: captured actual visible-shell receipt and exact mounted native tokens.
+    /// - Output: only still-current exact visible source/scene/epoch and child identities.
+    /// - What: any scroll, remount, source or page replacement prevents stale refill.
+    /// - Dependencies: preview registry and original native viewport.
+    private func reloadStillCurrent(_ receipt: PassiveLazyViewportReceipt, tokens: [PassiveInlinePreviewRowKey: UUID],
+                                    context: Context) -> Bool {
+        guard !Task.isCancelled, let page = currentPage(context), let transaction = context.transaction,
+              let ledger = context.ledger,
+              let now = transaction.previewRegistry.observedViewportReceipt(stamp: page.previewStamp,
+                  presentedIDs: page.nativeIDs, ledger: ledger), now == receipt else { return false }
+        return tokens.allSatisfy { key, token in
+            children[key]?.token == token && children[key]?.mounted == true && children[key]?.dismantled == false
+        }
+    }
+
+    /// - Input: genuine child destruction after the latest actual local viewport callback.
+    /// - Output: one coalesced next-main-turn recheck of that same native reader.
+    /// - What: a final bottom detach may arrive after layout; it still needs fresh positive receipt.
+    /// - Dependencies: exact current page and weak native context.
+    private func scheduleLifecycleObservation() {
+        guard let context = latestContext, followupPageID == nil else { return }
+        let pageID = context.pageID
+        followupPageID = pageID
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.followupPageID == pageID else { return }
+            self.followupPageID = nil
+            guard let current = self.latestContext, current.pageID == pageID else { return }
+            self.observeCurrent(current)
+        }
+    }
+
+    /// - Input: original page identity's current pending reload.
+    /// - Output: exact token cancelled before any detached result can reappear.
+    /// - What: no other page or canonical history affected.
+    /// - Dependencies: one-use original replay ledger.
+    private func cancelReload(pageID: UUID) {
+        guard let read = reloading.removeValue(forKey: pageID) else { return }
+        read.ledger.cancel(read.permit)
+        read.task.cancel()
+    }
+
+    /// - Input: current local idle deadline.
+    /// - Output: no reusable timer ticket or scheduled action.
+    /// - What: cancel only; never scroll or release on expiry replacement.
+    /// - Dependencies: exact scene-local task.
+    private func cancelIdle() {
+        idle = nil
+        expiry?.cancel()
+        expiry = nil
+    }
+}

@@ -1,0 +1,314 @@
+import AppKit
+import Foundation
+import Observation
+import SwiftUI
+import Testing
+import MyCoderCore
+@testable import MyCoderServices
+@testable import MyCoderUI
+
+/// Real lazy text leaves, deliberately offscreen and non-key. This proves
+/// actual detach, bounded callbacks and fragment identity; the positive native
+/// viewport/idle acknowledgement remains a separately tested production gate.
+@MainActor
+@Observable
+fileprivate final class LazyDerivativeDetachFixture {
+    struct Row: Identifiable {
+        let id: String
+        let messageID: String
+        let scoped: Bool
+    }
+
+    let pool: RenderedTextViewPool
+    let lease: PassiveTextPoolSceneLease
+    let owner: ChatTurnDisplayPolicy.Owner
+    let scene: WorkspaceRenderedRowsPresentation
+    let root: String
+    let target: Message
+    let retained: Message
+    let pair: RenderedMessageKey
+    let texts: [String: String]
+    var rows = [Row(id: "fragment-first", messageID: "older", scoped: true),
+                Row(id: "fragment-second", messageID: "older", scoped: true),
+                Row(id: "legacy-fragment", messageID: "older", scoped: false),
+                Row(id: "retained-fragment", messageID: "retained", scoped: true)]
+    private(set) var revision = 0
+    @ObservationIgnored var visibleBodyRevision: Int?
+
+    init() {
+        let p = RenderedTextViewPool(), l = p.createSceneLease()
+        let o = ChatTurnDisplayPolicy.Owner(windowID: l.ownerID, chatID: "synthetic", displayGeneration: UUID())
+        let cache = WorkspaceRenderedRowsPresentation(ownerID: l.ownerID)
+        let key = RenderedMessageKey(sessionID: o.chatID, pairIndex: 0)
+        let project = "/synthetic-lazy-derivative-detach"
+        let a = Message(id: "older", role: .assistant, content: "**Fictional older prose**")
+        let b = Message(id: "retained", role: .assistant, content: "**Fictional retained prose**")
+        let paths = ChatImagePathExtractionCache(resolve: { _, _ in nil })
+        let older = cache.row(for: a, at: key, projectRoot: project, imagePaths: paths)
+        let newer = cache.row(for: b, at: key, projectRoot: project, imagePaths: paths)
+        pool = p
+        lease = l
+        owner = o
+        scene = cache
+        pair = key
+        root = project
+        target = a
+        retained = b
+        texts = [a.id: older.displayTexts.joined(separator: "\n\n"),
+                 b.id: newer.displayTexts.joined(separator: "\n\n")]
+    }
+
+    func retireFirstFragments() {
+        rows.removeAll { $0.id == "fragment-first" || $0.id == "legacy-fragment" }
+        revision += 1
+    }
+
+    func retireLastOlderFragment() {
+        rows.removeAll { $0.id == "fragment-second" }
+        revision += 1
+    }
+}
+
+@MainActor
+private struct LazyDerivativeDetachContent: View {
+    let fixture: LazyDerivativeDetachFixture
+
+    var body: some View {
+        let rows = fixture.rows, revision = fixture.revision
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(rows) { row in
+                    // Distinct text and native identities for two actual fragments
+                    // of the same logical message, plus an unscoped control.
+                    SelectableMarkdownTextView(text: (fixture.texts[row.messageID] ?? "") + " " + row.id, fontSize: 14,
+                        textColor: .black, projectRoot: fixture.root, isLightInterface: true,
+                        appearance: PassiveRenderAppearance(theme: .paper, language: .english))
+                        .frame(width: 280)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(height: 44)
+                        .environment(\.passiveTextPoolOwnerID, fixture.owner.windowID)
+                        .environment(\.passiveTextPoolReturnAuthorization,
+                            row.scoped ? fixture.lease.returnAuthorization : nil)
+                        .environment(\.passiveTextPoolRowReceipt,
+                            PassiveTextPoolRowReceipt(display: fixture.owner, messageID: row.messageID))
+                        .id(row.id)
+                }
+            }
+            .frame(width: 300)
+        }
+        .frame(width: 320, height: 220)
+        .environment(\.interfaceFontScale, 1)
+        .environment(\.codeDisplaySettings, CodeDisplaySettings())
+        .environment(\.colorScheme, .light)
+        .onChange(of: revision, initial: true) { _, current in fixture.visibleBodyRevision = current }
+    }
+}
+
+@MainActor
+@Suite("Actual lazy native text detachment", .serialized, .timeLimit(.minutes(1)),
+       .enabled(if: ProcessInfo.processInfo.environment["MYCODER_QA_PASSIVE_FEED_STACK"] == "1"
+                    && ProcessInfo.processInfo.environment["MIMO_TEST_MODE"] == "1"))
+struct NativeLazyDerivativeDetachTests {
+    @MainActor
+    private final class WeakNative {
+        weak var view: PathClickTextView?
+        var alive: Bool { view != nil }
+        var detached: Bool {
+            guard let view else { return false }
+            return view.window == nil && view.superview == nil
+        }
+        var mounted: Bool { view?.window != nil && view?.superview != nil }
+        var state: String { "alive=\(alive),mounted=\(mounted),detached=\(detached)" }
+    }
+
+    @MainActor
+    private final class Witness {
+        let first = WeakNative(), second = WeakNative(), legacy = WeakNative(), retained = WeakNative()
+        var eventIDs: [String] = []
+        var released = 0
+        var derived = 0
+        var mountedAll: Bool { first.mounted && second.mounted && legacy.mounted && retained.mounted }
+        var summary: String {
+            "first[\(first.state)] second[\(second.state)] legacy[\(legacy.state)] retained[\(retained.state)]"
+        }
+
+        func receive(_ receipt: PassiveTextPoolRowReceipt, fixture: LazyDerivativeDetachFixture) {
+            eventIDs.append(receipt.messageID)
+            let authorization = fixture.lease.returnAuthorization
+            let removal = fixture.pool.releaseDetachedRows(display: fixture.owner, authorizedMessageIDs: [receipt.messageID],
+                returnedAtOrBefore: ContinuousClock.now, authorization: authorization,
+                requireMatchingSceneLease: true, requireRepresentableReturn: true)
+            released += removal.releasedViewCount
+            derived += fixture.scene.releaseDetachedRows(removal, expectedOwner: fixture.owner,
+                pool: fixture.pool, authorization: authorization, requireNoLiveTextSibling: true)
+        }
+    }
+
+    @Test("Real late lazy fragment returns trigger exact release; a live same-ID sibling protects derived row")
+    func actualLazyChildDismantle() async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        try #require(!NSScreen.screens.isEmpty)
+        let fixture = LazyDerivativeDetachFixture(), mount = Mount(LazyDerivativeDetachContent(fixture: fixture))
+        defer { mount.close() }
+        let witness = Witness()
+        try await settle(mount, fixture: fixture, witness: witness, phase: "initial mounted native fragments") {
+            bindActualChildren(fixture: fixture, mount: mount, witness: witness)
+        }
+        let receipt = PassiveTextPoolRowReceipt(display: fixture.owner, messageID: fixture.target.id)
+        #expect(witness.mountedAll && fixture.pool.occupancy(receipt: receipt) == 0)
+        #expect(fixture.pool.liveFragments.hasLiveSibling(receipt))
+        #expect(fixture.scene.store.occupancy(sessionID: fixture.owner.chatID).rows == 2)
+        let authorization = fixture.lease.returnAuthorization
+        let expiresAt = ContinuousClock.now + .seconds(4)
+        let observation = try #require(fixture.pool.observeScopedDetachedReturns(display: fixture.owner,
+            authorizedMessageIDs: [receipt.messageID], authorization: authorization, expiresAt: expiresAt,
+            onReturn: { witness.receive($0, fixture: fixture) }))
+        defer { fixture.pool.cancelScopedDetachedReturns(ownerID: fixture.owner.windowID, observationID: observation) }
+
+        // No test manually enqueues a native view. Actual ForEach removal
+        // invokes the production representable dismantle; exact scoped and
+        // legacy returns have distinct provenance.
+        fixture.retireFirstFragments()
+        try await settle(mount, fixture: fixture, witness: witness, phase: "first actual dismantle and callback") {
+            fixture.visibleBodyRevision == 1 && witness.eventIDs.count == 1 && witness.released == 1 && witness.legacy.detached
+                && witness.second.mounted && witness.retained.mounted
+        }
+        #expect(witness.derived == 0, "A live second fragment still uses this same row")
+        #expect(fixture.pool.liveFragments.hasLiveSibling(receipt))
+        #expect(fixture.pool.occupancy(receipt: receipt) == 1)
+        #expect(fixture.scene.store.record(for: fixture.pair)?.rows[RenderedCacheID(fixture.target.id)] != nil)
+
+        // Deliberately later than two main turns: only the actual new native
+        // return event can trigger, not an initial or next-turn sweep.
+        try await Task.sleep(for: .milliseconds(100))
+        try #require(ContinuousClock.now < expiresAt)
+        fixture.retireLastOlderFragment()
+        try await settle(mount, fixture: fixture, witness: witness, phase: "late final same-ID fragment callback") {
+            fixture.visibleBodyRevision == 2 && witness.eventIDs.count == 2 && witness.released == 2 && witness.derived == 1
+        }
+        #expect(witness.eventIDs == [fixture.target.id, fixture.target.id])
+        #expect(!fixture.pool.liveFragments.hasLiveSibling(receipt))
+        #expect(fixture.pool.occupancy(receipt: receipt) == 1 && witness.legacy.detached && witness.retained.mounted)
+        let remaining = try #require(fixture.scene.store.record(for: fixture.pair))
+        #expect(remaining.rows[RenderedCacheID(fixture.target.id)] == nil)
+        #expect(remaining.rows[RenderedCacheID(fixture.retained.id)] != nil)
+        let replay = fixture.pool.releaseDetachedRows(display: fixture.owner,
+            authorizedMessageIDs: [fixture.target.id], returnedAtOrBefore: ContinuousClock.now,
+            authorization: authorization, requireMatchingSceneLease: true, requireRepresentableReturn: true)
+        #expect(replay.releasedViewCount == 0)
+        let deadline = ContinuousClock.now + .seconds(4)
+        while (witness.first.alive || witness.second.alive), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        #expect(!witness.first.alive && !witness.second.alive && witness.legacy.alive && witness.retained.mounted)
+    }
+
+    @Test("Expired observation and manually inserted matching-looking layout cannot grant actual return authority")
+    func noSyntheticReturnAuthority() async throws {
+        let fixture = LazyDerivativeDetachFixture(), probe = Witness()
+        let id = fixture.target.id, authorization = fixture.lease.returnAuthorization
+        let now = ContinuousClock.now
+        #expect(fixture.pool.observeScopedDetachedReturns(display: fixture.owner, authorizedMessageIDs: [id],
+            authorization: authorization, expiresAt: now, onReturn: { probe.receive($0, fixture: fixture) }) == nil)
+        let observation = try #require(fixture.pool.observeScopedDetachedReturns(display: fixture.owner,
+            authorizedMessageIDs: [id], authorization: authorization, expiresAt: now + .seconds(1),
+            onReturn: { probe.receive($0, fixture: fixture) }))
+        defer { fixture.pool.cancelScopedDetachedReturns(ownerID: fixture.owner.windowID, observationID: observation) }
+        let key = MarkdownAttributedStringBuilder.RenderKey(text: "Fictional manual negative control",
+            fontSize: 14, textColorRGBA: 0xFFFFFFFF, isLight: false, lightTheme: "GitHub Light",
+            darkTheme: "GitHub Dark", codeFontSize: 13, showLineNumbers: false, wrapLongLines: true, appTheme: .dark)
+        let receipt = PassiveTextPoolRowReceipt(display: fixture.owner, messageID: id)
+        // Only a NEGATIVE control: even an exact scoped manual insertion is
+        // not a returned representable lifetime. It must not wake or evict.
+        fixture.pool.enqueue(PathClickTextView(), key: key, authorization: authorization, rowReceipt: receipt)
+        try await Task.sleep(for: .milliseconds(30))
+        let rejected = fixture.pool.releaseDetachedRows(display: fixture.owner, authorizedMessageIDs: [id],
+            returnedAtOrBefore: ContinuousClock.now, authorization: authorization,
+            requireMatchingSceneLease: true, requireRepresentableReturn: true)
+        #expect(rejected.releasedViewCount == 0 && rejected.scopedRows.isEmpty)
+        #expect(probe.eventIDs.isEmpty && fixture.pool.occupancy(receipt: receipt) == 1)
+    }
+
+    /// Inject only the test's passive pool into actual mounted native leaves,
+    /// retaining no strong native reference after this discovery step.
+    private func bindActualChildren(fixture: LazyDerivativeDetachFixture, mount: Mount, witness: Witness) -> Bool {
+        autoreleasepool {
+            for view in textViews(in: mount.host) {
+                guard let receipt = view.renderPoolRowReceipt, receipt.display == fixture.owner else { continue }
+                view.renderPool = fixture.pool
+                let text = view.string
+                if receipt.messageID == fixture.retained.id, text.contains("retained-fragment") {
+                    witness.retained.view = view
+                } else if receipt.messageID == fixture.target.id {
+                    if text.contains("legacy-fragment"), view.renderPoolReturnAuthorization == nil {
+                        witness.legacy.view = view
+                    } else if view.renderPoolReturnAuthorization?.ownerID == fixture.owner.windowID {
+                        if text.contains("fragment-first") { witness.first.view = view }
+                        if text.contains("fragment-second") { witness.second.view = view }
+                    }
+                }
+            }
+            return witness.mountedAll
+        }
+    }
+
+    private func textViews(in view: NSView) -> [PathClickTextView] {
+        if let text = view as? PathClickTextView { return [text] }
+        return view.subviews.flatMap { textViews(in: $0) }
+    }
+
+    private func settle(_ mount: Mount, fixture: LazyDerivativeDetachFixture, witness: Witness,
+                        phase: String, until observed: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(4)
+        while !observed(), ContinuousClock.now < deadline {
+            mount.host.layoutSubtreeIfNeeded()
+            mount.window.displayIfNeeded()
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        if !observed() {
+            let native = textViews(in: mount.host).map {
+                "text=\($0.string),row=\($0.renderPoolRowReceipt?.messageID ?? "nil"),"
+                    + "scoped=\($0.renderPoolReturnAuthorization != nil),mounted=\($0.window != nil)"
+            }
+            print("lazy-derivative phase=\(phase) revision=\(fixture.revision) visibleRevision=\(String(describing: fixture.visibleBodyRevision)) "
+                + "rows=\(fixture.rows.map(\.id)) native=\(native) \(witness.summary) "
+                + "pool=\(fixture.pool.occupancy.views) returns=\(fixture.pool.returns) "
+                + "events=\(witness.eventIDs) released=\(witness.released) derived=\(witness.derived)")
+            Issue.record("Actual lazy derivative phase failed: \(phase)")
+        }
+        try #require(observed(), "Actual lazy derivative did not reach the named phase")
+    }
+
+    private final class FixtureWindow: NSWindow {
+        override var canBecomeKey: Bool { false }
+        override var canBecomeMain: Bool { false }
+    }
+
+    @MainActor
+    private final class Mount {
+        let host: NSView
+        let window: NSWindow
+
+        init<V: View>(_ root: V) {
+            let frame = NSRect(x: -20_000, y: -20_000, width: 320, height: 220)
+            host = NSHostingView(rootView: root)
+            host.frame = NSRect(origin: .zero, size: frame.size)
+            window = FixtureWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.isExcludedFromWindowsMenu = true
+            window.isRestorable = false
+            window.ignoresMouseEvents = true
+            window.animationBehavior = .none
+            window.contentView = host
+            window.setFrameOrigin(frame.origin)
+            window.orderBack(nil)
+        }
+
+        func close() {
+            window.orderOut(nil)
+            window.contentView = nil
+            window.close()
+        }
+    }
+}

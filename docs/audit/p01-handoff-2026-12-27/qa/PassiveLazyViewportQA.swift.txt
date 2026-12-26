@@ -1,0 +1,1504 @@
+import AppKit
+import Combine
+import Foundation
+import Observation
+import SwiftUI
+import MyCoderCore
+import MyCoderServices
+import MyCoderStorage
+@testable import MyCoderUI
+
+// This executable exists only in the explicitly enabled standalone QA graph.
+// All rows, IDs, storage and native views are synthetic. Never AppEntry.
+private let qaMarkerPrefix = "passive-reveal-"
+
+private struct QAFailure: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+/// Fail immediately at the first missing real prerequisite; no synthetic success.
+private func requireQA(_ condition: Bool, line: UInt = #line) throws {
+    guard condition else { throw QAFailure(message: "Проверка условия не прошла, строка \(line)") }
+}
+
+private func requireQA<T>(_ value: T?, line: UInt = #line) throws -> T {
+    guard let value else { throw QAFailure(message: "Нет требуемого наблюдения, строка \(line)") }
+    return value
+}
+
+/// App log uses only the test process's own stdout.
+private func qaLog(_ message: String) {
+    FileHandle.standardOutput.write(Data((message + "\n").utf8))
+}
+
+private final class UnexpectedWrites: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    func record() { lock.lock(); count += 1; lock.unlock() }
+    var total: Int { lock.lock(); defer { lock.unlock() }; return count }
+}
+
+@MainActor
+fileprivate struct ProductionLazyFixtureLeaf: View, Equatable {
+    let id: String
+    let height: CGFloat
+    let markdown: String?
+    let projectRoot: String?
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id && lhs.height == rhs.height
+            && lhs.markdown == rhs.markdown && lhs.projectRoot == rhs.projectRoot
+    }
+    var body: some View {
+        if let markdown, let projectRoot {
+            ZStack(alignment: .topLeading) {
+                // Keep the genuine signed row geometry from the existing
+                // marker while drawing a real, scoped native TextKit leaf.
+                QAMarker(id: id).frame(width: 240, height: height).opacity(0.01)
+                SelectableMarkdownTextView(text: markdown, fontSize: 12, textColor: .black,
+                    projectRoot: projectRoot, isLightInterface: true,
+                    appearance: PassiveRenderAppearance(theme: .paper, language: .english))
+                    .frame(width: 220, height: 20)
+                    .environment(\.interfaceFontScale, 1)
+                    .environment(\.codeDisplaySettings, CodeDisplaySettings())
+                    .environment(\.colorScheme, .light)
+            }
+            .frame(width: 240, height: height)
+        } else {
+            QAMarker(id: id).frame(width: 240, height: height)
+        }
+    }
+}
+
+/// Test observation only; no native view or release authority retained here.
+@MainActor
+private final class QAReleaseTotals {
+    var nativeViews = 0
+    var derivedRows = 0
+    var events: [String] = []
+    var rejectedReturn = false
+
+    func add(_ counts: PassiveLazyIdleDerivativeRelease.Counts) {
+        nativeViews += counts.nativeViews
+        derivedRows += counts.derivedRows
+    }
+}
+
+/// A test witness must never itself prolong a detached renderer's lifetime.
+@MainActor
+fileprivate final class QADetachedLeaf {
+    let receipt: PassiveTextPoolRowReceipt
+    weak var view: PathClickTextView?
+    init(receipt: PassiveTextPoolRowReceipt, view: PathClickTextView) {
+        self.receipt = receipt
+        self.view = view
+    }
+}
+
+@MainActor @Observable
+fileprivate final class ProductionLazyFixture {
+    typealias Runtime = PassiveLazyPrependRuntime
+    let baseScope: PassiveOrdinaryPrependRuntime.Geometry.Scope
+    let capture: PassiveChatDisplayCapture
+    let all: [Message]
+    let pool: RenderedTextViewPool?
+    let poolLease: PassiveTextPoolSceneLease?
+    let renderedRows: WorkspaceRenderedRowsPresentation?
+    @ObservationIgnored private let imagePaths = ChatImagePathExtractionCache(resolve: { _, _ in nil })
+    @ObservationIgnored var earlierLeaves: [QADetachedLeaf] = []
+    @ObservationIgnored var retainedLeaf: QADetachedLeaf?
+    var feed: ChatFeedSnapshot
+    var publication: Runtime.Publication
+    var requestedID: String?
+    @ObservationIgnored var sourceRevision: UUID
+    @ObservationIgnored let runtime: Runtime
+    @ObservationIgnored let ledger: PassiveChatRemountLedger
+    @ObservationIgnored var nativeProxyCount = 0
+    @ObservationIgnored var explicitProxyCount = 0
+    @ObservationIgnored var onLazyViewportWake: (() -> Void)?
+    @ObservationIgnored var onRealIdleInput: (() -> Void)?
+
+    init(projectRoot: String = "synthetic-production-lazy", hydrationVisitID: UUID = UUID(),
+         withRehidePool: Bool = false) throws {
+        let pool = withRehidePool ? RenderedTextViewPool() : nil
+        let poolLease = pool?.createSceneLease()
+        let owner = ChatTurnDisplayPolicy.Owner(windowID: poolLease?.ownerID ?? UUID(),
+                                                chatID: "fixture-production-lazy", displayGeneration: UUID())
+        self.pool = pool
+        self.poolLease = poolLease
+        self.renderedRows = poolLease.map { WorkspaceRenderedRowsPresentation(ownerID: $0.ownerID) }
+        let scope = PassiveOrdinaryPrependRuntime.Geometry.Scope(owner: owner, projectRoot: projectRoot, hydrationVisitID: hydrationVisitID)
+        let capture = PassiveChatDisplayCapture(chatID: owner.chatID, projectRoot: scope.projectRoot)
+        let time = Date(timeIntervalSince1970: 42)
+        let all: [Message] = (0..<150).flatMap { i in
+            [Message(id: "prod-u\(i)", role: .user, content: "Question \(i)", isFinished: true, timestamp: time),
+             Message(id: "prod-a\(i)", role: .assistant, content: "Answer \(i)", isFinished: true, timestamp: time)]
+        }
+        let raw = Array(all.suffix(60)), feed = ChatFeedRenderLogic.snapshot(from: raw)
+        let runtime = Runtime(), ledger = PassiveChatRemountLedger(), source = UUID()
+        let first = runtime.stageBody(scope: scope, sourceRevision: source, rawIDs: raw.map(\.id),
+                                      displayedIDs: feed.messages.map(\.id), ledger: ledger)
+        self.publication = try requireQA(first)
+        self.runtime = runtime
+        self.ledger = ledger
+        self.sourceRevision = source
+        self.baseScope = scope
+        self.capture = capture
+        self.all = all
+        self.feed = feed
+    }
+
+    var remountScope: PassiveChatRemountLedger.Scope? {
+        .init(sceneID: baseScope.owner.windowID, chatID: baseScope.owner.chatID, projectRoot: baseScope.projectRoot)
+    }
+
+    func height(_ message: Message) -> CGFloat {
+        if message.id == "prod-a124" { return 380 }
+        let index = Int(message.id.dropFirst(6)) ?? 0
+        return message.role == .user ? 28 : CGFloat(36 + 9 * (index % 5))
+    }
+
+    func leaf(_ message: Message, pairIndex: Int?) -> ProductionLazyFixtureLeaf {
+        guard let renderedRows, let pairIndex,
+              ["prod-u139", "prod-a139", "prod-a149"].contains(message.id) else {
+            return ProductionLazyFixtureLeaf(id: message.id, height: height(message), markdown: nil, projectRoot: nil)
+        }
+        let row = renderedRows.row(for: message,
+            at: RenderedMessageKey(sessionID: baseScope.owner.chatID, pairIndex: pairIndex),
+            projectRoot: baseScope.projectRoot, imagePaths: imagePaths)
+        // The resident in-memory seed deliberately has empty prose. The
+        // test-only marker text gives the same real representable a glyph
+        // without adding to raw MessageStore data or starting app prewarm.
+        return ProductionLazyFixtureLeaf(id: message.id, height: height(message),
+            markdown: row.displayTexts.first(where: { !$0.isEmpty }) ?? message.id, projectRoot: baseScope.projectRoot)
+    }
+
+    func publish(requestID: UUID, count: Int = 100) throws {
+        let source = UUID(), raw = Array(all.suffix(count)), nextFeed = ChatFeedRenderLogic.snapshot(from: raw)
+        // Actual production sequence: existing publisher before canonical mutation,
+        // completed stock load, then the newly rendered ordinary body.
+        runtime.sourceChanged(baseScope: baseScope, previousRevision: sourceRevision, revision: source)
+        sourceRevision = source
+        runtime.finishPage(requestID: requestID, applied: true)
+        let next = runtime.stageBody(scope: baseScope, sourceRevision: source,
+            rawIDs: raw.map(\.id), displayedIDs: nextFeed.messages.map(\.id), ledger: ledger)
+        publication = try requireQA(next)
+        feed = nextFeed
+    }
+}
+
+@MainActor
+fileprivate struct ProductionLazyContent: View {
+    let fixture: ProductionLazyFixture
+    @State private var viewportHeight: CGFloat = 240
+    var body: some View {
+        let publication = fixture.publication, feed = fixture.feed
+        ScrollViewReader { proxy in
+            ScrollView {
+                PassiveChatFeedSurface.makeStack(usesEagerStack: false, viewportHeight: viewportHeight,
+                    capture: fixture.capture, boundOwner: nil,
+                    lazyOwnerStamp: fixture.pool == nil ? nil : publication.stamp,
+                    loadingIndicator: { EmptyView() }, rows: {
+                        PassiveChatFeedSurface.makeRows(feed: feed, frameStamp: nil,
+                            lazyPrepend: (registry: fixture.runtime.registry, stamp: publication.stamp),
+                            confirmedChatID: { fixture.capture.chatID }, separator: { _ in Color.clear.frame(height: 1) },
+                            row: { message, pairIndex in fixture.leaf(message, pairIndex: pairIndex) })
+                        Color.clear.frame(height: 1).id(ChatScrollLogic.bottomAnchorID)
+                    })
+                    .background(PassiveChatRemountMarker(ledger: fixture.ledger, scope: fixture.remountScope,
+                                                          onViewportTransition: fixture.onLazyViewportWake)
+                        .allowsHitTesting(false).accessibilityHidden(true))
+            }
+            .chatScrollSpaceReporter()
+            .modifier(ChatScrollSystemSignals(viewportHeight: $viewportHeight,
+                onUserScroll: {
+                    fixture.runtime.noteInteraction(expectedScope: publication.scope)
+                    fixture.onRealIdleInput?()
+                }))
+            .environment(\.passiveTextPoolOwnerID, fixture.baseScope.owner.windowID)
+            .environment(\.passiveTextPoolReturnAuthorization, fixture.poolLease?.returnAuthorization)
+            .onChange(of: fixture.requestedID) { _, id in
+                if let id {
+                    fixture.explicitProxyCount += 1
+                    proxy.scrollTo(id, anchor: .top)
+                }
+            }
+            .onChange(of: publication.stamp) { _, _ in
+                fixture.runtime.issueProxy(for: publication, proxy: { id, anchor in
+                    fixture.nativeProxyCount += 1
+                    var transaction = Transaction(animation: nil)
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { proxy.scrollTo(id, anchor: anchor) }
+                })
+            }
+        }
+    }
+}
+fileprivate struct QAMarker: NSViewRepresentable {
+        let id: String
+
+        func makeNSView(context: Context) -> NSTextField {
+            let view = NSTextField(labelWithString: id)
+            view.identifier = NSUserInterfaceItemIdentifier(qaMarkerPrefix + id)
+            return view
+        }
+
+        func updateNSView(_ view: NSTextField, context: Context) {
+            view.stringValue = id
+            view.identifier = NSUserInterfaceItemIdentifier(qaMarkerPrefix + id)
+        }
+
+        func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextField, context: Context) -> CGSize? {
+            guard let width = proposal.width, let height = proposal.height else { return nil }
+            return CGSize(width: width, height: height)
+        }
+    }
+
+/// Same actual NSHostingView and 320x240 content rect throughout the proof.
+/// The real AppKit event loop delivers the genuine confirmation button click.
+@MainActor
+private final class Mount: NSObject, NSWindowDelegate {
+    let host: NSView
+    let window: NSWindow
+    private let container: NSView
+    private var confirmed = false
+    private var continuousVisibilityConfirmation = false
+    private var requiresContinuousVisibility = false
+    private(set) var visibilityInterruptionReason: String?
+    var visibilityInterrupted: Bool { visibilityInterruptionReason != nil }
+    var onVisibilityInterrupted: (() -> Void)?
+
+    /// The real confirmation owns the uninterrupted *local window* visit.
+    /// AppKit visible is not a claim that every glyph pixel is unobscured.
+    var hasContinuousConfirmedVisibility: Bool {
+        requiresContinuousVisibility && !visibilityInterrupted && positiveWindowVisibility
+    }
+
+    private var onScreen: Bool { window.screen.map { window.frame.intersects($0.frame) } == true }
+
+    private var positiveWindowVisibility: Bool {
+        // Exactly the native viewport's window criterion. Key/app-active
+        // state is diagnostic, not proof of actual visibility or reader input.
+        window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible) && onScreen
+    }
+
+    /// Observe only our synthetic app/window. A genuine visibility ABA
+    /// permanently revokes, but a focus change while still visible does not.
+    /// Native viewport, input, ownership and source gates remain independent.
+    func noteVisibilityEvent(_ event: String, forceAbort: Bool = false) {
+        guard requiresContinuousVisibility, !visibilityInterrupted else { return }
+        let visible = positiveWindowVisibility
+        qaLog("P01 window event=\(event) positive=\(visible) visible=\(window.isVisible) miniaturized=\(window.isMiniaturized) occlusionVisible=\(window.occlusionState.contains(.visible)) onScreen=\(onScreen) key=\(window.isKeyWindow) appActive=\(NSApplication.shared.isActive)")
+        if forceAbort || !visible {
+            visibilityInterruptionReason = event
+            qaLog("P01 real window visit interrupted by \(event); aborting the synthetic QA")
+            onVisibilityInterrupted?()
+        }
+    }
+
+    /// Log a missed notification's actual sampled window facts, too.
+    func requireContinuousVisibility(stage: String) throws {
+        guard hasContinuousConfirmedVisibility else {
+            noteVisibilityEvent("sample:\(stage)", forceAbort: true)
+            throw QAFailure(message: "Тестовое окно потеряло видимость: \(visibilityInterruptionReason ?? stage).")
+        }
+    }
+
+    func windowDidResignKey(_ notification: Notification) { noteVisibilityEvent("windowDidResignKey") }
+    func windowDidBecomeKey(_ notification: Notification) { noteVisibilityEvent("windowDidBecomeKey") }
+    func windowDidMiniaturize(_ notification: Notification) { noteVisibilityEvent("windowDidMiniaturize", forceAbort: true) }
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        noteVisibilityEvent("windowDidChangeOcclusionState")
+    }
+    func windowDidChangeScreen(_ notification: Notification) { noteVisibilityEvent("windowDidChangeScreen") }
+    func windowWillClose(_ notification: Notification) { noteVisibilityEvent("windowWillClose", forceAbort: true) }
+
+    init<V: View>(_ root: V) {
+        let rect = NSRect(x: 0, y: 0, width: 320, height: 240)
+        host = NSHostingView(rootView: root)
+        host.frame = rect
+        host.autoresizingMask = [.width, .height]
+        container = NSView(frame: rect)
+        container.addSubview(host)
+        window = NSWindow(contentRect: rect, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.title = "myCoder — проверка видимости"
+        window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.contentView = container
+        super.init()
+        window.center()
+    }
+
+    @objc private func confirm(_ sender: NSButton) {
+        guard !confirmed else { return }
+        confirmed = true
+        if continuousVisibilityConfirmation {
+            requiresContinuousVisibility = true
+            noteVisibilityEvent("actualConfirmationButton")
+        }
+    }
+
+    /// - Input: actual mounted synthetic chat content.
+    /// - Output: a real button action or explicit timeout.
+    /// - What: temporary sibling prompt, removed before measuring the unchanged host.
+    /// - Dependencies: normal NSApplication event loop, NSButton, continuous clock.
+    func waitForVisibleConfirmation(realElapsed: Bool, shortRehide: Bool = false) async throws {
+        confirmed = false
+        continuousVisibilityConfirmation = realElapsed || shortRehide
+        if continuousVisibilityConfirmation {
+            // This is only the standalone synthetic test window's delegate.
+            // No global event monitor, screen recording or system setting.
+            window.delegate = self
+        }
+        let overlay = NSView(frame: container.bounds)
+        overlay.wantsLayer = true
+        overlay.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        let instructions = realElapsed
+            ? "Видите тестовое окно? Нажмите кнопку и оставьте окно видимым на 5 минут. Дальше ничего нажимать не нужно."
+            : (shortRehide
+                ? "Нажмите кнопку и оставьте тестовое окно видимым для короткой проверки скрытия строк и освобождения кэша."
+                : "Видите тестовое окно? Нажмите кнопку для проверки настоящего ленивого чата.")
+        let text = NSTextField(wrappingLabelWithString: instructions)
+        text.alignment = .center
+        text.frame = NSRect(x: 15, y: 130, width: 290, height: 70)
+        let button = NSButton(title: "Вижу окно", target: self, action: #selector(confirm(_:)))
+        button.bezelStyle = .rounded
+        button.frame = NSRect(x: 75, y: 75, width: 170, height: 35)
+        overlay.addSubview(text)
+        overlay.addSubview(button)
+        container.addSubview(overlay, positioned: .above, relativeTo: host)
+        window.makeKeyAndOrderFront(nil)
+        NSApplication.shared.activate()
+        window.displayIfNeeded()
+        qaLog("P01 bundled QA READY: ждём реальное нажатие «Вижу окно» (70 секунд)")
+        defer { overlay.removeFromSuperview(); host.layoutSubtreeIfNeeded(); window.displayIfNeeded() }
+        let deadline = ContinuousClock.now + .seconds(70)
+        while !confirmed && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        guard confirmed else { throw QAFailure(message: "Не получено физическое нажатие «Вижу окно».") }
+        if continuousVisibilityConfirmation { try requireContinuousVisibility(stage: "confirmation") }
+        window.ignoresMouseEvents = true
+        qaLog("P01 bundled QA explicit native NSButton action")
+    }
+
+    /// Final status stays visible until the person closes this ordinary test window.
+    func showResult(_ message: String) {
+        requiresContinuousVisibility = false
+        onVisibilityInterrupted = nil
+        window.ignoresMouseEvents = false
+        let overlay = NSView(frame: container.bounds)
+        overlay.wantsLayer = true
+        overlay.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        let output = NSTextField(wrappingLabelWithString: message)
+        output.alignment = .center
+        output.frame = NSRect(x: 12, y: 20, width: 296, height: 200)
+        overlay.addSubview(output)
+        container.addSubview(overlay, positioned: .above, relativeTo: host)
+        window.displayIfNeeded()
+    }
+}
+
+
+@MainActor
+private final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var mount: Mount?
+    private var task: Task<Void, Never>?
+    private let realRehide = CommandLine.arguments.contains("--real-idle-rehide-300s")
+    private let shortRehide = CommandLine.arguments.contains("--short-idle-rehide-qa")
+    private var rehideQA: Bool { realRehide || shortRehide }
+    private var realElapsedDeadline: Bool {
+        realRehide || CommandLine.arguments.contains("--real-idle-300s")
+    }
+    private var needsContinuousVisibility: Bool { realElapsedDeadline || shortRehide }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        task = Task { @MainActor in
+            do {
+                try await exerciseLazyResidentCoordinator()
+                if needsContinuousVisibility {
+                    let testMount = try requireQA(mount)
+                    try testMount.requireContinuousVisibility(stage: "finalResult")
+                }
+                if shortRehide {
+                    qaLog("PASS: synthetic native lazy viewport short INJECTED deadline, actual acknowledged re-hide and actual scoped derivative pool/row release. NOT real elapsed 300 seconds.")
+                    mount?.showResult("Короткая проверка: скрытие и освобождение кэша подтверждены. Время подставлено; реальные 300 секунд не проверялись.")
+                } else if realRehide {
+                    qaLog("PASS: synthetic native lazy viewport real 300-second wake, acknowledged re-hide and actual scoped derivative pool/row release. Not the ordinary live app.")
+                    mount?.showResult("Реальные 300 секунд, скрытие старой пары и освобождение её нативного кэша подтверждены в тестовом окне.")
+                } else if realElapsedDeadline {
+                    qaLog("PASS: actual visible native viewport; one production scheduled wake verified after real elapsed 300 seconds. Not re-hide or cache release.")
+                    mount?.showResult("Проверка настоящего срока прошла: один сигнал после реальных 300 секунд. Разгрузка ещё не проверялась.")
+                } else {
+                    let result = "PASS: actual visible native viewport; 300-second deadline checked with injected time. Not real 300-second unloading."
+                    qaLog(result)
+                    mount?.showResult("Проверка видимости и срока прошла. 300 секунд проверены с подставленным временем, не реальной разгрузкой.")
+                }
+            } catch {
+                let reason: String
+                if let event = mount?.visibilityInterruptionReason {
+                    reason = "Тестовое окно потеряло фактическую видимость (\(event)). Проверка остановлена."
+                } else {
+                    reason = error.localizedDescription
+                }
+                let result = "FAIL: \(reason)"
+                qaLog(result)
+                if let mount { mount.showResult(result) }
+                else { NSApplication.shared.terminate(nil) }
+            }
+        }
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        mount?.noteVisibilityEvent("applicationDidResignActive")
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        mount?.noteVisibilityEvent("applicationDidBecomeActive")
+    }
+
+    func applicationDidHide(_ notification: Notification) {
+        mount?.noteVisibilityEvent("applicationDidHide", forceAbort: true)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) { task?.cancel() }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    struct Geometry: Equatable {
+        let rowID: String
+        let rowTopInViewport: CGFloat
+        let rowTopInDocument: CGFloat
+        let offsetY: CGFloat
+        let maxOffsetY: CGFloat
+        let backingScale: CGFloat
+        let rowVisible: Bool
+    }
+    func move(_ scroll: NSScrollView, from: CGFloat, to: CGFloat) throws {
+        let doc = try requireQA(scroll.documentView)
+        let clip = scroll.contentView
+        try requireQA(doc.isFlipped == clip.isFlipped)
+        let sign: CGFloat = doc.isFlipped ? 1 : -1
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: clip.bounds.origin.y + sign * (to - from)))
+        scroll.reflectScrolledClipView(clip)
+    }
+
+    private enum Unsettled: Error { case geometry }
+
+    func settled(_ mount: Mount, rowID: String,
+                         matches: (Geometry) -> Bool) async throws -> Geometry {
+        let deadline = ContinuousClock.now + .seconds(5)
+        var previous: Geometry?
+        repeat {
+            mount.host.layoutSubtreeIfNeeded()
+            mount.window.displayIfNeeded()
+            if let current = geometry(mount, rowID: rowID), matches(current) {
+                if previous == current { return current }
+                previous = current
+            } else { previous = nil }
+            try await Task.sleep(for: .milliseconds(8))
+        } while ContinuousClock.now < deadline
+        throw Unsettled.geometry
+    }
+
+    func scrolls(in view: NSView) -> [NSScrollView] {
+        if let scroll = view as? NSScrollView { return [scroll] }
+        return view.subviews.flatMap { scrolls(in: $0) }
+    }
+
+    private func markers(in view: NSView, id: String) -> [NSView] {
+        let own = view.identifier?.rawValue == qaMarkerPrefix + id ? [view] : []
+        return own + view.subviews.flatMap { markers(in: $0, id: id) }
+    }
+
+    private func geometry(_ mount: Mount, rowID: String) -> Geometry? {
+        let found = markers(in: mount.host, id: rowID)
+        let native = scrolls(in: mount.host)
+        guard found.count == 1, native.count == 1,
+              let row = found.first, let scroll = native.first,
+              row.window === mount.window, scroll.window === mount.window,
+              row.enclosingScrollView === scroll, let doc = scroll.documentView,
+              row.isDescendant(of: doc), row.bounds.height > 0, row.bounds.width > 0,
+              doc.bounds.height > 0, scroll.contentView.bounds.height > 0 else { return nil }
+        let clip = scroll.contentView
+        let viewRect = doc.convert(clip.bounds, from: clip)
+        let inDocument = row.convert(row.bounds, to: doc)
+        let inClip = row.convert(row.bounds, to: clip)
+        let offset = doc.isFlipped ? viewRect.minY - doc.bounds.minY : doc.bounds.maxY - viewRect.maxY
+        let rowDocY = doc.isFlipped ? inDocument.minY - doc.bounds.minY : doc.bounds.maxY - inDocument.maxY
+        let viewportY = clip.isFlipped ? inClip.minY - clip.bounds.minY : clip.bounds.maxY - inClip.maxY
+        let max = ChatScrollMath.maxOffset(contentHeight: doc.bounds.height, viewportHeight: clip.bounds.height)
+        let scale = mount.window.backingScaleFactor
+        guard offset.isFinite, max.isFinite, rowDocY.isFinite, viewportY.isFinite, scale > 0 else { return nil }
+        let overlap = inClip.intersection(clip.bounds)
+        let visible = !row.isHiddenOrHasHiddenAncestor && !overlap.isNull
+            && overlap.height > 0 && overlap.width > 0
+        return Geometry(rowID: rowID, rowTopInViewport: viewportY, rowTopInDocument: rowDocY,
+                        offsetY: offset, maxOffsetY: max, backingScale: scale, rowVisible: visible)
+    }
+    private func exerciseLazyResidentCoordinator() async throws {
+        try requireQA(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        try requireQA(!NSScreen.screens.isEmpty)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("p01-coordinator-\(UUID())")
+        let db = DatabaseManager.createInMemory()
+        try requireQA(db.isInMemory && db.dbPath == ":memory:")
+        let bridge = DatabaseBridge(db: db, projectHomeDirectory: root)
+        let session = "fixture-production-lazy"
+        try db.insertProject(id: "fixture", name: "Fixture", path: root.path)
+        try db.insertSession(id: session, projectId: "fixture", title: "Fixture", directory: root.path)
+        let writes = UnexpectedWrites()
+        let writer = StreamingMessageWriter(write: { _, _ in writes.record() })
+        let store = MessageStore(streamingWriter: writer, bridge: bridge,
+                                 initialRenderAppearance: (Color(red: 0, green: 0, blue: 0), false))
+        store.currentSessionID = session
+        let fixture = try ProductionLazyFixture(projectRoot: root.path, hydrationVisitID: store.partsHydrationVisitID,
+                                                withRehidePool: rehideQA)
+        // Real navigator deliberately omits empty user previews. Give only
+        // unloaded older users inert text, retaining an empty-prose resident60
+        // so the real store cannot enter markdown/theme prewarming in this fixture.
+        let olderUserIDs = fixture.all.prefix(240).filter { $0.role == .user }.map(\.id)
+        let olderUsers = Set(olderUserIDs)
+        try requireQA(olderUserIDs.count == 120)
+        for item in fixture.all {
+            let content = olderUsers.contains(item.id) ? "Synthetic older user \(item.id)" : ""
+            try db.insertMessage(id: item.id, sessionId: session, role: item.role == .user ? "user" : "assistant",
+                                 content: content, reasoning: item.role == .assistant ? "Synthetic \(item.id)" : nil, isFinished: true)
+        }
+        let coordinator = PassiveLazyStructuralPanelRuntime()
+        fixture.onLazyViewportWake = { [weak coordinator, weak native = fixture.runtime, weak ledger = fixture.ledger] in
+            guard let coordinator, let native, let ledger else { return }
+            coordinator.observeIdleViewport(native: native, ledger: ledger)
+        }
+        var source = UUID(), sourceEvents = 0
+        // Exact production source rule: every generic publisher revokes the
+        // passive candidate, even when IDs and content happen to be unchanged.
+        let subscription = store.objectWillChange.sink { _ in
+            MainActor.assumeIsolated {
+                source = UUID()
+                sourceEvents += 1
+                coordinator.discard(native: fixture.runtime)
+            }
+        }
+        defer { subscription.cancel(); coordinator.discard(native: fixture.runtime); fixture.runtime.suspend() }
+        // Use the unchanged ordinary opening. No special lazy opt-in or
+        // suppression of the asynchronous navigator publisher.
+        store.loadFromDatabase(sessionId: session, limit: ChatWindowLogic.initialTail, deferNavigator: true)
+        if let scene = fixture.renderedRows { store.renderedRows = scene.store }
+        try requireQA(fixture.baseScope.hydrationVisitID == store.partsHydrationVisitID)
+        let raw = store.messages, rawIDs = raw.map(\.id), canonical = ChatFeedRenderLogic.snapshot(from: raw)
+        let canonicalIDs = canonical.messages.map(\.id)
+        let generation = try requireQA(db.startupReadReceipt)
+        try requireQA(raw.count == 60 && canonical.count == 60 && bridge.messageCount(sessionId: session) == 300 && !store.visibleUsesEagerFeedStack)
+        let originalRevision = source
+        let original = fixture.runtime.stageBody(scope: fixture.baseScope, sourceRevision: originalRevision,
+            rawIDs: rawIDs, displayedIDs: canonicalIDs, ledger: fixture.ledger)
+        fixture.publication = try requireQA(original)
+        fixture.feed = canonical
+        try requireQA(coordinator.recordPublication(fixture.publication))
+        let beforeNavigatorEvents = sourceEvents
+        let mount = Mount(ProductionLazyContent(fixture: fixture))
+        self.mount = mount
+        if needsContinuousVisibility {
+            mount.onVisibilityInterrupted = { [weak coordinator, weak self] in
+                coordinator?.noteIdleInput()
+                self?.task?.cancel()
+            }
+        }
+        let scrollBridge = ChatScrollBridge.shared
+        scrollBridge.detach()
+        defer { scrollBridge.detach() }
+        try await mount.waitForVisibleConfirmation(realElapsed: realElapsedDeadline, shortRehide: shortRehide)
+        // Never cancel or suppress the actual navigator task. Its real source
+        // publication revokes even the recorded old canonical publication.
+        let navigatorDeadline = ContinuousClock.now + .seconds(5)
+        while !store.passiveLocalNavigatorReady && ContinuousClock.now < navigatorDeadline {
+            mount.host.layoutSubtreeIfNeeded()
+            mount.window.displayIfNeeded()
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        try requireQA(store.passiveLocalNavigatorReady && sourceEvents > beforeNavigatorEvents)
+        try requireQA(store.presentedNavigatorIndex.map(\.id) == olderUserIDs)
+        try requireQA(store.presentedNavigatorIndex.map(\.ordinal) == Array(1...120))
+        try requireQA(source != originalRevision && !coordinator.hasState && coordinator.window == nil && coordinator.desired == nil)
+        try requireQA(store.messages.map(\.id) == rawIDs)
+        try requireQA(store.messages.map(\.content) == raw.map(\.content))
+        try requireQA(store.messages.map(\.role) == raw.map(\.role))
+        try requireQA(store.messages.map(\.reasoning) == raw.map(\.reasoning))
+        // New current body, after the real generic publisher; not resealing the
+        // old opening proof. The actual post-settle path uses a new typed SQL span.
+        let settledSource = source
+        let current = fixture.runtime.stageBody(scope: fixture.baseScope, sourceRevision: settledSource,
+            rawIDs: rawIDs, displayedIDs: canonicalIDs, ledger: fixture.ledger)
+        fixture.publication = try requireQA(current)
+        try requireQA(coordinator.recordPublication(fixture.publication))
+        let last = try requireQA(canonicalIDs.last)
+        let first = try await settled(mount, rowID: last) { $0.rowVisible }
+        let scroll = try requireQA(scrolls(in: mount.host).first)
+        let pixel = 1 / first.backingScale
+        try move(scroll, from: first.offsetY, to: first.maxOffsetY)
+        _ = try await settled(mount, rowID: last) { $0.rowVisible && abs($0.maxOffsetY - $0.offsetY) < pixel }
+        let lastNative = try requireQA(fixture.runtime.registry.sample(rowID: last, stamp: fixture.publication.stamp, ledger: fixture.ledger))
+        try requireQA(lastNative.isAtPhysicalBottom && source == settledSource)
+        // Exact input authority exists even before a read/candidate. Use the
+        // actual fixture window and current owner; no OS event is synthesized.
+        let inputScope = PassiveStructuralPanelRuntime.Scope(owner: fixture.baseScope.owner,
+            projectRoot: root.path, hydrationVisitID: store.partsHydrationVisitID)
+        let inputOwner = PassiveStructuralPanelRuntime()
+        inputOwner.enter(inputScope)
+        let localInput = coordinator.localInputScroll(currentScope: inputOwner.scope, currentChatID: store.currentSessionID,
+            currentRoot: root.path, currentVisit: store.partsHydrationVisitID, ledger: fixture.ledger, eventWindow: mount.window)
+        try requireQA(localInput === scroll && !coordinator.hasState && !coordinator.hasPendingRead)
+        let staleScope = PassiveStructuralPanelRuntime.Scope(owner: fixture.baseScope.owner,
+            projectRoot: root.path, hydrationVisitID: UUID())
+        try requireQA(coordinator.localInputScroll(currentScope: staleScope, currentChatID: store.currentSessionID,
+            currentRoot: root.path, currentVisit: store.partsHydrationVisitID, ledger: fixture.ledger, eventWindow: mount.window) == nil)
+        try requireQA(coordinator.localInputScroll(currentScope: inputOwner.scope, currentChatID: store.currentSessionID,
+            currentRoot: root.path, currentVisit: store.partsHydrationVisitID, ledger: fixture.ledger, eventWindow: nil) == nil)
+        // The actual call site marks this existing passive owner interacted
+        // before event delivery. Isolate that veto from the positive no-input fixture.
+        inputOwner.noteInteraction()
+        try requireQA(inputOwner.interacted)
+        let captured = try requireQA(PassiveStructuralSpanReceipt.capture(raw: store.messages, displayed: canonical,
+            owner: fixture.baseScope.owner, projectRoot: root.path, revision: settledSource, protectedIDs: []))
+        let spanValue = try db.readBoundedLocalDisplayTail(sessionID: session, expectedGeneration: generation)
+        let span = try requireQA(spanValue)
+        let currentReceipt = try requireQA(PassiveStructuralSpanReceipt.validateCanonicalTailSpan(span: span, requested: captured, current: captured))
+        let settledEvidence = try requireQA(PassiveChatPresentationWindow.Evidence.validated(receipt: currentReceipt,
+            canonical: canonical, owner: fixture.baseScope.owner, projectRoot: root.path, sourceRevision: settledSource,
+            protectedDisplayIDs: [], confirmedBottom: lastNative.isAtPhysicalBottom, searchingOrSeeking: false))
+        let nextWindow = PassiveChatPresentationWindow(canonical: canonical, evidence: settledEvidence)
+        let installedSettled = coordinator.installCandidate(window: nextWindow, sourceRevision: settledSource,
+            scope: fixture.baseScope, rawIDs: rawIDs, hiddenRawIDs: currentReceipt.hiddenRawIDs, bridge: bridge, generation: generation)
+        try requireQA(installedSettled)
+        let trimID = try requireQA(coordinator.beginTrim(native: fixture.runtime, ledger: fixture.ledger))
+        try requireQA(coordinator.trimID == trimID && coordinator.window?.presentedIDs.count == 20)
+        let trimPrepared = coordinator.prepareBody(native: fixture.runtime, ledger: fixture.ledger)
+        try requireQA(trimPrepared)
+        let shortened = try requireQA(coordinator.window)
+        let projected = shortened.presentation(canonical: canonical, owner: fixture.baseScope.owner)
+        let projectedPub = fixture.runtime.stageBody(scope: fixture.baseScope, sourceRevision: settledSource,
+            rawIDs: rawIDs, displayedIDs: projected.messages.map(\.id), ledger: fixture.ledger, structuralWindow: shortened)
+        fixture.publication = try requireQA(projectedPub)
+        fixture.feed = projected
+        try requireQA(coordinator.recordPublication(fixture.publication))
+        _ = try await settled(mount, rowID: last) { $0.rowVisible }
+        try requireQA(coordinator.acknowledgeTrim(publication: fixture.publication, native: fixture.runtime, ledger: fixture.ledger) == .confirmed)
+        try requireQA(coordinator.acknowledged == fixture.publication && coordinator.hasHiddenRows && !coordinator.isTransitionPending)
+        // Real reader position before/after a vetoed unissued reveal: old
+        // acknowledged suffix must stay, not jump to full canonical on input.
+        let anchorID = "prod-u141"
+        fixture.requestedID = anchorID
+        let aligned = try await settled(mount, rowID: anchorID) { $0.rowVisible && abs($0.rowTopInViewport) < pixel }
+        try move(scroll, from: aligned.offsetY, to: aligned.offsetY + 8)
+        let old = try await settled(mount, rowID: anchorID) { $0.rowVisible && abs($0.rowTopInViewport + 8) < pixel }
+        let vetoed = coordinator.beginReveal(native: fixture.runtime, onCompletion: { _, _ in })
+        try requireQA(vetoed)
+        try move(scroll, from: old.offsetY, to: old.offsetY + pixel)
+        let canPublishMoved = coordinator.prepareBody(native: fixture.runtime, ledger: fixture.ledger)
+        try requireQA(!canPublishMoved)
+        let retained = coordinator.cancelUnissuedReveal(native: fixture.runtime)
+        try requireQA(retained && coordinator.window?.revision == shortened.revision && coordinator.hasHiddenRows)
+        try requireQA(coordinator.acknowledged == fixture.publication && fixture.feed.count == 20)
+        let moved = try await settled(mount, rowID: anchorID) { $0.rowVisible && abs($0.offsetY - old.offsetY - pixel) < 0.01 }
+        try move(scroll, from: moved.offsetY, to: old.offsetY)
+        _ = try await settled(mount, rowID: anchorID) { $0.rowVisible && abs($0.rowTopInViewport - old.rowTopInViewport) < pixel }
+        var completedReveal = false
+        let reverse = coordinator.beginReveal(native: fixture.runtime, onCompletion: { id, accepted in
+            completedReveal = coordinator.finishReveal(id: id, accepted: accepted)
+        })
+        try requireQA(reverse)
+        let reversePrepared = coordinator.prepareBody(native: fixture.runtime, ledger: fixture.ledger)
+        try requireQA(reversePrepared)
+        let expanded = try requireQA(coordinator.window)
+        let expandedFeed = expanded.presentation(canonical: canonical, owner: fixture.baseScope.owner)
+        let expandedPub = fixture.runtime.stageBody(scope: fixture.baseScope, sourceRevision: settledSource,
+            rawIDs: rawIDs, displayedIDs: expandedFeed.messages.map(\.id), ledger: fixture.ledger, structuralWindow: expanded)
+        fixture.publication = try requireQA(expandedPub)
+        fixture.feed = expandedFeed
+        try requireQA(coordinator.recordPublication(fixture.publication))
+        let final = try await settled(mount, rowID: anchorID) { $0.rowVisible && abs($0.rowTopInViewport - old.rowTopInViewport) < pixel }
+        let revealDeadline = ContinuousClock.now + .milliseconds(650)
+        while !completedReveal && ContinuousClock.now < revealDeadline { try await Task.sleep(for: .milliseconds(8)) }
+        try requireQA(completedReveal && coordinator.acknowledged == fixture.publication && !coordinator.isTransitionPending)
+        try requireQA(expandedFeed.count == 22 && fixture.nativeProxyCount == 1 && source == settledSource)
+        try requireQA(store.messages.map(\.id) == rawIDs && bridge.messageCount(sessionId: session) == 300)
+        if needsContinuousVisibility {
+            let verified = try await proveVisibleIdleDeadline(fixture, coordinator: coordinator, bridge: bridge,
+                store: store, canonical: canonical, generation: generation, mount: mount,
+                sourceRevision: settledSource, expanded: expanded)
+            if rehideQA {
+                try await proveActualIdleRehide(fixture, coordinator: coordinator, bridge: bridge,
+                    store: store, canonical: canonical, mount: mount, expanded: expanded,
+                    verified: verified, generation: generation)
+            }
+        } else {
+            try await provePositiveIdleDeadline(fixture, coordinator: coordinator, bridge: bridge,
+                                                mount: mount, sourceRevision: settledSource, expanded: expanded)
+        }
+        // Update one older *unloaded synthetic* user preview, then the actual
+        // existing navigator refresh emits its generic publisher. Raw resident
+        // content and IDs stay unchanged; the acknowledged window must revoke.
+        try db.insertMessage(id: "prod-u0", sessionId: session, role: "user", content: "Synthetic navigator preview changed")
+        let beforeRefresh = sourceEvents
+        store.refreshNavigatorIndex(sessionId: session)
+        try requireQA(sourceEvents > beforeRefresh && source != settledSource)
+        try requireQA(!coordinator.hasState && coordinator.window == nil && coordinator.desired == nil)
+        try requireQA(!coordinator.hasRevealedIdleRows && coordinator.idleObservation.current == nil)
+        try requireQA(coordinator.idleDeadline.request == nil && coordinator.idleDeadline.armed == nil)
+        try requireQA(store.messages.map(\.id) == rawIDs && store.messages.map(\.content) == raw.map(\.content))
+        try requireQA(store.messages.map(\.role) == raw.map(\.role))
+        try requireQA(store.messages.map(\.reasoning) == raw.map(\.reasoning))
+        try requireQA(bridge.messageCount(sessionId: session) == 300)
+        try requireQA(db.startupReadReceipt == generation && !FileManager.default.fileExists(atPath: root.path))
+        try requireQA(writes.total == 0)
+        print("P01 coordinator actual sourceEvents=\(sourceEvents - beforeNavigatorEvents) refreshRevoked=\(!coordinator.hasState) raw=\(rawIDs.count) shown=\(expandedFeed.count) anchor=\(old.rowTopInViewport)→\(final.rowTopInViewport)")
+    }
+    /// Opt-in real-time proof or separately named short re-hide diagnostic.
+    /// Real mode uses only the production scheduler and actual monotonic
+    /// time. Short mode labels its injected deadline explicitly. Neither
+    /// fabricates native visibility, return, or re-hide acknowledgement.
+    private func proveVisibleIdleDeadline(
+        _ fixture: ProductionLazyFixture, coordinator: PassiveLazyStructuralPanelRuntime,
+        bridge: DatabaseBridge, store: MessageStore, canonical: ChatFeedSnapshot,
+        generation: DatabaseStartupReadReceipt, mount: Mount,
+        sourceRevision: UUID, expanded: PassiveChatPresentationWindow
+    ) async throws -> PassiveLazyIdleDeadlineState.Verified {
+        try mount.requireContinuousVisibility(stage: "beforeEncounter")
+        let earlier = try requireQA(expanded.presentedIDs.first)
+        let publication = fixture.publication, lease = try requireQA(fixture.ledger.activeLease)
+        let scroll = try requireQA(fixture.ledger.currentLazyNativeScroll(lease: lease))
+        let document = try requireQA(scroll.documentView)
+        coordinator.noteIdleInput()
+        try await moveReader(fixture, coordinator: coordinator, mount: mount, lease: lease,
+                             destination: .top, stage: "real-top")
+        _ = try await settled(mount, rowID: earlier) { $0.rowVisible }
+        let seen = try await waitPositiveIdleObservation(fixture, coordinator: coordinator, mount: mount,
+            stage: "real-earlier-row", earlier: earlier) {
+            $0.observedGroups.contains(earlier) && !$0.viewport.isAtPhysicalBottom
+        }
+        try requireQA(seen.encounteredGroups.contains(earlier))
+        try requireQA(seen.viewport.observedVisibleIDs.contains(Data(earlier.utf8)))
+        if rehideQA {
+            // Capture descriptors of actual mounted native leaves, not new
+            // text views or artificially enqueued entries.
+            try requireQA(earlier == "prod-u139")
+            fixture.earlierLeaves = try ["prod-u139", "prod-a139"].map {
+                try capturePoolLeaf(fixture, mount: mount, rowID: $0, requireVisible: true)
+            }
+        }
+        coordinator.noteIdleInput()
+        try await moveReader(fixture, coordinator: coordinator, mount: mount, lease: lease,
+                             destination: .bottom, stage: "real-bottom")
+        let bottom = try await waitPositiveIdleObservation(fixture, coordinator: coordinator, mount: mount,
+            stage: "real-deadline", earlier: earlier) { $0.mayCheckDeadline }
+        try requireQA(bottom.viewport.stamp == publication.stamp && bottom.viewport.lease == lease
+            && bottom.encounteredGroups.contains(earlier) && bottom.viewport.isAtPhysicalBottom)
+        if rehideQA {
+            fixture.retainedLeaf = try capturePoolLeaf(fixture, mount: mount, rowID: "prod-a149", requireVisible: true)
+            try verifyRehideWitnesses(fixture, mount: mount, lease: lease, scroll: scroll, document: document)
+            try preflightRehide(fixture, coordinator: coordinator, bridge: bridge, store: store,
+                canonical: canonical, generation: generation, observation: bottom)
+        }
+        let source = PassiveVisualHistorySource(sceneID: fixture.baseScope.owner.windowID, bridge: bridge)
+        let scope = PassiveVisualHistoryScope(owner: fixture.baseScope.owner, projectRoot: fixture.baseScope.projectRoot,
+            sessionDirectory: fixture.baseScope.projectRoot, hydrationVisitID: fixture.baseScope.hydrationVisitID,
+            sourceRevision: sourceRevision)
+        let state = coordinator.idleDeadline
+        let request = try requireQA(state.prepare(observation: bottom, source: source, scope: scope))
+        let opening = try requireQA(try source.open(scope: scope))
+        coordinator.observeIdleViewport(native: fixture.runtime, ledger: fixture.ledger)
+        let refreshed = try requireQA(coordinator.idleObservation.current)
+        try mount.requireContinuousVisibility(stage: "beforeArm")
+        try requireQA(refreshed == bottom)
+        let start = ContinuousClock.now
+        let ticket = try requireQA(state.arm(request, opening: opening, current: refreshed, now: start))
+        try requireQA(ticket.due == start + .seconds(300))
+        let originalNative = try requireQA(fixture.ledger.currentLazyViewport(lease: lease))
+        try requireQA(originalNative.epoch == bottom.viewport.viewportEpoch
+            && originalNative.sample.isWindowVisibleOnScreen && originalNative.sample.isAtPhysicalBottom)
+        if shortRehide {
+            // The short diagnostic still needs the genuine positive same
+            // native observation and the production state. Only elapsed time
+            // is injected, explicitly, as in the established V2 short test.
+            try requireQA(state.verify(wakeID: ticket.id, current: refreshed, source: source, scope: scope,
+                now: start + .seconds(299)) == nil)
+            try requireQA(state.armed?.ticket == ticket && state.verified == nil)
+            coordinator.observeIdleViewport(native: fixture.runtime, ledger: fixture.ledger)
+            let atDue = try requireQA(coordinator.idleObservation.current)
+            try verifyRehideWitnesses(fixture, mount: mount, lease: lease, scroll: scroll, document: document)
+            try requireQA(atDue == refreshed && mount.hasContinuousConfirmedVisibility)
+            let verified = try requireQA(state.verify(wakeID: ticket.id, current: atDue, source: source, scope: scope,
+                now: start + .seconds(300)))
+            try requireQA(verified.groups == [earlier] && state.verified != nil)
+            try requireQA(state.verify(wakeID: ticket.id, current: atDue, source: source, scope: scope,
+                now: start + .seconds(301)) == nil)
+            qaLog("P01 short INJECTED deadline verified; actual native rehide/detach still required; NOT a real 300s wait")
+            return verified
+        }
+        let nativeProxyCount = fixture.nativeProxyCount, explicitProxyCount = fixture.explicitProxyCount
+        let feedIDs = fixture.feed.messages.map(\.id)
+        var wakes: [(id: UUID, at: ContinuousClock.Instant)] = []
+        let sceneRowsAtArm = fixture.renderedRows?.store.occupancy(sessionID: fixture.baseScope.owner.chatID).rows
+        var previousDetached = fixture.earlierLeaves.map { fixture.pool?.occupancy(receipt: $0.receipt) ?? 0 }
+        fixture.onRealIdleInput = { [weak coordinator] in coordinator?.noteIdleInput() }
+        defer { fixture.onRealIdleInput = nil }
+        // This binding's setter is called solely by the production state
+        // after its real ContinuousClock sleep, not by this fixture.
+        state.schedule(ticket, signal: Binding(get: { wakes.last?.id }, set: { id in
+            if let id { wakes.append((id, ContinuousClock.now)) }
+        }))
+        qaLog("P01 actual 300s timer armed; keep this window visible, no more clicks needed")
+        var previous = start, sawBeforeDue = false
+        let limit = ticket.due + .seconds(5)
+        // Bound the observer gap as well as the whole run. Native scope/epoch
+        // callbacks remain active between samples. This is a test-only
+        // observation loop; it does not drive layout, scrolling or the timer.
+        while ContinuousClock.now < limit {
+            try Task.checkCancellation()
+            let now = ContinuousClock.now
+            try requireQA(now <= previous + .seconds(2))
+            previous = now
+            try mount.requireContinuousVisibility(stage: "timerSample")
+            coordinator.observeIdleViewport(native: fixture.runtime, ledger: fixture.ledger)
+            let current = try requireQA(coordinator.idleObservation.current)
+            let native = try requireQA(fixture.ledger.currentLazyViewport(lease: lease))
+            try requireQA(current == bottom && native.epoch == originalNative.epoch
+                && native.sample == originalNative.sample && native.sample.isWindowVisibleOnScreen
+                && fixture.ledger.currentLazyNativeScroll(lease: lease) === scroll
+                && scroll.documentView === document && document.window === mount.window)
+            try requireQA(coordinator.acknowledged == publication && coordinator.desired == publication
+                && coordinator.window?.revision == expanded.revision && !coordinator.isTransitionPending
+                && fixture.publication == publication && fixture.feed.messages.map(\.id) == feedIDs
+                && fixture.nativeProxyCount == nativeProxyCount && fixture.explicitProxyCount == explicitProxyCount)
+            try requireQA(state.request?.id == request.id && state.armed?.ticket == ticket && state.verified == nil)
+            if rehideQA {
+                try verifyRehideWitnesses(fixture, mount: mount, lease: lease, scroll: scroll, document: document)
+                let counts = fixture.earlierLeaves.map { fixture.pool?.occupancy(receipt: $0.receipt) ?? 0 }
+                try requireQA(counts.count == 2 && zip(counts, previousDetached).allSatisfy { $0.0 >= $0.1 && $0.0 <= 1 }
+                    && fixture.earlierLeaves.allSatisfy { $0.view != nil }
+                    && fixture.renderedRows?.store.occupancy(sessionID: fixture.baseScope.owner.chatID).rows == sceneRowsAtArm)
+                previousDetached = counts
+            }
+            if let wake = wakes.first {
+                // Read actual signal time, never a synthesized due instant.
+                try requireQA(wakes.count == 1 && wake.id == ticket.id && wake.at >= ticket.due
+                    && now >= wake.at && sawBeforeDue && mount.hasContinuousConfirmedVisibility)
+                let verified = try requireQA(state.verify(wakeID: wake.id, current: current,
+                    source: source, scope: scope, now: ContinuousClock.now))
+                try requireQA(verified.groups == [earlier] && state.verified != nil)
+                try requireQA(state.verify(wakeID: wake.id, current: current, source: source, scope: scope,
+                    now: ContinuousClock.now) == nil)
+                qaLog("P01 real elapsed=\(start.duration(to: wake.at)) wakeCount=\(wakes.count) unchangedRows=\(feedIDs.count)")
+                // The exact claim can feed a separately validated fresh-tail
+                // re-hide handoff. This proof alone does not alter a row.
+                return verified
+            }
+            if now >= start + .seconds(298) && now < ticket.due {
+                if !sawBeforeDue { qaLog("P01 actual deadline still armed before 300s, no wake or feed change") }
+                sawBeforeDue = true
+            }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        state.invalidate()
+        throw QAFailure(message: "Нет реального единственного сигнала после 300 секунд")
+    }
+
+    /// Check all actual native TextKit children of the bounded synthetic feed.
+    /// Old views may still be mounted offscreen or have really returned into
+    /// this exact pool; neither a replacement nor an untracked same-ID leaf
+    /// may masquerade as the captured retirement witness.
+    private func verifyRehideWitnesses(
+        _ fixture: ProductionLazyFixture, mount: Mount, lease: PassiveChatRemountLedger.Lease,
+        scroll: NSScrollView, document: NSView
+    ) throws {
+        let pool = try requireQA(fixture.pool), poolLease = try requireQA(fixture.poolLease)
+        let retained = try requireQA(fixture.retainedLeaf)
+        try mount.requireContinuousVisibility(stage: "nativeLeafWitnesses")
+        try requireQA(fixture.earlierLeaves.count == 2 && fixture.ledger.currentLazyNativeScroll(lease: lease) === scroll
+            && scroll.documentView === document && document.window === mount.window)
+        let expected = fixture.earlierLeaves + [retained]
+        let native = nativeTextLeaves(in: mount.host)
+        try requireQA(native.allSatisfy { view in expected.contains { view.renderPoolRowReceipt == $0.receipt } })
+        let clip = scroll.contentView
+        try requireQA(clip.bounds.width.isFinite && clip.bounds.height.isFinite
+            && clip.bounds.width > 0 && clip.bounds.height > 0)
+        func verifyMounted(_ witness: QADetachedLeaf, _ view: PathClickTextView, inViewport: Bool) throws {
+            let auth = try requireQA(view.renderPoolReturnAuthorization)
+            try requireQA(view === witness.view && view.renderPoolRowReceipt == witness.receipt
+                && view.renderPoolOwnerID == fixture.baseScope.owner.windowID && view.renderPool === pool
+                && auth.isAuthorized(for: pool, matching: poolLease.returnAuthorization)
+                && view.window === mount.window && view.enclosingScrollView === scroll
+                && view.isDescendant(of: document) && pool.liveFragments.hasLiveSibling(witness.receipt)
+                && pool.occupancy(receipt: witness.receipt) == 0
+                && view.bounds.width.isFinite && view.bounds.height.isFinite
+                && view.bounds.width > 0 && view.bounds.height > 0)
+            let actual = view.convert(view.bounds, to: clip)
+            try requireQA(actual.minX.isFinite && actual.minY.isFinite
+                && actual.width.isFinite && actual.height.isFinite)
+            let overlap = actual.intersection(clip.bounds)
+            let intersects = !overlap.isNull && overlap.width > 0 && overlap.height > 0
+            try requireQA(intersects == inViewport && (!inViewport || !view.isHiddenOrHasHiddenAncestor))
+        }
+        for witness in fixture.earlierLeaves {
+            let matching = native.filter {
+                $0.renderPoolRowReceipt?.messageID.utf8.elementsEqual(witness.receipt.messageID.utf8) == true
+            }
+            if let view = matching.first {
+                try requireQA(matching.count == 1)
+                try verifyMounted(witness, view, inViewport: false)
+            } else {
+                let detached = try requireQA(witness.view)
+                try requireQA(detached.superview == nil && detached.window == nil
+                    && pool.occupancy(receipt: witness.receipt) == 1
+                    && !pool.liveFragments.hasLiveSibling(witness.receipt))
+            }
+        }
+        let sameRetained = native.filter {
+            $0.renderPoolRowReceipt?.messageID.utf8.elementsEqual(retained.receipt.messageID.utf8) == true
+        }
+        try requireQA(sameRetained.count == 1)
+        try verifyMounted(retained, try requireQA(sameRetained.first), inViewport: true)
+    }
+
+    /// Fail before a five-minute wait if actual current synthetic store
+    /// protection, persisted span or the acknowledged native body cannot
+    /// establish the same preliminary facts as the eventual re-hide.
+    private func preflightRehide(
+        _ fixture: ProductionLazyFixture, coordinator: PassiveLazyStructuralPanelRuntime,
+        bridge: DatabaseBridge, store: MessageStore, canonical: ChatFeedSnapshot,
+        generation: DatabaseStartupReadReceipt, observation: PassiveLazyIdleEncounterTracker.Observation
+    ) throws {
+        let owner = fixture.baseScope.owner
+        let publication = fixture.publication
+        let candidate = try requireQA(coordinator.candidate)
+        let window = try requireQA(coordinator.window)
+        let scene = try requireQA(fixture.renderedRows)
+        let protected = try requireQA(store.passiveStructuralProtectedHistoryIDs(sessionID: owner.chatID,
+            visitID: fixture.baseScope.hydrationVisitID))
+        let visible = Set(publication.displayedIDs.filter { observation.viewport.observedVisibleIDs.contains(Data($0.utf8)) })
+        try requireQA(coordinator.hasRevealedIdleRows && window.presentedIDs.count >= candidate.window.presentedIDs.count)
+        let removed = Array(window.presentedIDs.prefix(window.presentedIDs.count - candidate.window.presentedIDs.count))
+        try requireQA(removed == ["prod-u139", "prod-a139"]
+            && visible.count == observation.viewport.observedVisibleIDs.count && visible.isDisjoint(with: removed)
+            && protected.isDisjoint(with: candidate.hiddenRawIDs) && protected.isSubset(of: Set(publication.rawIDs))
+            && coordinator.acknowledged == publication && coordinator.desired == publication
+            && store.currentSessionID?.utf8.elementsEqual(owner.chatID.utf8) == true
+            && store.partsHydrationVisitID == fixture.baseScope.hydrationVisitID
+            && store.dbBridge === bridge && candidate.bridge === bridge && bridge.db.startupReadReceipt == generation
+            && store.renderedRows === scene.store && scene.ownerID == owner.windowID
+            && store.messages.map(\.id) == publication.rawIDs
+            && canonical.messages.map(\.id) == candidate.window.canonicalIDs)
+        let capture = try requireQA(PassiveStructuralSpanReceipt.capture(raw: store.messages, displayed: canonical,
+            owner: owner, projectRoot: fixture.baseScope.projectRoot, revision: publication.stamp.sourceRevision,
+            protectedIDs: protected.union(visible)))
+        let span = try requireQA(try bridge.db.readBoundedLocalDisplayTail(sessionID: owner.chatID,
+            expectedGeneration: generation))
+        let receipt = try requireQA(PassiveStructuralSpanReceipt.validateCanonicalTailSpan(span: span,
+            requested: capture, current: capture))
+        _ = try requireQA(PassiveChatPresentationWindow.Evidence.validated(receipt: receipt, canonical: canonical,
+            owner: owner, projectRoot: fixture.baseScope.projectRoot, sourceRevision: publication.stamp.sourceRevision,
+            protectedDisplayIDs: protected.intersection(canonical.messages.map(\.id)).union(visible),
+            confirmedBottom: observation.viewport.isAtPhysicalBottom, searchingOrSeeking: false))
+        try requireQA(scene.store.occupancy(sessionID: owner.chatID).rows >= 3)
+        qaLog("P01 rehide preflight: exact native leaves, current protected IDs and persisted tail proved before deadline")
+    }
+
+    /// - Input: the real mounted synthetic row, current immutable owner and live test pool.
+    /// - Output: a weak witness to its production native TextKit leaf.
+    /// - What: inject only the passive pool into that existing representable,
+    ///   as in the native lease fixture. Never create/enqueue a view manually.
+    /// - Dependencies: exact row receipt and actual native viewport intersection.
+    private func capturePoolLeaf(_ fixture: ProductionLazyFixture, mount: Mount, rowID: String,
+                                 requireVisible: Bool) throws -> QADetachedLeaf {
+        let pool = try requireQA(fixture.pool), lease = try requireQA(fixture.poolLease)
+        let receipt = PassiveTextPoolRowReceipt(display: fixture.baseScope.owner, messageID: rowID)
+        let found = nativeTextLeaves(in: mount.host).filter { $0.renderPoolRowReceipt == receipt }
+        try requireQA(found.count == 1)
+        let view = try requireQA(found.first), scroll = try requireQA(view.enclosingScrollView)
+        let currentLease = try requireQA(fixture.ledger.activeLease)
+        try requireQA(fixture.ledger.currentLazyNativeScroll(lease: currentLease) === scroll)
+        let document = try requireQA(scroll.documentView)
+        let auth = try requireQA(view.renderPoolReturnAuthorization)
+        try requireQA(view.window === mount.window && view.isDescendant(of: document)
+            && view.renderPoolOwnerID == fixture.baseScope.owner.windowID && view.renderPoolKey != nil
+            && auth.isAuthorized(for: pool, matching: lease.returnAuthorization)
+            && (view.renderPool == nil || view.renderPool === pool))
+        if requireVisible {
+            let clip = scroll.contentView, intersection = view.convert(view.bounds, to: clip).intersection(clip.bounds)
+            try requireQA(!view.isHiddenOrHasHiddenAncestor && !intersection.isNull
+                && intersection.width > 0 && intersection.height > 0)
+        }
+        view.renderPool = pool
+        try requireQA(pool.liveFragments.hasLiveSibling(receipt))
+        return QADetachedLeaf(receipt: receipt, view: view)
+    }
+
+    private func nativeTextLeaves(in view: NSView) -> [PathClickTextView] {
+        let own = (view as? PathClickTextView).map { [$0] } ?? []
+        return own + view.subviews.flatMap { nativeTextLeaves(in: $0) }
+    }
+
+    /// - Input: genuine production 300s wake, fresh synthetic persisted tail, same native document.
+    /// - Output: actual native same-source acknowledgement and derivative release counts.
+    /// - What: no simulated detach, stored-message deletion, corrective scroll, cache refill or retry.
+    /// - Dependencies: verified deadline, fresh span, typed handoff, live scene pool and exact protections.
+    private func proveActualIdleRehide(
+        _ fixture: ProductionLazyFixture, coordinator: PassiveLazyStructuralPanelRuntime,
+        bridge: DatabaseBridge, store: MessageStore, canonical: ChatFeedSnapshot,
+        mount: Mount, expanded: PassiveChatPresentationWindow, verified: PassiveLazyIdleDeadlineState.Verified,
+        generation: DatabaseStartupReadReceipt
+    ) async throws {
+        try mount.requireContinuousVisibility(stage: "beforeRehide")
+        fixture.onRealIdleInput = { [weak coordinator] in coordinator?.noteIdleInput() }
+        defer { fixture.onRealIdleInput = nil }
+        let pool = try requireQA(fixture.pool), poolLease = try requireQA(fixture.poolLease)
+        let scene = try requireQA(fixture.renderedRows), retained = try requireQA(fixture.retainedLeaf)
+        let owner = fixture.baseScope.owner, session = owner.chatID
+        let publication = fixture.publication, lease = try requireQA(fixture.ledger.activeLease)
+        let scroll = try requireQA(fixture.ledger.currentLazyNativeScroll(lease: lease))
+        let document = try requireQA(scroll.documentView)
+        let initialNativeProxyCount = fixture.nativeProxyCount, initialExplicitProxyCount = fixture.explicitProxyCount
+        let baseline = try requireQA(coordinator.candidate?.window)
+        let removed = Array(expanded.presentedIDs.prefix(expanded.presentedIDs.count - baseline.presentedIDs.count))
+        try requireQA(removed == ["prod-u139", "prod-a139"] && fixture.earlierLeaves.map { $0.receipt.messageID } == removed)
+        try requireQA(scene.ownerID == owner.windowID && poolLease.ownerID == owner.windowID
+            && store.renderedRows === scene.store && store.currentSessionID == session
+            && bridge.db.startupReadReceipt == generation && coordinator.acknowledged == publication)
+        let source = verified.armed.request.source, scope = verified.armed.request.scope
+        try requireQA(try source.isCurrent(opening: verified.armed.opening, currentScope: scope))
+
+        // Mirror the actual caller: capture raw, visible and protected IDs
+        // before the bounded SQLite read, then revalidate them afterwards.
+        let observation = try requireQA(coordinator.idleObservation.current)
+        let visible = Set(publication.displayedIDs.filter { observation.viewport.observedVisibleIDs.contains(Data($0.utf8)) })
+        let protected = try requireQA(store.passiveStructuralProtectedHistoryIDs(sessionID: session,
+            visitID: fixture.baseScope.hydrationVisitID))
+        let hiddenRaw = try requireQA(coordinator.candidate?.hiddenRawIDs)
+        try requireQA(observation == verified.armed.request.observation && visible.count == observation.viewport.observedVisibleIDs.count
+            && visible.isDisjoint(with: removed) && protected.isDisjoint(with: hiddenRaw)
+            && protected.isSubset(of: Set(publication.rawIDs)))
+        let requested = try requireQA(PassiveStructuralSpanReceipt.capture(raw: store.messages, displayed: canonical,
+            owner: owner, projectRoot: fixture.baseScope.projectRoot, revision: publication.stamp.sourceRevision,
+            protectedIDs: protected.union(visible)))
+        let read = Task.detached(priority: .utility) {
+            try bridge.db.readBoundedLocalDisplayTail(sessionID: session, expectedGeneration: generation)
+        }
+        let result = try await withTaskCancellationHandler { try await read.value } onCancel: { read.cancel() }
+        let span = try requireQA(result)
+        coordinator.observeIdleViewport(native: fixture.runtime, ledger: fixture.ledger)
+        let current = try requireQA(coordinator.idleObservation.current)
+        let protectionNow = try requireQA(store.passiveStructuralProtectedHistoryIDs(sessionID: session,
+            visitID: fixture.baseScope.hydrationVisitID))
+        let nowCanonical = ChatFeedRenderLogic.snapshot(from: store.messages)
+        try mount.requireContinuousVisibility(stage: "freshRehideSpan")
+        try requireQA(current == observation && protectionNow == protected && store.renderedRows === scene.store
+            && fixture.publication == publication && coordinator.acknowledged == publication)
+        let currentCapture = try requireQA(PassiveStructuralSpanReceipt.capture(raw: store.messages, displayed: nowCanonical,
+            owner: owner, projectRoot: fixture.baseScope.projectRoot, revision: publication.stamp.sourceRevision,
+            protectedIDs: protectionNow.union(visible)))
+        let receipt = try requireQA(PassiveStructuralSpanReceipt.validateCanonicalTailSpan(span: span,
+            requested: requested, current: currentCapture))
+        let evidence = try requireQA(PassiveChatPresentationWindow.Evidence.validated(receipt: receipt,
+            canonical: nowCanonical, owner: owner, projectRoot: fixture.baseScope.projectRoot,
+            sourceRevision: publication.stamp.sourceRevision,
+            protectedDisplayIDs: protectionNow.intersection(nowCanonical.messages.map(\.id)).union(visible),
+            confirmedBottom: current.viewport.isAtPhysicalBottom, searchingOrSeeking: false))
+        let target = try requireQA(PassiveLazyIdleRehideHandoff.candidate(canonical: nowCanonical, evidence: evidence,
+            previous: expanded, baseline: baseline, verified: verified, current: current))
+        try requireQA(target.presentedIDs == baseline.presentedIDs && target.presentedIDs.count == 20)
+
+        let beforeRows = scene.store.occupancy(sessionID: session).rows
+        let retainedRowsBefore = pool.occupancy(receipt: retained.receipt)
+        let retainedPair = try requireQA(nowCanonical.pairKeys[retained.receipt.messageID])
+        let retainedKey = RenderedMessageKey(sessionID: session, pairIndex: retainedPair)
+        try requireQA(beforeRows >= 3 && retained.view?.window === mount.window
+            && scene.store.record(for: retainedKey)?.rows[RenderedCacheID(retained.receipt.messageID)] != nil)
+        let id = try requireQA(coordinator.beginIdleRehide(target: target, verified: verified,
+            native: fixture.runtime, ledger: fixture.ledger))
+        let reservationDeadline = ContinuousClock.now + .milliseconds(650)
+        try requireQA(coordinator.idleRehide?.reservationID == id)
+        try requireQA(coordinator.prepareBody(native: fixture.runtime, ledger: fixture.ledger))
+        let shortened = target.presentation(canonical: nowCanonical, owner: owner)
+        fixture.publication = try requireQA(fixture.runtime.stageBody(scope: fixture.baseScope,
+            sourceRevision: publication.stamp.sourceRevision, rawIDs: publication.rawIDs,
+            displayedIDs: shortened.messages.map(\.id), ledger: fixture.ledger, structuralWindow: target))
+        fixture.feed = shortened
+        try requireQA(coordinator.recordPublication(fixture.publication))
+
+        // New content settles using only its real local marker. The idle
+        // acknowledgement has no permission to correct the native offset.
+        var outcome = PassiveLazyResidentTailTrim.Outcome.awaitingMarker
+        while outcome == .awaitingMarker && ContinuousClock.now < reservationDeadline {
+            try mount.requireContinuousVisibility(stage: "nativeAcknowledgement")
+            mount.host.layoutSubtreeIfNeeded()
+            mount.window.displayIfNeeded()
+            outcome = coordinator.acknowledgeTrim(publication: fixture.publication, native: fixture.runtime,
+                                                  ledger: fixture.ledger)
+            if outcome == .awaitingMarker { try await Task.sleep(for: .milliseconds(8)) }
+        }
+        try requireQA(outcome == .confirmed && coordinator.acknowledged == fixture.publication
+            && coordinator.window?.revision == target.revision && !coordinator.isTransitionPending)
+        let release = try requireQA(coordinator.takeAcknowledgedIdleRelease())
+        try requireQA(coordinator.takeAcknowledgedIdleRelease() == nil && release.removedIDs == removed)
+        try requireQA(release.viewport.lease == lease && release.viewport.isAtPhysicalBottom
+            && fixture.ledger.currentLazyNativeScroll(lease: lease) === scroll && scroll.documentView === document
+            && fixture.nativeProxyCount == initialNativeProxyCount && fixture.explicitProxyCount == initialExplicitProxyCount)
+
+        // The same production event-driven return observation. Register
+        // before the immediate release, then react only to the actual
+        // matching native pool enqueue callback; never poll the release.
+        @MainActor func releaseCurrent(triggeredRowID: String? = nil) -> PassiveLazyIdleDerivativeRelease.Counts? {
+            guard mount.hasContinuousConfirmedVisibility else {
+                mount.noteVisibilityEvent("sample:releaseCurrent", forceAbort: true)
+                return nil
+            }
+            guard let currentWindow = coordinator.window, let actual = coordinator.acknowledged,
+                  coordinator.desired == actual, actual == fixture.publication,
+                  let rawProtection = store.passiveStructuralProtectedHistoryIDs(sessionID: session,
+                      visitID: fixture.baseScope.hydrationVisitID), store.renderedRows === scene.store,
+                  bridge.db.startupReadReceipt == generation else { return nil }
+            return release.release(current: actual, window: currentWindow,
+                currentInteractionID: coordinator.idleReleaseInteractionID, protectedRawIDs: rawProtection,
+                native: fixture.runtime, ledger: fixture.ledger, pool: pool,
+                authorization: poolLease.returnAuthorization, scene: scene, triggeredRowID: triggeredRowID)
+        }
+        let totals = QAReleaseTotals()
+        let authorization = poolLease.returnAuthorization
+        coordinator.idleReturnSubscription.cancel()
+        let observationID = try requireQA(pool.observeScopedDetachedReturns(display: owner,
+            authorizedMessageIDs: Set(release.removedIDs), authorization: authorization,
+            expiresAt: release.expiresAt, onReturn: { row in
+                guard row.display == owner, removed.contains(row.messageID),
+                      let counts = releaseCurrent(triggeredRowID: row.messageID) else {
+                    totals.rejectedReturn = true
+                    coordinator.idleReturnSubscription.cancel()
+                    return
+                }
+                totals.events.append(row.messageID)
+                totals.add(counts)
+            }))
+        // Install the same production subscription: real scene input,
+        // source/publication invalidation and disposal now cancel this exact token.
+        coordinator.idleReturnSubscription.install(pool: pool, ownerID: owner.windowID, observationID: observationID)
+        defer { coordinator.idleReturnSubscription.cancel() }
+        let initialCounts = try requireQA(releaseCurrent())
+        totals.add(initialCounts)
+        // The harness waits for actual production callbacks, and does not
+        // ask the pool to release again on a time or layout polling loop.
+        while (totals.nativeViews < 2 || totals.derivedRows < 2) && !totals.rejectedReturn
+                && ContinuousClock.now < release.expiresAt {
+            try Task.checkCancellation()
+            try mount.requireContinuousVisibility(stage: "returnCallback")
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        try mount.requireContinuousVisibility(stage: "returnResult")
+        let nativeReleased = totals.nativeViews, derivedReleased = totals.derivedRows
+        try requireQA(!totals.rejectedReturn)
+        qaLog("P01 release initial native=\(initialCounts.nativeViews) derived=\(initialCounts.derivedRows); actual late return callbacks=\(totals.events)")
+        let afterRows = scene.store.occupancy(sessionID: session).rows
+        try requireQA(nativeReleased == 2 && derivedReleased == 2 && beforeRows - afterRows == derivedReleased)
+        try requireQA(fixture.earlierLeaves.allSatisfy {
+            pool.occupancy(receipt: $0.receipt) == 0 && !pool.liveFragments.hasLiveSibling($0.receipt)
+        })
+        try requireQA(fixture.earlierLeaves.allSatisfy { $0.view?.superview == nil && $0.view?.window == nil })
+        try requireQA(pool.occupancy(receipt: retained.receipt) == retainedRowsBefore
+            && pool.liveFragments.hasLiveSibling(retained.receipt) && retained.view?.window === mount.window && retained.view?.isDescendant(of: document) == true
+            && scene.store.record(for: retainedKey)?.rows[RenderedCacheID(retained.receipt.messageID)] != nil)
+        try requireQA(removed.allSatisfy { markers(in: mount.host, id: $0).isEmpty })
+        try requireQA(nativeTextLeaves(in: mount.host).allSatisfy { leaf in
+            guard let row = leaf.renderPoolRowReceipt else { return false }
+            return !removed.contains(where: { $0.utf8.elementsEqual(row.messageID.utf8) })
+        })
+        // A count drop alone is not ARC proof. Nothing here retains the old
+        // native leaves; allow only a bounded real event-loop settle.
+        let destructionDeadline = ContinuousClock.now + .seconds(4)
+        while fixture.earlierLeaves.contains(where: { $0.view != nil }) && ContinuousClock.now < destructionDeadline {
+            try mount.requireContinuousVisibility(stage: "nativeARC")
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        try mount.requireContinuousVisibility(stage: "nativeARCResult")
+        try requireQA(fixture.earlierLeaves.allSatisfy { $0.view == nil } && retained.view?.window === mount.window
+            && totals.nativeViews == nativeReleased && totals.derivedRows == derivedReleased && !totals.rejectedReturn)
+        let finalNative = nativeTextLeaves(in: mount.host)
+        try requireQA(finalNative.count == 1 && finalNative.first === retained.view
+            && finalNative.first?.renderPoolRowReceipt == retained.receipt)
+        try requireQA(fixture.feed.messages.map(\.id) == target.presentedIDs && store.messages.map(\.id) == publication.rawIDs
+            && bridge.messageCount(sessionId: session) == 300 && fixture.ledger.currentLazyNativeScroll(lease: lease) === scroll
+            && fixture.nativeProxyCount == initialNativeProxyCount && fixture.explicitProxyCount == initialExplicitProxyCount)
+        let elapsedLabel = shortRehide ? "injected deadline, not real elapsed" : "real 300s"
+        qaLog("P01 rehide (\(elapsedLabel)) 22→20; actual native detach/release=\(nativeReleased), ARC=2, derived=\(derivedReleased), rows=\(beforeRows)→\(afterRows); raw=\(publication.rawIDs.count), database=300, retained native still mounted")
+    }
+
+    /// Opt-in only: this test is allowed to display the synthetic non-key
+    /// window. Actual registry visibility is mandatory; time alone is injected.
+    private func provePositiveIdleDeadline(
+        _ fixture: ProductionLazyFixture, coordinator: PassiveLazyStructuralPanelRuntime,
+        bridge: DatabaseBridge, mount: Mount, sourceRevision: UUID, expanded: PassiveChatPresentationWindow
+    ) async throws {
+        let earlier = try requireQA(expanded.presentedIDs.first)
+        let stamp = fixture.publication.stamp
+        let lease = try requireQA(fixture.ledger.activeLease)
+        let scroll = try requireQA(fixture.ledger.currentLazyNativeScroll(lease: lease))
+        coordinator.noteIdleInput()
+        try await moveReader(fixture, coordinator: coordinator, mount: mount, lease: lease,
+                             destination: .top, stage: "initial-top")
+        _ = try await settled(mount, rowID: earlier) { $0.rowVisible }
+        let seen = try await waitPositiveIdleObservation(fixture, coordinator: coordinator, mount: mount,
+            stage: "earlier-row", earlier: earlier) {
+            $0.observedGroups.contains(earlier) && !$0.viewport.isAtPhysicalBottom
+        }
+        try requireQA(seen.encounteredGroups.contains(earlier))
+        try requireQA(seen.viewport.observedVisibleIDs.contains(Data(earlier.utf8)))
+        coordinator.noteIdleInput()
+        try await moveReader(fixture, coordinator: coordinator, mount: mount, lease: lease,
+                             destination: .bottom, stage: "initial-bottom")
+        let bottom = try await waitPositiveIdleObservation(fixture, coordinator: coordinator, mount: mount,
+            stage: "bottom", earlier: earlier) {
+            $0.mayCheckDeadline
+        }
+        try requireQA(bottom.viewport.stamp == stamp && bottom.viewport.lease == lease)
+        try requireQA(bottom.encounteredGroups.contains(earlier) && bottom.viewport.isAtPhysicalBottom)
+        let source = PassiveVisualHistorySource(sceneID: fixture.baseScope.owner.windowID, bridge: bridge)
+        let scope = PassiveVisualHistoryScope(owner: fixture.baseScope.owner, projectRoot: fixture.baseScope.projectRoot,
+            sessionDirectory: fixture.baseScope.projectRoot, hydrationVisitID: fixture.baseScope.hydrationVisitID,
+            sourceRevision: sourceRevision)
+        let state = coordinator.idleDeadline
+        let request = try requireQA(state.prepare(observation: bottom, source: source, scope: scope))
+        let opening = try requireQA(try source.open(scope: scope))
+        let start = ContinuousClock.now
+        let ticket = try requireQA(state.arm(request, opening: opening, current: bottom, now: start))
+        try requireQA(ticket.due == start + .seconds(300))
+        coordinator.observeIdleViewport(native: fixture.runtime, ledger: fixture.ledger)
+        let at299 = try requireQA(coordinator.idleObservation.current)
+        try requireQA(at299 == bottom && state.request?.id == request.id
+            && state.armed?.ticket == ticket && state.verified == nil)
+        try requireQA(state.verify(wakeID: ticket.id, current: at299, source: source, scope: scope,
+            now: start + .seconds(299)) == nil)
+        try requireQA(state.armed?.ticket == ticket && state.verified == nil)
+        qaLog("P01 old ticket still armed at injected 299 seconds")
+        // After arming there must be no bounded movement/retries. Move exactly
+        // one physical pixel away from the *actual* bottom position and return
+        // once, without a suspension that would fabricate an intervening visit.
+        let beforeMove = try requireQA(fixture.ledger.currentLazyViewport(lease: lease))
+        let pixel = 1 / beforeMove.sample.scale
+        try requireQA(fixture.ledger.currentLazyNativeScroll(lease: lease) === scroll)
+        try requireQA(beforeMove.sample.isAtPhysicalBottom && beforeMove.epoch == bottom.viewport.viewportEpoch
+            && beforeMove.sample.isWindowVisibleOnScreen && beforeMove.sample.offsetY >= pixel)
+        let originalOffset = beforeMove.sample.offsetY
+        try move(scroll, from: originalOffset, to: originalOffset - pixel)
+        let away = try requireQA(fixture.ledger.currentLazyViewport(lease: lease))
+        try requireQA(!away.sample.isAtPhysicalBottom && away.epoch != beforeMove.epoch)
+        try requireQA(abs(originalOffset - away.sample.offsetY - pixel) < 0.01
+            && away.sample.maxOffsetY == beforeMove.sample.maxOffsetY
+            && away.sample.documentBounds == beforeMove.sample.documentBounds
+            && away.sample.mapping == beforeMove.sample.mapping && away.sample.lease == beforeMove.sample.lease
+            && away.sample.scale == beforeMove.sample.scale)
+        try move(scroll, from: away.sample.offsetY, to: originalOffset)
+        let returnedNative = fixture.ledger.currentLazyViewport(lease: lease)
+        coordinator.observeIdleViewport(native: fixture.runtime, ledger: fixture.ledger)
+        let returnedObservation = coordinator.idleObservation.current
+        let revokedBeforeVerification = state.armed == nil
+        // Old rejection is checked even when the visibility/tracker proof
+        // disappeared. A missing observation must never resurrect this ticket.
+        let rejected = state.verify(wakeID: ticket.id, current: returnedObservation,
+            source: source, scope: scope, now: start + .seconds(300)) == nil
+        try requireQA(rejected && revokedBeforeVerification && state.armed == nil && state.verified == nil)
+        logPositiveStage(stage: "old-ticket-rejected", earlier: earlier,
+                         previousEpoch: bottom.viewport.viewportEpoch, observation: returnedObservation)
+        let returned = try requireQA(returnedNative)
+        try requireQA(returned.sample == beforeMove.sample && returned.epoch != beforeMove.epoch)
+
+        // The fresh positive case has its own real encounter, followed by a
+        // bounded bottom approach. We do not carry the old ticket or invent
+        // visibility/encounter evidence if geometry was briefly unavailable.
+        coordinator.noteIdleInput()
+        try await moveReader(fixture, coordinator: coordinator, mount: mount, lease: lease,
+                             destination: .top, stage: "fresh-top")
+        _ = try await settled(mount, rowID: earlier) { $0.rowVisible }
+        let freshSeen = try await waitPositiveIdleObservation(fixture, coordinator: coordinator, mount: mount,
+            stage: "fresh-earlier-row", earlier: earlier) {
+            $0.observedGroups.contains(earlier) && !$0.viewport.isAtPhysicalBottom
+        }
+        try requireQA(freshSeen.encounteredGroups.contains(earlier)
+            && freshSeen.viewport.observedVisibleIDs.contains(Data(earlier.utf8)))
+        coordinator.noteIdleInput()
+        try await moveReader(fixture, coordinator: coordinator, mount: mount, lease: lease,
+                             destination: .bottom, stage: "fresh-bottom")
+        let freshBottom = try await waitPositiveIdleObservation(fixture, coordinator: coordinator, mount: mount,
+            stage: "fresh-deadline", earlier: earlier) { $0.mayCheckDeadline }
+        try requireQA(freshBottom.viewport.stamp == stamp && freshBottom.viewport.lease == lease
+            && freshBottom.encounteredGroups.contains(earlier) && freshBottom.viewport.isAtPhysicalBottom)
+        try verifyFreshPositiveDeadline(fixture, coordinator: coordinator, source: source, scope: scope,
+                                        observation: freshBottom, earlier: earlier, now: ContinuousClock.now)
+        coordinator.noteIdleInput()
+        try requireQA(state.armed == nil && state.verified == nil && coordinator.idleObservation.current == nil)
+    }
+
+    private enum ReaderEnd { case top, bottom }
+
+    /// Fixture-only reader movement, never a production scroll or timer command.
+    /// The LazyVStack can revise its native extent as more rows are realized.
+    /// Every step consumes a freshly observed *positive* production receipt
+    /// and moves at most half the actual viewport; no step follows a ticket.
+    private func moveReader(_ fixture: ProductionLazyFixture, coordinator: PassiveLazyStructuralPanelRuntime,
+                            mount: Mount, lease: PassiveChatRemountLedger.Lease,
+                            destination: ReaderEnd, stage: String) async throws {
+        let publication = fixture.publication
+        let limit = ContinuousClock.now + .seconds(12)
+        var moves = 0
+        var lastIssuedEpoch: UInt64?
+        let exactScroll = try requireQA(fixture.ledger.currentLazyNativeScroll(lease: lease))
+        while ContinuousClock.now < limit && moves < 128 {
+            try requireQA(coordinator.idleDeadline.request == nil && coordinator.idleDeadline.armed == nil
+                && coordinator.idleDeadline.verified == nil)
+            try requireQA(fixture.publication == publication && coordinator.acknowledged == publication
+                && fixture.ledger.activeLease == lease)
+            mount.host.layoutSubtreeIfNeeded()
+            mount.window.displayIfNeeded()
+            coordinator.observeIdleViewport(native: fixture.runtime, ledger: fixture.ledger)
+            guard let observation = coordinator.idleObservation.current,
+                  observation.viewport.stamp == publication.stamp, observation.viewport.lease == lease,
+                  let viewport = fixture.ledger.currentLazyViewport(lease: lease),
+                  viewport.epoch == observation.viewport.viewportEpoch,
+                  viewport.sample.mapping == observation.viewport.mapping,
+                  viewport.sample.isWindowVisibleOnScreen,
+                  let scroll = fixture.ledger.currentLazyNativeScroll(lease: lease), scroll === exactScroll else {
+                // No guessed geometry and no movement without positive evidence.
+                try await Task.sleep(for: .milliseconds(12))
+                continue
+            }
+            let sample = viewport.sample
+            let pixel = 1 / sample.scale
+            let target: CGFloat
+            let reached: Bool
+            switch destination {
+            case .top:
+                target = 0
+                reached = sample.offsetY < pixel
+            case .bottom:
+                target = sample.maxOffsetY // remeasure after each lazy realization
+                reached = observation.viewport.isAtPhysicalBottom && sample.isAtPhysicalBottom
+            }
+            if reached {
+                qaLog("P01 bounded reader stage=\(stage) moves=\(moves) offset=\(sample.offsetY) max=\(sample.maxOffsetY) epoch=\(viewport.epoch)")
+                return
+            }
+            // Do not issue another movement on the same unchanged native epoch.
+            guard lastIssuedEpoch != viewport.epoch else {
+                try await Task.sleep(for: .milliseconds(12))
+                continue
+            }
+            let distance = target - sample.offsetY
+            let cap = sample.clipBounds.height / 2
+            let step = min(abs(distance), cap)
+            try requireQA(step + 0.000_001 >= pixel && cap.isFinite)
+            let next = sample.offsetY + (distance > 0 ? step : -step)
+            try move(scroll, from: sample.offsetY, to: next)
+            lastIssuedEpoch = viewport.epoch
+            moves += 1
+            try await Task.sleep(for: .milliseconds(12))
+        }
+        logPositiveStage(stage: stage, earlier: publication.displayedIDs.first ?? "",
+                         previousEpoch: nil, observation: coordinator.idleObservation.current)
+        throw QAFailure(message: "Нет положительного пути прокрутки на этапе \(stage), движений \(moves)")
+    }
+
+    private func verifyFreshPositiveDeadline(_ fixture: ProductionLazyFixture,
+                                             coordinator: PassiveLazyStructuralPanelRuntime,
+                                             source: PassiveVisualHistorySource, scope: PassiveVisualHistoryScope,
+                                             observation: PassiveLazyIdleEncounterTracker.Observation,
+                                             earlier: String, now: ContinuousClock.Instant) throws {
+        let state = coordinator.idleDeadline
+        let request = try requireQA(state.prepare(observation: observation, source: source, scope: scope))
+        let opening = try requireQA(try source.open(scope: scope))
+        let ticket = try requireQA(state.arm(request, opening: opening, current: observation, now: now))
+        try requireQA(ticket.due == now + .seconds(300))
+        coordinator.observeIdleViewport(native: fixture.runtime, ledger: fixture.ledger)
+        let before = try requireQA(coordinator.idleObservation.current)
+        try requireQA(before == observation && state.request?.id == request.id
+            && state.armed?.ticket == ticket && state.verified == nil)
+        try requireQA(state.verify(wakeID: ticket.id, current: before, source: source, scope: scope,
+            now: now + .seconds(299)) == nil)
+        try requireQA(state.armed?.ticket == ticket && state.verified == nil)
+        coordinator.observeIdleViewport(native: fixture.runtime, ledger: fixture.ledger)
+        let atDue = try requireQA(coordinator.idleObservation.current)
+        let verified = try requireQA(state.verify(wakeID: ticket.id, current: atDue, source: source, scope: scope,
+            now: now + .seconds(300)))
+        try requireQA(verified.groups == [earlier] && state.verified != nil)
+        try requireQA(state.verify(wakeID: ticket.id, current: atDue, source: source, scope: scope,
+            now: now + .seconds(301)) == nil)
+    }
+
+    private func waitPositiveIdleObservation(_ fixture: ProductionLazyFixture,
+                                              coordinator: PassiveLazyStructuralPanelRuntime,
+                                              mount: Mount, stage: String, earlier: String,
+                                              previousEpoch: UInt64? = nil,
+                                              matches: (PassiveLazyIdleEncounterTracker.Observation) -> Bool)
+        async throws -> PassiveLazyIdleEncounterTracker.Observation {
+        let deadline = ContinuousClock.now + .seconds(5)
+        repeat {
+            mount.host.layoutSubtreeIfNeeded()
+            mount.window.displayIfNeeded()
+            coordinator.observeIdleViewport(native: fixture.runtime, ledger: fixture.ledger)
+            if let observation = coordinator.idleObservation.current, matches(observation) {
+                logPositiveStage(stage: stage, earlier: earlier, previousEpoch: previousEpoch, observation: observation)
+                return observation
+            }
+            try await Task.sleep(for: .milliseconds(8))
+        } while ContinuousClock.now < deadline
+        let lease = fixture.ledger.activeLease
+        let viewport = lease.flatMap { fixture.ledger.currentLazyViewport(lease: $0) }
+        let receipt = fixture.runtime.registry.observedViewportReceipt(stamp: fixture.publication.stamp,
+            presentedIDs: fixture.publication.displayedIDs, ledger: fixture.ledger)
+        qaLog("P01 no proof: visible=\(mount.window.isVisible) occlusion=\(mount.window.occlusionState.contains(.visible)) key=\(mount.window.isKeyWindow) lease=\(lease != nil) viewport=\(viewport != nil) viewportVisible=\(viewport?.sample.isWindowVisibleOnScreen == true) receipt=\(receipt != nil) observation=\(coordinator.idleObservation.current != nil)")
+        if let sample = viewport?.sample {
+            qaLog("P01 native scalar stage=\(stage) offset=\(sample.offsetY) max=\(sample.maxOffsetY) scale=\(sample.scale) epoch=\(viewport?.epoch ?? 0)")
+        }
+        logPositiveStage(stage: stage, earlier: earlier, previousEpoch: previousEpoch,
+                         observation: coordinator.idleObservation.current)
+        throw QAFailure(message: "Нет положительного доказательства в этапе \(stage)")
+    }
+
+    /// Every identifier here belongs to the hardcoded synthetic fixture only.
+    private func logPositiveStage(stage: String, earlier: String, previousEpoch: UInt64?,
+                                  observation: PassiveLazyIdleEncounterTracker.Observation?) {
+        guard let observation else {
+            qaLog("P01 predicate stage=\(stage) earlier=\(earlier) observation=nil")
+            return
+        }
+        let visible = observation.viewport.observedVisibleIDs.compactMap {
+            String(data: $0, encoding: .utf8)
+        }.sorted()
+        let eligible = observation.eligibleGroups.sorted()
+        let observed = observation.observedGroups.sorted()
+        let encountered = observation.encounteredGroups.sorted()
+        qaLog("P01 predicate stage=\(stage) earlier=\(earlier) bottom=\(observation.viewport.isAtPhysicalBottom) scrollable=\(observation.viewport.isScrollable) mayCheck=\(observation.mayCheckDeadline) epoch=\(observation.viewport.viewportEpoch) previousEpoch=\(previousEpoch.map { String($0) } ?? "nil")")
+        qaLog("P01 predicate stage=\(stage) observedEmpty=\(observation.observedGroups.isEmpty) encounteredEligible=\(!observation.encounteredGroups.intersection(observation.eligibleGroups).isEmpty) visible=\(visible) eligible=\(eligible) observed=\(observed) encountered=\(encountered)")
+    }
+
+
+}
+
+@main
+private struct PassiveLazyViewportQAApp {
+    @MainActor
+    static func main() {
+        guard CommandLine.arguments.contains("--synthetic-passive-lazy-viewport") else { return }
+        let modes = ["--real-idle-300s", "--real-idle-rehide-300s", "--short-idle-rehide-qa"]
+        guard modes.filter({ CommandLine.arguments.contains($0) }).count <= 1 else {
+            qaLog("FAIL: choose exactly one optional deadline mode")
+            return
+        }
+        setenv("MIMO_TEST_MODE", "1", 1)
+        let app = NSApplication.shared
+        guard app.activationPolicy() != .prohibited || app.setActivationPolicy(.regular) else {
+            qaLog("FAIL: standalone QA process cannot acquire regular AppKit activation policy")
+            return
+        }
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        qaLog("P01 bundled QA entering NSApplication.run")
+        app.run()
+        withExtendedLifetime(delegate) {}
+    }
+}

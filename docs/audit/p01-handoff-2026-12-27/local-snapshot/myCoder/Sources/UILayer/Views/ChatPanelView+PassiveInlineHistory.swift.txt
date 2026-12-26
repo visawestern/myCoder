@@ -1,0 +1,323 @@
+import AppKit
+import Foundation
+import MyCoderCore
+import MyCoderServices
+import MyCoderStorage
+import SwiftUI
+
+/// Internal acceptance injection. Keep disabled for ordinary launches until
+/// the native same-stack prefix and both anchor transactions are accepted.
+private struct PassiveInlineHistoryPreviewEnabledKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    package var passiveInlineHistoryPreviewEnabled: Bool {
+        get { self[PassiveInlineHistoryPreviewEnabledKey.self] }
+        set { self[PassiveInlineHistoryPreviewEnabledKey.self] = newValue }
+    }
+}
+
+package enum PassiveInlineHistoryPagingGate {
+    /// - Input: current exact owner, staged read and mounted retained prefix.
+    /// - Output: whether stock ordinary paging must not compete with this visit.
+    /// - What: disabled or foregone preparations never block legacy paging.
+    /// - Dependencies: passive history phase and independent local presentation authority.
+    @MainActor
+    package static func owns(enabled: Bool, hasOwner: Bool, phase: PassiveInlineHistoryState.Phase,
+                             hasPending: Bool, retained: Bool) -> Bool {
+        guard enabled, hasOwner else { return false }
+        if retained || hasPending { return true }
+        switch phase {
+        case .preparing, .ready, .reading, .staged, .transferred: return true
+        case .idle, .complete, .unavailable: return false
+        }
+    }
+}
+
+extension ChatPanelView {
+    /// - Input: actual native publication of this ordinary feed.
+    /// - Output: current byte-exact owner, or no display authority.
+    /// - What: never use a separately selected saved-history browser or another scene.
+    /// - Dependencies: current selected route, generation and local hydration visit.
+    private func passiveInlineVisibleScope(stamp: PassiveLazyPrependStamp?) -> PassiveVisualHistoryScope? {
+        guard passiveInlineHistoryPreviewEnabled, let stamp,
+              let scene = passiveScrollSceneID, scene == stamp.owner.windowID,
+              let chat = messageStore.currentSessionID, !chat.isEmpty,
+              stamp.owner.chatID.utf8.elementsEqual(chat.utf8),
+              messageStore.loadedSessionID?.utf8.elementsEqual(chat.utf8) == true,
+              let selected = appState.selectedSession, selected.id.utf8.elementsEqual(chat.utf8),
+              let workspace = appState.selectedWorkspace,
+              workspace.path.utf8.elementsEqual(stamp.projectRoot.utf8),
+              workspace.path.utf8.elementsEqual(appState.toolWorkingDirectory.utf8),
+              stamp.hydrationVisitID == messageStore.partsHydrationVisitID else { return nil }
+        return .init(owner: stamp.owner, projectRoot: workspace.path, sessionDirectory: selected.directory,
+                     hydrationVisitID: stamp.hydrationVisitID, sourceRevision: stamp.sourceRevision)
+    }
+
+    /// - Input: locally mounted ordinary native stamp.
+    /// - Output: exact inline prefix or quarantined geometry of the same visit.
+    /// - What: only the local anchor transaction may publish rows.
+    /// - Dependencies: current scene scope and immutable preview presentation.
+    package func passiveInlineRenderedPage(stamp: PassiveLazyPrependStamp?) -> PassiveInlineHistoryPresentation? {
+        guard let stamp, let scope = passiveInlineVisibleScope(stamp: stamp) else { return nil }
+        return passiveInlineHistoryAnchor.page(scope: scope, nativeStamp: stamp)
+    }
+
+    /// - Input: captured metadata visit and the current ordinary publication.
+    /// - Output: true only for the unchanged canonical raw suffix and exact source.
+    /// - What: no competing structural/ordinary page, unsaved data or active generation.
+    /// - Dependencies: existing ordinary source validation and scene-local visit.
+    private func passiveInlineCaptureIsCurrent(_ request: PassiveInlineHistoryRequest, visit: UUID) -> Bool {
+        passiveInlineHistoryPreviewEnabled && passiveInlineHistoryVisitID == visit
+            && passiveInlineHistoryRequest?.capture.nativeStamp == request.capture.nativeStamp
+            && !passiveLazyStructural.hasState && !passiveLazyStructural.hasPendingRead
+            && ordinaryLatestTenPending == nil
+            && ordinaryLatestTenCaptureIsCurrent(request.capture, allowOwnPaging: false)
+    }
+
+    package var passiveInlineHistoryOwnsPaging: Bool {
+        guard passiveInlineHistoryPreviewEnabled else { return false }
+        let retained = passiveInlineRenderedPage(stamp: passiveLazyPrepend.registry.stamp) != nil
+        let exactRequest = passiveInlineHistoryRequest.map {
+            passiveInlineCaptureIsCurrent($0, visit: passiveInlineHistoryVisitID)
+        } ?? false
+        return PassiveInlineHistoryPagingGate.owns(enabled: true, hasOwner: retained || exactRequest,
+            phase: passiveInlineHistoryState.phase, hasPending: passiveInlineHistoryTask != nil
+                || passiveInlineHistoryAnchor.hasPendingPresentation, retained: retained)
+    }
+
+    /// - Input: actual ordinary mount after it issued its local native publication.
+    /// - Output: begin a metadata-only ten-request range proof at most once per exact raw visit.
+    /// - What: no saved prose is requested by opening the chat or by a layout-only wake.
+    /// - Dependencies: existing ordinary capture, scene-bound source and passive state.
+    @discardableResult
+    package func preparePassiveInlineHistory(mountID: UUID) -> Bool {
+        guard passiveInlineHistoryPreviewEnabled else { return false }
+        if let oldMount = passiveInlineHistoryMountID, oldMount != mountID {
+            leavePassiveInlineHistory(mountID: oldMount)
+        }
+        if passiveInlineRenderedPage(stamp: passiveLazyPrepend.registry.stamp) != nil { return true }
+        if let request = passiveInlineHistoryRequest {
+            if passiveInlineCaptureIsCurrent(request, visit: passiveInlineHistoryVisitID) {
+                return passiveInlineHistoryOwnsPaging
+            }
+            leavePassiveInlineHistory(mountID: mountID)
+        }
+        guard ordinaryLatestTenPending == nil, !passiveLazyStructural.hasState, !passiveLazyStructural.hasPendingRead,
+              let holder = workspacePassiveVisualHistory, let capture = ordinaryLatestTenCapture(),
+              capture.witness == nil, (1...60).contains(capture.rawKeys.count) else { return false }
+        let request = PassiveInlineHistoryRequest(holder: holder, capture: capture)
+        let visit = UUID()
+        passiveInlineHistoryMountID = mountID
+        passiveInlineHistoryVisitID = visit
+        passiveInlineHistoryRequest = request
+        passiveInlineHistoryTask = Task { @MainActor in
+            defer {
+                if passiveInlineHistoryVisitID == visit { passiveInlineHistoryTask = nil }
+            }
+            await passiveInlineHistoryState.prepare(request) {
+                passiveInlineCaptureIsCurrent(request, visit: visit)
+            }
+        }
+        return true
+    }
+
+    /// - Input: authoritative current read-only geometry or exact canonical native anchor.
+    /// - Output: whether actual settled user inspection reached the existing near-top threshold.
+    /// - What: neither a native bottom nor layout-only or foreign scroll may request saved prose.
+    /// - Dependencies: canonical/preview registry and exact scene-local remount ledger.
+    private func passiveInlineNearTop(_ request: PassiveInlineHistoryRequest,
+                                      page: PassiveInlineHistoryPresentation?) -> Bool {
+        let registry = page == nil ? passiveLazyPrepend.registry : passiveInlineHistoryAnchor.previewRegistry
+        let stamp = page?.previewStamp ?? request.capture.nativeStamp
+        guard let sample = registry.visibleAnchor(stamp: stamp, ledger: passiveScrollRemountLedger),
+              !sample.isAtPhysicalBottom else { return false }
+        return ChatWindowLogic.shouldLoadOlder(offsetY: sample.offsetY, viewportHeight: sample.viewportHeight,
+            hasMore: true, isLoading: false, isFollowing: false)
+    }
+
+    /// - Input: actual ordinary native user-scroll-settled event, never a layout notification.
+    /// - Output: at most one adjacent passive page read or one continuation.
+    /// - What: reserve physical anchor before the read and transfer only the same current source.
+    /// - Dependencies: scene-local passive state, native anchor and exact captured ordinary identity.
+    @discardableResult
+    package func requestPassiveInlineOlderAfterSettled() -> Bool {
+        guard passiveInlineHistoryOwnsPaging else { return false }
+        guard passiveInlineHistoryTask == nil, !passiveInlineHistoryAnchor.hasPendingPresentation,
+              let request = passiveInlineHistoryRequest else { return true }
+        let visit = passiveInlineHistoryVisitID
+        guard passiveInlineCaptureIsCurrent(request, visit: visit) else { return true }
+        let page = passiveInlineRenderedPage(stamp: request.capture.nativeStamp)
+        guard page?.hasOlder != false, passiveInlineNearTop(request, page: page) else { return true }
+        let current = { @MainActor in passiveInlineCaptureIsCurrent(request, visit: visit) }
+        let reservation: PassiveInlineHistoryAnchorTransaction.Reservation?
+        if let page {
+            reservation = passiveInlineHistoryAnchor.reserveContinuation(pageID: page.id,
+                state: passiveInlineHistoryState, request: request, runtime: passiveLazyPrepend,
+                ledger: passiveScrollRemountLedger, scrollHandle: passiveScrollHandle, isCurrent: current)
+        } else {
+            reservation = passiveInlineHistoryAnchor.reserve(state: passiveInlineHistoryState, request: request,
+                runtime: passiveLazyPrepend, ledger: passiveScrollRemountLedger,
+                scrollHandle: passiveScrollHandle, isCurrent: current)
+        }
+        guard let reservation else { return true }
+        beginPassiveInlinePage(reservation, request: request, visit: visit, continuation: page != nil)
+        return true
+    }
+
+    /// - Input: one existing anchor reservation and captured visit.
+    /// - Output: exact staged read-only page transferred once, if still authoritative.
+    /// - What: cancellation or owner change cannot affect a later reservation.
+    /// - Dependencies: existing bounded passive source and native transaction.
+    private func beginPassiveInlinePage(_ reservation: PassiveInlineHistoryAnchorTransaction.Reservation,
+                                        request: PassiveInlineHistoryRequest, visit: UUID, continuation: Bool) {
+        passiveInlineHistoryTask = Task { @MainActor in
+            defer {
+                if passiveInlineHistoryVisitID == visit { passiveInlineHistoryTask = nil }
+            }
+            let current = { @MainActor in passiveInlineCaptureIsCurrent(request, visit: visit) }
+            if continuation {
+                await passiveInlineHistoryState.readContinuation(reservation.permit, request: request, isCurrent: current)
+            } else {
+                await passiveInlineHistoryState.readAdjacent(reservation.permit, request: request, isCurrent: current)
+            }
+            guard !Task.isCancelled, current() else {
+                passiveInlineHistoryAnchor.noteInteraction(reservationID: reservation.id)
+                return
+            }
+            if !passiveInlineHistoryAnchor.publish(reservation, state: passiveInlineHistoryState,
+                                                    request: request, isCurrent: current) {
+                passiveInlineHistoryAnchor.noteInteraction(reservationID: reservation.id)
+            }
+        }
+    }
+
+    /// - Input: exact passive range metadata and any transferred prefix in the ordinary stack.
+    /// - Output: read-only range acknowledgement and distinct typed preview rows before canonical rows.
+    /// - What: metadata is immediate; only actual transferred rows materialize, without canonical actions.
+    /// - Dependencies: exact scene, source-checked presentation and existing passive row renderer.
+    @ViewBuilder
+    package func passiveInlineHistoryPrefix(stamp: PassiveLazyPrependStamp?) -> some View {
+        if passiveInlineHistoryPreviewEnabled {
+            let page = passiveInlineRenderedPage(stamp: stamp)
+            let current = passiveInlineHistoryRequest.map {
+                passiveInlineCaptureIsCurrent($0, visit: passiveInlineHistoryVisitID)
+            } ?? false
+            let total = page?.logicalRowCount ?? (current ? passiveInlineHistoryState.intervalRowCount : nil)
+            let unread = page?.unreadPrefixCount ?? passiveInlineHistoryState.unreadPrefixCount
+            if let total, total > 0 {
+                let title = PassiveVisualHistoryLabels.text(.title, language: appState.appLanguage)
+                Text(verbatim: "\(title) · \(max(0, total - unread))/\(total)")
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .lineLimit(1).frame(height: 20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .allowsHitTesting(false)
+            }
+            PassiveVisualHistoryRows.makeInline(page, language: appState.appLanguage,
+                                                registry: passiveInlineHistoryAnchor.previewRegistry)
+        }
+    }
+
+    /// - Input: a body change for the newly transferred exact presentation.
+    /// - Output: one local nonanimated correction to its typed canonical or preview anchor.
+    /// - What: never redirect a stale preview String to a canonical message or another scene.
+    /// - Dependencies: existing SwiftUI proxy and anchor transaction.
+    package func acknowledgePassiveInlineBody(pageID: UUID, proxy: ScrollViewProxy) {
+        guard passiveInlineHistoryPreviewEnabled, let request = passiveInlineHistoryRequest else { return }
+        let visit = passiveInlineHistoryVisitID
+        passiveInlineHistoryAnchor.acknowledgeInlineBody(pageID: pageID,
+            isCurrent: { passiveInlineCaptureIsCurrent(request, visit: visit) }) { target, anchor in
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                switch target {
+                case .canonical(let id): proxy.scrollTo(id, anchor: anchor)
+                case .preview(let key): proxy.scrollTo(key, anchor: anchor)
+                }
+            }
+        }
+    }
+
+    /// - Input: existing local viewport callback and the captured body publication.
+    /// - Output: composed non-stealing local layout receipt.
+    /// - What: only an already attached inline page may attempt a verified correction.
+    /// - Dependencies: existing callbacks and exact page ID.
+    package func passiveInlineViewportTransition(existing: (() -> Void)?,
+                                                 stamp: PassiveLazyPrependStamp?) -> (() -> Void)? {
+        guard let pageID = passiveInlineRenderedPage(stamp: stamp)?.id else { return existing }
+        return {
+            existing?()
+            passiveInlineHistoryAnchor.layoutChanged(pageID: pageID)
+        }
+    }
+
+    /// - Input: actual native input for the current scene's exact existing registry.
+    /// - Output: cancel only its pending passive correction before normal event delivery.
+    /// - What: no event synthesis, new monitor, global bridge selection or scrolling.
+    /// - Dependencies: existing wheel/window ownership and registry.
+    package func noteExactPassiveInlineInput(_ event: NSEvent) {
+        guard passiveInlineHistoryPreviewEnabled, passiveInlineHistoryAnchor.currentReservationID != nil,
+              let stamp = passiveLazyPrepend.registry.stamp else { return }
+        let page = passiveInlineRenderedPage(stamp: stamp)
+        let registry = page == nil ? passiveLazyPrepend.registry : passiveInlineHistoryAnchor.previewRegistry
+        let markerStamp = page?.previewStamp ?? stamp
+        guard registry.ownsWheel(window: event.window, location: event.locationInWindow,
+                                stamp: markerStamp, ledger: passiveScrollRemountLedger) else { return }
+        notePassiveInlineInput()
+    }
+
+    /// - Input: genuine local reader gesture.
+    /// - Output: retire the exact outstanding native reservation and its detached read.
+    /// - What: already presented rows stay in place; no delayed correction may follow the reader.
+    /// - Dependencies: one local reservation and task.
+    package func notePassiveInlineInput() {
+        guard passiveInlineHistoryPreviewEnabled, let reservationID = passiveInlineHistoryAnchor.currentReservationID else { return }
+        passiveInlineHistoryAnchor.noteInteraction(reservationID: reservationID)
+        passiveInlineHistoryTask?.cancel()
+    }
+
+    /// - Input: existing canonical source-change notification.
+    /// - Output: remove passive prose authority while retaining immutable old geometry for the same visit.
+    /// - What: no stale text or native correction survives a changed source; no canonical mutation.
+    /// - Dependencies: existing local exact visit and presentation ID.
+    package func revokePassiveInlineContentOnSourceChange() {
+        guard passiveInlineHistoryPreviewEnabled,
+              passiveInlineHistoryRequest != nil || passiveInlineHistoryAnchor.publishedPage != nil else { return }
+        if let pageID = passiveInlineHistoryAnchor.publishedPage?.id {
+            passiveInlineHistoryAnchor.revokeContent(pageID: pageID)
+        } else if let id = passiveInlineHistoryAnchor.currentReservationID {
+            passiveInlineHistoryAnchor.noteInteraction(reservationID: id)
+        }
+        passiveInlineHistoryVisitID = UUID()
+        passiveInlineHistoryTask?.cancel()
+        passiveInlineHistoryTask = nil
+        passiveInlineHistoryState.cancel()
+        passiveInlineHistoryRequest = nil
+    }
+
+    /// - Input: exact departing mount, or current local explicit navigation.
+    /// - Output: clear only that visit's read-only state and its anchor transaction.
+    /// - What: stale mount teardown cannot cancel a newly mounted owner, and normal navigation remains unchanged.
+    /// - Dependencies: exact mount ID, captured page and reservation.
+    package func leavePassiveInlineHistory(mountID: UUID?) {
+        guard passiveInlineHistoryPreviewEnabled, let currentMount = passiveInlineHistoryMountID,
+              mountID == nil || mountID == currentMount else { return }
+        passiveInlineHistoryAnchor.leave(pageID: passiveInlineHistoryAnchor.publishedPage?.id,
+                                         reservationID: passiveInlineHistoryAnchor.currentReservationID)
+        passiveInlineHistoryVisitID = UUID()
+        passiveInlineHistoryTask?.cancel()
+        passiveInlineHistoryTask = nil
+        passiveInlineHistoryState.cancel()
+        passiveInlineHistoryRequest = nil
+        passiveInlineHistoryMountID = nil
+    }
+
+    /// - Input: an existing explicit ordinary navigation action.
+    /// - Output: same original action path, with its experimental passive prefix retired first.
+    /// - What: it never gains authority to seek or materialize canonical history.
+    /// - Dependencies: current scene mount and independent local preview.
+    package func retirePassiveInlineForExplicitNavigation() {
+        leavePassiveInlineHistory(mountID: nil)
+    }
+}

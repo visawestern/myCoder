@@ -1,0 +1,112 @@
+import Foundation
+import MyCoderServices
+
+/// Actual lazy scene encounters for a future idle verification, not a timer,
+/// trim or cache authority. No canonical payload, task or native view retained.
+@MainActor
+final class PassiveLazyIdleEncounterTracker {
+    struct Visit: Equatable {
+        let display: PassiveStructuralIdleDeadline.Visit
+        let hydrationVisitID: UUID
+        let database: PassiveStructuralPanelRuntime.IdleDatabaseAuthority
+    }
+
+    struct Observation: Equatable {
+        let visit: Visit
+        let publication: PassiveStructuralIdleDeadline.Publication
+        let viewport: PassiveLazyViewportReceipt
+        let eligibleGroups: Set<String>
+        let observedGroups: Set<String>
+        let encounteredGroups: Set<String>
+
+        /// Candidate for a future *verification* only. A missing lazy
+        /// marker never proves invisibility; native prefix coverage and
+        /// fresh storage/protection are still required before any trim.
+        var mayCheckDeadline: Bool {
+            viewport.isAtPhysicalBottom && viewport.isScrollable && observedGroups.isEmpty
+                && !encounteredGroups.intersection(eligibleGroups).isEmpty
+        }
+    }
+
+    private var visit: Visit?
+    private var encountered: Set<String> = []
+    private(set) var interactionID = UUID()
+    private(set) var current: Observation?
+
+    /// - Input: actual admitted local input/seek in this scene.
+    /// - Output: no current observation; rotate the interaction identity.
+    /// - What: retain positively encountered same-visit groups only; input
+    ///   can never carry an earlier viewport authority into a later timer.
+    /// - Dependencies: exact local interaction UUID.
+    func noteInput() {
+        interactionID = UUID()
+        current = nil
+    }
+
+    /// - Input: actual changed publication prior to acknowledgement.
+    /// - Output: no current viewport proof from the old body.
+    /// - What: previously seen groups remain only for the exact next visit.
+    /// - Dependencies: current observation.
+    func clearCurrent() { current = nil }
+
+    /// - Input: unknown viewport, changed owner/source or discarded scene.
+    /// - Output: no retained visit or encounter evidence.
+    /// - What: an offscreen/foreign/stale receipt never becomes an encounter.
+    /// - Dependencies: local observation and encounter state.
+    func invalidate() {
+        if visit != nil || current != nil || !encountered.isEmpty { interactionID = UUID() }
+        visit = nil
+        current = nil
+        encountered.removeAll()
+    }
+
+    /// - Input: actual acknowledged lazy body, initial typed baseline and fresh positive native intersections.
+    /// - Output: exact current observation of earlier revealed groups for this scene.
+    /// - What: only intersecting real row IDs can record an encounter; no
+    ///   inference from absent markers, no time, trim, release or body change.
+    /// - Dependencies: exact canonical suffix, native receipt and DB generation.
+    func record(window: PassiveChatPresentationWindow, baseline: PassiveChatPresentationWindow,
+                publication: PassiveLazyPrependRuntime.Publication, viewport: PassiveLazyViewportReceipt,
+                database: PassiveStructuralPanelRuntime.IdleDatabaseAuthority) {
+        guard window.owner == publication.scope.owner, baseline.owner == publication.scope.owner,
+              window.owner.chatID.utf8.elementsEqual(publication.scope.owner.chatID.utf8),
+              baseline.owner.chatID.utf8.elementsEqual(publication.scope.owner.chatID.utf8),
+              publication.structuralRevision == window.revision,
+              publication.stamp.owner == publication.scope.owner,
+              publication.stamp.owner.chatID.utf8.elementsEqual(publication.scope.owner.chatID.utf8),
+              publication.stamp.projectRoot.utf8.elementsEqual(publication.scope.projectRoot.utf8),
+              publication.stamp.hydrationVisitID == publication.scope.hydrationVisitID,
+              PassiveLazyPrependRuntime.exact(window.canonicalIDs, baseline.canonicalIDs),
+              PassiveLazyPrependRuntime.exact(window.presentedIDs, publication.displayedIDs),
+              window.hiddenPrefixCount < baseline.hiddenPrefixCount, viewport.stamp == publication.stamp,
+              let nativeScope = viewport.lease.scope, nativeScope.sceneID == publication.scope.owner.windowID,
+              nativeScope.chatID.utf8.elementsEqual(publication.scope.owner.chatID.utf8),
+              nativeScope.projectRoot.utf8.elementsEqual(publication.scope.projectRoot.utf8),
+              !viewport.observedVisibleIDs.isEmpty else {
+            invalidate()
+            return
+        }
+        let baselineIDs = Array(baseline.canonicalIDs.prefix(baseline.hiddenPrefixCount))
+        let visible = Set(publication.displayedIDs.filter { viewport.observedVisibleIDs.contains(Data($0.utf8)) })
+        guard visible.count == viewport.observedVisibleIDs.count,
+              let eligible = window.earlierRevealedGroupAnchors(baselineHiddenIDs: baselineIDs), !eligible.isEmpty,
+              let observed = window.visibleEarlierGroupAnchors(baselineHiddenIDs: baselineIDs,
+                                                                actualVisibleIDs: visible) else {
+            invalidate()
+            return
+        }
+        let next = Visit(display: .init(owner: publication.scope.owner, projectRoot: publication.scope.projectRoot,
+            sourceRevision: publication.stamp.sourceRevision, attachmentID: viewport.lease.displayGeneration),
+            hydrationVisitID: publication.scope.hydrationVisitID, database: database)
+        if visit != next {
+            invalidate()
+            visit = next
+        }
+        encountered.formIntersection(eligible)
+        encountered.formUnion(observed.intersection(eligible))
+        let body = PassiveStructuralIdleDeadline.Publication(visit: next.display,
+            presentationRevision: window.revision, interactionID: interactionID, presentedIDs: publication.displayedIDs)
+        current = .init(visit: next, publication: body, viewport: viewport, eligibleGroups: eligible,
+                        observedGroups: observed, encounteredGroups: encountered)
+    }
+}
