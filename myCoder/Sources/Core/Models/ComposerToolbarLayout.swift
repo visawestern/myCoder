@@ -12,6 +12,10 @@ package struct ComposerToolbarLayout: Equatable {
     package let compactRouting: Bool
     package let compactProvider: Bool
     package let wraps: Bool
+    package let scrollsLeadingControls: Bool
+    package let separatesSendActions: Bool
+    package let scrollsModelControls: Bool
+    private let measuredWidth: CGFloat
 
     package static let plusWidth: CGFloat = 22
     package static let contextWidth: CGFloat = 36
@@ -43,9 +47,10 @@ package struct ComposerToolbarLayout: Equatable {
         let leftCount = max(0, secondaryCount - (single ? 2 : 1) - variantCount)
         let auxiliary = CGFloat(leftCount + variantCount)
         let leftFixed = (plusWidth + contextWidth + spacerMin) * scale + CGFloat(leftCount + 2) * gaps
-        let actionCount = (hasParameters ? 2 : 0) + (isLoading ? 2 : 1)
+        let sendCount = isLoading ? 2 : 1
+        let actionCount = (hasParameters ? 2 : 0) + sendCount
         let rightFixed = (trailingInset + (hasParameters ? parametersWidth + toolsWidth : 0)
-                          + (isLoading ? 2 : 1) * sendWidth) * scale
+                          + CGFloat(sendCount) * sendWidth) * scale
             + CGFloat(actionCount + variantCount + (single ? 2 : 0)) * gaps
         let width = containerWidth > 0 ? containerWidth : .greatestFiniteMagnitude
         let minimum = (single ? 2 * icon : 0) + readableModelWidth * scale
@@ -62,12 +67,21 @@ package struct ComposerToolbarLayout: Equatable {
         let providerBudget = min(cap, max(providerLabelWidth * scale, remaining - route - cap))
         let provider = single ? (hideProvider ? icon : providerBudget) : 0
         let model = single ? min(cap, max(minModelWidth * scale, remaining - route - provider)) : 0
+        let leadingWidth = leftFixed + CGFloat(leftCount) * selector + trailingInset * scale
+        let rightRowWidth = rightFixed + route + provider + model + CGFloat(variantCount) * selector
+        let sendGroupWidth = CGFloat(sendCount) * (sendWidth * scale + gaps)
+        // A real 900pt window can leave as little as 150pt for this toolbar.
+        // Don't let the fixed-width selector group push Queue/Stop out of the clipped center.
+        let separatesSend = wraps && rightRowWidth > width
         return Self(selectorWidth: selector, routingWidth: route, providerWidth: provider, modelWidth: model,
-                    compactSecondary: compact, compactRouting: hideRoute, compactProvider: hideProvider, wraps: wraps)
+                    compactSecondary: compact, compactRouting: hideRoute, compactProvider: hideProvider, wraps: wraps,
+                    scrollsLeadingControls: wraps && leadingWidth > width, separatesSendActions: separatesSend,
+                    scrollsModelControls: separatesSend && rightRowWidth - sendGroupWidth > width,
+                    measuredWidth: width)
     }
 
     /// - Input: the same control counts and zoom as the measured toolbar.
-    /// - Output: the larger row width, or the total for a single row.
+    /// - Output: the largest visible row width, or the total for a single row.
     /// - What: account for all adjacent gaps, including the tools action and stop.
     /// - Dependencies: InputLayout.
     package func totalWidth(scale: CGFloat, secondaryCount: Int, hasParameters: Bool,
@@ -76,11 +90,20 @@ package struct ComposerToolbarLayout: Equatable {
         let leading = max(0, secondaryCount - (single ? 2 : 1) - (hasVariant ? 1 : 0))
         let left = (Self.plusWidth + Self.contextWidth + Self.spacerMin) * scale
             + CGFloat(leading) * selectorWidth + CGFloat(leading + 2) * InputLayout.toolbarSpacing
-        let rightCount = (single ? 3 : 1) + (hasVariant ? 1 : 0) + (hasParameters ? 2 : 0) + (isLoading ? 2 : 1)
-        let actions = Self.trailingInset + Self.sendWidth * (isLoading ? 2 : 1)
+        let sendCount = isLoading ? 2 : 1
+        let rightCount = (single ? 3 : 1) + (hasVariant ? 1 : 0) + (hasParameters ? 2 : 0) + sendCount
+        let actions = Self.trailingInset + Self.sendWidth * CGFloat(sendCount)
             + (hasParameters ? Self.parametersWidth + Self.toolsWidth : 0)
         let right = routingWidth + providerWidth + modelWidth + (hasVariant ? selectorWidth : 0)
             + scale * actions + CGFloat(rightCount - 1) * InputLayout.toolbarSpacing
-        return wraps ? max(left, right) : left + InputLayout.toolbarSpacing + right
+        guard wraps else { return left + InputLayout.toolbarSpacing + right }
+        let leftWithInset = left + Self.trailingInset * scale
+        let leftVisible = scrollsLeadingControls ? min(leftWithInset, measuredWidth) : leftWithInset
+        guard separatesSendActions else { return max(leftVisible, right) }
+        let modelNatural = right - CGFloat(sendCount) * (Self.sendWidth * scale + InputLayout.toolbarSpacing)
+        let modelVisible = scrollsModelControls ? min(modelNatural, measuredWidth) : modelNatural
+        let sendOnly = (Self.trailingInset + CGFloat(sendCount) * Self.sendWidth) * scale
+            + CGFloat(sendCount - 1) * InputLayout.toolbarSpacing
+        return max(leftVisible, modelVisible, sendOnly)
     }
 }

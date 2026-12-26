@@ -377,22 +377,10 @@ package struct MessageInputToolbar: View {
             ? AnyLayout(VStackLayout(alignment: .trailing, spacing: InputLayout.toolbarSpacing))
             : AnyLayout(HStackLayout(spacing: InputLayout.toolbarSpacing))
         stack {
-            leadingControls(selectorWidth: layout.selectorWidth)
-            HStack(spacing: InputLayout.toolbarSpacing) {
-                ForEach(controls.ordered, id: \.self) { control in
-                    modelControl(control, layout: layout)
-                }
-
-                SendStopButton(
-                    isLoading: isLoading,
-                    canSend: canSend,
-                    onSend: onSend,
-                    onStop: onStop,
-                    disabledReason: disabledReason
-                )
-                .fixedSize()
+            toolbarRow(scrolls: layout.scrollsLeadingControls) {
+                leadingControls(selectorWidth: layout.selectorWidth)
             }
-            .fixedSize()
+            trailingControls(controls, layout: layout)
         }
         .environment(\.composerSelectorCompact, layout.compactSecondary)
         .padding(.trailing, ComposerToolbarLayout.trailingInset * interfaceFontScale)
@@ -404,6 +392,51 @@ package struct MessageInputToolbar: View {
                     .onChange(of: proxy.size.width) { _, newValue in toolbarWidth = newValue }
             }
         )
+    }
+
+    /// - Input: the existing trailing controls and their size budget.
+    /// - Output: selectors followed by the same Send/Stop controls.
+    /// - What: on the narrowest center panes, keep Send/Stop outside the scrollable strip.
+    /// - Dependencies: ComposerToolbarLayout, SendStopButton.
+    private func trailingControls(_ controls: ComposerToolbarModelControls, layout: ComposerToolbarLayout) -> some View {
+        let stack = layout.separatesSendActions
+            ? AnyLayout(VStackLayout(alignment: .trailing, spacing: InputLayout.toolbarSpacing))
+            : AnyLayout(HStackLayout(spacing: InputLayout.toolbarSpacing))
+        return stack {
+            toolbarRow(scrolls: layout.scrollsModelControls) {
+                HStack(spacing: InputLayout.toolbarSpacing) {
+                    ForEach(controls.ordered, id: \.self) { control in
+                        modelControl(control, layout: layout)
+                    }
+                }
+            }
+
+            SendStopButton(
+                isLoading: isLoading,
+                canSend: canSend,
+                onSend: onSend,
+                onStop: onStop,
+                disabledReason: disabledReason
+            )
+            .fixedSize()
+        }
+        .fixedSize(horizontal: !layout.scrollsModelControls, vertical: true)
+    }
+
+    /// - Input: a toolbar strip and whether its natural width exceeds the pane.
+    /// - Output: the same controls, reachable through horizontal scrolling if needed.
+    /// - What: keep clipped chips and menus reachable without making Send/Stop scroll.
+    /// - Dependencies: SwiftUI ScrollView.
+    @ViewBuilder
+    private func toolbarRow<Row: View>(scrolls: Bool, @ViewBuilder content: () -> Row) -> some View {
+        if scrolls {
+            ScrollView(.horizontal) {
+                content().fixedSize()
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        } else {
+            content()
+        }
     }
 
     /// - Input: available width per secondary selector.

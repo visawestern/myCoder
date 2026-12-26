@@ -93,6 +93,36 @@ struct ComposerToolbarLayoutTests {
         }
     }
 
+    /// - Input: the actual center width with both side panels visible at 115%.
+    /// - Output: even below a nominal two-row wrap, controls fit within the center.
+    /// - What: minimum 900pt window minus 260/420pt sidebar, 300pt projects, two dividers
+    ///   and 28pt of horizontal composer padding leaves 310/150pt for the toolbar.
+    /// - Dependencies: ComposerToolbarLayout, ComposerToolbarModelControls.
+    @Test("Минимальное окно с двумя панелями не обрезает кнопки композера")
+    func minimumWindowFitsWithBothPanels() {
+        let controls = ComposerToolbarModelControls(mode: .single, hasModelParameters: true, hasVariants: true)
+        let cases: [(width: CGFloat, separatesSend: Bool, scrollsLeading: Bool, scrollsModels: Bool)] = [
+            (150, true, true, true),
+            (310, true, false, false),
+            (360, false, false, false)
+        ]
+        for entry in cases {
+            let scale: CGFloat = 1.15
+            let count = controls.secondarySelectorCount + 2
+            let layout = ComposerToolbarLayout.make(
+                containerWidth: entry.width, scale: scale, secondaryCount: count,
+                hasParameters: controls.hasParameters, isLoading: true, hasVariant: true)
+            let total = layout.totalWidth(
+                scale: scale, secondaryCount: count,
+                hasParameters: controls.hasParameters, isLoading: true, hasVariant: true)
+            #expect(total <= entry.width + 0.5, "width \(entry.width), total \(total)")
+            #expect(layout.wraps)
+            #expect(layout.separatesSendActions == entry.separatesSend)
+            #expect(layout.scrollsLeadingControls == entry.scrollsLeading)
+            #expect(layout.scrollsModelControls == entry.scrollsModels)
+        }
+    }
+
     private func checkWidths(controls: ComposerToolbarModelControls, scale: CGFloat) {
         let count = controls.secondarySelectorCount + 2
         let variant = controls.ordered.contains(.variant)
