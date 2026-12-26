@@ -15,6 +15,7 @@ package struct PassiveRecordedChronology: Equatable, Sendable {
         package let id: Int
         package let utc: String?
         package let record: Record
+        fileprivate let routeInstant: Date?
     }
 
     package let dated: [Event]
@@ -30,22 +31,39 @@ package struct PassiveRecordedChronology: Equatable, Sendable {
         guard journal.scope.sessionID.utf8.elementsEqual(routes.sessionID.utf8) else { return nil }
         var events: [Event] = []
         for route in routes.records.prefix(50) {
-            events.append(Event(id: events.count, utc: route.startUTC, record: .routeStart(route)))
+            events.append(Event(id: events.count, utc: route.startUTC, record: .routeStart(route),
+                routeInstant: route.startInstant))
             if route.outcome != .noTerminalRecord {
-                events.append(Event(id: events.count, utc: route.finishUTC, record: .routeOutcome(route)))
+                events.append(Event(id: events.count, utc: route.finishUTC, record: .routeOutcome(route),
+                    routeInstant: route.finishInstant))
             }
         }
         for file in journal.rows.prefix(50).reversed() {
-            events.append(Event(id: events.count, utc: file.recordedUTC, record: .fileOperation(file)))
+            events.append(Event(id: events.count, utc: file.recordedUTC, record: .fileOperation(file),
+                routeInstant: nil))
         }
-        // Both source projections use the same canonical ISO-8601 UTC format.
-        // Equal timestamps use original display order, not an inferred causality.
-        dated = events.filter { $0.utc != nil }.sorted {
-            let lhs = $0.utc ?? "", rhs = $1.utc ?? ""
-            return lhs == rhs ? $0.id < $1.id : lhs < rhs
-        }
+        dated = events.filter { $0.utc != nil }.sorted(by: Self.recordedTimeOrder)
         undated = events.filter { $0.utc == nil }
         hasLimitedOrOmittedRecords = journal.hasEarlierRecords || journal.hasOmittedPaths
             || journal.rows.count > 50 || routes.omittedOlderSuppliedRecords || routes.records.count > 50
+    }
+
+    /// - Input: two events with canonical whole-second UTC labels.
+    /// - Output: stable display order, using exact instants only between routes in the same second.
+    /// - What: file records use a separate display tie rank, not a fabricated instant.
+    /// - Dependencies: validated route values and original display ordinal.
+    private static func recordedTimeOrder(_ left: Event, _ right: Event) -> Bool {
+        let leftSecond = left.utc ?? "", rightSecond = right.utc ?? ""
+        if leftSecond != rightSecond { return leftSecond < rightSecond }
+        switch (left.routeInstant, right.routeInstant) {
+        case let (leftTime?, rightTime?) where leftTime != rightTime:
+            return leftTime < rightTime
+        case (_?, nil):
+            return true
+        case (nil, _?):
+            return false
+        default:
+            return left.id < right.id
+        }
     }
 }

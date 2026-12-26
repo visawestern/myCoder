@@ -174,6 +174,52 @@ struct PassiveRecordedFileJournalTests {
         #expect(combined.hasLimitedOrOmittedRecords)
     }
 
+    @Test("Overlapping recorded routes sort by exact instants without inventing subsecond file times")
+    func recordedSameSecondOrder() throws {
+        let fixture = try makeFixture()
+        let selection = try #require(scope(sessionA, rootA))
+        for name in ["first.txt", "second.txt"] {
+            try insert(fixture.connection, root: rootA, session: sessionA, action: "write_file",
+                       path: rootA + "/" + name, at: time)
+        }
+        let journal = try #require(try fixture.db.readPassiveRecordedFileJournal(
+            scope: selection, expectedGeneration: fixture.generation))
+        try #require(journal.rows.count == 2)
+        let a = fractionalRoute(.execution, start: 0.125, finish: 0.875)
+        let b = fractionalRoute(.review, start: 0.25, finish: 0.375)
+        let sameInstant = fractionalRoute(.planning, start: 0.25)
+        let invalidFinish = syntheticRoute(sessionA, role: .execution, start: time + 1,
+                                           end: 253_402_300_800, error: "PRIVATE-ERROR")
+        let encoded = try JSONEncoder().encode([a, b, sameInstant, invalidFinish])
+        let decoded = try JSONDecoder().decode([TurnRouteJournalEntry].self, from: encoded)
+        let routes = RoutingJournalTimelinePresentation.chronologySnapshot(sessionID: sessionA, entries: decoded)
+        try #require(routes.records.count == 4)
+        let chronology = try #require(PassiveRecordedChronology(journal: journal, routes: routes))
+
+        #expect(chronology.dated.map(\.record) == [
+            .routeStart(routes.records[0]), .routeStart(routes.records[1]), .routeStart(routes.records[2]),
+            .routeOutcome(routes.records[1]), .routeOutcome(routes.records[0]),
+            .fileOperation(journal.rows[1]), .fileOperation(journal.rows[0]), .routeStart(routes.records[3])
+        ])
+        #expect(chronology.dated.map(\.utc) ==
+            Array(repeating: "2024-01-01T00:00:00Z", count: 7) + ["2024-01-01T00:00:01Z"])
+        #expect(chronology.undated.map(\.record) == [.routeOutcome(routes.records[3])])
+        #expect(chronology.undated.allSatisfy { $0.utc == nil })
+        #expect(routes.records[3].finishUTC == nil)
+        #expect(!String(describing: chronology).contains("PRIVATE-"))
+    }
+
+    /// - Input: fictional offsets from the stored fixture second. - Output: one route DTO.
+    /// - What: no provider calls or real persistence. - Dependencies: existing route record model.
+    private func fractionalRoute(_ role: ModelRole, start: TimeInterval,
+                                 finish: TimeInterval? = nil) -> TurnRouteJournalEntry {
+        let second = TimeInterval(time)
+        return .init(id: UUID().uuidString, sessionID: sessionA, role: role,
+            assignment: .init(providerID: "PRIVATE-PROVIDER", modelID: "PRIVATE-MODEL"),
+            startedAt: Date(timeIntervalSince1970: second + start),
+            finishedAt: finish.map { Date(timeIntervalSince1970: second + $0) }, inputArtifacts: [])
+    }
+
     @Test("Recorded route wall intervals preserve zero and fractions but never invent invalid or missing durations")
     func recordedWallIntervals() throws {
         let zero = syntheticRoute(sessionA, role: .execution, start: time, end: time)

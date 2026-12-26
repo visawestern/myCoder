@@ -35,15 +35,20 @@ package enum RoutingJournalTimelinePresentation {
         package let finishUTC: String?
         package let outcome: Outcome
         package let recordedIntervalSeconds: Double?
+        /// Sort keys from the same validated timestamps; display remains at second precision.
+        package let startInstant: Date?
+        package let finishInstant: Date?
 
         init(recordedNodeID: String?, role: ModelRole, startUTC: String?, finishUTC: String?, outcome: Outcome,
-             recordedIntervalSeconds: Double? = nil) {
+             recordedIntervalSeconds: Double?, startInstant: Date?, finishInstant: Date?) {
             self.recordedNodeID = recordedNodeID
             self.role = role
             self.startUTC = startUTC
             self.finishUTC = finishUTC
             self.outcome = outcome
             self.recordedIntervalSeconds = recordedIntervalSeconds
+            self.startInstant = startInstant
+            self.finishInstant = finishInstant
         }
     }
 
@@ -72,7 +77,9 @@ package enum RoutingJournalTimelinePresentation {
             let finish = entry.finishedAt.flatMap(utc)
             return ChronologyRecord(recordedNodeID: recordedNodeID(entry.id), role: entry.role,
                 startUTC: start, finishUTC: finish, outcome: outcome,
-                recordedIntervalSeconds: recordedInterval(entry, startUTC: start, finishUTC: finish))
+                recordedIntervalSeconds: recordedInterval(entry, startUTC: start, finishUTC: finish),
+                startInstant: start == nil ? nil : entry.startedAt,
+                finishInstant: finish == nil ? nil : entry.finishedAt)
         }
         return .init(sessionID: sessionID, records: records, omittedOlderSuppliedRecords: selected.count > 50)
     }

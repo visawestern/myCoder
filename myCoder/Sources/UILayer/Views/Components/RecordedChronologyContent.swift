@@ -11,7 +11,7 @@ package struct RecordedChronologyContent: View {
 
     package var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            caption("Route and file records were captured separately for this chat. This is not an atomic history, proof of an actor or proof of success. Equal times do not establish causal order.")
+            caption("Route and file records were captured separately for this chat. Their relative order within the same displayed second is unknown. The timeline does not prove cause, actor or success.")
             caption("At most 50 supplied route records and 50 recorded file operations are included.")
             if chronology.dated.isEmpty && chronology.undated.isEmpty {
                 caption("No dated or undated records supplied")

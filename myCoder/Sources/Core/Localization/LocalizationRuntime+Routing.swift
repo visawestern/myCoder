@@ -39,8 +39,8 @@ extension LocalizationRuntime {
         "Part of the recorded error reason is omitted": "Часть записанной причины ошибки не показана",
         "Read recorded file journal": "Прочитать журнал записанных файловых операций",
         "Recorded chronology": "Записанная хронология",
-        "Route and file records were captured separately for this chat. This is not an atomic history, proof of an actor or proof of success. Equal times do not establish causal order.":
-            "Записи маршрута и файлов прочитаны отдельно для этого чата. Это не единый снимок истории, не доказательство исполнителя и не доказательство успеха. Одинаковое время не доказывает последовательность причин и следствий.",
+        "Route and file records were captured separately for this chat. Their relative order within the same displayed second is unknown. The timeline does not prove cause, actor or success.":
+            "Записи маршрута и файлов прочитаны отдельно для этого чата. Их взаимный порядок в пределах одной показанной секунды неизвестен. Хронология не доказывает причинную связь, исполнителя или успех.",
         "At most 50 supplied route records and 50 recorded file operations are included.":
             "Включено не более 50 переданных записей маршрута и 50 записанных файловых операций.",
         "No dated or undated records supplied": "Нет переданных записей с известной или неизвестной датой",
