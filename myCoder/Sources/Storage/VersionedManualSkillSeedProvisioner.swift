@@ -15,11 +15,22 @@ package struct VersionedManualSkillProvisioningReport: Equatable, Sendable {
     package let headChangedCount: Int
     package let failedBatchID: String?
     package let failure: Failure?
+    /// Editorial reference notes are separate data, never additional logical skills or guide editions.
+    package let expectedNoteCount: Int
+    package let noteCount: Int
+    package let noteInsertedCount: Int
+    package let noteAlreadyPresentCount: Int
+    package let noteHeadChangedCount: Int
+    package let noteFailure: Failure?
     package let reusedOperation: Bool
 
-    package var isComplete: Bool {
+    package var isGuidesComplete: Bool {
         failedBatchID == nil && failure == nil && editionCount == expectedEditionCount
             && guideCount == expectedGuideCount && completedBatchCount == expectedBatchCount
+    }
+
+    package var isComplete: Bool {
+        isGuidesComplete && noteFailure == nil && noteCount == expectedNoteCount
     }
 
     fileprivate var reused: Self {
@@ -27,7 +38,10 @@ package struct VersionedManualSkillProvisioningReport: Equatable, Sendable {
               expectedEditionCount: expectedEditionCount, expectedGuideCount: expectedGuideCount,
               completedBatchCount: completedBatchCount, expectedBatchCount: expectedBatchCount,
               insertedCount: 0, alreadyPresentCount: editionCount, headChangedCount: 0,
-              failedBatchID: failedBatchID, failure: failure, reusedOperation: true)
+              failedBatchID: failedBatchID, failure: failure,
+              expectedNoteCount: expectedNoteCount, noteCount: noteCount, noteInsertedCount: 0,
+              noteAlreadyPresentCount: noteCount, noteHeadChangedCount: 0, noteFailure: noteFailure,
+              reusedOperation: true)
     }
 }
 
@@ -56,7 +70,7 @@ package actor VersionedManualSkillSeedProvisioner {
     /// - Input: the explicitly initialized library's actual prepared manager and current generation.
     /// - Output: complete or honest partial reviewed-library receipt, or preflight/stale error.
     /// - What: coalesces simultaneous authorized openings; utility task does all disk/SQLite work.
-    ///   A partial result is never cached as complete. No call from startup or ordinary sends.
+    ///   A partial guide or note result is never cached as complete. No startup or ordinary send call.
     /// - Dependencies: pinned local approved packs and generation-bound atomic import.
     package func initializeReviewedLibrary(database: DatabaseManager, expectedGeneration: DatabaseStartupReadReceipt)
         async throws -> VersionedManualSkillProvisioningReport {
@@ -86,19 +100,23 @@ package actor VersionedManualSkillSeedProvisioner {
         return report
     }
 
-    /// - Input: prepared database identity and the approved bundled inventory.
-    /// - Output: factual counters from successfully committed atomic batches.
-    /// - What: preflights *all* approved local resources before any writes, then
-    ///   loads one bounded pack per batch. A failing batch rolls back; previous
-    ///   batches survive, and a later explicit retry reuses unchanged identities.
-    /// - Dependencies: pinned seed/pack loaders, exact generation and immutable import.
+    /// - Input: prepared database identity and the separately approved local guides/notes.
+    /// - Output: factual guide counts and separate editorial-note counts from committed batches.
+    /// - What: preflights *all* approved local resources before any writes, loads each bounded guide
+    ///   batch, then imports the separately approved own notes in one exact revision-bound transaction.
+    ///   A failing batch rolls back; earlier batches survive, and explicit retry does not reselect heads.
+    /// - Dependencies: pinned seed/pack/note loaders, exact generation/revision and immutable import.
     private static func provision(database: DatabaseManager, generation: DatabaseStartupReadReceipt)
         throws -> VersionedManualSkillProvisioningReport {
         guard database.startupReadReceipt == generation else { throw VersionedSkillImportError.staleGeneration }
         let inventory = try VersionedReviewedReferencePack.preflightInventory()
+        // Validate the separate fixed own-reference manifest against its exact original guide seed
+        // before writing any guide or note. Counts remain distinct from the guide inventory.
+        let expectedNotes = try VersionedManualSkillReferenceSeed.bundledNotes().count
         guard database.startupReadReceipt == generation else { throw VersionedSkillImportError.staleGeneration }
         var progress = ProvisioningProgress(expectedEditions: inventory.editionCount,
-            expectedGuides: inventory.logicalGuideCount, expectedBatches: inventory.descriptors.count + 1)
+            expectedGuides: inventory.logicalGuideCount, expectedBatches: inventory.descriptors.count + 1,
+            expectedNotes: expectedNotes)
         let batches = [ReviewedBatch.manualSeed] + inventory.descriptors.map(ReviewedBatch.pack)
         for batch in batches {
             guard database.startupReadReceipt == generation else { throw VersionedSkillImportError.staleGeneration }
@@ -114,7 +132,59 @@ package actor VersionedManualSkillSeedProvisioner {
                 return progress.report(failedBatchID: batch.id, failure: classification(error))
             }
         }
-        return progress.report(failedBatchID: nil, failure: nil)
+        guard progress.report(failedBatchID: nil, failure: nil).isGuidesComplete else {
+            return progress.report(failedBatchID: "guide-inventory", failure: .storage)
+        }
+        // All guide batches have committed. Only now resolve separately approved notes against
+        // the actual current prepared catalogue, never against a captured stale revision.
+        return try provisionReferenceNotes(database: database, generation: generation, progress: progress)
+    }
+
+    /// - Input: exactly prepared manager after every approved guide batch has committed.
+    /// - Output: complete combined receipt or honest guide-complete/note-incomplete receipt.
+    /// - What: reads only the actual catalog revision, then invokes the separately pinned own-note
+    ///   seed in its own atomic import. Conflicts leave guide receipts intact; no silent retry/head restoration.
+    /// - Dependencies: revision read receipt, fixed note loader and immutable reference-note store.
+    private static func provisionReferenceNotes(database: DatabaseManager, generation: DatabaseStartupReadReceipt,
+                                                progress: ProvisioningProgress)
+        throws -> VersionedManualSkillProvisioningReport {
+        var progress = progress
+        do {
+            guard database.startupReadReceipt == generation else { throw VersionedSkillImportError.staleGeneration }
+            guard let revision = try database.readCurrentVersionedSkillCatalogRevision(expectedGeneration: generation) else {
+                throw VersionedSkillReferenceError.staleCatalogRevision
+            }
+            let receipt = try VersionedManualSkillReferenceSeed.importBundledNotes(database: database,
+                expectedGeneration: generation, expectedCatalogRevision: revision)
+            guard database.startupReadReceipt == generation else { throw VersionedSkillImportError.staleGeneration }
+            progress.recordNotes(receipt)
+            return progress.report(failedBatchID: nil, failure: nil,
+                noteFailure: receipt.notes.count == progress.expectedNotes ? nil : .storage)
+        } catch {
+            guard database.startupReadReceipt == generation else { throw VersionedSkillImportError.staleGeneration }
+            if (error as? VersionedSkillImportError) == .staleGeneration
+                || (error as? VersionedSkillReferenceError) == .staleGeneration {
+                throw VersionedSkillImportError.staleGeneration
+            }
+            return progress.report(failedBatchID: nil, failure: nil, noteFailure: referenceClassification(error))
+        }
+    }
+
+    /// - Input: underlying separately approved reference-note failure.
+    /// - Output: bounded factual note status; no raw content or storage error escapes.
+    /// - What: distinguishes conflict, invalid local note pack and storage failure only.
+    /// - Dependencies: typed reference-note errors and fixed seed decoder.
+    private static func referenceClassification(_ error: Error) -> VersionedManualSkillProvisioningReport.Failure {
+        if let failure = error as? VersionedSkillReferenceError {
+            switch failure {
+            case .staleCatalogRevision, .editionUnavailable, .bodyDigestMismatch, .noteConflict, .headConflict:
+                return .conflict
+            case .invalidBatch, .invalidNote: return .invalidPack
+            default: return .storage
+            }
+        }
+        if error is VersionedManualSkillReferenceSeed.SeedError { return .invalidPack }
+        return .storage
     }
 
     private enum ReviewedBatch {
@@ -167,16 +237,21 @@ private struct ProvisioningProgress {
     let expectedEditions: Int
     let expectedGuides: Int
     let expectedBatches: Int
+    let expectedNotes: Int
     private var guides = Set<Data>()
     private var editionCount = 0
     private var insertedCount = 0
     private var headChangedCount = 0
     private var completedBatches = 0
+    private var noteCount = 0
+    private var noteInsertedCount = 0
+    private var noteHeadChangedCount = 0
 
-    init(expectedEditions: Int, expectedGuides: Int, expectedBatches: Int) {
+    init(expectedEditions: Int, expectedGuides: Int, expectedBatches: Int, expectedNotes: Int) {
         self.expectedEditions = expectedEditions
         self.expectedGuides = expectedGuides
         self.expectedBatches = expectedBatches
+        self.expectedNotes = expectedNotes
     }
 
     /// - Input: one completed atomic batch and its committed import receipts.
@@ -192,16 +267,30 @@ private struct ProvisioningProgress {
         completedBatches += 1
     }
 
-    /// - Input: optional failed approved batch and sanitized category.
-    /// - Output: exact processed versus expected inventory, never an inferred complete result.
-    /// - What: records partial progress from earlier committed transactions.
+    /// - Input: committed receipt from the single separately approved note batch.
+    /// - Output: distinct note insertion/reuse/head-change counters.
+    /// - What: never counts note history or references as logical guides, or claims runtime verification.
+    /// - Dependencies: exact immutable note-store receipt.
+    mutating func recordNotes(_ receipt: VersionedSkillReferenceBatchReceipt) {
+        noteCount = receipt.notes.count
+        noteInsertedCount = receipt.notes.filter { $0.disposition == .inserted }.count
+        noteHeadChangedCount = receipt.notes.filter(\.referenceHeadChanged).count
+    }
+
+    /// - Input: optional guide-batch failure and separate note failure, both sanitized.
+    /// - Output: exact processed versus expected guide and note counts, never inferred complete.
+    /// - What: records actual progress from earlier committed transactions, note pending when guides fail.
     /// - Dependencies: retained counters and preflight counts.
-    func report(failedBatchID: String?, failure: VersionedManualSkillProvisioningReport.Failure?)
+    func report(failedBatchID: String?, failure: VersionedManualSkillProvisioningReport.Failure?,
+                noteFailure: VersionedManualSkillProvisioningReport.Failure? = nil)
         -> VersionedManualSkillProvisioningReport {
         .init(editionCount: editionCount, guideCount: guides.count,
               expectedEditionCount: expectedEditions, expectedGuideCount: expectedGuides,
               completedBatchCount: completedBatches, expectedBatchCount: expectedBatches,
               insertedCount: insertedCount, alreadyPresentCount: editionCount - insertedCount,
-              headChangedCount: headChangedCount, failedBatchID: failedBatchID, failure: failure, reusedOperation: false)
+              headChangedCount: headChangedCount, failedBatchID: failedBatchID, failure: failure,
+              expectedNoteCount: expectedNotes, noteCount: noteCount, noteInsertedCount: noteInsertedCount,
+              noteAlreadyPresentCount: noteCount - noteInsertedCount, noteHeadChangedCount: noteHeadChangedCount,
+              noteFailure: noteFailure, reusedOperation: false)
     }
 }

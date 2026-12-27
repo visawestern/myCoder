@@ -134,7 +134,7 @@ package struct VersionedSkillLibraryView: View {
     }
 
     /// - Input: prepared generation and exact recorded provisioning report, if any.
-    /// - Output: committed and expected guide/edition/batch counts, loading or explicit failure.
+    /// - Output: committed and expected guide/edition/batch/note counts, loading or explicit failure.
     /// - What: reports approved bundled preparation only, not installed or total catalog rows;
     ///   browsing remains available on partial completion or failure.
     /// - Dependencies: actual reviewed inventory preflight and import receipts.
@@ -158,6 +158,7 @@ package struct VersionedSkillLibraryView: View {
                      + " · " + libraryLabels.inserted + ": " + String(report.insertedCount)
                      + " · " + libraryLabels.existing + ": " + String(report.alreadyPresentCount))
                     .interfaceFont(size: 11)
+                noteProvisioningStatus(report)
                 if report.isComplete && report.reusedOperation {
                     Text(verbatim: libraryLabels.reused).interfaceFont(size: 11)
                 }
@@ -171,6 +172,23 @@ package struct VersionedSkillLibraryView: View {
                 unavailable(libraryLabels.failed)
                 Button(libraryLabels.retry) { prepareReviewedLibrary() }.controlSize(.small)
             }
+        }
+    }
+
+    /// - Input: the same generation-bound reviewed library report.
+    /// - Output: a separate note inventory and honest committed, pending or failed note state.
+    /// - What: never adds note counts to logical guides/editions or claims notes were sent.
+    /// - Dependencies: actual note and guide import receipts and localized library labels.
+    @ViewBuilder private func noteProvisioningStatus(_ report: VersionedManualSkillProvisioningReport) -> some View {
+        Text(verbatim: libraryLabels.referenceNotes + ": " + count(report.noteCount, report.expectedNoteCount))
+            .interfaceFont(size: 11)
+        Text(verbatim: libraryLabels.noteInserted + ": " + String(report.noteInsertedCount)
+             + " · " + libraryLabels.noteExisting + ": " + String(report.noteAlreadyPresentCount))
+            .interfaceFont(size: 11)
+        if report.noteFailure != nil {
+            unavailable(libraryLabels.notesFailed)
+        } else if !report.isGuidesComplete && report.noteCount < report.expectedNoteCount {
+            Text(verbatim: libraryLabels.notesPending).interfaceFont(size: 11)
         }
     }
 
