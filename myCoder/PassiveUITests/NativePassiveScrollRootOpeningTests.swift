@@ -201,7 +201,7 @@ struct NativePassiveScrollRootOpeningTests {
         if drawsToScreen {
             let screen = try #require(NSScreen.main)
             window.setFrameOrigin(NSPoint(x: screen.visibleFrame.minX + 20, y: screen.visibleFrame.minY + 20))
-            window.orderFront(nil)
+            window.showPassiveTestWindow()
         } else {
             window.setFrameOrigin(frame.origin)
             window.orderBack(nil)

@@ -549,7 +549,7 @@ struct NativePassiveEagerRevealControllerTests {
             window.setFrameOrigin(frame.origin)
             // The normal fixture remains offscreen. Only the separate
             // explicitly opt-in positive-window test passes true.
-            if visibleOnScreen { window.orderFrontRegardless() }
+            if visibleOnScreen { window.showPassiveTestWindow() }
             else { window.orderBack(nil) }
         }
 
@@ -557,6 +557,25 @@ struct NativePassiveEagerRevealControllerTests {
             window.orderOut(nil)
             window.contentView = nil
             window.close()
+        }
+    }
+}
+
+extension NSWindow {
+    /// Only the opt-in positive fixtures call this. Show a non-key, noninteractive
+    /// window in the current space, retaining every production occlusion check.
+    func showPassiveTestWindow() {
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        level = .floating
+        orderFrontRegardless()
+        // SwiftPM has no NSApplication.run() to dequeue window-server
+        // notifications. Only an actual occlusion event makes a test eligible.
+        let app = NSApplication.shared
+        let limit = Date().addingTimeInterval(0.5)
+        while !occlusionState.contains(.visible), Date() < limit {
+            if let event = app.nextEvent(matching: .any, until: limit, inMode: .default, dequeue: true) {
+                app.sendEvent(event)
+            }
         }
     }
 }

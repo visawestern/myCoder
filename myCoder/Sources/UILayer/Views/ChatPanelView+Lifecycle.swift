@@ -14,6 +14,7 @@ extension ChatPanelView {
     package func handleSelectedSessionChange(_ newSessionID: String?) {
         passiveStructuralUIServices?.visibleProseOpeningTiming.cancelIfSelectionChanged(
             sceneID: passiveScrollSceneID, panel: workspacePanelVisibility)
+        passiveStructuralRuntime.returningTail = nil
         messageStore.cancelOpeningHistory()
         guard let sessionID = newSessionID else {
             // Detach, do not clear: a model turn started in another chat keeps
@@ -41,7 +42,12 @@ extension ChatPanelView {
             // The chat is already in memory: show it immediately. Re-reading it
             // from the database would replace chunks of a turn that is still
             // streaming into this chat.
+            let previousVisitID = messageStore.partsHydrationVisitID
             messageStore.currentSessionID = sessionID
+            if messageStore.partsHydrationVisitID != previousVisitID, !appState.serverConnected,
+               messageStore.dbBridge === appState.databaseBridge {
+                passiveStructuralRuntime.returningTail = messageStore.readReturningTail(sessionID: sessionID)
+            }
         }
         // User directive 2026-09-09: moving to another chat/project surfaces
         // THAT chat's pooled webview ("another tab of the same site") when one

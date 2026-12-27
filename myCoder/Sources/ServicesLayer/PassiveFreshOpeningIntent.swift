@@ -116,10 +116,43 @@ package struct PassiveFreshOpeningIntent {
         read: PassiveOpeningTailRead, raw: [Message], canonical: ChatFeedSnapshot,
         protectedRawIDs: Set<String>
     ) -> Proof? {
+        consumeValidated(scope: scope, sourceRevision: sourceRevision, conditions: conditions, admitted: eager,
+                         databaseGeneration: databaseGeneration, read: read, raw: raw, canonical: canonical,
+                         protectedRawIDs: protectedRawIDs)
+    }
+
+    /// - Input: the same original cold raw60 read, exact write epoch and current lazy body.
+    /// - Output: one first-presentation proof without a physical-bottom claim.
+    /// - What: no new SQL payload, cap expansion, or hiding a split/missing latest request group.
+    /// - Dependencies: real bounded local opening result and existing full lite-source validation.
+    package mutating func consumeLazy(
+        scope: Scope, sourceRevision: UUID, conditions: Conditions,
+        databaseGeneration: DatabaseStartupReadReceipt?, result: PassiveLocalOpeningReadResult,
+        currentEpoch: LocalHistoryNavigatorMetadataEpoch?, raw: [Message], canonical: ChatFeedSnapshot,
+        protectedRawIDs: Set<String>
+    ) -> Proof? {
+        let admitted = result.isBoundedLazyOpening && raw.count == ChatWindowLogic.initialTail
+            && result.request.sessionID.utf8.elementsEqual(scope.owner.chatID.utf8)
+            && result.request.openingID == scope.openingID && result.request.hydrationVisitID == scope.hydrationVisitID
+            && result.storageEpoch != nil && result.storageEpoch == currentEpoch
+        return consumeValidated(scope: scope, sourceRevision: sourceRevision, conditions: conditions, admitted: admitted,
+                                databaseGeneration: databaseGeneration, read: result.read, raw: raw, canonical: canonical,
+                                protectedRawIDs: protectedRawIDs)
+    }
+
+    /// - Input: separately verified eager or bounded-lazy initial authority.
+    /// - Output: common exact one-shot source/coverage proof, or nil.
+    /// - What: consume once even on an ineligible mode; never approve incomplete groups.
+    /// - Dependencies: existing same-read byte and protected-set checks.
+    private mutating func consumeValidated(
+        scope: Scope, sourceRevision: UUID, conditions: Conditions, admitted: Bool,
+        databaseGeneration: DatabaseStartupReadReceipt?,
+        read: PassiveOpeningTailRead, raw: [Message], canonical: ChatFeedSnapshot, protectedRawIDs: Set<String>
+    ) -> Proof? {
         guard let pending, Self.sameScope(pending, scope) else { return nil }
         let completed = completedSourceRevision
         cancel()
-        guard completed == sourceRevision, conditions.permitsFreshOpening, eager,
+        guard completed == sourceRevision, conditions.permitsFreshOpening, admitted,
               raw.count <= 250, canonical.count <= 250,
               protectedRawIDs.isEmpty,
               let databaseGeneration, let witness = read.witness,
@@ -147,8 +180,17 @@ package struct PassiveFreshOpeningIntent {
     /// - What: compare exact source fields and ordered parts, not hashes.
     /// - Dependencies: unmodified lite state and equivalentPart.
     static func sameLiteSource(_ before: Message, _ after: Message) -> Bool {
+        before.timestamp == after.timestamp && samePersistedLiteSource(before, after)
+    }
+
+    /// - Input: stored lite rows decoded in separate visits.
+    /// - Output: exact lite payload parity, retaining the tool snapshot identity fence.
+    /// - What: DatabaseBridge constructs Message with a fresh Date() on each lite read.
+    ///   The resident row keeps its original date. A same-read proof also requires that date.
+    /// - Dependencies: decodeLiteMessageRows and unmodified local messages.
+    static func samePersistedLiteSource(_ before: Message, _ after: Message) -> Bool {
         guard exact(before.id, after.id), before.role == after.role,
-              before.timestamp == after.timestamp, exact(before.content, after.content),
+              exact(before.content, after.content),
               exact(before.reasoning, after.reasoning),
               exactList(before.reasoningSegments, after.reasoningSegments),
               before.isFinished == after.isFinished, before.wasInterrupted == after.wasInterrupted,

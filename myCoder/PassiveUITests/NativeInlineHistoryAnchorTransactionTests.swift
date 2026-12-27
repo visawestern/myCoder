@@ -19,6 +19,7 @@ private final class InlineAnchorNativeFixture {
     let transaction = PassiveInlineHistoryAnchorTransaction()
     let scrollHandle = PassiveChatScrollHandle.directFixture()
     let request: PassiveInlineHistoryRequest
+    var holdsNewPage = false
     var requestedID: String?
     var requestedPreview: PassiveInlinePreviewRowKey?
     @ObservationIgnored var proxyCount = 0
@@ -102,7 +103,7 @@ private struct InlineAnchorNativeContent: SwiftUI.View {
     var body: some SwiftUI.View {
         let ordinary = fixture.ordinary, publication = ordinary.publication
         let scope = fixture.request.capture.scope
-        let page = fixture.transaction.page(scope: scope, nativeStamp: publication.stamp)
+        let page = fixture.holdsNewPage ? nil : fixture.transaction.page(scope: scope, nativeStamp: publication.stamp)
         ScrollViewReader { proxy in
             ScrollView {
                 PassiveChatFeedSurface.makeStack(usesEagerStack: false, viewportHeight: viewportHeight,
@@ -157,8 +158,9 @@ private struct InlineAnchorNativeContent: SwiftUI.View {
 
 @MainActor
 extension NativePassiveEagerRevealControllerTests {
-    @Test("Latest-ten inline history transfers 40+6 and preserves canonical then typed preview anchors in the same native document")
-    func nativeInlineHistoryAnchorPublication() async throws {
+    @Test("Latest-ten inline history preserves both anchors across normal and delayed first layout",
+          arguments: [false, true])
+    func nativeInlineHistoryAnchorPublication(delayedBody: Bool) async throws {
         try #require(TestRunDetector.isRunningTests)
         _ = NSApplication.shared
         try #require(!NSScreen.screens.isEmpty)
@@ -181,7 +183,13 @@ extension NativePassiveEagerRevealControllerTests {
         let reservation = try #require(fixture.reserve())
         await fixture.read(reservation)
         try #require(fixture.state.phase == .staged && fixture.state.stagedRows.count == 40)
+        fixture.holdsNewPage = delayedBody
         try #require(fixture.publish(reservation))
+        if delayedBody {
+            try await Task.sleep(for: .milliseconds(720))
+            try #require(fixture.transaction.outcome == .awaitingBody)
+            fixture.holdsNewPage = false
+        }
         #expect(!fixture.publish(reservation))
         let page = try #require(fixture.transaction.publishedPage)
         #expect(page.rows.map(\.index) == Array(6..<46) && fixture.state.stagedRows.isEmpty)

@@ -288,7 +288,8 @@ package final class PassiveLazyRowRegistry {
               scale.isFinite, scale > 0 else { return nil }
         let offset = document.isFlipped ? visible.minY - bounds.minY : bounds.maxY - visible.maxY
         let maximum = ChatScrollMath.maxOffset(contentHeight: bounds.height, viewportHeight: visible.height)
-        guard offset.isFinite, maximum.isFinite, offset >= 0, offset <= maximum + 1 / scale else { return nil }
+        guard PassiveLazyViewportSample.admits(offset: offset, maximum: maximum, scale: scale,
+                                               visible: visible, bounds: bounds) else { return nil }
         return Viewport(document: document, clip: clip, window: window, offsetY: offset, maxOffsetY: maximum, scale: scale)
     }
 

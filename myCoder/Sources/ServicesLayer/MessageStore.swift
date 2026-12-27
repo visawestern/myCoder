@@ -151,6 +151,10 @@ package class MessageStore: ObservableObject {
     var openingNavigatorMutationID = UUID()
     let openingNavigatorMetadataSubject = PassthroughSubject<OpeningNavigatorMetadataPublication, Never>()
     var publishedOpeningNavigatorMetadata: OpeningNavigatorMetadataPublication?
+    #if DEBUG
+    // Optional per-instance mounted test barrier; no production waiting or global switch.
+    @MainActor package var openingNavigatorReadGate: (@MainActor () async -> Void)?
+    #endif
 
     package init(maxVisible: Int = 100,
          pruneBuffer: Int = 30,

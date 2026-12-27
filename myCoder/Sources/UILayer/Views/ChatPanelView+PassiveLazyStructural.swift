@@ -53,7 +53,8 @@ extension ChatPanelView {
               candidate.scope.hydrationVisitID == scope.hydrationVisitID,
               candidate.sourceRevision == passiveStructuralRuntime.sourceRevision,
               messageStore.currentSessionID?.utf8.elementsEqual(scope.owner.chatID.utf8) == true,
-              messageStore.loadedSessionID?.utf8.elementsEqual(scope.owner.chatID.utf8) == true,
+              messageStore.loadedSessionID?.utf8.elementsEqual(scope.owner.chatID.utf8) == true
+                || (candidate.revalidatedCachedTail && messageStore.passiveLocalNavigatorReady),
               appState.selectedSession?.id.utf8.elementsEqual(scope.owner.chatID.utf8) == true,
               appState.toolWorkingDirectory.utf8.elementsEqual(scope.projectRoot.utf8),
               messageStore.partsHydrationVisitID == scope.hydrationVisitID,
@@ -99,6 +100,14 @@ extension ChatPanelView {
             if let publication = runtime.desired { startPostSettleLazyStructuralReadIfNeeded(publication: publication) }
             return
         }
+        if runtime.awaitsFreshInitial, let publication = runtime.desired {
+            guard lazyStructuralStillCurrent() else {
+                discardLazyStructuralProjection()
+                return
+            }
+            runtime.acknowledgeFreshInitial(publication, native: passiveLazyPrepend, ledger: passiveScrollRemountLedger)
+            return
+        }
         guard !passiveStructuralRuntime.interacted, let scope = passiveStructuralRuntime.scope,
               canStartStructuralRead(scope: scope), lazyStructuralStillCurrent(),
               let id = runtime.beginTrim(native: passiveLazyPrepend, ledger: passiveScrollRemountLedger) else { return }
@@ -138,7 +147,14 @@ extension ChatPanelView {
             return
         }
         let awaitsNavigation = runtime.navigation != nil && runtime.navigation?.published == nil
-        let awaitsInitial = runtime.window == nil && runtime.navigation == nil
+        let awaitsInitial = (runtime.window == nil && runtime.navigation == nil) || runtime.awaitsFreshInitial
+        if runtime.awaitsFreshInitial, runtime.timeout == nil {
+            runtime.timeout = Task { @MainActor in
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                guard runtime.awaitsFreshInitial, runtime.desired?.scope == publication.scope else { return }
+                discardLazyStructuralProjection(reason: "initial-mount")
+            }
+        }
         let awaitsRetainedReveal = runtime.revealCorrectionCancelled
             && publication.structuralRevision == runtime.window?.revision
         guard runtime.reveal == nil || awaitsRetainedReveal,
@@ -146,7 +162,7 @@ extension ChatPanelView {
         if runtime.observedStamp != publication.stamp {
             runtime.clearObservation(native: passiveLazyPrepend)
             runtime.observedStamp = publication.stamp
-            if runtime.navigation != nil || runtime.idleRehide != nil || awaitsRetainedReveal {
+            if runtime.navigation != nil || runtime.idleRehide != nil || awaitsRetainedReveal || runtime.awaitsFreshInitial {
                 runtime.observation = passiveLazyPrepend.registry.observeCurrentBody(stamp: publication.stamp) {
                     acknowledgeLazyStructuralPublication(publication, proxy: proxy)
                 }
@@ -193,7 +209,7 @@ extension ChatPanelView {
                 }
             case .rejected: discardLazyStructuralProjection()
             }
-        } else if runtime.window == nil { retryLazyStructuralTrimAtBottom() }
+        } else if runtime.window == nil || runtime.awaitsFreshInitial { retryLazyStructuralTrimAtBottom() }
     }
 
     /// - Input: explicit older scroll request. - Output: handled resident prefix or original DB paging fallback.

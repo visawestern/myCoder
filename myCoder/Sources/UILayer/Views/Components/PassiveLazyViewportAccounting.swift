@@ -21,6 +21,16 @@ struct PassiveLazyViewportSample: Equatable {
     }
 
     var isScrollable: Bool { maxOffsetY >= 1 / scale }
+
+    /// - Input: measured document and visible rect, signed scroll position and physical pixel scale.
+    /// - Output: true only while a real part of this document intersects the viewport.
+    /// - What: AppKit can leave the clip above content zero after a lazy height update.
+    ///   Keep that signed position for visible markers. Never clamp it to a bottom or an anchor.
+    /// - Dependencies: matching document coordinates, finite positive sizes and scale checked by the caller.
+    static func admits(offset: CGFloat, maximum: CGFloat, scale: CGFloat, visible: CGRect, bounds: CGRect) -> Bool {
+        guard offset.isFinite, maximum.isFinite, offset <= maximum + 1 / scale else { return false }
+        return offset >= 0 || (maximum >= 1 / scale && visible.intersects(bounds))
+    }
 }
 
 /// A small scene-local epoch recorder. Bounds/frame/window notifications
@@ -151,7 +161,8 @@ extension PassiveChatRemountLedger {
               abs(document.frame.height - bounds.height) < 0.001, scale.isFinite, scale > 0 else { return nil }
         let offset = document.isFlipped ? visible.minY - bounds.minY : bounds.maxY - visible.maxY
         let maximum = ChatScrollMath.maxOffset(contentHeight: bounds.height, viewportHeight: visible.height)
-        guard offset.isFinite, maximum.isFinite, offset >= 0, offset <= maximum + 1 / scale else { return nil }
+        guard PassiveLazyViewportSample.admits(offset: offset, maximum: maximum, scale: scale,
+                                               visible: visible, bounds: bounds) else { return nil }
         let isVisible = window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
             && window.screen.map { window.frame.intersects($0.frame) } == true
         return .init(lease: lease, mapping: mapping, clipBounds: clip.bounds, documentBounds: bounds,

@@ -251,14 +251,8 @@ extension ChatPanelView {
     /// - What: Only explicit operations may seek a saved row into canonical history. Rendering never does.
     /// - Dependencies: Normal modification checks and exact selected message identity.
     func admitInlineAction(_ id: String) -> Bool {
-        guard !inlineHistory.rows.isEmpty, let capture = inlineHistory.request?.capture,
-              inlineHistory.rows.contains(where: { $0.id.utf8.elementsEqual(id.utf8) }) else { return true }
-        inlineHistory.earlierCache.noteInput()
-        let chat = capture.scope.owner.chatID
-        guard inlineHistory.page(stamp: capture.nativeStamp) != nil, appState.canModifyWorkspaceChat(chat),
-              ordinaryLatestTenCaptureIsCurrent(capture, allowOwnPaging: false) else { return false }
-        return messageStore.loadOlderUntilContains(sessionId: chat, messageID: id)
-            && messageStore.messages.contains(where: { $0.id.utf8.elementsEqual(id.utf8) })
+        inlineHistory.admitAction(id, store: messageStore, canModify: { appState.canModifyWorkspaceChat($0) },
+            isCurrent: { ordinaryLatestTenCaptureIsCurrent($0, allowOwnPaging: false) })
     }
 
     /// - Input: Real scroll intent, possibly one of multiple wheel packets.

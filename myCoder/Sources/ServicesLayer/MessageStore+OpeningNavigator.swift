@@ -86,6 +86,13 @@ extension MessageStore {
         return .init(bridge: ObjectIdentifier(bridge), storage: storage)
     }
 
+    /// - Input: current bridge. - Output: canonical storage version, if available.
+    /// - What: recheck a cold tail immediately before its first presentation.
+    /// - Dependencies: the same local epoch reader as the deferred navigator.
+    package var passiveOpeningStorageEpoch: LocalHistoryNavigatorMetadataEpoch? {
+        captureOpeningNavigatorCanonicalEpoch()?.storage
+    }
+
     /// A cold local tail does not know its session-wide ordinals yet.
     package var presentedNavigatorIndex: [UserMessageIndexEntry] {
         guard let feed = feeds[visibleKey], feed.navigatorPresentation != .pendingLocal else { return [] }
@@ -182,8 +189,14 @@ extension MessageStore {
         let bridge = dbBridge
         let readID = UUID()
         openingNavigatorReadID = readID
+        #if DEBUG
+        let readGate = openingNavigatorReadGate
+        #endif
         openingNavigatorRead = Task { @MainActor [weak self] in
             defer { self?.finishOpeningNavigatorRead(id: readID) }
+            #if DEBUG
+            if let readGate { await readGate() }
+            #endif
             while !Task.isCancelled {
                 guard let request = self?.openingNavigatorRequest(sessionID: sessionID, visit: visit, readID: readID) else { return }
                 let read = Task.detached(priority: .utility) { () -> OpeningNavigatorProjection? in

@@ -232,6 +232,21 @@ final class OrdinaryInlineHistory {
         return page
     }
 
+    /// - Input: A scoped row action and the owning panel's modification and visit checks.
+    /// - Output: Whether the normal handler can proceed against its message store.
+    /// - What: Only a permitted, explicit prefix action may seek the exact row into raw history.
+    /// - Dependencies: Current display page, panel ownership and MessageStore.
+    func admitAction(_ id: String, store: MessageStore, canModify: @MainActor (String) -> Bool,
+                     isCurrent: @MainActor (PassiveOrdinaryLatestTenNavigation.Capture) -> Bool) -> Bool {
+        guard !rows.isEmpty, let capture = request?.capture,
+              rows.contains(where: { $0.id.utf8.elementsEqual(id.utf8) }) else { return true }
+        earlierCache.noteInput()
+        let chat = capture.scope.owner.chatID
+        guard page(stamp: capture.nativeStamp) != nil, canModify(chat), isCurrent(capture) else { return false }
+        return store.loadOlderUntilContains(sessionId: chat, messageID: id)
+            && store.messages.contains(where: { $0.id.utf8.elementsEqual(id.utf8) })
+    }
+
     /// - Input: exact actual ordinary body, owner and current local native reader.
     /// - Output: a passive detached-cache observation context, never a body publisher.
     /// - What: no outstanding read/correction; retain every decoded display row.

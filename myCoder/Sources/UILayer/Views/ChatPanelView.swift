@@ -35,6 +35,10 @@ package struct ComposerDraftSnapshot {
 }
 
 package struct ChatPanelView: View {
+    #if DEBUG
+    /// Final feed selected for the scroll view, including the very first body.
+    package var didPresentFeed: (([String]) -> Void)?
+    #endif
     @EnvironmentObject package var appState: AppState
     @Environment(\.chatExportWindowID) package var chatExportWindowID
     @Environment(\.passiveTextPoolOwnerID) package var passiveScrollSceneID

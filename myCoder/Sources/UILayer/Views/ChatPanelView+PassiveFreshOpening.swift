@@ -57,7 +57,7 @@ extension ChatPanelView {
               appState.toolWorkingDirectory.utf8.elementsEqual(expected.projectRoot.utf8),
               runtime.scope?.owner == expected.owner, runtime.scope?.hydrationVisitID == expected.hydrationVisitID,
               messageStore.dbBridge === request.bridge, appState.databaseBridge === request.bridge,
-              result.totalMessageCount <= 250, result.read.witness != nil,
+              result.totalMessageCount <= 250 || result.isBoundedLazyOpening, result.read.witness != nil,
               freshOpeningConditions(sessionID: expected.owner.chatID,
                                      hasCachedOrMergedRows: false).permitsFreshOpening else { return }
         _ = runtime.acceptCompletedFreshRead(request, result: result)
@@ -72,7 +72,11 @@ extension ChatPanelView {
                                        scope: PassiveStructuralPanelRuntime.Scope?) {
         let runtime = passiveStructuralRuntime
         guard canonical.count > 0, let scope, !runtime.hasPublishedNonemptyBody else { return }
-        admitFreshOpeningBeforeBody(canonical: canonical, scope: scope)
+        if runtime.completedFreshRead != nil {
+            admitFreshOpeningBeforeBody(canonical: canonical, scope: scope)
+        } else {
+            admitReturningLazyTail(canonical: canonical, scope: scope)
+        }
         runtime.noteFreshNonemptyPublication()
     }
 
@@ -113,22 +117,36 @@ extension ChatPanelView {
               appState.toolWorkingDirectory.utf8.elementsEqual(scope.projectRoot.utf8),
               appState.databaseBridge === completed.request.bridge,
               messageStore.dbBridge === completed.request.bridge,
-              completed.result.totalMessageCount <= 250, canonical.count <= 250,
-              messageStore.messages.count <= 250, messageStore.visibleUsesEagerFeedStack,
+              canonical.count <= 250, messageStore.messages.count <= 250,
               let generation = completed.request.bridge.db.startupReadReceipt,
               let protected = messageStore.passiveStructuralProtectedHistoryIDs(
                 sessionID: scope.owner.chatID, visitID: scope.hydrationVisitID), protected.isEmpty else { return }
         let raw = messageStore.messages
         let conditions = freshOpeningConditions(sessionID: scope.owner.chatID, hasCachedOrMergedRows: false)
-        guard let proof = completed.request.intent.consume(
-            scope: current, sourceRevision: runtime.sourceRevision, conditions: conditions, eager: true,
-            databaseGeneration: generation, read: completed.result.read, raw: raw, canonical: canonical,
-            protectedRawIDs: protected),
-              let evidence = PassiveChatPresentationWindow.Evidence.validatedFreshOpening(
+        let eager = messageStore.visibleUsesEagerFeedStack
+        let admission: PassiveFreshOpeningIntent.Proof?
+        if eager {
+            guard completed.result.totalMessageCount <= 250 else { return }
+            admission = completed.request.intent.consume(
+                scope: current, sourceRevision: runtime.sourceRevision, conditions: conditions, eager: true,
+                databaseGeneration: generation, read: completed.result.read, raw: raw, canonical: canonical,
+                protectedRawIDs: protected)
+        } else {
+            admission = completed.request.intent.consumeLazy(
+                scope: current, sourceRevision: runtime.sourceRevision, conditions: conditions,
+                databaseGeneration: generation, result: completed.result, currentEpoch: messageStore.passiveOpeningStorageEpoch,
+                raw: raw, canonical: canonical, protectedRawIDs: protected)
+        }
+        guard let proof = admission, let evidence = PassiveChatPresentationWindow.Evidence.validatedFreshOpening(
                 proof: proof, canonical: canonical, scope: current, sourceRevision: runtime.sourceRevision,
                 databaseGeneration: generation) else { return }
         let candidate = PassiveChatPresentationWindow(canonical: canonical, evidence: evidence)
         guard candidate.hasHiddenCanonicalRows else { return }
+        if !eager {
+            passiveLazyStructural.installFresh(candidate, proof: proof, rawIDs: raw.map(\.id),
+                                               bridge: completed.request.bridge, generation: generation)
+            return
+        }
         runtime.window = candidate
         runtime.installedSourceRevision = runtime.sourceRevision
         runtime.initiallyHiddenRawIDs = Set(proof.coverage.hiddenRawIDs)
@@ -138,6 +156,38 @@ extension ChatPanelView {
         // must acknowledge this exact stamp, or the passive view fails open.
         runtime.freshInitialStamp = StructuralStamp(owner: scope.owner, revision: candidate.revision,
             layoutRevision: runtime.sourceRevision, projectRoot: scope.projectRoot)
+    }
+
+    /// - Input: current scene and first nonempty body of a cached selection.
+    /// - Output: the verified newest ten turns for that visit, or the normal feed.
+    /// - What: install after the store's selection notifications, before any row is mounted.
+    /// - Dependencies: scoped returning visit and exact stored tail.
+    private func admitReturningLazyTail(canonical: ChatFeedSnapshot, scope: PassiveStructuralPanelRuntime.Scope) {
+        let runtime = passiveStructuralRuntime
+        guard let requested = runtime.returningTail else { return }
+        runtime.returningTail = nil
+        let sessionID = scope.owner.chatID
+        guard requested.request.hydrationVisitID == scope.hydrationVisitID, !appState.serverConnected,
+              messageStore.visibleTotalMessageCount > 250, !messageStore.visibleUsesEagerFeedStack,
+              appState.selectedSession?.id.utf8.elementsEqual(sessionID.utf8) == true,
+              appState.toolWorkingDirectory.utf8.elementsEqual(scope.projectRoot.utf8),
+              let bridge = messageStore.dbBridge as? DatabaseBridge, bridge === appState.databaseBridge,
+              let generation = bridge.db.startupReadReceipt else { return }
+        let visit = PassiveFreshOpeningIntent.Scope(owner: scope.owner, projectRoot: scope.projectRoot,
+            hydrationVisitID: scope.hydrationVisitID, openingID: requested.request.openingID)
+        let conditions = freshOpeningConditions(sessionID: sessionID, hasCachedOrMergedRows: true)
+        guard let proof = messageStore.verifiedReturningTail(requested, scope: visit, revision: runtime.sourceRevision,
+            conditions: conditions, bridge: bridge),
+              let evidence = PassiveChatPresentationWindow.Evidence.validatedFreshOpening(proof: proof,
+                canonical: canonical, scope: visit, sourceRevision: runtime.sourceRevision,
+                databaseGeneration: generation) else { return }
+        let candidate = PassiveChatPresentationWindow(canonical: canonical, evidence: evidence)
+        guard candidate.hasHiddenCanonicalRows else { return }
+        if passiveLazyStructural.candidate?.scope.hydrationVisitID != scope.hydrationVisitID {
+            passiveLazyStructural.discard(native: passiveLazyPrepend)
+        }
+        passiveLazyStructural.installFresh(candidate, proof: proof, rawIDs: messageStore.messages.map(\.id),
+                                           bridge: bridge, generation: generation, returning: true)
     }
 
     /// - Input: exact opening chat and whether its rows were cached or merged.
@@ -198,5 +248,47 @@ extension ChatPanelView {
         runtime.discardPendingProjection()
         passiveStructuralPublicationPulse = UUID()
         return true
+    }
+}
+
+extension PassiveLazyStructuralPanelRuntime {
+    /// - Input: same-read projection with its validated scope and raw tail.
+    /// - Output: one bounded initial body or the existing ordinary fallback.
+    /// - What: publish directly before any canonical viewport has been presented.
+    /// - Dependencies: the structural candidate's owner, revision and database.
+    func installFresh(_ projection: PassiveChatPresentationWindow, proof: PassiveFreshOpeningIntent.Proof,
+                      rawIDs: [String], bridge: DatabaseBridge, generation: DatabaseStartupReadReceipt,
+                      returning: Bool = false) {
+        let scope = proof.scope
+        guard installCandidate(window: projection, sourceRevision: proof.sourceRevision,
+            scope: .init(owner: scope.owner, projectRoot: scope.projectRoot, hydrationVisitID: scope.hydrationVisitID),
+            rawIDs: rawIDs, hiddenRawIDs: proof.coverage.hiddenRawIDs,
+            bridge: bridge, generation: generation) else { return }
+        candidate?.revalidatedCachedTail = returning
+        window = projection
+    }
+
+    /// No canonical body preceded a bounded cold start. Wait for its own native receipt.
+    var awaitsFreshInitial: Bool {
+        candidate != nil && window != nil && acknowledged == nil && !isTransitionPending && navigation == nil
+    }
+
+    /// - Input: actual first body, native scroll registry and current mount.
+    /// - Output: acknowledgement only for the unchanged projection at the physical bottom.
+    /// - What: bind the first visible row and tail to a single live scroll view before allowing reveals.
+    /// - Dependencies: native row markers, source revision and publication identity.
+    func acknowledgeFreshInitial(_ publication: Publication, native: PassiveLazyPrependRuntime,
+                                 ledger: PassiveChatRemountLedger) {
+        guard awaitsFreshInitial, let window, desired == publication,
+              publication.structuralRevision == window.revision, Self.exact(window.presentedIDs, publication.displayedIDs),
+              let last = publication.displayedIDs.last,
+              let tail = native.registry.sample(rowID: last, stamp: publication.stamp, ledger: ledger),
+              tail.isAtPhysicalBottom,
+              let first = native.registry.visibleAnchor(stamp: publication.stamp, ledger: ledger),
+              first.isAtPhysicalBottom, first.lease == tail.lease, first.mapping == tail.mapping else { return }
+        acknowledged = publication
+        clearObservation(native: native)
+        timeout?.cancel()
+        timeout = nil
     }
 }

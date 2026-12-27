@@ -508,10 +508,13 @@ extension NativePassiveEagerRevealControllerTests {
         }
         let coordinator = PassiveLazyStructuralPanelRuntime()
         var actualIdleSignals = 0
+        let positiveSource = PassiveVisualHistorySource(sceneID: fixture.baseScope.owner.windowID, bridge: bridge)
+        var identity: PassiveLazyIdleEncounterTracker.SourceIdentity?
         fixture.onLazyViewportWake = { [weak coordinator, weak native = fixture.runtime, weak ledger = fixture.ledger] in
             guard let coordinator, let native, let ledger else { return }
             actualIdleSignals += 1
-            coordinator.observeIdleViewport(native: native, ledger: ledger)
+            coordinator.observeIdleViewport(native: native, ledger: ledger,
+                source: identity == nil ? nil : positiveSource, sourceIdentity: identity)
         }
         var source = UUID(), sourceEvents = 0, metadataEvents = 0
         // Exact production source rule: every generic publisher revokes the
@@ -573,6 +576,15 @@ extension NativePassiveEagerRevealControllerTests {
         // The same current native body remains valid. The actual post-settle
         // path still obtains its own independent typed SQL span.
         let settledSource = source
+        if visibleWindow {
+            let scope = PassiveVisualHistoryScope(owner: fixture.baseScope.owner, projectRoot: root.path,
+                sessionDirectory: root.path, hydrationVisitID: fixture.baseScope.hydrationVisitID,
+                sourceRevision: settledSource)
+            identity = .init(scope: scope,
+                backendScope: .init(projectID: "fixture", projectPath: root.path, chatID: session, chatDirectory: root.path),
+                backendVisit: .init(projectOwnershipEpoch: UUID(), chatOwnershipEpoch: 1),
+                sourceObjectID: ObjectIdentifier(positiveSource))
+        }
         let current = fixture.runtime.stageBody(scope: fixture.baseScope, sourceRevision: settledSource,
             rawIDs: rawIDs, displayedIDs: canonicalIDs, ledger: fixture.ledger)
         fixture.publication = try #require(current)
@@ -670,7 +682,7 @@ extension NativePassiveEagerRevealControllerTests {
         #expect(expandedFeed.count == 22 && fixture.nativeProxyCount == 1 && source == settledSource)
         #expect(store.messages.map(\.id) == rawIDs && bridge.messageCount(sessionId: session) == 300)
         if visibleWindow {
-            try await provePositiveIdleDeadline(fixture, coordinator: coordinator, bridge: bridge,
+            try await provePositiveIdleDeadline(fixture, coordinator: coordinator, source: positiveSource,
                                                 mount: mount, sourceRevision: settledSource, expanded: expanded)
         } else {
             // Actual production-lazy native callback now reaches the same
@@ -720,7 +732,7 @@ extension NativePassiveEagerRevealControllerTests {
     /// window. Actual registry visibility is mandatory; time alone is injected.
     private func provePositiveIdleDeadline(
         _ fixture: ProductionLazyFixture, coordinator: PassiveLazyStructuralPanelRuntime,
-        bridge: DatabaseBridge, mount: Mount, sourceRevision: UUID, expanded: PassiveChatPresentationWindow
+        source: PassiveVisualHistorySource, mount: Mount, sourceRevision: UUID, expanded: PassiveChatPresentationWindow
     ) async throws {
         let earlier = try #require(expanded.presentedIDs.first)
         let stamp = fixture.publication.stamp
@@ -738,12 +750,21 @@ extension NativePassiveEagerRevealControllerTests {
         coordinator.noteIdleInput()
         let viewed = try #require(fixture.ledger.currentLazyViewport(lease: lease))
         try move(scroll, from: viewed.sample.offsetY, to: viewed.sample.maxOffsetY)
+        // LazyVStack replaces estimates as the tail becomes visible. First let
+        // that real row settle, then finish the user's downward gesture against
+        // the measured height. No movement is permitted once the timer arms.
+        let lastID = try #require(expanded.presentedIDs.last)
+        _ = try await settled(mount, rowID: lastID) { $0.rowVisible }
+        let measured = try #require(fixture.ledger.currentLazyViewport(lease: lease))
+        if !measured.sample.isAtPhysicalBottom {
+            coordinator.noteIdleInput()
+            try move(scroll, from: measured.sample.offsetY, to: measured.sample.maxOffsetY)
+        }
         let bottom = try await waitPositiveIdleObservation(fixture, coordinator: coordinator, mount: mount) {
             $0.mayCheckDeadline
         }
         #expect(bottom.viewport.stamp == stamp && bottom.viewport.lease == lease)
         #expect(bottom.encounteredGroups.contains(earlier) && bottom.viewport.isAtPhysicalBottom)
-        let source = PassiveVisualHistorySource(sceneID: fixture.baseScope.owner.windowID, bridge: bridge)
         let scope = PassiveVisualHistoryScope(owner: fixture.baseScope.owner, projectRoot: fixture.baseScope.projectRoot,
             sessionDirectory: fixture.baseScope.projectRoot, hydrationVisitID: fixture.baseScope.hydrationVisitID,
             sourceRevision: sourceRevision)
@@ -753,7 +774,7 @@ extension NativePassiveEagerRevealControllerTests {
         let start = ContinuousClock.now
         let ticket = try #require(state.arm(request, opening: opening, current: bottom, now: start))
         #expect(ticket.due == start + .seconds(300))
-        coordinator.observeIdleViewport(native: fixture.runtime, ledger: fixture.ledger)
+        fixture.onLazyViewportWake?()
         let at299 = try #require(coordinator.idleObservation.current)
         #expect(state.verify(wakeID: ticket.id, current: at299, source: source, scope: scope,
             now: start + .seconds(299)) == nil)
@@ -787,11 +808,11 @@ extension NativePassiveEagerRevealControllerTests {
         let opening = try #require(try source.open(scope: scope))
         let ticket = try #require(state.arm(request, opening: opening, current: observation, now: now))
         #expect(ticket.due == now + .seconds(300))
-        coordinator.observeIdleViewport(native: fixture.runtime, ledger: fixture.ledger)
+        fixture.onLazyViewportWake?()
         let before = try #require(coordinator.idleObservation.current)
         #expect(state.verify(wakeID: ticket.id, current: before, source: source, scope: scope,
             now: now + .seconds(299)) == nil)
-        coordinator.observeIdleViewport(native: fixture.runtime, ledger: fixture.ledger)
+        fixture.onLazyViewportWake?()
         let atDue = try #require(coordinator.idleObservation.current)
         let verified = try #require(state.verify(wakeID: ticket.id, current: atDue, source: source, scope: scope,
             now: now + .seconds(300)))
@@ -803,17 +824,19 @@ extension NativePassiveEagerRevealControllerTests {
     private func waitPositiveIdleObservation(_ fixture: ProductionLazyFixture,
                                               coordinator: PassiveLazyStructuralPanelRuntime,
                                               mount: Mount,
+                                              line: Int = #line,
                                               matches: (PassiveLazyIdleEncounterTracker.Observation) -> Bool)
         async throws -> PassiveLazyIdleEncounterTracker.Observation {
         let deadline = ContinuousClock.now + .seconds(5)
         repeat {
             mount.host.layoutSubtreeIfNeeded()
             mount.window.displayIfNeeded()
-            coordinator.observeIdleViewport(native: fixture.runtime, ledger: fixture.ledger)
+            fixture.onLazyViewportWake?()
             if let observation = coordinator.idleObservation.current, matches(observation) { return observation }
             try await Task.sleep(for: .milliseconds(8))
         } while ContinuousClock.now < deadline
-        Issue.record("Opt-in native window did not supply actual positive viewport authority")
+        let current = coordinator.idleObservation.current
+        Issue.record("No positive viewport at \(line), seen \(current?.encounteredGroups.count ?? -1), visible \(current?.observedGroups.count ?? -1), bottom \(current?.viewport.isAtPhysicalBottom == true)")
         throw PositiveIdleFixtureError.noNativeProof
     }
 

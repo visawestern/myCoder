@@ -51,7 +51,11 @@ struct NativeLocalHistoryFirstFrameProbeTests {
         defer { defaults.removeDomain() }
         let database = DatabaseManager.createInMemory()
         let bridge = DatabaseBridge(db: database, projectHomeDirectory: home)
-        let state = AppState(defaults: defaults, databaseBridge: bridge)
+        let environment = AppEnvironment(internalModelDefaults: defaults, expectedTaskDatabase: bridge,
+                                         workspaceServices: WorkspaceSharedServices())
+        let state = AppState(defaults: defaults, databaseBridge: bridge, environment: environment)
+        let scrollBridge = state.environment.chatScrollBridge
+        try #require(scrollBridge !== ChatScrollBridge.shared)
         try #require(database.isInMemory && DatabaseManager.shared.isInMemory)
         try #require(state.selectedSession == nil && state.selectedWorkspace == nil && !state.serverConnected)
         try #require(state.pendingSpecNodePrompt == nil)
@@ -96,7 +100,7 @@ struct NativeLocalHistoryFirstFrameProbeTests {
                store.presentedNavigatorIndex.last?.id == latest {
                 navigator = start.duration(to: .now)
             }
-            if firstRow == nil, rowIntersectsViewport(geometry.frames[latest], in: window) {
+            if firstRow == nil, rowIntersectsViewport(geometry.frames[latest], using: scrollBridge, in: window) {
                 firstRow = start.duration(to: .now)
             }
             if firstRow == nil || navigator == nil {
@@ -106,18 +110,20 @@ struct NativeLocalHistoryFirstFrameProbeTests {
         let visible = try #require(firstRow, "The newest row must intersect this fixture's actual chat viewport")
         let ready = try #require(navigator, "The real navigator must contain all of this chat's user rows")
         try #require(state.selectedSession == nil && state.selectedWorkspace == nil && !state.serverConnected)
+        try #require(scrollBridge.scrollView?.window === window, "Timing belongs to this fixture's own native reader")
         #expect(store.messages.last?.id == latest)
         print("P01 history viewport sample=\(sample) rows=\(rows) deferred=\(deferred) " +
               "first_visible_ms=\(milliseconds(visible)) navigator_complete_ms=\(milliseconds(ready))")
     }
 
-    /// - Input: native chat row frame and the sole fixture window.
-    /// - Output: whether the actual row intersects the live AppKit clip.
-    /// - What: rejects unrelated or unbound scroll views and non-layout placeholders.
+    /// - Input: native row frame, the fixture's own workspace reader and its window.
+    /// - Output: whether the actual row intersects that reader's AppKit clip.
+    /// - What: rejects diagnostic fallbacks, unrelated mounts and non-layout placeholders.
     /// - Dependencies: ChatScrollBridge and production content-space row geometry.
-    private func rowIntersectsViewport(_ frame: CGRect?, in window: NSWindow) -> Bool {
-        let bridge = ChatScrollBridge.shared
-        guard let scroll = bridge.scrollView, scroll.window === window else { return false }
+    private func rowIntersectsViewport(_ frame: CGRect?, using bridge: ChatScrollBridge, in window: NSWindow) -> Bool {
+        guard bridge !== ChatScrollBridge.shared, let scroll = bridge.scrollView,
+              scroll.window === window, scroll.contentView.window === window,
+              scroll.documentView?.window === window else { return false }
         let viewport = bridge.snapshot(for: scroll)
         return LocalHistoryProbeFixture.intersectsVerticalViewport(
             row: frame, offsetY: viewport.offsetY, viewportHeight: viewport.viewportHeight

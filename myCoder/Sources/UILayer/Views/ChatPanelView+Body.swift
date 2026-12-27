@@ -119,6 +119,7 @@ extension ChatPanelView {
             : ordinaryPrepend.map { _ in passiveOrdinaryPrepend.geometry.controller }
         let timingTicket = visibleProseOpeningTicket(capture: passiveCapture)
         #if DEBUG
+        didPresentFeed?(feed.messages.map(\.id))
         if Self.reportsOpening, let timer = passiveStructuralUIServices?.visibleProseOpeningTiming {
             let count = timer.snapshot().attempts
             let line = "[feed] n=\(count) raw=\(messageStore.messages.count) display=\(feed.count) navigator=\(messageStore.passiveLocalNavigatorReady)\n"

@@ -129,6 +129,22 @@ struct NativePassiveLazyViewportAccountingTests {
             presentedIDs: fixture.ids, ledger: fixture.ledger) == nil)
     }
 
+    @Test("A real row can intersect a signed top viewport without ever claiming the physical bottom")
+    func signedTopIntersection() {
+        let bounds = CGRect(x: 0, y: 0, width: 320, height: 2260)
+        func admits(_ offset: CGFloat, maximum: CGFloat = 1730) -> Bool {
+            let visible = CGRect(x: 0, y: offset, width: 320, height: 530)
+            return PassiveLazyViewportSample.admits(offset: offset, maximum: maximum, scale: 2,
+                                                    visible: visible, bounds: bounds)
+        }
+        #expect(admits(-50))
+        #expect(!ChatScrollLogic.isAtPhysicalBottom(offsetY: -50, maxOffsetY: 1730, backingScale: 2))
+        #expect(!admits(-531))
+        #expect(!admits(-50, maximum: 0))
+        #expect(!admits(1731))
+        #expect(!admits(.nan))
+    }
+
     @Test("Opt-in visible native attachment classifies absent row markers without granting a viewport receipt",
           .enabled(if: ProcessInfo.processInfo.environment["MYCODER_QA_POSITIVE_LAZY_IDLE_WINDOW"] == "1"))
     func visibleEmptyMarkerClassification() async throws {
@@ -139,9 +155,7 @@ struct NativePassiveLazyViewportAccountingTests {
         defer { mount.close() }
         // Explicitly opted-in test window, never key and never on an ordinary run.
         mount.window.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - 160, y: screen.visibleFrame.midY - 120))
-        mount.window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-        mount.window.level = .floating
-        mount.window.orderFrontRegardless()
+        mount.window.showPassiveTestWindow()
         let (lease, _) = try await settled(fixture, mount: mount)
         let deadline = ContinuousClock.now + .seconds(3)
         while fixture.ledger.currentLazyViewport(lease: lease)?.sample.isWindowVisibleOnScreen != true,

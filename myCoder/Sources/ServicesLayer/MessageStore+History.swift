@@ -165,7 +165,7 @@ extension MessageStore {
         }
         return finishPassiveLocalOpeningIfOwned(
             passiveOpening, read: openingRead, sessionID: sessionId, totalCount: totalCount,
-            wasCold: openingWasCold, retainedIDs: retainIDs
+            wasCold: openingWasCold, retainedIDs: retainIDs, canonicalEpoch: navigatorCanonicalEpoch
         )
     }
 

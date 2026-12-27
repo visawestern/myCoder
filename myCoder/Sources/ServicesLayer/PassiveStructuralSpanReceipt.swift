@@ -67,7 +67,8 @@ package enum PassiveStructuralSpanReceipt {
     /// - Dependencies: typed storage witness, exact source capture.
     static func validateFreshOpeningTail(
         read: PassiveOpeningTailRead, raw: [Message], displayed: ChatFeedSnapshot,
-        owner: Owner, projectRoot: String, revision: UUID, protectedIDs: Set<String>
+        owner: Owner, projectRoot: String, revision: UUID, protectedIDs: Set<String>,
+        returningToResidentTail: Bool = false
     ) -> OpeningCoverage? {
         guard let witness = read.witness, exact(owner.chatID, witness.sessionID),
               let current = capture(raw: raw, displayed: displayed, owner: owner,
@@ -77,7 +78,10 @@ package enum PassiveStructuralSpanReceipt {
               sameCapture(requested, current), witness.positions.count == raw.count,
               witness.limit >= raw.count, witness.limit <= 250,
               zip(witness.positions, current.raw).allSatisfy({ exact($0.0.id, $0.1.id) }),
-              zip(read.messages, raw).allSatisfy({ PassiveFreshOpeningIntent.sameLiteSource($0.0, $0.1) }),
+              zip(read.messages, raw).allSatisfy({
+                  returningToResidentTail ? PassiveFreshOpeningIntent.samePersistedLiteSource($0.0, $0.1)
+                                          : PassiveFreshOpeningIntent.sameLiteSource($0.0, $0.1)
+              }),
               raw.first?.role == .user else { return nil }
         let anchors = zip(witness.positions, current.raw).filter { $0.1.role == "user" }.map(\.0)
         guard anchors.count > userAnchorLimit,

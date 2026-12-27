@@ -280,7 +280,10 @@ struct ChatWindowTests {
     @Test("Навигатор и фокус ищут цель страницами")
     func wiringUsesWindow() throws {
         let paging = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Paging.swift")
-        #expect(paging.contains("await seekMessage(messageID, sessionID: sessionID)"))
+        #expect(paging.contains("await seekMessage(messageID, sessionID: sessionID, mayApply:"))
+        #expect(paging.contains("mayApply: { stillOwnsReadingJump(jump) }"))
+        let focus = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+MessageFocus.swift")
+        #expect(focus.contains("await seekMessage(request.messageID, sessionID: request.sessionID, mayApply: mayApply)"))
         let scroll = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Scroll.swift")
         #expect(scroll.contains("maybeLoadOlderPage(snapshot: snapshot)"))
         #expect(scroll.contains("loadOlderOnWheelIfNeeded(event)"))

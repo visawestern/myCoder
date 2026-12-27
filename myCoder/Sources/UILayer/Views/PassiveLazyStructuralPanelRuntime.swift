@@ -19,6 +19,8 @@ package final class PassiveLazyStructuralPanelRuntime {
         let hiddenRawIDs: [String]
         weak var bridge: DatabaseBridge?
         let generation: DatabaseStartupReadReceipt
+        // The general loader's loadedSessionID is not republished for cache hits.
+        var revalidatedCachedTail = false
 
         init(window: PassiveChatPresentationWindow, sourceRevision: UUID, scope: Scope, rawIDs: [String],
              hiddenRawIDs: [String], bridge: DatabaseBridge, generation: DatabaseStartupReadReceipt) {

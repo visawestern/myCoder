@@ -40,7 +40,9 @@ fileprivate final class JoinedLatestTenFixture {
     var readingJump: ReadingJump?
     @ObservationIgnored var proxyCount = 0
 
-    init() throws {
+    static let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQTTkBAAIbAVr5wGV1AAAAAElFTkSuQmCC"
+
+    init(includeParts: Bool = false) throws {
         let db = DatabaseManager.createInMemory()
         let sql = try #require(db.db)
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("joined-latest-ten-\(UUID())")
@@ -58,6 +60,24 @@ fileprivate final class JoinedLatestTenFixture {
                         content: index == 8 && reply == 1 ? "Synthetic failure" : "Saved answer \(index) \(reply)",
                         metadata: index == 9 && reply == 1 ? "{\"wasInterrupted\":true}" : nil,
                         isFinished: !(index == 12 && reply == 79))
+                }
+            }
+            if includeParts {
+                // A logical tool call ID may repeat in different messages. One
+                // belongs to the latest ten, the other to an earlier request.
+                for index in [1, 6] {
+                    let id = "u\(index)-a0"
+                    try db.insertMessagePart(id: "\(id)-reason", messageId: id, type: "reasoning",
+                        content: "Reason \(id)", sequenceOrder: 0)
+                    try db.insertMessagePart(id: "\(id)-text", messageId: id, type: "text",
+                        content: "Saved answer \(index) 0", sequenceOrder: 1)
+                    try db.insertMessagePart(id: "\(id)-context", messageId: id, type: "compiled_context",
+                        content: "Context \(id)", sequenceOrder: 2)
+                    try db.insertMessagePart(id: "\(id)-image", messageId: id, type: "image",
+                        content: "image/png|\(Self.png)", sequenceOrder: 3)
+                    try db.insertMessagePart(id: "\(id)-tool", messageId: id, type: "tool_call",
+                        toolName: "read_file", toolArgs: "{\"fixture\":\"\(id)\"}", toolResult: "Output \(id)",
+                        toolCallId: "shared-call", sequenceOrder: 4)
                 }
             }
             try sql.execute("UPDATE messages SET created_at = rowid")
@@ -133,6 +153,12 @@ fileprivate final class JoinedLatestTenFixture {
             stamp: page.previewStamp, registry: history.transaction.previewRegistry,
             hydration: history.hydration(for: page, isCurrent: current))
     }
+
+    func row(_ message: Message, pair: Int?, inline: OrdinaryInlineRows?) -> MessageRow {
+        MessageRow(message: message, projectRoot: scope.projectRoot,
+            sessionID: scope.owner.chatID, pairIndex: pair, theme: .paper,
+            partsHydration: inline?.markers[message.id] != nil ? inline?.hydration : nil)
+    }
 }
 
 @MainActor
@@ -165,9 +191,7 @@ private struct JoinedLatestTenContent: SwiftUI.View {
                                     inline: inline, confirmedChatID: { fixture.store.currentSessionID },
                                     separator: { _ in Color.clear.frame(height: 1) },
                                     row: { message, pair in
-                                        MessageRow(message: message, projectRoot: fixture.scope.projectRoot,
-                                            sessionID: fixture.scope.owner.chatID, pairIndex: pair, theme: .paper,
-                                            partsHydration: inline?.markers[message.id] != nil ? inline?.hydration : nil)
+                                        fixture.row(message, pair: pair, inline: inline)
                                     })
                                 Color.clear.frame(height: 1).id(ChatScrollLogic.bottomAnchorID)
                             })
@@ -193,6 +217,7 @@ private struct JoinedLatestTenContent: SwiftUI.View {
         }
         .frame(width: 700, height: 440)
         .environment(fixture.services)
+        .environment(\.chatExportWindowID, fixture.scope.owner.windowID)
         .environment(\.passiveTextPoolOwnerID, fixture.textLease.ownerID)
         .environment(\.passiveTextPoolReturnAuthorization, fixture.textLease.returnAuthorization)
         .environment(\.interfaceFontScale, 1)
@@ -246,11 +271,11 @@ struct NativeOrdinaryJoinedLatestTenTests {
         }
     }
 
-    @Test("Actual ordinary lite prefix makes 40+6 rows navigable with visible glyphs in the same scroll document")
+    @Test("Ordinary 40+6+10 paging preserves the reader and admits scoped actions and selective parts")
     func latestTenJoinedRowsAndReadingAnchors() async throws {
         try #require(TestRunDetector.isRunningTests)
         _ = NSApplication.shared
-        let fixture = try JoinedLatestTenFixture()
+        let fixture = try JoinedLatestTenFixture(includeParts: true)
         let mount = Mount(fixture)
         defer {
             fixture.history.leave()
@@ -323,16 +348,128 @@ struct NativeOrdinaryJoinedLatestTenTests {
                 stamp: full.previewStamp, ledger: fixture.ledger) != nil)
             #expect(fixture.runtime.registry.sample(rowID: id, stamp: fixture.publication.stamp, ledger: fixture.ledger) == nil)
         }
+        #expect(fixture.proxyCount <= 2)
+        try await readBeyondLatestTen(fixture, mount: mount, scroll: scroll, full: full)
+        try checkSelectiveParts(fixture)
+
         fixture.readingJump = .init(id: tail.id, anchor: .bottom)
         let returnedTail = try await waitForGlyph(id: tail.id, text: tail.content, fixture: fixture, mount: mount)
         #expect(returnedTail.enclosingScrollView === scroll && returnedTail.superview is PassiveOwnedMarkdownTextHost)
-        #expect(fixture.proxyCount <= 2 && !fixture.history.transaction.hasPendingPresentation)
+        #expect(fixture.proxyCount <= 3 && !fixture.history.transaction.hasPendingPresentation)
         try assertUnchanged(fixture, scroll: scroll, document: document, lease: lease, receipt: receipt)
+        try checkScopedActions(fixture)
         let sql = try #require(fixture.database.db)
         let savedTail = try #require(try fixture.database.getMessageTail(sessionId: fixture.scope.owner.chatID, take: 1).first)
         #expect(savedTail.id == tail.id && !savedTail.isFinished)
         #expect(try sql.scalar("PRAGMA query_only") as? Int64 == 1)
-        print("P01 native joined ordinary: raw=60 prefix=46 logical=106, same clip, visible prefix and tail glyphs")
+        print("P01 native joined ordinary: raw=60 prefix=46+10 logical=106, selective parts and explicit action seek")
+    }
+
+    private func readBeyondLatestTen(_ fixture: JoinedLatestTenFixture, mount: Mount, scroll: NSScrollView,
+                                     full: PassiveInlineHistoryPresentation) async throws {
+        let registry = fixture.history.transaction.previewRegistry
+        let anchor = try await nearTop(fixture: fixture, mount: mount, scroll: scroll,
+            registry: registry, stamp: full.previewStamp)
+        let key = try #require(full.target(nativeID: anchor.rowID))
+        try #require(fixture.history.rows.count == 46 && !full.hasOlder)
+        fixture.requestOlder()
+        let earlier = try await waitForPage(count: 56, fixture: fixture, mount: mount)
+        let restored = try #require(registry.sample(rowID: anchor.rowID,
+            stamp: earlier.previewStamp, ledger: fixture.ledger))
+        expectAnchor(restored, previous: anchor)
+        #expect(earlier.previewStamp == full.previewStamp && earlier.target(nativeID: anchor.rowID) == key)
+        #expect(earlier.rows.map(\.index) == Array(-10..<46) && earlier.logicalRowCount == 106)
+        let joined = try #require(fixture.joinedRows())
+        let saved = try fixture.database.getMessagesBySession(sessionId: fixture.scope.owner.chatID)
+        #expect(joined.feed.messages.map(\.id) == saved.map(\.id))
+        #expect(joined.feed.messages.map(\.content) == saved.map(\.content))
+        #expect(joined.feed.messages.suffix(106).map(\.id) == fixture.expected)
+        #expect(joined.markers.count == 56 && fixture.store.messages.count == 60)
+        for (id, text) in [("u1", "Saved question 1"), ("u1-a1", "Saved answer 1 1")] {
+            fixture.readingJump = .init(id: id, anchor: .center)
+            let leaf = try await waitForGlyph(id: id, text: text, fixture: fixture, mount: mount)
+            #expect(leaf.enclosingScrollView === scroll)
+        }
+    }
+
+    private func checkSelectiveParts(_ fixture: JoinedLatestTenFixture) throws {
+        let joined = try #require(fixture.joinedRows())
+        let older = try #require(joined.feed.messages.first { $0.id == "u1-a0" })
+        let other = try #require(joined.feed.messages.first { $0.id == "u6-a0" })
+        let row = fixture.row(older, pair: joined.feed.pairKeys[older.id], inline: joined)
+        let action = try #require(row.partsHydration)
+        let step = ToolCallInspectorStep(id: "step", name: "read_file", args: "{}", result: nil,
+            callID: "shared-call", hasStoredResult: true)
+        func receipt(_ message: Message) throws -> ToolResultReadReceipt {
+            try #require(ToolResultReadLogic.receipt(for: step, eligible: ToolResultReadLogic.eligibleParts(in: message),
+                snapshotID: message.liteToolResultSnapshotID))
+        }
+        let own = try receipt(older), foreign = try receipt(other)
+        for message in [older, other] {
+            let ids = ["reason", "text", "context", "image", "tool"].map { "\(message.id)-\($0)" }
+            #expect(message.litePartRecordIDs == ids)
+            #expect(MessageRenderEquality.sameParts(message.parts, [
+                .reasoning(""), .text(message.content), .compiledContext(""), .image(base64: "", mimeType: "image/png"),
+                .toolCall(name: "read_file", args: "{}", result: nil, callID: "shared-call")
+            ]))
+        }
+        #expect(action.readToolResult(older.id, foreign) == nil)
+        #expect(action.readToolResult(other.id, own) == nil)
+        #expect(action.readToolResult(older.id, own) == "Output u1-a0")
+        #expect(action.readToolResult(other.id, foreign) == "Output u6-a0")
+        row.requestPartsHydration()
+        let updated = try #require(fixture.joinedRows())
+        let filled = try #require(updated.feed.messages.first { $0.id == older.id })
+        let untouched = try #require(updated.feed.messages.first { $0.id == other.id })
+        #expect(MessageRenderEquality.sameParts(untouched.parts, other.parts))
+        #expect(filled.litePartRecordIDs == older.litePartRecordIDs)
+        #expect(MessageRenderEquality.sameParts(filled.parts, [
+            .reasoning("Reason u1-a0"), .text("Saved answer 1 0"), .compiledContext("Context u1-a0"),
+            .image(base64: JoinedLatestTenFixture.png, mimeType: "image/png"),
+            .toolCall(name: "read_file", args: "{\"fixture\":\"u1-a0\"}", result: nil, callID: "shared-call")
+        ]))
+        #expect(MessageContextSheetLogic.content(for: filled).text == "Context u1-a0")
+        #expect(action.readToolResult(older.id, own) == "Output u1-a0")
+    }
+
+    private func checkScopedActions(_ fixture: JoinedLatestTenFixture) throws {
+        let joined = try #require(fixture.joinedRows())
+        let question = try #require(joined.feed.messages.first { $0.id == "u1" })
+        let answer = try #require(joined.feed.messages.first { $0.id == "u1-a0" })
+        let owner = fixture.scope.owner
+        let scope = try #require(ChatMessageActionScope(windowID: owner.windowID, sessionID: owner.chatID))
+        let foreign = try #require(ChatMessageActionScope(windowID: UUID(), sessionID: owner.chatID))
+        #expect(MessageEditLogic.draft(from: question).text == "Saved question 1")
+        #expect(MessageEditLogic.draft(from: answer).text == "Saved answer 1 0")
+        let commands: [(Notification.Name, Message)] = [
+            (.editMessage, question), (.resendMessage, question), (.retryMessage, answer),
+            (.visibleChatRollbackRequested, question)
+        ]
+        // Route locally. Never post a resend, retry or rollback to the application.
+        for (command, message) in commands {
+            #expect(MessageEditLogic.canEdit(message) && MessageEditLogic.canResend(message))
+            let note = try #require(scope.request(command, messageID: message.id))
+            let id = try #require(scope.messageID(in: note, expecting: command))
+            #expect(id == message.id && foreign.messageID(in: note, expecting: command) == nil)
+            if command == .visibleChatRollbackRequested {
+                let target = try #require(scope.visibleRollbackTarget(in: note))
+                #expect(target.messageID == id && target.sessionID == owner.chatID)
+            }
+            let denied = fixture.history.admitAction(id, store: fixture.store,
+                canModify: { _ in false }, isCurrent: { _ in fixture.current() })
+            let stale = fixture.history.admitAction(id, store: fixture.store,
+                canModify: { _ in true }, isCurrent: { _ in false })
+            #expect(!denied && !stale && fixture.current())
+        }
+        // The first authorized edit may seek the selected row into the normal
+        // store. The old display-only action must then lose its authority.
+        let allowed = fixture.history.admitAction(question.id, store: fixture.store, canModify: { $0 == owner.chatID },
+            isCurrent: { $0.nativeStamp == fixture.publication.stamp && fixture.current() })
+        try #require(allowed)
+        let selected = try #require(fixture.store.messages.first { $0.id == question.id })
+        #expect(MessageEditLogic.draft(from: selected).text == "Saved question 1")
+        #expect(fixture.store.messages.suffix(60).map(\.id) == fixture.raw.map(\.id))
+        #expect(!fixture.current() && fixture.joinedRows() == nil)
     }
 
     @Test("One actual ordinary paging retry replaces revoked earlier content without cancelling its current request",

@@ -23,6 +23,162 @@ struct OrdinaryChatNativeTailFollowTests {
         var frames: [String: CGRect] = [:]
     }
 
+    #if DEBUG
+    @MainActor
+    private final class OpeningProbe {
+        private var waiter: CheckedContinuation<Void, Never>?
+        private var released = false
+        var waiting: Bool { waiter != nil }
+        var publications: [[String]] = []
+
+        func holdNavigator() async {
+            guard !released else { return }
+            await withCheckedContinuation { waiter = $0 }
+        }
+
+        func releaseNavigator() {
+            released = true
+            let read = waiter
+            waiter = nil
+            read?.resume()
+        }
+    }
+
+    @Test("The first ordinary lazy feed shows ten turns before navigation and keeps its native last row in place",
+          .enabled(if: AppLog.scopedTestLogDestination != nil))
+    func delayedNavigatorKeepsFirstVisibleTailInPlace() async throws {
+        try #require(TestRunDetector.isRunningTests)
+        let log = try #require(AppLog.scopedTestLogDestination)
+        _ = NSApplication.shared
+        let defaults = TestDefaults("ordinary-native-delayed-navigator")
+        defer { defaults.removeDomain() }
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let db = DatabaseManager.createInMemory()
+        let database = DatabaseBridge(db: db, projectHomeDirectory: home)
+        let environment = AppEnvironment(internalModelDefaults: defaults, expectedTaskDatabase: database,
+                                         workspaceServices: WorkspaceSharedServices())
+        let state = AppState(defaults: defaults, databaseBridge: database, environment: environment)
+        try await OrdinaryNavigationTestIsolation.installVerifiedTransport(on: state)
+        let bridge = environment.chatScrollBridge
+        try #require(db.isInMemory && !state.serverConnected && state.selectedWorkspace == nil)
+        try #require(bridge !== ChatScrollBridge.shared && bridge.scrollView == nil)
+        var chat = state.createStandaloneSession(title: "Delayed local navigator")
+        chat.directory = ""
+        try seedMessages(db: db, chatID: chat.id)
+        state.upsertSession(chat)
+
+        let store = MessageStore(bridge: database)
+        let probe = OpeningProbe(), geometry = Geometry()
+        store.openingNavigatorReadGate = { await probe.holdNavigator() }
+        defer {
+            store.openingNavigatorReadGate = nil
+            probe.releaseNavigator()
+        }
+        var panel = ChatPanelView(messageStore: store) { _ in }
+        panel.didPresentFeed = { ids in
+            // Ignore the empty shell. Record every change of the actual
+            // published IDs, including a transient full feed or later blank.
+            guard !ids.isEmpty || !probe.publications.isEmpty else { return }
+            if probe.publications.last != ids { probe.publications.append(ids) }
+        }
+        let view = panel
+            .onPreferenceChange(ChatRowFrameKey.self) { geometry.frames = $0 }
+            .modifier(WorkspaceSidebarSceneScope(databaseBridge: database))
+            .environmentObject(state)
+            .environment(environment)
+            .environment(state.uiServices)
+            .defaultAppStorage(defaults)
+        let frame = NSRect(x: -19000, y: -19000, width: 890, height: 570)
+        let window = NativeTailFixtureWindow(contentRect: frame, styleMask: [.borderless],
+                                             backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.contentView = NSHostingView(rootView: view)
+        window.setFrameOrigin(frame.origin)
+        window.orderBack(nil)
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+
+        let raw = (120..<150).flatMap { ["u\($0)", "a\($0)"] }
+        let newestTen = Array(raw.suffix(20))
+        let diagnostics = {
+            self.tailDiagnostics(geometry: geometry, bridge: bridge, store: store)
+                + " gate=\(probe.waiting) publications=\(probe.publications.map(\.count))"
+        }
+        // Observe the native clip before releasing the read, regardless of
+        // host speed. Lazy row preferences alone do not prove visibility.
+        try await waitForLayout(window, phase: "visible answer before navigator", diagnostics: diagnostics) {
+            guard probe.waiting, store.loadedSessionID == chat.id,
+                  let scroll = bridge.scrollView, scroll.window === window,
+                  scroll.contentView.window === window, scroll.documentView?.window === window,
+                  let row = geometry.frames["a149"], row.width > 0, row.height > 0 else { return false }
+            let clip = bridge.snapshot(for: scroll)
+            return clip.viewportHeight > 0 && row.maxY > clip.offsetY && row.minY < clip.offsetY + clip.viewportHeight
+        }
+        try #require(!store.passiveLocalNavigatorReady && store.presentedNavigatorIndex.isEmpty)
+        try #require(!store.visibleUsesEagerFeedStack && store.windowStart == 240)
+        try #require(store.messages.map(\.id) == raw)
+        try #require(probe.publications == [newestTen])
+
+        // Let the normal opening retries finish with the navigator still held.
+        // Compare native positions across metadata delivery, including all
+        // sampled layout passes after readiness, on this same document.
+        try await settleTicks(window, count: 42)
+        let scroll = try #require(bridge.scrollView)
+        let document = try #require(scroll.documentView)
+        let first = try #require(geometry.frames["a149"])
+        let before = bridge.snapshot(for: scroll), pixel = 1 / bridge.scrollBackingScale
+        try #require(probe.waiting && !store.passiveLocalNavigatorReady && store.presentedNavigatorIndex.isEmpty)
+        try #require(scroll.window === window && document.isFlipped && atBottom(bridge))
+        try #require(pixel.isFinite && pixel > 0 && before.maxOffsetY > pixel)
+        try #require(first.maxY > before.offsetY && first.minY < before.offsetY + before.viewportHeight)
+        let anchor = first.minY - before.offsetY
+        probe.releaseNavigator()
+        var readyTicks = 0
+        let deadline = ContinuousClock.now + .seconds(5)
+        while readyTicks < 16 && ContinuousClock.now < deadline {
+            try await settleTicks(window, count: 1)
+            let current = bridge.snapshot(for: scroll)
+            let row = try #require(geometry.frames["a149"])
+            try #require(bridge.scrollView === scroll && scroll.documentView === document && scroll.window === window)
+            try #require(row.maxY > current.offsetY && row.minY < current.offsetY + current.viewportHeight)
+            try #require(abs(current.offsetY - before.offsetY) < pixel)
+            try #require(abs(row.minY - current.offsetY - anchor) < pixel)
+            if store.passiveLocalNavigatorReady { readyTicks += 1 }
+        }
+        try #require(readyTicks == 16)
+        #expect(store.presentedNavigatorIndex.map(\.id) == (0..<150).map { "u\($0)" })
+        #expect(store.messages.map(\.id) == raw)
+        #expect(probe.publications == [newestTen])
+        #expect(atBottom(bridge) && !state.serverConnected)
+        try OrdinaryNavigationTestIsolation.requireOpeningLog(log, sessionID: chat.id)
+
+        // A real visit to a different chat must not reuse this lease. Coming
+        // back to the resident tail needs its own pre-presentation authority.
+        let firstVisit = store.partsHydrationVisitID
+        var other = state.createStandaloneSession(title: "Other local visit")
+        other.directory = ""
+        state.upsertSession(other)
+        state.selectedSession = other
+        try await waitForLayout(window, phase: "other chat", diagnostics: diagnostics) {
+            store.currentSessionID == other.id && store.loadedSessionID == other.id
+        }
+        probe.publications.removeAll()
+        state.selectedSession = chat
+        try await waitForLayout(window, phase: "return to cached chat", diagnostics: diagnostics) {
+            store.currentSessionID == chat.id && store.passiveLocalNavigatorReady
+                && geometry.frames["a149"] != nil && self.atBottom(bridge)
+        }
+        try await settleTicks(window, count: 16)
+        #expect(store.partsHydrationVisitID != firstVisit)
+        #expect(store.messages.map(\.id) == raw)
+        #expect(probe.publications == [newestTen])
+        #expect(atBottom(bridge) && !state.serverConnected)
+    }
+    #endif
+
     @Test("One physical pixel in a mounted ordinary long chat vetoes late tail growth; the exact bottom still follows",
           .enabled(if: AppLog.scopedTestLogDestination != nil))
     func lateGrowthDoesNotPullTheReaderToTail() async throws {

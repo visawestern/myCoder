@@ -244,13 +244,16 @@ package final class PassiveInlineHistoryAnchorTransaction {
         }
         var published = current
         published.pageID = page.id
-        published.deadline = ContinuousClock.now + .milliseconds(650)
+        // Large pages may spend the entire correction budget in SwiftUI layout.
+        // Bound the wait for a first body separately from native correction.
+        let bodyDeadline = ContinuousClock.now + .seconds(2)
+        published.deadline = bodyDeadline
         pending = published
         presentation = next
         previewRegistry.inlineText.record(page: next)
         authority = Authority(state: state, request: request)
         outcome = .awaitingBody
-        scheduleExpiry(reservationID: reservation.id)
+        scheduleExpiry(reservationID: reservation.id, at: bodyDeadline)
         return true
     }
 
@@ -281,9 +284,12 @@ package final class PassiveInlineHistoryAnchorTransaction {
             if pending?.reservation.id == id, pending?.bodyCurrent == nil { finish(accepted: false) }
             return
         }
+        let correctionDeadline = ContinuousClock.now + .milliseconds(650)
         current.bodyCurrent = isCurrent
         current.proxy = proxy
+        current.deadline = correctionDeadline
         pending = current
+        scheduleExpiry(reservationID: id, at: correctionDeadline)
         guard let token = current.registry.observeCurrentBodyIfVacant(stamp: current.anchor.stamp,
             onChange: { [weak self] in self?.layoutChanged(pageID: pageID) }) else {
             finish(accepted: false)
@@ -485,11 +491,12 @@ package final class PassiveInlineHistoryAnchorTransaction {
     /// - Output: bounded correction horizon and cancellation-only wake.
     /// - What: expiry cannot scroll, publish extra rows or affect a newer scene.
     /// - Dependencies: monotonic sleep and exact request identity.
-    private func scheduleExpiry(reservationID: UUID) {
+    private func scheduleExpiry(reservationID: UUID, at deadline: ContinuousClock.Instant) {
         expiry?.cancel()
         expiry = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(650)) } catch { return }
-            guard let self, self.pending?.reservation.id == reservationID else { return }
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+            guard let self, !Task.isCancelled, self.pending?.reservation.id == reservationID,
+                  self.pending?.deadline == deadline else { return }
             self.finish(accepted: false)
         }
     }

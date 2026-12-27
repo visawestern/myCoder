@@ -121,6 +121,8 @@ package final class PassiveStructuralPanelRuntime {
     package var completedFreshRead: CompletedFreshRead?
     package var lastCompletedFreshOpeningID: UUID?
     package var hasPublishedNonemptyBody = false
+    /// A request for a new proof, never authority from a prior presentation.
+    var returningTail: PassiveLocalOpeningReadResult?
     /// Fresh opening has no old viewport. Unknown first native layout or
     /// reader input exposes the canonical feed before older paging.
     package var freshInitialStamp: Stamp?
@@ -152,6 +154,7 @@ package final class PassiveStructuralPanelRuntime {
         completedFreshRead = nil
         lastCompletedFreshOpeningID = nil
         hasPublishedNonemptyBody = false
+        if returningTail?.request.hydrationVisitID != next?.hydrationVisitID { returningTail = nil }
         freshInitialStamp = nil
         validatedCorrectionPublication = nil
         previousAcknowledgedWindow = nil
@@ -300,7 +303,7 @@ package final class PassiveStructuralPanelRuntime {
               result.request.openingID == expected.openingID,
               result.request.hydrationVisitID == expected.hydrationVisitID,
               !result.read.messages.isEmpty, result.read.messages.count <= 250,
-              result.totalMessageCount >= result.read.messages.count, result.totalMessageCount <= 250,
+              result.totalMessageCount >= result.read.messages.count, result.totalMessageCount <= 250 || result.isBoundedLazyOpening,
               let witness = result.read.witness,
               request.bridge.db.startupReadReceipt == witness.databaseGeneration,
               request.intent.complete(scope: expected, sourceRevision: sourceRevision) else { return false }

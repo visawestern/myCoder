@@ -56,9 +56,7 @@ extension NativePassiveEagerRevealControllerTests {
         let mount = Mount(content, visibleOnScreen: true)
         // A SwiftPM runner does not own the foreground app or its Space.
         // Keep the opt-in, non-key fixture visible without activating it.
-        mount.window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-        mount.window.level = .floating
-        mount.window.orderFrontRegardless()
+
         defer {
             fixture.runtime.suspend()
             mount.close()
