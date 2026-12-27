@@ -1,0 +1,1738 @@
+{
+  "format": "mycoder-reviewed-reference-pack-v1",
+  "packID": "reviewed-reference-pack-002",
+  "approvalState": "independently-reviewed",
+  "scope": "32 unchanged, separately authored local Swift/SQLite storage and data-modeling reference editions; independent editorial review verifies source and rights, not upstream authorship/version, runtime compatibility or executed examples. No active skills, tools, scripts, installation, dispatch or network access.",
+  "logicalGuideCount": 32,
+  "editionCount": 32,
+  "editions": [
+    {
+      "guideID": "manual-storage-reference-connection-generation",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/DatabaseManager.swift",
+      "sourceRevision": "git-blob:4ee69b5f90524fbb0c640355ef8e8805b0820937;editorial-body-sha256:04d58e5eaaba3531c8c1fddd9b6fa7a16fbcfd11806ad7dbf49d00116d0b67bf",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Поколение соединения SQLite",
+      "summary": "Отдельный идентификатор открытия защищает от публикации результатов старого подключения.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "connection",
+        "generation"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Поколение соединения SQLite\n\nОтдельный идентификатор открытия защищает от публикации результатов старого подключения.\n\n## Метод\nРазделите состояние жизненного цикла и ссылку на открытое соединение. После успешной подготовки схемы публикуйте вместе соединение и новый неизменяемый маркер поколения; после закрытия маркер сразу аннулируется. Каждый долгий запрос захватывает именно тот маркер, с которым начал работу, и сверяет его перед выдачей результата. Не используйте один лишь путь файла: после закрытия и повторного открытия он остается тем же.\n\n## Ограничения и компромиссы\nМаркер не сообщает, менялись ли отдельные строки при том же соединении. Для результатов, привязанных к текущему содержимому, нужна ещё ревизия данных. Короткая блокировка публикации предпочтительнее блокировки всего UI; длительный доступ к данным имеет свои ограничения.\n\n## Типичный отказ\nНаивная проверка только ненулевого db пропускает поздний ответ старого соединения после пересоздания. Ошибка подготовки должна оставлять отсутствие маркера, а не подставлять предыдущий успешный.\n\n## Предлагаемая локальная проверка\nВ изолированной БД захватить поколение A; закрыть, заново открыть и получить B. Старую выдачу отклонить, новую принять. Намеренно вызвать неудачную подготовку во второй фикстуре и проверить отсутствие маркера. Измеряемые результаты: A != B, отсутствует выдача старого результата, в основной базе не меняются данные.\n\n## Источник и границы\nПример DatabaseManager публикует SQLite connection и startupReadReceipt под одной блокировкой; документ применим к настольному приложению с локальным соединением.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/DatabaseManager.swift, Git blob 4ee69b5f90524fbb0c640355ef8e8805b0820937. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "04d58e5eaaba3531c8c1fddd9b6fa7a16fbcfd11806ad7dbf49d00116d0b67bf"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/DatabaseManager.swift",
+        "sourceBlob": "4ee69b5f90524fbb0c640355ef8e8805b0820937",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Пример DatabaseManager публикует SQLite connection и startupReadReceipt под одной блокировкой; документ применим к настольному приложению с локальным соединением.",
+        "runtimeVerification": null,
+        "sourceSHA256": "54c4aa7a47e968ae795d0d543e2ee07dd46da1dbf3538560db0fa45afdbb8358",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 1
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-bounded-startup-read-proof",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/DatabaseStartupReadVerification.swift",
+      "sourceRevision": "git-blob:2b44119c4f24c55547a77a1153ede85f3f3fc179;editorial-body-sha256:5c79c40e50f898c3d0e8a4fe7186972661430f6e6d5abbfa6abf0ef80a9ddda7",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Минимальное подтверждение готовности базы при запуске",
+      "summary": "Готовность чтений следует проверять реальными ограниченными запросами, а не одним успешным открытием файла.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "startup",
+        "verification"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Минимальное подтверждение готовности базы при запуске\n\nГотовность чтений следует проверять реальными ограниченными запросами, а не одним успешным открытием файла.\n\n## Метод\nОпределите маленький набор запросов, без которых UI нельзя считать готовым: текущая версия схемы, имена ключевых таблиц и колонок, наличие требуемого индекса, пробный запрос к FTS. Проверка должна читать максимум единичные записи или служебные метаданные, без обхода пользовательской истории. Для поискового индекса используйте искусственный уникальный токен, которого нет в обычных данных.\n\n## Ограничения и компромиссы\nПолный integrity check на каждом открытии может задержать запуск и не является задачей такого пробника. Ограниченная проверка подтверждает только заранее перечисленные чтения; повреждения других страниц могут оставаться не обнаруженными. Показывайте деградацию честно, не выдумывайте состояние всей базы.\n\n## Типичный отказ\nЕсли под именем виртуального FTS существует обычная таблица, проверка только имени даст ложное подтверждение. Структурная проверка типа таблицы и фактического MATCH различает эти ситуации.\n\n## Предлагаемая локальная проверка\nПроверить две изолированные базы: нормальную и копию с обычной таблицей вместо ожидаемого индекса. Во второй базовые чтения могут оставаться доступны, но маркер готовности отсутствует. Зафиксировать число запросов, отсутствие полного сканирования и отсутствие записи.\n\n## Источник и границы\nDatabaseStartupReadVerification сопоставляет точный штамп, ограниченные чтения и виртуальную FTS-структуру; не заявляет полной проверки целостности.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/DatabaseStartupReadVerification.swift, Git blob 2b44119c4f24c55547a77a1153ede85f3f3fc179. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "5c79c40e50f898c3d0e8a4fe7186972661430f6e6d5abbfa6abf0ef80a9ddda7"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/DatabaseStartupReadVerification.swift",
+        "sourceBlob": "2b44119c4f24c55547a77a1153ede85f3f3fc179",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "DatabaseStartupReadVerification сопоставляет точный штамп, ограниченные чтения и виртуальную FTS-структуру; не заявляет полной проверки целостности.",
+        "runtimeVerification": null,
+        "sourceSHA256": "ccf04dbcb6e11babe478acaf6d973a6c3810d03d4633ad7005d623a14b2ef7e4",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 3
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-atomic-migration-snapshot",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/MigrationBackupWriter.swift",
+      "sourceRevision": "git-blob:4c94ddcb3babbcbb78ee977f01352d809db81037;editorial-body-sha256:c7d4eada4bc4592805afb0fe7cb207ff2739660a00a126981767a7b4cb20b2ee",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Атомарная публикация снимка перед миграцией",
+      "summary": "Создавайте самостоятельную резервную копию из согласованного SQLite-снимка, не заменяя существующую копию.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "backup",
+        "atomicity"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Атомарная публикация снимка перед миграцией\n\nСоздавайте самостоятельную резервную копию из согласованного SQLite-снимка, не заменяя существующую копию.\n\n## Метод\nВначале определите точный источник и допустимый соседний каталог назначения. Снимок базы следует создавать через механизм согласованной копии SQLite, а не копированием основного файла в момент записи. Подготовьте уникальный временный файл, завершите запись и проверку, затем публикуйте конечное имя атомарно без перезаписи ранее сохраненной резервной копии. Ошибки подготовки и публикации возвращаются вызывающему.\n\n## Ограничения и компромиссы\nСнимок содержит согласованное состояние на момент копирования, но не все последующие изменения. Для крупной базы потребуется заметный бюджет времени и диска; превышение бюджета означает отсутствие новой проверенной копии. Атомарность появления файла и гарантии его сохранности при сбое питания различны.\n\n## Типичный отказ\nПрямое копирование активной базы может потерять подтвержденные изменения из WAL. Повторная попытка с тем же именем не должна уничтожить первую копию. Неизвестный временный файл другого владельца не является ресурсом этой операции.\n\n## Предлагаемая локальная проверка\nВ приватном scratch создать запись, получить снимок, закрыть и открыть его как самостоятельную БД, сравнить строку. Имитировать повторный запрос на то же конечное имя и убедиться, что байты первой копии не заменены. Проверить, что при искусственном отказе публикации исходная БД остается неизменной.\n\n## Источник и границы\nMigrationBackupWriter реализует проверенный локальный снимок, staging и exclusive publication. Справка описывает архитектуру и изолированную проверку, без операций над рабочей базой.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/MigrationBackupWriter.swift, Git blob 4c94ddcb3babbcbb78ee977f01352d809db81037. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "c7d4eada4bc4592805afb0fe7cb207ff2739660a00a126981767a7b4cb20b2ee"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/MigrationBackupWriter.swift",
+        "sourceBlob": "4c94ddcb3babbcbb78ee977f01352d809db81037",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "MigrationBackupWriter реализует проверенный локальный снимок, staging и exclusive publication. Справка описывает архитектуру и изолированную проверку, без операций над рабочей базой.",
+        "runtimeVerification": null,
+        "sourceSHA256": "a7bd6d274b24595e912f8c278cf4fac374beae1fd623e5e42970b75c71dc02be",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 4
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-verify-standalone-backup",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/MigrationBackupValidation.swift",
+      "sourceRevision": "git-blob:0024e2142ffa026dc13202e704e1833205d54559;editorial-body-sha256:da3e0762bcaa09a579058076b991b6cb75ac65f09ff1a121146b1233dd83d90f",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Проверка самостоятельной SQLite-копии перед доверием",
+      "summary": "Резервный файл нельзя считать пригодным только по расширению или размеру.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "backup",
+        "read-only"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Проверка самостоятельной SQLite-копии перед доверием\n\nРезервный файл нельзя считать пригодным только по расширению или размеру.\n\n## Метод\nВыделите отдельную проверку копии: обычный файл, ожидаемый формат заголовка, отсутствие обязательных для восстановления сопутствующих журналов, проверяемые базовые таблицы и чтение через соединение только для чтения. Ограничьте объем и время такой проверки, фиксируйте причину отказа. Файл, требующий восстановления, записи или неизвестного формата, должен оставаться непроверенным; проверка не меняет его состояние.\n\n## Ограничения и компромиссы\nПроверка структуры и quick-check дает основания для ограниченного утверждения о целостности снимка, но не доказывает бизнес-согласованность каждой записи. Для большой копии или ограниченного доступа результат может быть «не подтверждено», даже если файл исправен.\n\n## Типичный отказ\nПодстановка текущего времени вместо неизвестной даты, игнорирование обязательного журнала либо автоматическая попытка исправления файла во время проверки превращают диагностику в изменение данных. Отсутствие ответа в бюджет не равно повреждению.\n\n## Предлагаемая локальная проверка\nНа изолированных образцах сравнить самостоятельную корректную копию, файл с неверным заголовком и образец с отсутствующей требуемой структурой. Перед и после проверить байты каждого. Корректный образец проходит, остальные не получают подтверждение; никакого восстановления или удаления.\n\n## Источник и границы\nMigrationBackupValidation проводит осторожное чтение локального файла с ограниченным бюджетом и проверкой структуры; это не процедура восстановления.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/MigrationBackupValidation.swift, Git blob 0024e2142ffa026dc13202e704e1833205d54559. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "da3e0762bcaa09a579058076b991b6cb75ac65f09ff1a121146b1233dd83d90f"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/MigrationBackupValidation.swift",
+        "sourceBlob": "0024e2142ffa026dc13202e704e1833205d54559",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "MigrationBackupValidation проводит осторожное чтение локального файла с ограниченным бюджетом и проверкой структуры; это не процедура восстановления.",
+        "runtimeVerification": null,
+        "sourceSHA256": "be40b52d89dd97420f859bf665f2a6780720d87de76e82220e769cb6312d4634",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 5
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-throwing-row-iteration",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/SQLiteSafeQuery.swift",
+      "sourceRevision": "git-blob:c0f054d6a9a185b228f17dc0dced67af091ef49f;editorial-body-sha256:1d742894e3437fa506a34ca8ea377a0919e9a4ce8233cb4b8b90c04b3704ae78",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Выборка с распространением ошибок на каждом шаге",
+      "summary": "Обертка над SQLite должна различать пустой результат и ошибку во время обхода строк.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "swift",
+        "error-handling"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Выборка с распространением ошибок на каждом шаге\n\nОбертка над SQLite должна различать пустой результат и ошибку во время обхода строк.\n\n## Метод\nПередайте подготовленный оператор в небольшую функцию итерации, где каждый следующий шаг может бросить исключение. Возвращайте коллекцию только после успешного завершения чтения либо явно документируйте потоковый частичный результат. У потребителя не должно быть преобразования любой ошибки в пустой список; пустая таблица и отказ чтения — разные состояния интерфейса.\n\n## Ограничения и компромиссы\nМатериализация всех строк удобна только для уже ограниченной SQL-выборки. Для больших данных используйте страницы или потоковый интерфейс с отдельным завершением. Нельзя объявить функцию безопасной по объему лишь потому, что она корректно обрабатывает ошибки.\n\n## Типичный отказ\nНекоторые последовательности оберток вызывают небросающий next через принудительное извлечение ошибки. Если проблема возникает после нескольких строк, приложение может завершиться вместо контролируемого отказа. Обработка только ошибки prepare недостаточна.\n\n## Предлагаемая локальная проверка\nЛокальная фикстура: запрос с нулём строк должен вернуть пустой список; искусственная ошибка ограниченного оператора должна быть передана вызывающему. Сымитировать ошибку после первой записи и проверить, что результат не маркируется полным. Убедиться, что успешная короткая выборка сохраняет порядок.\n\n## Источник и границы\nSQLiteSafeQuery обходит failableNext с бросающими ошибками; справка особенно относится к Swift SQLite-обертке и не обещает собственной границы объема запроса.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/SQLiteSafeQuery.swift, Git blob c0f054d6a9a185b228f17dc0dced67af091ef49f. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "1d742894e3437fa506a34ca8ea377a0919e9a4ce8233cb4b8b90c04b3704ae78"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/SQLiteSafeQuery.swift",
+        "sourceBlob": "c0f054d6a9a185b228f17dc0dced67af091ef49f",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "SQLiteSafeQuery обходит failableNext с бросающими ошибками; справка особенно относится к Swift SQLite-обертке и не обещает собственной границы объема запроса.",
+        "runtimeVerification": null,
+        "sourceSHA256": "0a998e2ca3f0b6066f1e14427e55f7aecc71e63b8a0c10a424219fdaf05a56a1",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 7
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-stable-row-upsert",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/DatabaseManager+Messages.swift",
+      "sourceRevision": "git-blob:028d685d8cc412e60d9082501c8cbfa7d5b1b66e;editorial-body-sha256:9194a77ecc47a62ee3dcc4e7357c0b8d75d647247ee2fc76f7741e765d3691a0",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Стабильный идентификатор строки при повторном сохранении",
+      "summary": "Обновление существующей записи должно сохранять физическую и логическую идентичность, а не имитировать новую вставку.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "upsert",
+        "identity"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Стабильный идентификатор строки при повторном сохранении\n\nОбновление существующей записи должно сохранять физическую и логическую идентичность, а не имитировать новую вставку.\n\n## Метод\nВыберите неизменяемый первичный ключ и отдельный ключ владельца. При повторной записи сначала найдите точную существующую строку этого владельца и обновите изменяемые поля. Для новой записи используйте вставку с действующими ограничениями уникальности. Не меняйте время создания и ключ порядка при обновлении текста; если тот же логический ID принадлежит другой группе, не перенаправляйте запись.\n\n## Ограничения и компромиссы\nВ некоторых схемах rowid используется вместе со временем как устойчивый ключ пагинации. Замена через удаление-вставку изменяет положение, может затронуть связанные части и поисковый индекс. Обновление существующей строки сохраняет порядок, но требует осознанного списка изменяемых полей.\n\n## Типичный отказ\nЕсли одна запись повторно сохраняется с другим владельцем, новый контент не должен присвоиться чужой истории. Если время одинаково у нескольких строк, повторное обновление не должно создать новый порядок.\n\n## Предлагаемая локальная проверка\nИзолированная таблица содержит два ID с одинаковым временем. Повторно сохраните первый с новым телом и убедитесь в сохранении rowid/created_at, обновлении текста и неизменном порядке. Попытку повторной записи чужого владельца проверяйте как отказ, без изменения обеих строк.\n\n## Источник и границы\nDatabaseManager+Messages использует UPDATE-or-INSERT и хранит исходное время; этот пример описывает устойчивый локальный порядок и владельца, не изменение чужих данных.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/DatabaseManager+Messages.swift, Git blob 028d685d8cc412e60d9082501c8cbfa7d5b1b66e. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "9194a77ecc47a62ee3dcc4e7357c0b8d75d647247ee2fc76f7741e765d3691a0"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/DatabaseManager+Messages.swift",
+        "sourceBlob": "028d685d8cc412e60d9082501c8cbfa7d5b1b66e",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "DatabaseManager+Messages использует UPDATE-or-INSERT и хранит исходное время; этот пример описывает устойчивый локальный порядок и владельца, не изменение чужих данных.",
+        "runtimeVerification": null,
+        "sourceSHA256": "f6d668ff9b09d73673a862c437202dac124d869efc6f00d948bc8ccc287995a1",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 8
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-atomic-body-and-parts",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/DatabaseBridge.swift",
+      "sourceRevision": "git-blob:d5b3405921cf0ec9c00297bd0aa770450ffe69b1;editorial-body-sha256:a43f9d5832420a6095f933378f181639df319b095f7b56b08fcb76e429066e07",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Атомарное сохранение основной записи и упорядоченных частей",
+      "summary": "Тело, метаданные и производные части одного сообщения должны подтверждаться как единая транзакция.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "transaction",
+        "message-parts"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Атомарное сохранение основной записи и упорядоченных частей\n\nТело, метаданные и производные части одного сообщения должны подтверждаться как единая транзакция.\n\n## Метод\nОпределите логический агрегат: основная строка, упорядоченные части и связанные компактные записи. Сохраняйте согласованную версию агрегата в одной транзакции, заменяя только принадлежащие ему части. Если этап не завершился, откатывайте всю операцию. Успех возвращается после commit, а не после сохранения только тела. Не присваивайте повторно прочитанные части другой записи.\n\n## Ограничения и компромиссы\nАтомарность повышает стоимость мелких записей; при частой генерации полезно коалесцировать промежуточные обновления, сохраняя финальное состояние отдельно. Транзакция должна оставаться короткой, без сетевых запросов, вычислений над чужими данными или ожидания пользователя.\n\n## Типичный отказ\nСбой после сохранения тела, но до вставки новой части, дает несовместимую версию: UI отображает старые части с новым текстом. Сохранение частей без проверки ключа агрегата может чужому сообщению придать неправильный результат.\n\n## Предлагаемая локальная проверка\nСинтетическое сообщение из двух частей и снимок исходной версии; имитировать ошибку второй новой части. После отказа сравнить всё тело и порядок обеих старых частей. Повторить успешное сохранение и проверить ровно новый набор без дубликатов. Тестировать только scratch.\n\n## Источник и границы\nDatabaseBridge сохраняет строку сообщения, заменяет принадлежащие части и дополнительные метаданные в одной транзакции, возвращая подтверждение результата.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/DatabaseBridge.swift, Git blob d5b3405921cf0ec9c00297bd0aa770450ffe69b1. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "a43f9d5832420a6095f933378f181639df319b095f7b56b08fcb76e429066e07"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/DatabaseBridge.swift",
+        "sourceBlob": "d5b3405921cf0ec9c00297bd0aa770450ffe69b1",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "DatabaseBridge сохраняет строку сообщения, заменяет принадлежащие части и дополнительные метаданные в одной транзакции, возвращая подтверждение результата.",
+        "runtimeVerification": null,
+        "sourceSHA256": "2a9390f3789251c8b7d4a4ae240cacfea94e1313958fd49772dcb83f7cd39226",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 9
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-fts-update-trigger",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/DatabaseManager+Schema.swift",
+      "sourceRevision": "git-blob:a2ca5cf753fc218951a16dd2c68f60b5131122ec;editorial-body-sha256:d9452baabb2af67d00b8851ad488c0739b754c91ad3bad947e8c4c7ff735a003",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Синхронизация производного FTS-индекса при изменениях текста",
+      "summary": "Поисковый индекс должен отражать только смысловые изменения индексируемых полей, а не каждую запись метаданных.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "fts5",
+        "index"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Синхронизация производного FTS-индекса при изменениях текста\n\nПоисковый индекс должен отражать только смысловые изменения индексируемых полей, а не каждую запись метаданных.\n\n## Метод\nХраните исходный текст в основной таблице, индекс — как производную поисковую структуру. В одной транзакции связывайте вставку, изменение индексируемого поля и удаление основной строки с соответствующими обновлениями FTS. При сохранении только счетчика, флага или других неиндексируемых метаданных индексный текст не должен переписываться. Фиксируйте связь по устойчивому rowid.\n\n## Ограничения и компромиссы\nИндекс ускоряет поиск, но увеличивает объем и работу на запись. Условный триггер добавляет проверку изменения, зато избегает ненужного удаления и повторной индексации того же содержимого. Имя виртуальной таблицы само по себе не подтверждает её согласованность; проверять надо поиск и привязку к строке.\n\n## Типичный отказ\nВторичная структура может оставить старое слово после изменения текста либо потерять результат, если исходная строка заменена с другим идентификатором. Метаданные, обновляемые часто, могут создавать избыточную нагрузку без изменения поиска.\n\n## Предлагаемая локальная проверка\nВ отдельной тестовой таблице вставить текст alpha, обновить только метку завершенности и проверить тот же FTS rowid и результат. Затем заменить текст на beta, убедиться в исчезновении alpha и наличии beta. Удаление синтетической строки не оставляет поискового результата; измеримость отдельно от реальных данных.\n\n## Источник и границы\nDatabaseManager+Schema содержит FTS-триггеры и условие обновления по фактической смене индексируемого содержимого или rowid.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/DatabaseManager+Schema.swift, Git blob a2ca5cf753fc218951a16dd2c68f60b5131122ec. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "d9452baabb2af67d00b8851ad488c0739b754c91ad3bad947e8c4c7ff735a003"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/DatabaseManager+Schema.swift",
+        "sourceBlob": "a2ca5cf753fc218951a16dd2c68f60b5131122ec",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "DatabaseManager+Schema содержит FTS-триггеры и условие обновления по фактической смене индексируемого содержимого или rowid.",
+        "runtimeVerification": null,
+        "sourceSHA256": "9014a0337a60ead91cbccc06ad0bb8611b06de7968c81be184fd1527bc5fef8d",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 10
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-bounded-tail-sentinel",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/DatabaseManager+BoundedLocalDisplayTail.swift",
+      "sourceRevision": "git-blob:f1efd33c18f7fc760e48a0ffe292e71a8716e244;editorial-body-sha256:b88e4218f67aeaf7863a14d83cd26f2ad158db0c87969d3eca0744d17941fe74",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Ограниченная последняя страница с дополнительной контрольной строкой",
+      "summary": "Запрашивайте хвост списка и одну дополнительную запись для честного индикатора наличия более ранних данных.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "pagination",
+        "tail"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Ограниченная последняя страница с дополнительной контрольной строкой\n\nЗапрашивайте хвост списка и одну дополнительную запись для честного индикатора наличия более ранних данных.\n\n## Метод\nДля экрана последних записей определите постоянный лимит N, устойчивый ключ порядка и точного владельца. Читайте не более N+1 подходящих ключей в обратном порядке, затем возвращайте N строк в нужном пользовательском порядке. Дополнительная строка служит лишь свидетельством существования предыдущей страницы и не выводится. Для содержимого используйте отдельные ограничения размера и проверку типов; неподтвержденные ключи не превращайте в выдуманный пустой хвост.\n\n## Ограничения и компромиссы\nТакой запрос не измеряет полное число строк и не заменяет полноценный навигатор. Он подходит для начального открытия короткого окна, но не для задач, где нужно восстановить весь пользовательский ход. Сортировка по устойчивому составному ключу защищает от равных времен, а правильный индекс определяет стоимость чтения.\n\n## Типичный отказ\nЗапрос только N строк не может отличить ровно N от N+1. Присваивание общего COUNT по каждой загрузке может превратить быстрый экран в полный обход. Не выдавайте данные другого чата при совпадении видимого имени.\n\n## Предлагаемая локальная проверка\nПроверить синтетические наборы 0, N−1, N, N+1 и длинный набор с равными временами. Индикатор ранних данных появляется только в случаях N+1 и больше; возвращенных строк не более N. Отдельно создать другой идентификатор владельца и убедиться, что его строки не меняют результат.\n\n## Источник и границы\nDatabaseManager+BoundedLocalDisplayTail применяет N=60 и получает 61 ключ для подтверждения более ранней записи. Число приведено как пример контракта, не универсальный параметр.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/DatabaseManager+BoundedLocalDisplayTail.swift, Git blob f1efd33c18f7fc760e48a0ffe292e71a8716e244. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "b88e4218f67aeaf7863a14d83cd26f2ad158db0c87969d3eca0744d17941fe74"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/DatabaseManager+BoundedLocalDisplayTail.swift",
+        "sourceBlob": "f1efd33c18f7fc760e48a0ffe292e71a8716e244",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "DatabaseManager+BoundedLocalDisplayTail применяет N=60 и получает 61 ключ для подтверждения более ранней записи. Число приведено как пример контракта, не универсальный параметр.",
+        "runtimeVerification": null,
+        "sourceSHA256": "73ef463a820639c2b144e824077b97080dc6e66be901e8c0f4a7bdd7905a38ea",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 11
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-request-group-interval",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/DatabaseManager+LocalDisplayHistorySpan.swift",
+      "sourceRevision": "git-blob:6a0937d83e3fb98a51fac083791e7cd72cca6026;editorial-body-sha256:cf5fb0b349aa0febb4fc47a6bd8677d618d23b9ee4af56bf73d4de866db4e6cd",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Страница по пользовательским запросам, а не по числу ответных строк",
+      "summary": "Выделяйте логические группы разговора по пользовательским якорям, сохраняя полный интервал между ними.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "keyset",
+        "history"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Страница по пользовательским запросам, а не по числу ответных строк\n\nВыделяйте логические группы разговора по пользовательским якорям, сохраняя полный интервал между ними.\n\n## Метод\nОпределите, какая роль является началом группы, и устойчивый порядковый ключ записи. Сначала найдите последние N якорей в точной сессии и предшествующий ключ, затем одним согласованным чтением получите строки между найденными границами. Последняя незавершенная группа входит в интервал; множество записей ответа не должно случайно разделить одного пользователя на две группы. Курсор страницы описывает существующую границу, а не абсолютное число строк.\n\n## Ограничения и компромиссы\nКоличество строк внутри группы может быть большим, поэтому структурная правильность и бюджет загруженного текста — отдельные задачи. Фиксированное число пользовательских запросов не гарантирует фиксированную память. Для длинных цепочек можно выделить ограниченные подстраницы без потери логического интервала.\n\n## Типичный отказ\nЕсли брать 10 строк вместо 10 якорей, один длинный ответ вытесняет весь предыдущий контекст. Если остановленный или пустой ответ отфильтрован, принадлежность группы меняется. Независимые запросы к границам и данным без согласованного снимка дают промежуточную смешанную версию.\n\n## Предлагаемая локальная проверка\nСинтетическая история с 12 пользовательскими записями, у одной 80 промежуточных строк, у другой пустой ответ. Для последних 10 якорей проверить включение полного логического интервала, отсутствие первых двух и точного курсора на границе. Отдельное ограничение payload тестировать независимо.\n\n## Источник и границы\nDatabaseManager+LocalDisplayHistorySpan определяет границы и данные одного сохраненного интервала в одном SQL-снимке; это логика состава страницы, а не утверждение о гарантированном объеме.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/DatabaseManager+LocalDisplayHistorySpan.swift, Git blob 6a0937d83e3fb98a51fac083791e7cd72cca6026. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "cf5fb0b349aa0febb4fc47a6bd8677d618d23b9ee4af56bf73d4de866db4e6cd"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/DatabaseManager+LocalDisplayHistorySpan.swift",
+        "sourceBlob": "6a0937d83e3fb98a51fac083791e7cd72cca6026",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "DatabaseManager+LocalDisplayHistorySpan определяет границы и данные одного сохраненного интервала в одном SQL-снимке; это логика состава страницы, а не утверждение о гарантированном объеме.",
+        "runtimeVerification": null,
+        "sourceSHA256": "720c5c4c6b9345bf0264b3ee2fbca1421ba1f2aad20c3dadbabb3f2b54b37ad0",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 12
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-owned-history-keyset",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/DatabaseManager+PassiveVisualHistory.swift",
+      "sourceRevision": "git-blob:31370cb62fdf1550332a9bf2683a45a2845f3ed5;editorial-body-sha256:8b3f6ab5c701279042534ac491dd4e8e6b909999dcd7b9fb6181456e34ef2d7f",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Курсор локальной истории с точной принадлежностью",
+      "summary": "Привязывайте следующую страницу к конкретному чату, сохраненному интервалу и подготовленной базе.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "keyset",
+        "ownership"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Курсор локальной истории с точной принадлежностью\n\nПривязывайте следующую страницу к конкретному чату, сохраненному интервалу и подготовленной базе.\n\n## Метод\nОткрытие страницы создает неизменяемый дескриптор: владелец данных, границы, порядок, число логических строк и поколение соединения. Следующий запрос использует выданный ключ предыдущей или следующей границы и ограниченный размер страницы. При чтении проверьте, что ключ действительно принадлежит исходному интервалу и что текущий снимок ещё допустим. Старый курсор не интерпретируется в другом чате или после возврата к нему.\n\n## Ограничения и компромиссы\nKeyset-пагинация хорошо работает по индексированным ключам и не требует большого OFFSET. Но она не обещает неизменность содержимого при новых записях: нужна консервативная проверка ревизии или новое открытие. Сам курсор не является разрешением на запись. Поколение посещения окна должен передавать и сравнивать UI: один только снимок БД не различает переход между окнами без записи.\n\n## Типичный отказ\nКурсор, содержащий лишь позицию или ID, может показать соседний чат с совпадающим номером. Повторный переход A→B→A не делает старую страницу актуальной. Неправильная граница может привести к дублям или пропущенным строкам.\n\n## Предлагаемая локальная проверка\nСоздать два синтетических владельца с близкими порядковыми ключами. Последовательно открыть A, перейти B, затем обратно A, проверяя что старый курсор не используется в новом посещении. Нормальная смежная страница A не дублирует предшествующие ключи; изменение данных инвалидирует старое чтение.\n\n## Источник и границы\nDatabaseManager+PassiveVisualHistory использует точные выданные курсоры, принадлежность и снимок; подход не расширяет обычный поток отправки.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/DatabaseManager+PassiveVisualHistory.swift, Git blob 31370cb62fdf1550332a9bf2683a45a2845f3ed5. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "8b3f6ab5c701279042534ac491dd4e8e6b909999dcd7b9fb6181456e34ef2d7f"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/DatabaseManager+PassiveVisualHistory.swift",
+        "sourceBlob": "31370cb62fdf1550332a9bf2683a45a2845f3ed5",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "DatabaseManager+PassiveVisualHistory использует точные выданные курсоры, принадлежность и снимок; подход не расширяет обычный поток отправки.",
+        "runtimeVerification": null,
+        "sourceSHA256": "e47dc388eccb44e270dfe68a0264c8cb633de9738703f3c866d9f01119c28375",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 14
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-navigator-epoch",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/DatabaseManager+NavigatorMetadataEpoch.swift",
+      "sourceRevision": "git-blob:6a36f408978666e8efd90fa1ff3addd9fc86d234;editorial-body-sha256:63c9d5ffeaa8f8ef27f3c1ca2e46c689373590e4b010aff9d9652d887621546a",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Эпоха легких метаданных для инвалидирования навигатора",
+      "summary": "Для проверки свежести списка не загружайте весь список и его содержимое повторно.",
+      "category": "storage",
+      "tags": [
+        "cache",
+        "sqlite",
+        "invalidation"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Эпоха легких метаданных для инвалидирования навигатора\n\nДля проверки свежести списка не загружайте весь список и его содержимое повторно.\n\n## Метод\nВыделите непрозрачный маркер подготовленного соединения и консервативный маркер наблюдаемых изменений. Навигатор или боковая панель сохраняют этот маркер рядом с уже построенной проекцией. Когда нужно решить, актуален ли список, достаточно малого служебного чтения маркера, не COUNT всех сообщений и не чтения текста. Несовпадение ведет к новому построению, отсутствие надежного маркера — к состоянию неизвестности.\n\n## Ограничения и компромиссы\nОбщий маркер изменений может отзывать кэш из-за нерелевантной записи, это осознанный консервативный компромисс. Он дешевле сложного сравнения всех ключей, но не доказывает, что конкретная метка изменилась. При необходимости более точной инвалидации выделяйте отдельную ревизию узкой области.\n\n## Типичный отказ\nНельзя обновлять только маркер поколения соединения при каждом обновлении в той же базе и считать содержимое актуальным. Неизвестный маркер не должен интерпретироваться как «ничего не изменилось».\n\n## Предлагаемая локальная проверка\nВ scratch построить список один раз, затем получить несколько маркеров без изменения базы: значения равны и запрос текста не выполняется. После контролируемой записи или переоткрытия маркер отличается; старый результат не публикуется. Инструментация фиксирует отсутствие запросов к содержимому.\n\n## Источник и границы\nDatabaseManager+NavigatorMetadataEpoch оборачивает только подготовленное поколение и observed-write stamp из существующего снимка. Это не разрешение менять историю.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/DatabaseManager+NavigatorMetadataEpoch.swift, Git blob 6a36f408978666e8efd90fa1ff3addd9fc86d234. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "63c9d5ffeaa8f8ef27f3c1ca2e46c689373590e4b010aff9d9652d887621546a"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/DatabaseManager+NavigatorMetadataEpoch.swift",
+        "sourceBlob": "6a36f408978666e8efd90fa1ff3addd9fc86d234",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "DatabaseManager+NavigatorMetadataEpoch оборачивает только подготовленное поколение и observed-write stamp из существующего снимка. Это не разрешение менять историю.",
+        "runtimeVerification": null,
+        "sourceSHA256": "6e3e7bef26d484efd866df199a52548914016d33d29285bdde36edd079f2b140",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 15
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-atomic-project-binding",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/DatabaseManager+SessionProjectBinding.swift",
+      "sourceRevision": "git-blob:ada067b2015a32aeea9562f5fff8f5cd96248cac;editorial-body-sha256:e251f9cb9bbae888619ac2da755a522b0113dc955e829d31472c4294b600c3e1",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Атомарная привязка объекта к проекту и маршрутизация метаданных",
+      "summary": "Регистрация проекта, смена владельца и индекс маршрута должны подтверждать одну согласованную версию.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "transaction",
+        "ownership"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Атомарная привязка объекта к проекту и маршрутизация метаданных\n\nРегистрация проекта, смена владельца и индекс маршрута должны подтверждать одну согласованную версию.\n\n## Метод\nПри явном переносе собственного объекта сначала передайте точный ID, ожидаемого прежнего владельца и нового зарегистрированного владельца. В одной короткой транзакции проверьте текущее состояние, при необходимости создайте недостающую запись проекта и обновите как сам объект, так и его маршрут. Проверяйте факт изменения ровно нужных строк. Не заменяйте метаданные существующего проекта целиком только ради отметки последнего открытия.\n\n## Ограничения и компромиссы\nПри параллельной работе условие ожидаемого владельца может перестать выполняться. Это нормальный отказ от устаревшего решения, а не повод принудительно переназначить запись. Транзакция не должна выполнять внешние побочные действия. Для публичной границы важно отдельно подтвердить явное намерение пользователя изменить принадлежность.\n\n## Типичный отказ\nЕсли объект обновлен, но маршрут остался прежним, следующие чтения могут открыть несогласованную область. Если stale UI пытается привязать объект, которому уже назначен другой проект, сравнение только ID не защищает.\n\n## Предлагаемая локальная проверка\nСинтетические проекты A и B и объект, принадлежащий A. Успешная разрешенная смена обновляет обе связанные записи; повтор со старым ожидаемым A после смены не изменяет ничего. Искусственный отказ записи маршрута откатывает изменение владельца. Проверить сохранность прочих метаданных проекта.\n\n## Источник и границы\nDatabaseManager+SessionProjectBinding выполняет проверку, регистрацию, binding и route в одной транзакции; пример подходит для обобщенного локального объекта.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/DatabaseManager+SessionProjectBinding.swift, Git blob ada067b2015a32aeea9562f5fff8f5cd96248cac. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "e251f9cb9bbae888619ac2da755a522b0113dc955e829d31472c4294b600c3e1"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/DatabaseManager+SessionProjectBinding.swift",
+        "sourceBlob": "ada067b2015a32aeea9562f5fff8f5cd96248cac",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "DatabaseManager+SessionProjectBinding выполняет проверку, регистрацию, binding и route в одной транзакции; пример подходит для обобщенного локального объекта.",
+        "runtimeVerification": null,
+        "sourceSHA256": "0d8aaf4724a96aada4563f49325fc70de04d1f04321c89cdfab083e9c5668768",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 16
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-optional-metadata-envelope",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/MessageMetadataCodec.swift",
+      "sourceRevision": "git-blob:c4e0ae2bc13657ea18217b72edbb659450fa0ffe;editorial-body-sha256:8094dc9316ed432cc44543dc4351cd463c1b582d8147ea7cb4cb26ad5276c3b5",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Независимое декодирование необязательных полей метаданных",
+      "summary": "Поврежденное дополнительное наблюдение не должно стирать корректные основные сведения записи.",
+      "category": "storage",
+      "tags": [
+        "swift",
+        "sqlite",
+        "serialization"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Независимое декодирование необязательных полей метаданных\n\nПоврежденное дополнительное наблюдение не должно стирать корректные основные сведения записи.\n\n## Метод\nХраните базовые метаданные в типизированном конверте с явно объявленными обязательными и необязательными полями. Для добавочных наблюдений декодируйте каждую необязательную группу отдельно и различайте отсутствие, неверный формат и корректное значение. Ошибка одного поля не должна отменить весь результат, если базовый контент читается и дополнительное поле не требуется для его безопасности.\n\n## Ограничения и компромиссы\nНе применяйте неявный default к историческим утверждениям: отсутствующий результат не становится успешным, неизвестная дата не заменяется текущей. Граница между обязательной структурой и дополнительными данными зависит от продукта. Не поддерживайте произвольную цепочку вложенных преобразований.\n\n## Типичный отказ\nПри открытии сохраненного JSON с неверным полем попыток общий decode может выбросить ошибку и потерять поставщика, модель или исходный текст метаданных. Обратная ошибка — восстановить отсутствующий факт из текущих настроек.\n\n## Предлагаемая локальная проверка\nСоставить четыре JSON-образца: корректный основной, с корректной дополнительной записью, с поврежденной дополнительной структурой и без дополнительного поля. Базовые поля на первых трех совпадают, добавочное наблюдение отсутствует в поврежденном и историческом случаях. Сравнить фактическое отображение unknown, не выдумывать успех.\n\n## Источник и границы\nMessageMetadataCodec декодирует необязательную историю наблюдений и основной конверт независимо в предусмотренных случаях. Справка о контракте optional, не требование поддерживать старый формат.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/MessageMetadataCodec.swift, Git blob c4e0ae2bc13657ea18217b72edbb659450fa0ffe. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "8094dc9316ed432cc44543dc4351cd463c1b582d8147ea7cb4cb26ad5276c3b5"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/MessageMetadataCodec.swift",
+        "sourceBlob": "c4e0ae2bc13657ea18217b72edbb659450fa0ffe",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "MessageMetadataCodec декодирует необязательную историю наблюдений и основной конверт независимо в предусмотренных случаях. Справка о контракте optional, не требование поддерживать старый формат.",
+        "runtimeVerification": null,
+        "sourceSHA256": "5fa52d88e8cf61dff345cd2f598fbb31e778d4fa0604350e3effa5aab139c950",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 17
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-field-level-settings",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/DatabaseManager+InterfaceLayout.swift",
+      "sourceRevision": "git-blob:f03b6a35aa581c33e7d6661a2f5c5456129121a5;editorial-body-sha256:15f09e8339d8d551c9b73f2d433f56ed90aae771a1e51f693882c0f61b64bef6",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Обновление отдельного поля настроек вместо перезаписи всего снимка",
+      "summary": "Независимые настройки в общей SQLite не должны повреждать друг друга при устаревших UI-снимках.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "settings",
+        "concurrency"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Обновление отдельного поля настроек вместо перезаписи всего снимка\n\nНезависимые настройки в общей SQLite не должны повреждать друг друга при устаревших UI-снимках.\n\n## Метод\nХраните независимые поля компактной записи с проверяемыми диапазонами. Первое чтение отличает отсутствие записи от поврежденной структуры; инициализация добавляет значения по умолчанию только если данных нет. Когда пользователь меняет одно поле, обновляется ровно эта колонка в транзакции, затем возвращается фактически сохраненный полный снимок. Не сериализуйте старую копию всех настроек обратно.\n\n## Ограничения и компромиссы\nТакой подход уменьшает lost update между разными UI-компонентами; для взаимозависимых полей нужен отдельный общий контракт. Ограничения диапазона следует проверять и в типизированном API, и в БД. Не перезаписывайте поврежденное сохраненное значение молча новым default.\n\n## Типичный отказ\nИзменение ширины одного окна со старой копией других размеров может вернуть ранее уже измененную ширину другого компонента. Ошибка чтения таблицы не означает, что её надо создать заново. Бесконечное числовое значение нельзя считать корректной шириной.\n\n## Предлагаемая локальная проверка\nВ травиальной scratch-БД создать две настройки. Из двух устаревших снимков последовательно изменить разные поля; итог содержит обе правки. Проверить границы допустимого диапазона, отказ NaN и отсутствие записи при ошибке. Переоткрытие возвращает те же два значения.\n\n## Источник и границы\nDatabaseManager+InterfaceLayout разделяет readIfPresent, atomic initialization и field update для ширин. Принцип переносим на другие независимые настройки.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/DatabaseManager+InterfaceLayout.swift, Git blob f03b6a35aa581c33e7d6661a2f5c5456129121a5. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "15f09e8339d8d551c9b73f2d433f56ed90aae771a1e51f693882c0f61b64bef6"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/DatabaseManager+InterfaceLayout.swift",
+        "sourceBlob": "f03b6a35aa581c33e7d6661a2f5c5456129121a5",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "DatabaseManager+InterfaceLayout разделяет readIfPresent, atomic initialization и field update для ширин. Принцип переносим на другие независимые настройки.",
+        "runtimeVerification": null,
+        "sourceSHA256": "ba33062f195ba47304283cfd42ae40fce94d8b7657c47b485dfafa48d6296879",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 18
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-cache-versus-persistent-clear",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/StorageResetLogic.swift",
+      "sourceRevision": "git-blob:9870bc76ad9980054464de1b8cf78f2cb63cb525;editorial-body-sha256:41da8b137550e00b807f5c42863e66b373db4b9f0093f8614889ff46d1e804d4",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Разделение очистки временных кэшей и сохраненных данных",
+      "summary": "Операция очистки должна иметь строго определенную область и проверяемое изменение состояния.",
+      "category": "storage",
+      "tags": [
+        "storage",
+        "cache",
+        "settings"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Разделение очистки временных кэшей и сохраненных данных\n\nОперация очистки должна иметь строго определенную область и проверяемое изменение состояния.\n\n## Метод\nСначала классифицируйте хранимое состояние: пересоздаваемая визуальная проекция, временное вычисление, пользовательские настройки и сохраненная история. Действие очистки обычного кэша работает только с первой областью; отдельный полномасштабный сброс имеет самостоятельную явно подтверждаемую цель и план. В UI отображайте успех или отказ фактического действия, не скрывайте предыдущие незавершенные операции новым результатом другой области.\n\n## Ограничения и компромиссы\nСтереть производный кэш дешевле по риску, но повторная загрузка может временно стать медленнее. Сохраненные настройки и база относятся к другому уровню ответственности. Не обобщайте очистку кэша на удаление файлов рабочей БД или проекта.\n\n## Типичный отказ\nЕсли обе кнопки используют одну реализацию сброса, пользователь может потерять долговременные данные, ожидая только освобождения памяти. Если завершение одного действия затмит предшествующий отказ другого, интерфейс дает ложное ощущение исправности.\n\n## Предлагаемая локальная проверка\nЧистая синтетическая проверка плана: для cache-only множество постоянных путей пусто, настройки и история до и после неизменны. Для отдельного полномасштабного сценария проверить только рассчитанную область и обработку подставленных отказов, без удаления реальных файлов.\n\n## Источник и границы\nStorageResetLogic различает appCacheOnly и fullDatabase и моделирует отдельные наблюдения об ошибках; руководство не предписывает запуск полного сброса.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/StorageResetLogic.swift, Git blob 9870bc76ad9980054464de1b8cf78f2cb63cb525. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "41da8b137550e00b807f5c42863e66b373db4b9f0093f8614889ff46d1e804d4"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/StorageResetLogic.swift",
+        "sourceBlob": "9870bc76ad9980054464de1b8cf78f2cb63cb525",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "StorageResetLogic различает appCacheOnly и fullDatabase и моделирует отдельные наблюдения об ошибках; руководство не предписывает запуск полного сброса.",
+        "runtimeVerification": null,
+        "sourceSHA256": "f97a2409489c28ad50f90ae396f05986aada00ab52215a90ae6199ad6dccd18e",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 19
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-physical-db-file-inventory",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/StorageDatabaseFileSet.swift",
+      "sourceRevision": "git-blob:1e94da71aa0c030ac7d1cc8a9382301db87eb1b9;editorial-body-sha256:2a39c92e3628d66541104dab9fe5bc9092ec0d30ce0d2288eefb201fab1ec431",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Учет одного физического файла БД через несколько логических пространств",
+      "summary": "Размер хранилища и обслуживающая операция не должны дублироваться из-за нескольких логических ссылок.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "filesystem",
+        "inventory"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Учет одного физического файла БД через несколько логических пространств\n\nРазмер хранилища и обслуживающая операция не должны дублироваться из-за нескольких логических ссылок.\n\n## Метод\nПри инвентаризации общего хранилища перечислите точный основной файл и существующие сопутствующие файлы SQLite. Нормализуйте только известное физическое местоположение, различайте путь и идентичность файла по устройству/иноду; логические пространства одного файла не считаются отдельными копиями. Для одной явно разрешенной обслуживающей операции ведите набор уже обработанных физических файлов и регистрируйте попытку до начала действия.\n\n## Ограничения и компромиссы\nМетрика суммы файлов не равна объему полезных строк, используемых страниц или RSS. Отсутствующий сопутствующий файл нормален, но недоступный источник означает неполное измерение, а не доказанно нулевой размер. Разные физические файлы с одинаковым названием остаются разными.\n\n## Типичный отказ\nЕсли два проекта ссылаются на одну общую БД, сложение их логических размеров удваивает показание. Повторная операция обслуживания через другой namespace после ошибки может ненамеренно повторить дорогое действие.\n\n## Предлагаемая локальная проверка\nСоздать два фиктивных логических объекта, указывающих на один scratch-файл, и отдельный независимый файл. Проверить, что байты общего файла учитываются один раз, независимого — отдельно. В тесте обслуживающую операцию заменить счетчиком; искусственный отказ не вызывает повтор через вторую ссылку.\n\n## Источник и границы\nStorageDatabaseFileSet дедуплицирует пути и физические file identities, учитывает SQLite sidecars и резервирует попытку compaction до вызова операции.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/StorageDatabaseFileSet.swift, Git blob 1e94da71aa0c030ac7d1cc8a9382301db87eb1b9. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "2a39c92e3628d66541104dab9fe5bc9092ec0d30ce0d2288eefb201fab1ec431"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/StorageDatabaseFileSet.swift",
+        "sourceBlob": "1e94da71aa0c030ac7d1cc8a9382301db87eb1b9",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "StorageDatabaseFileSet дедуплицирует пути и физические file identities, учитывает SQLite sidecars и резервирует попытку compaction до вызова операции.",
+        "runtimeVerification": null,
+        "sourceSHA256": "82e3940880c95e88049b8ebd2c819b9b226e8ad34d0c5cbfbe1a476e3468d389",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 20
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-namespace-snapshot-export",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/ProjectNamespaceTransfer.swift",
+      "sourceRevision": "git-blob:dd6a16d8907ac5734ac01e42bd1f7b7e9dff5c40;editorial-body-sha256:3afa0d25c93d4ce2235bddb2b6b67647a6c784ad9180d97963fb41362716702f",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Экспорт логического namespace из согласованного SQLite-снимка",
+      "summary": "Групповой экспорт должен отбирать точные объекты и сохранять ключи связей, не копируя чужую область.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "backup",
+        "namespace"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Экспорт логического namespace из согласованного SQLite-снимка\n\nГрупповой экспорт должен отбирать точные объекты и сохранять ключи связей, не копируя чужую область.\n\n## Метод\nОпределите набор таблиц, индексов и триггеров по известному внутреннему префиксу, сверяйте обязательные объекты. Согласованный снимок источника включает схему и данные. Для таблиц, где rowid используется в связях, явно сохраните эти идентификаторы при копировании. Поисковые производные структуры строятся из скопированных основных данных, а не из независимого набора внутренних FTS-таблиц. Результат сначала проверяется в staging.\n\n## Ограничения и компромиссы\nЭкспорт namespace — не полный backup общей БД: он переносит только область владельца и может не включать глобальные настройки. Реконструкция индекса дороже копирования нескольких таблиц, но устраняет несоответствие внутренних ключей. Любое последующее восстановление требует отдельного явно разрешенного решения.\n\n## Типичный отказ\nLIKE-подобный префикс без экранирования специальных символов может захватить соседнее имя. Независимая перенумерация строк основного текста и FTS приводит к неверным связям поиска. Отсутствующая обязательная таблица означает неполный экспорт, не пустой проект.\n\n## Предлагаемая локальная проверка\nНа приватной БД с двумя синтетическими namespace экспортировать только один в staging. Проверить сохранение исходных rowid, ожидаемых связей и поискового результата. Второй namespace отсутствует в экспортном наборе; сбой шага не публикует неполный файл.\n\n## Источник и границы\nProjectNamespaceTransfer описывает экспорт из одного согласованного snapshot, точное namespace-множество и пересборку FTS. Это подход архитектуры резервного копирования, не инструкция заменять данные.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/ProjectNamespaceTransfer.swift, Git blob dd6a16d8907ac5734ac01e42bd1f7b7e9dff5c40. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "3afa0d25c93d4ce2235bddb2b6b67647a6c784ad9180d97963fb41362716702f"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/ProjectNamespaceTransfer.swift",
+        "sourceBlob": "dd6a16d8907ac5734ac01e42bd1f7b7e9dff5c40",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "ProjectNamespaceTransfer описывает экспорт из одного согласованного snapshot, точное namespace-множество и пересборку FTS. Это подход архитектуры резервного копирования, не инструкция заменять данные.",
+        "runtimeVerification": null,
+        "sourceSHA256": "c6c4e873743e595cbf2fa9cac06c503433d31846fb3ab7136ea66ede0bdd1140",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 21
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-stable-sql-namespace",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/ProjectTableNamespace.swift",
+      "sourceRevision": "git-blob:961f0485a19d739813e37b4b23ba7e726012b126;editorial-body-sha256:febd9a2bcd4d7ac585138c941e6f797cd9bf7b38523a1865353ea97183310f78",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Детерминированное имя SQL namespace из точного идентификатора",
+      "summary": "Имена объектов схемы должны генерироваться из известных данных, а не из необработанного пользовательского пути.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "schema",
+        "identifier"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Детерминированное имя SQL namespace из точного идентификатора\n\nИмена объектов схемы должны генерироваться из известных данных, а не из необработанного пользовательского пути.\n\n## Метод\nДля локальной общей базы отделите точный логический ID области от технического имени группы таблиц. Из уже проверенного идентификатора можно вычислить детерминированный хеш и использовать ограниченный ASCII-префикс для имени объектов; базовые имена выбираются из небольшого внутреннего списка. Сопоставление с владельцем проверяется отдельно при чтении и записи, не только через совпадение имени таблицы.\n\n## Ограничения и компромиссы\nУкороченный хеш удобен, но не математически свободен от коллизий — сохраняйте возможность обнаружить ошибочное сопоставление. Нормализация Unicode и пути допускается только согласно явному контракту идентичности. Имя namespace — техническое отображение, не разрешение читать его данные.\n\n## Типичный отказ\nПодстановка произвольного пользовательского имени напрямую в название объекта затрудняет экранирование и воспроизводимость. Одинаковое отображаемое имя не равно точному владельцу. Если технический ключ сгенерирован разными способами в разных модулях, чтение может обращаться не к той области.\n\n## Предлагаемая локальная проверка\nНа наборе синтетических точных ID, включая разные Unicode-байты и специальные символы, проверить детерминированность и ограниченный набор символов имени. Повторное построение того же ID дает то же имя. Принудительно смоделировать конфликт отображения в тестовой фабрике и проверить отказ выбора владельца.\n\n## Источник и границы\nProjectTableNamespace использует префикс p_ плюс первые 16 hex-символов SHA-256 точного UTF-8 projectID. Это пример стабильного технического имени, не самостоятельное доказательство ownership.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/ProjectTableNamespace.swift, Git blob 961f0485a19d739813e37b4b23ba7e726012b126. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "febd9a2bcd4d7ac585138c941e6f797cd9bf7b38523a1865353ea97183310f78"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/ProjectTableNamespace.swift",
+        "sourceBlob": "961f0485a19d739813e37b4b23ba7e726012b126",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "ProjectTableNamespace использует префикс p_ плюс первые 16 hex-символов SHA-256 точного UTF-8 projectID. Это пример стабильного технического имени, не самостоятельное доказательство ownership.",
+        "runtimeVerification": null,
+        "sourceSHA256": "9917c2aaabc99aefe85b62f0b406a3fb70adcda44af955ee38bc963ef1c99991",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 22
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-revisioned-file-index-cache",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/ProjectFileIndexStore.swift",
+      "sourceRevision": "git-blob:ef283f3b1b2dac45cbbf7c55e7bf1f6e982f4895;editorial-body-sha256:f99a2f74ee584b319fcfe44ee28dc574f9cb50b82f1081d48c7d4613fc48da3d",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Построчный файловый индекс и кэш по ревизии",
+      "summary": "Метаданные индекса лучше обновлять дифференциально, не переписывая весь набор при одном изменении.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "index",
+        "cache"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Построчный файловый индекс и кэш по ревизии\n\nМетаданные индекса лучше обновлять дифференциально, не переписывая весь набор при одном изменении.\n\n## Метод\nХраните каждый индексируемый объект отдельной строкой: точный путь, версия содержимого, размер, время и категория. Тяжелое поисковое содержимое держите отдельно или в BLOB. При изменении набора сравните метаданные, обновите только изменившиеся записи в транзакции и запишите новый маркер ревизии после успеха. Кэш использует владельца и ревизию; при смене соединения или пространства отдельно аннулируйте старое состояние.\n\n## Ограничения и компромиссы\nПострочная запись сложнее одного JSON-файла, но позволяет запросы и изменения без разборки полного текста. Кэш по ревизии не должен заменять проверку соединения, если одинаковые маркеры могут появиться в разных экземплярах. Полное чтение огромного индекса остается дорогостоящим; при необходимости делайте отдельную поисковую проекцию.\n\n## Типичный отказ\nЕсли обновить ревизию до завершения транзакции, кэш может принять частично записанный индекс. Если маркер отсутствует или база переоткрылась, повторное использование старого полного массива без проверки недопустимо. Создание schema при чтении — отдельное потенциальное действие записи, не пассивный контракт.\n\n## Предлагаемая локальная проверка\nИзолированный индекс из трех искусственных объектов: один изменяется, другой остается, третий исчезает. Проверить точный результирующий набор, число реально обновленных строк и ревизию. Повторное чтение при том же маркере возвращает те же данные, изменение владельца или поколения не переиспользует старый результат.\n\n## Источник и границы\nProjectFileIndexStore иллюстрирует row-per-file, metadata diff, lock и revision cache. Справка дополнительно выделяет рекомендуемую проверку поколения, не утверждая, что любой существующий кэш делает её автоматически.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/ProjectFileIndexStore.swift, Git blob ef283f3b1b2dac45cbbf7c55e7bf1f6e982f4895. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "f99a2f74ee584b319fcfe44ee28dc574f9cb50b82f1081d48c7d4613fc48da3d"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/ProjectFileIndexStore.swift",
+        "sourceBlob": "ef283f3b1b2dac45cbbf7c55e7bf1f6e982f4895",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "ProjectFileIndexStore иллюстрирует row-per-file, metadata diff, lock и revision cache. Справка дополнительно выделяет рекомендуемую проверку поколения, не утверждая, что любой существующий кэш делает её автоматически.",
+        "runtimeVerification": null,
+        "sourceSHA256": "894095413dc9278eb881b2f698c7f187ddd2f294c8d06f66e11b36944b7da926",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 23
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-deterministic-local-ranking",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/CodeIndexQuery.swift",
+      "sourceRevision": "git-blob:0d57cd33f47aca4b4720d5d788fcd7768a21fe55;editorial-body-sha256:bccb9b1f6431593aaddebf45995295aa99ff0bc738810d5de9a569ac59188c1c",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Детерминированное ранжирование локальных метаданных отдельно от хранилища",
+      "summary": "Отделите разбор слов и функцию релевантности от SQLite, чтобы их можно было проверять без базы.",
+      "category": "storage",
+      "tags": [
+        "search",
+        "ranking",
+        "swift"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Детерминированное ранжирование локальных метаданных отдельно от хранилища\n\nОтделите разбор слов и функцию релевантности от SQLite, чтобы их можно было проверять без базы.\n\n## Метод\nНормализуйте запрос для поиска на уровне токенов, отдельно решите правила обработки повторов, коротких слов и терминов предметной области. Затем задайте маленькую чистую функцию баллов: точное совпадение имени сильнее префикса, совпадение в названии сильнее только пути. Суммирование сигналов делает правило прозрачным. У выдачи с одинаковой оценкой назначьте устойчивый вторичный порядок; SQLite-слой отвечает за ограничение и отбор допустимых объектов.\n\n## Ограничения и компромиссы\nЭвристические баллы — не доказательство смыслового соответствия или качества результата. Токенизация, подходящая кода или файлов, может ухудшить естественный язык и Unicode-поиск. Бюджет длины, количества терминов и кандидатов должен назначаться до вызова, если чистая функция сама его не ограничивает.\n\n## Типичный отказ\nСлужебное ранжирование по типу символа может начислить балл при отсутствии совпавшего термина; не выдавайте такой объект как релевантный без отдельного правила. Изменение весов не должно незаметно менять порядок на равных условиях.\n\n## Предлагаемая локальная проверка\nВ чистом тесте подать повторяющиеся термины, точное имя, префикс, совпадение только пути и объект без совпадений. Сравнить оценку каждого и ожидаемую последовательность. Дополнительно проверить устойчивый порядок равных баллов на двух произвольных входных перестановках.\n\n## Источник и границы\nCodeIndexQuery содержит отдельную tokenization/score логику для имени и пути. Это локальная эвристика, не API исполнения инструментов, не универсальный поиск и не гарантия качества.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/CodeIndexQuery.swift, Git blob 0d57cd33f47aca4b4720d5d788fcd7768a21fe55. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "bccb9b1f6431593aaddebf45995295aa99ff0bc738810d5de9a569ac59188c1c"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/CodeIndexQuery.swift",
+        "sourceBlob": "0d57cd33f47aca4b4720d5d788fcd7768a21fe55",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "CodeIndexQuery содержит отдельную tokenization/score логику для имени и пути. Это локальная эвристика, не API исполнения инструментов, не универсальный поиск и не гарантия качества.",
+        "runtimeVerification": null,
+        "sourceSHA256": "fb5e2e16280de86d99e516c55563189b726da1a3e2c03cd95afaf3afbcefa274",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 24
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-compression-format-budget",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/StorageCompression.swift",
+      "sourceRevision": "git-blob:a83c91d132eba580937f939ecad618cd16769129;editorial-body-sha256:483610c0cd7e4d378277c62e7d7ac3db035d285c2cb702b3b5ad676ae0e2b1f0",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Разделение компактного хранения BLOB и тяжелой декомпрессии",
+      "summary": "Сжимайте только подходящую полезную нагрузку и храните метаданные отдельно от декомпрессии.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "compression",
+        "blob"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Разделение компактного хранения BLOB и тяжелой декомпрессии\n\nСжимайте только подходящую полезную нагрузку и храните метаданные отдельно от декомпрессии.\n\n## Метод\nВыделите массив байтов, который реально выигрывает от сжатия, и небольшой проверяемый порог. Сжимайте его только если итог меньше исходника; для остальных оставляйте явное несжатое представление. В схеме заранее предусмотрите формат хранения и известный размер результата. Метаданные, по которым пользователь ищет и фильтрует записи, должны оставаться доступными без распаковки. Перед выдачей тяжелого содержимого проверьте границы объема и формат.\n\n## Ограничения и компромиссы\nСжатие уменьшает занимаемое место, но требует CPU на запись и чтение. Маленький или уже сжатый массив может стать больше. Проверка входного размера BLOB не гарантирует размер распакованного текста: верхняя граница выхода требует отдельного контрактного контроля, а не догадки по размеру файла.\n\n## Типичный отказ\nНечеткий формат заставляет пытаться декомпрессировать обычный текст и ошибочно принимать повреждение за другой формат. Без ограничений на размер результата маленький сохраненный BLOB может потребовать слишком много памяти. Не заявляйте, что библиотека декомпрессии автоматически ограничивает выход, если она такого параметра не имеет.\n\n## Предлагаемая локальная проверка\nНа синтетических повторяющихся, случайных и коротких байтах сравнить выбор представления, размер и полное byte-for-byte восстановление. Некорректный формат и превышение отдельно заданного лимита должны быть контролируемыми отказами. Метаданные читаются без информации о тяжелых байтах.\n\n## Источник и границы\nStorageCompression использует zlib и сжатие только при уменьшении размера (порог в исходнике 256 байтов). Справка добавляет рекомендуемое проектное ограничение распаковки, отсутствующее как гарантия самой обертки.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/StorageCompression.swift, Git blob a83c91d132eba580937f939ecad618cd16769129. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "483610c0cd7e4d378277c62e7d7ac3db035d285c2cb702b3b5ad676ae0e2b1f0"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/StorageCompression.swift",
+        "sourceBlob": "a83c91d132eba580937f939ecad618cd16769129",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "StorageCompression использует zlib и сжатие только при уменьшении размера (порог в исходнике 256 байтов). Справка добавляет рекомендуемое проектное ограничение распаковки, отсутствующее как гарантия самой обертки.",
+        "runtimeVerification": null,
+        "sourceSHA256": "ff4c9ea4b2738d632dade6eef12772ee95e0c058de06bd13410c8fb9b4417d0f",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 25
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-metadata-search-revision",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/DatabaseManager+VersionedSkillSearch.swift",
+      "sourceRevision": "git-blob:8c2d6124f068165452c697d5f50b1a51d29f2a61;editorial-body-sha256:f822b9b99b01b36c28a1a453e3175fefd5cee405271be111023651294e389842",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Метаданные полнотекстового поиска с ревизионным курсором",
+      "summary": "Поиск по большой библиотеке должен возвращать ограниченный список метаданных, не все тексты и не устаревшую следующую страницу.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "fts5",
+        "cursor"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Метаданные полнотекстового поиска с ревизионным курсором\n\nПоиск по большой библиотеке должен возвращать ограниченный список метаданных, не все тексты и не устаревшую следующую страницу.\n\n## Метод\nИндексируйте имена, краткие описания, теги и стек отдельно от полноразмерных текстов. Запрос разбирайте на ограниченные буквальные термины, точные фильтры передавайте параметрами. Для результатов с оценкой фиксируйте устойчивый вторичный порядок, для обычного просмотра используйте ключ текущей редакции. Курсор включает параметры запроса, поколение соединения и ревизию каталога; измененная ревизия требует нового поиска.\n\n## Ограничения и компромиссы\nLIMIT ограничивает возвращаемые строки, но не обязательно стоимость ранжирования: распространенный термин может пройти большое множество индексных совпадений. Измеряйте редкие и частые запросы раздельно. Историческую конкретную версию находите по точному ключу объекта и версии, не меняя текущего указателя.\n\n## Типичный отказ\nВыдача всех документов ради построения списка расходует память и может передать нерелевантный текст. При сортировке только по оценке равные результаты могут меняться между страницами. Курсор старой ревизии приводит к дубликатам или пропускам.\n\n## Предлагаемая локальная проверка\nСоздать большой синтетический каталог с редким и общим термином, сравнить планы и число возвращенных строк, запретив SQL чтение тяжелой колонки при поиске. Изменить указатель одной редакции и проверить отказ старого курсора. Точным ключом открыть метаданные старой версии отдельно.\n\n## Источник и границы\nDatabaseManager+VersionedSkillSearch использует current-head FTS, BINARY-фильтры, ограниченные результаты и ревизионные курсоры; конкретные скорости зависят от синтетического набора.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/DatabaseManager+VersionedSkillSearch.swift, Git blob 8c2d6124f068165452c697d5f50b1a51d29f2a61. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "f822b9b99b01b36c28a1a453e3175fefd5cee405271be111023651294e389842"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/DatabaseManager+VersionedSkillSearch.swift",
+        "sourceBlob": "8c2d6124f068165452c697d5f50b1a51d29f2a61",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "DatabaseManager+VersionedSkillSearch использует current-head FTS, BINARY-фильтры, ограниченные результаты и ревизионные курсоры; конкретные скорости зависят от синтетического набора.",
+        "runtimeVerification": null,
+        "sourceSHA256": "093bba2293c04cffcf130e544c15d350aa79712d0569dc817880f4c18d5388f7",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 27
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-selected-blob-digest-read",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/DatabaseManager+VersionedSkillEditionRead.swift",
+      "sourceRevision": "git-blob:632865ce7da5991338b11542ab9d962c55e9fac9;editorial-body-sha256:9951e5bb6e17f7c23fd07d31a996c2eea9b0cfb3f9de87119c86e8e780dcde5c",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Чтение выбранного содержимого по точной идентичности и хешу",
+      "summary": "Разрешайте материализацию тяжелого BLOB только для явно выбранной сохраненной редакции.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "digest",
+        "blob"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Чтение выбранного содержимого по точной идентичности и хешу\n\nРазрешайте материализацию тяжелого BLOB только для явно выбранной сохраненной редакции.\n\n## Метод\nИз метаданных выбранной записи возьмите ее устойчивый ID, ID владельца, версию и ожидаемый хеш. В одном чтении проверьте точную идентичность, допустимый размер BLOB и существование связанных метаданных. Только для этого ключа загрузите ограниченные байты, пересчитайте хеш и проверьте строгое декодирование. Если источник отсутствует или хеш отличается, верните недоступность; не подменяйте тело последним доступным вариантом.\n\n## Ограничения и компромиссы\nХеш подтверждает совпадение байтов с заявленной идентичностью, но не право использования, правдивость или совместимость текста. Известный допустимый размер предварительно проверяется на уровне SQL; после материализации нужна повторная проверка размера. Метаданные списка не должны считаться уже проверенным телом.\n\n## Типичный отказ\nВыбор архивной записи не должен автоматически заменяться текущей версией. BLOB с поврежденными байтами не следует показывать как замененные символы, поскольку это другой текст. Отсутствие сведений о разрешении использования нельзя трактовать как доказанную лицензию.\n\n## Предлагаемая локальная проверка\nСоздать две синтетические версии, выбрать старую и проверить байты и хеш. Подать неверный хеш, чужой ID и искусственно несоответствующий BLOB — все три не возвращают тело. Инструментация списка отдельно подтверждает, что текст читается лишь при таком явном выборе.\n\n## Источник и границы\nDatabaseManager+VersionedSkillEditionRead ограничивает выбранное тело, проверяет SHA-256 и строгий UTF8, возвращая инертное локальное содержимое; никаких внешних обращений.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/DatabaseManager+VersionedSkillEditionRead.swift, Git blob 632865ce7da5991338b11542ab9d962c55e9fac9. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "9951e5bb6e17f7c23fd07d31a996c2eea9b0cfb3f9de87119c86e8e780dcde5c"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/DatabaseManager+VersionedSkillEditionRead.swift",
+        "sourceBlob": "632865ce7da5991338b11542ab9d962c55e9fac9",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "DatabaseManager+VersionedSkillEditionRead ограничивает выбранное тело, проверяет SHA-256 и строгий UTF8, возвращая инертное локальное содержимое; никаких внешних обращений.",
+        "runtimeVerification": null,
+        "sourceSHA256": "4d66f32a35fc53be2f8fd5de0611724f46694c10d6b22c79a86f91dd648bebfd",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 28
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-recorded-verification-fact",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/DatabaseManager+VersionedSkillVerification.swift",
+      "sourceRevision": "git-blob:c63373d6a0452dd4ea404fcf55a6ad8860b9411b;editorial-body-sha256:9363776cfa27f86af4cd4a9025e4803fa217115d261b42d9de9135278f5825fb",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Запись результата проверки как отдельного факта конкретной версии",
+      "summary": "Сведения о проверке должны быть привязаны к точным байтам, а не переноситься между версиями по одному имени.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "evidence",
+        "versioning"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Запись результата проверки как отдельного факта конкретной версии\n\nСведения о проверке должны быть привязаны к точным байтам, а не переноситься между версиями по одному имени.\n\n## Метод\nОпределите отдельную запись проверки: какая редакция и какой хеш, вид выполненной проверки, окружение, наблюдаемое время, фактический исход и описание. При добавлении подтверждайте только принадлежность выбранной сохраненной версии; повтор точной записи не создает новый факт. Не смешивайте заявленные требования или успешный импорт с результатом проверки. Отдельный исход «неопределенно» полезен при недостаточных данных.\n\n## Ограничения и компромиссы\nФакт проверки историчен. Успех конкретного теста не гарантирует всех сценариев, а ошибка может зависеть от окружения. Дополнительные записи должны иметь собственную дату, а не менять первоначальную редакцию. Хеш подтверждает принадлежность наблюдения к байтам, не независимую истинность самого сообщения.\n\n## Типичный отказ\nЗапись результата на уровень общего имени автоматически приписывает успех будущей редакции. Пустой список проверок нельзя превращать в «не прошло» или «прошло». Запись без подтвержденного наблюдаемого результата не должна получать состояние успеха.\n\n## Предлагаемая локальная проверка\nВ scratch создать две редакции одного материала и записать наблюдение только для первой. Повтор идентичного факта оставляет число записей прежним; попытка связать факт с другим хешем не проходит. Выдача второй редакции не содержит проверку первой. Добавить синтетический неопределенный факт, не подменяя его успехом.\n\n## Источник и границы\nDatabaseManager+VersionedSkillVerification записывает supplied observation для точной редакции/хеша после проверки сохраненных байтов. Само добавление строки не выполняет тест и не удостоверяет совместимость.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/DatabaseManager+VersionedSkillVerification.swift, Git blob c63373d6a0452dd4ea404fcf55a6ad8860b9411b. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "9363776cfa27f86af4cd4a9025e4803fa217115d261b42d9de9135278f5825fb"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/DatabaseManager+VersionedSkillVerification.swift",
+        "sourceBlob": "c63373d6a0452dd4ea404fcf55a6ad8860b9411b",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "DatabaseManager+VersionedSkillVerification записывает supplied observation для точной редакции/хеша после проверки сохраненных байтов. Само добавление строки не выполняет тест и не удостоверяет совместимость.",
+        "runtimeVerification": null,
+        "sourceSHA256": "9a657248881e8cb9795d3ca6908698137d8e477992e6ec1daf14ea987394bf50",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 29
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-revision-trigger-atomicity",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/VersionedSkillCatalogSchema.swift",
+      "sourceRevision": "git-blob:1b583b06049026799a373afd8195859baebfea6e;editorial-body-sha256:e784314ab26a109880e9c299b148069daf69daa4fd4f8af820594de7367e1eee",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Транзакционная ревизия производной проекции",
+      "summary": "Ревизия списка должна изменяться атомарно с теми записями, от которых зависит его текущее представление.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "revision",
+        "triggers"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Транзакционная ревизия производной проекции\n\nРевизия списка должна изменяться атомарно с теми записями, от которых зависит его текущее представление.\n\n## Метод\nОпределите небольшой счетчик ревизии для каталога, принадлежащий той же базе. Изменение видимого указателя, добавление редакции или отдельного наблюдаемого факта должно менять счетчик внутри той же транзакции. Изменение указателя одновременно поддерживает FTS-проекцию, чтобы читатель не видел новый ключ со старым индексом. Повтор точной записи, который ничего не изменяет, не увеличивает ревизию. Стартовая проверка читает структуру, не создает выдуманных содержательных записей.\n\n## Ограничения и компромиссы\nЕдиный счетчик консервативно инвалидирует даже некоторые неизмененные страницы. Это простой способ не смешивать снимки; при необходимости можно разделить ревизии по независимым областям. Триггер должен иметь ограниченную ответственность и не вызывать сетевую работу или тяжелый расчет. Переполнение счетчика — явная ошибка, не переход к неточному типу.\n\n## Типичный отказ\nЕсли ревизия изменяется после commit отдельным вызовом, между операциями читатель может принять устаревший курсор. Если триггер срабатывает при idempotent no-op, кэш и курсоры инвалидируются без необходимости. Миграция, создавшая пустое хранилище, не означает импорт записей.\n\n## Предлагаемая локальная проверка\nНа synthetic каталоге проверить состояние до/после добавления редакции, изменения текущего указателя и повторной записи того же указателя. Каждое реальное изменение дает ожидаемое изменение ревизии и индексной выдачи, no-op — нет. Искусственный сбой транзакции оставляет и индекс, и ревизию прежними.\n\n## Источник и границы\nVersionedSkillCatalogSchema показывает атомарную v11 схему с current metadata FTS и revision triggers для каталога; это локальный state consistency pattern.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/VersionedSkillCatalogSchema.swift, Git blob 1b583b06049026799a373afd8195859baebfea6e. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "e784314ab26a109880e9c299b148069daf69daa4fd4f8af820594de7367e1eee"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/VersionedSkillCatalogSchema.swift",
+        "sourceBlob": "1b583b06049026799a373afd8195859baebfea6e",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "VersionedSkillCatalogSchema показывает атомарную v11 схему с current metadata FTS и revision triggers для каталога; это локальный state consistency pattern.",
+        "runtimeVerification": null,
+        "sourceSHA256": "13a8f8eaad719f275932d3429dfbd85e360b22fff8156a96b3e55b38befb2adb",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 30
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-literal-excerpt-after-redaction",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/PassiveStoredMemorySearchQuery.swift",
+      "sourceRevision": "git-blob:54ff31de3f8b96e7edbc11ebd95032fece0eaf9e;editorial-body-sha256:35a271987c96a18ee89e66a36d64efc4b327ff6b1865949397721f5e9f47c6c9",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Литеральный поиск с выдержкой только из допустимо отображаемого текста",
+      "summary": "Результат поиска должен содержать фактическое видимое совпадение, а не скрытый или уже исключенный фрагмент.",
+      "category": "storage",
+      "tags": [
+        "search",
+        "redaction",
+        "preview"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Литеральный поиск с выдержкой только из допустимо отображаемого текста\n\nРезультат поиска должен содержать фактическое видимое совпадение, а не скрытый или уже исключенный фрагмент.\n\n## Метод\nРассматривайте явный поисковый текст как ограниченный литерал, не как шаблон или синтаксис команды. Получив допустимую область текста, сначала примените независимое правило отображения к содержимому, затем ищите совпадение в реально разрешенной к показу версии. Возвращайте компактную выдержку с небольшим контекстом до и после совпадения, отмечая усечение. Литерал и границы посещения сравниваются по точной идентичности.\n\n## Ограничения и компромиссы\nЛитеральный поиск отличается от полнотекстового по словам: он хорош для точных фрагментов, но не обязан нормализовать Unicode, учитывать формы слов или интерпретировать специальные символы. Усечение контекста не должно удалять само совпадение. Отображение видимого фрагмента не доказывает, что просмотрена вся запись.\n\n## Типичный отказ\nЕсли поиск выполняется в исходном скрытом фрагменте, а выдержка построена после исключения этого текста, пользователь увидит ложное совпадение. Нельзя расширять выдачу из-за нераспознанного wildcard. Небезопасный оригинал не должен возвращаться только для объяснения поиска.\n\n## Предлагаемая локальная проверка\nСинтетический текст содержит литерал в конце большого блока, другой литерал только в исключаемом фрагменте и специальный символ в обычном тексте. В выдаче остается реально видимое совпадение и флаг усечения; исключенное совпадение не возвращается. Проверить точное сравнение Unicode и пробелов по выбранному контракту.\n\n## Источник и границы\nPassiveStoredMemorySearchQuery сохраняет bounded literal и строит выдержку из уже редактированного допустимого текста; не выполняет скрытых запросов и не добывает данные.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/PassiveStoredMemorySearchQuery.swift, Git blob 54ff31de3f8b96e7edbc11ebd95032fece0eaf9e. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "35a271987c96a18ee89e66a36d64efc4b327ff6b1865949397721f5e9f47c6c9"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/PassiveStoredMemorySearchQuery.swift",
+        "sourceBlob": "54ff31de3f8b96e7edbc11ebd95032fece0eaf9e",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "PassiveStoredMemorySearchQuery сохраняет bounded literal и строит выдержку из уже редактированного допустимого текста; не выполняет скрытых запросов и не добывает данные.",
+        "runtimeVerification": null,
+        "sourceSHA256": "552273faf05a2e8e0cbed834ba6d5e38bc353b1d8e233363512a470eb497361c",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 33
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-exact-saved-receipt-owner",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/PointTaskDetails+SavedOwner.swift",
+      "sourceRevision": "git-blob:48a93892f5879ca594ccf75261d4960ad91c1f50;editorial-body-sha256:026fc8b991eb926906314a1e70599c04a757ef5ac22bc69f68965fe7edda25af",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Сопоставление сохраненной квитанции с точной записью и исходным событием",
+      "summary": "Исторические метаданные нельзя передавать другой записи по совпадению одного идентификатора.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "provenance",
+        "identity"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Сопоставление сохраненной квитанции с точной записью и исходным событием\n\nИсторические метаданные нельзя передавать другой записи по совпадению одного идентификатора.\n\n## Метод\nЗадайте составную принадлежность квитанции: точный владелец, ID инициирующей записи, ID связанной записи и исходный момент. При чтении заново подтвердите сохраненную типизированную квитанцию и исходное событие по точным ключам, а содержимое сравните с сохраненным отпечатком. Если две записи претендуют на одну связанную строку, не отдавайте принадлежащие ей дополнительные данные как однозначные. Используйте точные UTF-8 байты для тех полей, где нормализация меняет идентичность.\n\n## Ограничения и компромиссы\nПовторная проверка нескольких метаданных повышает надежность атрибуции, но не доказывает причинность событий, личность исполнителя или корректность результата. Выборка должна быть ограниченной, иначе проверка владения сама станет нагрузкой. Доказанная собственная квитанция может оставаться читаемой даже при неизвестной связи с ответной строкой.\n\n## Типичный отказ\nЕсли отредактированную запись считать исходной только по ID, старые факты могут получить новый смысл. Канонически равные строки Unicode в Swift не всегда означают равные байты SQLite. Соседняя строка с похожим текстом не заменяет отсутствующий источник.\n\n## Предлагаемая локальная проверка\nСоздать две независимые синтетические квитанции и подменить у одной только связанный ID или текущий текст. Сохраненная исходная версия читается только с точным набором полей; подмена и неоднозначный ответ отказываются от атрибуции. Проверить byte-distinct Unicode и отсутствие чтения лишнего тела.\n\n## Источник и границы\nPointTaskDetails+SavedOwner проверяет собственную исходную строку, typed snapshot/event, точный связанный ответ и бинарную идентичность. Это пассивный audit pattern, не действие по чужому источнику.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/PointTaskDetails+SavedOwner.swift, Git blob 48a93892f5879ca594ccf75261d4960ad91c1f50. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "026fc8b991eb926906314a1e70599c04a757ef5ac22bc69f68965fe7edda25af"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/PointTaskDetails+SavedOwner.swift",
+        "sourceBlob": "48a93892f5879ca594ccf75261d4960ad91c1f50",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "PointTaskDetails+SavedOwner проверяет собственную исходную строку, typed snapshot/event, точный связанный ответ и бинарную идентичность. Это пассивный audit pattern, не действие по чужому источнику.",
+        "runtimeVerification": null,
+        "sourceSHA256": "d8c0e98f922ca150ab45240a4240f6f1ab0188280d71443f002c323eb858588b",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 34
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-scoped-audit-before-cap",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/DatabaseManager+PassiveRequestFileJournal.swift",
+      "sourceRevision": "git-blob:1994908b59124e79e07afbfebb62909726ef0c9e;editorial-body-sha256:25d14eb6401e65d68c145c093154e162ad1eca890ef641d63352a0a768689464",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Фильтрация журнала по точному источнику до ограничения выдачи",
+      "summary": "Собственные события выбранной записи должны отбираться до применения общего лимита журнала.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "audit",
+        "pagination"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Фильтрация журнала по точному источнику до ограничения выдачи\n\nСобственные события выбранной записи должны отбираться до применения общего лимита журнала.\n\n## Метод\nСначала докажите точную принадлежность выбранного источника и разрешенной области. SQL выбирает кандидатов с этим источником и владельцем, не обычный глобальный последний список. Затем проверяйте каждый bounded кандидат строгим парсером и возвращайте не больше заданного числа достоверных записей. Отдельно различайте действительно существующие более ранние записи и неполноту из-за невалидных кандидатов либо исчерпанного бюджета.\n\n## Ограничения и компромиссы\nСложный источник может не иметь надежной связи; в этом случае выдавать пустой доказанный результат нельзя. Дополнительный бюджет проверки кандидатов делает обработку предсказуемой, но может привести к честной отметке неполноты. Записанное событие — свидетельство сохраненной записи, не подтверждение фактического внешнего результата.\n\n## Типичный отказ\nЕсли взять последние 50 глобальных записей, а потом фильтровать выбранную квитанцию, 51 чужая более новая строка вытесняет собственное событие. Если засчитать невалидного кандидата к достоверным строкам, пользователь увидит ложные сведения о полноте.\n\n## Предлагаемая локальная проверка\nВ изолированном журнале разместить одну более раннюю запись выбранного источника и более 50 посторонних новых. Выборка сохраняет собственную запись. Добавить неоднозначные и поврежденные кандидаты, проверить честную отметку пропуска/предшествующих событий, отсутствие выдачи чужой записи.\n\n## Источник и границы\nDatabaseManager+PassiveRequestFileJournal фильтрует exact source до капа, ограничивает число проверяемых кандидатов и возвращает только подтвержденные пассивные сведения.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/DatabaseManager+PassiveRequestFileJournal.swift, Git blob 1994908b59124e79e07afbfebb62909726ef0c9e. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "25d14eb6401e65d68c145c093154e162ad1eca890ef641d63352a0a768689464"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/DatabaseManager+PassiveRequestFileJournal.swift",
+        "sourceBlob": "1994908b59124e79e07afbfebb62909726ef0c9e",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "DatabaseManager+PassiveRequestFileJournal фильтрует exact source до капа, ограничивает число проверяемых кандидатов и возвращает только подтвержденные пассивные сведения.",
+        "runtimeVerification": null,
+        "sourceSHA256": "fd9e192d3b418b023e91e3e6788661d2ff732e37a0349f4bddef1616156a04c1",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 35
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-timestamp-precision-order",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/PassiveRecordedChronology.swift",
+      "sourceRevision": "git-blob:40fcd7286eb4c7e7b72ffba5f1a15629485308fe;editorial-body-sha256:00ead641626babfd1f33777d848ff88afc42a1531478422dcf0a6b1e7984771a",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Хронология неодинаковой точности без выдуманной причинности",
+      "summary": "При объединении событий сохраняйте исходную точность времени и различайте сортировку от доказательства очередности.",
+      "category": "storage",
+      "tags": [
+        "timeline",
+        "timestamp",
+        "provenance"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Хронология неодинаковой точности без выдуманной причинности\n\nПри объединении событий сохраняйте исходную точность времени и различайте сортировку от доказательства очередности.\n\n## Метод\nПриведите валидные даты разных источников к одному отображаемому UTC-формату, не добавляя неизвестные дробные секунды. Если более точные исходные моменты доступны обоим сопоставляемым событиям, учитывайте их при сортировке. При той же видимой секунде и разной точности оставляйте устойчивый порядок представления без утверждения причинной связи. События с неизвестной датой помещаются отдельно, а не получают текущее время.\n\n## Ограничения и компромиссы\nХронологическая проекция удобна для навигации, но даже идеально отсортированные отметки не гарантируют синхронность часов разных систем. Стабильное отображение равных ключей — технический порядок, не доказательство того, кто сделал что первым. Не скрывайте ограниченность или пропуски исходного списка.\n\n## Типичный отказ\nПридуманные миллисекунды для записи с секундной точностью могут поменять видимую последовательность и выдать ложный вывод. Если положить неизвестное время в конец как сегодняшнее, изменяется исторический смысл.\n\n## Предлагаемая локальная проверка\nСинтетические записи: две с точной долей одной секунды, одна только с секундой, одна без даты. Проверить порядок двух точных моментов, отсутствие вымышленной доли у третьей и отдельно представленную неизвестную дату. Отображаемый статус неопределенности сохраняется.\n\n## Источник и границы\nPassiveRecordedChronology объединяет уже зафиксированные локальные временные метки, сравнивает точные моменты только там, где они имеются, и выделяет undated events.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/Sources/Storage/PassiveRecordedChronology.swift, Git blob 40fcd7286eb4c7e7b72ffba5f1a15629485308fe. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "00ead641626babfd1f33777d848ff88afc42a1531478422dcf0a6b1e7984771a"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/Sources/Storage/PassiveRecordedChronology.swift",
+        "sourceBlob": "40fcd7286eb4c7e7b72ffba5f1a15629485308fe",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "PassiveRecordedChronology объединяет уже зафиксированные локальные временные метки, сравнивает точные моменты только там, где они имеются, и выделяет undated events.",
+        "runtimeVerification": null,
+        "sourceSHA256": "3fa45d1d16414db1721193943273978c68a74ef893511988741c7eba58a28675",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 36
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-index-read-write-benchmark",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/StorageTests/PassiveLatestTenAnchorIndexCostTests.swift",
+      "sourceRevision": "git-blob:a8d0b29a7877c4024944f47a8cbc4c34578eaec9;editorial-body-sha256:3a7f45cdd27bbf8e0635e48116f53a671157edbd64437c8f97c3d3a87bd990f3",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Измерение стоимости индекса на чтениях, вставках и обновлениях",
+      "summary": "Решение об индексе должно опираться на эквивалентные фикстуры, а не только на ускорение одного SELECT.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "benchmark",
+        "index"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Измерение стоимости индекса на чтениях, вставках и обновлениях\n\nРешение об индексе должно опираться на эквивалентные фикстуры, а не только на ускорение одного SELECT.\n\n## Метод\nДля сравнения двух схем создайте приватные синтетические базы с одинаковыми строками, распределением ролей, запросами и порядком действий. Единственное отличие — выбранный индекс. Измеряйте отдельно время построения, страницы данных, вставки, обновления и целевое чтение. Для снижения системного шума чередуйте порядок запуска, а счет выполняемых SQLite VM-инструкций собирайте отдельно от измерения времени. Сравнивайте идентичность результатов обеих схем.\n\n## Ограничения и компромиссы\nИндекс, который ускоряет выборку последней группы, может увеличивать запись и размер SQLite. Метрика выделенных используемых страниц не равна размеру основного файла, WAL или оперативной памяти. Небольшие синтетические данные и одна машина не дают гарантии производственного времени.\n\n## Типичный отказ\nЕсли сравниваемые фикстуры имеют разный контент или второй запуск получает прогретый кэш без компенсации, результат будет смещен. Инструментирование времени и трассировки в одном измерении может смешать накладные расходы наблюдателя с эффектом индекса.\n\n## Предлагаемая локальная проверка\nНа нескольких размерах synthetic SQLite получить одинаковые ID и порядок для indexed/plain. Отдельно записать relative page bytes, VM steps insert/update/select и временные прогоны. Решение о введении индекса принимается по конкретной целевой нагрузке, а не по одному красивому числу.\n\n## Источник и границы\nPassiveLatestTenAnchorIndexCostTests моделирует matched fixtures и измерения page bytes/VM steps/время на искусственных данных. Справка описывает методику, не утверждает, что эти замеры уже выполнены здесь.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/StorageTests/PassiveLatestTenAnchorIndexCostTests.swift, Git blob a8d0b29a7877c4024944f47a8cbc4c34578eaec9. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "3a7f45cdd27bbf8e0635e48116f53a671157edbd64437c8f97c3d3a87bd990f3"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/StorageTests/PassiveLatestTenAnchorIndexCostTests.swift",
+        "sourceBlob": "a8d0b29a7877c4024944f47a8cbc4c34578eaec9",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "PassiveLatestTenAnchorIndexCostTests моделирует matched fixtures и измерения page bytes/VM steps/время на искусственных данных. Справка описывает методику, не утверждает, что эти замеры уже выполнены здесь.",
+        "runtimeVerification": null,
+        "sourceSHA256": "d548b8a30ae06f40c1e2d425f66c6ee3c30c12b481555ef3c92a072288dcb3b2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 37
+        }
+      }
+    },
+    {
+      "guideID": "manual-storage-reference-parallel-read-snapshot-oracle",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/StorageTests/LocalHistoryParallelReadProbeTests.swift",
+      "sourceRevision": "git-blob:926e1cfb074f9daf1f2840a242a2ad53b2ef6429;editorial-body-sha256:a049e13086f85d91a87f1ce550c1b667ab6cce7de95c608cf82307765770e7e0",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Проверка параллельного чтения одного SQLite-снимка по последовательному эталону",
+      "summary": "Параллельность оценивайте на тех же байтах и те же результаты, сохраняя детерминированный порядок.",
+      "category": "storage",
+      "tags": [
+        "sqlite",
+        "parallel-read",
+        "benchmark"
+      ],
+      "stack": [
+        "swift",
+        "sqlite",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Проверка параллельного чтения одного SQLite-снимка по последовательному эталону\n\nПараллельность оценивайте на тех же байтах и те же результаты, сохраняя детерминированный порядок.\n\n## Метод\nСформируйте закрытую synthetic копию со стабильным набором строк и частей. Откройте ограниченное число отдельных read-only соединений, разделите запрашиваемый диапазон на независимые непересекающиеся группы с явным порядковым номером. После параллельного чтения объедините результаты по этим номерам и точно сравните с заранее полученным последовательным эталоном, включая идентификаторы, роли и порядок частей. Учитывайте установку соединений отдельно от времени чтения.\n\n## Ограничения и компромиссы\nОдин общий SQLite handle не становится быстрее только из-за запуска множества задач. Отдельные соединения могут конкурировать за IO и память; число потоков выбирается по целевой нагрузке. Измерение с восьмью читателями само по себе не доказывает преимущество перед другой архитектурой. При обычном изменяемом файле надо отдельно определить согласованный снимок и границы чтений.\n\n## Типичный отказ\nЕсли состав результата зависит от порядка завершения задач, параллельная сборка меняет сохраненную последовательность. Пересекающиеся диапазоны дают дубли, а пропущенная часть — незаметную потерю. Изменение исходной копии во время теста разрушает сравнимость.\n\n## Предлагаемая локальная проверка\nНа неизменной локальной тестовой копии сравнить все полученные строки и части с oracle, проверить отсутствие дублирования и сохранность байтов копии до и после. Отдельно записать время установки и warm read, объем и число частей. Тест не требует доступа к пользовательскому профилю или реальной истории.\n\n## Источник и границы\nLocalHistoryParallelReadProbeTests строит synthetic snapshot, отдельные readonly-соединения и сравнивает eight-reader result с последовательным эталоном. Это описание экспериментального метода, не подтверждение ускорения в текущем приложении.\nПервичный источник: visawestern/myCoder @ 82ee79ce4f36ab321f22e3016d8048ab99ec1f6e, myCoder/StorageTests/LocalHistoryParallelReadProbeTests.swift, Git blob 926e1cfb074f9daf1f2840a242a2ad53b2ef6429. Справка написана отдельно на основе локально прочитанного implementation snapshot под MIT. Приведенная проверка — предлагаемый план для синтетических данных, ее фактическое выполнение и универсальная совместимость не подтверждаются.",
+        "expectedSHA256": "a049e13086f85d91a87f1ce550c1b667ab6cce7de95c608cf82307765770e7e0"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "82ee79ce4f36ab321f22e3016d8048ab99ec1f6e",
+        "path": "myCoder/StorageTests/LocalHistoryParallelReadProbeTests.swift",
+        "sourceBlob": "926e1cfb074f9daf1f2840a242a2ad53b2ef6429",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "LocalHistoryParallelReadProbeTests строит synthetic snapshot, отдельные readonly-соединения и сравнивает eight-reader result с последовательным эталоном. Это описание экспериментального метода, не подтверждение ускорения в текущем приложении.",
+        "runtimeVerification": null,
+        "sourceSHA256": "304c4af836d1928f581de52303722439225e4f063267483e2dbaebd895fc3c46",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent static source-by-source review of the pinned implementation and MIT notice, exact candidate body digest, meaningful local engineering method, tradeoffs, failure case, and synthetic acceptance; not executed or runtime-verified.",
+          "sourceCandidateManifestBlob": "bfe133cce4f068756d52d0f5d629252904f831b9",
+          "sourceCandidateManifestSHA256": "2dc78c14f345b183d904b0d32e498842a1bc901b746c84c19fa3e01e381146ab",
+          "sourceCandidateIndex": 38
+        }
+      }
+    }
+  ]
+}

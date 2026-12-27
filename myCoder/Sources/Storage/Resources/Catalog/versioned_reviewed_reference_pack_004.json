@@ -1,0 +1,1121 @@
+{
+  "format": "mycoder-reviewed-reference-pack-v1",
+  "packID": "reviewed-reference-pack-004",
+  "approvalState": "independently-reviewed",
+  "scope": "Seventeen revised Russian local engineering guides independently accepted after specific prior HOLD feedback. Body bytes unchanged from reviewed candidate; upstream source/license and original author/version uncertainty retained, local editor named, no active skill, runtime execution, tools or compatibility proof.",
+  "logicalGuideCount": 17,
+  "editionCount": 17,
+  "editions": [
+    {
+      "guideID": "reference-awesome-copilot-csharp-docs",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:github/awesome-copilot",
+      "sourceLocator": "skills/csharp-docs/SKILL.md",
+      "sourceRevision": "git-blob:6c673064bec2251911e563b05536f6e89cc5c0ca;editorial-body-sha256:be95109ac5c38491faf83518640e3d6ad7ee2f8d8a8e8b79a8a8f8ed6167eb3b",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "C# XML-документация публичного API",
+      "summary": "XML-комментарии публичного API C#: смысл параметров, значения по умолчанию, исключения и наследование.",
+      "category": "Документация",
+      "tags": [
+        "api-docs",
+        "xml-comments",
+        "exceptions"
+      ],
+      "stack": [
+        "csharp",
+        "dotnet"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# C# XML-документация публичного API\n\nXML-комментарии публичного API C#: смысл параметров, значения по умолчанию, исключения и наследование.\n\n## Область применения\n\nДокументирование подходит для публичных типов, методов, конструкторов и свойств. Краткое описание объясняет действие или смысл значения без повторения сигнатуры. Более длинные замечания описывают поведение, предусловия и случаи, необходимые вызывающей стороне.\n\n## Рабочий метод\n\n1. Сначала составляется таблица публичной сигнатуры: параметры и их точные имена, типовые параметры, возвращаемое значение, реально возникшие ошибки. `<summary>` отвечает на вопрос «что делает член?», `<param name=\"...\">` — на смысл каждого входа и известное ограничение, `<typeparam>` — на ограничения типа; `<returns>` нужен, если есть результат, а не для `void`.\n\n2. Для `bool` описание результата различает обе ветви. `<exception cref=\"...\">` относится только к установленному контракту исключения и условию его возникновения; `<see cref=\"...\"/>`, `<paramref>` и `<typeparamref>` используют разрешаемые символы и точное написание. `<inheritdoc/>` у переопределения уместен, если базовый контракт сохранён; при дополнительном ограничении требуется отдельное объяснение, а не наследование неверного обещания.\n\n3. Учитывается существующая конфигурация генерации XML-документации. В локальном fixture `ContainsAt(index)` документированы отрицательная и превышающая границу позиция отдельно от нормального `false`; в отчёте различаются ошибка недостающего `name`, неразрешённый `cref` и ложное фактическое обещание. Первые две обнаружимы компилятором/генератором, последняя — проверкой поведения. Отсутствие предупреждений не равно верному контракту.\n\n## Проверяемые ограничения и критерии\n\nДля каждой перегрузки сверяются имена параметров, возвращаемое значение, изменение состояния, исключения и различия с базовым контрактом. Ссылки на символы и языковые литералы должны корректно разрешаться средствами проекта. Пример использования отдельно помечается как иллюстрация, а не протестированное выполнение.\n\n## Синтетический пример\n\nВ искусственном классе с булевым методом и необязательным параметром описание различает оба результата, объясняет значение по умолчанию и условие реально выбрасываемого исключения. Проверка компиляции документации должна обнаружить ошибочное имя параметра; наличие тега само по себе не доказывает верность текста.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника `github/awesome-copilot`, commit `72b50b3a8e3730d0d4f715cb8202740894414f74`, путь `skills/csharp-docs/SKILL.md`, blob `6c673064bec2251911e563b05536f6e89cc5c0ca`. Исходная версия и имя автора отдельного материала не указаны в проверенных метаданных; не приписаны. Источник не исполнялся, примеры или сопутствующие файлы не переносились. Эта редакция описывает только локальную безопасную часть темы; приведённый fixture предложен для проверки, не выполнен. Фактическая совместимость, независимые тесты и поддерживаемый диапазон остаются неизвестными.\n",
+        "expectedSHA256": "be95109ac5c38491faf83518640e3d6ad7ee2f8d8a8e8b79a8a8f8ed6167eb3b"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "github/awesome-copilot",
+        "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+        "path": "skills/csharp-docs/SKILL.md",
+        "sourceBlob": "6c673064bec2251911e563b05536f6e89cc5c0ca",
+        "licensePath": "LICENSE",
+        "licenseBlob": "89bc5e962c9944cdb050887062afdaaf89be504a",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Only benign local engineering concepts paraphrased from the actual pinned main text; no external workflows, commands, scripts, credential access, permissions, tools or sidecar files imported.",
+        "runtimeVerification": null,
+        "sourceSHA256": "ddcc59c5f0320af04a59ba090b8e6490ce537aad2d8b2667fdf386686d037826",
+        "licenseSHA256": "e32449d23085399adc1222f7a17408b730550258e51627c153cb108ca9955823",
+        "editorialRevisionStatus": "independently-reviewed",
+        "previousCandidate": {
+          "manifestBlob": "852cb91d670cf996e0fc3f49e5926aecc4e71506",
+          "manifestSHA256": "5b9d8b6889052cc7a0de01f8faa19fba1ad10ecc209e5435551d7ed3ea050d67",
+          "index": 1,
+          "bodySHA256": "234cb0e2b40abb0bf8ef8d836e0842ce051f056653500712e6f096ff986e7eb7"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent second read-only editorial and source/rights review of all 17 revised guides, actual pinned source and SHA256, original local methods, specific API/edge cases, synthetic acceptance criteria and no unsafe active instructions. No runtime execution or compatibility proof.",
+          "sourceCandidateManifestBlob": "462a241399928aba435a4f41edcd54b8f6c8416f",
+          "sourceCandidateManifestSHA256": "2a846d332586b03fe2ea375d2a3e758849b72e8777ec6d5b665f538dedc0ae23",
+          "sourceCandidateIndex": 1,
+          "reviewReceiptBlob": "7003f4d4a602a36db7ee5cd064f38aac44573ff0",
+          "reviewReceiptSHA256": "91d55faada5bd78294cd8676e2837badadfa535e8434843677653373818e99be",
+          "reviewReceiptIndex": 0
+        }
+      }
+    },
+    {
+      "guideID": "reference-awesome-copilot-java-docs",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:github/awesome-copilot",
+      "sourceLocator": "skills/java-docs/SKILL.md",
+      "sourceRevision": "git-blob:a351277d52923db53d911787abd47d1a198f8d73;editorial-body-sha256:5be1f90fb225350db64f6c0290f1ae6e693b095b45353e86a2bc32737bc5ca90",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Javadoc с проверяемым контрактом и версией JDK",
+      "summary": "Javadoc на основе поведения кода с выбором формата, совместимого с конкретным JDK.",
+      "category": "Документация",
+      "tags": [
+        "api-docs",
+        "version-aware",
+        "documentation"
+      ],
+      "stack": [
+        "java",
+        "javadoc"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Javadoc с проверяемым контрактом и версией JDK\n\nJavadoc на основе поведения кода с выбором формата, совместимого с конкретным JDK.\n\n## Область применения\n\nОбзор предназначен для Java API, где документация входит в контракт. Описание аргументов, результата, nullability и исключений должно соответствовать проверенному поведению, а не предположениям. Формат тегов зависит от фактического компилятора документации и существующего стиля проекта.\n\n## Рабочий метод\n\n1. По фактической сигнатуре заполнить `@param` для аргументов и параметров типа, `@return` — для метода с результатом (смысл возвращаемого значения), не для `void`. `@throws` связывает проверяемый сценарий отказа с типом исключения, `@since` использует существующую историю выпуска, а не дату текущего редактирования. `{@link Type#member}` сверяется с действующим символом; у deprecated API смысл замены совпадает с аннотацией `@Deprecated`.\n\n2. Выбор формы зависит от фактического JDK документации, который может отличаться от runtime. Для старых проектов допустим `/** ... */` и `{@code ...}` внутри `pre`. С JDK 18 возможен `{@snippet ...}`; само построение Javadoc не компилирует фрагмент, поэтому его отдельная тестовая исходная единица нужна для доказательства. Markdown-комментарии `///` и ссылки вида `[Type#member]` требуют JDK 23+ (и принятого проектного стиля); не следует переписывать старую документацию из-за одного нового комментария.\n\n3. В локальной проверке `parseAmount(text)` включает положительный пример, отказ пустого текста, описание стабильного исключения и отсутствующего `@since`. Отдельно фиксируются фактический JDK генерации и результаты проверки ссылок/HTML, отдельно — тест семантики суммы. Если toolchain не известен, сохраняется существующий формат комментариев, версия не заявляется.\n\n## Проверяемые ограничения и критерии\n\nСтабильный старый формат комментариев годится для предыдущих JDK; более новые возможности, такие как snippet-теги или Markdown-комментарии, требуют проверки точной поддержки в проекте. Ссылки и параметры проверяются генератором документации, а кодовые примеры отдельно компилируются и тестируются. Версия появления API не выводится из текущей даты.\n\n## Синтетический пример\n\nВ локальном примере метод преобразует строку и отклоняет неверный ввод. Документируется именно установленное тестами поведение; неверная ссылка или устаревшая сигнатура должна быть заметна при проверке. Отсутствие проверки нескольких JDK не позволяет заявлять совместимость со всеми.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника `github/awesome-copilot`, commit `72b50b3a8e3730d0d4f715cb8202740894414f74`, путь `skills/java-docs/SKILL.md`, blob `a351277d52923db53d911787abd47d1a198f8d73`. Исходная версия и имя автора отдельного материала не указаны в проверенных метаданных; не приписаны. Источник не исполнялся, примеры или сопутствующие файлы не переносились. Эта редакция описывает только локальную безопасную часть темы; приведённый fixture предложен для проверки, не выполнен. Фактическая совместимость, независимые тесты и поддерживаемый диапазон остаются неизвестными.\n",
+        "expectedSHA256": "5be1f90fb225350db64f6c0290f1ae6e693b095b45353e86a2bc32737bc5ca90"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "github/awesome-copilot",
+        "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+        "path": "skills/java-docs/SKILL.md",
+        "sourceBlob": "a351277d52923db53d911787abd47d1a198f8d73",
+        "licensePath": "LICENSE",
+        "licenseBlob": "89bc5e962c9944cdb050887062afdaaf89be504a",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Only benign local engineering concepts paraphrased from the actual pinned main text; no external workflows, commands, scripts, credential access, permissions, tools or sidecar files imported.",
+        "runtimeVerification": null,
+        "sourceSHA256": "efc6ef95b4af71c8cf1a4f127c06e9f260e314dda81ba1862f140eef09956cec",
+        "licenseSHA256": "e32449d23085399adc1222f7a17408b730550258e51627c153cb108ca9955823",
+        "editorialRevisionStatus": "independently-reviewed",
+        "previousCandidate": {
+          "manifestBlob": "852cb91d670cf996e0fc3f49e5926aecc4e71506",
+          "manifestSHA256": "5b9d8b6889052cc7a0de01f8faa19fba1ad10ecc209e5435551d7ed3ea050d67",
+          "index": 2,
+          "bodySHA256": "05aabe888cfcd382b3ecb202d870cc1a9ea961f101839bf63c2387a2b724085d"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent second read-only editorial and source/rights review of all 17 revised guides, actual pinned source and SHA256, original local methods, specific API/edge cases, synthetic acceptance criteria and no unsafe active instructions. No runtime execution or compatibility proof.",
+          "sourceCandidateManifestBlob": "462a241399928aba435a4f41edcd54b8f6c8416f",
+          "sourceCandidateManifestSHA256": "2a846d332586b03fe2ea375d2a3e758849b72e8777ec6d5b665f538dedc0ae23",
+          "sourceCandidateIndex": 2,
+          "reviewReceiptBlob": "7003f4d4a602a36db7ee5cd064f38aac44573ff0",
+          "reviewReceiptSHA256": "91d55faada5bd78294cd8676e2837badadfa535e8434843677653373818e99be",
+          "reviewReceiptIndex": 1
+        }
+      }
+    },
+    {
+      "guideID": "reference-awesome-copilot-javascript-typescript-jest",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:github/awesome-copilot",
+      "sourceLocator": "skills/javascript-typescript-jest/SKILL.md",
+      "sourceRevision": "git-blob:9552d7cb7b741148db4639124329fe3eb061354f;editorial-body-sha256:64136ee9b6e3eb6e5f5899c32813ff928ffee226d053f60ada9b7d051631882b",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Jest: изоляция модулей и асинхронных проверок",
+      "summary": "Jest-тесты с детерминированными заглушками, завершёнными Promise и проверкой результата.",
+      "category": "Тестирование",
+      "tags": [
+        "unit-testing",
+        "mocks",
+        "async"
+      ],
+      "stack": [
+        "javascript",
+        "typescript",
+        "jest"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Jest: изоляция модулей и асинхронных проверок\n\nJest-тесты с детерминированными заглушками, завершёнными Promise и проверкой результата.\n\n## Область применения\n\nСправка подходит для локального теста JS/TS-логики с зависимостями. Поведенческий контракт важнее знания внутренних вызовов. Модульная заглушка оправдана для зависимости, которую тест не изучает; частичная заглушка или spy лучше, если важно сохранить часть поведения.\n\n## Рабочий метод\n\n1. Разделить тест на Arrange/Act/Assert: `jest.mock` подходит для замены целого модуля на контролируемую границу, `jest.spyOn(obj, 'method')` — для наблюдения за конкретным методом. Spy по умолчанию может вызвать оригинал, поэтому при изоляции внешний метод заменяется локальным `mockImplementation`/`mockReturnValue` до действия; форма должна соответствовать интерфейсу, а каждый тест получает свою конфигурацию.\n\n2. Для асинхронной границы фактический Promise обязательно возвращается/ожидается. Проверки `expect(p).resolves` и `.rejects` дополняют проверку исхода и аргументов mock: успешный случай должен наблюдать единственный локальный результат, отказ — точное исключение и отсутствие следующего действия. Не применять синхронное `toThrow` к необработанному Promise; ложный зелёный тест возможен без await.\n\n3. Очистка нужна согласно цели: `mockClear`/`jest.clearAllMocks()` удаляет историю наблюдения; `mockReset`/`jest.resetAllMocks()` также сбрасывает заданную реализацию; `mockRestore`/`jest.restoreAllMocks()` возвращает исходное поведение шпионов (произвольная вручную заменённая функция не становится восстановленной автоматически). Изолированный fixture проверяет два теста в разном порядке, включая отказ и success; ни один не использует прежний stub или остаточные вызовы.\n\n## Проверяемые ограничения и критерии\n\nАсинхронный тест должен действительно дождаться результата или отказа; нельзя позволить тесту закончиться раньше Promise. Фиксированные входы и восстановление заглушек между тестами исключают случайное влияние соседних сценариев. Снимок полезен только при небольшом стабильном выводе, не вместо проверки существенных условий.\n\n## Синтетический пример\n\nСинтетический загрузчик получает локальную fake-функцию, которая сначала успешно возвращает данные, затем отклоняет запрос. Отдельные случаи проверяют точный результат, ошибку и число вызовов, а отсутствие последующего вызова при отказе наблюдаемо. Реальный сервис и сетевой запрос не используются.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника `github/awesome-copilot`, commit `72b50b3a8e3730d0d4f715cb8202740894414f74`, путь `skills/javascript-typescript-jest/SKILL.md`, blob `9552d7cb7b741148db4639124329fe3eb061354f`. Исходная версия и имя автора отдельного материала не указаны в проверенных метаданных; не приписаны. Источник не исполнялся, примеры или сопутствующие файлы не переносились. Эта редакция описывает только локальную безопасную часть темы; приведённый fixture предложен для проверки, не выполнен. Фактическая совместимость, независимые тесты и поддерживаемый диапазон остаются неизвестными.\n",
+        "expectedSHA256": "64136ee9b6e3eb6e5f5899c32813ff928ffee226d053f60ada9b7d051631882b"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "github/awesome-copilot",
+        "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+        "path": "skills/javascript-typescript-jest/SKILL.md",
+        "sourceBlob": "9552d7cb7b741148db4639124329fe3eb061354f",
+        "licensePath": "LICENSE",
+        "licenseBlob": "89bc5e962c9944cdb050887062afdaaf89be504a",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Only benign local engineering concepts paraphrased from the actual pinned main text; no external workflows, commands, scripts, credential access, permissions, tools or sidecar files imported.",
+        "runtimeVerification": null,
+        "sourceSHA256": "cb9a552dfe63cae4f310b27067ba28351b59ad17e83a9e1c5ff23c542ce6fdd8",
+        "licenseSHA256": "e32449d23085399adc1222f7a17408b730550258e51627c153cb108ca9955823",
+        "editorialRevisionStatus": "independently-reviewed",
+        "previousCandidate": {
+          "manifestBlob": "852cb91d670cf996e0fc3f49e5926aecc4e71506",
+          "manifestSHA256": "5b9d8b6889052cc7a0de01f8faa19fba1ad10ecc209e5435551d7ed3ea050d67",
+          "index": 5,
+          "bodySHA256": "2c1e8e63d467fb78ee695509998a290bc718a3025d08025ae2dd4173bb71c213"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent second read-only editorial and source/rights review of all 17 revised guides, actual pinned source and SHA256, original local methods, specific API/edge cases, synthetic acceptance criteria and no unsafe active instructions. No runtime execution or compatibility proof.",
+          "sourceCandidateManifestBlob": "462a241399928aba435a4f41edcd54b8f6c8416f",
+          "sourceCandidateManifestSHA256": "2a846d332586b03fe2ea375d2a3e758849b72e8777ec6d5b665f538dedc0ae23",
+          "sourceCandidateIndex": 3,
+          "reviewReceiptBlob": "7003f4d4a602a36db7ee5cd064f38aac44573ff0",
+          "reviewReceiptSHA256": "91d55faada5bd78294cd8676e2837badadfa535e8434843677653373818e99be",
+          "reviewReceiptIndex": 2
+        }
+      }
+    },
+    {
+      "guideID": "reference-awesome-copilot-refactor-method-complexity-reduce",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:github/awesome-copilot",
+      "sourceLocator": "skills/refactor-method-complexity-reduce/SKILL.md",
+      "sourceRevision": "git-blob:46f0700f595686797dcefc0e1c0143a66da2e67d;editorial-body-sha256:be8eb9134e020737a89879b715e2dc8326c7853724f3db02cc29b9b61750b38a",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Снижение когнитивной сложности метода",
+      "summary": "Разбор ветвлений и обязанностей метода с проверкой метрики и поведения.",
+      "category": "Рефакторинг",
+      "tags": [
+        "complexity",
+        "guard-clauses",
+        "helpers"
+      ],
+      "stack": [
+        "csharp",
+        "software-design"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Снижение когнитивной сложности метода\n\nРазбор ветвлений и обязанностей метода с проверкой метрики и поведения.\n\n## Область применения\n\nСправка применяется к заданному методу с наблюдаемой метрикой сложности, не к массовой переписи проекта. Вложенные условия, повторяющиеся валидации и разнородная обработка обычно затрудняют чтение. Выделение helper уместно только если он отражает связную ответственность и упрощает поток данных.\n\n## Рабочий метод\n\n1. Зафиксировать исходную метрику когнитивной сложности с тем же анализатором, версией и конфигурацией, которая используется для приемки. Например, условный исходный показатель 16 и согласованный лимит <=10 — план, не измеренный результат. Сначала перечислить вложенные условия, повторяющиеся ветви и ранние выходы, а также порядок мутаций/исключений.\n\n2. Упростить вложенность guard-ветвью только если отрицательная ветка может завершиться с тем же результатом и тем же порядком эффектов. Связный участок выделить в helper с явными входами и выходом; состояние, которое было изменено до/после вызова, не переносить через значимую границу. Чистому helper не нужен доступ к объекту; несколько связанных результатов допустимы как именованный кортеж/тип, а не скрытый глобальный state. Выбор switch оправдан ясным разбором вариантов, а не механическим сокращением строк.\n\n3. Проверка включает тот же показатель и лимит после изменения плюс поведенческие тесты прежних ветвей, ошибок, повторных вызовов и последовательности эффектов. Если тест старой ветки стал красным, снижение метрики не принято. Снижение числа строк, перенос всей вложенности в один гигантский helper или изменение измерителя вместо кода не является доказательством решения.\n\n## Проверяемые ограничения и критерии\n\nИзмерение метрики до и после проводится одним и тем же способом. Упрощение ветвлений не должно потерять null/empty случаи, типы ошибок или порядок важных эффектов. Новый helper не должен переносить состояние в общий mutable-объект только для сокращения параметров.\n\n## Синтетический пример\n\nВ синтетической функции классификации входа есть три вложенных проверки. Граничные значения, пустой ввод и неизвестный тип сохраняют точные результаты; проверка метрики отдельно подтверждает снижение сложности. Нет смысла улучшать показатель за счёт удаления существенной проверки.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника `github/awesome-copilot`, commit `72b50b3a8e3730d0d4f715cb8202740894414f74`, путь `skills/refactor-method-complexity-reduce/SKILL.md`, blob `46f0700f595686797dcefc0e1c0143a66da2e67d`. Исходная версия и имя автора отдельного материала не указаны в проверенных метаданных; не приписаны. Источник не исполнялся, примеры или сопутствующие файлы не переносились. Эта редакция описывает только локальную безопасную часть темы; приведённый fixture предложен для проверки, не выполнен. Фактическая совместимость, независимые тесты и поддерживаемый диапазон остаются неизвестными.\n",
+        "expectedSHA256": "be8eb9134e020737a89879b715e2dc8326c7853724f3db02cc29b9b61750b38a"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "github/awesome-copilot",
+        "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+        "path": "skills/refactor-method-complexity-reduce/SKILL.md",
+        "sourceBlob": "46f0700f595686797dcefc0e1c0143a66da2e67d",
+        "licensePath": "LICENSE",
+        "licenseBlob": "89bc5e962c9944cdb050887062afdaaf89be504a",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Only benign local engineering concepts paraphrased from the actual pinned main text; no external workflows, commands, scripts, credential access, permissions, tools or sidecar files imported.",
+        "runtimeVerification": null,
+        "sourceSHA256": "445cc1f9afff9cb74946f0a72af936b450e8dc513423607857d59304c84892b2",
+        "licenseSHA256": "e32449d23085399adc1222f7a17408b730550258e51627c153cb108ca9955823",
+        "editorialRevisionStatus": "independently-reviewed",
+        "previousCandidate": {
+          "manifestBlob": "852cb91d670cf996e0fc3f49e5926aecc4e71506",
+          "manifestSHA256": "5b9d8b6889052cc7a0de01f8faa19fba1ad10ecc209e5435551d7ed3ea050d67",
+          "index": 7,
+          "bodySHA256": "5b71e44f66c6346a003db36a439d85d7aaaf9b88021430d2ba71bc9b38c1e4d5"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent second read-only editorial and source/rights review of all 17 revised guides, actual pinned source and SHA256, original local methods, specific API/edge cases, synthetic acceptance criteria and no unsafe active instructions. No runtime execution or compatibility proof.",
+          "sourceCandidateManifestBlob": "462a241399928aba435a4f41edcd54b8f6c8416f",
+          "sourceCandidateManifestSHA256": "2a846d332586b03fe2ea375d2a3e758849b72e8777ec6d5b665f538dedc0ae23",
+          "sourceCandidateIndex": 4,
+          "reviewReceiptBlob": "7003f4d4a602a36db7ee5cd064f38aac44573ff0",
+          "reviewReceiptSHA256": "91d55faada5bd78294cd8676e2837badadfa535e8434843677653373818e99be",
+          "reviewReceiptIndex": 3
+        }
+      }
+    },
+    {
+      "guideID": "reference-awesome-copilot-react19-test-patterns",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:github/awesome-copilot",
+      "sourceLocator": "skills/react19-test-patterns/SKILL.md",
+      "sourceRevision": "git-blob:b586d70527faf9ad59436335cc1c8b8373482f9c;editorial-body-sha256:23e72d8455c36de372f76a22a0a127698cbcc04bbf50e569ede0960dba240d7d",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Миграция локальных React 19 тестов",
+      "summary": "Миграция устаревшего тестового API React с проверкой реального поведения и числа вызовов.",
+      "category": "Тестирование",
+      "tags": [
+        "test-migration",
+        "strict-mode",
+        "act"
+      ],
+      "stack": [
+        "react",
+        "react-19",
+        "typescript"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Миграция локальных React 19 тестов\n\nМиграция устаревшего тестового API React с проверкой реального поведения и числа вызовов.\n\n## Область применения\n\nМатериал предназначен для локального обновления существующего тестового набора при переходе на React 19. Сначала устанавливается точная версия React и тестовой библиотеки, затем выявляются устаревшие импорты и helpers. Асинхронные обновления должны завершаться внутри поддерживаемого тестового контекста.\n\n## Рабочий метод\n\n1. Миграция узкая: зафиксировать фактические React/React DOM и тестовый renderer из локального lock-файла. Перенос `act` из `react-dom/test-utils` в `react` рассматривается первым; асинхронное изменение должно завершиться внутри соответствующего `act`/уже подходящего helper testing-library. Остальные удалённые API не подменять случайными shim: `renderIntoDocument` заменяется локальным `render`, `Simulate` — фактическим DOM-событием через `fireEvent` (для сценария пользователя — имеющимся `userEvent`), поиск DOM через роли/доступное имя, а не удалённый test API.\n\n2. События не являются полностью взаимозаменяемыми: `fireEvent.change` задаёт input value, `click` и `submit` проверяются отдельно, клавиша Enter должна реально привести к ожидаемому действию формы. Не корректировать ожидаемые payload и число вызовов до понимания, что изменилось. Сначала убрать несовместимые API, затем сверить один пользовательский эффект и отдельно cleanup.\n\n3. В исходной справке есть чрезмерное утверждение об однократном effect в React 19 StrictMode. Оно не является общим контрактом. Официальное описание StrictMode различает корневой режим, который дополнительно проверяет цикл setup/cleanup в development, и вложенный не-корневой случай. Это подтверждено текстом `reactjs/react.dev` commit `3d9862bce9612a3aefb110d6e1f623e907e8bce2`, `src/content/reference/react/StrictMode.md` blob `f60abc534281f92c553f332d5da665206a286bf9`; переход `act` описан в `src/content/blog/2024/04/25/react-19-upgrade-guide.md` blob `99d8a1874f5771a48241ab482cf748117733c818`. Это factual cross-check по первичной документации, не повторный запуск приложения и не объявление поддержки любой сборки.\n\n4. Тест fixture размонтирования учитывает пары зарегистрированный ресурс/cleanup, итоговое число активных подписок 0, одно изменение видимого результата на одно событие; наблюдаемое число setup/cleanup сохраняется как показатель именно текущего режима и версии. Не ослаблять проверку до произвольного количества и не удалять StrictMode, чтобы замаскировать утечку.\n\n## Проверяемые ограничения и критерии\n\nПри изменении метода взаимодействия выбирается публично наблюдаемое событие, а не механическая замена вызова любой ценой. Число вызовов эффектов зависит от режима, окружения и конкретной версии; оно измеряется на fixture, а не назначается заранее. Не переносится спорное утверждение источника о поведении StrictMode на все версии.\n\n## Синтетический пример\n\nСинтетический компонент увеличивает число после одного события и содержит отменяемый эффект. Тест проверяет видимое значение и очистку при размонтировании; число запусков эффекта фиксируется отдельно в текущей среде. Новая версия не подтверждена, пока тест фактически не выполнен.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника `github/awesome-copilot`, commit `72b50b3a8e3730d0d4f715cb8202740894414f74`, путь `skills/react19-test-patterns/SKILL.md`, blob `b586d70527faf9ad59436335cc1c8b8373482f9c`. Исходная версия и имя автора отдельного материала не указаны в проверенных метаданных; не приписаны. Источник не исполнялся, примеры или сопутствующие файлы не переносились. Эта редакция описывает только локальную безопасную часть темы; приведённый fixture предложен для проверки, не выполнен. Фактическая совместимость, независимые тесты и поддерживаемый диапазон остаются неизвестными.\n",
+        "expectedSHA256": "23e72d8455c36de372f76a22a0a127698cbcc04bbf50e569ede0960dba240d7d"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "github/awesome-copilot",
+        "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+        "path": "skills/react19-test-patterns/SKILL.md",
+        "sourceBlob": "b586d70527faf9ad59436335cc1c8b8373482f9c",
+        "licensePath": "LICENSE",
+        "licenseBlob": "89bc5e962c9944cdb050887062afdaaf89be504a",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Only benign local engineering concepts paraphrased from the actual pinned main text; no external workflows, commands, scripts, credential access, permissions, tools or sidecar files imported.",
+        "runtimeVerification": null,
+        "sourceSHA256": "c3eac6a63114127eacc0562b98514e80d415e194bac9d59e0d72dded7824c94d",
+        "licenseSHA256": "e32449d23085399adc1222f7a17408b730550258e51627c153cb108ca9955823",
+        "editorialRevisionStatus": "independently-reviewed",
+        "previousCandidate": {
+          "manifestBlob": "852cb91d670cf996e0fc3f49e5926aecc4e71506",
+          "manifestSHA256": "5b9d8b6889052cc7a0de01f8faa19fba1ad10ecc209e5435551d7ed3ea050d67",
+          "index": 8,
+          "bodySHA256": "5ac5c059e56358c6bc0d72c19adf1af9ec5082ec3008aea2eb82cd56701ad2cc"
+        },
+        "supplementalFactualReferences": [
+          {
+            "repo": "reactjs/react.dev",
+            "commit": "3d9862bce9612a3aefb110d6e1f623e907e8bce2",
+            "path": "src/content/blog/2024/04/25/react-19-upgrade-guide.md",
+            "blob": "99d8a1874f5771a48241ab482cf748117733c818",
+            "licenseID": "CC-BY-4.0",
+            "licensePath": "LICENSE-DOCS.md",
+            "licenseBlob": "d21a91a914af928e1051424f2fd5d10271471013",
+            "purpose": "Independent factual cross-check of APIs and StrictMode lifecycle; no copied source prose.",
+            "sourceSHA256": "321359fecf2993c36b67f49921c1a797a1e4e29caf07fd565b40c56d4e0b7d1a",
+            "licenseSHA256": "61b098d905d9799fc4f4625b476dac117630a1740a02e032594ff2fccbbb6206"
+          },
+          {
+            "repo": "reactjs/react.dev",
+            "commit": "3d9862bce9612a3aefb110d6e1f623e907e8bce2",
+            "path": "src/content/reference/react/StrictMode.md",
+            "blob": "f60abc534281f92c553f332d5da665206a286bf9",
+            "licenseID": "CC-BY-4.0",
+            "licensePath": "LICENSE-DOCS.md",
+            "licenseBlob": "d21a91a914af928e1051424f2fd5d10271471013",
+            "purpose": "Independent factual cross-check of APIs and StrictMode lifecycle; no copied source prose.",
+            "sourceSHA256": "9e61f658282e0240ee426af34515a6d1747782e810fb5b974a60db6e07ff72ab",
+            "licenseSHA256": "61b098d905d9799fc4f4625b476dac117630a1740a02e032594ff2fccbbb6206"
+          }
+        ],
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent second read-only editorial and source/rights review of all 17 revised guides, actual pinned source and SHA256, original local methods, specific API/edge cases, synthetic acceptance criteria and no unsafe active instructions. No runtime execution or compatibility proof.",
+          "sourceCandidateManifestBlob": "462a241399928aba435a4f41edcd54b8f6c8416f",
+          "sourceCandidateManifestSHA256": "2a846d332586b03fe2ea375d2a3e758849b72e8777ec6d5b665f538dedc0ae23",
+          "sourceCandidateIndex": 5,
+          "reviewReceiptBlob": "7003f4d4a602a36db7ee5cd064f38aac44573ff0",
+          "reviewReceiptSHA256": "91d55faada5bd78294cd8676e2837badadfa535e8434843677653373818e99be",
+          "reviewReceiptIndex": 4
+        }
+      }
+    },
+    {
+      "guideID": "reference-awesome-copilot-react-container-presentation-component",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:github/awesome-copilot",
+      "sourceLocator": "skills/react-container-presentation-component/SKILL.md",
+      "sourceRevision": "git-blob:12e040c78eb224e39b07af8bb2ac3b8ad285a41a;editorial-body-sha256:b9ba751228d80d06d6635157c316510c5d1f01048339a7857409b5ce4e7a84fe",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Два слоя React-компонента: состояние и представление",
+      "summary": "Выделение представления с узкими props из компонента, владеющего состоянием и побочными эффектами.",
+      "category": "Архитектура",
+      "tags": [
+        "component-architecture",
+        "props",
+        "state"
+      ],
+      "stack": [
+        "react",
+        "typescript",
+        "scss"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Два слоя React-компонента: состояние и представление\n\nВыделение представления с узкими props из компонента, владеющего состоянием и побочными эффектами.\n\n## Область применения\n\nГраница между переиспользуемым визуальным элементом и feature-компонентом определяется обязанностями, а не именем папки. Представление принимает данные и события; внешний слой организует состояние и преобразует события в изменения модели. Внешний сервис в данном локальном примере заменён фиксированным интерфейсом.\n\n## Рабочий метод\n\n1. Сначала выявить вариант работы. Простое `ui`-представление с типизированными props и callbacks не держит собственный доменный state; feature-контейнер или hook отвечает за загрузочное/ошибочное/пустое состояние и переходы. В React функцию-хук вроде `useItemList` размещать там, где принадлежит контролируемое состояние; `PresentationProps` описывает только данные для отрисовки и события, а не объект DAO, сетевой клиент или весь store.\n\n2. Если feature состоит из контейнера, `presentation.tsx`, `types.ts` и локального hook, `index.tsx` остается публичной точкой сборки. Чистая presentation может получить готовые `items`, `selectedID`, `onSelect`, `isLoading` и `errorText`, не угадывая правила загрузки. Эффект с подпиской и его cleanup принадлежат контейнеру; derived filtered list может вычисляться из контролируемых данных без второго несогласованного state. Файлы `.module.scss` относятся к виду, Storybook-подобные локальные истории используют те же props; этот layout применим к проекту, который уже использует SCSS Modules/Storybook, не является требованием к каждому React проекту.\n\n3. Отдельные локальные проверки views проходят пустой, заполненный, ошибочный и loading состояния, а контейнер — выбор, фильтр и отмену. Наблюдаемым критерием служит неизменное отображение одинаковых props и ровно один callback на действие; изменение business-логики не требует правки стилей. Дублирование фильтра в обеих частях или скрытый вызов внешней работы в presentation означает, что граница не соблюдена.\n\n## Проверяемые ограничения и критерии\n\nВизуальный лист не должен зависеть от доменной модели или большого глобального store. Контракт props задаёт необходимые состояния, а истории/тестовые примеры делают пустое, загруженное и ошибочное состояние наблюдаемыми. Перенос существующего компонента не следует из шаблона и требует отдельного решения.\n\n## Синтетический пример\n\nВ синтетическом списке фильтр и выбранная строка принадлежат контейнеру; представление получает готовый список и callback. Один и тот же вид проверяется на двух наборах данных без внешнего сервиса. Раздельный тест поведения контейнера дополняется проверкой отображения.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника `github/awesome-copilot`, commit `72b50b3a8e3730d0d4f715cb8202740894414f74`, путь `skills/react-container-presentation-component/SKILL.md`, blob `12e040c78eb224e39b07af8bb2ac3b8ad285a41a`. Исходная версия и имя автора отдельного материала не указаны в проверенных метаданных; не приписаны. Источник не исполнялся, примеры или сопутствующие файлы не переносились. Эта редакция описывает только локальную безопасную часть темы; приведённый fixture предложен для проверки, не выполнен. Фактическая совместимость, независимые тесты и поддерживаемый диапазон остаются неизвестными.\n",
+        "expectedSHA256": "b9ba751228d80d06d6635157c316510c5d1f01048339a7857409b5ce4e7a84fe"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "github/awesome-copilot",
+        "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+        "path": "skills/react-container-presentation-component/SKILL.md",
+        "sourceBlob": "12e040c78eb224e39b07af8bb2ac3b8ad285a41a",
+        "licensePath": "LICENSE",
+        "licenseBlob": "89bc5e962c9944cdb050887062afdaaf89be504a",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Only benign local engineering concepts paraphrased from the actual pinned main text; no external workflows, commands, scripts, credential access, permissions, tools or sidecar files imported.",
+        "runtimeVerification": null,
+        "sourceSHA256": "a9c167eeafa799ac1647bf3bf3cb588099bcba1dfea7821fae0d86e8fc6676d7",
+        "licenseSHA256": "e32449d23085399adc1222f7a17408b730550258e51627c153cb108ca9955823",
+        "editorialRevisionStatus": "independently-reviewed",
+        "previousCandidate": {
+          "manifestBlob": "852cb91d670cf996e0fc3f49e5926aecc4e71506",
+          "manifestSHA256": "5b9d8b6889052cc7a0de01f8faa19fba1ad10ecc209e5435551d7ed3ea050d67",
+          "index": 9,
+          "bodySHA256": "14e3632103a99bb5cc0086a70e53c6dc6d77acd11a897f1d2546bb8f72d3d227"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent second read-only editorial and source/rights review of all 17 revised guides, actual pinned source and SHA256, original local methods, specific API/edge cases, synthetic acceptance criteria and no unsafe active instructions. No runtime execution or compatibility proof.",
+          "sourceCandidateManifestBlob": "462a241399928aba435a4f41edcd54b8f6c8416f",
+          "sourceCandidateManifestSHA256": "2a846d332586b03fe2ea375d2a3e758849b72e8777ec6d5b665f538dedc0ae23",
+          "sourceCandidateIndex": 6,
+          "reviewReceiptBlob": "7003f4d4a602a36db7ee5cd064f38aac44573ff0",
+          "reviewReceiptSHA256": "91d55faada5bd78294cd8676e2837badadfa535e8434843677653373818e99be",
+          "reviewReceiptIndex": 5
+        }
+      }
+    },
+    {
+      "guideID": "reference-awesome-copilot-unit-test-vue-pinia",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:github/awesome-copilot",
+      "sourceLocator": "skills/unit-test-vue-pinia/SKILL.md",
+      "sourceRevision": "git-blob:05ed68728295d4b6c16676300ab3b925ffc6bd9c;editorial-body-sha256:0a47ed230f12c340272bb10fb0665474174f6cfd46fb831db2b2db74c255f1be",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Vue 3 + Pinia: тест публичных границ",
+      "summary": "Выбор узкого теста компонента, composable или store и минимальной конфигурации Pinia.",
+      "category": "Тестирование",
+      "tags": [
+        "component-testing",
+        "store-testing",
+        "observable-state"
+      ],
+      "stack": [
+        "vue",
+        "pinia",
+        "typescript",
+        "vitest"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Vue 3 + Pinia: тест публичных границ\n\nВыбор узкого теста компонента, composable или store и минимальной конфигурации Pinia.\n\n## Область применения\n\nПодход применяется к Vue 3 с существующей тестовой настройкой. Сначала определяется граница наблюдаемого поведения: разметка, события компонента, переход состояния store или контракт composable. Тест получает ровно те исходные данные и двойники, которые нужны для конкретного случая.\n\n## Рабочий метод\n\n1. Mount Vue-компонента получает новый локальный экземпляр Pinia на один тест через `createTestingPinia` в `global.plugins`, а `initialState` задаёт конкретный store ID и фиксированный payload. При проверке «пользователь нажал → action вызван» подходят stub actions (`stubActions: true`, поведение по умолчанию) и `createSpy: vi.fn` там, где нужна история вызовов. Проверка отображения по исходному state не обязана смотреть spy.\n\n2. Для реального перехода данных действие не должно быть stub: либо отдельный store unit test с `createPinia()` и `setActivePinia`, либо `createTestingPinia({stubActions:false})` только при установленной необходимости реальной локальной логики. Реальный внешний клиент заменяется заранее заданным тестовым интерфейсом. Не считать вызов stub доказательством смены состояния. Новые store instances/очистка предотвращают перенос тестового state между случаями.\n\n3. После `wrapper.find(...).trigger` или `setValue` ожидать завершения Vue обновления; `nextTick` нужен, когда состояние изменилось асинхронно вне уже ожидаемого helper. `wrapper.emitted('save')` проверяет количество событий и payload, DOM — текст нового состояния; store unit test отдельно проверяет ошибку и неизменённые данные. Для fixture корзины тест звонка action намеренно зелен только при верном вызове, но тест изменения количества должен сломаться при stubbed action — это проверяемая граница.\n\n## Проверяемые ограничения и критерии\n\nДля визуального теста обычно подходят локальные заготовки состояния и actions; для собственного поведения store — отдельный тест без расширения дерева компонентов. Необязательные внутренние поля и глубокие снимки делают тест хрупким. Асинхронное обновление ожидается через механизм тестовой библиотеки, а не произвольную задержку.\n\n## Синтетический пример\n\nВ fixture корзины две искусственные строки и счётчик. Проверяются изменение отображаемого числа и payload события; вызов реального внешнего сервиса отсутствует. Отдельная проверка store покрывает ошибку обновления и сохраняет состояние до исправного повторного действия.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника `github/awesome-copilot`, commit `72b50b3a8e3730d0d4f715cb8202740894414f74`, путь `skills/unit-test-vue-pinia/SKILL.md`, blob `05ed68728295d4b6c16676300ab3b925ffc6bd9c`. Исходная версия и имя автора отдельного материала не указаны в проверенных метаданных; не приписаны. Источник не исполнялся, примеры или сопутствующие файлы не переносились. Эта редакция описывает только локальную безопасную часть темы; приведённый fixture предложен для проверки, не выполнен. Фактическая совместимость, независимые тесты и поддерживаемый диапазон остаются неизвестными.\n",
+        "expectedSHA256": "0a47ed230f12c340272bb10fb0665474174f6cfd46fb831db2b2db74c255f1be"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "github/awesome-copilot",
+        "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+        "path": "skills/unit-test-vue-pinia/SKILL.md",
+        "sourceBlob": "05ed68728295d4b6c16676300ab3b925ffc6bd9c",
+        "licensePath": "LICENSE",
+        "licenseBlob": "89bc5e962c9944cdb050887062afdaaf89be504a",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Only benign local engineering concepts paraphrased from the actual pinned main text; no external workflows, commands, scripts, credential access, permissions, tools or sidecar files imported.",
+        "runtimeVerification": null,
+        "sourceSHA256": "4239e4c27c148bf4bbafd338bf8aeeb7993eda9e544eb80f0f15c68d5536e167",
+        "licenseSHA256": "e32449d23085399adc1222f7a17408b730550258e51627c153cb108ca9955823",
+        "editorialRevisionStatus": "independently-reviewed",
+        "previousCandidate": {
+          "manifestBlob": "852cb91d670cf996e0fc3f49e5926aecc4e71506",
+          "manifestSHA256": "5b9d8b6889052cc7a0de01f8faa19fba1ad10ecc209e5435551d7ed3ea050d67",
+          "index": 10,
+          "bodySHA256": "2169e66126c89d3d390d957f9e1873e8773c46fafd13faca8edf7ff23d0710b6"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent second read-only editorial and source/rights review of all 17 revised guides, actual pinned source and SHA256, original local methods, specific API/edge cases, synthetic acceptance criteria and no unsafe active instructions. No runtime execution or compatibility proof.",
+          "sourceCandidateManifestBlob": "462a241399928aba435a4f41edcd54b8f6c8416f",
+          "sourceCandidateManifestSHA256": "2a846d332586b03fe2ea375d2a3e758849b72e8777ec6d5b665f538dedc0ae23",
+          "sourceCandidateIndex": 7,
+          "reviewReceiptBlob": "7003f4d4a602a36db7ee5cd064f38aac44573ff0",
+          "reviewReceiptSHA256": "91d55faada5bd78294cd8676e2837badadfa535e8434843677653373818e99be",
+          "reviewReceiptIndex": 6
+        }
+      }
+    },
+    {
+      "guideID": "reference-awesome-copilot-swiftui",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:github/awesome-copilot",
+      "sourceLocator": "skills/swiftui/SKILL.md",
+      "sourceRevision": "git-blob:2358ac31213c4d127343888a5480279ed7459d2b;editorial-body-sha256:da3e9af62c0cab3692a77d203cffb0cfcafb9d3accfa5699d9f40e2852b36fe0",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "SwiftUI: стабильная идентичность и узкие входы view",
+      "summary": "Локальная архитектура SwiftUI с устойчивой идентичностью строк и минимальным пересчётом представлений.",
+      "category": "Интерфейс",
+      "tags": [
+        "view-identity",
+        "state",
+        "rendering"
+      ],
+      "stack": [
+        "swift",
+        "swiftui",
+        "macos",
+        "ios"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# SwiftUI: стабильная идентичность и узкие входы view\n\nЛокальная архитектура SwiftUI с устойчивой идентичностью строк и минимальным пересчётом представлений.\n\n## Область применения\n\nПредставление должно получать только данные, нужные для отрисовки, а владелец состояния отвечает за изменение модели. Стабильный идентификатор сущности важнее её позиции в массиве, особенно при вставке или фильтре. Тяжёлое преобразование не должно выполняться при каждом построении дерева view.\n\n## Рабочий метод\n\n1. Ключ списка принадлежит модели данных или устойчивой производной идентичности, которая не меняется при вставке/перестановке: `ForEach(items)` с `Identifiable` или `ForEach(items, id: \\.stableID)`. Не использовать индекс массива как ID изменяемых строк и не создавать `UUID()` в `body`; оба варианта превращают сдвиг/пересчёт в другую view identity. Не маскировать проблему общей `.id(...)` на всём контейнере, если достаточно стабильных ключей строк.\n\n2. `@State` хранит локальную ownership сущности на нужном уровне, `@Binding` передает только контролируемый редактируемый вход; у `@Observable` объекта входом дочерней view может быть узкая наблюдаемая часть, а не общий state всего приложения. Не пересоздавать объект в `body`. UI-изменения, если проект требует `@MainActor`, остаются на этом actor; вычисление данных отделено от отрисовки. Нельзя объявлять любую передачу `Equatable` гарантией снижения invalidation — измеряется конкретный случай.\n\n3. В fixture три строки A,B,C с пользовательским локальным флагом на B, затем вставка X перед B и перестановка C. Проверить, что B сохраняет свой ID, selection и флаг, X новый, изменяется ожидаемый row. Отдельно фиксируется счётчик обновлений узкого view при изменении несвязанного поля; тест корректности ID имеет отдельный результат от измерения скорости. Производительность на фактической ОС не считается проверенной до прогона.\n\n## Проверяемые ограничения и критерии\n\nРазделение на небольшие типы view и неизменяемые проекции уменьшает область обновления и делает причину повторного рендера наблюдаемой. Конкретные property-wrapper или API предупреждения зависят от версии SwiftUI и цели ОС. Измерение одного компонента не подтверждает всю скорость приложения.\n\n## Синтетический пример\n\nВ fixture из трёх строк добавляется элемент перед выбранной строкой; существующая строка сохраняет собственный ID и состояние. Отдельно измеряется число обновлений при изменении одного поля. Реальный интерфейс и совместимость на иных ОС не заявляются без отдельной проверки.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника `github/awesome-copilot`, commit `72b50b3a8e3730d0d4f715cb8202740894414f74`, путь `skills/swiftui/SKILL.md`, blob `2358ac31213c4d127343888a5480279ed7459d2b`. Исходная версия и имя автора отдельного материала не указаны в проверенных метаданных; не приписаны. Источник не исполнялся, примеры или сопутствующие файлы не переносились. Эта редакция описывает только локальную безопасную часть темы; приведённый fixture предложен для проверки, не выполнен. Фактическая совместимость, независимые тесты и поддерживаемый диапазон остаются неизвестными.\n",
+        "expectedSHA256": "da3e9af62c0cab3692a77d203cffb0cfcafb9d3accfa5699d9f40e2852b36fe0"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "github/awesome-copilot",
+        "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+        "path": "skills/swiftui/SKILL.md",
+        "sourceBlob": "2358ac31213c4d127343888a5480279ed7459d2b",
+        "licensePath": "LICENSE",
+        "licenseBlob": "89bc5e962c9944cdb050887062afdaaf89be504a",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Only benign local engineering concepts paraphrased from the actual pinned main text; no external workflows, commands, scripts, credential access, permissions, tools or sidecar files imported.",
+        "runtimeVerification": null,
+        "sourceSHA256": "b44bf97a99e41d01922b608e6da3eded1bd2618e1a4ffae9b80e89c41fbca002",
+        "licenseSHA256": "e32449d23085399adc1222f7a17408b730550258e51627c153cb108ca9955823",
+        "editorialRevisionStatus": "independently-reviewed",
+        "previousCandidate": {
+          "manifestBlob": "852cb91d670cf996e0fc3f49e5926aecc4e71506",
+          "manifestSHA256": "5b9d8b6889052cc7a0de01f8faa19fba1ad10ecc209e5435551d7ed3ea050d67",
+          "index": 13,
+          "bodySHA256": "6888e449475a1ace226e090f6ba9c26c64c9682b20fdb55f3b38f00272e53ee6"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent second read-only editorial and source/rights review of all 17 revised guides, actual pinned source and SHA256, original local methods, specific API/edge cases, synthetic acceptance criteria and no unsafe active instructions. No runtime execution or compatibility proof.",
+          "sourceCandidateManifestBlob": "462a241399928aba435a4f41edcd54b8f6c8416f",
+          "sourceCandidateManifestSHA256": "2a846d332586b03fe2ea375d2a3e758849b72e8777ec6d5b665f538dedc0ae23",
+          "sourceCandidateIndex": 8,
+          "reviewReceiptBlob": "7003f4d4a602a36db7ee5cd064f38aac44573ff0",
+          "reviewReceiptSHA256": "91d55faada5bd78294cd8676e2837badadfa535e8434843677653373818e99be",
+          "reviewReceiptIndex": 7
+        }
+      }
+    },
+    {
+      "guideID": "reference-awesome-copilot-ios-testing-debugging",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:github/awesome-copilot",
+      "sourceLocator": "skills/ios-testing-debugging/SKILL.md",
+      "sourceRevision": "git-blob:cdf76711c432ab14e12a85ce82fdfae4c8b8cdf3;editorial-body-sha256:c26135eb4f2a785bf8907352241e55ce9136fbbc72661447d89214e3aea54987",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Swift Testing: изолированные поведенческие сценарии",
+      "summary": "Проектирование Swift-тестов без реального профиля, внешних сервисов и произвольных задержек.",
+      "category": "Тестирование",
+      "tags": [
+        "test-fixtures",
+        "assertions",
+        "deterministic-clock"
+      ],
+      "stack": [
+        "swift",
+        "swift-testing",
+        "ios",
+        "macos"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Swift Testing: изолированные поведенческие сценарии\n\nПроектирование Swift-тестов без реального профиля, внешних сервисов и произвольных задержек.\n\n## Область применения\n\nПри проверке логики платформенное окно, хранилище и внешние сервисы отделяются от тестируемого контракта. Для новых тестов формат выбирается по фактическому toolchain проекта; группировка сценариев и параметризованные входы помогают проверить граничные случаи, не сливаясь с UI-тестом.\n\n## Рабочий метод\n\n1. В установленном Swift Testing target новые локальные поведенческие сценарии группируются `@Suite`, тесты — `@Test`; параметризация `@Test(arguments: ...)` полезна для набора неизменных входов/границ, а не для копирования одного случая. `#expect` фиксирует нарушение проверяемого результата и позволяет завершить остальные assertions; `#require` прекращает зависимую часть при отсутствии обязательной предпосылки (например, результат создания synthetic store). Не использовать `#require` как замену наблюдению самого поведения.\n\n2. Каждый параметризованный случай получает новую память/fixture и подставной локальный clock или контролируемый сигнал, если соответствующий API уже есть. Если тесты работают параллельно, общий mutable singleton создает гонку; изолировать зависимость или явно объяснить сериализацию только той suite, где это неизбежно. Для реального async сценария дождаться завершения public operation и проверять результат, а не сном случайной длительности; отмену и ошибки проверять отдельными исходами.\n\n3. В synthetic storage suite cases пусто/несколько записей/другой owner/отмена: `#require` удостоверяет, что получена именно тестовая in-memory зависимость, затем `#expect` проверяет точный список ID, количество и отсутствие изменённой чужой записи. Отдельно предусмотреть искусственную ошибку, которую тест должен заметить. Отчет включает фактический test target, версии среды, passed/failed/skipped; без запуска не заявляются результаты. UI/performance test framework выбирается отдельно по существующей версии Xcode.\n\n## Проверяемые ограничения и критерии\n\nВремя в тесте подаётся явно, данные локальны, ресурс неизменяем или изолирован. Необходимое условие прерывает сценарий, а независимые сравнения фиксируют точные наблюдения. Нативная геометрия, performance и воспроизведение пользовательского интерфейса остаются отдельными проверками.\n\n## Синтетический пример\n\nВ синтетическом хранилище проверяются пустой список, второй владелец и отменённая операция. Источник времени заменён фиксированной отметкой, а реальный таймер не нужен. Результат считается подтверждённым только после фактического прогона подходящего тестового таргета.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника `github/awesome-copilot`, commit `72b50b3a8e3730d0d4f715cb8202740894414f74`, путь `skills/ios-testing-debugging/SKILL.md`, blob `cdf76711c432ab14e12a85ce82fdfae4c8b8cdf3`. Исходная версия и имя автора отдельного материала не указаны в проверенных метаданных; не приписаны. Источник не исполнялся, примеры или сопутствующие файлы не переносились. Эта редакция описывает только локальную безопасную часть темы; приведённый fixture предложен для проверки, не выполнен. Фактическая совместимость, независимые тесты и поддерживаемый диапазон остаются неизвестными.\n",
+        "expectedSHA256": "c26135eb4f2a785bf8907352241e55ce9136fbbc72661447d89214e3aea54987"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "github/awesome-copilot",
+        "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+        "path": "skills/ios-testing-debugging/SKILL.md",
+        "sourceBlob": "cdf76711c432ab14e12a85ce82fdfae4c8b8cdf3",
+        "licensePath": "LICENSE",
+        "licenseBlob": "89bc5e962c9944cdb050887062afdaaf89be504a",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Only benign local engineering concepts paraphrased from the actual pinned main text; no external workflows, commands, scripts, credential access, permissions, tools or sidecar files imported.",
+        "runtimeVerification": null,
+        "sourceSHA256": "f17b2ffd587b248aee24fb933f4ae38cc3b8033e055cc9a0eb10b3e5cd325d13",
+        "licenseSHA256": "e32449d23085399adc1222f7a17408b730550258e51627c153cb108ca9955823",
+        "editorialRevisionStatus": "independently-reviewed",
+        "previousCandidate": {
+          "manifestBlob": "852cb91d670cf996e0fc3f49e5926aecc4e71506",
+          "manifestSHA256": "5b9d8b6889052cc7a0de01f8faa19fba1ad10ecc209e5435551d7ed3ea050d67",
+          "index": 14,
+          "bodySHA256": "993f15bf40213466919d42fc27c4676e60d1818c108542550127e05686e39282"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent second read-only editorial and source/rights review of all 17 revised guides, actual pinned source and SHA256, original local methods, specific API/edge cases, synthetic acceptance criteria and no unsafe active instructions. No runtime execution or compatibility proof.",
+          "sourceCandidateManifestBlob": "462a241399928aba435a4f41edcd54b8f6c8416f",
+          "sourceCandidateManifestSHA256": "2a846d332586b03fe2ea375d2a3e758849b72e8777ec6d5b665f538dedc0ae23",
+          "sourceCandidateIndex": 9,
+          "reviewReceiptBlob": "7003f4d4a602a36db7ee5cd064f38aac44573ff0",
+          "reviewReceiptSHA256": "91d55faada5bd78294cd8676e2837badadfa535e8434843677653373818e99be",
+          "reviewReceiptIndex": 8
+        }
+      }
+    },
+    {
+      "guideID": "reference-flutter-agent-plugins-dart-add-unit-test",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:flutter/agent-plugins",
+      "sourceLocator": "skills/dart-add-unit-test/SKILL.md",
+      "sourceRevision": "git-blob:a4921a529000ddbfa6c98360dbc0b68f11fc4d4a;editorial-body-sha256:a189b1e96df64e3eca3ea1494cf111f8fe5c9b1a543d7e0d8b1213648a15df32",
+      "licenseID": "BSD-3-Clause",
+      "licenseNotice": "Copyright 2026 The Flutter Authors. All rights reserved.\n\nRedistribution and use in source and binary forms, with or without modification,\nare permitted provided that the following conditions are met:\n\n1. Redistributions of source code must retain the above copyright notice, this\n   list of conditions and the following disclaimer.\n\n2. Redistributions in binary form must reproduce the above copyright notice,\n   this list of conditions and the following disclaimer in the documentation\n   and/or other materials provided with the distribution.\n\n3. Neither the name of the copyright holder nor the names of its contributors\n   may be used to endorse or promote products derived from this software without\n   specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND\nANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED\nWARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR\nANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES\n(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;\nLOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON\nANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\nSOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Dart: компактные модульные тесты логики",
+      "summary": "Модульные Dart-тесты на локальных данных с отдельной проверкой async исходов.",
+      "category": "Тестирование",
+      "tags": [
+        "unit-testing",
+        "async",
+        "fixtures"
+      ],
+      "stack": [
+        "dart",
+        "flutter",
+        "package-test"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Dart: компактные модульные тесты логики\n\nМодульные Dart-тесты на локальных данных с отдельной проверкой async исходов.\n\n## Область применения\n\nПодход применим к чистой функции или классу Dart, когда нет необходимости строить дерево Flutter. Имя сценария выражает ожидаемое поведение; связанные случаи объединяются по контракту. Подготовка fixture и восстановление состояния отделяются от проверяемого действия.\n\n## Рабочий метод\n\n1. В уже существующей тестовой структуре `package:test` группирует одну ответственность через `group`, новые fixture каждого случая создаются в `setUp`, cleanup через `tearDown`. `test` задаёт одну наблюдаемую гипотезу; `expect(actual, equals(...))`, `isTrue`, `isEmpty` проверяют доменный результат, не повторяют internals алгоритма.\n\n2. Асинхронный сценарий возвращает Future из тестовой функции или явно ожидает его; ошибка Future проверяется `await expectLater(future, throwsA(isA<FormatException>()))`, синхронное исключение — через замыкание ожидаемого вызова. Не проверять только `isNotNull`, если результат должен содержать точное значение. Ошибка подготовки fixture не является успешной проверкой отказа.\n\n3. Для локальной функции преобразования: `2+3` возвращает 5, отдельная граница отрицательного диапазона/пустой ввод имеет заранее определённый исход, fake Future дает фиксированную ошибку. Повторный запуск с новым fixture не зависит от предыдущего. Если изменился порядок тестов, исходы остаются теми же; dependency installation и реальная сеть не входят в метод.\n\n## Проверяемые ограничения и критерии\n\nОбычные и асинхронные случаи проверяются подходящими matchers, результат ожидается до завершения теста. Неизвестная или отсутствующая зависимость заменяется локальным двойником, а не реальным сервисом. Интеграционные проверки и обычные модульные тесты не смешиваются.\n\n## Синтетический пример\n\nДля синтетического преобразователя чисел проверяются допустимое значение, отрицательная граница, пустой ввод и асинхронная ошибка. Каждая проверка использует одинаковый предсказуемый набор данных и наблюдаемый результат. Наличие файла теста не доказывает его успешный прогон.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника `flutter/agent-plugins`, commit `4525385100af3536abbe04230bcf2fea265ae56d`, путь `skills/dart-add-unit-test/SKILL.md`, blob `a4921a529000ddbfa6c98360dbc0b68f11fc4d4a`. Исходная версия и имя автора отдельного материала не указаны в проверенных метаданных; не приписаны. Источник не исполнялся, примеры или сопутствующие файлы не переносились. Эта редакция описывает только локальную безопасную часть темы; приведённый fixture предложен для проверки, не выполнен. Фактическая совместимость, независимые тесты и поддерживаемый диапазон остаются неизвестными.\n",
+        "expectedSHA256": "a189b1e96df64e3eca3ea1494cf111f8fe5c9b1a543d7e0d8b1213648a15df32"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "flutter/agent-plugins",
+        "commit": "4525385100af3536abbe04230bcf2fea265ae56d",
+        "path": "skills/dart-add-unit-test/SKILL.md",
+        "sourceBlob": "a4921a529000ddbfa6c98360dbc0b68f11fc4d4a",
+        "licensePath": "LICENSE",
+        "licenseBlob": "fb3be41704868aebd3210d23426580cd3aaf33b3",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Only benign local engineering concepts paraphrased from the actual pinned main text; no external workflows, commands, scripts, credential access, permissions, tools or sidecar files imported.",
+        "runtimeVerification": null,
+        "sourceSHA256": "02428fa20c2cb90afcaf17a52c559641b85eb04f2765a54da2bc72ca858c1fce",
+        "licenseSHA256": "5b95696b504e162bcf775060ec416005df9969a95cda6f7d4ddb57327dd74d35",
+        "editorialRevisionStatus": "independently-reviewed",
+        "previousCandidate": {
+          "manifestBlob": "852cb91d670cf996e0fc3f49e5926aecc4e71506",
+          "manifestSHA256": "5b9d8b6889052cc7a0de01f8faa19fba1ad10ecc209e5435551d7ed3ea050d67",
+          "index": 15,
+          "bodySHA256": "53eba1c71671282f16dc50251f71e5f061e72e66bea00a638e5962b4f78dbe8b"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent second read-only editorial and source/rights review of all 17 revised guides, actual pinned source and SHA256, original local methods, specific API/edge cases, synthetic acceptance criteria and no unsafe active instructions. No runtime execution or compatibility proof.",
+          "sourceCandidateManifestBlob": "462a241399928aba435a4f41edcd54b8f6c8416f",
+          "sourceCandidateManifestSHA256": "2a846d332586b03fe2ea375d2a3e758849b72e8777ec6d5b665f538dedc0ae23",
+          "sourceCandidateIndex": 10,
+          "reviewReceiptBlob": "7003f4d4a602a36db7ee5cd064f38aac44573ff0",
+          "reviewReceiptSHA256": "91d55faada5bd78294cd8676e2837badadfa535e8434843677653373818e99be",
+          "reviewReceiptIndex": 9
+        }
+      }
+    },
+    {
+      "guideID": "reference-flutter-agent-plugins-dart-generate-test-mocks",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:flutter/agent-plugins",
+      "sourceLocator": "skills/dart-generate-test-mocks/SKILL.md",
+      "sourceRevision": "git-blob:fcd6d8b5e365f586155dd64e85e5044ac603a894;editorial-body-sha256:cc57a2013d2df9966cdefd83f8d0da2a98ad05b1f3e7df8894bceb55db1b5600",
+      "licenseID": "BSD-3-Clause",
+      "licenseNotice": "Copyright 2026 The Flutter Authors. All rights reserved.\n\nRedistribution and use in source and binary forms, with or without modification,\nare permitted provided that the following conditions are met:\n\n1. Redistributions of source code must retain the above copyright notice, this\n   list of conditions and the following disclaimer.\n\n2. Redistributions in binary form must reproduce the above copyright notice,\n   this list of conditions and the following disclaimer in the documentation\n   and/or other materials provided with the distribution.\n\n3. Neither the name of the copyright holder nor the names of its contributors\n   may be used to endorse or promote products derived from this software without\n   specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND\nANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED\nWARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR\nANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES\n(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;\nLOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON\nANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\nSOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Dart: проектирование локальных двойников зависимостей",
+      "summary": "Разделение синхронной и асинхронной заглушки Dart с проверяемыми вызовами.",
+      "category": "Тестирование",
+      "tags": [
+        "dependency-injection",
+        "mocks",
+        "async"
+      ],
+      "stack": [
+        "dart",
+        "mockito"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Dart: проектирование локальных двойников зависимостей\n\nРазделение синхронной и асинхронной заглушки Dart с проверяемыми вызовами.\n\n## Область применения\n\nСправка рассматривает тестируемый класс, которому зависимость передаётся через конструктор. Тест не получает право использовать реальный клиент или базу; зависимость представлена только локальным двойником с заранее заданным поведением. Генерация и версия библиотеки двойников относятся к уже настроенной среде проекта.\n\n## Рабочий метод\n\n1. Внутренний dependency interface проходит через инъекцию. Небольшой stateful fake уместен, если нужно проверить локальное хранение/несколько последовательных эффектов; generated Mockito mock — когда существенны вызов и аргумент. Если в проекте уже используется Mockito generation, `@GenerateNiceMocks` с `MockSpec<T>` позволяет получить stub-класс, но nice default не означает доказательство: необходимые ветви явно настраиваются. Не добавлять пакеты или генерацию без согласованной зависимости.\n\n2. Для синхронного метода используется `when(...).thenReturn(value)`. Future-метод формируется `thenAnswer((_) async => value)` или throws в этом Future; для Stream с ожидаемой сигнатурой `Stream<T>` корректен `thenAnswer((_) => Stream<T>.value(value))`, а не async-замыкание, которое вернуло бы Future<Stream<T>>. Каждый сценарий получает новый mock и однозначный stub; не подставлять уже завершённый Future неясного контекста через thenReturn.\n\n3. Assert проверяет разбор результата и тип ошибки, `verify(...).called(1)` — именно намеренную наряду с данными границу. Для кейса отказа `verifyNever` второго локального действия защищает от ошибочного продолжения. Проверка каждой внутренней строки fake избыточна; стабильно повторяемый набор успех/отказ и пустые данные достаточен для описанного поведения. Сеть и секреты не нужны.\n\n## Проверяемые ограничения и критерии\n\nСинхронная заглушка возвращает значение напрямую; асинхронная моделирует завершение или отказ Future в соответствии с контрактом. Вызовы проверяются только там, где это является внешне наблюдаемым обязательством класса. Отсутствующий stub не прячется широким неограниченным matcher.\n\n## Синтетический пример\n\nИскусственный репозиторий отвечает одной записью либо заранее заданной ошибкой. Объект сервиса преобразует результаты и не делает второй запрос после отказа. Проверка счётчика локального двойника и точного исхода доказывает эту часть поведения; сеть отсутствует.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника `flutter/agent-plugins`, commit `4525385100af3536abbe04230bcf2fea265ae56d`, путь `skills/dart-generate-test-mocks/SKILL.md`, blob `fcd6d8b5e365f586155dd64e85e5044ac603a894`. Исходная версия и имя автора отдельного материала не указаны в проверенных метаданных; не приписаны. Источник не исполнялся, примеры или сопутствующие файлы не переносились. Эта редакция описывает только локальную безопасную часть темы; приведённый fixture предложен для проверки, не выполнен. Фактическая совместимость, независимые тесты и поддерживаемый диапазон остаются неизвестными.\n",
+        "expectedSHA256": "cc57a2013d2df9966cdefd83f8d0da2a98ad05b1f3e7df8894bceb55db1b5600"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "flutter/agent-plugins",
+        "commit": "4525385100af3536abbe04230bcf2fea265ae56d",
+        "path": "skills/dart-generate-test-mocks/SKILL.md",
+        "sourceBlob": "fcd6d8b5e365f586155dd64e85e5044ac603a894",
+        "licensePath": "LICENSE",
+        "licenseBlob": "fb3be41704868aebd3210d23426580cd3aaf33b3",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Only benign local engineering concepts paraphrased from the actual pinned main text; no external workflows, commands, scripts, credential access, permissions, tools or sidecar files imported.",
+        "runtimeVerification": null,
+        "sourceSHA256": "ca58b0e0d045595aa99990715bbf48fc75b1c5dca4053bc1940ef289cbcf2f00",
+        "licenseSHA256": "5b95696b504e162bcf775060ec416005df9969a95cda6f7d4ddb57327dd74d35",
+        "editorialRevisionStatus": "independently-reviewed",
+        "previousCandidate": {
+          "manifestBlob": "852cb91d670cf996e0fc3f49e5926aecc4e71506",
+          "manifestSHA256": "5b9d8b6889052cc7a0de01f8faa19fba1ad10ecc209e5435551d7ed3ea050d67",
+          "index": 16,
+          "bodySHA256": "96cb2fc9ede469f9b425b56b255a1d81077d8896fac400702fe79c9324d31dfe"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent second read-only editorial and source/rights review of all 17 revised guides, actual pinned source and SHA256, original local methods, specific API/edge cases, synthetic acceptance criteria and no unsafe active instructions. No runtime execution or compatibility proof.",
+          "sourceCandidateManifestBlob": "462a241399928aba435a4f41edcd54b8f6c8416f",
+          "sourceCandidateManifestSHA256": "2a846d332586b03fe2ea375d2a3e758849b72e8777ec6d5b665f538dedc0ae23",
+          "sourceCandidateIndex": 11,
+          "reviewReceiptBlob": "7003f4d4a602a36db7ee5cd064f38aac44573ff0",
+          "reviewReceiptSHA256": "91d55faada5bd78294cd8676e2837badadfa535e8434843677653373818e99be",
+          "reviewReceiptIndex": 10
+        }
+      }
+    },
+    {
+      "guideID": "reference-flutter-agent-plugins-dart-write-documentation",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:flutter/agent-plugins",
+      "sourceLocator": "skills/dart-write-documentation/SKILL.md",
+      "sourceRevision": "git-blob:e5fc042aa237954f5291b86d455c8b675204664e;editorial-body-sha256:9a19ff256e24bee652ded91cd07cdce5238388fdc40df3ec46b38438d37d7b3f",
+      "licenseID": "BSD-3-Clause",
+      "licenseNotice": "Copyright 2026 The Flutter Authors. All rights reserved.\n\nRedistribution and use in source and binary forms, with or without modification,\nare permitted provided that the following conditions are met:\n\n1. Redistributions of source code must retain the above copyright notice, this\n   list of conditions and the following disclaimer.\n\n2. Redistributions in binary form must reproduce the above copyright notice,\n   this list of conditions and the following disclaimer in the documentation\n   and/or other materials provided with the distribution.\n\n3. Neither the name of the copyright holder nor the names of its contributors\n   may be used to endorse or promote products derived from this software without\n   specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND\nANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED\nWARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR\nANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES\n(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;\nLOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON\nANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\nSOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Dart: API-комментарии и разрешаемые ссылки",
+      "summary": "Локальная документация Dart API: резюме, ссылки на символы и проверяемые крайние случаи.",
+      "category": "Документация",
+      "tags": [
+        "api-docs",
+        "symbol-links",
+        "comments"
+      ],
+      "stack": [
+        "dart",
+        "dartdoc"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Dart: API-комментарии и разрешаемые ссылки\n\nЛокальная документация Dart API: резюме, ссылки на символы и проверяемые крайние случаи.\n\n## Область применения\n\nОписание публичной декларации начинается кратким смысловым резюме, пригодным для списка API; продолжение объясняет условия, исключения и особенности поведения. Ссылки оформляются в принятом Dartdoc формате, а не произвольными Javadoc тегами. Наследуемое поведение не дублируется без изменения контракта.\n\n## Рабочий метод\n\n1. На Dart публичной декларации `///` образует весь doc block, в том числе пустой разделитель строкой `///`, и располагается перед metadata-аннотацией. Первая фраза описывает эффект метода, у getter — смысл свойства; общую getter/setter пару документировать на getter. Параметры, возвращаемое значение и исключения поясняются связным текстом, а не Javadoc-тегами `@param`/`@return`.\n\n2. Ссылка `[length]` на параметр и `[Range]` на тип должны разрешаться в области документации; явная ссылка на unnamed constructor может использовать `[Range.new]` при поддерживаемом SDK. Вне области имён допустим подходящий `@docImport` только при уже поддерживаемой версии Dart и действующем соглашении проекта, а не изменение runtime imports исключительно ради Markdown-ссылки. Ссылка на symbol и отображаемый моноширинный текст имеют разные цели.\n\n3. Синтетический `Range(start,end)` документирует допустимое равенство границ и реальное условие исключения, `contains` отдельно объясняет включительность. Проверяются два измерения: разрешение документационных ссылок/положения аннотации существующим анализатором и фактические границы поведения локальными тестами. Исправление комментария не считается расширением API и не предполагает поддержки другого SDK.\n\n## Проверяемые ограничения и критерии\n\nКомментирование getter/setter учитывает правила генератора документации; ссылки на конструкторы и символы должны соответствовать области видимости и текущему SDK. При проверке важны не только синтаксис, но и разрешение ссылок, отсутствие ложных утверждений и читаемость результата.\n\n## Синтетический пример\n\nВ локальном классе диапазона поясняются начальное значение, граничный случай и причина отказа. Искусственная сломанная ссылка обнаруживается анализатором; пример отдельно проверяет смысл поведения. Совместимость с иным Dart SDK остаётся неизвестной до отдельного прогона.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника `flutter/agent-plugins`, commit `4525385100af3536abbe04230bcf2fea265ae56d`, путь `skills/dart-write-documentation/SKILL.md`, blob `e5fc042aa237954f5291b86d455c8b675204664e`. Исходная версия и имя автора отдельного материала не указаны в проверенных метаданных; не приписаны. Источник не исполнялся, примеры или сопутствующие файлы не переносились. Эта редакция описывает только локальную безопасную часть темы; приведённый fixture предложен для проверки, не выполнен. Фактическая совместимость, независимые тесты и поддерживаемый диапазон остаются неизвестными.\n",
+        "expectedSHA256": "9a19ff256e24bee652ded91cd07cdce5238388fdc40df3ec46b38438d37d7b3f"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "flutter/agent-plugins",
+        "commit": "4525385100af3536abbe04230bcf2fea265ae56d",
+        "path": "skills/dart-write-documentation/SKILL.md",
+        "sourceBlob": "e5fc042aa237954f5291b86d455c8b675204664e",
+        "licensePath": "LICENSE",
+        "licenseBlob": "fb3be41704868aebd3210d23426580cd3aaf33b3",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Only benign local engineering concepts paraphrased from the actual pinned main text; no external workflows, commands, scripts, credential access, permissions, tools or sidecar files imported.",
+        "runtimeVerification": null,
+        "sourceSHA256": "0629abbb9e0c0bb9aee2237b6617600a01499015bb4484a20b81ee96857d67ef",
+        "licenseSHA256": "5b95696b504e162bcf775060ec416005df9969a95cda6f7d4ddb57327dd74d35",
+        "editorialRevisionStatus": "independently-reviewed",
+        "previousCandidate": {
+          "manifestBlob": "852cb91d670cf996e0fc3f49e5926aecc4e71506",
+          "manifestSHA256": "5b9d8b6889052cc7a0de01f8faa19fba1ad10ecc209e5435551d7ed3ea050d67",
+          "index": 17,
+          "bodySHA256": "64dae484494aeec645d9549d7ccad533d3a066a48db1628ca612bba537c0d08e"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent second read-only editorial and source/rights review of all 17 revised guides, actual pinned source and SHA256, original local methods, specific API/edge cases, synthetic acceptance criteria and no unsafe active instructions. No runtime execution or compatibility proof.",
+          "sourceCandidateManifestBlob": "462a241399928aba435a4f41edcd54b8f6c8416f",
+          "sourceCandidateManifestSHA256": "2a846d332586b03fe2ea375d2a3e758849b72e8777ec6d5b665f538dedc0ae23",
+          "sourceCandidateIndex": 12,
+          "reviewReceiptBlob": "7003f4d4a602a36db7ee5cd064f38aac44573ff0",
+          "reviewReceiptSHA256": "91d55faada5bd78294cd8676e2837badadfa535e8434843677653373818e99be",
+          "reviewReceiptIndex": 11
+        }
+      }
+    },
+    {
+      "guideID": "reference-flutter-agent-plugins-flutter-add-widget-preview",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:flutter/agent-plugins",
+      "sourceLocator": "skills/flutter-add-widget-preview/SKILL.md",
+      "sourceRevision": "git-blob:83e16b6b6f06141cda4fddf556d20bf774796f79;editorial-body-sha256:fecdfcf38f59b52eb596865235e50b59a0a90aebd1690f5b2e658311323aad45",
+      "licenseID": "BSD-3-Clause",
+      "licenseNotice": "Copyright 2026 The Flutter Authors. All rights reserved.\n\nRedistribution and use in source and binary forms, with or without modification,\nare permitted provided that the following conditions are met:\n\n1. Redistributions of source code must retain the above copyright notice, this\n   list of conditions and the following disclaimer.\n\n2. Redistributions in binary form must reproduce the above copyright notice,\n   this list of conditions and the following disclaimer in the documentation\n   and/or other materials provided with the distribution.\n\n3. Neither the name of the copyright holder nor the names of its contributors\n   may be used to endorse or promote products derived from this software without\n   specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND\nANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED\nWARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR\nANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES\n(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;\nLOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON\nANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\nSOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Flutter: изолированный предварительный просмотр виджета",
+      "summary": "Проектирование локального preview с фиксированной шириной, темой и масштабом текста.",
+      "category": "Интерфейс",
+      "tags": [
+        "preview",
+        "fixture",
+        "theme"
+      ],
+      "stack": [
+        "flutter",
+        "dart",
+        "widget-preview"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Flutter: изолированный предварительный просмотр виджета\n\nПроектирование локального preview с фиксированной шириной, темой и масштабом текста.\n\n## Область применения\n\nPreview предназначен для одного визуального компонента с синтетическими данными, а не для запуска пользовательского профиля. Предварительный просмотр задаёт ограниченный размер, тему и масштаб текста; зависимости от платформенных сервисов заменяются локальной обёрткой или двойником. Использование preview API требует подходящей версии SDK.\n\n## Рабочий метод\n\n1. Сначала проверить наличие preview API в фактическом локальном Flutter SDK, а не угадывать номер версии по статье. `@Preview` из `package:flutter/widget_previews.dart` относится к подходящей top-level function, static method или public constructor/factory без обязательных аргументов, возвращающим `Widget`/`WidgetBuilder` согласно конкретной версии. Если API недоступен, использовать отдельный уже существующий локальный widget fixture; не обновлять SDK ради одного preview.\n\n2. Варианты `name`, `group`, `size: Size(...)`, `textScaleFactor`, `brightness`, тематический callback `theme` и `wrapper` дают контролируемую среду; wrapper вводит необходимые inherited values (например, `Directionality`, Material/theme или локальный fake state), а не всю среду пользователя. Preview callbacks должны отвечать ограничениям своей версии и генератора, в частности публичности и допустимой константности. Повторные конфигурации сводятся к небольшому набору, не к копированию всей программы.\n\n3. Preview имеет другой host (в описанном SDK web previewer); native-only plugins, `dart:io`/`dart:ffi` и реальные внешние действия не допускаются в локальном fixture. Условная preview-реализация не должна скрывать production error. Проверить видимые строки, текстовый масштаб и bounding layout в узком/широком светлом/тёмном варианте; назвать только фактически поддержанный набор preview конфигураций.\n\n## Проверяемые ограничения и критерии\n\nВарианты карточки сопоставляются при одинаковых данных и разных размерах/темах. Платформенные плагины и внешние действия не проверяются таким preview. Перезапуск preview не является тестом полного приложения и не разрешает изменять системные настройки.\n\n## Синтетический пример\n\nДля тестовой кнопки предусмотрены узкое и широкое представления, обычный и увеличенный текст, светлая и тёмная темы. Измеряется наличие текста и доступный размер без подключения внешних компонентов. Доказательство фактической совместимости preview требует исполнения в отдельной разрешённой среде.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника `flutter/agent-plugins`, commit `4525385100af3536abbe04230bcf2fea265ae56d`, путь `skills/flutter-add-widget-preview/SKILL.md`, blob `83e16b6b6f06141cda4fddf556d20bf774796f79`. Исходная версия и имя автора отдельного материала не указаны в проверенных метаданных; не приписаны. Источник не исполнялся, примеры или сопутствующие файлы не переносились. Эта редакция описывает только локальную безопасную часть темы; приведённый fixture предложен для проверки, не выполнен. Фактическая совместимость, независимые тесты и поддерживаемый диапазон остаются неизвестными.\n",
+        "expectedSHA256": "fecdfcf38f59b52eb596865235e50b59a0a90aebd1690f5b2e658311323aad45"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "flutter/agent-plugins",
+        "commit": "4525385100af3536abbe04230bcf2fea265ae56d",
+        "path": "skills/flutter-add-widget-preview/SKILL.md",
+        "sourceBlob": "83e16b6b6f06141cda4fddf556d20bf774796f79",
+        "licensePath": "LICENSE",
+        "licenseBlob": "fb3be41704868aebd3210d23426580cd3aaf33b3",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Only benign local engineering concepts paraphrased from the actual pinned main text; no external workflows, commands, scripts, credential access, permissions, tools or sidecar files imported.",
+        "runtimeVerification": null,
+        "sourceSHA256": "d43e8f9b861024af068d0ba57480483a6deb47f5a5ded43c8a0d6d2e28a5ff79",
+        "licenseSHA256": "5b95696b504e162bcf775060ec416005df9969a95cda6f7d4ddb57327dd74d35",
+        "editorialRevisionStatus": "independently-reviewed",
+        "previousCandidate": {
+          "manifestBlob": "852cb91d670cf996e0fc3f49e5926aecc4e71506",
+          "manifestSHA256": "5b9d8b6889052cc7a0de01f8faa19fba1ad10ecc209e5435551d7ed3ea050d67",
+          "index": 18,
+          "bodySHA256": "c4729737defa144b01136fe76bbb3b0f6964c102466d049f85d91aeb0374eadd"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent second read-only editorial and source/rights review of all 17 revised guides, actual pinned source and SHA256, original local methods, specific API/edge cases, synthetic acceptance criteria and no unsafe active instructions. No runtime execution or compatibility proof.",
+          "sourceCandidateManifestBlob": "462a241399928aba435a4f41edcd54b8f6c8416f",
+          "sourceCandidateManifestSHA256": "2a846d332586b03fe2ea375d2a3e758849b72e8777ec6d5b665f538dedc0ae23",
+          "sourceCandidateIndex": 13,
+          "reviewReceiptBlob": "7003f4d4a602a36db7ee5cd064f38aac44573ff0",
+          "reviewReceiptSHA256": "91d55faada5bd78294cd8676e2837badadfa535e8434843677653373818e99be",
+          "reviewReceiptIndex": 12
+        }
+      }
+    },
+    {
+      "guideID": "reference-flutter-agent-plugins-flutter-add-widget-test",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:flutter/agent-plugins",
+      "sourceLocator": "skills/flutter-add-widget-test/SKILL.md",
+      "sourceRevision": "git-blob:e54a51be0a38711a517a530a880e9bfa350775d2;editorial-body-sha256:57db06164c0c5596eada95c89e545ff3c1db6eac4c4cf3ba72df14926d442610",
+      "licenseID": "BSD-3-Clause",
+      "licenseNotice": "Copyright 2026 The Flutter Authors. All rights reserved.\n\nRedistribution and use in source and binary forms, with or without modification,\nare permitted provided that the following conditions are met:\n\n1. Redistributions of source code must retain the above copyright notice, this\n   list of conditions and the following disclaimer.\n\n2. Redistributions in binary form must reproduce the above copyright notice,\n   this list of conditions and the following disclaimer in the documentation\n   and/or other materials provided with the distribution.\n\n3. Neither the name of the copyright holder nor the names of its contributors\n   may be used to endorse or promote products derived from this software without\n   specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND\nANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED\nWARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR\nANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES\n(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;\nLOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON\nANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\nSOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Flutter: проверка перехода состояния виджета",
+      "summary": "WidgetTester: исходная разметка, локальное действие, обновлённое состояние.",
+      "category": "Тестирование",
+      "tags": [
+        "widget-testing",
+        "interaction",
+        "render-state"
+      ],
+      "stack": [
+        "flutter",
+        "dart",
+        "flutter-test"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Flutter: проверка перехода состояния виджета\n\nWidgetTester: исходная разметка, локальное действие, обновлённое состояние.\n\n## Область применения\n\nМатериал относится к компонентному тесту с минимальным Widget-окружением. Тест проверяет первоначальный текст, состояние действия и обновление представления после синтетического ввода. Унаследованные зависимости вроде темы и направления текста задаются в fixture, а глобальный пользовательский профиль не нужен.\n\n## Рабочий метод\n\n1. В существующем `flutter_test` target выбрать `testWidgets`: `tester.pumpWidget` монтирует минимальный widget с нужным `Directionality`/`MaterialApp` и локальным контролируемым fake state. Finder использует стабильный Key, обозначенное имя/текст или тип лишь если тип однозначен. До события проверить исходный UI: кнопка доступна, сообщение отсутствует.\n\n2. `tester.enterText` и `tester.tap` моделируют один конкретный пользовательский переход; после него `tester.pump()` обрабатывает ожидаемый frame. `pumpAndSettle` допустим только при заведомо конечной анимации с ограниченным timeout; бесконечный progress или scheduler не должен превращать тест в долгую блокировку. Когда нужна конкретная фаза, выбрать заданную длительность pump, а не ждать неопределённо.\n\n3. В локальной форме ввод `sample` + одно нажатие меняет видимый результат ровно один раз, ошибочный пустой ввод оставляет исходный результат и показывает ошибку. Для большого списка допустим `scrollUntilVisible` с конечной границей, а не поиск ещё не построенной строки. Проверки `findsOneWidget`/`findsNothing` и контролируемого callback дополняются проверкой состояния до/после; фиксировать реальный результат теста отдельно от preview.\n\n## Проверяемые ограничения и критерии\n\nВыбор Finder основывается на публичном элементе или устойчивом ключе; после изменения состояния ожидается необходимая фаза рендера. Бесконечная анимация не должна маскироваться неопределённым ожиданием. Golden-изображение дополняет, но не заменяет проверку логики и событий.\n\n## Синтетический пример\n\nВ локальной форме с одной кнопкой проверяется скрытый и видимый результат после ввода фиксированной строки. Тест отдельными утверждениями фиксирует состояние до взаимодействия и после следующего обновления дерева. Нативное устройство и доступность в другой среде не считаются проверенными.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника `flutter/agent-plugins`, commit `4525385100af3536abbe04230bcf2fea265ae56d`, путь `skills/flutter-add-widget-test/SKILL.md`, blob `e54a51be0a38711a517a530a880e9bfa350775d2`. Исходная версия и имя автора отдельного материала не указаны в проверенных метаданных; не приписаны. Источник не исполнялся, примеры или сопутствующие файлы не переносились. Эта редакция описывает только локальную безопасную часть темы; приведённый fixture предложен для проверки, не выполнен. Фактическая совместимость, независимые тесты и поддерживаемый диапазон остаются неизвестными.\n",
+        "expectedSHA256": "57db06164c0c5596eada95c89e545ff3c1db6eac4c4cf3ba72df14926d442610"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "flutter/agent-plugins",
+        "commit": "4525385100af3536abbe04230bcf2fea265ae56d",
+        "path": "skills/flutter-add-widget-test/SKILL.md",
+        "sourceBlob": "e54a51be0a38711a517a530a880e9bfa350775d2",
+        "licensePath": "LICENSE",
+        "licenseBlob": "fb3be41704868aebd3210d23426580cd3aaf33b3",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Only benign local engineering concepts paraphrased from the actual pinned main text; no external workflows, commands, scripts, credential access, permissions, tools or sidecar files imported.",
+        "runtimeVerification": null,
+        "sourceSHA256": "ceedf5b9b11dcccc58e6bf7bfd77a0fa8ea292119d5e7df7f988d45934f1e9eb",
+        "licenseSHA256": "5b95696b504e162bcf775060ec416005df9969a95cda6f7d4ddb57327dd74d35",
+        "editorialRevisionStatus": "independently-reviewed",
+        "previousCandidate": {
+          "manifestBlob": "852cb91d670cf996e0fc3f49e5926aecc4e71506",
+          "manifestSHA256": "5b9d8b6889052cc7a0de01f8faa19fba1ad10ecc209e5435551d7ed3ea050d67",
+          "index": 19,
+          "bodySHA256": "ff4052200431701dea5bdddd1eb93ea63bae234c485b5d671596bd1916cdfa38"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent second read-only editorial and source/rights review of all 17 revised guides, actual pinned source and SHA256, original local methods, specific API/edge cases, synthetic acceptance criteria and no unsafe active instructions. No runtime execution or compatibility proof.",
+          "sourceCandidateManifestBlob": "462a241399928aba435a4f41edcd54b8f6c8416f",
+          "sourceCandidateManifestSHA256": "2a846d332586b03fe2ea375d2a3e758849b72e8777ec6d5b665f538dedc0ae23",
+          "sourceCandidateIndex": 14,
+          "reviewReceiptBlob": "7003f4d4a602a36db7ee5cd064f38aac44573ff0",
+          "reviewReceiptSHA256": "91d55faada5bd78294cd8676e2837badadfa535e8434843677653373818e99be",
+          "reviewReceiptIndex": 13
+        }
+      }
+    },
+    {
+      "guideID": "reference-flutter-agent-plugins-flutter-build-responsive-layout",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:flutter/agent-plugins",
+      "sourceLocator": "skills/flutter-build-responsive-layout/SKILL.md",
+      "sourceRevision": "git-blob:f6dd824adc35e959c2a05053d70ad84cbfeb8faa;editorial-body-sha256:41e8dec4c8fcbb1ce5ab18586b51de0af03e5d67f1e3f541f290b09c567a4388",
+      "licenseID": "BSD-3-Clause",
+      "licenseNotice": "Copyright 2026 The Flutter Authors. All rights reserved.\n\nRedistribution and use in source and binary forms, with or without modification,\nare permitted provided that the following conditions are met:\n\n1. Redistributions of source code must retain the above copyright notice, this\n   list of conditions and the following disclaimer.\n\n2. Redistributions in binary form must reproduce the above copyright notice,\n   this list of conditions and the following disclaimer in the documentation\n   and/or other materials provided with the distribution.\n\n3. Neither the name of the copyright holder nor the names of its contributors\n   may be used to endorse or promote products derived from this software without\n   specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND\nANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED\nWARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR\nANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES\n(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;\nLOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON\nANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\nSOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Flutter: адаптивная ширина по constraints",
+      "summary": "Адаптивная вёрстка по реально доступной ширине родителя, а не типу устройства.",
+      "category": "Интерфейс",
+      "tags": [
+        "responsive-layout",
+        "constraints",
+        "lazy-rendering"
+      ],
+      "stack": [
+        "flutter",
+        "dart"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Flutter: адаптивная ширина по constraints\n\nАдаптивная вёрстка по реально доступной ширине родителя, а не типу устройства.\n\n## Область применения\n\nМатериал полезен для виджета, размер которого меняется при изменении окна или панели. Внутренний компонент ориентируется на выделенное родителем пространство, а размер всего окна нужен лишь верхнему уровню. Порог переключения компоновки выбирается по содержимому, не по марке устройства.\n\n## Рабочий метод\n\n1. Выбрать источник ширины правильно: `MediaQuery.sizeOf(context)` описывает окно приложения; `LayoutBuilder` дает constraints конкретного виджета, и адаптация вложенного блока должна опираться на `constraints.maxWidth`, а не только на окно или ориентацию устройства. Согласовать личный порог с содержанием (например, содержимое и sidebar вместе требуют условные 560 logical pixels); проверять точки `threshold-1`, `threshold`, `threshold+1` без утверждения универсального порога.\n\n2. При конечных constraints `Expanded` заполняет остаток flex axis; `Flexible` позволяет меньший размер. Не добавлять Expanded в неограниченную ось. Для широкого экрана `ConstrainedBox(BoxConstraints(maxWidth: ...))` + центрирование удерживает читаемую ширину; для больших списков `ListView.builder`/`GridView.builder` откладывает создание невидимых элементов, число колонок может зависеть от доступного maxCrossAxisExtent. Изменение layout не должно сбрасывать identity выбранной записи.\n\n3. Fixture помещает одну карточку в узкий parent внутри большого окна, затем изменяет размер родителя через условный порог. Проверяются отсутствие overflow, перенос длинного текста, появление/сохранение боковой панели и выбранной строки; исходное значение MediaQuery не должно заставить вложенную карточку выбрать широкую схему. Измерять число созданных row separately от видимой геометрии.\n\n## Проверяемые ограничения и критерии\n\nДлинная форма на широком экране может иметь верхнюю границу ширины; список неизвестного размера требует ленивой выдачи. Переключение layout должно сохранять важные данные состояния, а измерение проверяет узкие и широкие constraints независимо.\n\n## Синтетический пример\n\nВ искусственной карточке боковая панель и основной блок располагаются рядом при достаточной ширине и последовательно в узком контейнере. Проверяются точки по обе стороны порога, переноса текста и сохранения выбранного элемента. Фактические результаты на разных физических устройствах не предполагаются.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника `flutter/agent-plugins`, commit `4525385100af3536abbe04230bcf2fea265ae56d`, путь `skills/flutter-build-responsive-layout/SKILL.md`, blob `f6dd824adc35e959c2a05053d70ad84cbfeb8faa`. Исходная версия и имя автора отдельного материала не указаны в проверенных метаданных; не приписаны. Источник не исполнялся, примеры или сопутствующие файлы не переносились. Эта редакция описывает только локальную безопасную часть темы; приведённый fixture предложен для проверки, не выполнен. Фактическая совместимость, независимые тесты и поддерживаемый диапазон остаются неизвестными.\n",
+        "expectedSHA256": "41e8dec4c8fcbb1ce5ab18586b51de0af03e5d67f1e3f541f290b09c567a4388"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "flutter/agent-plugins",
+        "commit": "4525385100af3536abbe04230bcf2fea265ae56d",
+        "path": "skills/flutter-build-responsive-layout/SKILL.md",
+        "sourceBlob": "f6dd824adc35e959c2a05053d70ad84cbfeb8faa",
+        "licensePath": "LICENSE",
+        "licenseBlob": "fb3be41704868aebd3210d23426580cd3aaf33b3",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Only benign local engineering concepts paraphrased from the actual pinned main text; no external workflows, commands, scripts, credential access, permissions, tools or sidecar files imported.",
+        "runtimeVerification": null,
+        "sourceSHA256": "da448a2ef5c580fc3bc97d79ef9692ec48fd759becc8f892dd7b242e7ac9f230",
+        "licenseSHA256": "5b95696b504e162bcf775060ec416005df9969a95cda6f7d4ddb57327dd74d35",
+        "editorialRevisionStatus": "independently-reviewed",
+        "previousCandidate": {
+          "manifestBlob": "852cb91d670cf996e0fc3f49e5926aecc4e71506",
+          "manifestSHA256": "5b9d8b6889052cc7a0de01f8faa19fba1ad10ecc209e5435551d7ed3ea050d67",
+          "index": 21,
+          "bodySHA256": "478ad0a27751ba6bd6655906d0d065afff8132bfc974642fff1532e9703f59d0"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent second read-only editorial and source/rights review of all 17 revised guides, actual pinned source and SHA256, original local methods, specific API/edge cases, synthetic acceptance criteria and no unsafe active instructions. No runtime execution or compatibility proof.",
+          "sourceCandidateManifestBlob": "462a241399928aba435a4f41edcd54b8f6c8416f",
+          "sourceCandidateManifestSHA256": "2a846d332586b03fe2ea375d2a3e758849b72e8777ec6d5b665f538dedc0ae23",
+          "sourceCandidateIndex": 15,
+          "reviewReceiptBlob": "7003f4d4a602a36db7ee5cd064f38aac44573ff0",
+          "reviewReceiptSHA256": "91d55faada5bd78294cd8676e2837badadfa535e8434843677653373818e99be",
+          "reviewReceiptIndex": 14
+        }
+      }
+    },
+    {
+      "guideID": "reference-flutter-agent-plugins-flutter-fix-layout-issues",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:flutter/agent-plugins",
+      "sourceLocator": "skills/flutter-fix-layout-issues/SKILL.md",
+      "sourceRevision": "git-blob:3804a3c1d9fd2b88ee1ddc74716799cf2cd770c1;editorial-body-sha256:58937c2ed8de3b20595a95caacc3befaaf05a5a2f6fe95848586f087d62315c9",
+      "licenseID": "BSD-3-Clause",
+      "licenseNotice": "Copyright 2026 The Flutter Authors. All rights reserved.\n\nRedistribution and use in source and binary forms, with or without modification,\nare permitted provided that the following conditions are met:\n\n1. Redistributions of source code must retain the above copyright notice, this\n   list of conditions and the following disclaimer.\n\n2. Redistributions in binary form must reproduce the above copyright notice,\n   this list of conditions and the following disclaimer in the documentation\n   and/or other materials provided with the distribution.\n\n3. Neither the name of the copyright holder nor the names of its contributors\n   may be used to endorse or promote products derived from this software without\n   specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND\nANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED\nWARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR\nANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES\n(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;\nLOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON\nANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\nSOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Flutter: диагностика первичного нарушения constraints",
+      "summary": "Связь проблем overflow и unbounded constraints с реальным размером родителя.",
+      "category": "Интерфейс",
+      "tags": [
+        "layout-diagnostics",
+        "overflow",
+        "scroll"
+      ],
+      "stack": [
+        "flutter",
+        "dart"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Flutter: диагностика первичного нарушения constraints\n\nСвязь проблем overflow и unbounded constraints с реальным размером родителя.\n\n## Область применения\n\nПодход предназначен для анализа уже предоставленной локальной ошибки layout. Первое нарушение constraints важнее последующих сообщений о неразмещённых дочерних элементах. Скроллируемый список внутри flex-контейнера нуждается в конечном размере; текстовый ввод в горизонтальной строке получает конечную ширину.\n\n## Рабочий метод\n\n1. Найти первую ошибку, а не каскадный `RenderBox was not laid out`: tracing constraints идет от родителя к ребенку, размер — обратно. `Vertical viewport was given unbounded height` у `ListView` внутри Column означает недостающую конечную высоту; при конечном outer Column используется `Expanded` вокруг списка, иначе явно ограниченный `SizedBox` или другой корректно спроектированный scroll owner. Не выбирать shrinkWrap автоматически: это может уничтожить lazy-rendering.\n\n2. `InputDecorator ... unbounded width` у TextField в Row исправляется конечной шириной через `Expanded`/`Flexible` при ограниченном Row либо явно заданным maxWidth. `RenderFlex overflowed` при длинной метке требует выяснить, должна ли она переноситься, ограничиваться или scroll; `Flexible` с проверкой содержимого предпочтительнее слепой обрезки. `Incorrect use of ParentData widget` — проверить placement: `Expanded`/`Flexible` поместить в Flex/Row/Column (не за intervening RenderObjectWidget), `Positioned` — в Stack; консервативная непосредственная вложенность подходит для минимального исправления.\n\n3. Один synthetic fixture на каждую первичную ошибку: конечная высота списка, конечная ширина поля, узкий текст с переносом, корректный Flex child. При прежнем ошибочном дереве наблюдается соответствующая ошибка; при исправленном отсутствуют исключения и все нужные строки доступны. Сравнить малую/большую область и длинный текст, не глотать исключения, не выключать ассёрты и не скрывать warning stripes.\n\n## Проверяемые ограничения и критерии\n\nИсправление выбирается по реальной структуре родителя: ограничение размера или распределение доступного пространства, а не произвольное скрытие предупреждения. У виджетов с особыми parent-data требованиями проверяется корректная непосредственная связь с родителем. Воспроизведение проводится только на искусственном компоненте.\n\n## Синтетический пример\n\nВ тестовом столбце со списком и строкой поиска проверяются исходная бесконечная высота, правильный конечный размер и доступность всех элементов. Отдельный пример длинной метки проверяет отсутствие видимого overflow. Нативный отладчик, внешние MCP и реальные пользовательские окна не запускаются.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника `flutter/agent-plugins`, commit `4525385100af3536abbe04230bcf2fea265ae56d`, путь `skills/flutter-fix-layout-issues/SKILL.md`, blob `3804a3c1d9fd2b88ee1ddc74716799cf2cd770c1`. Исходная версия и имя автора отдельного материала не указаны в проверенных метаданных; не приписаны. Источник не исполнялся, примеры или сопутствующие файлы не переносились. Эта редакция описывает только локальную безопасную часть темы; приведённый fixture предложен для проверки, не выполнен. Фактическая совместимость, независимые тесты и поддерживаемый диапазон остаются неизвестными.\n",
+        "expectedSHA256": "58937c2ed8de3b20595a95caacc3befaaf05a5a2f6fe95848586f087d62315c9"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "flutter/agent-plugins",
+        "commit": "4525385100af3536abbe04230bcf2fea265ae56d",
+        "path": "skills/flutter-fix-layout-issues/SKILL.md",
+        "sourceBlob": "3804a3c1d9fd2b88ee1ddc74716799cf2cd770c1",
+        "licensePath": "LICENSE",
+        "licenseBlob": "fb3be41704868aebd3210d23426580cd3aaf33b3",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Only benign local engineering concepts paraphrased from the actual pinned main text; no external workflows, commands, scripts, credential access, permissions, tools or sidecar files imported.",
+        "runtimeVerification": null,
+        "sourceSHA256": "e82c82b4245ef502bd93bc543d4f5968f4ee8043fa7556ffebcb34f30651fc9b",
+        "licenseSHA256": "5b95696b504e162bcf775060ec416005df9969a95cda6f7d4ddb57327dd74d35",
+        "editorialRevisionStatus": "independently-reviewed",
+        "previousCandidate": {
+          "manifestBlob": "852cb91d670cf996e0fc3f49e5926aecc4e71506",
+          "manifestSHA256": "5b9d8b6889052cc7a0de01f8faa19fba1ad10ecc209e5435551d7ed3ea050d67",
+          "index": 22,
+          "bodySHA256": "72cb8db756bf37b04a834e8a71617a5390618cc5270682044d14a11f944181f4"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent second read-only editorial and source/rights review of all 17 revised guides, actual pinned source and SHA256, original local methods, specific API/edge cases, synthetic acceptance criteria and no unsafe active instructions. No runtime execution or compatibility proof.",
+          "sourceCandidateManifestBlob": "462a241399928aba435a4f41edcd54b8f6c8416f",
+          "sourceCandidateManifestSHA256": "2a846d332586b03fe2ea375d2a3e758849b72e8777ec6d5b665f538dedc0ae23",
+          "sourceCandidateIndex": 16,
+          "reviewReceiptBlob": "7003f4d4a602a36db7ee5cd064f38aac44573ff0",
+          "reviewReceiptSHA256": "91d55faada5bd78294cd8676e2837badadfa535e8434843677653373818e99be",
+          "reviewReceiptIndex": 15
+        }
+      }
+    },
+    {
+      "guideID": "reference-flutter-agent-plugins-flutter-setup-localization",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:flutter/agent-plugins",
+      "sourceLocator": "skills/flutter-setup-localization/SKILL.md",
+      "sourceRevision": "git-blob:02f07289be3d6e808e93067972a7df65ea9fe1fc;editorial-body-sha256:ed2bf105a80e8108a4459239f4bcd4220eb656bb3ee03b3d03cbb5dda60ddd64",
+      "licenseID": "BSD-3-Clause",
+      "licenseNotice": "Copyright 2026 The Flutter Authors. All rights reserved.\n\nRedistribution and use in source and binary forms, with or without modification,\nare permitted provided that the following conditions are met:\n\n1. Redistributions of source code must retain the above copyright notice, this\n   list of conditions and the following disclaimer.\n\n2. Redistributions in binary form must reproduce the above copyright notice,\n   this list of conditions and the following disclaimer in the documentation\n   and/or other materials provided with the distribution.\n\n3. Neither the name of the copyright holder nor the names of its contributors\n   may be used to endorse or promote products derived from this software without\n   specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND\nANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED\nWARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR\nANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES\n(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;\nLOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON\nANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\nSOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Flutter: локальные строки, параметры и plural/select",
+      "summary": "Проверка ARB ключей, параметров и форм множественного числа в уже настроенной локализации.",
+      "category": "Локализация",
+      "tags": [
+        "localization",
+        "plural",
+        "placeholders"
+      ],
+      "stack": [
+        "flutter",
+        "dart",
+        "arb",
+        "intl"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Flutter: локальные строки, параметры и plural/select\n\nПроверка ARB ключей, параметров и форм множественного числа в уже настроенной локализации.\n\n## Область применения\n\nМатериал пригоден для Flutter-проекта с уже имеющейся системой локализации. Базовый ресурс описывает смысл строки и параметры, локальные переводы сохраняют их контракт. Грамматические формы, выбор значения и форматирование числа отделяются от конкатенации фрагментов UI.\n\n## Рабочий метод\n\n1. Зафиксировать фактический локальный SDK и существующую схему генерации. ARB template (например, `app_en.arb`) задает стабильные keys и `@key` metadata с description и placeholders; остальные locale ARB переносят ключ и смысл переменных, не копируют грамматику literal. В `l10n.yaml` сверяются input directory, template/output и текущий режим генерации, а в already configured `MaterialApp`/`CupertinoApp` — generated delegates и supportedLocales. Не использовать путь `package:flutter_gen` или другой формат автоматически: правила генерации должны соответствовать имеющемуся SDK и проекту.\n\n2. Для `itemsCount` ICU plural обязательно содержит `other`; число в `@itemsCount.placeholders` имеет ожидаемый тип. Точное `=0` и отдельные языковые категории вроде `one/few/many` рассматриваются согласно правилам локали, а не английскому шаблону. `select` различает известные варианты и `other`; неизвестный вариант не должен дать пустую строку. Placeholder имя совпадает между template и переводами, Unicode сохраняется, строка не собирается конкатенацией частей предложения.\n\n3. Существующая generated accessor (`AppLocalizations.of(context)` внутри локализованного дерева) должен принимать типизированный параметр; локальная проверка генерации ловит отсутствующий/неверный ключ и mismatch placeholder type, отдельно widget fixture проверяет итоговые значения 0,1,2,5 и языки. Удаление непереведенного текста/падение на неописанном select не является допустимым fallback. В отчёте только реально проверенные locale и версия SDK, не заявлять поддержку остальных.\n\n## Проверяемые ограничения и критерии\n\nПроверяются совпадение ключей, типы параметров и отдельные значения для соответствующих языковых правил, включая ноль и другие границы. Генератор локализации связан с конкретной версией SDK; данная справка не устанавливает зависимости и не меняет настройки приложения автоматически.\n\n## Синтетический пример\n\nСинтетическое уведомление о количестве записей проверяется при 0, 1, 2 и значениях, различающихся по правилам языка. Параметр-подстановка не теряет Unicode и не оставляет необработанный placeholder. Реальная отрисовка всех языков и версия генератора требуют независимого теста.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника `flutter/agent-plugins`, commit `4525385100af3536abbe04230bcf2fea265ae56d`, путь `skills/flutter-setup-localization/SKILL.md`, blob `02f07289be3d6e808e93067972a7df65ea9fe1fc`. Исходная версия и имя автора отдельного материала не указаны в проверенных метаданных; не приписаны. Источник не исполнялся, примеры или сопутствующие файлы не переносились. Эта редакция описывает только локальную безопасную часть темы; приведённый fixture предложен для проверки, не выполнен. Фактическая совместимость, независимые тесты и поддерживаемый диапазон остаются неизвестными.\n",
+        "expectedSHA256": "ed2bf105a80e8108a4459239f4bcd4220eb656bb3ee03b3d03cbb5dda60ddd64"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "flutter/agent-plugins",
+        "commit": "4525385100af3536abbe04230bcf2fea265ae56d",
+        "path": "skills/flutter-setup-localization/SKILL.md",
+        "sourceBlob": "02f07289be3d6e808e93067972a7df65ea9fe1fc",
+        "licensePath": "LICENSE",
+        "licenseBlob": "fb3be41704868aebd3210d23426580cd3aaf33b3",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Only benign local engineering concepts paraphrased from the actual pinned main text; no external workflows, commands, scripts, credential access, permissions, tools or sidecar files imported.",
+        "runtimeVerification": null,
+        "sourceSHA256": "40e11fe17ce631b8c97d5314ef0dc722fbdbdf79996d94a3ae0988200d8e7f46",
+        "licenseSHA256": "5b95696b504e162bcf775060ec416005df9969a95cda6f7d4ddb57327dd74d35",
+        "editorialRevisionStatus": "independently-reviewed",
+        "previousCandidate": {
+          "manifestBlob": "852cb91d670cf996e0fc3f49e5926aecc4e71506",
+          "manifestSHA256": "5b9d8b6889052cc7a0de01f8faa19fba1ad10ecc209e5435551d7ed3ea050d67",
+          "index": 24,
+          "bodySHA256": "7c6db1f0f48a8afdf29a6e72b4fb099ae75468244ea0f9d576465ed00f0bf292"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent second read-only editorial and source/rights review of all 17 revised guides, actual pinned source and SHA256, original local methods, specific API/edge cases, synthetic acceptance criteria and no unsafe active instructions. No runtime execution or compatibility proof.",
+          "sourceCandidateManifestBlob": "462a241399928aba435a4f41edcd54b8f6c8416f",
+          "sourceCandidateManifestSHA256": "2a846d332586b03fe2ea375d2a3e758849b72e8777ec6d5b665f538dedc0ae23",
+          "sourceCandidateIndex": 17,
+          "reviewReceiptBlob": "7003f4d4a602a36db7ee5cd064f38aac44573ff0",
+          "reviewReceiptSHA256": "91d55faada5bd78294cd8676e2837badadfa535e8434843677653373818e99be",
+          "reviewReceiptIndex": 16
+        }
+      }
+    }
+  ]
+}

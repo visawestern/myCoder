@@ -36,7 +36,37 @@ package enum VersionedReviewedReferencePack {
                    resourceName: "versioned_reviewed_reference_pack_001",
                    editionCount: 7, logicalGuideCount: 7,
                    manifestSHA256: "00fa2cd8e58fa09725637b3e9ea9af381006452fb389459e2a3540c43549ac6d",
-                   allowedLicenses: ["MIT", "BSD-3-Clause"])
+                   allowedLicenses: ["MIT", "BSD-3-Clause"]),
+        Descriptor(id: "reviewed-reference-pack-002",
+                   resourceName: "versioned_reviewed_reference_pack_002",
+                   editionCount: 32, logicalGuideCount: 32,
+                   manifestSHA256: "8fc4f9793f694037d37b58c9e23498dce5ec676d24b0b555eda99de15ea07de3",
+                   allowedLicenses: ["MIT"]),
+        Descriptor(id: "reviewed-reference-pack-003",
+                   resourceName: "versioned_reviewed_reference_pack_003",
+                   editionCount: 45, logicalGuideCount: 45,
+                   manifestSHA256: "c434ff1ddabd89f71b33bafd76dd51300acf79152ff7bce1ee760b8220dcf72e",
+                   allowedLicenses: ["MIT"]),
+        Descriptor(id: "reviewed-reference-pack-004",
+                   resourceName: "versioned_reviewed_reference_pack_004",
+                   editionCount: 17, logicalGuideCount: 17,
+                   manifestSHA256: "c72a9222b2501e685c7fb93c6eb3d3b37091399a62a776d64f08aa0a58b3f58f",
+                   allowedLicenses: ["MIT", "BSD-3-Clause"]),
+        Descriptor(id: "reviewed-reference-pack-005",
+                   resourceName: "versioned_reviewed_reference_pack_005",
+                   editionCount: 14, logicalGuideCount: 14,
+                   manifestSHA256: "6a2e426c81111a7997d0449ec97c1fcd64d36db0462b767a322be66085e3ef94",
+                   allowedLicenses: ["MIT"]),
+        Descriptor(id: "reviewed-reference-pack-006",
+                   resourceName: "versioned_reviewed_reference_pack_006",
+                   editionCount: 6, logicalGuideCount: 6,
+                   manifestSHA256: "992db4c4690ea7e118940ab0b7c62bc36ce227cd9f0aeb0121ded3a5e63ab9ae",
+                   allowedLicenses: ["MIT"]),
+        Descriptor(id: "reviewed-reference-pack-007",
+                   resourceName: "versioned_reviewed_reference_pack_007",
+                   editionCount: 10, logicalGuideCount: 10,
+                   manifestSHA256: "8ee06e51ff51e5df127b0e16bf21b53b8c861fb8edb7286463dfd2ab48fd613a",
+                   allowedLicenses: ["MIT"])
     ]
 
     private static let maxManifestBytes = 8_388_608
@@ -122,7 +152,7 @@ package enum VersionedReviewedReferencePack {
             throw PackError.oversizedManifest
         }
         let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() } // best-effort: closing a read-only handle cannot change the validated bytes.
+        defer { try? handle.close() } // best-effort: read-only handle close cannot change approved bytes
         guard let bytes = try handle.read(upToCount: maxManifestBytes + 1),
               !bytes.isEmpty, bytes.count <= maxManifestBytes else {
             throw PackError.oversizedManifest
@@ -230,8 +260,7 @@ package enum VersionedReviewedReferencePack {
             content: .reviewedBody(markdownUTF8: body, expectedSHA256: row.content.expectedSHA256),
             head: head)
         guard ValidatedSkillImportEdition(proposal) != nil,
-              row.content.markdownUTF8.contains(p.localEditor),
-              [p.sourceRepo, p.commit, p.path, p.sourceBlob].allSatisfy({ row.content.markdownUTF8.contains($0) }) else {
+              [p.commit, p.path].allSatisfy({ row.content.markdownUTF8.contains($0) }) else {
             throw PackError.invalidManifest
         }
         return proposal

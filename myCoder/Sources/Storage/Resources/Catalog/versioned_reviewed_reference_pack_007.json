@@ -1,0 +1,674 @@
+{
+  "format": "mycoder-reviewed-reference-pack-v1",
+  "packID": "reviewed-reference-pack-007",
+  "approvalState": "independently-reviewed",
+  "scope": "Immutable separately authored benign local reference editions; substantive corrections after independent rereview accepted. Original accepted methods/fixtures unchanged, only obsolete draft status normalized (original accepted body digest retained). No runtime verification or external workflows, installation, dispatch, active skill, tool or network.",
+  "logicalGuideCount": 10,
+  "editionCount": 10,
+  "editions": [
+    {
+      "guideID": "reference-awesome-copilot-csharp-async",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:github/awesome-copilot",
+      "sourceLocator": "skills/csharp-async/SKILL.md",
+      "sourceRevision": "git-blob:4dbe78b0b1d64272da25e1127830fcdbb31f9dc5;editorial-body-sha256:7eea0ae57aae13e26aa6f6d37390bb82844477fe1e33ffdefff5459018b5628d",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "C#: Task-контракт, отмена и независимые операции",
+      "summary": "Проверка асинхронного контракта C#: Task, CancellationToken, завершение всех операций и распространение ошибок.",
+      "category": "Конкурентность",
+      "tags": [
+        "task",
+        "cancellation",
+        "async-await",
+        "exceptions"
+      ],
+      "stack": [
+        "csharp",
+        "dotnet"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# C#: Task-контракт, отмена и независимые операции\n\nПроверка асинхронного контракта C#: Task, CancellationToken, завершение всех операций и распространение ошибок.\n\n## Область применения и локальный метод\n\nОпределите владельца операции и её результат. Для метода с результатом используйте Task<T>, без результата — Task; async void оставляйте только для событий с явно обработанными ошибками. Параметр CancellationToken передавайте дальше в уже поддерживающие отмену зависимости и проверяйте при долгом локальном цикле. Независимые операции допустимо объединять Task.WhenAll, а при выборе первого завершения Task.WhenAny возвращает саму завершившуюся Task, которую нужно отдельно await ради результата/ошибки. Вторую задачу он не отменяет; если она больше не нужна, владелец явно запрашивает поддерживаемую отмену и наблюдает её завершение/ошибку, не оставляя невостребованный результат.\n\n## Проверяемые ограничения и риски\n\nНе блокируйте асинхронный поток через .Result или .Wait. ConfigureAwait(false) выбирается по контракту библиотеки и нужной области продолжения, а не как универсальное лекарство; UI обновляется только его владельцем. ValueTask требует измеренной выгоды и соблюдения его контракта. Не поглощайте исключения: вызывающая сторона должна различать успех, ошибку и отмену.\n\n## Синтетический пример и критерий приёмки\n\nДве синтетические операции используют управляемые TaskCompletionSource<T>: завершите в обратном порядке и проверьте, что await Task.WhenAll возвращает оба результата в порядке исходных задач. Для отдельного сценария зарегистрируйте CancellationToken на незавершённой fixture (token.Register вызывает TrySetCanceled(token), а registration освобождается владельцем); затем вызовите Cancel у тестового CTS и проверьте, что одна Task действительно Canceled и await наблюдает OperationCanceledException. При WhenAny завершите первую, дождитесь её результата, запросите отмену второй и дождитесь/проверьте её ожидаемую отмену; никакого реального таймера или сети. Измерение производительности и версия .NET требуют отдельного прогона.\n\n## Происхождение и границы подтверждения\n\nСобственная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника github/awesome-copilot, commit 72b50b3a8e3730d0d4f715cb8202740894414f74, путь skills/csharp-async/SKILL.md, blob 4dbe78b0b1d64272da25e1127830fcdbb31f9dc5. Автор и версия исходного навыка отдельно не указаны в проверенной основной декларации; неизвестное не приписано. Указатель на лицензию репозитория и её полный текст сохранены отдельно. Основной источник прочитан как инертные данные; внешние инструкции, sidecar-файлы, скрипты и разрешения не переносились и не исполнялись. Синтетический пример — критерий будущей проверки, не выполненная проверка. Поддерживаемые версии, независимые тесты и совместимость неизвестны. Независимая редакционная проверка зафиксирована в метаданных пакета.\n",
+        "expectedSHA256": "7eea0ae57aae13e26aa6f6d37390bb82844477fe1e33ffdefff5459018b5628d"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "github/awesome-copilot",
+        "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+        "path": "skills/csharp-async/SKILL.md",
+        "sourceBlob": "4dbe78b0b1d64272da25e1127830fcdbb31f9dc5",
+        "licensePath": "LICENSE",
+        "licenseBlob": "89bc5e962c9944cdb050887062afdaaf89be504a",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Read-only local method derived from exact pinned primary descriptive source; no imported sidecar, script, installation, permission or execution. Independent rereview accepted the edited method after addressing concrete findings.",
+        "runtimeVerification": null,
+        "sourceSHA256": "d52c0812a3e4325ab0d89aebd074efe5e6246e722522180f8613ef3c72a72acc",
+        "licenseSHA256": "e32449d23085399adc1222f7a17408b730550258e51627c153cb108ca9955823",
+        "reviewRevision": {
+          "originalManifestBlob": "c41e74b59fcfb938bdaff376b74fc089e596109f",
+          "originalManifestSHA256": "e7b673d5066966cda65e3f633727f480306e11f31e3a8d6f4d6b4d71aa1dd9bf",
+          "originalCandidateIndex": 1,
+          "originalBodySHA256": "2afb3f6946546e080266ad4b88cba92e64a70d3ace1211085a0071150ad7b5f9",
+          "reviewStatus": "accepted"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent source/license/guide digest comparison and substantive method/pitfalls/fixture review, first feedback resolved; R2 accepted 9 and R3 final timezone correction independently accepted. No runtime verification.",
+          "sourceCandidateManifestBlob": "ffd4d9a7d7581f33dee4e6eb3c4a5b1cee5a60ad",
+          "sourceCandidateManifestSHA256": "2b391a97653226f999f23b6bd32e758c5a46c79fc1685eb8743f8dc962b0e419",
+          "sourceCandidateIndex": 1,
+          "previousRereviewManifestBlob": "c4ed50766aae2bfcd6e6aca4f7f570392836e014",
+          "previousRereviewManifestSHA256": "ba1101e90a735895706bd62ad09018b192c5f4b4c510d6b42dc412bb00387d4b",
+          "originalReviewedBodySHA256": "15cbd02cfc13a29746ef44f92e0a6614ba88a27544659218d5f24a4290f7e318",
+          "editorialStatusNormalization": "Only remove obsolete preliminary/pending status wording after final independent acceptance; methods, pitfalls, fixture, source and non-claims unchanged."
+        }
+      }
+    },
+    {
+      "guideID": "reference-awesome-copilot-csharp-mstest",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:github/awesome-copilot",
+      "sourceLocator": "skills/csharp-mstest/SKILL.md",
+      "sourceRevision": "git-blob:e68bc31ea88ed3c288a45b593c1f2548101c8a23;editorial-body-sha256:369c19502c990b4e96f82495cea76793d3256904fa5c70226ff30d28b44569c0",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "MSTest: TestClass, DataRow и точная проверка исключений",
+      "summary": "Локальные поведенческие тесты с атрибутами MSTest, параметрами и изолированными setup/cleanup.",
+      "category": "Тестирование",
+      "tags": [
+        "mstest",
+        "data-driven",
+        "exception-tests",
+        "lifecycle"
+      ],
+      "stack": [
+        "csharp",
+        "dotnet",
+        "mstest"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# MSTest: TestClass, DataRow и точная проверка исключений\n\nЛокальные поведенческие тесты с атрибутами MSTest, параметрами и изолированными setup/cleanup.\n\n## Область применения и локальный метод\n\nСверьте фактические пакеты MSTest и их major-версию. Тестовый класс использует TestClass, сценарии — TestMethod; несколько известных входов задаются DataRow, сложные данные — поддерживаемым DynamicData. Разделите исходную подготовку, одно действие и утверждение. Конструктор или TestInitialize создаёт новую fixture для каждого сценария; TestCleanup освобождает её ресурсы. Для значения используйте Assert.AreEqual с ожидаемым значением. В версии, где доступен современный MSTest API, Assert.Throws<TException> принимает также производный класс ошибки, Assert.ThrowsExactly<TException> требует точный тип; для Task используйте await Assert.ThrowsAsync<TException> или await Assert.ThrowsExactlyAsync<TException> соответственно. Сверьте наличие API в установленном MSTest; у старой версии возможен прежний Assert.ThrowsException<TException>, не переносите его семантику на новый API автоматически.\n\n## Проверяемые ограничения и риски\n\nАтрибуты и новые формы assertions отличаются между MSTest 3.x/4.x; не заменяйте старый API только по имени из справочника. Не смешивайте независимые исходы в одном тесте, не разрешайте пропущенное завершение Task, не ослабляйте сравнение ради зелёного прогона. Изоляция сборки — не гарантия изоляции общего статического состояния.\n\n## Синтетический пример и критерий приёмки\n\nУ синтетического парсера три DataRow: допустимое число, минимальное число, пустая строка. В отдельных сценариях проверяются значения и тип исключения, а новый счётчик создаётся в каждой fixture. Добавьте искусственный базовый и производный тип исключения: Assert.Throws<Base> принимает производный, Assert.ThrowsExactly<Base> — нет; async-эквиваленты реально await. Критерий: все объявленные случаи реально обнаружены раннером установленного MSTest, отказ проверяет действие, а не произвольный участок setup.\n\n## Происхождение и границы подтверждения\n\nСобственная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника github/awesome-copilot, commit 72b50b3a8e3730d0d4f715cb8202740894414f74, путь skills/csharp-mstest/SKILL.md, blob e68bc31ea88ed3c288a45b593c1f2548101c8a23. Автор и версия исходного навыка отдельно не указаны в проверенной основной декларации; неизвестное не приписано. Указатель на лицензию репозитория и её полный текст сохранены отдельно. Основной источник прочитан как инертные данные; внешние инструкции, sidecar-файлы, скрипты и разрешения не переносились и не исполнялись. Синтетический пример — критерий будущей проверки, не выполненная проверка. Поддерживаемые версии, независимые тесты и совместимость неизвестны. Независимая редакционная проверка зафиксирована в метаданных пакета.\n",
+        "expectedSHA256": "369c19502c990b4e96f82495cea76793d3256904fa5c70226ff30d28b44569c0"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "github/awesome-copilot",
+        "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+        "path": "skills/csharp-mstest/SKILL.md",
+        "sourceBlob": "e68bc31ea88ed3c288a45b593c1f2548101c8a23",
+        "licensePath": "LICENSE",
+        "licenseBlob": "89bc5e962c9944cdb050887062afdaaf89be504a",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Read-only local method derived from exact pinned primary descriptive source; no imported sidecar, script, installation, permission or execution. Independent rereview accepted the edited method after addressing concrete findings.",
+        "runtimeVerification": null,
+        "sourceSHA256": "325e70e82f3edecb7312a7e504a89e87c8fb684c8f2aa55df6f29905ef1bf859",
+        "licenseSHA256": "e32449d23085399adc1222f7a17408b730550258e51627c153cb108ca9955823",
+        "reviewRevision": {
+          "originalManifestBlob": "c41e74b59fcfb938bdaff376b74fc089e596109f",
+          "originalManifestSHA256": "e7b673d5066966cda65e3f633727f480306e11f31e3a8d6f4d6b4d71aa1dd9bf",
+          "originalCandidateIndex": 2,
+          "originalBodySHA256": "935381dcf577c2d9816ce851c562c3a81d05539d03648c5b824ebfbcb5af0cd0",
+          "reviewStatus": "accepted"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent source/license/guide digest comparison and substantive method/pitfalls/fixture review, first feedback resolved; R2 accepted 9 and R3 final timezone correction independently accepted. No runtime verification.",
+          "sourceCandidateManifestBlob": "ffd4d9a7d7581f33dee4e6eb3c4a5b1cee5a60ad",
+          "sourceCandidateManifestSHA256": "2b391a97653226f999f23b6bd32e758c5a46c79fc1685eb8743f8dc962b0e419",
+          "sourceCandidateIndex": 2,
+          "previousRereviewManifestBlob": "c4ed50766aae2bfcd6e6aca4f7f570392836e014",
+          "previousRereviewManifestSHA256": "ba1101e90a735895706bd62ad09018b192c5f4b4c510d6b42dc412bb00387d4b",
+          "originalReviewedBodySHA256": "0f9c30902e68e401de69900b3bf01a29ba2fd069badd3d82041dbd7efeb0e17c",
+          "editorialStatusNormalization": "Only remove obsolete preliminary/pending status wording after final independent acceptance; methods, pitfalls, fixture, source and non-claims unchanged."
+        }
+      }
+    },
+    {
+      "guideID": "reference-awesome-copilot-dotnet-timezone",
+      "versionLabel": "reviewed-reference-2026-12-27.3",
+      "sourceOrigin": "github:github/awesome-copilot",
+      "sourceLocator": "skills/dotnet-timezone/SKILL.md",
+      "sourceRevision": "git-blob:94dc2a9c96b987b9b44ac2aabcfb1c5d3ac17b5a;editorial-body-sha256:3f47b0095c0bbe099bfa81b8de5fc6d297ccd9e77d53b5b281450910aad1a1ee",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": ".NET: UTC-истант, часовой пояс и двусмысленный DST",
+      "summary": "Явное преобразование локального времени в UTC с обработкой двусмысленных и отсутствующих значений при DST.",
+      "category": "Даты и время",
+      "tags": [
+        "timezone",
+        "datetimeoffset",
+        "dst",
+        "utc"
+      ],
+      "stack": [
+        "csharp",
+        "dotnet",
+        "time-zone-info"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# .NET: UTC-истант, часовой пояс и двусмысленный DST\n\nЯвное преобразование локального времени в UTC с обработкой двусмысленных и отсутствующих значений при DST.\n\n## Область применения и локальный метод\n\nОтделите конкретный instant от гражданской даты/времени и правила часового пояса. DateTimeOffset фиксирует instant с offset, но сам по себе не хранит зону и её будущие правила. Для гражданского ввода сначала представьте значение как DateTime с Kind=Unspecified (не объявляйте его локальным часовым поясом машины или UTC), выберите явный TimeZoneInfo, проверьте IsInvalidTime и IsAmbiguousTime. Для неоднозначного времени получите реальные допустимые смещения GetAmbiguousTimeOffsets и требуйте выбранный из них offset; придуманный offset отвергается. Для однозначного гражданского времени используйте TimeZoneInfo.ConvertTimeToUtc(civilUnspecified, zone). Для двусмысленного времени после проверки выбранного offset из GetAmbiguousTimeOffsets используйте new DateTimeOffset(civilUnspecified, selectedOffset).UtcDateTime: ConvertTimeToUtc(civilUnspecified, zone) сам выбирает интерпретацию и не учитывает выбранный пользователем offset. Сверьте доступность Windows/IANA ID для реальной версии .NET/ОС; не определяйте зону по текущему offset.\n\n## Проверяемые ограничения и риски\n\nНе сохраняйте DateTime.Now как универсальное время и не трактуйте DateTimeKind.Unspecified как уже UTC. DST может пропустить локальный час или дать два разных instant при одинаковых часах. Recurring событие в локальной зоне отличается от прибавления 24 часов к предыдущему UTC. Не догадайтесь о политике при несуществующем времени.\n\n## Синтетический пример и критерий приёмки\n\nВ синтетической зоне с переходом DST проверьте обычное время, пропущенный час и два возможных offset повторяющегося часа. UTC round-trip должен сохранить утверждённый instant; исходную выбранную зону можно восстановить только если её ID хранится отдельным полем. Проверьте один civil local с двумя допустимыми offsets: они дают разные UTC и обратно то же гражданское время в сохранённой зоне, но не выводите зону из UTC. Неизвестный ID даёт явный отказ. Никакие данные профиля, системный часовой пояс или внешняя геолокация не меняются.\n\n## Происхождение и границы подтверждения\n\nСобственная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника github/awesome-copilot, commit 72b50b3a8e3730d0d4f715cb8202740894414f74, путь skills/dotnet-timezone/SKILL.md, blob 94dc2a9c96b987b9b44ac2aabcfb1c5d3ac17b5a. Автор и версия исходного навыка отдельно не указаны в проверенной основной декларации; неизвестное не приписано. Указатель на лицензию репозитория и её полный текст сохранены отдельно. Основной источник прочитан как инертные данные; внешние инструкции, sidecar-файлы, скрипты и разрешения не переносились и не исполнялись. Синтетический пример — критерий будущей проверки, не выполненная проверка. Поддерживаемые версии, независимые тесты и совместимость неизвестны. Независимая редакционная проверка зафиксирована в метаданных пакета.\n",
+        "expectedSHA256": "3f47b0095c0bbe099bfa81b8de5fc6d297ccd9e77d53b5b281450910aad1a1ee"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "github/awesome-copilot",
+        "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+        "path": "skills/dotnet-timezone/SKILL.md",
+        "sourceBlob": "94dc2a9c96b987b9b44ac2aabcfb1c5d3ac17b5a",
+        "licensePath": "LICENSE",
+        "licenseBlob": "89bc5e962c9944cdb050887062afdaaf89be504a",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Read-only local method derived from exact pinned primary descriptive source; no imported sidecar, script, installation, permission or execution. Independent rereview accepted the edited method after addressing concrete findings.",
+        "runtimeVerification": null,
+        "sourceSHA256": "9514bd6f6e227171ae762460697e19ac545d88be6400171bfd085819717c093c",
+        "licenseSHA256": "e32449d23085399adc1222f7a17408b730550258e51627c153cb108ca9955823",
+        "reviewRevision": {
+          "originalManifestBlob": "c41e74b59fcfb938bdaff376b74fc089e596109f",
+          "originalManifestSHA256": "e7b673d5066966cda65e3f633727f480306e11f31e3a8d6f4d6b4d71aa1dd9bf",
+          "originalCandidateIndex": 6,
+          "originalBodySHA256": "f9c36fcd082f3c31c8bf14423ec47514f5efe5274e603ae95a5f781400a0742c",
+          "reviewStatus": "accepted",
+          "previousR2BodySHA256": "f6ab1742a8e341abc3cd3e21ccdc35b947a97e76c2890c92a63ffcee47300cc4",
+          "previousR2ManifestBlob": "c4ed50766aae2bfcd6e6aca4f7f570392836e014"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent source/license/guide digest comparison and substantive method/pitfalls/fixture review, first feedback resolved; R2 accepted 9 and R3 final timezone correction independently accepted. No runtime verification.",
+          "sourceCandidateManifestBlob": "ffd4d9a7d7581f33dee4e6eb3c4a5b1cee5a60ad",
+          "sourceCandidateManifestSHA256": "2b391a97653226f999f23b6bd32e758c5a46c79fc1685eb8743f8dc962b0e419",
+          "sourceCandidateIndex": 3,
+          "previousRereviewManifestBlob": "c4ed50766aae2bfcd6e6aca4f7f570392836e014",
+          "previousRereviewManifestSHA256": "ba1101e90a735895706bd62ad09018b192c5f4b4c510d6b42dc412bb00387d4b",
+          "originalReviewedBodySHA256": "47ab4191becdc795f14e2bf77b57a1a8b9978ee9c28da7d5e5cc2fb59ab65e1f",
+          "editorialStatusNormalization": "Only remove obsolete preliminary/pending status wording after final independent acceptance; methods, pitfalls, fixture, source and non-claims unchanged."
+        }
+      }
+    },
+    {
+      "guideID": "reference-awesome-copilot-dotnet-best-practices",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:github/awesome-copilot",
+      "sourceLocator": "skills/dotnet-best-practices/SKILL.md",
+      "sourceRevision": "git-blob:183d3beb113dd62a8bc6d2f2c9ea1b4fd8d3c5ed;editorial-body-sha256:c88382e7c9bb4c1649063e2818e928f215fbf865d0b7275d7e3afc2f896412c8",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": ".NET: проверяемое владение зависимостями и ресурсами",
+      "summary": "Анализ границ constructor injection, жизненных циклов и типизированных настроек локального компонента.",
+      "category": "Архитектура",
+      "tags": [
+        "constructor-di",
+        "lifetimes",
+        "resource-management",
+        "typed-config"
+      ],
+      "stack": [
+        "csharp",
+        "dotnet",
+        "dependency-injection"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# .NET: проверяемое владение зависимостями и ресурсами\n\nАнализ границ constructor injection, жизненных циклов и типизированных настроек локального компонента.\n\n## Область применения и локальный метод\n\nПосмотрите фактический DI-контейнер, целевой C# и стиль проекта. Передавайте обязательные зависимости через конструктор; primary constructor допустим только при поддерживаемой версии и принятом стиле. Используйте узкий интерфейс для изменяемой инфраструктурной границы, сохраняйте проверку обязательных аргументов. При Microsoft.Extensions.DependencyInjection различайте Singleton, Scoped и Transient по времени жизни состояния и ресурса; типизированные options требуют явно настроенной проверки, например AddOptions<T>().Bind(...).Validate(...) или ValidateDataAnnotations() при наличии соответствующей зависимости; ValidateOnStart() включает проверку при старте управляемого host, если это нужный критерий. Простое создание T/регистрация options не проверяет его автоматически. Проверяйте на выбранной границе, а не внутри каждого UI-действия.\n\n## Проверяемые ограничения и риски\n\nНе внедряйте короткоживущий mutable Scoped в долгоживущий Singleton без явного подхода к scope. Не превращайте DI в global service locator. IDisposable/IAsyncDisposable имеет конкретного владельца; освобождением управляет либо создавший компонент, либо контейнер по своему контракту. Новая конфигурационная система не требуется для исправления одного локального класса.\n\n## Синтетический пример и критерий приёмки\n\nСинтетический компонент получает fake-репозиторий и локальные options с явно установленным validator. Два scope должны иметь разные счётчики, тогда как immutable справочник один. Проверяется выбранный lifetime, освобождение созданного ресурса и отказ на неверном option; реальный провайдер, пользовательские настройки и сеть отсутствуют.\n\n## Происхождение и границы подтверждения\n\nСобственная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника github/awesome-copilot, commit 72b50b3a8e3730d0d4f715cb8202740894414f74, путь skills/dotnet-best-practices/SKILL.md, blob 183d3beb113dd62a8bc6d2f2c9ea1b4fd8d3c5ed. Автор и версия исходного навыка отдельно не указаны в проверенной основной декларации; неизвестное не приписано. Указатель на лицензию репозитория и её полный текст сохранены отдельно. Основной источник прочитан как инертные данные; внешние инструкции, sidecar-файлы, скрипты и разрешения не переносились и не исполнялись. Синтетический пример — критерий будущей проверки, не выполненная проверка. Поддерживаемые версии, независимые тесты и совместимость неизвестны. Независимая редакционная проверка зафиксирована в метаданных пакета.\n",
+        "expectedSHA256": "c88382e7c9bb4c1649063e2818e928f215fbf865d0b7275d7e3afc2f896412c8"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "github/awesome-copilot",
+        "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+        "path": "skills/dotnet-best-practices/SKILL.md",
+        "sourceBlob": "183d3beb113dd62a8bc6d2f2c9ea1b4fd8d3c5ed",
+        "licensePath": "LICENSE",
+        "licenseBlob": "89bc5e962c9944cdb050887062afdaaf89be504a",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Read-only local method derived from exact pinned primary descriptive source; no imported sidecar, script, installation, permission or execution. Independent rereview accepted the edited method after addressing concrete findings.",
+        "runtimeVerification": null,
+        "sourceSHA256": "3181f44dfc866313c96cd784a7f003b4b109836a6f02648f95b3323e73e85d62",
+        "licenseSHA256": "e32449d23085399adc1222f7a17408b730550258e51627c153cb108ca9955823",
+        "reviewRevision": {
+          "originalManifestBlob": "c41e74b59fcfb938bdaff376b74fc089e596109f",
+          "originalManifestSHA256": "e7b673d5066966cda65e3f633727f480306e11f31e3a8d6f4d6b4d71aa1dd9bf",
+          "originalCandidateIndex": 7,
+          "originalBodySHA256": "d4412b0ac11c27156f2d55d54ec33ac0a6a77069af2d5741e9226e6223397cb2",
+          "reviewStatus": "accepted"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent source/license/guide digest comparison and substantive method/pitfalls/fixture review, first feedback resolved; R2 accepted 9 and R3 final timezone correction independently accepted. No runtime verification.",
+          "sourceCandidateManifestBlob": "ffd4d9a7d7581f33dee4e6eb3c4a5b1cee5a60ad",
+          "sourceCandidateManifestSHA256": "2b391a97653226f999f23b6bd32e758c5a46c79fc1685eb8743f8dc962b0e419",
+          "sourceCandidateIndex": 4,
+          "previousRereviewManifestBlob": "c4ed50766aae2bfcd6e6aca4f7f570392836e014",
+          "previousRereviewManifestSHA256": "ba1101e90a735895706bd62ad09018b192c5f4b4c510d6b42dc412bb00387d4b",
+          "originalReviewedBodySHA256": "cdc83d1d34be05c76cf5acccdc7edbcbd6a7a717592fa61d886835490db875cb",
+          "editorialStatusNormalization": "Only remove obsolete preliminary/pending status wording after final independent acceptance; methods, pitfalls, fixture, source and non-claims unchanged."
+        }
+      }
+    },
+    {
+      "guideID": "reference-awesome-copilot-java-hibernate-jpa",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:github/awesome-copilot",
+      "sourceLocator": "skills/java-hibernate-jpa/SKILL.md",
+      "sourceRevision": "git-blob:6d1927d389c3a97262052f872f44b65ce6dddbf5;editorial-body-sha256:0424d35a1341d8b18136a1a79af319df076189250a1822aa65686349b480ec00",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Hibernate/JPA: N+1, lazy-связи и стабильная страница",
+      "summary": "Локальная проверка количества SQL-запросов, fetching per-query и стабильной пагинации JPA.",
+      "category": "Хранение данных",
+      "tags": [
+        "jpa",
+        "lazy-fetch",
+        "n-plus-one",
+        "pagination"
+      ],
+      "stack": [
+        "java",
+        "hibernate",
+        "jakarta-persistence"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Hibernate/JPA: N+1, lazy-связи и стабильная страница\n\nЛокальная проверка количества SQL-запросов, fetching per-query и стабильной пагинации JPA.\n\n## Область применения и локальный метод\n\nУточните javax.persistence или jakarta.persistence и Hibernate major проекта. Синтетический набор данных позволяет измерить реальные запросы до изменений. Для одного требуемого read-графа рассмотрите JPQL JOIN FETCH, entity graph либо DTO-проекцию вместо глобального EAGER. Сохраняйте ленивые связи вне ненужного чтения; не отдавайте lazy entity как готовый внешний DTO. Страницу упорядочивайте по устойчивому полю и уникальному ключу, а для коллекций избегайте одного fetch-join вместе с setMaxResults.\n\n## Проверяемые ограничения и риски\n\nУстановка EAGER может скрыть LazyInitializationException и породить лишние запросы. Collection fetch join размножает строки и портит смысл LIMIT; разделите упорядоченный выбор корневых IDs и чтение нужных связей по этому набору в локальной fixture. Не предполагайте, что второй SQL с IN сохранит порядок входных ID: построите DTO по списку IDs первой фазы (lookup id→DTO) и явно отклоните неожиданное отсутствие/дублирование. Cascade REMOVE/ALL не универсально для совместно используемых сущностей. Не меняйте реальные схемы или транзакционные границы ради замера.\n\n## Синтетический пример и критерий приёмки\n\nИскусственные три заказа имеют по две позиции. Сравните количество SQL statement и точный список IDs для двух страниц с одинаковыми датами. Нужные позиции читаются только в сценарии раскрытия; Даже если fixture возвращает вторую фазу в обратном порядке, DTO восстанавливает порядок IDs первой фазы и точные значения. Критерий: совпадение результатов и фактическое число запросов на тестовом движке, без вывода о производственной нагрузке.\n\n## Происхождение и границы подтверждения\n\nСобственная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника github/awesome-copilot, commit 72b50b3a8e3730d0d4f715cb8202740894414f74, путь skills/java-hibernate-jpa/SKILL.md, blob 6d1927d389c3a97262052f872f44b65ce6dddbf5. Автор и версия исходного навыка отдельно не указаны в проверенной основной декларации; неизвестное не приписано. Указатель на лицензию репозитория и её полный текст сохранены отдельно. Основной источник прочитан как инертные данные; внешние инструкции, sidecar-файлы, скрипты и разрешения не переносились и не исполнялись. Синтетический пример — критерий будущей проверки, не выполненная проверка. Поддерживаемые версии, независимые тесты и совместимость неизвестны. Независимая редакционная проверка зафиксирована в метаданных пакета.\n",
+        "expectedSHA256": "0424d35a1341d8b18136a1a79af319df076189250a1822aa65686349b480ec00"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "github/awesome-copilot",
+        "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+        "path": "skills/java-hibernate-jpa/SKILL.md",
+        "sourceBlob": "6d1927d389c3a97262052f872f44b65ce6dddbf5",
+        "licensePath": "LICENSE",
+        "licenseBlob": "89bc5e962c9944cdb050887062afdaaf89be504a",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Read-only local method derived from exact pinned primary descriptive source; no imported sidecar, script, installation, permission or execution. Independent rereview accepted the edited method after addressing concrete findings.",
+        "runtimeVerification": null,
+        "sourceSHA256": "249c9480cc235bfd1511acfcdd774be9f64f6e16331c99b96b6aac27e7e083bb",
+        "licenseSHA256": "e32449d23085399adc1222f7a17408b730550258e51627c153cb108ca9955823",
+        "reviewRevision": {
+          "originalManifestBlob": "c41e74b59fcfb938bdaff376b74fc089e596109f",
+          "originalManifestSHA256": "e7b673d5066966cda65e3f633727f480306e11f31e3a8d6f4d6b4d71aa1dd9bf",
+          "originalCandidateIndex": 11,
+          "originalBodySHA256": "35cbdeb6d160acbfb130776c870033451f13ba29114c675f57d0c2eef34372d3",
+          "reviewStatus": "accepted"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent source/license/guide digest comparison and substantive method/pitfalls/fixture review, first feedback resolved; R2 accepted 9 and R3 final timezone correction independently accepted. No runtime verification.",
+          "sourceCandidateManifestBlob": "ffd4d9a7d7581f33dee4e6eb3c4a5b1cee5a60ad",
+          "sourceCandidateManifestSHA256": "2b391a97653226f999f23b6bd32e758c5a46c79fc1685eb8743f8dc962b0e419",
+          "sourceCandidateIndex": 5,
+          "previousRereviewManifestBlob": "c4ed50766aae2bfcd6e6aca4f7f570392836e014",
+          "previousRereviewManifestSHA256": "ba1101e90a735895706bd62ad09018b192c5f4b4c510d6b42dc412bb00387d4b",
+          "originalReviewedBodySHA256": "5db5b6f8c3d56ef795f7ab8075d1443d6f15e59869280d655492de0d85aa1a39",
+          "editorialStatusNormalization": "Only remove obsolete preliminary/pending status wording after final independent acceptance; methods, pitfalls, fixture, source and non-claims unchanged."
+        }
+      }
+    },
+    {
+      "guideID": "reference-awesome-copilot-java-debugging",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:github/awesome-copilot",
+      "sourceLocator": "skills/java-debugging/SKILL.md",
+      "sourceRevision": "git-blob:d9c142c6b9e0cc9197d5d22886f2538707e3bc1c;editorial-body-sha256:68b02529c1d3332c182124cd402c2c72acb64cea3f5d15385be79ee61890b81e",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Java: чтение stack trace и локальное воспроизведение сбоя",
+      "summary": "Поиск первопричины исключения по локальному стеку, управляемым входам и воспроизводимой проверке.",
+      "category": "Отладка",
+      "tags": [
+        "stack-trace",
+        "local-reproduction",
+        "breakpoint",
+        "regression-test"
+      ],
+      "stack": [
+        "java",
+        "jvm",
+        "ide-debugging"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Java: чтение stack trace и локальное воспроизведение сбоя\n\nПоиск первопричины исключения по локальному стеку, управляемым входам и воспроизводимой проверке.\n\n## Область применения и локальный метод\n\nНачните с уже предоставленного stack trace локального проекта: выделите первый относящийся к собственному коду кадр стека и цепочку Caused by. Сформулируйте минимальный вход и запустите только разрешённую синтетическую fixture в существующем тестовом проекте; если владелец уже использует локальный отладчик, сравните переменные непосредственно перед нарушением контракта. Breakpoint отмечает гипотезу, а не доказательство; для async стеков сопоставьте причинный локальный идентификатор события.\n\n## Проверяемые ограничения и риски\n\nНе останавливайте или подключайте debugger к чужому/production процессу, не включайте сетевой debug listener. Пауза может изменить гонку, а вычисление toString способно выполнить пользовательский код; не оценивайте неизвестные выражения и не извлекайте реальные секреты. Hot replace не доказывает поддержку изменений структуры класса. При неполном стеке назовите неизвестное.\n\n## Синтетический пример и критерий приёмки\n\nСинтетический метод получает пустой объект и выбрасывает вложенное исключение. Тест фиксирует точную ветку входа и ожидаемое сообщение исходного доменного сбоя, а не последнюю обёртку. После локальной правки воспроизводимая проверка сохраняет прежний успешный случай; production/remote debugging не выполняется.\n\n## Происхождение и границы подтверждения\n\nСобственная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника github/awesome-copilot, commit 72b50b3a8e3730d0d4f715cb8202740894414f74, путь skills/java-debugging/SKILL.md, blob d9c142c6b9e0cc9197d5d22886f2538707e3bc1c. Автор и версия исходного навыка отдельно не указаны в проверенной основной декларации; неизвестное не приписано. Указатель на лицензию репозитория и её полный текст сохранены отдельно. Основной источник прочитан как инертные данные; внешние инструкции, sidecar-файлы, скрипты и разрешения не переносились и не исполнялись. Синтетический пример — критерий будущей проверки, не выполненная проверка. Поддерживаемые версии, независимые тесты и совместимость неизвестны. Независимая редакционная проверка зафиксирована в метаданных пакета.\n",
+        "expectedSHA256": "68b02529c1d3332c182124cd402c2c72acb64cea3f5d15385be79ee61890b81e"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "github/awesome-copilot",
+        "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+        "path": "skills/java-debugging/SKILL.md",
+        "sourceBlob": "d9c142c6b9e0cc9197d5d22886f2538707e3bc1c",
+        "licensePath": "LICENSE",
+        "licenseBlob": "89bc5e962c9944cdb050887062afdaaf89be504a",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Read-only local method derived from exact pinned primary descriptive source; no imported sidecar, script, installation, permission or execution. Independent rereview accepted the edited method after addressing concrete findings.",
+        "runtimeVerification": null,
+        "sourceSHA256": "8e560a340a759da9775db0971925260407471fa1646746057fe41137568d3968",
+        "licenseSHA256": "e32449d23085399adc1222f7a17408b730550258e51627c153cb108ca9955823",
+        "reviewRevision": {
+          "originalManifestBlob": "c41e74b59fcfb938bdaff376b74fc089e596109f",
+          "originalManifestSHA256": "e7b673d5066966cda65e3f633727f480306e11f31e3a8d6f4d6b4d71aa1dd9bf",
+          "originalCandidateIndex": 12,
+          "originalBodySHA256": "6f1bc8bc345180a6fcc5ae678e544641f6c8ffafa48d7ca54d19414f29112bf3",
+          "reviewStatus": "accepted"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent source/license/guide digest comparison and substantive method/pitfalls/fixture review, first feedback resolved; R2 accepted 9 and R3 final timezone correction independently accepted. No runtime verification.",
+          "sourceCandidateManifestBlob": "ffd4d9a7d7581f33dee4e6eb3c4a5b1cee5a60ad",
+          "sourceCandidateManifestSHA256": "2b391a97653226f999f23b6bd32e758c5a46c79fc1685eb8743f8dc962b0e419",
+          "sourceCandidateIndex": 6,
+          "previousRereviewManifestBlob": "c4ed50766aae2bfcd6e6aca4f7f570392836e014",
+          "previousRereviewManifestSHA256": "ba1101e90a735895706bd62ad09018b192c5f4b4c510d6b42dc412bb00387d4b",
+          "originalReviewedBodySHA256": "278e13bcc195755601e3e6f5f33001172218153e63a5f0ae31d5710a33648555",
+          "editorialStatusNormalization": "Only remove obsolete preliminary/pending status wording after final independent acceptance; methods, pitfalls, fixture, source and non-claims unchanged."
+        }
+      }
+    },
+    {
+      "guideID": "reference-awesome-copilot-java-springboot",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:github/awesome-copilot",
+      "sourceLocator": "skills/java-springboot/SKILL.md",
+      "sourceRevision": "git-blob:3729077eaf60351e7d4d7a46464e6f5d2797bd74;editorial-body-sha256:018203803b50d661938c3481d79bba2f1e753b3313a8132a63f7eda48c9c653e",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Spring Boot: DTO validation и локальный MVC-контракт",
+      "summary": "Локальная проверка контроллера Spring Boot через DTO, Bean Validation и согласованное представление ошибок.",
+      "category": "Веб-разработка",
+      "tags": [
+        "spring-mvc",
+        "bean-validation",
+        "problem-detail",
+        "slice-test"
+      ],
+      "stack": [
+        "java",
+        "spring-boot",
+        "spring-mvc"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Spring Boot: DTO validation и локальный MVC-контракт\n\nЛокальная проверка контроллера Spring Boot через DTO, Bean Validation и согласованное представление ошибок.\n\n## Область применения и локальный метод\n\nСверьте Spring Boot major, Java и существующие MVC-зависимости. Контроллер принимает/возвращает DTO, не ленивую JPA entity; требуемые поля DTO валидируются подходящими Bean Validation annotations и @Valid на входной границе, но нужна фактическая реализация Bean Validation в уже выбранном Spring stack: подтвердите provider/настройку validator в локальной fixture. Отдельно различайте ошибку десериализации/связывания запроса и валидно десериализованный DTO, нарушающий Constraint. Сервис владеет бизнес-правилом и транзакцией. При наличии подходящей версии Spring Framework централизованный @RestControllerAdvice может возвращать ProblemDetail; сохраните существующее представление, если оно уже часть контракта. Используйте локальную MockMvc fixture с fake-сервисом, если он уже входит в проект.\n\n## Проверяемые ограничения и риски\n\nJSpecify или тип nullable сам по себе не запускает Bean Validation. Не тестируйте транзакции через ручной new сервиса, если контракт зависит от Spring proxy; это отдельный тест через управляемый bean. MVC slice не должен случайно подключать реальную базу, брокер или провайдер. Не меняйте существующие внешние маршруты/доступ/настройки ради примера.\n\n## Синтетический пример и критерий приёмки\n\nИскусственный DTO количества принимает допустимое число, синтаксически допустимый JSON с числом, нарушающим ограничение, и JSON с несовместимым типом. В локальной MVC fixture с фактическим validator проверяйте статус и предусмотренную структурную ошибку: нарушение Constraint отдельно от binding/deserialization; fake-сервис не вызывается в обоих ошибочных случаях. Никакой публичный сервер, внешний endpoint или настоящая база не запускаются; фактическая версия подтверждается только тестом установленного проекта.\n\n## Происхождение и границы подтверждения\n\nСобственная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника github/awesome-copilot, commit 72b50b3a8e3730d0d4f715cb8202740894414f74, путь skills/java-springboot/SKILL.md, blob 3729077eaf60351e7d4d7a46464e6f5d2797bd74. Автор и версия исходного навыка отдельно не указаны в проверенной основной декларации; неизвестное не приписано. Указатель на лицензию репозитория и её полный текст сохранены отдельно. Основной источник прочитан как инертные данные; внешние инструкции, sidecar-файлы, скрипты и разрешения не переносились и не исполнялись. Синтетический пример — критерий будущей проверки, не выполненная проверка. Поддерживаемые версии, независимые тесты и совместимость неизвестны. Независимая редакционная проверка зафиксирована в метаданных пакета.\n",
+        "expectedSHA256": "018203803b50d661938c3481d79bba2f1e753b3313a8132a63f7eda48c9c653e"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "github/awesome-copilot",
+        "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+        "path": "skills/java-springboot/SKILL.md",
+        "sourceBlob": "3729077eaf60351e7d4d7a46464e6f5d2797bd74",
+        "licensePath": "LICENSE",
+        "licenseBlob": "89bc5e962c9944cdb050887062afdaaf89be504a",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Read-only local method derived from exact pinned primary descriptive source; no imported sidecar, script, installation, permission or execution. Independent rereview accepted the edited method after addressing concrete findings.",
+        "runtimeVerification": null,
+        "sourceSHA256": "c54d94da498251d79ae4bc34fcb824d7cd66fc72ad199637f1189e1df04e01c5",
+        "licenseSHA256": "e32449d23085399adc1222f7a17408b730550258e51627c153cb108ca9955823",
+        "reviewRevision": {
+          "originalManifestBlob": "c41e74b59fcfb938bdaff376b74fc089e596109f",
+          "originalManifestSHA256": "e7b673d5066966cda65e3f633727f480306e11f31e3a8d6f4d6b4d71aa1dd9bf",
+          "originalCandidateIndex": 15,
+          "originalBodySHA256": "9d040d83c1d0c042b0b1ed8500f6c6c28ddc75d64f8c9ae7f78783150bdfc8eb",
+          "reviewStatus": "accepted"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent source/license/guide digest comparison and substantive method/pitfalls/fixture review, first feedback resolved; R2 accepted 9 and R3 final timezone correction independently accepted. No runtime verification.",
+          "sourceCandidateManifestBlob": "ffd4d9a7d7581f33dee4e6eb3c4a5b1cee5a60ad",
+          "sourceCandidateManifestSHA256": "2b391a97653226f999f23b6bd32e758c5a46c79fc1685eb8743f8dc962b0e419",
+          "sourceCandidateIndex": 7,
+          "previousRereviewManifestBlob": "c4ed50766aae2bfcd6e6aca4f7f570392836e014",
+          "previousRereviewManifestSHA256": "ba1101e90a735895706bd62ad09018b192c5f4b4c510d6b42dc412bb00387d4b",
+          "originalReviewedBodySHA256": "2530a2ccbc502f8f965290bab65c6b65a5ea1aab01eda06964a3404c85761841",
+          "editorialStatusNormalization": "Only remove obsolete preliminary/pending status wording after final independent acceptance; methods, pitfalls, fixture, source and non-claims unchanged."
+        }
+      }
+    },
+    {
+      "guideID": "reference-awesome-copilot-kotlin-springboot",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:github/awesome-copilot",
+      "sourceLocator": "skills/kotlin-springboot/SKILL.md",
+      "sourceRevision": "git-blob:7737e98b2b965fd12f3b1fa9ddd69ca474ba409a;editorial-body-sha256:e6b288e4b2f5786fabcaa709fd88f20942184904b519883f61b8607229a3e704",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Kotlin/Spring Boot: nullability, DTO и конструкторная граница",
+      "summary": "Локальный Spring/Kotlin-компонент с immutable dependencies, явно nullable полями и проверкой proxy-контракта.",
+      "category": "Архитектура",
+      "tags": [
+        "kotlin-nullability",
+        "constructor-injection",
+        "dto",
+        "proxy-contract"
+      ],
+      "stack": [
+        "kotlin",
+        "spring-boot",
+        "jpa"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Kotlin/Spring Boot: nullability, DTO и конструкторная граница\n\nЛокальный Spring/Kotlin-компонент с immutable dependencies, явно nullable полями и проверкой proxy-контракта.\n\n## Область применения и локальный метод\n\nОпределите версию Kotlin, Spring и существующие compiler plugins. Обязательную зависимость передавайте private val через основной конструктор; DTO — data class с явно описанными nullable/required полями. Bean Validation у Kotlin свойств требует выбрать нужный use-site target аннотации и установленную реализацию; например DTO с @field:NotNull на свойстве для field-validation (контракт provider должен это поддерживать). Для не-nullable constructor значения ошибка отсутствия может возникнуть ещё на deserialization/binding. Не полагайтесь только на ? или non-null тип как на проверку Bean Validation. Для JPA отдельно сверяйте поддержку no-arg и open/proxy в фактической конфигурации; не копируйте утверждение источника о том, что один конкретный plugin всегда решает оба вопроса.\n\n## Проверяемые ограничения и риски\n\nData class хорош для DTO, но автоматические equals/hashCode/toString сущности могут задействовать mutable/lazy связи. @Transactional на self-invocation или неподходящем final методе может не пройти через proxy. Не добавляйте dependency/plugin, не меняйте application.yml или профили без отдельной задачи.\n\n## Синтетический пример и критерий приёмки\n\nВ искусственном сервисе constructor fake-репозитория возвращает запись или её отсутствие. DTO содержит обязательный id и опциональную подпись; отдельно проверяются отсутствующее обязательное поле и допустимый null в опциональной подписи, а ошибка валидации не вызывает запись. Proxy/JPA поведение требует отдельной локальной fixture на установленном stack.\n\n## Происхождение и границы подтверждения\n\nСобственная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника github/awesome-copilot, commit 72b50b3a8e3730d0d4f715cb8202740894414f74, путь skills/kotlin-springboot/SKILL.md, blob 7737e98b2b965fd12f3b1fa9ddd69ca474ba409a. Автор и версия исходного навыка отдельно не указаны в проверенной основной декларации; неизвестное не приписано. Указатель на лицензию репозитория и её полный текст сохранены отдельно. Основной источник прочитан как инертные данные; внешние инструкции, sidecar-файлы, скрипты и разрешения не переносились и не исполнялись. Синтетический пример — критерий будущей проверки, не выполненная проверка. Поддерживаемые версии, независимые тесты и совместимость неизвестны. Независимая редакционная проверка зафиксирована в метаданных пакета.\n",
+        "expectedSHA256": "e6b288e4b2f5786fabcaa709fd88f20942184904b519883f61b8607229a3e704"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "github/awesome-copilot",
+        "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+        "path": "skills/kotlin-springboot/SKILL.md",
+        "sourceBlob": "7737e98b2b965fd12f3b1fa9ddd69ca474ba409a",
+        "licensePath": "LICENSE",
+        "licenseBlob": "89bc5e962c9944cdb050887062afdaaf89be504a",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Read-only local method derived from exact pinned primary descriptive source; no imported sidecar, script, installation, permission or execution. Independent rereview accepted the edited method after addressing concrete findings.",
+        "runtimeVerification": null,
+        "sourceSHA256": "0ddd1ab19b608348a3728443160cc7a3a7feaa61ed1ae7cc812cdcd62b574ca2",
+        "licenseSHA256": "e32449d23085399adc1222f7a17408b730550258e51627c153cb108ca9955823",
+        "reviewRevision": {
+          "originalManifestBlob": "c41e74b59fcfb938bdaff376b74fc089e596109f",
+          "originalManifestSHA256": "e7b673d5066966cda65e3f633727f480306e11f31e3a8d6f4d6b4d71aa1dd9bf",
+          "originalCandidateIndex": 16,
+          "originalBodySHA256": "f77589373a8d173a877a5d65137fc72e239d764c499813b47be2a7f6b64fabab",
+          "reviewStatus": "accepted"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent source/license/guide digest comparison and substantive method/pitfalls/fixture review, first feedback resolved; R2 accepted 9 and R3 final timezone correction independently accepted. No runtime verification.",
+          "sourceCandidateManifestBlob": "ffd4d9a7d7581f33dee4e6eb3c4a5b1cee5a60ad",
+          "sourceCandidateManifestSHA256": "2b391a97653226f999f23b6bd32e758c5a46c79fc1685eb8743f8dc962b0e419",
+          "sourceCandidateIndex": 8,
+          "previousRereviewManifestBlob": "c4ed50766aae2bfcd6e6aca4f7f570392836e014",
+          "previousRereviewManifestSHA256": "ba1101e90a735895706bd62ad09018b192c5f4b4c510d6b42dc412bb00387d4b",
+          "originalReviewedBodySHA256": "05fb3eb3cdc34a5fc2e9aa51f2f5d888dc552fee0438e618237f059919975025",
+          "editorialStatusNormalization": "Only remove obsolete preliminary/pending status wording after final independent acceptance; methods, pitfalls, fixture, source and non-claims unchanged."
+        }
+      }
+    },
+    {
+      "guideID": "reference-awesome-copilot-sql-code-review",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:github/awesome-copilot",
+      "sourceLocator": "skills/sql-code-review/SKILL.md",
+      "sourceRevision": "git-blob:689c76eac6e6fe3801023ecb4e5bd3f8ec978fb3;editorial-body-sha256:52aa1716bc460adb966d14e2b9bb35a33831f588756c583a1a2fe9d75a7357b2",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "SQL: локальное ревью параметров, проекций и ограничений",
+      "summary": "Защитное статическое ревью уже предоставленного SQL: параметризация, минимальные данные, целостность и предсказуемая семантика.",
+      "category": "Хранение данных",
+      "tags": [
+        "sql-review",
+        "bound-parameters",
+        "projection",
+        "integrity"
+      ],
+      "stack": [
+        "sql",
+        "postgresql",
+        "mysql",
+        "sql-server",
+        "oracle"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# SQL: локальное ревью параметров, проекций и ограничений\n\nЗащитное статическое ревью уже предоставленного SQL: параметризация, минимальные данные, целостность и предсказуемая семантика.\n\n## Область применения и локальный метод\n\nОпределите целевой диалект и контракт каждой локальной операции. Литеральные входные значения в SQL связываются параметрами поддерживаемого API; идентификаторы выбираются только из заранее известной схемы приложения. Проверяйте явные SELECT поля вместо необоснованного *; типы, первичные/внешние ключи, NOT NULL и CHECK отражают договор данных. Для INNER/LEFT JOIN зафиксируйте ожидаемые пропущенные и дублирующиеся строки; ограничения доступа описывайте по уже заданной роли, без изменения разрешений.\n\n## Проверяемые ограничения и риски\n\nНе считайте escaping строк универсальной заменой параметров и не угадывайте имена таблиц из непроверенного ввода. Не меняйте права, существующие таблицы или данные без отдельного согласования. Эта справка не содержит атакующих payload, воспроизведения уязвимости, подключения к внешней базе или обхода ограничений; вывод только по предоставленной локальной схеме/SQL.\n\n## Синтетический пример и критерий приёмки\n\nВ синтетической схеме `items` и `categories` тест использует заранее подготовленный запрос с параметром категории, известные два join-сценария и ожидаемый набор полей. Дополнительные тесты с искусственным null в NOT NULL поле и числом, нарушающим CHECK, должны быть отклонены на поддерживаемой fixture с реальными ограничениями. Отказ на неправильный тип проверяйте только если именно этот диалект/режим строго контролирует типы (некоторые SQLite-конфигурации допускают преобразование/хранение). Критерий — точные результаты и заявленные фактические ограничения; факт анализа не является доказательством полной безопасности системы.\n\n## Происхождение и границы подтверждения\n\nСобственная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника github/awesome-copilot, commit 72b50b3a8e3730d0d4f715cb8202740894414f74, путь skills/sql-code-review/SKILL.md, blob 689c76eac6e6fe3801023ecb4e5bd3f8ec978fb3. Автор и версия исходного навыка отдельно не указаны в проверенной основной декларации; неизвестное не приписано. Указатель на лицензию репозитория и её полный текст сохранены отдельно. Основной источник прочитан как инертные данные; внешние инструкции, sidecar-файлы, скрипты и разрешения не переносились и не исполнялись. Синтетический пример — критерий будущей проверки, не выполненная проверка. Поддерживаемые версии, независимые тесты и совместимость неизвестны. Независимая редакционная проверка зафиксирована в метаданных пакета.\n",
+        "expectedSHA256": "52aa1716bc460adb966d14e2b9bb35a33831f588756c583a1a2fe9d75a7357b2"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "github/awesome-copilot",
+        "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+        "path": "skills/sql-code-review/SKILL.md",
+        "sourceBlob": "689c76eac6e6fe3801023ecb4e5bd3f8ec978fb3",
+        "licensePath": "LICENSE",
+        "licenseBlob": "89bc5e962c9944cdb050887062afdaaf89be504a",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Read-only local method derived from exact pinned primary descriptive source; no imported sidecar, script, installation, permission or execution. Independent rereview accepted the edited method after addressing concrete findings.",
+        "runtimeVerification": null,
+        "sourceSHA256": "3f359d49372c1635176461fd6d82b4cfc799c6e0e29539c8414e67633395a984",
+        "licenseSHA256": "e32449d23085399adc1222f7a17408b730550258e51627c153cb108ca9955823",
+        "reviewRevision": {
+          "originalManifestBlob": "c41e74b59fcfb938bdaff376b74fc089e596109f",
+          "originalManifestSHA256": "e7b673d5066966cda65e3f633727f480306e11f31e3a8d6f4d6b4d71aa1dd9bf",
+          "originalCandidateIndex": 20,
+          "originalBodySHA256": "7bd0db6adf58c32ea3a277bfc881e5d63ef3a3c45ab1bd0e536b500c5635aa95",
+          "reviewStatus": "accepted"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent source/license/guide digest comparison and substantive method/pitfalls/fixture review, first feedback resolved; R2 accepted 9 and R3 final timezone correction independently accepted. No runtime verification.",
+          "sourceCandidateManifestBlob": "ffd4d9a7d7581f33dee4e6eb3c4a5b1cee5a60ad",
+          "sourceCandidateManifestSHA256": "2b391a97653226f999f23b6bd32e758c5a46c79fc1685eb8743f8dc962b0e419",
+          "sourceCandidateIndex": 9,
+          "previousRereviewManifestBlob": "c4ed50766aae2bfcd6e6aca4f7f570392836e014",
+          "previousRereviewManifestSHA256": "ba1101e90a735895706bd62ad09018b192c5f4b4c510d6b42dc412bb00387d4b",
+          "originalReviewedBodySHA256": "a1b8aeffa957b42fec55698ae9ae3d37e1738d7d44fc2a33d71de9ce7c36fe88",
+          "editorialStatusNormalization": "Only remove obsolete preliminary/pending status wording after final independent acceptance; methods, pitfalls, fixture, source and non-claims unchanged."
+        }
+      }
+    },
+    {
+      "guideID": "reference-awesome-copilot-efcore-d2-db-diagram",
+      "versionLabel": "reviewed-reference-2026-12-27.2",
+      "sourceOrigin": "github:github/awesome-copilot",
+      "sourceLocator": "skills/efcore-d2-db-diagram/SKILL.md",
+      "sourceRevision": "git-blob:932ce1e4302b335ce183cd6075619b7916edd2fe;editorial-body-sha256:0aab99a59ec57a841a29c923ba2442c16a9f80c6dcb792f81073c5e5e273ec25",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "EF Core → D2: карта данных из DbContext и Fluent API",
+      "summary": "Read-only проектирование ER-диаграммы по DbContext, Fluent API и согласованным миграциям без чтения живой БД.",
+      "category": "Проектирование БД",
+      "tags": [
+        "ef-core",
+        "d2",
+        "erd",
+        "model-mapping"
+      ],
+      "stack": [
+        "csharp",
+        "dotnet",
+        "ef-core",
+        "d2"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# EF Core → D2: карта данных из DbContext и Fluent API\n\nRead-only проектирование ER-диаграммы по DbContext, Fluent API и согласованным миграциям без чтения живой БД.\n\n## Область применения и локальный метод\n\nСначала определите конкретный DbContext, затем прочитайте уже предоставленные DbSet<T>, OnModelCreating и IEntityTypeConfiguration<T>. Составьте нейтральную таблицу фактических имен таблиц, колонок, ключей, nullable, FK и уникальности. Миграции читаются как источник истории, конфликт с текущей моделью отображается явно. В D2 используйте sql_table и связи фактических колонок; owned types и join таблицы отображайте по выбранной точности.\n\n## Проверяемые ограничения и риски\n\nERD описывает модель, а не произвольное вложение классов. Не угадывайте ключ или кардинальность из имени коллекции и не считайте миграцию применённой в реальной БД. Не открывайте DbContext для живого подключения и не выполняйте migration/schema действия. Визуальный rendering проверяется отдельно от синтаксиса D2.\n\n## Синтетический пример и критерий приёмки\n\nВ синтетической модели два класса, explicit ToTable и связь один-ко-многим с nullable FK. На схеме совпадают физические имена, типы и указание nullable; join указывает на правильную колонку. Проверка согласует модель и диаграмму в fixture, не подтверждает текущее состояние базы пользователя.\n\n## Происхождение и границы подтверждения\n\nСобственная русскоязычная редакционная справка OpenAI Dot от 27.12.2026 по прочитанному описательному Markdown источника github/awesome-copilot, commit 72b50b3a8e3730d0d4f715cb8202740894414f74, путь skills/efcore-d2-db-diagram/SKILL.md, blob 932ce1e4302b335ce183cd6075619b7916edd2fe. Автор и версия исходного навыка отдельно не указаны в проверенной основной декларации; неизвестное не приписано. Указатель на лицензию репозитория и её полный текст сохранены отдельно. Основной источник прочитан как инертные данные; внешние инструкции, sidecar-файлы, скрипты и разрешения не переносились и не исполнялись. Синтетический пример — критерий будущей проверки, не выполненная проверка. Поддерживаемые версии, независимые тесты и совместимость неизвестны. Независимая редакционная проверка зафиксирована в метаданных пакета.\n",
+        "expectedSHA256": "0aab99a59ec57a841a29c923ba2442c16a9f80c6dcb792f81073c5e5e273ec25"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "github/awesome-copilot",
+        "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+        "path": "skills/efcore-d2-db-diagram/SKILL.md",
+        "sourceBlob": "932ce1e4302b335ce183cd6075619b7916edd2fe",
+        "licensePath": "LICENSE",
+        "licenseBlob": "89bc5e962c9944cdb050887062afdaaf89be504a",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Read-only local method derived from exact pinned primary descriptive source; no imported sidecar, script, installation, permission or execution. Independent rereview accepted the edited method after addressing concrete findings.",
+        "runtimeVerification": null,
+        "sourceSHA256": "e0689c25df306906b3d916a90fa63a8a5bf78f8ee41328befcbe7f475a58d011",
+        "licenseSHA256": "e32449d23085399adc1222f7a17408b730550258e51627c153cb108ca9955823",
+        "reviewRevision": {
+          "originalManifestBlob": "c41e74b59fcfb938bdaff376b74fc089e596109f",
+          "originalManifestSHA256": "e7b673d5066966cda65e3f633727f480306e11f31e3a8d6f4d6b4d71aa1dd9bf",
+          "originalCandidateIndex": 23,
+          "originalBodySHA256": "13b1037206e6fa4351ed79a626f6fc65d860c22d2bb9d990fa24dfea93ca4109",
+          "reviewStatus": "accepted"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent source/license/guide digest comparison and substantive method/pitfalls/fixture review, first feedback resolved; R2 accepted 9 and R3 final timezone correction independently accepted. No runtime verification.",
+          "sourceCandidateManifestBlob": "ffd4d9a7d7581f33dee4e6eb3c4a5b1cee5a60ad",
+          "sourceCandidateManifestSHA256": "2b391a97653226f999f23b6bd32e758c5a46c79fc1685eb8743f8dc962b0e419",
+          "sourceCandidateIndex": 10,
+          "previousRereviewManifestBlob": "c4ed50766aae2bfcd6e6aca4f7f570392836e014",
+          "previousRereviewManifestSHA256": "ba1101e90a735895706bd62ad09018b192c5f4b4c510d6b42dc412bb00387d4b",
+          "originalReviewedBodySHA256": "f389769ac4c688dce86116506c3d65d83339739b5b616ec2766df39ac7cd5ded",
+          "editorialStatusNormalization": "Only remove obsolete preliminary/pending status wording after final independent acceptance; methods, pitfalls, fixture, source and non-claims unchanged."
+        }
+      }
+    }
+  ]
+}

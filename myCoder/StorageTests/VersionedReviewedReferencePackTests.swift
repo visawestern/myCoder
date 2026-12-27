@@ -62,6 +62,80 @@ struct VersionedReviewedReferencePackTests {
         }
     }
 
+    @Test("Actual second reviewed pack adds 32 local engineering guides without replacing existing heads")
+    func actualSecondApprovedPack() throws {
+        let secondID = "reviewed-reference-pack-002"
+        let inventory = try VersionedReviewedReferencePack.preflightInventory()
+        let descriptor = try #require(inventory.descriptors.first(where: { $0.id == secondID }))
+        #expect(descriptor.editionCount == 32 && descriptor.logicalGuideCount == 32)
+        #expect(inventory.editionCount >= 48 && inventory.logicalGuideCount >= 47)
+        let bytes = try VersionedReviewedReferencePack.bundledData(packID: secondID)
+        #expect(VersionedSkillCatalogIdentity.digest(bytes)
+            == "8fc4f9793f694037d37b58c9e23498dce5ec676d24b0b555eda99de15ea07de3")
+        let second = try VersionedReviewedReferencePack.decode(bytes, packID: secondID)
+        #expect(Set(second.map(\.guideID)).count == 32)
+        #expect(second.allSatisfy { $0.licenseID == "MIT" && $0.authorDeclared == "OpenAI Dot" })
+        let seed = try VersionedManualSkillSeed.bundledEditions()
+        let first = try VersionedReviewedReferencePack.bundledEditions(packID: packID)
+        let db = DatabaseManager.createInMemory()
+        try #require(db.isInMemory && db.dbPath == ":memory:")
+        let generation = try #require(db.startupReadReceipt)
+        let sql = try #require(db.db)
+        _ = try db.importReviewedSkillEditions(seed, expectedGeneration: generation)
+        _ = try db.importReviewedSkillEditions(first, expectedGeneration: generation)
+        let imported = try db.importReviewedSkillEditions(second, expectedGeneration: generation)
+        #expect(imported.count == 32)
+        #expect(imported.allSatisfy { $0.disposition == .inserted && $0.headChanged })
+        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_guide") as? Int64 == 47)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_edition WHERE body_sha256 IS NOT NULL") as? Int64 == 48)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_body") as? Int64 == 48)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_head") as? Int64 == 47)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_verification") as? Int64 == 0)
+        let repeated = try db.importReviewedSkillEditions(second, expectedGeneration: generation)
+        #expect(repeated.map(\.editionID) == imported.map(\.editionID))
+        #expect(repeated.allSatisfy { $0.disposition == .alreadyPresent && !$0.headChanged })
+    }
+
+    @Test("All initial approved packs plus seed persist exactly 139 guides and 140 editions in isolation")
+    func actualCompleteInitialPackSet() throws {
+        let inventory = try VersionedReviewedReferencePack.preflightInventory()
+        let initialIDs = [
+            "reviewed-reference-pack-001", "reviewed-reference-pack-002", "reviewed-reference-pack-003",
+            "reviewed-reference-pack-004", "reviewed-reference-pack-005", "reviewed-reference-pack-006",
+            "reviewed-reference-pack-007"
+        ]
+        let initial = inventory.descriptors.filter { initialIDs.contains($0.id) }
+        #expect(initial.map(\.id) == initialIDs)
+        #expect(initial.map(\.editionCount) == [7, 32, 45, 17, 14, 6, 10])
+        #expect(inventory.editionCount >= 140 && inventory.logicalGuideCount >= 139)
+        let db = DatabaseManager.createInMemory()
+        try #require(db.isInMemory && db.dbPath == ":memory:")
+        let generation = try #require(db.startupReadReceipt)
+        let sql = try #require(db.db)
+        let seed = try VersionedManualSkillSeed.bundledEditions()
+        let seedReceipts = try db.importReviewedSkillEditions(seed, expectedGeneration: generation)
+        #expect(seedReceipts.count == 9 && seedReceipts.filter(\.headChanged).count == 8)
+        for descriptor in initial {
+            let proposals = try VersionedReviewedReferencePack.bundledEditions(packID: descriptor.id)
+            let receipts = try db.importReviewedSkillEditions(proposals, expectedGeneration: generation)
+            #expect(receipts.count == descriptor.editionCount)
+            #expect(receipts.allSatisfy { $0.disposition == .inserted && $0.headChanged && $0.selectedAsCurrent })
+        }
+        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_guide") as? Int64 == 139)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_edition WHERE body_sha256 IS NOT NULL") as? Int64 == 140)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_body") as? Int64 == 140)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_head") as? Int64 == 139)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_verification") as? Int64 == 0)
+        let revision = try #require(sql.scalar("SELECT revision FROM versioned_skill_catalog_revision WHERE id=1") as? Int64)
+        for descriptor in initial {
+            let proposals = try VersionedReviewedReferencePack.bundledEditions(packID: descriptor.id)
+            let receipts = try db.importReviewedSkillEditions(proposals, expectedGeneration: generation)
+            #expect(receipts.count == descriptor.editionCount)
+            #expect(receipts.allSatisfy { $0.disposition == .alreadyPresent && !$0.headChanged })
+        }
+        #expect(try sql.scalar("SELECT revision FROM versioned_skill_catalog_revision WHERE id=1") as? Int64 == revision)
+    }
+
     @Test("Unknown ID and self-consistent fabricated content cannot enter the reviewed pack")
     func rejectsUnapprovedBytes() throws {
         let bytes = try VersionedReviewedReferencePack.bundledData(packID: packID)
