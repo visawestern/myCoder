@@ -170,7 +170,7 @@ struct NativeCombinedRecordedContextTests {
         #expect(fileLabels.sourceRole == knownLabels.sourceRole && fileLabels.sourceTime == knownLabels.sourceTime)
         #expect(file.messageID?.utf8.elementsEqual(known.sourceMessageID.utf8) == true)
         #expect(fileLabels.message == "Recorded same-chat message ID: " + known.sourceMessageID)
-        #expect(fileLabels.time == "Recorded operation time (UTC): 2024-01-01T00:00:03Z")
+        #expect(fileLabels.time == "Journal entry created (UTC): 2024-01-01T00:00:03Z")
         let unknown = try #require(snapshot.files.rows.first { $0.displayPath == "undated-note.txt" })
         #expect(unknown.recordedUTC == nil && unknown.messageID == nil)
         #expect(snapshot.chronology.dated.map(\.utc) == [
