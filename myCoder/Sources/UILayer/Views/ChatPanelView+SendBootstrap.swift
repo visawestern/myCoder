@@ -63,11 +63,13 @@ extension ChatPanelView {
         turn: TurnPhaseCenter.Turn,
         retry: Bool,
         phase: TurnPhase,
-        contextAssemblyReport: ContextAssemblyReport?
+        contextAssemblyReport: ContextAssemblyReport?,
+        recordedPreparation: RecordedLocalPreparationReceipt? = nil
     ) {
         let phases = appState.environment.turnPhases
         guard let assistantID = turn.assistantID, phases.isActive(turn) else { return }
         let sessionID = turn.sessionID
+        let recording = recordedPreparation.map { RecordedLocalPreparationRowWrite(receipt: $0, phases: phases) }
         currentAssistantTurn = turn
         currentAssistantMessageID = assistantID
         if !retry {
@@ -78,10 +80,11 @@ extension ChatPanelView {
             messageStore.append(
                 Message(id: assistantID, role: .assistant, content: "",
                         isStreaming: phase.isActive, parts: initialParts),
-                to: sessionID
+                to: sessionID, recordingLocalPreparation: recording
             )
         } else {
-            _ = messageStore.updateLiveAssistantReply(for: turn, phases: phases) { message in
+            _ = messageStore.updateLiveAssistantReply(for: turn, phases: phases,
+                recordingLocalPreparation: recording) { message in
                 message.beginRetry(isStreaming: phase.isActive)
                 if let contextAssemblyReport {
                     MessageResponseMergeLogic.upsertContextAssemblyPart(

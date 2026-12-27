@@ -182,9 +182,22 @@ extension MessageStore {
     package func updateLiveAssistantReply(
         for turn: TurnPhaseCenter.Turn, phases: TurnPhaseCenter, fill: (inout Message) -> Void
     ) -> Bool {
+        updateLiveAssistantReply(for: turn, phases: phases, recordingLocalPreparation: nil, fill: fill)
+    }
+
+    /// - Input: the unchanged scoped assistant update and optional passive observation.
+    /// - Output: the existing success receipt.
+    /// - What: only the actual post-notification row may receive metadata; no new mutation authority.
+    /// - Dependencies: applyLiveAssistantUpdate and exact current feed bytes.
+    @MainActor
+    package func updateLiveAssistantReply(
+        for turn: TurnPhaseCenter.Turn, phases: TurnPhaseCenter,
+        recordingLocalPreparation: RecordedLocalPreparationRowWrite?, fill: (inout Message) -> Void
+    ) -> Bool {
         guard phases.isActive(turn), let id = turn.assistantID else { return false }
         var applied = false
-        applyLiveAssistantUpdate(id: id, turn: turn, phases: phases) { row in
+        applyLiveAssistantUpdate(id: id, turn: turn, phases: phases,
+                                 recordingLocalPreparation: recordingLocalPreparation) { row in
             fill(&row)
             applied = true
         }
@@ -218,11 +231,13 @@ extension MessageStore {
     /// - Dependencies: `uniqueMessageUpdate`, `applyUpdate`, `TurnPhaseCenter.isActive`.
     @MainActor
     private func applyLiveAssistantUpdate(id: String, turn: TurnPhaseCenter.Turn, phases: TurnPhaseCenter,
+                                      recordingLocalPreparation: RecordedLocalPreparationRowWrite? = nil,
                                       mutate: (inout Message) -> Void) {
         guard phases.isActive(turn),
               let origin = uniqueMessageUpdate(id: id, in: turn.sessionID ?? ""),
               origin.role == .assistant else { return }
-        applyUpdate(origin, stillAllowed: { phases.isActive(turn) }, mutate: mutate)
+        applyUpdate(origin, stillAllowed: { phases.isActive(turn) },
+                    recordingLocalPreparation: recordingLocalPreparation, mutate: mutate)
     }
 
     /// - Input: captured row identity, time-sensitive permit, and mutation.
@@ -230,6 +245,7 @@ extension MessageStore {
     /// - What: preserves the owning row even if notification subscribers change the visible chat.
     /// - Dependencies: `findCurrentMessageUpdate`, `StreamingMessageWriter`.
     private func applyUpdate(_ origin: MessageUpdateOrigin, stillAllowed: () -> Bool = { true },
+                             recordingLocalPreparation: RecordedLocalPreparationRowWrite? = nil,
                              mutate: (inout Message) -> Void) {
         let notifiedSynchronously: Bool
         if origin.sessionID != visibleKey {
@@ -247,12 +263,26 @@ extension MessageStore {
               stillAllowed() else { return }
         let updated: Message
         let key = origin.sessionID
+        // Check the real key before the inout mutation. A dictionary write
+        // itself may preserve or replace a canonically equivalent spelling.
+        let exactPreparationFeed = recordingLocalPreparation != nil
+            && feeds.keys.contains { $0.utf8.elementsEqual(key.utf8) }
         switch slot {
         case .rendered(let index):
             mutate(&feeds[key]!.messages[index])
+            if let recordingLocalPreparation, exactPreparationFeed {
+                let actualKey = feeds.keys.first { $0 == key }
+                recordingLocalPreparation.record(into: &feeds[key]!.messages[index],
+                    sessionID: key, actualFeedKey: actualKey, allowingNewFeed: false)
+            }
             updated = feeds[key]!.messages[index]
         case .detached(let index):
             mutate(&feeds[key]!.detachedStreaming[index])
+            if let recordingLocalPreparation, exactPreparationFeed {
+                let actualKey = feeds.keys.first { $0 == key }
+                recordingLocalPreparation.record(into: &feeds[key]!.detachedStreaming[index],
+                    sessionID: key, actualFeedKey: actualKey, allowingNewFeed: false)
+            }
             updated = feeds[key]!.detachedStreaming[index]
         }
         if !key.isEmpty { streamingWriter.note(updated, sessionID: key) }

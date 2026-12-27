@@ -24,6 +24,8 @@ package enum RoutingJournalTimelinePresentation {
         package let outputTokens: Int?
         package let errorReason: String?
         package let reasonOmitted: Bool
+        /// Already-recorded numeric cache facts only, never response text or an attempt tally.
+        package let recordedCacheEvents: [RecordedRouteCacheEvent]
     }
 
     /// A narrowly projected route record for a chronology. It contains no
@@ -95,7 +97,8 @@ package enum RoutingJournalTimelinePresentation {
 
     /// - Input: selected chat ID and already supplied routing journal in recorded order.
     /// - Output: bounded metadata rows, preserving arrival order and duplicate record IDs.
-    /// - What: no result, raw response, input artifact or model parameter is projected.
+    /// - What: no result, raw response text, input artifact or model parameter is projected.
+    ///   Only bounded numeric observations from uniquely attributable stored response events.
     /// - Dependencies: exact owner, stored dates/outcomes and established error redaction.
     package static func rows(sessionID: String?, entries: [TurnRouteJournalEntry]) -> [Row] {
         guard let sessionID, !sessionID.isEmpty else { return [] }
@@ -106,7 +109,8 @@ package enum RoutingJournalTimelinePresentation {
             positions.append(index)
             if positions.count == 50 { break }
         }
-        return positions.reversed().map { row(entries[$0], ordinal: $0) }
+        let cache = RecordedRouteCacheUsageProjection.rows(entries: entries, positions: positions, sessionID: sessionID)
+        return positions.reversed().map { row(entries[$0], ordinal: $0, cache: cache[$0] ?? []) }
     }
 
     /// - Input: stored journal record and selected exact chat ID.
@@ -121,7 +125,7 @@ package enum RoutingJournalTimelinePresentation {
     /// - Output: passive printable metadata with explicit uncertain values.
     /// - What: records terminal/error status, not success of an external task.
     /// - Dependencies: recorded dates, outcome and bounded error display.
-    private static func row(_ entry: TurnRouteJournalEntry, ordinal: Int) -> Row {
+    private static func row(_ entry: TurnRouteJournalEntry, ordinal: Int, cache: [RecordedRouteCacheEvent]) -> Row {
         let start = utc(entry.startedAt)
         let finish = entry.finishedAt.flatMap(utc)
         let elapsed = recordedInterval(entry, startUTC: start, finishUTC: finish)
@@ -133,7 +137,7 @@ package enum RoutingJournalTimelinePresentation {
             startUTC: start, finishUTC: finish, recordedIntervalSeconds: elapsed,
             outcome: outcome, inputTokens: validCount(entry.usage?.inputTokens),
             outputTokens: validCount(entry.usage?.outputTokens),
-            errorReason: reason.text, reasonOmitted: reason.omitted)
+            errorReason: reason.text, reasonOmitted: reason.omitted, recordedCacheEvents: cache)
     }
 
     /// - Input: stored start/end and their already validated UTC labels.

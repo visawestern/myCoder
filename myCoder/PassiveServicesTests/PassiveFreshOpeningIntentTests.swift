@@ -229,6 +229,86 @@ struct PassiveFreshOpeningIntentTests {
         #expect(checked32)
     }
 
+    @Test("Stored collection evidence changes revoke exact fresh-opening proof")
+    func collectionMetadataChanges() throws {
+        let composed = "caf\u{00e9}"
+        let decomposed = "cafe\u{0301}"
+        let original = try collectionFact(mode: composed, entered: true, seconds: 12.25)
+        let alias = try collectionFact(mode: decomposed, entered: true, seconds: 12.25)
+        #expect(original == alias)
+        #expect(!original.modeRaw.utf8.elementsEqual(alias.modeRaw.utf8))
+        let fixture = try Fixture(collectionMetadata: original)
+        let index = try #require(fixture.raw.firstIndex(where: { $0.id == "row-4" }))
+        let loaded = try #require(fixture.raw[index].sendInfo?.recordedContextCollection)
+        #expect(loaded.modeRaw.utf8.elementsEqual(composed.utf8))
+        let variants: [RecordedContextCollectionFact?] = [
+            nil, alias,
+            try collectionFact(mode: "normal", entered: true, seconds: 12.25),
+            try collectionFact(mode: composed, entered: false, seconds: 12.25),
+            try collectionFact(mode: composed, entered: true, seconds: 12.5)
+        ]
+        for variant in variants {
+            var raw = fixture.raw
+            raw[index].sendInfo?.recordedContextCollection = variant
+            var changed = Intent()
+            let began = changed.begin(scope: fixture.scope, previousVisitID: nil, conditions: ready)
+            try #require(began)
+            let rejected = consume(&changed, fixture: fixture, raw: raw) == nil
+            #expect(rejected)
+        }
+        var unchanged = Intent()
+        let began = unchanged.begin(scope: fixture.scope, previousVisitID: nil, conditions: ready)
+        try #require(began)
+        let accepted = consume(&unchanged, fixture: fixture) != nil
+        #expect(accepted)
+
+        // Historical absent fact and a newly rendered fact must not compare equal.
+        let historical = try Fixture(unicodeMetadata: true)
+        let oldIndex = try #require(historical.raw.firstIndex(where: { $0.id == "row-5" }))
+        let oldInfo = try #require(historical.raw[oldIndex].sendInfo)
+        #expect(oldInfo.recordedContextCollection == nil)
+        var added = historical.raw
+        added[oldIndex].sendInfo?.recordedContextCollection = original
+        var oldIntent = Intent()
+        let oldBegan = oldIntent.begin(scope: historical.scope, previousVisitID: nil, conditions: ready)
+        try #require(oldBegan)
+        let rejected = consume(&oldIntent, fixture: historical, raw: added) == nil
+        #expect(rejected)
+    }
+
+    private func collectionFact(mode: String, entered: Bool, seconds: Double) throws -> RecordedContextCollectionFact {
+        let bytes = try JSONSerialization.data(withJSONObject: [
+            "modeRaw": mode, "enteredPointCollection": entered, "observedAt": seconds
+        ])
+        return try JSONDecoder().decode(RecordedContextCollectionFact.self, from: bytes)
+    }
+
+    @Test("Assistant local preparation metadata invalidates a stale exact opening proof")
+    func localPreparationChanges() throws {
+        let first = try #require(RecordedLocalPreparationAttempt(ordinal: 1, kind: .initial,
+            observedAt: Date(timeIntervalSinceReferenceDate: 1)))
+        let second = try #require(RecordedLocalPreparationAttempt(ordinal: 2, kind: .busyRetry,
+            observedAt: Date(timeIntervalSinceReferenceDate: 2)))
+        let original = try #require(RecordedLocalPreparationAttempts([first]))
+        let fixture = try Fixture(preparationMetadata: original)
+        let index = try #require(fixture.raw.firstIndex(where: { $0.id == "row-5" }))
+        #expect(fixture.raw[index].recordedLocalPreparationAttempts == original)
+        for changed in [nil, original.appending(second)] {
+            var raw = fixture.raw
+            raw[index].recordedLocalPreparationAttempts = changed
+            var intent = Intent()
+            let began = intent.begin(scope: fixture.scope, previousVisitID: nil, conditions: ready)
+            try #require(began)
+            let rejected = consume(&intent, fixture: fixture, raw: raw) == nil
+            #expect(rejected)
+        }
+        var unchanged = Intent()
+        let began = unchanged.begin(scope: fixture.scope, previousVisitID: nil, conditions: ready)
+        try #require(began)
+        let accepted = consume(&unchanged, fixture: fixture) != nil
+        #expect(accepted)
+    }
+
     @Test("Only the completed exact publication can consume, even after identical bytes return")
     func completedPublicationIsOneShot() throws {
         let fixture = try Fixture()
@@ -299,7 +379,9 @@ struct PassiveFreshOpeningIntentTests {
         var raw: [Message] { read.messages }
         var canonical: ChatFeedSnapshot { ChatFeedRenderLogic.snapshot(from: raw) }
 
-        init(take: Int = 60, unicodeMetadata: Bool = false) throws {
+        init(take: Int = 60, unicodeMetadata: Bool = false,
+             collectionMetadata: RecordedContextCollectionFact? = nil,
+             preparationMetadata: RecordedLocalPreparationAttempts? = nil) throws {
             let db = DatabaseManager.createInMemory()
             try #require(db.isInMemory && db.dbPath == ":memory:")
             root = FileManager.default.temporaryDirectory.appendingPathComponent("fresh-opening-\(UUID())")
@@ -309,10 +391,20 @@ struct PassiveFreshOpeningIntentTests {
             for n in 0..<64 {
                 let id = "row-\(n)"
                 let composed = "caf\u{00e9}"
-                let metadata = unicodeMetadata && n == 5 ? MessageMetadataCodec.encode(
-                    sendInfo: .init(modelID: composed, providerID: composed, temperature: 0.3, topP: 0.9,
-                                    maxTokens: 100, systemPrompt: composed, variant: composed, tools: [composed]),
-                    contextSummary: "Fixture") : nil
+                let metadata: String?
+                if n == 4, let collectionMetadata {
+                    var info = MessageSendInfo(modelID: "fixture", sentAt: Date(timeIntervalSinceReferenceDate: 3))
+                    info.recordedContextCollection = collectionMetadata
+                    metadata = MessageMetadataCodec.encode(sendInfo: info, contextSummary: "Fixture")
+                } else if n == 5, let preparationMetadata {
+                    metadata = MessageMetadataCodec.encode(sendInfo: nil, contextSummary: nil,
+                        recordedLocalPreparationAttempts: preparationMetadata)
+                } else {
+                    metadata = unicodeMetadata && n == 5 ? MessageMetadataCodec.encode(
+                        sendInfo: .init(modelID: composed, providerID: composed, temperature: 0.3, topP: 0.9,
+                                        maxTokens: 100, systemPrompt: composed, variant: composed, tools: [composed]),
+                        contextSummary: "Fixture") : nil
+                }
                 try db.insertMessage(id: id, sessionId: session,
                     role: n.isMultiple(of: 2) ? "user" : "assistant",
                     content: n.isMultiple(of: 7) ? "Error response \(n)" : "Text \(n)",

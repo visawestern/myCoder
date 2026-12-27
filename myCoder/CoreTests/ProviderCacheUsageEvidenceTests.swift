@@ -145,6 +145,44 @@ struct ProviderCacheUsageEvidenceTests {
         #expect(CapturedProviderCacheUsageReader.recentReports(events: events).isEmpty)
     }
 
+    @Test("Ambiguous duplicate members cannot supply recorded cache evidence",
+          arguments: [
+            #"{"usage":{"prompt_tokens":32,"prompt_cache_hit_tokens":7,"prompt_cache_hit_tokens":16}}"#,
+            #"{"usage":{"prompt_tokens":32,"prompt_cache_hit_tokens":7,"prompt_cache_hit_tokens":7}}"#,
+            #"{"usage":{"prompt_tokens":32,"prompt_cache_hit_tokens":7,"prompt_cache_hit_t\u006fkens":16}}"#,
+            #"{"usage":{"prompt_tokens":32,"prompt_tokens_details":{"cached_tokens":7,"cached_tokens":16}}}"#,
+            #"{"usage":{"prompt_tokens_details":{"cached_tokens":7},"prompt_tokens_details":{"cached_tokens":16}}}"#,
+            #"{"usage":{"prompt_tokens":32,"prompt_cache_hit_tokens":7},"usage":{"prompt_cache_hit_tokens":16}}"#,
+            #"{"error":true,"error":null,"usage":{"prompt_cache_hit_tokens":7}}"#,
+            #"{"id":"first","id":"second","usage":{"prompt_cache_hit_tokens":7}}"#,
+            #"{"choices":[{"delta":{"content":"first","content":"second"}}],"usage":{"prompt_cache_hit_tokens":7}}"#
+          ])
+    func ambiguousMemberReportsAreUnknown(_ event: String) {
+        #expect(CapturedProviderCacheUsageReader.recentReports(events: [event]).isEmpty)
+        #expect(CapturedProviderCacheUsageReader.recentReports(events: ["data: \(event)"]).isEmpty)
+    }
+
+    @Test("Recorded envelopes with trailing object or array commas are not evidence",
+          arguments: [
+            #"{"usage":{"prompt_cache_hit_tokens":7},}"#,
+            #"{"usage":{"prompt_cache_hit_tokens":7,}}"#,
+            #"{"choices":[{},],"usage":{"prompt_cache_hit_tokens":7}}"#,
+            "{\"choices\":[{}, \r\n ],\"usage\":{\"prompt_cache_hit_tokens\":7}}"
+          ])
+    func malformedTrailingCommasAreUnknown(_ event: String) {
+        #expect(CapturedProviderCacheUsageReader.recentReports(events: [event]).isEmpty)
+    }
+
+    @Test("Repeated names in separate objects and quoted structural bytes are unambiguous")
+    func unambiguousMembersArePreserved() throws {
+        let body = #"{"id":"response-1","choices":[{"delta":{"content":"a: { \",}"}},{"delta":{"content":"b \\:,]"}}],"usage":{"prompt_tokens":32,"prompt_tokens_details":{"cached_t\u006fkens":7},"cost_usd":0}}"#
+        let report = try #require(CapturedProviderCacheUsageReader.recentReports(events: [body]).first)
+        #expect(report.responseID == "response-1")
+        #expect(report.usage.promptTokens == 32)
+        #expect(report.usage.cacheReadTokens == 7)
+        #expect(report.usage.costUSD == 0)
+    }
+
     @Test("Reporting work is bounded to the recent captured suffix, without shifting provenance")
     func eventWindowAndPayloadBounds() {
         let usage = #"{"usage":{"prompt_tokens":3,"prompt_tokens_details":{"cached_tokens":1}}}"#

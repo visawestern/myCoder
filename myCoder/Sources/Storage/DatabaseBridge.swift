@@ -527,7 +527,8 @@ package final class DatabaseBridge: ObservableObject, Sendable {
                     metadata: MessageMetadataCodec.encode(
                         sendInfo: message.sendInfo,
                         contextSummary: message.contextSummary,
-                        wasInterrupted: message.wasInterrupted
+                        wasInterrupted: message.wasInterrupted,
+                        recordedLocalPreparationAttempts: message.role == .assistant ? message.recordedLocalPreparationAttempts : nil
                     ),
                     isFinished: message.isFinished
                 )

@@ -197,10 +197,22 @@ package struct MessageSendInfoCardContent: View {
                 .interfaceFont(size: 11)
                 .foregroundColor(palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(verbatim: MessageSendMetadataDisplay.requestHistoryNotice(language: language))
-                .interfaceFont(size: 11)
-                .foregroundColor(palette.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if let recorded = info.recordedContextCollection {
+                let labels = RecordedContextCollectionLabels(fact: recorded, language: language)
+                Text(verbatim: labels.details)
+                    .interfaceFont(size: 11)
+                    .foregroundColor(palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: labels.limitation)
+                    .interfaceFont(size: 11)
+                    .foregroundColor(palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(verbatim: MessageSendMetadataDisplay.requestHistoryNotice(language: language))
+                    .interfaceFont(size: 11)
+                    .foregroundColor(palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             parameterRows
         }
         .padding(14)

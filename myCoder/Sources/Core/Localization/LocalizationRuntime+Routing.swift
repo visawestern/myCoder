@@ -36,6 +36,12 @@ extension LocalizationRuntime {
         "Recorded start (UTC)": "Записанное начало (UTC)",
         "Recorded end (UTC)": "Записанное окончание (UTC)",
         "Recorded wall interval": "Интервал между записанными датами",
+        "Recorded cache observations (bounded event preview; attempt unknown)":
+            "Записанные наблюдения о кэше (ограниченный просмотр событий; попытка неизвестна)",
+        "No usable recorded cache observations in this preview":
+            "Нет пригодных записанных наблюдений о кэше в этом просмотре",
+        "Recorded response event %@ · Cache read: %@ · Input: %@ · Reported cost (USD): %@":
+            "Записанное событие ответа %@ · Из кэша: %@ · Вход: %@ · Стоимость по данным провайдера (USD): %@",
         "Part of the recorded error reason is omitted": "Часть записанной причины ошибки не показана",
         "Read recorded file journal": "Прочитать журнал записанных файловых операций",
         "Recorded chronology": "Записанная хронология",

@@ -56,6 +56,7 @@ package struct RoutingJournalTimelineRow: View {
                 Text(verbatim: "↓\(entry.inputTokens.map { String($0) } ?? "—") ↑\(entry.outputTokens.map { String($0) } ?? "—")")
                     .foregroundColor(Color.mimo.textMuted)
             }
+            recordedCacheEvidence
             if let reason = entry.errorReason {
                 Text(verbatim: reason)
                     .foregroundColor(Color.mimo.warning)
@@ -69,6 +70,29 @@ package struct RoutingJournalTimelineRow: View {
         }
         .interfaceFont(size: 9)
         .padding(.vertical, 3)
+    }
+
+    /// Numeric observations inside this exact recorded node, in captured event order.
+    /// They may be partial or reused snapshots; physical request/attempt is unknown.
+    private var recordedCacheEvidence: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(L.t("Recorded cache observations (bounded event preview; attempt unknown)"))
+                .foregroundColor(Color.mimo.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            if entry.recordedCacheEvents.isEmpty {
+                Text(L.t("No usable recorded cache observations in this preview"))
+                    .foregroundColor(Color.mimo.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(entry.recordedCacheEvents, id: \.eventNumber) { event in
+                Text(L.t("Recorded response event %@ · Cache read: %@ · Input: %@ · Reported cost (USD): %@",
+                         String(event.eventNumber), event.usage.cacheReadTokens.map { String($0) } ?? unknown,
+                         event.usage.promptTokens.map { String($0) } ?? unknown,
+                         event.usage.costUSD.map { String($0) } ?? unknown))
+                    .foregroundColor(Color.mimo.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     /// - Input: explicit recorded field and its printable value.

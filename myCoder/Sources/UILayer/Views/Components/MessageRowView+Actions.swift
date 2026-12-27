@@ -8,6 +8,7 @@ extension MessageRow {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 if message.role == .assistant, !message.isStreaming {
+                    RecordedLocalPreparationDetails(attempts: message.recordedLocalPreparationAttempts)
                     ProviderCacheUsageDetails(reports: CapturedProviderCacheUsageReader.recentReports(
                         events: message.rawResponses
                     ))

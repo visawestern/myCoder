@@ -153,6 +153,7 @@ package struct PassiveFreshOpeningIntent {
               exactList(before.reasoningSegments, after.reasoningSegments),
               before.isFinished == after.isFinished, before.wasInterrupted == after.wasInterrupted,
               !before.isStreaming, !after.isStreaming, exactSendInfo(before.sendInfo, after.sendInfo),
+              before.recordedLocalPreparationAttempts == after.recordedLocalPreparationAttempts,
               exactOptional(before.contextSummary, after.contextSummary),
               exactToolResultMeta(before.toolResultMeta, after.toolResultMeta),
               before.liteToolResultSnapshotID == after.liteToolResultSnapshotID,
@@ -173,10 +174,25 @@ package struct PassiveFreshOpeningIntent {
                 && x.temperature == y.temperature && x.topP == y.topP && x.maxTokens == y.maxTokens
                 && exactOptional(x.systemPrompt, y.systemPrompt) && exactOptional(x.variant, y.variant)
                 && exactList(x.tools, y.tools) && x.sentAt == y.sentAt
+                && exactRecordedCollection(x.recordedContextCollection, y.recordedContextCollection)
         case (nil, nil):
             return true
         default:
             return false
+        }
+    }
+
+    /// - Input: optional stored context collection observations.
+    /// - Output: parity of all stored fields, including exact raw mode bytes.
+    /// - What: absent, changed or canonically equivalent aliases cannot revive an old proof.
+    /// - Dependencies: RecordedContextCollectionFact and exact UTF-8 equality.
+    private static func exactRecordedCollection(_ a: RecordedContextCollectionFact?, _ b: RecordedContextCollectionFact?) -> Bool {
+        switch (a, b) {
+        case let (x?, y?):
+            return exact(x.modeRaw, y.modeRaw) && x.enteredPointCollection == y.enteredPointCollection
+                && x.observedAt == y.observedAt
+        case (nil, nil): return true
+        default: return false
         }
     }
 

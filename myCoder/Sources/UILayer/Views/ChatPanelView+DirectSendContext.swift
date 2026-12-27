@@ -13,6 +13,7 @@ package struct DirectSendContextCollection {
     package var preparedBoard: ContextBoard?
     package var impactReport: ImpactReport?
     package var impactTimedOut = false
+    package var recordedCollection: RecordedContextCollectionFact?
 }
 
 extension ChatPanelView {
@@ -31,7 +32,8 @@ extension ChatPanelView {
         agentMode: AgentMode,
         priorTurnsForContext: [ChatHistoryBuilder.Turn],
         text: String,
-        focusFiles: [String] = []
+        focusFiles: [String] = [],
+        recordingOwner: ContextCollectionRecordingOwner? = nil
     ) async -> DirectSendContextCollection {
         let pointContextProjectRoot = projectRoot
         let hasProjectForContext = hasProject
@@ -44,7 +46,20 @@ extension ChatPanelView {
         // 2026-11-08). Every stage below spends from what is left of it, so
         // the stages can no longer add up to more than five minutes.
         let contextCollectionStartedAt = Date()
-        if appState.isPointContextEnabled && hasProjectForContext && needsContextPrep {
+        // This is precisely the existing isPointContextEnabled getter at its
+        // decision point. Saving its value never changes the predicate.
+        let observedMode = appState.effectiveContextMode
+        let enterPointCollection = ContextModeLogic.collectsPointContext(observedMode)
+            && hasProjectForContext && needsContextPrep
+        let recordedCollection: RecordedContextCollectionFact?
+        if let recordingOwner,
+           recordingOwner.visit == contextCollectionRecordingVisit(sessionID: sendSessionID, projectRoot: projectRoot) {
+            recordedCollection = .init(mode: observedMode, enteredPointCollection: enterPointCollection,
+                                       observedAt: contextCollectionStartedAt)
+        } else {
+            recordedCollection = nil
+        }
+        if enterPointCollection {
             await MainActor.run { appState.beginContextCompilation(sessionID: sendSessionID) }
             await MainActor.run {
                 appState.setContextStage(
@@ -315,7 +330,8 @@ extension ChatPanelView {
             localPlan: localPlan,
             preparedBoard: preparedBoard,
             impactReport: impactReport,
-            impactTimedOut: impactTimedOut
+            impactTimedOut: impactTimedOut,
+            recordedCollection: recordedCollection
         )
     }
 }

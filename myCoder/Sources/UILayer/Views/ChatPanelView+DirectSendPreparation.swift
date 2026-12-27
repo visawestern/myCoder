@@ -22,6 +22,7 @@ package struct DirectSendPreparationResult {
     package var sendSessionID: String?
     package var appendedUserMessageID: String?
     package var earlySendInfo: MessageSendInfo
+    package var collectionRecordingOwner: ContextCollectionRecordingOwner? = nil
     /// Файлы, приложенные в прошлых сообщениях чата: перечитываются с диска
     /// каждый ход (модель видит текущую версию, а не снимок в истории).
     package var priorAttachedFiles: [FileInfo] = []
@@ -248,6 +249,7 @@ extension ChatPanelView {
             sendInfo: earlySendInfo
         )
         var appendedUserMessageID: String?
+        var collectionRecordingOwner: ContextCollectionRecordingOwner?
         await MainActor.run {
             if messageStore.currentSessionID == nil, let sendSessionID {
                 messageStore.currentSessionID = sendSessionID
@@ -270,6 +272,8 @@ extension ChatPanelView {
                appState.selectedSession?.id == nil || appState.selectedSession?.id == sendSessionID {
                 appState.selectedSession = preparedSession
             }
+            collectionRecordingOwner = contextCollectionRecordingOwner(messageID: appendedUserMessageID,
+                sessionID: sendSessionID, projectRoot: capturedProjectRoot)
         }
         var result = DirectSendPreparationResult(
             assistantID: assistantID,
@@ -290,6 +294,7 @@ extension ChatPanelView {
             appendedUserMessageID: appendedUserMessageID,
             earlySendInfo: earlySendInfo
         )
+        result.collectionRecordingOwner = collectionRecordingOwner
         result.priorAttachedFiles = priorWork.attached
         result.focusFiles = priorWork.focus
         return result

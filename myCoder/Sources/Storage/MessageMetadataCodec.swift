@@ -14,11 +14,14 @@ package enum MessageMetadataCodec {
         package let sendInfo: MessageSendInfo?
         package let contextSummary: String?
         package let wasInterrupted: Bool
+        package let recordedLocalPreparationAttempts: RecordedLocalPreparationAttempts?
 
-        package init(sendInfo: MessageSendInfo? = nil, contextSummary: String? = nil, wasInterrupted: Bool = false) {
+        package init(sendInfo: MessageSendInfo? = nil, contextSummary: String? = nil, wasInterrupted: Bool = false,
+                     recordedLocalPreparationAttempts: RecordedLocalPreparationAttempts? = nil) {
             self.sendInfo = sendInfo
             self.contextSummary = contextSummary
             self.wasInterrupted = wasInterrupted
+            self.recordedLocalPreparationAttempts = recordedLocalPreparationAttempts
         }
     }
 
@@ -29,20 +32,59 @@ package enum MessageMetadataCodec {
         /// Raw pre-recovery metadata is kept verbatim, including unknown fields
         /// and damaged legacy values. Only the recovery writer uses this key.
         package var metadataBeforeInterruption: String?
+        package var recordedLocalPreparationAttempts: RecordedLocalPreparationAttempts?
+        private(set) var hadPreparationField = false
+
+        private enum CodingKeys: String, CodingKey {
+            case sendInfo, contextSummary, wasInterrupted, metadataBeforeInterruption, recordedLocalPreparationAttempts
+        }
+
+        init(sendInfo: MessageSendInfo? = nil, contextSummary: String? = nil,
+             wasInterrupted: Bool? = nil, metadataBeforeInterruption: String? = nil,
+             recordedLocalPreparationAttempts: RecordedLocalPreparationAttempts? = nil) {
+            self.sendInfo = sendInfo
+            self.contextSummary = contextSummary
+            self.wasInterrupted = wasInterrupted
+            self.metadataBeforeInterruption = metadataBeforeInterruption
+            self.recordedLocalPreparationAttempts = recordedLocalPreparationAttempts
+        }
+
+        /// - Input: the existing envelope and optional additive local observations.
+        /// - Output: old fields intact; malformed observational history is unknown.
+        /// - What: an invalid optional list must not erase the existing metadata.
+        /// - Dependencies: Codable typed decode.
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            sendInfo = try values.decodeIfPresent(MessageSendInfo.self, forKey: .sendInfo)
+            contextSummary = try values.decodeIfPresent(String.self, forKey: .contextSummary)
+            wasInterrupted = try values.decodeIfPresent(Bool.self, forKey: .wasInterrupted)
+            metadataBeforeInterruption = try values.decodeIfPresent(String.self, forKey: .metadataBeforeInterruption)
+            hadPreparationField = values.contains(.recordedLocalPreparationAttempts)
+            do {
+                recordedLocalPreparationAttempts = try values.decodeIfPresent(RecordedLocalPreparationAttempts.self,
+                    forKey: .recordedLocalPreparationAttempts)
+            } catch {
+                // A damaged optional observation is not a failure of the old metadata.
+                recordedLocalPreparationAttempts = nil
+            }
+        }
     }
 
     /// - Input: sendInfo, summary и флаг остановленного хода.
     /// - Output: JSON-строка конверта или nil.
     /// - What: тримит summary, пустое делает nil и кодирует Envelope.
     /// - Dependencies: `Envelope`, `JSONEncoder`.
-    package static func encode(sendInfo: MessageSendInfo?, contextSummary: String?, wasInterrupted: Bool = false) -> String? {
+    package static func encode(sendInfo: MessageSendInfo?, contextSummary: String?, wasInterrupted: Bool = false,
+                               recordedLocalPreparationAttempts: RecordedLocalPreparationAttempts? = nil) -> String? {
         let summary = contextSummary?.trimmingCharacters(in: .whitespacesAndNewlines)
         let envelope = Envelope(
             sendInfo: sendInfo,
             contextSummary: (summary?.isEmpty ?? true) ? nil : summary,
-            wasInterrupted: wasInterrupted ? true : nil
+            wasInterrupted: wasInterrupted ? true : nil,
+            recordedLocalPreparationAttempts: recordedLocalPreparationAttempts
         )
-        guard envelope.sendInfo != nil || envelope.contextSummary != nil || wasInterrupted else { return nil }
+        guard envelope.sendInfo != nil || envelope.contextSummary != nil || wasInterrupted
+                || recordedLocalPreparationAttempts != nil else { return nil }
         guard let data = AppLog.attempt("Encode message metadata", { try JSONEncoder().encode(envelope) }) else {
             return nil
         }
@@ -105,11 +147,24 @@ package enum MessageMetadataCodec {
         if unwrapRecovery, let envelope, envelope.wasInterrupted == true,
            let previous = envelope.metadataBeforeInterruption {
             let prior = decode(previous, unwrapRecovery: false)
-            return Decoded(sendInfo: prior.sendInfo, contextSummary: prior.contextSummary, wasInterrupted: true)
+            return Decoded(sendInfo: prior.sendInfo, contextSummary: prior.contextSummary, wasInterrupted: true,
+                           recordedLocalPreparationAttempts: prior.recordedLocalPreparationAttempts)
         }
         if let envelope, envelope.sendInfo != nil || envelope.contextSummary != nil || envelope.wasInterrupted != nil {
             return Decoded(sendInfo: envelope.sendInfo, contextSummary: envelope.contextSummary,
-                           wasInterrupted: envelope.wasInterrupted == true)
+                           wasInterrupted: envelope.wasInterrupted == true,
+                           recordedLocalPreparationAttempts: envelope.recordedLocalPreparationAttempts)
+        }
+        if let envelope, envelope.hadPreparationField {
+            // A valid bare sendInfo from an older row may carry an unknown
+            // extra key with this spelling. It remains bare metadata, not an
+            // assistant preparation envelope. The extra key proves nothing.
+            do {
+                let bare = try JSONDecoder().decode(MessageSendInfo.self, from: data)
+                return Decoded(sendInfo: bare)
+            } catch {
+                return Decoded(recordedLocalPreparationAttempts: envelope.recordedLocalPreparationAttempts)
+            }
         }
         // Legacy row: the whole JSON is MessageSendInfo.
         let info = AppLog.attempt("Decode message metadata") {

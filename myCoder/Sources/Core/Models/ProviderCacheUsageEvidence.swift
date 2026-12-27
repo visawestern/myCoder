@@ -113,7 +113,9 @@ package enum CapturedProviderCacheUsageReader {
         // ProviderError intentionally tolerates malformed wire fields. In this
         // diagnostic projection, any non-null raw error field (even if that
         // decoder could not construct a ProviderError) makes the event ineligible.
-        guard let object = json.objectValue,
+        guard let rawCount = rawMemberCount(in: payload),
+              allMembersSurvived(json, rawCount: rawCount),
+              let object = json.objectValue,
               object["error"] == nil || object["error"] == .null,
               let chunk = ChatCompletionChunk(json: json),
               chunk.error == nil,
@@ -121,6 +123,54 @@ package enum CapturedProviderCacheUsageReader {
         return CapturedProviderCacheUsage(
             eventNumber: eventNumber, responseID: responseID(in: chunk), usage: usage
         )
+    }
+
+    /// - Input: a bounded, JSONDecoder-validated raw event.
+    /// - Output: number of object member delimiters, or nil for a trailing comma.
+    /// - What: count before dictionary key collapse, ignoring structural bytes inside
+    ///   strings. Even irrelevant duplicate keys make the observation ambiguous.
+    /// - Dependencies: JSON structural UTF-8 bytes.
+    private static func rawMemberCount(in payload: Substring) -> Int? {
+        var count = 0
+        var quoted = false, escaped = false
+        var previousStructuralByte: UInt8?
+        for byte in payload.utf8 {
+            if quoted {
+                if escaped { escaped = false }
+                else if byte == 0x5C { escaped = true }
+                else if byte == 0x22 { quoted = false }
+                continue
+            }
+            if byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D { continue }
+            if (byte == 0x7D || byte == 0x5D), previousStructuralByte == 0x2C { return nil }
+            previousStructuralByte = byte
+            if byte == 0x22 { quoted = true }
+            if byte == 0x3A { count += 1 }
+        }
+        return count
+    }
+
+    /// - Input: the decoded event and its unquoted raw member count.
+    /// - Output: true if every raw member survived dictionary decoding.
+    /// - What: detect collapsed keys including escaped-equivalent names and
+    ///   nested arrays/objects. No raw keys or values are retained or exposed.
+    /// - Dependencies: JSONValue and the event byte bound.
+    private static func allMembersSurvived(_ root: JSONValue, rawCount: Int) -> Bool {
+        var remaining = rawCount
+        var pending = [root]
+        while let value = pending.popLast() {
+            switch value {
+            case .object(let object):
+                guard object.count <= remaining else { return false }
+                remaining -= object.count
+                pending.append(contentsOf: object.values)
+            case .array(let array):
+                pending.append(contentsOf: array)
+            default:
+                break
+            }
+        }
+        return remaining == 0
     }
 
     /// - Input: decoded envelope for the event containing the report.

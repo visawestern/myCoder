@@ -185,6 +185,8 @@ package struct Message: Identifiable, Sendable {
     /// Model + send parameters used for this message (persisted; shown in the
     /// message footer — user directive 2026-10-29).
     package var sendInfo: MessageSendInfo?
+    /// Observed local preparations, never a physical provider attempt.
+    package var recordedLocalPreparationAttempts: RecordedLocalPreparationAttempts?
     /// Raw server responses (SSE payloads / JSON bodies) for this turn, in
     /// arrival order. Debug aid behind the "Сырой ответ" button; never shown
     /// unless the user opens it.
@@ -257,7 +259,7 @@ package struct Message: Identifiable, Sendable {
         setStreaming(isStreaming)
     }
 
-    package init(id: String = UUID().uuidString, serverID: String? = nil, role: MessageRole, content: String, agentName: String? = nil, toolCalls: [ToolCall]? = nil, isStreaming: Bool = false, action: MessageAction? = nil, files: [FileInfo]? = nil, command: String? = nil, tokensAdded: Int? = nil, tokensRemoved: Int? = nil, parts: [MessagePartContent] = [], reasoning: String = "", reasoningSegments: [String] = [], isFinished: Bool = false, wasInterrupted: Bool = false, reasoningStartedAt: Date? = nil, reasoningEndedAt: Date? = nil, attachedImages: [ClipboardImage]? = nil, usage: UsageCapture? = nil, pendingApprovalID: String? = nil, pendingApprovalTool: String? = nil, pendingApprovalMessage: String? = nil, pendingApprovalIsDestructive: Bool = false, pendingApprovals: [PendingToolApproval] = [], sendInfo: MessageSendInfo? = nil, rawResponses: [String]? = nil, contextSummary: String? = nil, toolResultMeta: [String: ToolResultMeta] = [:], timestamp: Date = Date()) {
+    package init(id: String = UUID().uuidString, serverID: String? = nil, role: MessageRole, content: String, agentName: String? = nil, toolCalls: [ToolCall]? = nil, isStreaming: Bool = false, action: MessageAction? = nil, files: [FileInfo]? = nil, command: String? = nil, tokensAdded: Int? = nil, tokensRemoved: Int? = nil, parts: [MessagePartContent] = [], reasoning: String = "", reasoningSegments: [String] = [], isFinished: Bool = false, wasInterrupted: Bool = false, reasoningStartedAt: Date? = nil, reasoningEndedAt: Date? = nil, attachedImages: [ClipboardImage]? = nil, usage: UsageCapture? = nil, pendingApprovalID: String? = nil, pendingApprovalTool: String? = nil, pendingApprovalMessage: String? = nil, pendingApprovalIsDestructive: Bool = false, pendingApprovals: [PendingToolApproval] = [], sendInfo: MessageSendInfo? = nil, recordedLocalPreparationAttempts: RecordedLocalPreparationAttempts? = nil, rawResponses: [String]? = nil, contextSummary: String? = nil, toolResultMeta: [String: ToolResultMeta] = [:], timestamp: Date = Date()) {
         self.id = id
         self.serverID = serverID
         self.role = role
@@ -286,62 +288,10 @@ package struct Message: Identifiable, Sendable {
         self.pendingApprovalIsDestructive = pendingApprovalIsDestructive
         self.pendingApprovals = pendingApprovals
         self.sendInfo = sendInfo
+        self.recordedLocalPreparationAttempts = recordedLocalPreparationAttempts
         self.rawResponses = rawResponses
         self.contextSummary = contextSummary
         self.toolResultMeta = toolResultMeta
-    }
-}
-
-/// Metadata persisted with an assistant/user message so the chat can show the
-/// Telegram-style sender line: send time + provider/model chips + the exact
-/// call parameters (user directive 2026-10-29, §15.5). Stored as JSON in the
-/// message `metadata` column.
-package struct MessageSendInfo: Codable, Equatable, Hashable, Sendable {
-    package var modelID: String?
-    package var providerID: String?
-    package var temperature: Double?
-    package var topP: Double?
-    package var maxTokens: Int?
-    package var systemPrompt: String?
-    package var variant: String?
-    /// Tool names that were available/used for this send.
-    package var tools: [String]
-    package var sentAt: Date
-
-    package init(
-        modelID: String? = nil,
-        providerID: String? = nil,
-        temperature: Double? = nil,
-        topP: Double? = nil,
-        maxTokens: Int? = nil,
-        systemPrompt: String? = nil,
-        variant: String? = nil,
-        tools: [String] = [],
-        sentAt: Date = Date()
-    ) {
-        self.modelID = modelID
-        self.providerID = providerID
-        self.temperature = temperature
-        self.topP = topP
-        self.maxTokens = maxTokens
-        self.systemPrompt = systemPrompt
-        self.variant = variant
-        self.tools = tools
-        self.sentAt = sentAt
-    }
-
-    package init(parameters: ModelCallParameters, modelID: String? = nil, providerID: String? = nil, variant: String? = nil, tools: [String] = [], sentAt: Date = Date()) {
-        self.init(
-            modelID: modelID,
-            providerID: providerID,
-            temperature: parameters.temperature,
-            topP: parameters.topP,
-            maxTokens: parameters.maxTokens,
-            systemPrompt: parameters.systemPrompt,
-            variant: variant,
-            tools: tools,
-            sentAt: sentAt
-        )
     }
 }
 

@@ -71,6 +71,7 @@ package enum MessageRenderEquality {
               lhs.pendingApprovalMessage == rhs.pendingApprovalMessage,
               lhs.contextSummary == rhs.contextSummary,
               lhs.sendInfo == rhs.sendInfo,
+              lhs.recordedLocalPreparationAttempts == rhs.recordedLocalPreparationAttempts,
               lhs.toolResultMeta == rhs.toolResultMeta,
               lhs.litePartRecordIDs == rhs.litePartRecordIDs else { return false }
         guard sameFilePaths(lhs.files, rhs.files),

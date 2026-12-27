@@ -92,6 +92,68 @@ struct GoalVerdictPresentationLogicTests {
         #expect(GoalVerdictPresentationLogic.presentation(in: "просто ответ") == nil)
     }
 
+    @Test("Missing, mistyped, contradictory or extra verdict facts preserve ordinary rendering")
+    func malformedReportsCannotHideTheirOwnDetails() {
+        let messages = [
+            #"{"complete":1,"notDone":[],"reason":"number is not a Boolean"}"#,
+            #"{"complete":0,"notDone":[],"reason":"number is not a Boolean"}"#,
+            #"{"complete":true}"#,
+            #"{"complete":true,"notDone":[]}"#,
+            #"{"complete":true,"reason":"not recorded"}"#,
+            #"{"complete":true,"notDone":null,"reason":"not recorded"}"#,
+            #"{"complete":true,"notDone":{},"reason":"not an array"}"#,
+            #"{"complete":true,"notDone":[1,"gap"],"reason":"mixed values"}"#,
+            #"{"complete":true,"notDone":[],"reason":null}"#,
+            #"{"complete":true,"notDone":[],"reason":7}"#,
+            #"{"complete":true,"notDone":["unfinished"],"reason":"conflicting record"}"#,
+            #"{"complete":true,"notDone":[],"reason":"claim","error":"verification failed"}"#,
+            #"{"complete":false,"notDone":[],"reason":"claim","independent":false}"#,
+            #"{"complete":false,"complete":true,"notDone":[],"reason":"ambiguous"}"#,
+            #"{"complete":true,"notDone":[],"notD\u006fne":[],"reason":"duplicate escaped key"}"#,
+            #"{"complete":false,"notDone":[],"reason":"first","reason":"second"}"#
+        ]
+        for message in messages {
+            #expect(GoalVerdictPresentationLogic.presentation(in: message) == nil)
+            #expect(GoalVerdictPresentationLogic.presentation(in: "```json\n\(message)\n```") == nil)
+        }
+    }
+
+    @Test("Trailing commas stay ordinary text, even when Foundation accepts the object")
+    func trailingCommasCannotBecomeReportedVerdicts() {
+        let messages = [
+            #"{"complete":false,"notDone":[],"reason":"not checked",}"#,
+            #"{"complete":false,"notDone":["gap",],"reason":"not checked"}"#,
+            "{\"complete\":false,\"notDone\":[],\"reason\":\"x\", \t\r\n}",
+            "{\"complete\":false,\"notDone\":[\"gap\", \t\r\n ],\"reason\":\"x\"}"
+        ]
+        for message in messages {
+            #expect(GoalVerdictPresentationLogic.presentation(in: message) == nil)
+            #expect(GoalVerdictPresentationLogic.presentation(in: "```json\n\(message)\n```") == nil)
+        }
+    }
+
+    @Test("Comma-shaped string data stays intact when validating delimiters")
+    func commasInsideStringsArePreserved() throws {
+        let json = #"{"complete":false,"notDone":["gap,]", "quoted: \",}"],"reason":"slash \\,] and literal ,}"}"#
+        let plain = try #require(GoalVerdictPresentationLogic.presentation(in: json))
+        #expect(plain.notDone == ["gap,]", "quoted: \",}"])
+        #expect(plain.reason == "slash \\,] and literal ,}")
+        #expect(GoalVerdictPresentationLogic.presentation(in: "```json\n\(json)\n```") == plain)
+    }
+
+    @Test("Explicit empty fields stay recorded; escaped content cannot be mistaken for object fields")
+    func exactRecordedFields() throws {
+        let valid = #"{"complete":false,"notDone":[],"reason":""}"#
+        let recorded = try #require(GoalVerdictPresentationLogic.presentation(in: valid))
+        #expect(!recorded.complete && recorded.notDone.isEmpty && recorded.reason.isEmpty)
+        let literal = #"{"complete":false,"notDone":["gap: {\"complete\":true}"],"reason":"quoted: \" and slash: \\"}"#
+        let disclosed = try #require(GoalVerdictPresentationLogic.presentation(in: literal))
+        #expect(disclosed.notDone == ["gap: {\"complete\":true}"])
+        #expect(disclosed.reason == "quoted: \" and slash: \\")
+        #expect(disclosed.title(language: .english) == "Reported incomplete")
+        #expect(disclosed.sourceNotice(language: .english) == "Independent review not established")
+    }
+
     @Test("JSON claims without evidence never turn into independent verification")
     func claimsAreNotIndependentVerification() throws {
         let affirmative = try #require(GoalVerdictPresentationLogic.presentation(

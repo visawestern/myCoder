@@ -63,7 +63,8 @@ extension ChatPanelView {
             needsContextPrep: true,
             sendSessionID: sendSessionID, turnSessionID: turnSessionID,
             agentMode: agentMode, priorTurnsForContext: priorTurnsForContext,
-            text: text, focusFiles: prepared.focusFiles
+            text: text, focusFiles: prepared.focusFiles,
+            recordingOwner: prepared.collectionRecordingOwner
         )
         if await abandonCancelledTurnIfNeeded(sendSessionID: sendSessionID) {
             if prepared.capturedRoute.primary != nil {
@@ -263,6 +264,14 @@ extension ChatPanelView {
                     message.parts = MessagePartsBuilder.displayParts(text: text, images: images) + contextParts
                     message.contextSummary = SendContextPreparationLogic.summary(preparation)
                     message.sendInfo = earlySendInfo
+                    // Attach only the already observed fact of this exact row,
+                    // still in its captured scene/visit. Historical unknowns remain nil.
+                    if let observation = directContext.recordedCollection,
+                       let owner = prepared.collectionRecordingOwner, owner.identifies(message),
+                       owner.visit == contextCollectionRecordingVisit(sessionID: sendSessionID,
+                                                                      projectRoot: capturedProjectRoot) {
+                        message.sendInfo?.recordedContextCollection = observation
+                    }
                 }
             }
         }
@@ -288,13 +297,16 @@ extension ChatPanelView {
                       center.isActive(retryTurn),
                       case .retrying = center.phase(for: sendSessionID) else { return nil }
             }
+            let observation = RecordedLocalPreparationCapture.capture(retryCount: retryCount, retryPlan: retryPlan,
+                retryTurn: retryTurn, phases: center, sessionID: sendSessionID, assistantID: assistantID, messageID: messageID)
             let awaitingDispatch = prepared.capturedRoute.primary != nil && appState.modelRoutingConfiguration.mode != .perRole
             let turn = appState.beginGeneration(
                 sessionID: sendSessionID, assistantID: assistantID, awaitingDispatch: awaitingDispatch,
                 continuing: retryTimeline == nil ? nil : retryTurn)
             beginAssistantMessage(turn: turn, retry: retryPlan != nil,
                 phase: center.phase(for: sendSessionID) ?? .preparing,
-                contextAssemblyReport: contextAssemblyReport)
+                contextAssemblyReport: contextAssemblyReport,
+                recordedPreparation: observation?.observe(turn: turn, phases: center))
             appState.isLoading = true
             streamingText = ""
             return turn

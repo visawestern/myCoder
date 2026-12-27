@@ -149,6 +149,7 @@ extension DatabaseBridge {
                     isFinished: record.isFinished,
                     wasInterrupted: metadata.wasInterrupted,
                     sendInfo: metadata.sendInfo,
+                    recordedLocalPreparationAttempts: record.role == "assistant" ? metadata.recordedLocalPreparationAttempts : nil,
                     contextSummary: metadata.contextSummary
                 )
             }
