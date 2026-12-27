@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import MyCoderStorage
 
-@Suite("Additional reviewed CMake, UI and document reference packs", .serialized)
+@Suite("Additional reviewed CMake, UI, document, quality, media and planning reference packs", .serialized)
 struct VersionedReviewedReferencePackAdditionalTests {
     @Test("CMake pack retains exact full raw BSD notice and immutable editions")
     func actualCMakePack() throws {
@@ -88,4 +88,98 @@ struct VersionedReviewedReferencePackAdditionalTests {
         }
         #expect(anchored == 31)
     }
+
+    @Test("Quality pack preserves source-section selectors and distinct raw and attributed CC notices")
+    func actualQualityPack() throws {
+        let id = "reviewed-reference-pack-019"
+        let data = try VersionedReviewedReferencePack.bundledData(packID: id)
+        #expect(VersionedSkillCatalogIdentity.digest(data)
+            == "3d67489b0569aaf8b143f9909f774de4729e48c1f7fa8a07eaaf46c6e00dfa83")
+        let editions = try VersionedReviewedReferencePack.decode(data, packID: id)
+        #expect(editions.count == 40 && Set(editions.map(\.guideID)).count == 40)
+        #expect(editions.filter { $0.licenseID == "CC-BY-4.0" }.count == 6)
+        #expect(editions.filter { $0.licenseID == "CC-BY-3.0" }.count == 16)
+        #expect(editions.filter { $0.licenseID == "BSD-3-Clause" }.count == 9)
+        #expect(editions.filter { $0.licenseID == "MIT" }.count == 9)
+        let manifest = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let rows = try #require(manifest["editions"] as? [[String: Any]])
+        var explicitAnchors = 0
+        var headingSelectors = 0
+        var separateNotices = 0
+        for (row, edition) in zip(rows, editions) {
+            let p = try #require(row["provenance"] as? [String: Any])
+            let review = try #require(p["independentReview"] as? [String: Any])
+            let oneBased = try #require(review["sourceCandidateIndex"] as? Int)
+            let zeroBased = try #require(review["sourceCandidateOriginalZeroBasedIndex"] as? Int)
+            #expect(oneBased == zeroBased + 1 && oneBased > 0)
+            let raw = try #require(p["licenseSHA256"] as? String)
+            let notice = try #require(edition.licenseNotice)
+            if let stored = p["licenseNoticeSHA256"] as? String {
+                separateNotices += 1
+                #expect(raw != stored)
+                #expect(VersionedSkillCatalogIdentity.digest(Data(notice.utf8)) == stored)
+                #expect(p["licenseNoticeKind"] as? String == "cc-attributed-source-license-link-and-changes")
+            } else {
+                #expect(VersionedSkillCatalogIdentity.digest(Data(notice.utf8)) == raw)
+            }
+            let path = try #require(p["path"] as? String)
+            if let anchor = p["sourceAnchor"] as? String {
+                let line = try #require(p["sourceAnchorStartLine"] as? Int)
+                let digest = try #require(p["sourceAnchorSectionSHA256"] as? String)
+                #expect(edition.sourceLocator == path + "#" + anchor)
+                #expect(line > 0 && VersionedSkillCatalogIdentity.validDigest(digest))
+                switch p["sourceAnchorKind"] as? String {
+                case "upstream-explicit-anchor": explicitAnchors += 1
+                case "editorial-heading-selector": headingSelectors += 1
+                default: Issue.record("Unknown source section kind")
+                }
+            } else {
+                #expect(edition.sourceLocator == path)
+            }
+        }
+        #expect(explicitAnchors == 25 && headingSelectors == 4 && separateNotices == 22)
+    }
+
+    @Test("Five silent local MoviePy references retain the complete exact MIT notice")
+    func actualMoviePyPack() throws {
+        let id = "reviewed-reference-pack-020"
+        let data = try VersionedReviewedReferencePack.bundledData(packID: id)
+        #expect(VersionedSkillCatalogIdentity.digest(data)
+            == "33bd47e08c2aeccf1c4ccc98bbc1c0b86551b6effc4c3e297a120dd6969269dc")
+        let editions = try VersionedReviewedReferencePack.decode(data, packID: id)
+        #expect(editions.count == 5 && Set(editions.map(\.guideID)).count == 5)
+        for edition in editions {
+            #expect(edition.licenseID == "MIT" && edition.sourceOrigin == "github:Zulko/moviepy")
+            let notice = try #require(edition.licenseNotice)
+            #expect(VersionedSkillCatalogIdentity.digest(Data(notice.utf8))
+                == "05ecc6144af83d1b87b64f3e36f4367349ac4486afbf29e57341b7c4745dd38a")
+        }
+    }
+
+    @Test("Quantitative planning pack keeps exact independent BSD rights by upstream source")
+    func actualPlanningPack() throws {
+        let id = "reviewed-reference-pack-021"
+        let data = try VersionedReviewedReferencePack.bundledData(packID: id)
+        #expect(VersionedSkillCatalogIdentity.digest(data)
+            == "f8bf70a27d467fd2ecd6a7eababbd076319b91c35a7bb0c1db79399475c700cb")
+        let editions = try VersionedReviewedReferencePack.decode(data, packID: id)
+        #expect(editions.count == 32 && Set(editions.map(\.guideID)).count == 32)
+        let rights = [
+            "github:networkx/networkx": "5b433b90f755eb9bbd06feff1d1a4f5f232c5208a185694199e45fa95d762792",
+            "github:scipy/scipy": "c29fb8e5936f33237a8b15256b4c6e93037f05bbf58c3d7b5755aede4c200173",
+            "github:numpy/numpy": "01fb016849aa427edb1bbbbd55f91c26ca6cadb32a5b20e7f000655dd05b0760",
+            "github:hgrecco/pint": "46e43fb463fe2e0e28b32c900bbbdb6f376959df3936e1c134566860a55b2112"
+        ]
+        #expect(editions.filter { $0.sourceOrigin == "github:networkx/networkx" }.count == 10)
+        #expect(editions.filter { $0.sourceOrigin == "github:scipy/scipy" }.count == 14)
+        #expect(editions.filter { $0.sourceOrigin == "github:numpy/numpy" }.count == 3)
+        #expect(editions.filter { $0.sourceOrigin == "github:hgrecco/pint" }.count == 5)
+        for edition in editions {
+            #expect(edition.licenseID == "BSD-3-Clause")
+            let expected = try #require(rights[edition.sourceOrigin])
+            let notice = try #require(edition.licenseNotice)
+            #expect(VersionedSkillCatalogIdentity.digest(Data(notice.utf8)) == expected)
+        }
+    }
+
 }

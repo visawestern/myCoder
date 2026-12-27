@@ -1,0 +1,495 @@
+{
+  "format": "mycoder-reviewed-reference-pack-v1",
+  "packID": "reviewed-reference-pack-020",
+  "approvalState": "independently-reviewed",
+  "scope": "Five distinct independently reviewed own local MoviePy silent visual workflows. All primary source and MIT licence bytes pinned, supplemental same-snapshot APIs verified. Synthetic criteria and content reviewed only; no runtime, music, audio, video asset, external execution or new action. Separate guidance excerpt candidates are content-reviewed only, not selected notes.",
+  "logicalGuideCount": 5,
+  "editionCount": 5,
+  "editions": [
+    {
+      "guideID": "reference-moviepy-synthetic-clip-lifetime",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:Zulko/moviepy",
+      "sourceLocator": "docs/user_guide/loading.rst",
+      "sourceRevision": "git-blob:ff4b7f10ed9ce0958f29b862aa5d7862b44bc5dc;editorial-body-sha256:28afe3e1372f52b7ae2f38933976ee3eb7f89fbd965a33803e51c4a67f838885",
+      "licenseID": "MIT",
+      "licenseNotice": "The MIT License (MIT)\n\nCopyright (c) 2015 Zulko\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in\nall copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN\nTHE SOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Жизненный цикл локальных клипов MoviePy",
+      "summary": "Контроль длительности, частоты кадров, кадровой функции и освобождения ресурсов.",
+      "category": "Медиа · локальный бесшумный монтаж",
+      "tags": [
+        "video-clip",
+        "resource-lifetime",
+        "synthetic-frames"
+      ],
+      "stack": [
+        "moviepy",
+        "python",
+        "video-editing"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Жизненный цикл локальных клипов MoviePy\n\nКонтроль длительности, частоты кадров, кадровой функции и освобождения ресурсов.\n\n## Область применения\n\nПодготовка собственных бесшумных визуальных клипов для локального монтажа без загрузки чужих роликов.\n\n## Рабочий метод\n\nУ VideoFileClip учитываются предоставленный локальный файл, длительность и fps. Для собственного цветного, статичного или кадрового клипа длительность задаётся явно; VideoClip(frame_function=…, duration=…) получает функцию t→изображение, обычный RGB-вариант возвращает согласованный H×W×3 uint8 (режим маски имеет другой контракт). with_fps(fps) по умолчанию устанавливает частоту, не меняя скорость и временной домен; это не обещает одинаковый кадр для каждой дискретизации. Освобождение выполняется для собственных открытых владельцев ресурсов методом close() только после завершения работы производных клипов; закрытие композиции не гарантирует закрытия всех источников.\n\n## Синтетический пример и критерии приёмки\n\nФикстура из собственного 2-секундного кадрового клипа 25 fps, 320×180 RGB. Ожидаемые дискретные отметки 0 и (50−1)/25=1.96 с; get_frame(0) и get_frame(1.96) сверяются с независимо заданным цветом и формой (180,320,3). Повторная выборка одного t даёт те же пиксели. Отдельный журнал владения подтверждает, что собственные источники закрываются после производных, а не попыткой читать закрытый объект. Изменение with_fps на 10 сохраняет домен 2 с. Ни звук, ни сторонние загрузки, ни фактический рендер не используются.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot, 27.12.2026, по официальному описательному тексту документации MoviePy из репозитория Zulko/moviepy, commit 211e4b15f6ce4f34a6a9efbfff40590e43a68f77, docs/user_guide/loading.rst, blob ff4b7f10ed9ce0958f29b862aa5d7862b44bc5dc. Документация описывает API соответствующего зафиксированного снимка; pyproject указывает пакетную версию 2.2.0, но здесь не утверждается отдельный официальный релиз этого snapshot или совместимость установленной версии. MIT применимость подтверждена собственной документацией проекта и точным LICENCE.txt. Авторы отдельных глав не заявлены в прочитанном тексте. Исходные скрипты, примеры, изображения, музыка, звуковые дорожки и внешний материал не использовались. Собственный синтетический критерий — проект проверки, не проведённый прогон. Никакие внешние программы, загрузки, пользовательские файлы или provider вызовы не выполнялись. Независимая редакционная проверка зафиксирована в метаданных пакета.\n",
+        "expectedSHA256": "28afe3e1372f52b7ae2f38933976ee3eb7f89fbd965a33803e51c4a67f838885"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "Zulko/moviepy",
+        "commit": "211e4b15f6ce4f34a6a9efbfff40590e43a68f77",
+        "path": "docs/user_guide/loading.rst",
+        "sourceBlob": "ff4b7f10ed9ce0958f29b862aa5d7862b44bc5dc",
+        "sourceSHA256": "490788e7c974981e8b908f331862ab9c05cc48fb232c98e43203ae895ec71b63",
+        "licensePath": "LICENCE.txt",
+        "licenseBlob": "2440d1ce2bf0f80dfc914a5c42999a74a7e3b3a5",
+        "licenseSHA256": "05ecc6144af83d1b87b64f3e36f4367349ac4486afbf29e57341b7c4745dd38a",
+        "licenseNoticeSHA256": "05ecc6144af83d1b87b64f3e36f4367349ac4486afbf29e57341b7c4745dd38a",
+        "licenseNoticeKind": "complete-root-license",
+        "documentationLicenseReferencePath": "docs/index.rst",
+        "documentationLicenseReferenceBlob": "a6864f3658f0e680f0311b364766902fc168e095",
+        "documentationLicenseReferenceSHA256": "9b2318582b9056d8593dd8e6b4d8c6c9fa5171178a919718e7b3560bc0a6b9f2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "upstreamVersionScope": "Pinned documentation snapshot; pyproject.toml declares package metadata 2.2.0, no specific release or installed compatibility established.",
+        "packageMetadataPath": "pyproject.toml",
+        "packageMetadataBlob": "307f81692a476d4297664ec390dc0ed8da048479",
+        "packageMetadataSHA256": "ba55c7466ac0eee39ea263c8fcb6de2a38d3736a8b552a4686dec73352e12ea6",
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Only benign local silent video workflows and own proposed synthetic validation. No copyrighted media, audio, music, external source execution, network, permissions, installation or provider actions.",
+        "runtimeVerification": null,
+        "editorialRevisionStatus": "independently-reviewed",
+        "supplementalSource": [
+          {
+            "path": "moviepy/Clip.py",
+            "blob": "b3fe10f0e9c53f7c2919ebeccf7be12de5474aa4",
+            "sha256": "58a104cc87df07468d0208ad129c422e7c8b60533fca0347318331bc4de68d3c"
+          },
+          {
+            "path": "moviepy/video/VideoClip.py",
+            "blob": "fae288b98c3fb70eb9785633b21c3e1234fc0cab",
+            "sha256": "99c4e5f114326d7271b5a68872e96097fb998c074f4414ae92e14cfcbd69e481"
+          }
+        ],
+        "reviewRevision": {
+          "originalManifestBlob": "3a0d8ebd24e6be6ffc5d2be2c2dbc68441100e05",
+          "originalManifestSHA256": "6122527d826fd0adafce51b8c26e5a6b87fdfe28cf0f831865c8d5030359d385",
+          "originalCandidateIndex": 0,
+          "originalBodySHA256": "a9a8d795c1f0a5f205bb18b097d8f8bac424f051c7b7a33f8e0b2fe5ff3820cb",
+          "reviewStatus": "accepted"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "reviewReceiptBlob": "60cace4d8ef9b2ecc8e830742b96a31be2116632",
+          "reviewReceiptSHA256": "e50d757a8de96f3a4efb239bf57b04b0362ba5f69718e9b5a745d5ea2f13215b",
+          "sourceCandidateManifestBlob": "90f3c9cdba8849a117fa9ecf0e4e0e9c93a96748",
+          "sourceCandidateManifestSHA256": "8941a5bba999aaadfa2e4a282f59c541aeb478e8a3e89d84057403999fb7b0ba",
+          "sourceCandidateIndex": 1,
+          "reviewedBodySHA256": "f2072b601cb5dd7b95188294da684cf19ea60222f9a11f2253c50a4009a007e6",
+          "onlyPostReviewBodyChange": "normalize final pending-review sentence to recorded independent editorial review; technical method, fixture, provenance source and rights unchanged",
+          "method": "Separate independent per-edition review of the exact primary documentation and MIT rights declarations, same-snapshot API source corroboration, original local editorial method and synthetic acceptance fixture. Initial five precision findings resolved and independently rereviewed. No execution, media use, runtime or installed-compatibility claim."
+        },
+        "separateGuidanceExcerptCandidate": {
+          "reviewStatus": "content-reviewed-inert-only-not-a-selected-reference-note",
+          "sourceCandidateManifestBlob": "90f3c9cdba8849a117fa9ecf0e4e0e9c93a96748",
+          "sourceCandidateManifestSHA256": "8941a5bba999aaadfa2e4a282f59c541aeb478e8a3e89d84057403999fb7b0ba",
+          "sourceCandidateIndex": 1,
+          "excerptSHA256": "4db44c4d66c4ca0b4040c5af372fa2e435678b04d4fc2ee54f0a29fe1780a034",
+          "reviewedEditionBodySHA256": "f2072b601cb5dd7b95188294da684cf19ea60222f9a11f2253c50a4009a007e6",
+          "editionBodySHA256": "28afe3e1372f52b7ae2f38933976ee3eb7f89fbd965a33803e51c4a67f838885"
+        }
+      }
+    },
+    {
+      "guideID": "reference-moviepy-subclip-time-domain",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:Zulko/moviepy",
+      "sourceLocator": "docs/user_guide/modifying.rst",
+      "sourceRevision": "git-blob:37273303a9fbf3866c2bf8038c37c9e4181c115b;editorial-body-sha256:4658b52f3f44ede5a23525ac72e0cc9baa2b45ead7846c435f85fc6401b55334",
+      "licenseID": "MIT",
+      "licenseNotice": "The MIT License (MIT)\n\nCopyright (c) 2015 Zulko\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in\nall copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN\nTHE SOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Проверка времени подрезки собственного клипа MoviePy",
+      "summary": "Контроль subclipped, timepoint, изменения длительности и исходного клипа.",
+      "category": "Медиа · локальный бесшумный монтаж",
+      "tags": [
+        "clip-timing",
+        "subclipped",
+        "time-domain"
+      ],
+      "stack": [
+        "moviepy",
+        "python",
+        "video-editing"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Проверка времени подрезки собственного клипа MoviePy\n\nКонтроль subclipped, timepoint, изменения длительности и исходного клипа.\n\n## Область применения\n\nПлан локальной подрезки собственного искусственного клипа без звуковой дорожки.\n\n## Рабочий метод\n\nРазличаются абсолютное время источника и локальное время подрезанного clip. `subclipped(start_time, end_time)` определяет новый домен с длительностью end−start: запрос локального кадра t соответствует исходной отметке start+t. Отрицательные границы при известной длительности задаются относительно конца источника. Методы с префиксом `with_` рассматриваются как получение производного clip; изменение внешнего вида само по себе не должно менять согласованный домен времени.\n\n## Синтетический пример и критерии приёмки\n\nСинтетическая шестисекундная шкала, где цвет явно зависит от t. subclipped(2,5) возвращает 3 секунды, get_frame(0) нового равен исходному get_frame(2), а локальное 1.25 соответствует исходному 3.25. Эквивалентные отрицательные границы (-4,-1) при 6 секундах тоже дают (2,5). Отдельная дробная подрезка (0.5,2.75) длится 2.25 секунды и локальное 0 соответствует исходному 0.5. Исходный объект всё ещё даёт прежнюю последовательность; не округлять границы до секунд.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot, 27.12.2026, по официальному описательному тексту документации MoviePy из репозитория Zulko/moviepy, commit 211e4b15f6ce4f34a6a9efbfff40590e43a68f77, docs/user_guide/modifying.rst, blob 37273303a9fbf3866c2bf8038c37c9e4181c115b. Документация описывает API соответствующего зафиксированного снимка; pyproject указывает пакетную версию 2.2.0, но здесь не утверждается отдельный официальный релиз этого snapshot или совместимость установленной версии. MIT применимость подтверждена собственной документацией проекта и точным LICENCE.txt. Авторы отдельных глав не заявлены в прочитанном тексте. Исходные скрипты, примеры, изображения, музыка, звуковые дорожки и внешний материал не использовались. Собственный синтетический критерий — проект проверки, не проведённый прогон. Никакие внешние программы, загрузки, пользовательские файлы или provider вызовы не выполнялись. Независимая редакционная проверка зафиксирована в метаданных пакета.\n",
+        "expectedSHA256": "4658b52f3f44ede5a23525ac72e0cc9baa2b45ead7846c435f85fc6401b55334"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "Zulko/moviepy",
+        "commit": "211e4b15f6ce4f34a6a9efbfff40590e43a68f77",
+        "path": "docs/user_guide/modifying.rst",
+        "sourceBlob": "37273303a9fbf3866c2bf8038c37c9e4181c115b",
+        "sourceSHA256": "398605d8e8a0ec400ffac7f50178e4090ac3dcd9725c378a5a285f7ab71ff642",
+        "licensePath": "LICENCE.txt",
+        "licenseBlob": "2440d1ce2bf0f80dfc914a5c42999a74a7e3b3a5",
+        "licenseSHA256": "05ecc6144af83d1b87b64f3e36f4367349ac4486afbf29e57341b7c4745dd38a",
+        "licenseNoticeSHA256": "05ecc6144af83d1b87b64f3e36f4367349ac4486afbf29e57341b7c4745dd38a",
+        "licenseNoticeKind": "complete-root-license",
+        "documentationLicenseReferencePath": "docs/index.rst",
+        "documentationLicenseReferenceBlob": "a6864f3658f0e680f0311b364766902fc168e095",
+        "documentationLicenseReferenceSHA256": "9b2318582b9056d8593dd8e6b4d8c6c9fa5171178a919718e7b3560bc0a6b9f2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "upstreamVersionScope": "Pinned documentation snapshot; pyproject.toml declares package metadata 2.2.0, no specific release or installed compatibility established.",
+        "packageMetadataPath": "pyproject.toml",
+        "packageMetadataBlob": "307f81692a476d4297664ec390dc0ed8da048479",
+        "packageMetadataSHA256": "ba55c7466ac0eee39ea263c8fcb6de2a38d3736a8b552a4686dec73352e12ea6",
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Only benign local silent video workflows and own proposed synthetic validation. No copyrighted media, audio, music, external source execution, network, permissions, installation or provider actions.",
+        "runtimeVerification": null,
+        "editorialRevisionStatus": "independently-reviewed",
+        "supplementalSource": [
+          {
+            "path": "moviepy/Clip.py",
+            "blob": "b3fe10f0e9c53f7c2919ebeccf7be12de5474aa4",
+            "sha256": "58a104cc87df07468d0208ad129c422e7c8b60533fca0347318331bc4de68d3c"
+          }
+        ],
+        "reviewRevision": {
+          "originalManifestBlob": "3a0d8ebd24e6be6ffc5d2be2c2dbc68441100e05",
+          "originalManifestSHA256": "6122527d826fd0adafce51b8c26e5a6b87fdfe28cf0f831865c8d5030359d385",
+          "originalCandidateIndex": 1,
+          "originalBodySHA256": "7622a2c42eebdeb31d90c44a791334638317bfcf49099d12639e30d029e111b1",
+          "reviewStatus": "accepted"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "reviewReceiptBlob": "60cace4d8ef9b2ecc8e830742b96a31be2116632",
+          "reviewReceiptSHA256": "e50d757a8de96f3a4efb239bf57b04b0362ba5f69718e9b5a745d5ea2f13215b",
+          "sourceCandidateManifestBlob": "90f3c9cdba8849a117fa9ecf0e4e0e9c93a96748",
+          "sourceCandidateManifestSHA256": "8941a5bba999aaadfa2e4a282f59c541aeb478e8a3e89d84057403999fb7b0ba",
+          "sourceCandidateIndex": 2,
+          "reviewedBodySHA256": "88b7f1b5410d927e55085c649c043c86a11c762d9d9c694554d271a7cd8461fe",
+          "onlyPostReviewBodyChange": "normalize final pending-review sentence to recorded independent editorial review; technical method, fixture, provenance source and rights unchanged",
+          "method": "Separate independent per-edition review of the exact primary documentation and MIT rights declarations, same-snapshot API source corroboration, original local editorial method and synthetic acceptance fixture. Initial five precision findings resolved and independently rereviewed. No execution, media use, runtime or installed-compatibility claim."
+        },
+        "separateGuidanceExcerptCandidate": {
+          "reviewStatus": "content-reviewed-inert-only-not-a-selected-reference-note",
+          "sourceCandidateManifestBlob": "90f3c9cdba8849a117fa9ecf0e4e0e9c93a96748",
+          "sourceCandidateManifestSHA256": "8941a5bba999aaadfa2e4a282f59c541aeb478e8a3e89d84057403999fb7b0ba",
+          "sourceCandidateIndex": 2,
+          "excerptSHA256": "c79bcbfc31237e35dc9c77a9e2a0c1662db92bd51496924f92d4b793be21754e",
+          "reviewedEditionBodySHA256": "88b7f1b5410d927e55085c649c043c86a11c762d9d9c694554d271a7cd8461fe",
+          "editionBodySHA256": "4658b52f3f44ede5a23525ac72e0cc9baa2b45ead7846c435f85fc6401b55334"
+        }
+      }
+    },
+    {
+      "guideID": "reference-moviepy-deterministic-visual-effect",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:Zulko/moviepy",
+      "sourceLocator": "docs/user_guide/create_effects.rst",
+      "sourceRevision": "git-blob:4de3ab5f07894e81ecfc47df95897de9100487a8;editorial-body-sha256:019c1b86d8e06fa64a374f12ae44fa54913ff299caa3cf000dc95763a4bdd378",
+      "licenseID": "MIT",
+      "licenseNotice": "The MIT License (MIT)\n\nCopyright (c) 2015 Zulko\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in\nall copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN\nTHE SOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Проверка собственного визуального Effect в MoviePy",
+      "summary": "Контроль возвращаемого клипа, параметров, кадра и детерминированности эффекта.",
+      "category": "Медиа · локальный бесшумный монтаж",
+      "tags": [
+        "visual-effect",
+        "frame-determinism",
+        "effect-contract"
+      ],
+      "stack": [
+        "moviepy",
+        "python",
+        "video-editing"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Проверка собственного визуального Effect в MoviePy\n\nКонтроль возвращаемого клипа, параметров, кадра и детерминированности эффекта.\n\n## Область применения\n\nПроектирование одного простого собственноручного эффекта для бесшумного локального видео; без внешнего кода или подключений.\n\n## Рабочий метод\n\nДля эффекта определяются вход clip, явные параметры и ожидаемый выход. Интерфейс `Effect.apply(clip)` возвращает обработанный клип; в обычном `clip.with_effects([effect])` MoviePy копирует исходный clip и каждый эффект перед apply. Effect.copy использует поверхностное копирование, поэтому вложенное изменяемое состояние собственного эффекта требует отдельной изоляции. Выбирайте по контракту `time_transform` для отображения времени, `image_transform` для изображения или `transform` для общей кадровой функции. Сверяйте повторную выборку и два разных клипа; исходный clip не редактируется в тесте.\n\n## Синтетический пример и критерии приёмки\n\nСинтетический визуальный прогресс-индикатор шириной до 100 пикселей: для clip длиной 4 секунды в t=2 ожидается 50 пикселей, в отдельном 8-секундном clip в t=2 — 25. Повторный get_frame(2) детерминирован, исходный фон остаётся прежним. Если эффект использует вложенный изменяемый буфер, его изоляция между двумя копиями проверяется отдельно. Ни готовый код источника, ни активы не копировались.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot, 27.12.2026, по официальному описательному тексту документации MoviePy из репозитория Zulko/moviepy, commit 211e4b15f6ce4f34a6a9efbfff40590e43a68f77, docs/user_guide/create_effects.rst, blob 4de3ab5f07894e81ecfc47df95897de9100487a8. Документация описывает API соответствующего зафиксированного снимка; pyproject указывает пакетную версию 2.2.0, но здесь не утверждается отдельный официальный релиз этого snapshot или совместимость установленной версии. MIT применимость подтверждена собственной документацией проекта и точным LICENCE.txt. Авторы отдельных глав не заявлены в прочитанном тексте. Исходные скрипты, примеры, изображения, музыка, звуковые дорожки и внешний материал не использовались. Собственный синтетический критерий — проект проверки, не проведённый прогон. Никакие внешние программы, загрузки, пользовательские файлы или provider вызовы не выполнялись. Независимая редакционная проверка зафиксирована в метаданных пакета.\n",
+        "expectedSHA256": "019c1b86d8e06fa64a374f12ae44fa54913ff299caa3cf000dc95763a4bdd378"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "Zulko/moviepy",
+        "commit": "211e4b15f6ce4f34a6a9efbfff40590e43a68f77",
+        "path": "docs/user_guide/create_effects.rst",
+        "sourceBlob": "4de3ab5f07894e81ecfc47df95897de9100487a8",
+        "sourceSHA256": "c8e06f2c5371b607c5135810f22163fb4b1c23aaa106520633652f888f3be7e9",
+        "licensePath": "LICENCE.txt",
+        "licenseBlob": "2440d1ce2bf0f80dfc914a5c42999a74a7e3b3a5",
+        "licenseSHA256": "05ecc6144af83d1b87b64f3e36f4367349ac4486afbf29e57341b7c4745dd38a",
+        "licenseNoticeSHA256": "05ecc6144af83d1b87b64f3e36f4367349ac4486afbf29e57341b7c4745dd38a",
+        "licenseNoticeKind": "complete-root-license",
+        "documentationLicenseReferencePath": "docs/index.rst",
+        "documentationLicenseReferenceBlob": "a6864f3658f0e680f0311b364766902fc168e095",
+        "documentationLicenseReferenceSHA256": "9b2318582b9056d8593dd8e6b4d8c6c9fa5171178a919718e7b3560bc0a6b9f2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "upstreamVersionScope": "Pinned documentation snapshot; pyproject.toml declares package metadata 2.2.0, no specific release or installed compatibility established.",
+        "packageMetadataPath": "pyproject.toml",
+        "packageMetadataBlob": "307f81692a476d4297664ec390dc0ed8da048479",
+        "packageMetadataSHA256": "ba55c7466ac0eee39ea263c8fcb6de2a38d3736a8b552a4686dec73352e12ea6",
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Only benign local silent video workflows and own proposed synthetic validation. No copyrighted media, audio, music, external source execution, network, permissions, installation or provider actions.",
+        "runtimeVerification": null,
+        "editorialRevisionStatus": "independently-reviewed",
+        "supplementalSource": [
+          {
+            "path": "moviepy/Clip.py",
+            "blob": "b3fe10f0e9c53f7c2919ebeccf7be12de5474aa4",
+            "sha256": "58a104cc87df07468d0208ad129c422e7c8b60533fca0347318331bc4de68d3c"
+          },
+          {
+            "path": "moviepy/Effect.py",
+            "blob": "531e07c1b7e13db4bc6de3ecc33ba208f3e0fb03",
+            "sha256": "17bdb6737cd623b07cb7208cfe10bc9c1f81229fd6e29d13070ca69deeecd968"
+          },
+          {
+            "path": "moviepy/video/VideoClip.py",
+            "blob": "fae288b98c3fb70eb9785633b21c3e1234fc0cab",
+            "sha256": "99c4e5f114326d7271b5a68872e96097fb998c074f4414ae92e14cfcbd69e481"
+          }
+        ],
+        "reviewRevision": {
+          "originalManifestBlob": "3a0d8ebd24e6be6ffc5d2be2c2dbc68441100e05",
+          "originalManifestSHA256": "6122527d826fd0adafce51b8c26e5a6b87fdfe28cf0f831865c8d5030359d385",
+          "originalCandidateIndex": 2,
+          "originalBodySHA256": "0607e7c45f78c8381d83233270c23dd607e2efeafeb44ac2944443aeee078d1a",
+          "reviewStatus": "accepted"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "reviewReceiptBlob": "60cace4d8ef9b2ecc8e830742b96a31be2116632",
+          "reviewReceiptSHA256": "e50d757a8de96f3a4efb239bf57b04b0362ba5f69718e9b5a745d5ea2f13215b",
+          "sourceCandidateManifestBlob": "90f3c9cdba8849a117fa9ecf0e4e0e9c93a96748",
+          "sourceCandidateManifestSHA256": "8941a5bba999aaadfa2e4a282f59c541aeb478e8a3e89d84057403999fb7b0ba",
+          "sourceCandidateIndex": 3,
+          "reviewedBodySHA256": "ad178919402da786b0723086db16fd1cb4fa92084c55e4d1e54ff9b9faa1ebe8",
+          "onlyPostReviewBodyChange": "normalize final pending-review sentence to recorded independent editorial review; technical method, fixture, provenance source and rights unchanged",
+          "method": "Separate independent per-edition review of the exact primary documentation and MIT rights declarations, same-snapshot API source corroboration, original local editorial method and synthetic acceptance fixture. Initial five precision findings resolved and independently rereviewed. No execution, media use, runtime or installed-compatibility claim."
+        },
+        "separateGuidanceExcerptCandidate": {
+          "reviewStatus": "content-reviewed-inert-only-not-a-selected-reference-note",
+          "sourceCandidateManifestBlob": "90f3c9cdba8849a117fa9ecf0e4e0e9c93a96748",
+          "sourceCandidateManifestSHA256": "8941a5bba999aaadfa2e4a282f59c541aeb478e8a3e89d84057403999fb7b0ba",
+          "sourceCandidateIndex": 3,
+          "excerptSHA256": "65975fa39cf1646e44bf4d02ca740428501d98fd4262cbfbe3cc0fb9b9b4c076",
+          "reviewedEditionBodySHA256": "ad178919402da786b0723086db16fd1cb4fa92084c55e4d1e54ff9b9faa1ebe8",
+          "editionBodySHA256": "019c1b86d8e06fa64a374f12ae44fa54913ff299caa3cf000dc95763a4bdd378"
+        }
+      }
+    },
+    {
+      "guideID": "reference-moviepy-layers-and-time-window",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:Zulko/moviepy",
+      "sourceLocator": "docs/user_guide/compositing.rst",
+      "sourceRevision": "git-blob:05b44faefbf17aa4ddf6c42305e1351c9448bdd8;editorial-body-sha256:6d9de2d9f933e368c280278f80badb159fcb0aebc28a20ee26094049eef6055d",
+      "licenseID": "MIT",
+      "licenseNotice": "The MIT License (MIT)\n\nCopyright (c) 2015 Zulko\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in\nall copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN\nTHE SOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Контроль времён, размеров и порядка слоёв CompositeVideoClip",
+      "summary": "Сравнение последовательной склейки, наложения и привязки по времени.",
+      "category": "Медиа · локальный бесшумный монтаж",
+      "tags": [
+        "compositing",
+        "layer-order",
+        "start-times"
+      ],
+      "stack": [
+        "moviepy",
+        "python",
+        "video-editing"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Контроль времён, размеров и порядка слоёв CompositeVideoClip\n\nСравнение последовательной склейки, наложения и привязки по времени.\n\n## Область применения\n\nСборка собственной бесшумной заставки из простых локальных цветовых фонов и текстовых/геометрических элементов.\n\n## Рабочий метод\n\nСначала определяются итоговый canvas и длительность. CompositeVideoClip(clips, size=(width,height)) совмещает слои; `with_position` задаёт позицию, `with_start` время начала композиции, не подрезая содержимое. У каждого слоя собственная длительность; высший layer_index накладывается выше низшего, при равном индексе поздний элемент списка выше. Для последовательного монтажа concatenate_videoclips имеет другой контракт. Проверяйте точные скалярные отметки начала и конца слоя и пиксели в перекрытии отдельно от размера canvas.\n\n## Синтетический пример и критерии приёмки\n\nСинтетический синий фон 100×80 на 4 секунды, красный квадрат сверху с 1 до 3. Внутри квадратной области на скалярном t=0.5 синий, на t=1 и 2.5 красный, ровно t=3 и 3.5 снова синий: граница конца слоя исключает его. Снаружи квадрата цвет синий во всех случаях. Перестановка порядка двух непрозрачных слоёв равного layer_index меняет цвет перекрытия, а более высокий layer_index остаётся сверху независимо от списка. Позиция и длительность фона проверяются отдельно.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot, 27.12.2026, по официальному описательному тексту документации MoviePy из репозитория Zulko/moviepy, commit 211e4b15f6ce4f34a6a9efbfff40590e43a68f77, docs/user_guide/compositing.rst, blob 05b44faefbf17aa4ddf6c42305e1351c9448bdd8. Документация описывает API соответствующего зафиксированного снимка; pyproject указывает пакетную версию 2.2.0, но здесь не утверждается отдельный официальный релиз этого snapshot или совместимость установленной версии. MIT применимость подтверждена собственной документацией проекта и точным LICENCE.txt. Авторы отдельных глав не заявлены в прочитанном тексте. Исходные скрипты, примеры, изображения, музыка, звуковые дорожки и внешний материал не использовались. Собственный синтетический критерий — проект проверки, не проведённый прогон. Никакие внешние программы, загрузки, пользовательские файлы или provider вызовы не выполнялись. Независимая редакционная проверка зафиксирована в метаданных пакета.\n",
+        "expectedSHA256": "6d9de2d9f933e368c280278f80badb159fcb0aebc28a20ee26094049eef6055d"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "Zulko/moviepy",
+        "commit": "211e4b15f6ce4f34a6a9efbfff40590e43a68f77",
+        "path": "docs/user_guide/compositing.rst",
+        "sourceBlob": "05b44faefbf17aa4ddf6c42305e1351c9448bdd8",
+        "sourceSHA256": "163a8960c8f810951a125efba6995f06f7a438e755609df89e64f6836573e68f",
+        "licensePath": "LICENCE.txt",
+        "licenseBlob": "2440d1ce2bf0f80dfc914a5c42999a74a7e3b3a5",
+        "licenseSHA256": "05ecc6144af83d1b87b64f3e36f4367349ac4486afbf29e57341b7c4745dd38a",
+        "licenseNoticeSHA256": "05ecc6144af83d1b87b64f3e36f4367349ac4486afbf29e57341b7c4745dd38a",
+        "licenseNoticeKind": "complete-root-license",
+        "documentationLicenseReferencePath": "docs/index.rst",
+        "documentationLicenseReferenceBlob": "a6864f3658f0e680f0311b364766902fc168e095",
+        "documentationLicenseReferenceSHA256": "9b2318582b9056d8593dd8e6b4d8c6c9fa5171178a919718e7b3560bc0a6b9f2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "upstreamVersionScope": "Pinned documentation snapshot; pyproject.toml declares package metadata 2.2.0, no specific release or installed compatibility established.",
+        "packageMetadataPath": "pyproject.toml",
+        "packageMetadataBlob": "307f81692a476d4297664ec390dc0ed8da048479",
+        "packageMetadataSHA256": "ba55c7466ac0eee39ea263c8fcb6de2a38d3736a8b552a4686dec73352e12ea6",
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Only benign local silent video workflows and own proposed synthetic validation. No copyrighted media, audio, music, external source execution, network, permissions, installation or provider actions.",
+        "runtimeVerification": null,
+        "editorialRevisionStatus": "independently-reviewed",
+        "supplementalSource": [
+          {
+            "path": "moviepy/Clip.py",
+            "blob": "b3fe10f0e9c53f7c2919ebeccf7be12de5474aa4",
+            "sha256": "58a104cc87df07468d0208ad129c422e7c8b60533fca0347318331bc4de68d3c"
+          },
+          {
+            "path": "moviepy/video/VideoClip.py",
+            "blob": "fae288b98c3fb70eb9785633b21c3e1234fc0cab",
+            "sha256": "99c4e5f114326d7271b5a68872e96097fb998c074f4414ae92e14cfcbd69e481"
+          },
+          {
+            "path": "moviepy/video/compositing/CompositeVideoClip.py",
+            "blob": "4d292c8d30128116f888fd152d7f0a29bcf3def8",
+            "sha256": "ad23161f2bbd4086188bf2546272a4c6e2913a7525cb014aaf356ea36f8be6f0"
+          }
+        ],
+        "reviewRevision": {
+          "originalManifestBlob": "3a0d8ebd24e6be6ffc5d2be2c2dbc68441100e05",
+          "originalManifestSHA256": "6122527d826fd0adafce51b8c26e5a6b87fdfe28cf0f831865c8d5030359d385",
+          "originalCandidateIndex": 3,
+          "originalBodySHA256": "798a67ba0cd6dfedda3772547af9895d21b7d25884c1fa57642be0487ea047a3",
+          "reviewStatus": "accepted"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "reviewReceiptBlob": "60cace4d8ef9b2ecc8e830742b96a31be2116632",
+          "reviewReceiptSHA256": "e50d757a8de96f3a4efb239bf57b04b0362ba5f69718e9b5a745d5ea2f13215b",
+          "sourceCandidateManifestBlob": "90f3c9cdba8849a117fa9ecf0e4e0e9c93a96748",
+          "sourceCandidateManifestSHA256": "8941a5bba999aaadfa2e4a282f59c541aeb478e8a3e89d84057403999fb7b0ba",
+          "sourceCandidateIndex": 4,
+          "reviewedBodySHA256": "0362af5f7e6e51b35832887e242e6cfeabee1ec9cb4aa2675f50690826eb771c",
+          "onlyPostReviewBodyChange": "normalize final pending-review sentence to recorded independent editorial review; technical method, fixture, provenance source and rights unchanged",
+          "method": "Separate independent per-edition review of the exact primary documentation and MIT rights declarations, same-snapshot API source corroboration, original local editorial method and synthetic acceptance fixture. Initial five precision findings resolved and independently rereviewed. No execution, media use, runtime or installed-compatibility claim."
+        },
+        "separateGuidanceExcerptCandidate": {
+          "reviewStatus": "content-reviewed-inert-only-not-a-selected-reference-note",
+          "sourceCandidateManifestBlob": "90f3c9cdba8849a117fa9ecf0e4e0e9c93a96748",
+          "sourceCandidateManifestSHA256": "8941a5bba999aaadfa2e4a282f59c541aeb478e8a3e89d84057403999fb7b0ba",
+          "sourceCandidateIndex": 4,
+          "excerptSHA256": "d836ee7f225e0e0aa7d4608f544ae1cbc929c47e9e7cbeb52b62f18ab18b33d5",
+          "reviewedEditionBodySHA256": "0362af5f7e6e51b35832887e242e6cfeabee1ec9cb4aa2675f50690826eb771c",
+          "editionBodySHA256": "6d9de2d9f933e368c280278f80badb159fcb0aebc28a20ee26094049eef6055d"
+        }
+      }
+    },
+    {
+      "guideID": "reference-moviepy-silent-export-verification",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:Zulko/moviepy",
+      "sourceLocator": "docs/user_guide/rendering.rst",
+      "sourceRevision": "git-blob:f76ddbbc59155f3cc82afc749ac0792f71ec431e;editorial-body-sha256:39197c62b40a0652b77c65b868568f700381c563fc23d53dac897c328628bd92",
+      "licenseID": "MIT",
+      "licenseNotice": "The MIT License (MIT)\n\nCopyright (c) 2015 Zulko\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in\nall copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN\nTHE SOFTWARE.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Проверка локального бесшумного финального экспорта MoviePy",
+      "summary": "Раздельный контроль длительности, fps, разрешения, кадра и параметров кодирования.",
+      "category": "Медиа · локальный бесшумный монтаж",
+      "tags": [
+        "video-export",
+        "silent-video",
+        "encoding-validation"
+      ],
+      "stack": [
+        "moviepy",
+        "python",
+        "video-editing"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Проверка локального бесшумного финального экспорта MoviePy\n\nРаздельный контроль длительности, fps, разрешения, кадра и параметров кодирования.\n\n## Область применения\n\nПодготовка неозвученного синтетического видеоклипа к локальному сохранению в заранее выбранный контейнер.\n\n## Рабочий метод\n\nВ исходном clip фиксируются длительность, размер кадра и fps; статичный clip получает длительность явно. Параметры `write_videofile` для выбранного локального файла: fps=25 задаёт дискретизацию экспорта, codec — имеющийся согласованный кодек, audio=False намеренно исключает звук. Кодек зависит от локальной среды, не заявляется установленным. После закрытия итогового собственного артефакта проверяются фактические метаданные и декодируемые кадры, не только существование файла. Время генерации кадров и кодирования — отдельные измерения.\n\n## Синтетический пример и критерии приёмки\n\nСинтетический clip длительностью 2 секунды, 25 fps, разрешение 320×180, только собственные смены цвета. Ожидаемая fixture имеет 50 кадров (2×25), последний дискретный t=1.96; это проверяемое ожидание, не гарантия любого кодека/контейнера. Фактическое декодирование должно подтвердить число кадров, разрешение, отсутствие аудиопотока, цветовой порядок и заранее выбранный допустимый предел ошибки кодирования. Пример не исполнен, FFmpeg или иной внешней программы не запускали.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot, 27.12.2026, по официальному описательному тексту документации MoviePy из репозитория Zulko/moviepy, commit 211e4b15f6ce4f34a6a9efbfff40590e43a68f77, docs/user_guide/rendering.rst, blob f76ddbbc59155f3cc82afc749ac0792f71ec431e. Документация описывает API соответствующего зафиксированного снимка; pyproject указывает пакетную версию 2.2.0, но здесь не утверждается отдельный официальный релиз этого snapshot или совместимость установленной версии. MIT применимость подтверждена собственной документацией проекта и точным LICENCE.txt. Авторы отдельных глав не заявлены в прочитанном тексте. Исходные скрипты, примеры, изображения, музыка, звуковые дорожки и внешний материал не использовались. Собственный синтетический критерий — проект проверки, не проведённый прогон. Никакие внешние программы, загрузки, пользовательские файлы или provider вызовы не выполнялись. Независимая редакционная проверка зафиксирована в метаданных пакета.\n",
+        "expectedSHA256": "39197c62b40a0652b77c65b868568f700381c563fc23d53dac897c328628bd92"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "Zulko/moviepy",
+        "commit": "211e4b15f6ce4f34a6a9efbfff40590e43a68f77",
+        "path": "docs/user_guide/rendering.rst",
+        "sourceBlob": "f76ddbbc59155f3cc82afc749ac0792f71ec431e",
+        "sourceSHA256": "1b0404d72e1299c4eae63f0f1d6e661a3dd6d145891e3642c7a5fce52c1874be",
+        "licensePath": "LICENCE.txt",
+        "licenseBlob": "2440d1ce2bf0f80dfc914a5c42999a74a7e3b3a5",
+        "licenseSHA256": "05ecc6144af83d1b87b64f3e36f4367349ac4486afbf29e57341b7c4745dd38a",
+        "licenseNoticeSHA256": "05ecc6144af83d1b87b64f3e36f4367349ac4486afbf29e57341b7c4745dd38a",
+        "licenseNoticeKind": "complete-root-license",
+        "documentationLicenseReferencePath": "docs/index.rst",
+        "documentationLicenseReferenceBlob": "a6864f3658f0e680f0311b364766902fc168e095",
+        "documentationLicenseReferenceSHA256": "9b2318582b9056d8593dd8e6b4d8c6c9fa5171178a919718e7b3560bc0a6b9f2",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "upstreamVersionScope": "Pinned documentation snapshot; pyproject.toml declares package metadata 2.2.0, no specific release or installed compatibility established.",
+        "packageMetadataPath": "pyproject.toml",
+        "packageMetadataBlob": "307f81692a476d4297664ec390dc0ed8da048479",
+        "packageMetadataSHA256": "ba55c7466ac0eee39ea263c8fcb6de2a38d3736a8b552a4686dec73352e12ea6",
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Only benign local silent video workflows and own proposed synthetic validation. No copyrighted media, audio, music, external source execution, network, permissions, installation or provider actions.",
+        "runtimeVerification": null,
+        "editorialRevisionStatus": "independently-reviewed",
+        "supplementalSource": [
+          {
+            "path": "moviepy/video/VideoClip.py",
+            "blob": "fae288b98c3fb70eb9785633b21c3e1234fc0cab",
+            "sha256": "99c4e5f114326d7271b5a68872e96097fb998c074f4414ae92e14cfcbd69e481"
+          },
+          {
+            "path": "moviepy/Clip.py",
+            "blob": "b3fe10f0e9c53f7c2919ebeccf7be12de5474aa4",
+            "sha256": "58a104cc87df07468d0208ad129c422e7c8b60533fca0347318331bc4de68d3c"
+          }
+        ],
+        "reviewRevision": {
+          "originalManifestBlob": "3a0d8ebd24e6be6ffc5d2be2c2dbc68441100e05",
+          "originalManifestSHA256": "6122527d826fd0adafce51b8c26e5a6b87fdfe28cf0f831865c8d5030359d385",
+          "originalCandidateIndex": 4,
+          "originalBodySHA256": "63cfc752bef1bb34b668aa447c53a2476cf689e5159ed8ee475f937859f98095",
+          "reviewStatus": "accepted"
+        },
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "reviewReceiptBlob": "60cace4d8ef9b2ecc8e830742b96a31be2116632",
+          "reviewReceiptSHA256": "e50d757a8de96f3a4efb239bf57b04b0362ba5f69718e9b5a745d5ea2f13215b",
+          "sourceCandidateManifestBlob": "90f3c9cdba8849a117fa9ecf0e4e0e9c93a96748",
+          "sourceCandidateManifestSHA256": "8941a5bba999aaadfa2e4a282f59c541aeb478e8a3e89d84057403999fb7b0ba",
+          "sourceCandidateIndex": 5,
+          "reviewedBodySHA256": "219c04dd917ea65594e4ac76834c3f09d97caf5f25a5982c2f14fd73a7b6c408",
+          "onlyPostReviewBodyChange": "normalize final pending-review sentence to recorded independent editorial review; technical method, fixture, provenance source and rights unchanged",
+          "method": "Separate independent per-edition review of the exact primary documentation and MIT rights declarations, same-snapshot API source corroboration, original local editorial method and synthetic acceptance fixture. Initial five precision findings resolved and independently rereviewed. No execution, media use, runtime or installed-compatibility claim."
+        },
+        "separateGuidanceExcerptCandidate": {
+          "reviewStatus": "content-reviewed-inert-only-not-a-selected-reference-note",
+          "sourceCandidateManifestBlob": "90f3c9cdba8849a117fa9ecf0e4e0e9c93a96748",
+          "sourceCandidateManifestSHA256": "8941a5bba999aaadfa2e4a282f59c541aeb478e8a3e89d84057403999fb7b0ba",
+          "sourceCandidateIndex": 5,
+          "excerptSHA256": "c97e9db88701ed4b21b70bd53914cd18eb9c3a129c1c3938b9d6f30e1ecf446d",
+          "reviewedEditionBodySHA256": "219c04dd917ea65594e4ac76834c3f09d97caf5f25a5982c2f14fd73a7b6c408",
+          "editionBodySHA256": "39197c62b40a0652b77c65b868568f700381c563fc23d53dac897c328628bd92"
+        }
+      }
+    }
+  ]
+}
