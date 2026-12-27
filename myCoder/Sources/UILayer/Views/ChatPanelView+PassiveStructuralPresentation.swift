@@ -375,7 +375,8 @@ extension ChatPanelView {
             && messageStore.partsHydrationVisitID == scope.hydrationVisitID
             && appState.selectedSession?.id == scope.owner.chatID
             && appState.toolWorkingDirectory == scope.projectRoot
-            && messageStore.loadedSessionID == scope.owner.chatID
+            && messageStore.hasCompletedPassiveLocalHistory(sessionID: scope.owner.chatID,
+                                                            visitID: scope.hydrationVisitID)
             && messageStore.visibleWindowStart != nil && !messageStore.hasNewerMessages
             && !messageStore.isLoadingMessages && !messageStore.isPagingOlder && !messageStore.isLoadingOlder
             && !appState.serverConnected && !visibleSessionIsStreaming && !messageStore.hasUnsavedHistoryChanges

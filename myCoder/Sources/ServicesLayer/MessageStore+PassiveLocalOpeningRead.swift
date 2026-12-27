@@ -136,6 +136,7 @@ extension MessageStore {
     private func returningTailEligible(_ chat: String, visit: UUID) -> Bool {
         let raw = messages
         guard openingHistoryID == nil, !isLoadingMessages, !isLoadingOlder, !isPagingOlder, !hasNewerMessages,
+              hasCompletedPassiveLocalHistory(sessionID: chat, visitID: visit),
               passiveLocalNavigatorReady, !hasUnsavedHistoryChanges, !streamingSessionIDs.contains(chat),
               let feed = feeds[chat], feed.detachedStreaming.isEmpty,
               let start = feed.windowStart, start > 0, visibleTotalMessageCount > 250,

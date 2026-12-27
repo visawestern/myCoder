@@ -33,6 +33,9 @@ package class MessageStore: ObservableObject {
         /// chat load and kept in memory, independent of the loaded page.
         package var navigatorIndex: [UserMessageIndexEntry] = []
         var navigatorPresentation: NavigatorPresentation = .legacy
+        // Local opening evidence belongs to this retained feed, not the last
+        // chat whose active loadedSessionID observer ran.
+        var passiveLocalHistoryCompletion: PassiveLocalHistoryCompletion?
         /// Живые стримы, вытесненные прыжком навигатора из видимого окна
         /// (F-R7-2): `update(id:)` находит их здесь; loadFromDatabase и
         /// resetToTail возвращают их поверх DB-копий. В пагинацию и
@@ -66,8 +69,8 @@ package class MessageStore: ObservableObject {
     /// plain Bool) prevents a slow, superseded load from clearing the loader
     /// of the session the user switched to afterwards.
     @Published package var loadingSessionID: String?
-    /// Session whose history is fully applied. A one-shot prompt for a new
-    /// spec-node chat waits for this instead of racing the async load.
+    /// Session whose opening completion last ran. The active spec-node prompt
+    /// waits for this marker; a returned cached feed has separate passive proof.
     @Published package var loadedSessionID: String?
     /// Sessions with a message that is still streaming. The sidebar reads this
     /// to show an activity indicator for chats the user is not looking at.
@@ -340,6 +343,7 @@ package class MessageStore: ObservableObject {
         // violation (and crashed the test runner).
         if var feed = feeds[key] {
             feed.messages.remove(at: index)
+            if feed.messages.isEmpty { feed.passiveLocalHistoryCompletion = nil }
             feed.navigatorIndex = UserMessageIndexLogic.removing(
                 id: id,
                 from: feed.navigatorIndex

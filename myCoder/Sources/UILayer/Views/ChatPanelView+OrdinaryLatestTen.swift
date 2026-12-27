@@ -125,7 +125,7 @@ extension ChatPanelView {
     /// - What: protected/unsaved/active or remote data keeps existing paths.
     /// - Dependencies: actual MessageStore state and stored local visit.
     private func ordinaryLatestTenStable(chat: String, allowOwnPaging: Bool) -> Bool {
-        messageStore.loadedSessionID?.utf8.elementsEqual(chat.utf8) == true
+        messageStore.hasCompletedPassiveLocalHistory(sessionID: chat, visitID: messageStore.partsHydrationVisitID)
             && messageStore.hasMoreMessages && !messageStore.hasNewerMessages
             && !messageStore.isLoadingMessages && !messageStore.isLoadingOlder
             && (allowOwnPaging || !messageStore.isPagingOlder)

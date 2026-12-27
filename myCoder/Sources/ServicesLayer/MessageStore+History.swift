@@ -73,6 +73,7 @@ extension MessageStore {
         streamingWriter.flushAll()
         self.currentSessionID = sessionId
         let visit = partsHydrationVisitID
+        let passiveCompletion = capturePassiveLocalHistoryCompletion(sessionID: sessionId, visitID: visit)
         // F-R3-7: активное СРЕДНЕЕ окно (прыжок навигатора) не перезагружаем
         // хвостом: подмешивание хвоста рвало непрерывность окна, а
         // пересчёт windowStart как для хвоста делал новые строки недостижимыми.
@@ -156,6 +157,16 @@ extension MessageStore {
                 into: dbBridge.loadNavigatorIndex(sessionId: sessionId)
             )
             feed.navigatorPresentation = .complete
+        }
+        // No passive completion for an unknown source, an interrupted owner,
+        // empty/error read, or a mixed canonical feed. This is metadata only.
+        feed.passiveLocalHistoryCompletion = passiveCompletion.flatMap { receipt in
+            guard capturePassiveLocalHistoryCompletion(sessionID: sessionId, visitID: visit) == receipt,
+                  !loadedMessages.isEmpty,
+                  feed.messages.elementsEqual(loadedMessages, by: {
+                      $0.id.utf8.elementsEqual($1.id.utf8)
+                  }) else { return nil }
+            return receipt
         }
         feeds[sessionId] = feed
         refreshStreamingSessions()
@@ -354,6 +365,7 @@ extension MessageStore {
         // rows this client never persisted), so visibility falls back to the
         // server pagination flag until a local page establishes the index.
         feed.windowStart = nil
+        feed.passiveLocalHistoryCompletion = nil
         feed.hasNewerMessages = false
         feed.navigatorIndex = UserMessageIndexLogic.merging(
             messages: feed.messages,

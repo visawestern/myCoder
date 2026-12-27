@@ -144,7 +144,7 @@ extension MessageStore {
                                                pageSize: Int, ordinaryReceipt: PassiveVisualHistoryOrdinaryNavigationReceipt?) -> Bool {
         guard !Task.isCancelled, (1...40).contains(pageSize),
               currentSessionID?.utf8.elementsEqual(sessionId.utf8) == true,
-              loadedSessionID?.utf8.elementsEqual(sessionId.utf8) == true,
+              hasCompletedPassiveLocalHistory(sessionID: sessionId, visitID: visit),
               partsHydrationVisitID == visit, dbBridge === bridge, let start = feed.windowStart,
               !feed.hasNewerMessages, feed.detachedStreaming.isEmpty,
               !hasUnsavedHistoryChanges, protectedHistoryIDs(sessionID: sessionId).isEmpty else { return false }

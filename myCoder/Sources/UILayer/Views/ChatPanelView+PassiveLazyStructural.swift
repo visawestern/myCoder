@@ -53,8 +53,9 @@ extension ChatPanelView {
               candidate.scope.hydrationVisitID == scope.hydrationVisitID,
               candidate.sourceRevision == passiveStructuralRuntime.sourceRevision,
               messageStore.currentSessionID?.utf8.elementsEqual(scope.owner.chatID.utf8) == true,
-              messageStore.loadedSessionID?.utf8.elementsEqual(scope.owner.chatID.utf8) == true
-                || (candidate.revalidatedCachedTail && messageStore.passiveLocalNavigatorReady),
+              messageStore.hasCompletedPassiveLocalHistory(sessionID: scope.owner.chatID,
+                                                           visitID: scope.hydrationVisitID),
+              !candidate.revalidatedCachedTail || messageStore.passiveLocalNavigatorReady,
               appState.selectedSession?.id.utf8.elementsEqual(scope.owner.chatID.utf8) == true,
               appState.toolWorkingDirectory.utf8.elementsEqual(scope.projectRoot.utf8),
               messageStore.partsHydrationVisitID == scope.hydrationVisitID,

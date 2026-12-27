@@ -41,6 +41,7 @@ extension MessageStore {
         // поэтому «Загрузка старых сообщений» над первым сообщением больше не
         // появляется (owner bug 2026-12-05).
         if feed.messages.isEmpty {
+            feed.passiveLocalHistoryCompletion = nil
             feed.windowStart = ChatHistoryWindowLogic.firstRowIndexAfterAppend(
                 storedCountBeforeAppend: dbBridge.messageCount(sessionId: key)
             )

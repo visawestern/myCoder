@@ -163,6 +163,8 @@ extension MessageStore: SessionHistoryOpeningFeed {
         if !appended.isEmpty { feed.windowStart = nil }
         guard !changed.isEmpty || !appended.isEmpty || hasMore != feed.hasMoreMessages else { return true }
         feed.messages.append(contentsOf: appended)
+        // A changed remote-history projection is no longer the original local feed proof.
+        feed.passiveLocalHistoryCompletion = nil
         feed.hasMoreMessages = hasMore
         feed.historyLimit = max(feed.messages.count, ChatWindowLogic.initialTail)
         feed.navigatorIndex = UserMessageIndexLogic.merging(messages: feed.messages, into: feed.navigatorIndex)
@@ -198,6 +200,8 @@ extension MessageStore: SessionHistoryOpeningFeed {
         guard feed.messages.isEmpty, feed.detachedStreaming.isEmpty, !feed.hasNewerMessages else { return false }
         objectWillChange.send()
         feed.messages = cached.messages
+        // This is a server opening's temporary projection, not a completed local opening.
+        feed.passiveLocalHistoryCompletion = nil
         feed.windowStart = cached.start
         feed.hasMoreMessages = cached.start > 0
         feed.olderUserMessageCount = cached.previousUsers
