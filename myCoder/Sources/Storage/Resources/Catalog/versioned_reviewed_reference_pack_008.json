@@ -1,0 +1,662 @@
+{
+  "format": "mycoder-reviewed-reference-pack-v1",
+  "packID": "reviewed-reference-pack-008",
+  "approvalState": "independently-reviewed",
+  "scope": "Eleven independently accepted React/TCA editorial references; source raw copyright/license receipts and exact bounded stored notices are distinct; CC-BY-4.0 attribution and license links with adaptation indication, full MIT notice plus source attribution. No W3C drafts, unsupported licensing, runtime claims, active execution or installation.",
+  "logicalGuideCount": 11,
+  "editionCount": 11,
+  "editions": [
+    {
+      "guideID": "react-render-snapshot-race",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:reactjs/react.dev",
+      "sourceLocator": "src/content/learn/state-as-a-snapshot.md",
+      "sourceRevision": "git-blob:df4eddbd677f76a5a671211c16ee96c923c245fe;editorial-body-sha256:43104e5597a06e0ecce61e8d9f7f4a305fb90f45f8a056dfd7daee85af0efba8",
+      "licenseID": "CC-BY-4.0",
+      "licenseNotice": "React documentation contributors. Source: https://github.com/reactjs/react.dev/blob/3d9862bce9612a3aefb110d6e1f623e907e8bce2/src/content/learn/state-as-a-snapshot.md\nThe React documentation is published under Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/ . Pinned license: https://github.com/reactjs/react.dev/blob/3d9862bce9612a3aefb110d6e1f623e907e8bce2/LICENSE-DOCS.md\nIndependent Russian editorial adaptation by OpenAI Dot; concepts have been paraphrased and locally scoped, not represented as the original, no endorsement asserted. No original code/examples or accompanying assets imported.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "React: значения в обработчиках принадлежат моменту рендера",
+      "summary": "Предотвращение путаницы между текущим состоянием интерфейса и снимком, захваченным ранее созданной функцией.",
+      "category": "React / UI",
+      "tags": [
+        "react",
+        "state-snapshot",
+        "stale-callback"
+      ],
+      "stack": [
+        "react",
+        "javascript",
+        "web"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# React: значения в обработчиках принадлежат моменту рендера\n\nПредотвращение путаницы между текущим состоянием интерфейса и снимком, захваченным ранее созданной функцией.\n\n## Назначение\n\nПодходит для интерфейса, где пользователь запускает локальное измерение, а затем сразу выбирает другой элемент. Обработчик, созданный старым рендером, может помнить прежний выбор, хотя новый рендер уже показывает другой.\n\n## Метод проектирования\n\nСостояние и аргументы обработчика рассматриваются как снимок конкретного отображения. Для отложенного результата явно сохраняется идентичность задачи и её версия. При доставке результата проверяется текущий владелец, а не только совпадение названия на экране. Для намеренного поведения, привязанного к моменту клика, старое значение сохраняется как часть задания.\n\n## Ограничения и распространённые ошибки\n\nВызов setter не меняет переменную в уже начавшемся обработчике. Простая задержка не гарантирует, что сохранённая функция получит новые props или state. Сравнение только имени проекта допускает коллизию после перехода A→B→A.\n\n## Синтетический пример и критерии приёмки\n\nФикстура запускает локальное вычисление для A, переключается на B и снова на A, затем завершает первое вычисление. Старый результат не появляется в новой сессии A. Отдельное свежее вычисление той же строки успешно применяется; никаких реальных внешних запросов не используется.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot, 27.12.2026, по тексту первичного источника `reactjs/react.dev`, commit `3d9862bce9612a3aefb110d6e1f623e907e8bce2`, путь `src/content/learn/state-as-a-snapshot.md`, blob `df4eddbd677f76a5a671211c16ee96c923c245fe`. Лицензия источника: CC-BY-4.0; условия и атрибуция сохранены в метаданных. Индивидуальный автор и версия исходной документации не приписаны; локальная редакция не является официальной версией фреймворка или стандарта. Источник не исполнялся, команды, скрипты, исходные примеры и сопутствующие файлы не переносились. Пример предложен для локальной проверки, не запущен. Совместимость, реальный результат и актуальность в конкретной среде не проверены.\n",
+        "expectedSHA256": "43104e5597a06e0ecce61e8d9f7f4a305fb90f45f8a056dfd7daee85af0efba8"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "reactjs/react.dev",
+        "commit": "3d9862bce9612a3aefb110d6e1f623e907e8bce2",
+        "path": "src/content/learn/state-as-a-snapshot.md",
+        "sourceBlob": "df4eddbd677f76a5a671211c16ee96c923c245fe",
+        "sourceSHA256": "79840d502106ac4a8e3abd6d68138e345d7e67926312062ccb205ab907e1ed35",
+        "licensePath": "LICENSE-DOCS.md",
+        "licenseBlob": "d21a91a914af928e1051424f2fd5d10271471013",
+        "licenseSHA256": "61b098d905d9799fc4f4625b476dac117630a1740a02e032594ff2fccbbb6206",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Original benign local UI/UX engineering reference derived from the actually reviewed pinned primary documentation. No execution, commands, scripts, external workflows, credentials, permissions or source examples imported.",
+        "runtimeVerification": null,
+        "licenseNoticeSHA256": "e6759998cf1b2abe762bf07d761eeff0125ac55b409dee3655161611fc5ff4cf",
+        "licenseNoticeKind": "bounded-attribution-with-pinned-license-link-and-changes",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent exact pinned source and raw rights checks, stored notice/body digests, local source-specific working method, failure/edge case and synthetic fixture; no active execution or runtime compatibility.",
+          "sourceCandidateManifestBlob": "cc9a409213df43aec8f28db13033876e74c1dcb6",
+          "sourceCandidateManifestSHA256": "6ad4f35b6eb771614ac0537371bca61910ddf5a246e6a019111bab40ce589dcd",
+          "sourceCandidateIndex": 4,
+          "reviewReceiptBlob": "f99eb6f1afdce183397fac1f68fd152de307e25b",
+          "reviewReceiptSHA256": "d49f473b93792daad47d887f785687452727a456919433123537680213df0017",
+          "reviewReceiptIndex": 4
+        }
+      }
+    },
+    {
+      "guideID": "react-batched-relative-updates",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:reactjs/react.dev",
+      "sourceLocator": "src/content/learn/queueing-a-series-of-state-updates.md",
+      "sourceRevision": "git-blob:b3be278cf4d1e6c386c9b04fa3a0c7171146c2db;editorial-body-sha256:880bab76eb017f7347494b1e55da3543ef4db0e2afb41d422e4924211009c506",
+      "licenseID": "CC-BY-4.0",
+      "licenseNotice": "React documentation contributors. Source: https://github.com/reactjs/react.dev/blob/3d9862bce9612a3aefb110d6e1f623e907e8bce2/src/content/learn/queueing-a-series-of-state-updates.md\nThe React documentation is published under Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/ . Pinned license: https://github.com/reactjs/react.dev/blob/3d9862bce9612a3aefb110d6e1f623e907e8bce2/LICENSE-DOCS.md\nIndependent Russian editorial adaptation by OpenAI Dot; concepts have been paraphrased and locally scoped, not represented as the original, no endorsement asserted. No original code/examples or accompanying assets imported.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "React: последовательные относительные изменения состояния",
+      "summary": "Обновление счётчика или набора локальных изменений внутри одного события с корректным учётом очереди state.",
+      "category": "React / UI",
+      "tags": [
+        "react",
+        "batching",
+        "functional-updates"
+      ],
+      "stack": [
+        "react",
+        "javascript",
+        "web"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# React: последовательные относительные изменения состояния\n\nОбновление счётчика или набора локальных изменений внутри одного события с корректным учётом очереди state.\n\n## Назначение\n\nПри клике по агрегирующему элементу нужно выполнить несколько независимых прибавлений либо применить последовательность изменений к одному полю. Каждое действие должно учитывать значение, которое оставила предыдущая операция.\n\n## Метод проектирования\n\nДля относительного обновления используется форма setter с функцией, принимающей очередное состояние. Для абсолютной замены передаётся новое значение. Если сложное взаимодействие содержит и замены, и относительные шаги, порядок формализуется заранее; чистая логика обновления не производит побочных эффектов.\n\n## Ограничения и распространённые ошибки\n\nНесколько вызовов setter с одним захваченным старым числом не эквивалентны нескольким прибавлениям. Вставка логирования, отправки или записи в updater делает повторный вызов в диагностическом режиме опасным. Batching не превращается в обещание точной длительности операции.\n\n## Синтетический пример и критерии приёмки\n\nСинтетический счётчик начинается с 10. Один пользовательский жест добавляет три единицы и получает 13. Отдельный сценарий заменяет значение на 5 и прибавляет 2, выдавая 7. Тест проверяет конечное отображение и порядок чистой логики, а не число внутренних рендеров.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot, 27.12.2026, по тексту первичного источника `reactjs/react.dev`, commit `3d9862bce9612a3aefb110d6e1f623e907e8bce2`, путь `src/content/learn/queueing-a-series-of-state-updates.md`, blob `b3be278cf4d1e6c386c9b04fa3a0c7171146c2db`. Лицензия источника: CC-BY-4.0; условия и атрибуция сохранены в метаданных. Индивидуальный автор и версия исходной документации не приписаны; локальная редакция не является официальной версией фреймворка или стандарта. Источник не исполнялся, команды, скрипты, исходные примеры и сопутствующие файлы не переносились. Пример предложен для локальной проверки, не запущен. Совместимость, реальный результат и актуальность в конкретной среде не проверены.\n",
+        "expectedSHA256": "880bab76eb017f7347494b1e55da3543ef4db0e2afb41d422e4924211009c506"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "reactjs/react.dev",
+        "commit": "3d9862bce9612a3aefb110d6e1f623e907e8bce2",
+        "path": "src/content/learn/queueing-a-series-of-state-updates.md",
+        "sourceBlob": "b3be278cf4d1e6c386c9b04fa3a0c7171146c2db",
+        "sourceSHA256": "31227dbb30c6240e7cfa22b0619be7238a567205fc83d03307f281b30efa9c4d",
+        "licensePath": "LICENSE-DOCS.md",
+        "licenseBlob": "d21a91a914af928e1051424f2fd5d10271471013",
+        "licenseSHA256": "61b098d905d9799fc4f4625b476dac117630a1740a02e032594ff2fccbbb6206",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Original benign local UI/UX engineering reference derived from the actually reviewed pinned primary documentation. No execution, commands, scripts, external workflows, credentials, permissions or source examples imported.",
+        "runtimeVerification": null,
+        "licenseNoticeSHA256": "07ab3450b1190ac3d80615d8ab427d76e9fda69f374931eda646a19a25e6c6af",
+        "licenseNoticeKind": "bounded-attribution-with-pinned-license-link-and-changes",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent exact pinned source and raw rights checks, stored notice/body digests, local source-specific working method, failure/edge case and synthetic fixture; no active execution or runtime compatibility.",
+          "sourceCandidateManifestBlob": "cc9a409213df43aec8f28db13033876e74c1dcb6",
+          "sourceCandidateManifestSHA256": "6ad4f35b6eb771614ac0537371bca61910ddf5a246e6a019111bab40ce589dcd",
+          "sourceCandidateIndex": 5,
+          "reviewReceiptBlob": "f99eb6f1afdce183397fac1f68fd152de307e25b",
+          "reviewReceiptSHA256": "d49f473b93792daad47d887f785687452727a456919433123537680213df0017",
+          "reviewReceiptIndex": 5
+        }
+      }
+    },
+    {
+      "guideID": "react-immutable-object-edit",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:reactjs/react.dev",
+      "sourceLocator": "src/content/learn/updating-objects-in-state.md",
+      "sourceRevision": "git-blob:5e04e7ae5cb637d869d0de27ed714121f5656e48;editorial-body-sha256:9860bf8a5bcd31252ae57869e077125b9aa950ce4e89c182d34f7d74a59a3c2c",
+      "licenseID": "CC-BY-4.0",
+      "licenseNotice": "React documentation contributors. Source: https://github.com/reactjs/react.dev/blob/3d9862bce9612a3aefb110d6e1f623e907e8bce2/src/content/learn/updating-objects-in-state.md\nThe React documentation is published under Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/ . Pinned license: https://github.com/reactjs/react.dev/blob/3d9862bce9612a3aefb110d6e1f623e907e8bce2/LICENSE-DOCS.md\nIndependent Russian editorial adaptation by OpenAI Dot; concepts have been paraphrased and locally scoped, not represented as the original, no endorsement asserted. No original code/examples or accompanying assets imported.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "React: редактирование вложенной модели без мутации",
+      "summary": "Копирование изменяемой ветви объекта сохраняет прошлые снимки и делает изменения явно наблюдаемыми.",
+      "category": "React / UI",
+      "tags": [
+        "react",
+        "immutability",
+        "forms"
+      ],
+      "stack": [
+        "react",
+        "javascript",
+        "web"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# React: редактирование вложенной модели без мутации\n\nКопирование изменяемой ветви объекта сохраняет прошлые снимки и делает изменения явно наблюдаемыми.\n\n## Назначение\n\nФорма настроек хранит несколько полей и вложенный профиль отображения. Пользователь меняет только размер текста, а остальные поля должны остаться прежними; старый снимок нужен для отмены или сравнения.\n\n## Метод проектирования\n\nИзменение создаёт новое значение на уровне изменяемого свойства, затем новые контейнеры на пути до объекта состояния. Неповреждённые ветви могут сохранять прежние ссылки. Состояние не считается объектом для редактирования на месте, а производные данные вычисляются из переданного нового значения.\n\n## Ограничения и распространённые ошибки\n\nПоверхностная копия верхней части с последующей мутацией общего вложенного объекта портит и старый снимок. Полное глубокое клонирование всего приложения ради одного поля дорого и не обязательно. Дополнительная библиотека не нужна, если модели просты; её использование требует отдельного решения проекта.\n\n## Синтетический пример и критерии приёмки\n\nВ локальной фикстуре сохраняется начальный объект с двумя параметрами, изменяется один вложенный размер и сравниваются старый и новый снимки. Старое значение не меняется, соседние настройки сохранены. Повторная отмена восстанавливает предыдущую модель, а не заново собирает поля догадкой.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot, 27.12.2026, по тексту первичного источника `reactjs/react.dev`, commit `3d9862bce9612a3aefb110d6e1f623e907e8bce2`, путь `src/content/learn/updating-objects-in-state.md`, blob `5e04e7ae5cb637d869d0de27ed714121f5656e48`. Лицензия источника: CC-BY-4.0; условия и атрибуция сохранены в метаданных. Индивидуальный автор и версия исходной документации не приписаны; локальная редакция не является официальной версией фреймворка или стандарта. Источник не исполнялся, команды, скрипты, исходные примеры и сопутствующие файлы не переносились. Пример предложен для локальной проверки, не запущен. Совместимость, реальный результат и актуальность в конкретной среде не проверены.\n",
+        "expectedSHA256": "9860bf8a5bcd31252ae57869e077125b9aa950ce4e89c182d34f7d74a59a3c2c"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "reactjs/react.dev",
+        "commit": "3d9862bce9612a3aefb110d6e1f623e907e8bce2",
+        "path": "src/content/learn/updating-objects-in-state.md",
+        "sourceBlob": "5e04e7ae5cb637d869d0de27ed714121f5656e48",
+        "sourceSHA256": "14d793edc4513a72fdd2e2d2f156511c21e415f19179aacc4d747b12214bc0be",
+        "licensePath": "LICENSE-DOCS.md",
+        "licenseBlob": "d21a91a914af928e1051424f2fd5d10271471013",
+        "licenseSHA256": "61b098d905d9799fc4f4625b476dac117630a1740a02e032594ff2fccbbb6206",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Original benign local UI/UX engineering reference derived from the actually reviewed pinned primary documentation. No execution, commands, scripts, external workflows, credentials, permissions or source examples imported.",
+        "runtimeVerification": null,
+        "licenseNoticeSHA256": "c16afc10c329bd4eaaea613a6db950938268b9971d90355fd79718ee6b54e8d7",
+        "licenseNoticeKind": "bounded-attribution-with-pinned-license-link-and-changes",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent exact pinned source and raw rights checks, stored notice/body digests, local source-specific working method, failure/edge case and synthetic fixture; no active execution or runtime compatibility.",
+          "sourceCandidateManifestBlob": "cc9a409213df43aec8f28db13033876e74c1dcb6",
+          "sourceCandidateManifestSHA256": "6ad4f35b6eb771614ac0537371bca61910ddf5a246e6a019111bab40ce589dcd",
+          "sourceCandidateIndex": 6,
+          "reviewReceiptBlob": "f99eb6f1afdce183397fac1f68fd152de307e25b",
+          "reviewReceiptSHA256": "d49f473b93792daad47d887f785687452727a456919433123537680213df0017",
+          "reviewReceiptIndex": 6
+        }
+      }
+    },
+    {
+      "guideID": "react-array-row-mutation",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:reactjs/react.dev",
+      "sourceLocator": "src/content/learn/updating-arrays-in-state.md",
+      "sourceRevision": "git-blob:61e4f4e2d98049493c96d88539c577293f189447;editorial-body-sha256:3112805b30f1d85500e8623c6115ecd5bd3d81703e64ebd5aa396e07b7670aba",
+      "licenseID": "CC-BY-4.0",
+      "licenseNotice": "React documentation contributors. Source: https://github.com/reactjs/react.dev/blob/3d9862bce9612a3aefb110d6e1f623e907e8bce2/src/content/learn/updating-arrays-in-state.md\nThe React documentation is published under Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/ . Pinned license: https://github.com/reactjs/react.dev/blob/3d9862bce9612a3aefb110d6e1f623e907e8bce2/LICENSE-DOCS.md\nIndependent Russian editorial adaptation by OpenAI Dot; concepts have been paraphrased and locally scoped, not represented as the original, no endorsement asserted. No original code/examples or accompanying assets imported.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "React: добавление, удаление и локальное редактирование строк",
+      "summary": "Изменение массива представлено новым массивом, а изменяемый элемент заменён независимо от его позиции.",
+      "category": "React / UI",
+      "tags": [
+        "react",
+        "array-state",
+        "list-edit"
+      ],
+      "stack": [
+        "react",
+        "javascript",
+        "web"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# React: добавление, удаление и локальное редактирование строк\n\nИзменение массива представлено новым массивом, а изменяемый элемент заменён независимо от его позиции.\n\n## Назначение\n\nСписок пользовательских ярлыков может изменяться через добавление, удаление, редактирование и перестановку. Реализация должна сохранять исходные объекты для истории и не смешивать строки после сортировки.\n\n## Метод проектирования\n\nЛюбое изменение создаёт новый массив. Обновляется только объект с нужным идентификатором, остальные элементы сохраняются. Для сортировки создаётся копия, которую можно упорядочить без изменения исходного массива. Удаление определяется идентичностью, а не временным индексом отфильтрованного представления.\n\n## Ограничения и распространённые ошибки\n\nКопия массива сама по себе не копирует вложенные объекты. Мутация свойства строки через общую ссылку меняет старое состояние. Использование позиции после фильтра может удалить другую строку, если отображаемый и исходный массивы имеют разный порядок.\n\n## Синтетический пример и критерии приёмки\n\nВ фикстуре имеются A, B и C. Редактируется B, отображение сортируется, C удаляется, затем добавляется D. Снимок исходных трёх объектов остаётся прежним; результат содержит правильные идентификаторы и только изменённое поле B. Проверка использует локальную модель, не хранилище.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot, 27.12.2026, по тексту первичного источника `reactjs/react.dev`, commit `3d9862bce9612a3aefb110d6e1f623e907e8bce2`, путь `src/content/learn/updating-arrays-in-state.md`, blob `61e4f4e2d98049493c96d88539c577293f189447`. Лицензия источника: CC-BY-4.0; условия и атрибуция сохранены в метаданных. Индивидуальный автор и версия исходной документации не приписаны; локальная редакция не является официальной версией фреймворка или стандарта. Источник не исполнялся, команды, скрипты, исходные примеры и сопутствующие файлы не переносились. Пример предложен для локальной проверки, не запущен. Совместимость, реальный результат и актуальность в конкретной среде не проверены.\n",
+        "expectedSHA256": "3112805b30f1d85500e8623c6115ecd5bd3d81703e64ebd5aa396e07b7670aba"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "reactjs/react.dev",
+        "commit": "3d9862bce9612a3aefb110d6e1f623e907e8bce2",
+        "path": "src/content/learn/updating-arrays-in-state.md",
+        "sourceBlob": "61e4f4e2d98049493c96d88539c577293f189447",
+        "sourceSHA256": "11d16293fef73a974b480d6521a62c9b22b3f3190840e7611d6cc7977c2ea0c4",
+        "licensePath": "LICENSE-DOCS.md",
+        "licenseBlob": "d21a91a914af928e1051424f2fd5d10271471013",
+        "licenseSHA256": "61b098d905d9799fc4f4625b476dac117630a1740a02e032594ff2fccbbb6206",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Original benign local UI/UX engineering reference derived from the actually reviewed pinned primary documentation. No execution, commands, scripts, external workflows, credentials, permissions or source examples imported.",
+        "runtimeVerification": null,
+        "licenseNoticeSHA256": "20b5d3c749cac59c5d441a28628ebfb1f773beb63ce765f1c3c556b1b4825198",
+        "licenseNoticeKind": "bounded-attribution-with-pinned-license-link-and-changes",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent exact pinned source and raw rights checks, stored notice/body digests, local source-specific working method, failure/edge case and synthetic fixture; no active execution or runtime compatibility.",
+          "sourceCandidateManifestBlob": "cc9a409213df43aec8f28db13033876e74c1dcb6",
+          "sourceCandidateManifestSHA256": "6ad4f35b6eb771614ac0537371bca61910ddf5a246e6a019111bab40ce589dcd",
+          "sourceCandidateIndex": 7,
+          "reviewReceiptBlob": "f99eb6f1afdce183397fac1f68fd152de307e25b",
+          "reviewReceiptSHA256": "d49f473b93792daad47d887f785687452727a456919433123537680213df0017",
+          "reviewReceiptIndex": 7
+        }
+      }
+    },
+    {
+      "guideID": "react-shared-panel-selection",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:reactjs/react.dev",
+      "sourceLocator": "src/content/learn/sharing-state-between-components.md",
+      "sourceRevision": "git-blob:2fbef89180150915f106ed4de7b6fc51b88c569d;editorial-body-sha256:97757df8da9a0ad38ae04cc2bc51005ebe64bbb9fec0443cc4efd5966b373d6e",
+      "licenseID": "CC-BY-4.0",
+      "licenseNotice": "React documentation contributors. Source: https://github.com/reactjs/react.dev/blob/3d9862bce9612a3aefb110d6e1f623e907e8bce2/src/content/learn/sharing-state-between-components.md\nThe React documentation is published under Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/ . Pinned license: https://github.com/reactjs/react.dev/blob/3d9862bce9612a3aefb110d6e1f623e907e8bce2/LICENSE-DOCS.md\nIndependent Russian editorial adaptation by OpenAI Dot; concepts have been paraphrased and locally scoped, not represented as the original, no endorsement asserted. No original code/examples or accompanying assets imported.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "React: общий выбор в согласованных панелях",
+      "summary": "Поднятие только действительно общего состояния к ближайшему общему владельцу, чтобы независимые элементы не расходились.",
+      "category": "React / UI",
+      "tags": [
+        "react",
+        "controlled-component",
+        "shared-state"
+      ],
+      "stack": [
+        "react",
+        "javascript",
+        "web"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# React: общий выбор в согласованных панелях\n\nПоднятие только действительно общего состояния к ближайшему общему владельцу, чтобы независимые элементы не расходились.\n\n## Назначение\n\nДве панели одной страницы отображают один выбранный раздел: слева список, справа детали. Следует определить единственного владельца выбора, не превращая каждое локальное поле и раскрытие в глобальное состояние.\n\n## Метод проектирования\n\nОбщий родитель хранит выбранный идентификатор и передаёт значение обеим панелям. Действия выбора поднимаются через понятный callback. Внутреннее состояние детали, не влияющее на соседнюю панель, остаётся внутри неё. Связь описывается как контролируемая модель одного конкретного значения.\n\n## Ограничения и распространённые ошибки\n\nДве независимые копии selectedID требуют сложной синхронизации и появляются разные заголовки. Избыточное поднятие всех временных значений лишает панели независимости. Автоматическое исправление одной копии по изменению другой маскирует архитектурную проблему.\n\n## Синтетический пример и критерии приёмки\n\nЛокальная фикстура показывает список и детали. Выбор B в списке меняет оба представления одновременно; закрытие раскрытия внутри детали не сбрасывает выбранный B. После перестановки строк выбранный идентификатор остаётся тем же. Дополнительно проверяется отсутствие противоречивой пары заголовков.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot, 27.12.2026, по тексту первичного источника `reactjs/react.dev`, commit `3d9862bce9612a3aefb110d6e1f623e907e8bce2`, путь `src/content/learn/sharing-state-between-components.md`, blob `2fbef89180150915f106ed4de7b6fc51b88c569d`. Лицензия источника: CC-BY-4.0; условия и атрибуция сохранены в метаданных. Индивидуальный автор и версия исходной документации не приписаны; локальная редакция не является официальной версией фреймворка или стандарта. Источник не исполнялся, команды, скрипты, исходные примеры и сопутствующие файлы не переносились. Пример предложен для локальной проверки, не запущен. Совместимость, реальный результат и актуальность в конкретной среде не проверены.\n",
+        "expectedSHA256": "97757df8da9a0ad38ae04cc2bc51005ebe64bbb9fec0443cc4efd5966b373d6e"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "reactjs/react.dev",
+        "commit": "3d9862bce9612a3aefb110d6e1f623e907e8bce2",
+        "path": "src/content/learn/sharing-state-between-components.md",
+        "sourceBlob": "2fbef89180150915f106ed4de7b6fc51b88c569d",
+        "sourceSHA256": "f9da2eecca93af928929cb0920fcbcc49a335411689e747cbaba6a945de208f6",
+        "licensePath": "LICENSE-DOCS.md",
+        "licenseBlob": "d21a91a914af928e1051424f2fd5d10271471013",
+        "licenseSHA256": "61b098d905d9799fc4f4625b476dac117630a1740a02e032594ff2fccbbb6206",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Original benign local UI/UX engineering reference derived from the actually reviewed pinned primary documentation. No execution, commands, scripts, external workflows, credentials, permissions or source examples imported.",
+        "runtimeVerification": null,
+        "licenseNoticeSHA256": "f57d28ad6c0d2a298f44f535d592e8fb2ed9854d6df82c08ec4a37b5f3bf5df3",
+        "licenseNoticeKind": "bounded-attribution-with-pinned-license-link-and-changes",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent exact pinned source and raw rights checks, stored notice/body digests, local source-specific working method, failure/edge case and synthetic fixture; no active execution or runtime compatibility.",
+          "sourceCandidateManifestBlob": "cc9a409213df43aec8f28db13033876e74c1dcb6",
+          "sourceCandidateManifestSHA256": "6ad4f35b6eb771614ac0537371bca61910ddf5a246e6a019111bab40ce589dcd",
+          "sourceCandidateIndex": 8,
+          "reviewReceiptBlob": "f99eb6f1afdce183397fac1f68fd152de307e25b",
+          "reviewReceiptSHA256": "d49f473b93792daad47d887f785687452727a456919433123537680213df0017",
+          "reviewReceiptIndex": 8
+        }
+      }
+    },
+    {
+      "guideID": "react-explicit-editor-reset",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:reactjs/react.dev",
+      "sourceLocator": "src/content/learn/preserving-and-resetting-state.md",
+      "sourceRevision": "git-blob:47042cbc40857097b3c5105ee9a63a9584892bf3;editorial-body-sha256:4f856be3748815ed1ff853ad67721a394f65d35dd276433ebbb4f1e2faa4cf2b",
+      "licenseID": "CC-BY-4.0",
+      "licenseNotice": "React documentation contributors. Source: https://github.com/reactjs/react.dev/blob/3d9862bce9612a3aefb110d6e1f623e907e8bce2/src/content/learn/preserving-and-resetting-state.md\nThe React documentation is published under Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/ . Pinned license: https://github.com/reactjs/react.dev/blob/3d9862bce9612a3aefb110d6e1f623e907e8bce2/LICENSE-DOCS.md\nIndependent Russian editorial adaptation by OpenAI Dot; concepts have been paraphrased and locally scoped, not represented as the original, no endorsement asserted. No original code/examples or accompanying assets imported.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "React: явные границы сброса черновика при смене сущности",
+      "summary": "Состояние вложенного редактора следует его логической идентичности, а не текущему содержимому подписи.",
+      "category": "React / UI",
+      "tags": [
+        "react",
+        "component-identity",
+        "editor-draft"
+      ],
+      "stack": [
+        "react",
+        "javascript",
+        "web"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# React: явные границы сброса черновика при смене сущности\n\nСостояние вложенного редактора следует его логической идентичности, а не текущему содержимому подписи.\n\n## Назначение\n\nОдна и та же область редактирования может показывать записи разных пользователей или проектов. Важно решить, какие поля сохраняют локальный черновик, а какие должны сбрасываться, чтобы текст из предыдущей записи не оказался у другой.\n\n## Метод проектирования\n\nКомпонент определяется вне тела рендера и получает устойчивую идентичность открытой сущности. Стабильное положение сохраняет состояние при обычной перерисовке; осознанная смена ключа создаёт новый экземпляр редактора. Если черновики должны жить отдельно по каждой сущности, их хранение определяется моделью выше, а не случайной жизнью виджета.\n\n## Ограничения и распространённые ошибки\n\nНовый ключ на каждом рендере стирает ввод. Одинаковые ключи для двух логически разных записей сохраняют чужой черновик. Объявление вложенного типа компонента при каждом рендере может создавать неожиданную новую идентичность.\n\n## Синтетический пример и критерии приёмки\n\nФикстура открывает запись A, вводит локальный черновик, меняет безобидный параметр оформления и убеждается, что черновик сохранён. После выбора B старый текст не виден. При возврате A ожидаемое поведение — отдельно заданное сохранение или сброс, а не случайность.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot, 27.12.2026, по тексту первичного источника `reactjs/react.dev`, commit `3d9862bce9612a3aefb110d6e1f623e907e8bce2`, путь `src/content/learn/preserving-and-resetting-state.md`, blob `47042cbc40857097b3c5105ee9a63a9584892bf3`. Лицензия источника: CC-BY-4.0; условия и атрибуция сохранены в метаданных. Индивидуальный автор и версия исходной документации не приписаны; локальная редакция не является официальной версией фреймворка или стандарта. Источник не исполнялся, команды, скрипты, исходные примеры и сопутствующие файлы не переносились. Пример предложен для локальной проверки, не запущен. Совместимость, реальный результат и актуальность в конкретной среде не проверены.\n",
+        "expectedSHA256": "4f856be3748815ed1ff853ad67721a394f65d35dd276433ebbb4f1e2faa4cf2b"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "reactjs/react.dev",
+        "commit": "3d9862bce9612a3aefb110d6e1f623e907e8bce2",
+        "path": "src/content/learn/preserving-and-resetting-state.md",
+        "sourceBlob": "47042cbc40857097b3c5105ee9a63a9584892bf3",
+        "sourceSHA256": "d4dc878c9aebd2276f127a84e03dba1ba199b3445a8d071cfffafc3dfbb936de",
+        "licensePath": "LICENSE-DOCS.md",
+        "licenseBlob": "d21a91a914af928e1051424f2fd5d10271471013",
+        "licenseSHA256": "61b098d905d9799fc4f4625b476dac117630a1740a02e032594ff2fccbbb6206",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Original benign local UI/UX engineering reference derived from the actually reviewed pinned primary documentation. No execution, commands, scripts, external workflows, credentials, permissions or source examples imported.",
+        "runtimeVerification": null,
+        "licenseNoticeSHA256": "a59898b2d6cd7adbec54ebc86a58feaea33aeceffa4a2178d7d1af1d435e6612",
+        "licenseNoticeKind": "bounded-attribution-with-pinned-license-link-and-changes",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent exact pinned source and raw rights checks, stored notice/body digests, local source-specific working method, failure/edge case and synthetic fixture; no active execution or runtime compatibility.",
+          "sourceCandidateManifestBlob": "cc9a409213df43aec8f28db13033876e74c1dcb6",
+          "sourceCandidateManifestSHA256": "6ad4f35b6eb771614ac0537371bca61910ddf5a246e6a019111bab40ce589dcd",
+          "sourceCandidateIndex": 9,
+          "reviewReceiptBlob": "f99eb6f1afdce183397fac1f68fd152de307e25b",
+          "reviewReceiptSHA256": "d49f473b93792daad47d887f785687452727a456919433123537680213df0017",
+          "reviewReceiptIndex": 9
+        }
+      }
+    },
+    {
+      "guideID": "react-derived-display-without-effect",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:reactjs/react.dev",
+      "sourceLocator": "src/content/learn/you-might-not-need-an-effect.md",
+      "sourceRevision": "git-blob:81a0842eb60f53c3f97e56f6c4d9e8b18bf846d8;editorial-body-sha256:f1c8c25af15e60c5fbbe606cb59100f4913f1749b052223c6407dfe4b8e227a0",
+      "licenseID": "CC-BY-4.0",
+      "licenseNotice": "React documentation contributors. Source: https://github.com/reactjs/react.dev/blob/3d9862bce9612a3aefb110d6e1f623e907e8bce2/src/content/learn/you-might-not-need-an-effect.md\nThe React documentation is published under Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/ . Pinned license: https://github.com/reactjs/react.dev/blob/3d9862bce9612a3aefb110d6e1f623e907e8bce2/LICENSE-DOCS.md\nIndependent Russian editorial adaptation by OpenAI Dot; concepts have been paraphrased and locally scoped, not represented as the original, no endorsement asserted. No original code/examples or accompanying assets imported.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "React: производные значения интерфейса без лишнего Effect",
+      "summary": "Фильтрация, подписи и прочие вычислимые из уже имеющихся данных значения строятся непосредственно при рендере.",
+      "category": "React / UI",
+      "tags": [
+        "react",
+        "derived-state",
+        "render-cost"
+      ],
+      "stack": [
+        "react",
+        "javascript",
+        "web"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# React: производные значения интерфейса без лишнего Effect\n\nФильтрация, подписи и прочие вычислимые из уже имеющихся данных значения строятся непосредственно при рендере.\n\n## Назначение\n\nПанель поиска хранит список записей и введённый фильтр. Число совпадений, состав видимого списка и подпись пустого результата являются функцией этих данных; отдельное состояние каждого вычисленного значения порождает промежуточные несогласованные кадры.\n\n## Метод проектирования\n\nПроизводная модель вычисляется чистой функцией из исходных данных в текущем рендере. Если реальный замер показывает дорогой расчёт, допускается мемоизация с корректными зависимостями, но исходная функция должна давать правильный результат и без кеша. События пользователя обрабатываются в предусмотренном callback.\n\n## Ограничения и распространённые ошибки\n\nEffect, который просто копирует результат фильтрации в state, добавляет ещё один рендер и временно отображает старые строки. Синхронизация нескольких копий одной модели приводит к гонкам. Внешние подписки остаются отдельным случаем и не заменяются вычислением JSX.\n\n## Синтетический пример и критерии приёмки\n\nВ фикстуре 200 локальных элементов ввод меняет фильтр и число совпадений. После каждого завершённого рендера эти значения соответствуют одному входному снимку; временная старая подпись не появляется. Сравнение чистой и оптимизированной функций подтверждает одинаковые строки.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot, 27.12.2026, по тексту первичного источника `reactjs/react.dev`, commit `3d9862bce9612a3aefb110d6e1f623e907e8bce2`, путь `src/content/learn/you-might-not-need-an-effect.md`, blob `81a0842eb60f53c3f97e56f6c4d9e8b18bf846d8`. Лицензия источника: CC-BY-4.0; условия и атрибуция сохранены в метаданных. Индивидуальный автор и версия исходной документации не приписаны; локальная редакция не является официальной версией фреймворка или стандарта. Источник не исполнялся, команды, скрипты, исходные примеры и сопутствующие файлы не переносились. Пример предложен для локальной проверки, не запущен. Совместимость, реальный результат и актуальность в конкретной среде не проверены.\n",
+        "expectedSHA256": "f1c8c25af15e60c5fbbe606cb59100f4913f1749b052223c6407dfe4b8e227a0"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "reactjs/react.dev",
+        "commit": "3d9862bce9612a3aefb110d6e1f623e907e8bce2",
+        "path": "src/content/learn/you-might-not-need-an-effect.md",
+        "sourceBlob": "81a0842eb60f53c3f97e56f6c4d9e8b18bf846d8",
+        "sourceSHA256": "fdfe964a7819e6e22f52c110225726f2cb5b9a46c6ca245173283da0cbfd5a0c",
+        "licensePath": "LICENSE-DOCS.md",
+        "licenseBlob": "d21a91a914af928e1051424f2fd5d10271471013",
+        "licenseSHA256": "61b098d905d9799fc4f4625b476dac117630a1740a02e032594ff2fccbbb6206",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Original benign local UI/UX engineering reference derived from the actually reviewed pinned primary documentation. No execution, commands, scripts, external workflows, credentials, permissions or source examples imported.",
+        "runtimeVerification": null,
+        "licenseNoticeSHA256": "a913b36b70e6c0d3e647f915fcdd0edc182d043cb58533fed377fd94ca050263",
+        "licenseNoticeKind": "bounded-attribution-with-pinned-license-link-and-changes",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent exact pinned source and raw rights checks, stored notice/body digests, local source-specific working method, failure/edge case and synthetic fixture; no active execution or runtime compatibility.",
+          "sourceCandidateManifestBlob": "cc9a409213df43aec8f28db13033876e74c1dcb6",
+          "sourceCandidateManifestSHA256": "6ad4f35b6eb771614ac0537371bca61910ddf5a246e6a019111bab40ce589dcd",
+          "sourceCandidateIndex": 14,
+          "reviewReceiptBlob": "f99eb6f1afdce183397fac1f68fd152de307e25b",
+          "reviewReceiptSHA256": "d49f473b93792daad47d887f785687452727a456919433123537680213df0017",
+          "reviewReceiptIndex": 14
+        }
+      }
+    },
+    {
+      "guideID": "react-local-subscription-lifecycle",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:reactjs/react.dev",
+      "sourceLocator": "src/content/learn/synchronizing-with-effects.md",
+      "sourceRevision": "git-blob:a43347390a61b373558e12a24764fa4c92c16608;editorial-body-sha256:df129037c083fb593ff0d171009e83863acb6b73d39fe55d207b5e2c0d2a4eb4",
+      "licenseID": "CC-BY-4.0",
+      "licenseNotice": "React documentation contributors. Source: https://github.com/reactjs/react.dev/blob/3d9862bce9612a3aefb110d6e1f623e907e8bce2/src/content/learn/synchronizing-with-effects.md\nThe React documentation is published under Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/ . Pinned license: https://github.com/reactjs/react.dev/blob/3d9862bce9612a3aefb110d6e1f623e907e8bce2/LICENSE-DOCS.md\nIndependent Russian editorial adaptation by OpenAI Dot; concepts have been paraphrased and locally scoped, not represented as the original, no endorsement asserted. No original code/examples or accompanying assets imported.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "React: симметричная локальная подписка компонента",
+      "summary": "Effect используется для контролируемой связи с локальным наблюдаемым объектом, а не для неявных пользовательских действий.",
+      "category": "React / UI",
+      "tags": [
+        "react",
+        "effect-cleanup",
+        "local-events"
+      ],
+      "stack": [
+        "react",
+        "javascript",
+        "web"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# React: симметричная локальная подписка компонента\n\nEffect используется для контролируемой связи с локальным наблюдаемым объектом, а не для неявных пользовательских действий.\n\n## Назначение\n\nСправочная панель отображает размеры собственного контейнера или состояние локального наблюдаемого источника. Такое наблюдение отличается от щелчка пользователя и должно существовать лишь пока конкретная панель действительно подключена.\n\n## Метод проектирования\n\nEffect устанавливает одну подписку на известный локальный источник. Его зависимости перечисляют все значения, определяющие принадлежность источника. Функция завершения снимает именно эту подписку. При смене источника сначала прекращается старая связь, затем создаётся новая; пользовательские операции остаются в явных обработчиках.\n\n## Ограничения и распространённые ошибки\n\nОтсутствие cleanup ведёт к накоплению наблюдателей при повторном монтировании. Пустой список зависимостей при изменяющемся идентификаторе сохраняет связь со старым объектом. Диагностический повтор setup/cleanup должен быть безопасен; источник в тесте не обращается к сети.\n\n## Синтетический пример и критерии приёмки\n\nФикстура с локальным счётчиком активных наблюдателей проходит монтаж A, смену B и демонтаж. В живом состоянии имеется ровно одна нужная подписка, после закрытия — ноль. Событие A после переключения не меняет B; повторный диагностический монтаж не приводит к двойной публикации.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot, 27.12.2026, по тексту первичного источника `reactjs/react.dev`, commit `3d9862bce9612a3aefb110d6e1f623e907e8bce2`, путь `src/content/learn/synchronizing-with-effects.md`, blob `a43347390a61b373558e12a24764fa4c92c16608`. Лицензия источника: CC-BY-4.0; условия и атрибуция сохранены в метаданных. Индивидуальный автор и версия исходной документации не приписаны; локальная редакция не является официальной версией фреймворка или стандарта. Источник не исполнялся, команды, скрипты, исходные примеры и сопутствующие файлы не переносились. Пример предложен для локальной проверки, не запущен. Совместимость, реальный результат и актуальность в конкретной среде не проверены.\n",
+        "expectedSHA256": "df129037c083fb593ff0d171009e83863acb6b73d39fe55d207b5e2c0d2a4eb4"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "reactjs/react.dev",
+        "commit": "3d9862bce9612a3aefb110d6e1f623e907e8bce2",
+        "path": "src/content/learn/synchronizing-with-effects.md",
+        "sourceBlob": "a43347390a61b373558e12a24764fa4c92c16608",
+        "sourceSHA256": "64a36b73ed2aeac4822f32fb609255562c6e66890f0bb149394eacd4a9c606e7",
+        "licensePath": "LICENSE-DOCS.md",
+        "licenseBlob": "d21a91a914af928e1051424f2fd5d10271471013",
+        "licenseSHA256": "61b098d905d9799fc4f4625b476dac117630a1740a02e032594ff2fccbbb6206",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Original benign local UI/UX engineering reference derived from the actually reviewed pinned primary documentation. No execution, commands, scripts, external workflows, credentials, permissions or source examples imported.",
+        "runtimeVerification": null,
+        "licenseNoticeSHA256": "e3124c3be79e9a82f031dc38cd811a29f15eb6a2875dd6be25ac1a1278e3fd91",
+        "licenseNoticeKind": "bounded-attribution-with-pinned-license-link-and-changes",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent exact pinned source and raw rights checks, stored notice/body digests, local source-specific working method, failure/edge case and synthetic fixture; no active execution or runtime compatibility.",
+          "sourceCandidateManifestBlob": "cc9a409213df43aec8f28db13033876e74c1dcb6",
+          "sourceCandidateManifestSHA256": "6ad4f35b6eb771614ac0537371bca61910ddf5a246e6a019111bab40ce589dcd",
+          "sourceCandidateIndex": 15,
+          "reviewReceiptBlob": "f99eb6f1afdce183397fac1f68fd152de307e25b",
+          "reviewReceiptSHA256": "d49f473b93792daad47d887f785687452727a456919433123537680213df0017",
+          "reviewReceiptIndex": 15
+        }
+      }
+    },
+    {
+      "guideID": "react-separate-effect-authority",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:reactjs/react.dev",
+      "sourceLocator": "src/content/learn/lifecycle-of-reactive-effects.md",
+      "sourceRevision": "git-blob:ec3719736f3022dbb4438c5f994ab3ae9637efcf;editorial-body-sha256:73d56d8f32f0253934e6468e737b1777cba1b62ac374416d1c0d02a2a369cdcb",
+      "licenseID": "CC-BY-4.0",
+      "licenseNotice": "React documentation contributors. Source: https://github.com/reactjs/react.dev/blob/3d9862bce9612a3aefb110d6e1f623e907e8bce2/src/content/learn/lifecycle-of-reactive-effects.md\nThe React documentation is published under Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/ . Pinned license: https://github.com/reactjs/react.dev/blob/3d9862bce9612a3aefb110d6e1f623e907e8bce2/LICENSE-DOCS.md\nIndependent Russian editorial adaptation by OpenAI Dot; concepts have been paraphrased and locally scoped, not represented as the original, no endorsement asserted. No original code/examples or accompanying assets imported.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "React: независимые границы двух реактивных синхронизаций",
+      "summary": "Разные жизненные циклы наблюдения разделяются и не перезапускают друг друга из-за посторонней зависимости.",
+      "category": "React / UI",
+      "tags": [
+        "react",
+        "effects",
+        "ownership"
+      ],
+      "stack": [
+        "react",
+        "javascript",
+        "web"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# React: независимые границы двух реактивных синхронизаций\n\nРазные жизненные циклы наблюдения разделяются и не перезапускают друг друга из-за посторонней зависимости.\n\n## Назначение\n\nОдна панель отслеживает локальную геометрию, а другая часть того же компонента подписана на состояние выбранной записи. Обе связи живут в интерфейсе, но изменяются по разным причинам и принадлежат разным объектам.\n\n## Метод проектирования\n\nКаждая связь имеет отдельную пару установки и снятия, собственные зависимости и проверяемый идентификатор владельца. Изменение геометрии не требуется для переподключения выбранной записи, если источники независимы. Компонентный монтаж не является универсальным временем жизни каждой операции.\n\n## Ограничения и распространённые ошибки\n\nОбъединённый Effect часто начинает пересоздавать сразу все наблюдатели из-за одного изменившегося поля. Искусственное подавление зависимости не устраняет устаревшее замыкание. Если две связи на самом деле образуют один атомарный ресурс, их разделение также может быть ошибкой.\n\n## Синтетический пример и критерии приёмки\n\nФикстура изменяет размеры панели десять раз и один раз переключает запись. Подписка геометрии принимает соответствующие локальные изменения, а счётчик подключения к записи растёт только при её действительной смене. После закрытия оба счётчика активных подписок равны нулю.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot, 27.12.2026, по тексту первичного источника `reactjs/react.dev`, commit `3d9862bce9612a3aefb110d6e1f623e907e8bce2`, путь `src/content/learn/lifecycle-of-reactive-effects.md`, blob `ec3719736f3022dbb4438c5f994ab3ae9637efcf`. Лицензия источника: CC-BY-4.0; условия и атрибуция сохранены в метаданных. Индивидуальный автор и версия исходной документации не приписаны; локальная редакция не является официальной версией фреймворка или стандарта. Источник не исполнялся, команды, скрипты, исходные примеры и сопутствующие файлы не переносились. Пример предложен для локальной проверки, не запущен. Совместимость, реальный результат и актуальность в конкретной среде не проверены.\n",
+        "expectedSHA256": "73d56d8f32f0253934e6468e737b1777cba1b62ac374416d1c0d02a2a369cdcb"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "reactjs/react.dev",
+        "commit": "3d9862bce9612a3aefb110d6e1f623e907e8bce2",
+        "path": "src/content/learn/lifecycle-of-reactive-effects.md",
+        "sourceBlob": "ec3719736f3022dbb4438c5f994ab3ae9637efcf",
+        "sourceSHA256": "c176fd7a08fce6f9fdce2a271836fca03e4a4838f9e0926ffbf2eb3e6782e949",
+        "licensePath": "LICENSE-DOCS.md",
+        "licenseBlob": "d21a91a914af928e1051424f2fd5d10271471013",
+        "licenseSHA256": "61b098d905d9799fc4f4625b476dac117630a1740a02e032594ff2fccbbb6206",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Original benign local UI/UX engineering reference derived from the actually reviewed pinned primary documentation. No execution, commands, scripts, external workflows, credentials, permissions or source examples imported.",
+        "runtimeVerification": null,
+        "licenseNoticeSHA256": "69dfbdb3555bfc03a21fc133c4c1407b82a408590ae8594283288d395b1b1987",
+        "licenseNoticeKind": "bounded-attribution-with-pinned-license-link-and-changes",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent exact pinned source and raw rights checks, stored notice/body digests, local source-specific working method, failure/edge case and synthetic fixture; no active execution or runtime compatibility.",
+          "sourceCandidateManifestBlob": "cc9a409213df43aec8f28db13033876e74c1dcb6",
+          "sourceCandidateManifestSHA256": "6ad4f35b6eb771614ac0537371bca61910ddf5a246e6a019111bab40ce589dcd",
+          "sourceCandidateIndex": 16,
+          "reviewReceiptBlob": "f99eb6f1afdce183397fac1f68fd152de307e25b",
+          "reviewReceiptSHA256": "d49f473b93792daad47d887f785687452727a456919433123537680213df0017",
+          "reviewReceiptIndex": 16
+        }
+      }
+    },
+    {
+      "guideID": "react-suspense-boundary-layout",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:reactjs/react.dev",
+      "sourceLocator": "src/content/reference/react/Suspense.md",
+      "sourceRevision": "git-blob:179a4d368fd39c9f2cedf9052e92b6cc7c5a40a0;editorial-body-sha256:2d06fb80e36aa760a6a4b3f7119c3367caa2121c95826e98ca3ecfc425832c78",
+      "licenseID": "CC-BY-4.0",
+      "licenseNotice": "React documentation contributors. Source: https://github.com/reactjs/react.dev/blob/3d9862bce9612a3aefb110d6e1f623e907e8bce2/src/content/reference/react/Suspense.md\nThe React documentation is published under Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/ . Pinned license: https://github.com/reactjs/react.dev/blob/3d9862bce9612a3aefb110d6e1f623e907e8bce2/LICENSE-DOCS.md\nIndependent Russian editorial adaptation by OpenAI Dot; concepts have been paraphrased and locally scoped, not represented as the original, no endorsement asserted. No original code/examples or accompanying assets imported.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "React: границы ожидающего и готового содержимого",
+      "summary": "Отдельная граница Suspense сохраняет понятную структуру экрана при загрузке поддерживаемых источников.",
+      "category": "React / UI",
+      "tags": [
+        "react",
+        "suspense",
+        "fallback-layout"
+      ],
+      "stack": [
+        "react",
+        "javascript",
+        "web"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# React: границы ожидающего и готового содержимого\n\nОтдельная граница Suspense сохраняет понятную структуру экрана при загрузке поддерживаемых источников.\n\n## Назначение\n\nОсновная страница содержит сразу доступный список и редко открываемую подробность. При загрузке подробности желательно не заменять всю страницу единой заглушкой и не располагать элементы заново без необходимости.\n\n## Метод проектирования\n\nГраницы ожидания выбираются по логическим частям интерфейса и их необходимой связности. Для небольшого зависимого блока проектируется локальная заглушка с аналогичными размерами. Если несколько блоков не должны показываться по отдельности, общая граница может отражать одну завершённую группу.\n\n## Ограничения и распространённые ошибки\n\nSuspense не узнаёт автоматически о любой операции внутри Effect или обработчика. Состояние ещё не смонтированного приостановленного дерева не следует считать сохранённым. Переключение на fallback способно скрыть ранее видимое содержимое; требуемое поведение должно быть проверено отдельно.\n\n## Синтетический пример и критерии приёмки\n\nЛокальная фикстура имитирует готовность двух независимых панелей без сети. Готовая панель остаётся доступной, пока соседняя ожидает; её появление не нарушает якорь чтения первой. В сценарии общего блока обе части появляются вместе, как определено проектом.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot, 27.12.2026, по тексту первичного источника `reactjs/react.dev`, commit `3d9862bce9612a3aefb110d6e1f623e907e8bce2`, путь `src/content/reference/react/Suspense.md`, blob `179a4d368fd39c9f2cedf9052e92b6cc7c5a40a0`. Лицензия источника: CC-BY-4.0; условия и атрибуция сохранены в метаданных. Индивидуальный автор и версия исходной документации не приписаны; локальная редакция не является официальной версией фреймворка или стандарта. Источник не исполнялся, команды, скрипты, исходные примеры и сопутствующие файлы не переносились. Пример предложен для локальной проверки, не запущен. Совместимость, реальный результат и актуальность в конкретной среде не проверены.\n",
+        "expectedSHA256": "2d06fb80e36aa760a6a4b3f7119c3367caa2121c95826e98ca3ecfc425832c78"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "reactjs/react.dev",
+        "commit": "3d9862bce9612a3aefb110d6e1f623e907e8bce2",
+        "path": "src/content/reference/react/Suspense.md",
+        "sourceBlob": "179a4d368fd39c9f2cedf9052e92b6cc7c5a40a0",
+        "sourceSHA256": "58e3b4362f110d76049bfd31a15fc52ea62e36e9135f64af816a93300cf2f242",
+        "licensePath": "LICENSE-DOCS.md",
+        "licenseBlob": "d21a91a914af928e1051424f2fd5d10271471013",
+        "licenseSHA256": "61b098d905d9799fc4f4625b476dac117630a1740a02e032594ff2fccbbb6206",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Original benign local UI/UX engineering reference derived from the actually reviewed pinned primary documentation. No execution, commands, scripts, external workflows, credentials, permissions or source examples imported.",
+        "runtimeVerification": null,
+        "licenseNoticeSHA256": "49a0077a2d48b59e6fd9c0e0bccd8621cd7555f368ad2732cd2907cc8b5219a9",
+        "licenseNoticeKind": "bounded-attribution-with-pinned-license-link-and-changes",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent exact pinned source and raw rights checks, stored notice/body digests, local source-specific working method, failure/edge case and synthetic fixture; no active execution or runtime compatibility.",
+          "sourceCandidateManifestBlob": "cc9a409213df43aec8f28db13033876e74c1dcb6",
+          "sourceCandidateManifestSHA256": "6ad4f35b6eb771614ac0537371bca61910ddf5a246e6a019111bab40ce589dcd",
+          "sourceCandidateIndex": 25,
+          "reviewReceiptBlob": "f99eb6f1afdce183397fac1f68fd152de307e25b",
+          "reviewReceiptSHA256": "d49f473b93792daad47d887f785687452727a456919433123537680213df0017",
+          "reviewReceiptIndex": 25
+        }
+      }
+    },
+    {
+      "guideID": "swiftui-tca-local-feature-boundary-choice",
+      "versionLabel": "reviewed-reference-2026-12-27.1",
+      "sourceOrigin": "github:pointfreeco/swift-composable-architecture",
+      "sourceLocator": "Sources/ComposableArchitecture/Documentation.docc/Articles/FAQ.md",
+      "sourceRevision": "git-blob:8e8be9b088f8cc8359bd506661433636610a76cc;editorial-body-sha256:8c57b2d6be7f8a2984398496ea074e472ae9bb32ba33627d70dd8d9b7e4b0755",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2020 Point-Free, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n\nSource: https://github.com/pointfreeco/swift-composable-architecture/blob/e8f70e576f5cd4ab6031ad0f5ef4364606ebdc06/Sources/ComposableArchitecture/Documentation.docc/Articles/FAQ.md\nPinned original notice: https://github.com/pointfreeco/swift-composable-architecture/blob/e8f70e576f5cd4ab6031ad0f5ef4364606ebdc06/LICENSE\nIndependent Russian editorial adaptation by OpenAI Dot, based on Point-Free Composable Architecture documentation; no source code, installation scripts or original examples imported. No endorsement asserted.",
+      "authorDeclared": "OpenAI Dot",
+      "name": "SwiftUI/TCA: выбор границ небольшого и составного экрана",
+      "summary": "Как не навязывать сложную архитектуру простому экрану, но сохранять отделимые и проверяемые функции.",
+      "category": "SwiftUI / архитектура",
+      "tags": [
+        "swiftui",
+        "tca",
+        "architecture",
+        "feature",
+        "composition",
+        "planning"
+      ],
+      "stack": [
+        "swift",
+        "swiftui",
+        "tca"
+      ],
+      "declaredRequirements": null,
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# SwiftUI/TCA: выбор границ небольшого и составного экрана\n\nКак не навязывать сложную архитектуру простому экрану, но сохранять отделимые и проверяемые функции.\n\n## Назначение\n\nПодходит на этапе планирования нового локального SwiftUI интерфейса, когда обсуждается отдельный reducer, набор простых моделей или встраиваемый экран. Цель — выбрать размер и способ композиции, а не автоматически переписать весь проект на другой фреймворк.\n\n## Метод проектирования\n\nСоставить карту нескольких фактов: собственные данные и переходы, совместно используемые данные, входящие и исходящие события, синхронная отрисовка и асинхронные границы. Маленькое самостоятельное отображение оставить чистым, а там, где несколько переходов должны гарантированно происходить в заданном порядке, вынести явную модель. Документация TCA демонстрирует подход композиции с выделенными feature и reducer; это источник принципов, а не обязательное требование к зависимости. Мигрировать только одну обоснованную границу с проверкой её входов и выходов.\n\n## Ограничения и распространённые ошибки\n\nНе применять один универсальный шаблон ко всем кнопкам и не объединять независимые проекты и сцены только для уменьшения числа типов. Не тестировать текст реализации вместо контрактов. Не вводить пакет, требование или архитектурную гарантию без фактической проверки проекта.\n\n## Синтетический пример и критерии приёмки\n\nДля локальной панели каталога отдельно проверить поиск введённого текста, собственный выбор, предпросмотр и возврат. В простой карточке событие открытия остаётся простым выходом; модульная модель панели показывает состояния загрузки, отсутствия записи и ошибки. Проверка композиции не доказывает активную работу всего приложения.\n\n## Происхождение и границы подтверждения\n\nСамостоятельная русскоязычная редакционная справка OpenAI Dot, 27.12.2026, по тексту первичного источника `pointfreeco/swift-composable-architecture`, commit `e8f70e576f5cd4ab6031ad0f5ef4364606ebdc06`, путь `Sources/ComposableArchitecture/Documentation.docc/Articles/FAQ.md`, blob `8e8be9b088f8cc8359bd506661433636610a76cc`. Лицензия источника: MIT; условия и атрибуция сохранены в метаданных. Индивидуальный автор и версия исходной документации не приписаны; локальная редакция не является официальной версией фреймворка или стандарта. Источник не исполнялся, команды, скрипты, исходные примеры и сопутствующие файлы не переносились. Пример предложен для локальной проверки, не запущен. Совместимость, реальный результат и актуальность в конкретной среде не проверены.\n",
+        "expectedSHA256": "8c57b2d6be7f8a2984398496ea074e472ae9bb32ba33627d70dd8d9b7e4b0755"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "pointfreeco/swift-composable-architecture",
+        "commit": "e8f70e576f5cd4ab6031ad0f5ef4364606ebdc06",
+        "path": "Sources/ComposableArchitecture/Documentation.docc/Articles/FAQ.md",
+        "sourceBlob": "8e8be9b088f8cc8359bd506661433636610a76cc",
+        "sourceSHA256": "f3f73bc1dc4f700d267b14346ef9e0de22625ac3689526a56031b6539d1ab415",
+        "licensePath": "LICENSE",
+        "licenseBlob": "9d6cb13bb7082f226f82413a01ad4d3a4cc87b29",
+        "licenseSHA256": "d6223684f3dccee7f72cf51a3272db01fe1c5bc3e3a06c39f367517ed112a742",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": null,
+        "localEditor": "OpenAI Dot",
+        "editorialReviewedDate": "2026-12-27",
+        "scope": "Original benign local UI/UX engineering reference derived from the actually reviewed pinned primary documentation. No execution, commands, scripts, external workflows, credentials, permissions or source examples imported.",
+        "runtimeVerification": null,
+        "licenseNoticeSHA256": "1a19a95836e3120acd520f41ec1025846ca5b98ecc4a3ba5d8ff7cea364adc65",
+        "licenseNoticeKind": "complete-mit-notice-plus-source-attribution",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-27",
+          "method": "Independent exact pinned source and raw rights checks, stored notice/body digests, local source-specific working method, failure/edge case and synthetic fixture; no active execution or runtime compatibility.",
+          "sourceCandidateManifestBlob": "cc9a409213df43aec8f28db13033876e74c1dcb6",
+          "sourceCandidateManifestSHA256": "6ad4f35b6eb771614ac0537371bca61910ddf5a246e6a019111bab40ce589dcd",
+          "sourceCandidateIndex": 49,
+          "reviewReceiptBlob": "f99eb6f1afdce183397fac1f68fd152de307e25b",
+          "reviewReceiptSHA256": "d49f473b93792daad47d887f785687452727a456919433123537680213df0017",
+          "reviewReceiptIndex": 49
+        }
+      }
+    }
+  ]
+}

@@ -96,18 +96,19 @@ struct VersionedReviewedReferencePackTests {
         #expect(repeated.allSatisfy { $0.disposition == .alreadyPresent && !$0.headChanged })
     }
 
-    @Test("All initial approved packs plus seed persist exactly 139 guides and 140 editions in isolation")
+    @Test("All initial approved packs plus seed persist exactly 240 guides and 241 editions in isolation")
     func actualCompleteInitialPackSet() throws {
         let inventory = try VersionedReviewedReferencePack.preflightInventory()
         let initialIDs = [
             "reviewed-reference-pack-001", "reviewed-reference-pack-002", "reviewed-reference-pack-003",
             "reviewed-reference-pack-004", "reviewed-reference-pack-005", "reviewed-reference-pack-006",
-            "reviewed-reference-pack-007"
+            "reviewed-reference-pack-007", "reviewed-reference-pack-008", "reviewed-reference-pack-009",
+            "reviewed-reference-pack-010", "reviewed-reference-pack-011", "reviewed-reference-pack-012"
         ]
         let initial = inventory.descriptors.filter { initialIDs.contains($0.id) }
         #expect(initial.map(\.id) == initialIDs)
-        #expect(initial.map(\.editionCount) == [7, 32, 45, 17, 14, 6, 10])
-        #expect(inventory.editionCount >= 140 && inventory.logicalGuideCount >= 139)
+        #expect(initial.map(\.editionCount) == [7, 32, 45, 17, 14, 6, 10, 11, 37, 7, 38, 8])
+        #expect(inventory.editionCount >= 241 && inventory.logicalGuideCount >= 240)
         let db = DatabaseManager.createInMemory()
         try #require(db.isInMemory && db.dbPath == ":memory:")
         let generation = try #require(db.startupReadReceipt)
@@ -121,10 +122,10 @@ struct VersionedReviewedReferencePackTests {
             #expect(receipts.count == descriptor.editionCount)
             #expect(receipts.allSatisfy { $0.disposition == .inserted && $0.headChanged && $0.selectedAsCurrent })
         }
-        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_guide") as? Int64 == 139)
-        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_edition WHERE body_sha256 IS NOT NULL") as? Int64 == 140)
-        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_body") as? Int64 == 140)
-        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_head") as? Int64 == 139)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_guide") as? Int64 == 240)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_edition WHERE body_sha256 IS NOT NULL") as? Int64 == 241)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_body") as? Int64 == 241)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_head") as? Int64 == 240)
         #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_verification") as? Int64 == 0)
         let revision = try #require(sql.scalar("SELECT revision FROM versioned_skill_catalog_revision WHERE id=1") as? Int64)
         for descriptor in initial {
@@ -134,6 +135,139 @@ struct VersionedReviewedReferencePackTests {
             #expect(receipts.allSatisfy { $0.disposition == .alreadyPresent && !$0.headChanged })
         }
         #expect(try sql.scalar("SELECT revision FROM versioned_skill_catalog_revision WHERE id=1") as? Int64 == revision)
+    }
+
+    @Test("Approved attributed notices preserve distinct raw license and stored notice hashes")
+    func actualAttributedNoticePack() throws {
+        let id = "reviewed-reference-pack-008"
+        let data = try VersionedReviewedReferencePack.bundledData(packID: id)
+        #expect(VersionedSkillCatalogIdentity.digest(data)
+            == "c42f07d5a57b3a3321febd7f2a09f48779e585b1d0d30b2b3f52ba322a0696d7")
+        let editions = try VersionedReviewedReferencePack.decode(data, packID: id)
+        #expect(editions.count == 11)
+        #expect(editions.filter { $0.licenseID == "CC-BY-4.0" }.count == 10)
+        #expect(editions.filter { $0.licenseID == "MIT" }.count == 1)
+        let manifest = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let rows = try #require(manifest["editions"] as? [[String: Any]])
+        for (row, edition) in zip(rows, editions) {
+            let p = try #require(row["provenance"] as? [String: Any])
+            let raw = try #require(p["licenseSHA256"] as? String)
+            let stored = try #require(p["licenseNoticeSHA256"] as? String)
+            let notice = try #require(edition.licenseNotice)
+            #expect(raw != stored)
+            #expect(VersionedSkillCatalogIdentity.digest(Data(notice.utf8)) == stored)
+            #expect(edition.authorDeclared == "OpenAI Dot")
+            #expect(notice.contains("https://github.com/"))
+            if edition.licenseID == "CC-BY-4.0" {
+                #expect(raw == "61b098d905d9799fc4f4625b476dac117630a1740a02e032594ff2fccbbb6206")
+                #expect(notice.contains("https://creativecommons.org/licenses/by/4.0/"))
+            } else {
+                #expect(raw == "d6223684f3dccee7f72cf51a3272db01fe1c5bc3e3a06c39f367517ed112a742")
+                #expect(notice.contains("MIT License") && notice.contains("Copyright (c) 2020 Point-Free, Inc."))
+            }
+        }
+        try rejectsModifiedAttributedNotice(data, packID: id)
+    }
+
+    private func rejectsModifiedAttributedNotice(_ data: Data, packID: String) throws {
+        var manifest = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var rows = try #require(manifest["editions"] as? [[String: Any]])
+        var provenance = try #require(rows[0]["provenance"] as? [String: Any])
+        let bogusNotice = "Synthetic unapproved attribution"
+        rows[0]["licenseNotice"] = bogusNotice
+        provenance["licenseNoticeSHA256"] = VersionedSkillCatalogIdentity.digest(Data(bogusNotice.utf8))
+        rows[0]["provenance"] = provenance
+        manifest["editions"] = rows
+        let changed = try JSONSerialization.data(withJSONObject: manifest)
+        #expect(throws: VersionedReviewedReferencePack.PackError.invalidManifest) {
+            _ = try VersionedReviewedReferencePack.decode(changed, packID: packID)
+        }
+    }
+
+    @Test("Approved pandas sections retain exact distinct locators, source rows and rights receipts")
+    func actualAnchoredPandasPacks() throws {
+        let ids = ["reviewed-reference-pack-009", "reviewed-reference-pack-010"]
+        let expectedCounts = [37, 7]
+        let digests = [
+            "667e8c923b0f7f00b42b8e61e56c5ff12808eaaca63783277357c36ebb66cd06",
+            "ab76cb2614e6724e3bd3fab9e1366909c55797f479af3627697f0c412b5b0d3c"
+        ]
+        var locators = Set<String>()
+        var paths = Set<String>()
+        for (index, id) in ids.enumerated() {
+            let bytes = try VersionedReviewedReferencePack.bundledData(packID: id)
+            #expect(VersionedSkillCatalogIdentity.digest(bytes) == digests[index])
+            let editions = try VersionedReviewedReferencePack.decode(bytes, packID: id)
+            #expect(editions.count == expectedCounts[index])
+            let manifest = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+            let rows = try #require(manifest["editions"] as? [[String: Any]])
+            for (row, edition) in zip(rows, editions) {
+                let source = try #require(row["provenance"] as? [String: Any])
+                let path = try #require(source["path"] as? String)
+                let anchor = try #require(source["sourceAnchor"] as? String)
+                let line = try #require(source["sourceAnchorStartLine"] as? Int)
+                let section = try #require(source["sourceAnchorSectionSHA256"] as? String)
+                let notice = try #require(edition.licenseNotice)
+                #expect(edition.sourceLocator == path + "#" + anchor)
+                #expect(line > 0 && VersionedSkillCatalogIdentity.validDigest(section))
+                #expect(edition.licenseID == "BSD-3-Clause")
+                #expect(VersionedSkillCatalogIdentity.digest(Data(notice.utf8))
+                    == "533eb6d0b98e5be3ddd12dce97be35dd11282f5c47cdf8d08c81756fd5d70a26")
+                #expect(source["upstreamVersionDeclared"] as? String == "2.3.3")
+                let uniqueLocator = locators.insert(edition.sourceLocator).inserted
+                #expect(uniqueLocator)
+                _ = paths.insert(path)
+            }
+        }
+        #expect(locators.count == 44)
+        #expect(paths.count < locators.count)
+        let original = try VersionedReviewedReferencePack.bundledData(packID: ids[0])
+        try rejectsModifiedSection(original, packID: ids[0])
+    }
+
+    private func rejectsModifiedSection(_ data: Data, packID: String) throws {
+        var manifest = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var rows = try #require(manifest["editions"] as? [[String: Any]])
+        var source = try #require(rows[0]["provenance"] as? [String: Any])
+        let path = try #require(source["path"] as? String)
+        source["sourceAnchor"] = "synthetic.other-section"
+        source["sourceAnchorSectionSHA256"] = VersionedSkillCatalogIdentity.digest(Data("not a reviewed section".utf8))
+        rows[0]["sourceLocator"] = path + "#synthetic.other-section"
+        rows[0]["provenance"] = source
+        manifest["editions"] = rows
+        let changed = try JSONSerialization.data(withJSONObject: manifest)
+        #expect(throws: VersionedReviewedReferencePack.PackError.invalidManifest) {
+            _ = try VersionedReviewedReferencePack.decode(changed, packID: packID)
+        }
+    }
+
+    @Test("Approved PSF documentation stores applicable complete notice separately from raw repository license")
+    func actualPSFNoticePacks() throws {
+        let ids = ["reviewed-reference-pack-011", "reviewed-reference-pack-012"]
+        let counts = [38, 8]
+        let digests = ["aa8d90d25d87f7bac03008381d1c96817a88f425d2a095102b5546f3d9bd079e", "3da5a92bd3a3f9c6ba2d57a54a1e8cbca3c308561bebed52a8131f138c7ccb97"]
+        for (index, id) in ids.enumerated() {
+            let bytes = try VersionedReviewedReferencePack.bundledData(packID: id)
+            #expect(VersionedSkillCatalogIdentity.digest(bytes) == digests[index])
+            let editions = try VersionedReviewedReferencePack.decode(bytes, packID: id)
+            #expect(editions.count == counts[index])
+            let manifest = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+            let rows = try #require(manifest["editions"] as? [[String: Any]])
+            for (row, edition) in zip(rows, editions) {
+                let source = try #require(row["provenance"] as? [String: Any])
+                let raw = try #require(source["licenseSHA256"] as? String)
+                let stored = try #require(source["licenseNoticeSHA256"] as? String)
+                let notice = try #require(edition.licenseNotice)
+                #expect(raw == "78b12c3a81360b357002334f0e70ea0e92eebf7a9b358805c03c48484945f3bb")
+                #expect(stored == "018bb8be8699b84bd2357128c7f1bd7d77af6ce5bbac143cb0cabb9a8ca3031d")
+                #expect(raw != stored)
+                #expect(VersionedSkillCatalogIdentity.digest(Data(notice.utf8)) == stored)
+                #expect(edition.licenseID == "PSF-2.0")
+                #expect(notice.contains("PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2"))
+                #expect(notice.contains("Copyright (c) 2001-2024 Python Software Foundation"))
+                #expect(source["upstreamReleaseRef"] as? String == "v3.13.0")
+            }
+        }
     }
 
     @Test("Unknown ID and self-consistent fabricated content cannot enter the reviewed pack")

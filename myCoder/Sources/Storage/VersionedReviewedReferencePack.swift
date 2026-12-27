@@ -66,7 +66,32 @@ package enum VersionedReviewedReferencePack {
                    resourceName: "versioned_reviewed_reference_pack_007",
                    editionCount: 10, logicalGuideCount: 10,
                    manifestSHA256: "8ee06e51ff51e5df127b0e16bf21b53b8c861fb8edb7286463dfd2ab48fd613a",
-                   allowedLicenses: ["MIT"])
+                   allowedLicenses: ["MIT"]),
+        Descriptor(id: "reviewed-reference-pack-008",
+                   resourceName: "versioned_reviewed_reference_pack_008",
+                   editionCount: 11, logicalGuideCount: 11,
+                   manifestSHA256: "c42f07d5a57b3a3321febd7f2a09f48779e585b1d0d30b2b3f52ba322a0696d7",
+                   allowedLicenses: ["CC-BY-4.0", "MIT"]),
+        Descriptor(id: "reviewed-reference-pack-009",
+                   resourceName: "versioned_reviewed_reference_pack_009",
+                   editionCount: 37, logicalGuideCount: 37,
+                   manifestSHA256: "667e8c923b0f7f00b42b8e61e56c5ff12808eaaca63783277357c36ebb66cd06",
+                   allowedLicenses: ["BSD-3-Clause"]),
+        Descriptor(id: "reviewed-reference-pack-010",
+                   resourceName: "versioned_reviewed_reference_pack_010",
+                   editionCount: 7, logicalGuideCount: 7,
+                   manifestSHA256: "ab76cb2614e6724e3bd3fab9e1366909c55797f479af3627697f0c412b5b0d3c",
+                   allowedLicenses: ["BSD-3-Clause"]),
+        Descriptor(id: "reviewed-reference-pack-011",
+                   resourceName: "versioned_reviewed_reference_pack_011",
+                   editionCount: 38, logicalGuideCount: 38,
+                   manifestSHA256: "aa8d90d25d87f7bac03008381d1c96817a88f425d2a095102b5546f3d9bd079e",
+                   allowedLicenses: ["PSF-2.0"]),
+        Descriptor(id: "reviewed-reference-pack-012",
+                   resourceName: "versioned_reviewed_reference_pack_012",
+                   editionCount: 8, logicalGuideCount: 8,
+                   manifestSHA256: "3da5a92bd3a3f9c6ba2d57a54a1e8cbca3c308561bebed52a8131f138c7ccb97",
+                   allowedLicenses: ["PSF-2.0"])
     ]
 
     private static let maxManifestBytes = 8_388_608
@@ -102,11 +127,18 @@ package enum VersionedReviewedReferencePack {
         let sourceRepo: String
         let commit: String
         let path: String
+        let sourceAnchor: String?
+        let sourceAnchorStartLine: Int?
+        let sourceAnchorSectionSHA256: String?
         let sourceBlob: String
         let sourceSHA256: String
         let licensePath: String
         let licenseBlob: String
         let licenseSHA256: String
+        let licenseNoticeSHA256: String?
+        let licenseNoticeKind: String?
+        let documentationLicenseReferencePath: String?
+        let documentationLicenseReferenceBlob: String?
         let upstreamAuthorDeclared: String?
         let upstreamVersionDeclared: String?
         let localEditor: String
@@ -260,7 +292,8 @@ package enum VersionedReviewedReferencePack {
             content: .reviewedBody(markdownUTF8: body, expectedSHA256: row.content.expectedSHA256),
             head: head)
         guard ValidatedSkillImportEdition(proposal) != nil,
-              [p.commit, p.path].allSatisfy({ row.content.markdownUTF8.contains($0) }) else {
+              [p.commit, p.path].allSatisfy({ row.content.markdownUTF8.contains($0) }),
+              p.sourceAnchor.map({ row.content.markdownUTF8.contains($0) }) ?? true else {
             throw PackError.invalidManifest
         }
         return proposal
@@ -276,18 +309,74 @@ package enum VersionedReviewedReferencePack {
         return p.sourceRepo.split(separator: "/", omittingEmptySubsequences: false).count == 2
             && validRelativePath(p.sourceRepo) && validRelativePath(p.path) && validRelativePath(p.licensePath)
             && row.sourceOrigin.utf8.elementsEqual(("github:" + p.sourceRepo).utf8)
-            && row.sourceLocator.utf8.elementsEqual(p.path.utf8)
+            && validSourceLocator(row)
             && row.sourceRevision.utf8.elementsEqual(sourceRevision.utf8)
             && validGitSHA(p.commit) && validGitSHA(p.sourceBlob) && validGitSHA(p.licenseBlob)
             && Identity.validDigest(p.sourceSHA256) && Identity.validDigest(p.licenseSHA256)
             && pack.allowedLicenses.contains(row.licenseID)
-            && Identity.digest(Data(row.licenseNotice.utf8)) == p.licenseSHA256
+            && validDocumentationLicenseReference(p)
+            && validStoredLicenseNotice(row)
             && Identity.validIdentifier(p.localEditor) && row.authorDeclared.utf8.elementsEqual(p.localEditor.utf8)
             && (p.upstreamAuthorDeclared.map { Identity.validText($0, maxBytes: 1_024) } ?? true)
             && (p.upstreamVersionDeclared.map { Identity.validIdentifier($0) } ?? true)
             && Identity.validIdentifier(p.editorialReviewedDate)
             && Identity.validText(p.scope, maxBytes: 4_096)
             && p.runtimeVerification == nil && validReview(p.independentReview)
+    }
+
+
+
+    /// - Input: a pinned source path and optional exact documented section receipt.
+    /// - Output: whether the stored locator precisely reflects that path and anchor.
+    /// - What: requires a bounded literal anchor, positive source line and section
+    ///   SHA-256 together; it never resolves links, guesses sections or fetches files.
+    /// - Dependencies: shared digest validation and exact UTF-8 identity.
+    private static func validSourceLocator(_ row: Edition) -> Bool {
+        let p = row.provenance
+        guard !p.path.contains("#"), !p.path.contains("?") else { return false }
+        guard let anchor = p.sourceAnchor else {
+            return p.sourceAnchorStartLine == nil && p.sourceAnchorSectionSHA256 == nil
+                && row.sourceLocator.utf8.elementsEqual(p.path.utf8)
+        }
+        guard (1...256).contains(anchor.utf8.count),
+              anchor.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0)
+                                           || (97...122).contains($0) || [45, 46, 95].contains($0) }),
+              anchor.utf8.contains(where: { (48...57).contains($0) || (65...90).contains($0)
+                                           || (97...122).contains($0) }),
+              let line = p.sourceAnchorStartLine, (1...10_000_000).contains(line),
+              let digest = p.sourceAnchorSectionSHA256, Identity.validDigest(digest) else { return false }
+        return row.sourceLocator.utf8.elementsEqual((p.path + "#" + anchor).utf8)
+    }
+
+    /// - Input: optional source document establishing applicability of the raw license.
+    /// - Output: true for a complete bounded reference pair, or when absent.
+    /// - What: retains an explicit pinned rights reference without fetching it.
+    /// - Dependencies: relative path and Git object syntax checks.
+    private static func validDocumentationLicenseReference(_ provenance: Provenance) -> Bool {
+        switch (provenance.documentationLicenseReferencePath, provenance.documentationLicenseReferenceBlob) {
+        case (nil, nil): return true
+        case (let path?, let blob?): return validRelativePath(path) && validGitSHA(blob)
+        default: return false
+        }
+    }
+
+    /// - Input: an exact manifest row with raw license and optional stored-notice receipts.
+    /// - Output: whether the stored notice's bytes match their own approved digest.
+    /// - What: preserves raw source license SHA separately; bounded attribution
+    ///   notices or full notices with additional credit have explicit own digests.
+    /// - Dependencies: pinned manifest, digest and plain-text identity validation.
+    private static func validStoredLicenseNotice(_ row: Edition) -> Bool {
+        let p = row.provenance
+        let digest: String
+        if let suppliedDigest = p.licenseNoticeSHA256 {
+            guard let kind = p.licenseNoticeKind, Identity.validIdentifier(kind) else { return false }
+            digest = suppliedDigest
+        } else {
+            guard p.licenseNoticeKind == nil else { return false }
+            digest = p.licenseSHA256
+        }
+        return Identity.validDigest(digest)
+            && Identity.digest(Data(row.licenseNotice.utf8)).utf8.elementsEqual(digest.utf8)
     }
 
     /// - Input: the explicitly recorded independent editorial review receipt.
@@ -321,55 +410,3 @@ package enum VersionedReviewedReferencePack {
     }
 }
 
-/// Cross-pack identity preflight. New guides have one seed-only preference
-/// in their first atomic batch; later immutable versions may retain history
-/// but never implicitly replace or restore a user's chosen/cleared head.
-struct VersionedReviewedReferencePackIdentityRegistry {
-    private var guides = Set<Data>()
-    private var editionKeys = Set<Data>()
-    private var sourceKeys = Set<Data>()
-    private var bodyOwners: [String: Data] = [:]
-    var editionCount: Int { editionKeys.count }
-    var logicalGuideCount: Int { guides.count }
-
-    /// - Input: one already validated, bounded atomic import group.
-    /// - Output: retained exact identity keys or a collision/head error.
-    /// - What: prevents duplicate editions/sources, cross-guide body aliases,
-    ///   and later packs reactivating a historical guide's head.
-    /// - Dependencies: shared import validator and exact byte-key sets.
-    mutating func register(_ editions: [VersionedSkillImportEdition]) throws {
-        typealias PackError = VersionedReviewedReferencePack.PackError
-        var newGuides = Set<Data>()
-        var initialHeads = Set<Data>()
-        for edition in editions {
-            guard ValidatedSkillImportEdition(edition) != nil else { throw PackError.invalidManifest }
-            let guide = Data(edition.guideID.utf8)
-            if guides.insert(guide).inserted { newGuides.insert(guide) }
-            guard editionKeys.insert(key([edition.guideID, edition.versionLabel])).inserted,
-                  sourceKeys.insert(key([edition.sourceOrigin, edition.sourceLocator, edition.sourceRevision])).inserted,
-                  case .reviewedBody(_, let digest) = edition.content,
-                  bodyOwners[digest].map({ $0 == guide }) ?? true else {
-                throw PackError.overlappingCatalogIdentity
-            }
-            bodyOwners[digest] = guide
-            switch edition.head {
-            case .keep: break
-            case .ifAbsentOnInsert:
-                guard newGuides.contains(guide), initialHeads.insert(guide).inserted else {
-                    throw PackError.invalidInitialHead
-                }
-            default: throw PackError.invalidInitialHead
-            }
-        }
-        guard newGuides == initialHeads else { throw PackError.invalidInitialHead }
-    }
-
-    /// - Input: validated non-NUL identity components in fixed order.
-    /// - Output: one byte-exact tuple key without Unicode normalization.
-    /// - What: separates components unambiguously for duplicate detection.
-    /// - Dependencies: shared identifier rule and UTF-8 Data.
-    private func key(_ values: [String]) -> Data {
-        // The shared importer rejects NUL in identity fields before this key.
-        Data(values.joined(separator: "\u{0}").utf8)
-    }
-}
