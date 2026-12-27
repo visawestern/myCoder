@@ -1,0 +1,171 @@
+{
+  "format": "mycoder-reviewed-own-reference-note-seed-v1",
+  "sourceManifestSHA256": "5294696e47c2ea561f7a1f59acb79947e7e660e0eac5a73cc050c9cdf5fe0a0e",
+  "scope": "Separate own short editorial reference notes approved on 2026-12-27. Exact already authored editions only; no body transfer, compatibility or runtime claims. Explicit library provisioning may initially fill a note head on genuine insertion; replay cannot restore an explicitly withdrawn selection.",
+  "logicalGuideCount": 8,
+  "editionCount": 9,
+  "notes": [
+    {
+      "target": {
+        "guideID": "manual-pwa-render-planning",
+        "versionLabel": "1.0",
+        "sourceOrigin": "github:visawestern/myCoder",
+        "sourceLocator": "myCoder/Sources/Storage/Resources/Catalog/agent_resource_catalog.json#manualReferences[id=manual-pwa-render-planning]",
+        "sourceRevision": "sha256:4692bdc007641b894553e04a0241e91bc2584b28c27b5cb46b6b71d27925db50",
+        "bodySHA256": "50785a7b99a7a2c074354f451bc23c5602b4d3a40cc411c7c2caaacb0a6ae8ad"
+      },
+      "editorialID": "F74FAAA2-730B-5B23-875C-F9FA3486B47F",
+      "editorialSource": "myCoder/Sources/Storage/Resources/Catalog/versioned_manual_skill_reference_seed.json#editorialID=F74FAAA2-730B-5B23-875C-F9FA3486B47F",
+      "reviewerDeclared": "OpenAI Dot (editorial review)",
+      "reviewedAt": 1798393260,
+      "text": "Наличие строки в исходном HTML и её видимость после JavaScript — разные факты. Готовность нужного элемента подтверждается локальной отрисовкой. Автономное состояние PWA и другой браузер требуют отдельных наблюдений.",
+      "noteSHA256": "971d042bf79256a19f52ec127d78837051e438f0d05b788f98193f982c75debb",
+      "head": "ifAbsent",
+      "runtimeVerification": null
+    },
+    {
+      "target": {
+        "guideID": "manual-3d-model-workflow",
+        "versionLabel": "1.0",
+        "sourceOrigin": "github:visawestern/myCoder",
+        "sourceLocator": "myCoder/Sources/Storage/Resources/Catalog/agent_resource_catalog.json#manualReferences[id=manual-3d-model-workflow]",
+        "sourceRevision": "sha256:268be0bd5f974315f9c53aa387b07973819b8c872c9e4f88ffe85e031fef084f",
+        "bodySHA256": "0ac1f13c9dbe6d43571c17f27792563b7c49d7a374413aafa9f5f5acf48c03e5"
+      },
+      "editorialID": "A1F8F7B5-F900-5401-8374-DD2CFF3088C3",
+      "editorialSource": "myCoder/Sources/Storage/Resources/Catalog/versioned_manual_skill_reference_seed.json#editorialID=A1F8F7B5-F900-5401-8374-DD2CFF3088C3",
+      "reviewerDeclared": "OpenAI Dot (editorial review)",
+      "reviewedAt": 1798393260,
+      "text": "Пригодность статичной модели зависит от масштаба, осей, формата, нормалей, материалов и текстур. Повторный импорт в чистую сцену проверяет геометрию отдельно от готовности анимации.",
+      "noteSHA256": "3dbeea37574d171b7fccf0f0ce8b4f6f293b9a4bee277554c7c28c501266a1e9",
+      "head": "ifAbsent",
+      "runtimeVerification": null
+    },
+    {
+      "target": {
+        "guideID": "manual-3d-video-workflow",
+        "versionLabel": "1.0",
+        "sourceOrigin": "github:visawestern/myCoder",
+        "sourceLocator": "myCoder/Sources/Storage/Resources/Catalog/agent_resource_catalog.json#manualReferences[id=manual-3d-video-workflow]",
+        "sourceRevision": "sha256:3772b8477b1ae9b519dc2689117beed6cb9733f20a070dbce40dd699e5969611",
+        "bodySHA256": "c6e9245699636a3a2182e79077742a625d3bbdf9886a708606b5da8840a5d167"
+      },
+      "editorialID": "7C1C4BF3-75CA-5152-87AE-0C36DD5F65CA",
+      "editorialSource": "myCoder/Sources/Storage/Resources/Catalog/versioned_manual_skill_reference_seed.json#editorialID=7C1C4BF3-75CA-5152-87AE-0C36DD5F65CA",
+      "reviewerDeclared": "OpenAI Dot (editorial review)",
+      "reviewedAt": 1798393260,
+      "text": "Кадровые границы, движение и склейки сопоставляются с раскадровкой. Длительность, частота кадров и разрешение относятся к конечному экспорту. Корректная геометрия сама не доказывает готовность ролика.",
+      "noteSHA256": "161ce3a26bb65a1b9a0ccb729bf218788313c09e94f63fa70fbe716d70f7ba29",
+      "head": "ifAbsent",
+      "runtimeVerification": null
+    },
+    {
+      "target": {
+        "guideID": "manual-swift-architecture-planning",
+        "versionLabel": "1.0",
+        "sourceOrigin": "github:visawestern/myCoder",
+        "sourceLocator": "myCoder/Sources/Storage/Resources/Catalog/agent_resource_catalog.json#manualReferences[id=manual-swift-architecture-planning]",
+        "sourceRevision": "sha256:5b48be76db95279d0624d71e273a7086ecc5dac2f832d00ce13a5e851b3ab605",
+        "bodySHA256": "42de45b52d82c057b69a56dadf540ce3edae8b1cdef3ed7d474a906371a2a947"
+      },
+      "editorialID": "FAF04104-F037-5CB3-8CD2-27E2F14B1B1C",
+      "editorialSource": "myCoder/Sources/Storage/Resources/Catalog/versioned_manual_skill_reference_seed.json#editorialID=FAF04104-F037-5CB3-8CD2-27E2F14B1B1C",
+      "reviewerDeclared": "OpenAI Dot (editorial review)",
+      "reviewedAt": 1798393260,
+      "text": "Граф целей SwiftPM и владельцы состояния определяют границы правки. Контракт SQLite проверяется отдельно от связанного модуля и нативного UI. Успешная компиляция сама не подтверждает отрисовку.",
+      "noteSHA256": "bf09264a565be182cf74bfa9f81fe1e64202114016d49dbd0b7a611e0c1c6af4",
+      "head": "ifAbsent",
+      "runtimeVerification": null
+    },
+    {
+      "target": {
+        "guideID": "manual-rust-architecture-planning",
+        "versionLabel": "1.0",
+        "sourceOrigin": "github:visawestern/myCoder",
+        "sourceLocator": "myCoder/Sources/Storage/Resources/Catalog/agent_resource_catalog.json#manualReferences[id=manual-rust-architecture-planning]",
+        "sourceRevision": "sha256:30acebfb985886f6d46157f41841b5b2712947b473223424d1fe0f80a93b57fc",
+        "bodySHA256": "73f09512e8ef74ab551dbb1cb5f7a4637b059146c68af138048bc80224c2b7fc"
+      },
+      "editorialID": "BB1D4EEF-B2A6-5B0C-825E-5860F064ABD8",
+      "editorialSource": "myCoder/Sources/Storage/Resources/Catalog/versioned_manual_skill_reference_seed.json#editorialID=BB1D4EEF-B2A6-5B0C-825E-5860F064ABD8",
+      "reviewerDeclared": "OpenAI Dot (editorial review)",
+      "reviewedAt": 1798393260,
+      "text": "Границы crates, владелец конкурентной операции, отмена и отказ — отдельные части контракта. Замер одной нагрузки и числа потоков не переносится на другие сценарии.",
+      "noteSHA256": "be9ddd0582aabe930fdd823a6b88a77f64b45f0cdfa24c7e54295c66a222aa1c",
+      "head": "ifAbsent",
+      "runtimeVerification": null
+    },
+    {
+      "target": {
+        "guideID": "manual-react-architecture-planning",
+        "versionLabel": "1.0",
+        "sourceOrigin": "github:visawestern/myCoder",
+        "sourceLocator": "myCoder/Sources/Storage/Resources/Catalog/agent_resource_catalog.json#manualReferences[id=manual-react-architecture-planning]",
+        "sourceRevision": "sha256:812fb7cceb475be0528bdc81cfeef66f4ed4a57a77db7746db2eb21d9580c767",
+        "bodySHA256": "31c48ea51686632bdfd01e292a7fedb9f12fa59e2a19064ae8d51ad9a5c35e22"
+      },
+      "editorialID": "D79390B6-0EE5-544F-8D98-40720BF99796",
+      "editorialSource": "myCoder/Sources/Storage/Resources/Catalog/versioned_manual_skill_reference_seed.json#editorialID=D79390B6-0EE5-544F-8D98-40720BF99796",
+      "reviewerDeclared": "OpenAI Dot (editorial review)",
+      "reviewedAt": 1798393260,
+      "text": "Состояния загрузки, пустого результата, успеха и ошибки наблюдаются отдельно при одинаковых входах. Корректное преобразование данных не доказывает готовность смонтированного React-компонента.",
+      "noteSHA256": "5e9ce944181d21f92ac2c2ec981954afc3cf692c9c2156298e8859e9dac06c61",
+      "head": "ifAbsent",
+      "runtimeVerification": null
+    },
+    {
+      "target": {
+        "guideID": "manual-static-html-source-reading",
+        "versionLabel": "1.0",
+        "sourceOrigin": "github:visawestern/myCoder",
+        "sourceLocator": "myCoder/Sources/Storage/Resources/Catalog/agent_resource_catalog.json#manualReferences[id=manual-static-html-source-reading]",
+        "sourceRevision": "sha256:b88c8d200f3135235ebbc02a147e4da3ab27729ac8647423e024f72748a91944",
+        "bodySHA256": "c8da3529dd76305b02fa0979396ad9ee7d00a1b7a78364bec20c5c8814388a77"
+      },
+      "editorialID": "B992BCAD-4625-5CFC-8A37-7BA4D5D76961",
+      "editorialSource": "myCoder/Sources/Storage/Resources/Catalog/versioned_manual_skill_reference_seed.json#editorialID=B992BCAD-4625-5CFC-8A37-7BA4D5D76961",
+      "reviewerDeclared": "OpenAI Dot (editorial review)",
+      "reviewedAt": 1798393260,
+      "text": "Наличие строки в локальном HTML не доказывает её видимость. Скрытый элемент и данные, доступные после JavaScript, отличны от результата статического чтения. Отсутствие данных остаётся неизвестным.",
+      "noteSHA256": "cba1c59c7701d36ecfa0d4e800f8029b506382161a0b0fcb3f9df6d4fff81f68",
+      "head": "ifAbsent",
+      "runtimeVerification": null
+    },
+    {
+      "target": {
+        "guideID": "manual-swift-architecture-planning",
+        "versionLabel": "1.1",
+        "sourceOrigin": "github:visawestern/myCoder",
+        "sourceLocator": "myCoder/Sources/Storage/Resources/Catalog/agent_resource_catalog.json#manualReferences[id=manual-swift-architecture-planning]",
+        "sourceRevision": "sha256:7305a03c3ba979ec1df544b4a09fd9cfccceb6f2941462fbe757e132700b827c",
+        "bodySHA256": "1374fb3fef356f0d0502f867961b4a5b5871172243e43d8a3bc1863cf5ffc331"
+      },
+      "editorialID": "018DEDCE-6CD3-5A6C-8B08-7757EC007C2F",
+      "editorialSource": "myCoder/Sources/Storage/Resources/Catalog/versioned_manual_skill_reference_seed.json#editorialID=018DEDCE-6CD3-5A6C-8B08-7757EC007C2F",
+      "reviewerDeclared": "OpenAI Dot (editorial review)",
+      "reviewedAt": 1798393260,
+      "text": "Swift tools 6.0 и macOS 26.0 — декларации примера myCoder, не подтверждённый диапазон. Контракт SQLite, граф целей, сборка модуля и состояние нативного окна требуют отдельных доказательств.",
+      "noteSHA256": "0e1d1f5105f876e326432756b383f82f451dda197093c04891344521313e3376",
+      "head": "ifAbsent",
+      "runtimeVerification": null
+    },
+    {
+      "target": {
+        "guideID": "manual-swiftui-macos-line-wrapping",
+        "versionLabel": "1.0",
+        "sourceOrigin": "github:visawestern/myCoder",
+        "sourceLocator": "myCoder/Sources/Storage/Resources/Catalog/agent_resource_catalog.json#manualReferences[id=manual-swiftui-macos-line-wrapping]",
+        "sourceRevision": "sha256:4e4387ca98910b3f8f65792af54232cdda3e787b387266f64b58b684d6c55c2c",
+        "bodySHA256": "afbbcf367b5edcb4ca7d819d5b6409e2a9e6417bc5d8ac6890b106a94bffc622"
+      },
+      "editorialID": "C1119FF6-A3AA-5D62-8B76-0C725DB48791",
+      "editorialSource": "myCoder/Sources/Storage/Resources/Catalog/versioned_manual_skill_reference_seed.json#editorialID=C1119FF6-A3AA-5D62-8B76-0C725DB48791",
+      "reviewerDeclared": "OpenAI Dot (editorial review)",
+      "reviewedAt": 1798393260,
+      "text": "При ширинах 280 и 620 pt отдельно сравниваются буквальный текст, высота длинной строки и восстановление геометрии. Измерение высоты не доказывает каждый глиф или совместимость с другой ОС.",
+      "noteSHA256": "5d5567d9edb1386f367269c759227bafd93566eb22124b8f5db9afd26710bae0",
+      "head": "ifAbsent",
+      "runtimeVerification": null
+    }
+  ]
+}
