@@ -71,6 +71,14 @@ package enum PointSkillRecommendationProjection {
             promptDigest = PointRequestSnapshot.digest(prompt)
         }
 
+        /// - Input: the exact current visible request text.
+        /// - Output: true when the original captured request digest matches.
+        /// - What: compare the supplied bytes; does not recover or classify historical text.
+        /// - Dependencies: the existing point request digest.
+        package func matchesPrompt(_ prompt: String) -> Bool {
+            PointRequestSnapshot.digest(prompt).utf8.elementsEqual(promptDigest.utf8)
+        }
+
         package static func == (lhs: Self, rhs: Self) -> Bool {
             lhs.requestID.utf8.elementsEqual(rhs.requestID.utf8)
                 && lhs.userID.utf8.elementsEqual(rhs.userID.utf8)
