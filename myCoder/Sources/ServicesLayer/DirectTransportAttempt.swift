@@ -27,6 +27,7 @@ struct DirectTransportAttempt {
     var onSilenceCard: (@MainActor (String) -> Void)?
     var authorizeDispatch: DirectRequestDispatch.Authorization?
     var reportDispatch: (@Sendable (ContinuousClock.Instant) -> Void)?
+    var usageRecorder: DirectAttemptUsageRecorder?
 
     /// - Input: операция транспорта, передающая промежуточные события.
     /// - Output: один отменяемый поток с единственным финалом.
@@ -116,6 +117,7 @@ struct DirectTransportAttempt {
                 },
                 onOutputLimitWarning: { continuation.yield(.outputLimitWarning) },
                 authorizeDispatch: authorizeDispatch,
+                usageRecorder: usageRecorder,
                 onDispatchStarted: onDispatchStarted,
                 onUpdate: { update in
                     continuation.yield(.text(update.content))
@@ -150,6 +152,7 @@ struct DirectTransportAttempt {
                     quotaGate: quotaGate,
                     onQuotaWait: { message in continuation.yield(.notice(message)) },
                     authorizeDispatch: authorizeDispatch,
+                    usageRecorder: usageRecorder,
                     onDispatchStarted: onDispatchStarted)
             }
             var textOnly = rejectedTools.withLock { $0 }

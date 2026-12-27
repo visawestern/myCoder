@@ -182,6 +182,7 @@ package enum DirectChatStreamer {
         onConsole: (@MainActor (String) -> Void)? = nil,
         onOutputLimitWarning: (@MainActor () -> Void)? = nil,
         authorizeDispatch: DirectRequestDispatch.Authorization? = nil,
+        usageRecorder: DirectAttemptUsageRecorder? = nil,
         onDispatchStarted: (@Sendable () -> Void)? = nil,
         onUpdate: @escaping @MainActor (DirectChatStreamUpdate) -> Void
     ) async throws -> DirectChatResult {
@@ -287,13 +288,14 @@ package enum DirectChatStreamer {
             // сделанное до этой попытки (например, по карточке, пока сокет уже
             // оборвался и шла пауза), устарело: свежий поток оно не рвёт.
             _ = reconnectSignal?.consume()
-            let box = StreamAttemptBox(now: silenceClock.now)
+            let box = StreamAttemptBox(now: silenceClock.now, recordUsageEvents: usageRecorder != nil)
             let attemptContextBytes = currentMessages.reduce(0) { $0 + $1.content.utf8.count }
             let input = StreamAttemptInput(
                 session: activeSession, request: request, contextBytes: attemptContextBytes,
                 baseContent: combinedContent, baseReasoning: combinedReasoning,
                 baseUsage: combinedUsage, updateInterval: updateInterval,
-                authorizeDispatch: authorizeDispatch, onDispatchStarted: onDispatchStarted)
+                authorizeDispatch: authorizeDispatch, onDispatchStarted: onDispatchStarted,
+                usageRecorder: usageRecorder)
             let watch = StreamSilenceWatch(
                 minutes: silenceMinutes, clock: silenceClock, reconnectSignal: reconnectSignal,
                 onSilence: onSilence, onSilenceCard: onSilenceCard)

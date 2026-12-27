@@ -16,6 +16,7 @@ struct StreamAttemptInput {
     let updateInterval: TimeInterval
     let authorizeDispatch: DirectRequestDispatch.Authorization?
     let onDispatchStarted: (@Sendable () -> Void)?
+    var usageRecorder: DirectAttemptUsageRecorder?
 }
 
 /// Настройки сторожа тишины одного запроса (книга, п. 1.3): порог карточки,
@@ -114,6 +115,13 @@ extension DirectChatStreamer {
     ) async throws {
         try await DirectRequestDispatch.check(input.authorizeDispatch)
         input.onDispatchStarted?()
+        let startedAt = input.usageRecorder.map { _ in Date() }
+        var readCompletedNormally = false
+        defer {
+            if let recorder = input.usageRecorder, let startedAt {
+                recorder.finishStream(startedAt: startedAt, box: box, readCompletedNormally: readCompletedNormally)
+            }
+        }
         let (bytes, response) = try await input.session.bytes(for: input.request)
         guard let http = response as? HTTPURLResponse else {
             throw DirectChatError.transport("No response from \(input.request.url?.absoluteString ?? "")")
@@ -131,9 +139,11 @@ extension DirectChatStreamer {
                 text += "\n\(ModelRotationLogic.retryAfterMarker) \(reset)]"
             }
             box.recordHTTPFailure(StreamHTTPFailure(status: http.statusCode, body: text))
+            readCompletedNormally = true
             return
         }
         try await readStream(bytes: bytes, box: box, input: input, onUpdate: onUpdate)
+        readCompletedNormally = true
     }
 
     /// Читает SSE-строки одного сетевого запроса и складывает их в `box`.

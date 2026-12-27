@@ -14,6 +14,7 @@ package final class RotatingChatTransport: ChatTransport {
     private let currentTargets: (@MainActor () -> [RotationTarget])?
     private let authorizeTarget: (@MainActor @Sendable (RotationTarget) throws -> Void)?
     private let onProviderHealth: (@MainActor @Sendable (ProviderHealthReport) -> Void)?
+    private let usageRecorder: DirectAttemptUsageRecorder?
     private let session: URLSession?
     private let retryNow: RetryNowSignal?
     /// Часы тишины стрима (книга, п. 1.3): порог карточки и её действия.
@@ -52,6 +53,7 @@ package final class RotatingChatTransport: ChatTransport {
                  currentTargets: (@MainActor () -> [RotationTarget])? = nil,
                  authorizeTarget: (@MainActor @Sendable (RotationTarget) throws -> Void)? = nil,
                  onProviderHealth: (@MainActor @Sendable (ProviderHealthReport) -> Void)? = nil,
+                 usageRecorder: DirectAttemptUsageRecorder? = nil,
                  session: URLSession? = nil,
                  retryNow: RetryNowSignal? = nil,
                  consoleSessionID: String? = nil,
@@ -72,6 +74,7 @@ package final class RotatingChatTransport: ChatTransport {
         self.currentTargets = currentTargets
         self.authorizeTarget = authorizeTarget
         self.onProviderHealth = onProviderHealth
+        self.usageRecorder = usageRecorder
         self.session = session
         self.retryNow = retryNow
         self.consoleSessionID = consoleSessionID
@@ -187,6 +190,7 @@ package final class RotatingChatTransport: ChatTransport {
                 attempt.authorizeDispatch = { try authorizeTarget(target) }
             }
             attempt.reportDispatch = { instant in dispatch.withLock { $0 = instant } }
+            attempt.usageRecorder = usageRecorder
             let result = try await attempt.send(request, to: continuation)
             if !Task.isCancelled, let dispatchedAt = dispatch.withLock({ $0 }) {
                 let state = result.reportedProviderError.map {

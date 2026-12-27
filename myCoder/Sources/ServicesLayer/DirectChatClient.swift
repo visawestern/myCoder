@@ -258,6 +258,7 @@ package enum DirectChatClient {
                     onQuotaWait: ((String) -> Void)? = nil,
                     maxWaitSeconds: Int = 60,
                     authorizeDispatch: DirectRequestDispatch.Authorization? = nil,
+                    usageRecorder: DirectAttemptUsageRecorder? = nil,
                     onDispatchStarted: (@Sendable () -> Void)? = nil) async throws -> DirectChatResult {
         try await DirectRequestDispatch.check(authorizeDispatch)
         let url = DirectRequestDispatch.completionURL(baseURL)
@@ -292,6 +293,13 @@ package enum DirectChatClient {
         }
         try await DirectRequestDispatch.check(authorizeDispatch)
         onDispatchStarted?()
+        let startedAt = usageRecorder.map { _ in Date() }
+        var responseBody: String?
+        defer {
+            if let usageRecorder, let startedAt {
+                usageRecorder.finishCompletion(startedAt: startedAt, responseBody: responseBody)
+            }
+        }
         guard let (status, respData) = await transport.post(url: url, headers: headers, body: data) else {
             throw DirectChatError.transport("No response from \(url)")
         }
@@ -314,6 +322,7 @@ package enum DirectChatClient {
             )
         }
         let rawBody = String(data: respData, encoding: .utf8) ?? ""
+        if usageRecorder != nil { responseBody = rawBody }
         return DirectChatResult(content: result.content,
                                 reasoning: result.reasoning,
                                 usage: result.usage,

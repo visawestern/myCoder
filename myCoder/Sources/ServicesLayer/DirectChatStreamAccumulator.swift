@@ -7,7 +7,11 @@ import MyCoderCore
 /// parsing can be tested without a server.
 package struct DirectChatStreamAccumulator: Sendable {
 
-    package init() {}
+    package init(recordUsageEvents: Bool = false) {
+        self.recordUsageEvents = recordUsageEvents
+    }
+
+    private let recordUsageEvents: Bool
     package private(set) var content = ""
     package private(set) var reasoning = ""
     package private(set) var usage: UsageCapture?
@@ -20,6 +24,9 @@ package struct DirectChatStreamAccumulator: Sendable {
     package private(set) var rawText = ""
     /// Raw `data:` payloads in arrival order (debug "Сырой ответ" button).
     package private(set) var rawEvents: [String] = []
+    /// An early usage report must remain available after a long answer
+    /// without rescanning every token on exit.
+    private(set) var usageEventIndexes: [Int] = []
     /// Последний непустой `finish_reason` провайдера (`length` = обрыв
     /// лимитом вывода). Более поздний чанк с `null` его не стирает.
     package private(set) var finishReason: String?
@@ -107,6 +114,10 @@ package struct DirectChatStreamAccumulator: Sendable {
         }
         // A frame can contain both its final text and the stop reason.
         if terminalInThisFrame { terminalFollowsAnswer = true }
+        if recordUsageEvents && chunk.usage?.recordedCacheUsage.hasReportedValue == true {
+            if usageEventIndexes.count == RecordedAPIAttempt.reportLimit { usageEventIndexes.removeFirst() }
+            usageEventIndexes.append(rawEvents.count - 1)
+        }
         if applyUsage(from: chunk, contextBytes: contextBytes) { changed = true }
         return changed ? snapshot(changed: true) : nil
     }

@@ -24,7 +24,7 @@ package struct StreamHTTPFailure: Sendable {
 /// байта». Отсчёт идёт с момента создания бокса, то есть и до заголовков ответа.
 package final class StreamAttemptBox: Sendable {
     private struct State {
-        var accumulator = DirectChatStreamAccumulator()
+        var accumulator: DirectChatStreamAccumulator
         var activity: Date
         var progress: Date
         var prompted = false
@@ -44,10 +44,11 @@ package final class StreamAttemptBox: Sendable {
     /// - Output: бокс с часами, запущенными с текущего момента.
     /// - What: начинает отсчёт тишины с начала запроса.
     /// - Dependencies: `Mutex`.
-    init(now: @escaping @Sendable () -> Date = { Date() }) {
+    init(now: @escaping @Sendable () -> Date = { Date() }, recordUsageEvents: Bool = false) {
         let start = now()
         self.now = now
-        self.state = Mutex(State(activity: start, progress: start))
+        self.state = Mutex(State(accumulator: DirectChatStreamAccumulator(recordUsageEvents: recordUsageEvents),
+                                 activity: start, progress: start))
     }
 
     /// Принять строку; любая строка (включая `: ping`) = признак жизни сокета,
@@ -172,6 +173,18 @@ package final class StreamAttemptBox: Sendable {
     /// - Dependencies: `Mutex`.
     var sawDataLine: Bool {
         state.withLock { $0.accumulator.sawDataLine }
+    }
+
+    /// - Input: this completed HTTP read only.
+    /// - Output: its plain JSON or recent usage frames at their original positions.
+    /// - What: defer parsing until outside the lock and keep each dispatch separate.
+    /// - Dependencies: DirectChatStreamAccumulator's bounded usage index.
+    var usageFrames: (plain: String?, events: [(number: Int, payload: String)]) {
+        state.withLock { state in
+            let stream = state.accumulator
+            guard stream.sawDataLine else { return (stream.rawText, []) }
+            return (nil, stream.usageEventIndexes.map { ($0 + 1, stream.rawEvents[$0]) })
+        }
     }
 
     /// - Input: нет.
