@@ -40,6 +40,10 @@ package struct VersionedSkillReferenceTarget: Equatable, Sendable {
             && lhs.bodySHA256.utf8.elementsEqual(rhs.bodySHA256.utf8)
     }
 
+    /// - Input: Resolved edition database identifier.
+    /// - Output: Copy of the target preserving all other declared identity fields.
+    /// - What: Substitutes the stored edition identifier without changing source or body digest.
+    /// - Dependencies: VersionedSkillReferenceTarget value initializer.
     func resolved(editionID: Int64) -> Self {
         .init(editionID: editionID, guideID: guideID, versionLabel: versionLabel,
               sourceOrigin: sourceOrigin, sourceLocator: sourceLocator, sourceRevision: sourceRevision,
@@ -140,17 +144,29 @@ package enum VersionedSkillReferenceError: Error, Equatable {
 /// Shared structural boundary. Approval comes from a separately reviewed
 /// editorial input; a hash and these plain-text checks never establish it.
 package enum VersionedSkillReferenceValidation {
+    /// - Input: Candidate reference text and maximum byte count.
+    /// - Output: True only if exact text satisfies existing identifier and redaction checks.
+    /// - What: Rejects malformed, illegal or redaction-altered text; does not certify editorial approval.
+    /// - Dependencies: VersionedSkillCatalogIdentity, Foundation character sets and SecretRedactor.
     private static func safeField(_ text: String, maximum: Int) -> Bool {
         VersionedSkillCatalogIdentity.validIdentifier(text, maxBytes: maximum)
             && !text.unicodeScalars.contains(where: { CharacterSet.illegalCharacters.contains($0) })
             && text.utf8.elementsEqual(SecretRedactor.redact(text).utf8)
     }
 
+    /// - Input: Claimed editorial source string.
+    /// - Output: True for a bounded supported source origin or locator.
+    /// - What: Checks representation, not reviewer or source authenticity.
+    /// - Dependencies: safeField, safeSourceOrigin and safeSourceLocator.
     package static func validEditorialSource(_ text: String) -> Bool {
         safeField(text, maximum: VersionedSkillCatalogLimits.sourceBytes)
             && (safeSourceOrigin(text) || safeSourceLocator(text))
     }
 
+    /// - Input: Declared reviewer string.
+    /// - Output: True for bounded exact structurally valid nonsecret text.
+    /// - What: Checks display representation, not reviewer identity or approval.
+    /// - Dependencies: safeField and catalogue identity byte limit.
     package static func validReviewer(_ text: String) -> Bool {
         safeField(text, maximum: VersionedSkillCatalogLimits.identityBytes)
     }
@@ -173,6 +189,10 @@ package enum VersionedSkillReferenceValidation {
     }
 
     /// An exact reviewed source namespace or credential-free HTTP(S) locator.
+    /// - Input: Declared source origin.
+    /// - Output: True for supported namespace or credential-free HTTP(S) origin.
+    /// - What: Checks exact origin form without contacting or authenticating the source.
+    /// - Dependencies: safeField, catalogue source limits and safeHTTPSource.
     static func safeSourceOrigin(_ origin: String) -> Bool {
         guard safeField(origin, maximum: VersionedSkillCatalogLimits.sourceBytes), !origin.hasPrefix("/"),
               !origin.contains("@"), !origin.contains("?"), !origin.contains("#") else { return false }
@@ -189,6 +209,10 @@ package enum VersionedSkillReferenceValidation {
     }
 
     /// Repository-relative source paths may contain an exact local record anchor.
+    /// - Input: Declared source locator.
+    /// - Output: True for supported relative locator or credential-free HTTP(S) locator.
+    /// - What: Checks shape and local record anchor without navigation.
+    /// - Dependencies: safeField, URLComponents and safeHTTPSource.
     static func safeSourceLocator(_ locator: String) -> Bool {
         guard safeField(locator, maximum: VersionedSkillCatalogLimits.sourceBytes), !locator.hasPrefix("/"),
               !locator.contains("@"), !locator.contains("?") else { return false }
@@ -200,6 +224,10 @@ package enum VersionedSkillReferenceValidation {
         return true
     }
 
+    /// - Input: Candidate HTTP(S) source string.
+    /// - Output: True for a parsed host without embedded credentials, query or fragment.
+    /// - What: Validates URL structure; performs no network access.
+    /// - Dependencies: Foundation URLComponents.
     private static func safeHTTPSource(_ value: String) -> Bool {
         guard let parsed = URLComponents(string: value), let scheme = parsed.scheme,
               ["http", "https"].contains(scheme.lowercased()), parsed.host != nil,

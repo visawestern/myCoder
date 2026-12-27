@@ -46,6 +46,8 @@ package final class AppEnvironment: Observable {
     nonisolated package let drafts: ChatDraftWriter
     /// Архив промптов: импорт и отбор фрагментов для ходов.
     nonisolated package let promptArchive: PromptArchiveService
+    /// Reviewed local library provisioning belongs to the injected workspace services.
+    nonisolated package let skillLibraryProvisioner: VersionedManualSkillSeedProvisioner
     package let workspaceActivity: WorkspaceChatActivity
     package let chatScrollBridge: ChatScrollBridge
 
@@ -108,6 +110,7 @@ package final class AppEnvironment: Observable {
         let workspace = workspaceServices ?? WorkspaceSharedServices()
         drafts = workspace.drafts
         promptArchive = workspace.promptArchive
+        skillLibraryProvisioner = workspace.skillLibraryProvisioner
         workspaceActivity = workspace.activity
         chatScrollBridge = workspaceServices == nil ? .shared : .workspace()
         let account = providerAccount ?? AppProviderAccountScope(defaults: internalModelDefaults)

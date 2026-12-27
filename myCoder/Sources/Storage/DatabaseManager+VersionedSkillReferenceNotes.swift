@@ -236,12 +236,20 @@ extension DatabaseManager {
             && VersionedSkillCatalogIdentity.digest(bytes).utf8.elementsEqual(digest.utf8)
     }
 
+    /// - Input: Resolved edition ID and validated editorial note input.
+    /// - Output: Ordered SQL bindings corresponding to immutable note identity and bytes.
+    /// - What: Preserves exact UTF-8 content and editorial facts for insert or idempotence comparison.
+    /// - Dependencies: SQLite Binding/Blob and reference note input.
     private static func referenceNoteBindings(_ editionID: Int64, _ value: VersionedSkillReferenceNoteInput) -> [Binding?] {
         [editionID, value.target.bodySHA256, value.editorialID.uuidString, value.editorialSource,
          value.reviewerDeclared, value.reviewedAt.timeIntervalSince1970, value.noteSHA256,
          Blob(bytes: Array(value.text.utf8))]
     }
 
+    /// - Input: SQLite connection, resolved edition ID and validated note input.
+    /// - Output: Stored note ID for an exact row, or nil; database failures throw.
+    /// - What: Compares every immutable declared field and note bytes, not a partial identifier match.
+    /// - Dependencies: Typed SQL scalar and referenceNoteBindings.
     private static func exactReviewedReferenceNoteID(_ db: Connection, _ editionID: Int64,
                                                       _ value: VersionedSkillReferenceNoteInput) throws -> Int64? {
         try db.scalar("""
@@ -254,6 +262,10 @@ extension DatabaseManager {
 
     /// Verify the one explicitly chosen existing note before changing a head.
     /// A corrupt note can be withdrawn, but cannot be newly selected.
+    /// - Input: Connection, exact resolved target, note ID, startup generation and catalogue revision.
+    /// - Output: True only when the bounded selected note decodes for that exact target.
+    /// - What: Checks existing note before a head selection; no imported body retrieval or approval inference.
+    /// - Dependencies: Bounded SQLite projection, shared note decoder and generation receipt.
     private static func validReferenceNoteForSelection(_ db: Connection, target: VersionedSkillReferenceTarget,
         noteID: Int64, generation: DatabaseStartupReadReceipt, revision: Int64) throws -> Bool {
         guard let editionID = target.editionID else { return false }
@@ -275,6 +287,10 @@ extension DatabaseManager {
         return decodeReviewedReferenceNote(row, target: target, generation: generation, revision: revision) != nil
     }
 
+    /// - Input: Connection, edition ID, note ID and body digest.
+    /// - Output: True if the exact owning note row exists; database errors throw.
+    /// - What: Checks the pointer target identity without interpreting note content.
+    /// - Dependencies: SQLite scalar query with binary digest matching.
     private static func exactReferenceNoteOwner(_ db: Connection, editionID: Int64,
                                                 noteID: Int64, digest: String) throws -> Bool {
         try db.scalar("""
@@ -283,6 +299,10 @@ extension DatabaseManager {
             """, editionID, noteID, digest) as? Int64 == 1
     }
 
+    /// - Input: Connection, edition ID and its exact body digest.
+    /// - Output: Current note ID or nil; ambiguous or inconsistent pointers throw.
+    /// - What: Reads and validates the one existing head without changing it.
+    /// - Dependencies: Bounded SQLite rows and exactReferenceNoteOwner.
     private static func currentReferenceHead(_ db: Connection, editionID: Int64, digest: String) throws -> Int64? {
         let rows = try SQLiteSafeQuery.rows(db.prepare("""
             SELECT note_id FROM main.versioned_skill_reference_head WHERE edition_id=? LIMIT 2
@@ -313,6 +333,10 @@ extension DatabaseManager {
         guard db.changes == 1 else { throw VersionedSkillReferenceError.headConflict }
     }
 
+    /// - Input: Connection inside the caller's SQLite operation.
+    /// - Output: Nonnegative stored catalog revision, or a thrown error.
+    /// - What: Reads the existing revision fact rather than generating a revision token.
+    /// - Dependencies: SQLite singleton revision row.
     private static func referenceCatalogRevision(_ db: Connection) throws -> Int64 {
         guard let revision = try db.scalar("SELECT revision FROM main.versioned_skill_catalog_revision WHERE id=1") as? Int64,
               revision >= 0 else { throw VersionedSkillReferenceError.writeFailed }
@@ -340,6 +364,10 @@ extension DatabaseManager {
                      noteSHA256: digest, generation: generation, catalogRevision: revision)
     }
 
+    /// - Input: One projected SQLite binding.
+    /// - Output: Exact valid UTF-8 decoded text, otherwise nil.
+    /// - What: Rejects non-BLOB or invalid UTF-8 without repair or normalization.
+    /// - Dependencies: SQLite Blob and Swift UTF-8 decoder.
     private static func strictReferenceText(_ value: Binding?) -> String? {
         guard let blob = value as? Blob, let text = String(bytes: blob.bytes, encoding: .utf8),
               text.utf8.elementsEqual(blob.bytes) else { return nil }

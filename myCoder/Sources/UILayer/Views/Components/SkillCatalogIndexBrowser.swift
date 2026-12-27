@@ -2,24 +2,6 @@ import Foundation
 import Observation
 import MyCoderStorage
 
-struct SkillCatalogSearchDraft: Equatable {
-    var text = ""
-    var category = ""
-    var tag = ""
-    var stack = ""
-    var version = ""
-
-    var query: VersionedSkillSearchQuery? {
-        .init(text: text, category: category.isEmpty ? nil : category,
-              tag: tag.isEmpty ? nil : tag, stack: stack.isEmpty ? nil : stack,
-              versionLabel: version.isEmpty ? nil : version, includeReferenceOnly: true, limit: 24)
-    }
-}
-
-enum SkillCatalogIndexReadStatus: Equatable {
-    case idle, loading, ready, unavailable
-}
-
 /// Only one metadata page, one history page and at most two explicitly
 /// disclosed immutable bodies are kept. All late replies are owner rejected.
 @MainActor @Observable
@@ -105,7 +87,10 @@ final class SkillCatalogIndexBrowser {
     /// - Dependencies: VersionedSkillSearchQuery.
     func search() {
         cancelPage()
-        guard let query = draft.query else { pageStatus = .unavailable; return }
+        guard let query = draft.query else {
+            pageStatus = .unavailable
+            return
+        }
         loadPage(query, at: nil)
     }
 
@@ -133,7 +118,10 @@ final class SkillCatalogIndexBrowser {
     /// - Dependencies: DatabaseManager.listVersionedSkillEditions.
     func toggleHistory(_ id: Int64, presented: UUID) {
         guard presented == pageRevision, let found = page?.hits.first(where: { $0.editionID == id }) else { return }
-        if historyGuideID?.utf8.elementsEqual(found.guideID.utf8) == true { cancelHistory(); return }
+        if historyGuideID?.utf8.elementsEqual(found.guideID.utf8) == true {
+            cancelHistory()
+            return
+        }
         cancelHistory()
         historyGuideID = found.guideID
         loadHistory(guideID: found.guideID, before: nil)
@@ -196,7 +184,10 @@ final class SkillCatalogIndexBrowser {
     /// - Dependencies: DatabaseManager.readVersionedSkillEditionBody.
     func togglePreview(_ id: Int64, inHistory: Bool, presented: UUID) {
         guard let hit = hit(id, inHistory: inHistory, presented: presented), hit.bodySHA256 != nil else { return }
-        if previewIDs == [id] && previewInHistory == inHistory { cancelBody(); return }
+        if previewIDs == [id] && previewInHistory == inHistory {
+            cancelBody()
+            return
+        }
         loadBodies([hit], listRevision: presented, inHistory: inHistory)
     }
 
@@ -253,12 +244,15 @@ final class SkillCatalogIndexBrowser {
         self.cursor = cursor
         pageRevision = UUID()
         let revision = pageRevision
-        guard let generation = database.startupReadReceipt else { pageStatus = .unavailable; return }
+        guard let generation = database.startupReadReceipt else {
+            pageStatus = .unavailable
+            return
+        }
         pageStatus = .loading
         let source = database
         pageTask = Task { [weak self] in
             let work = Task.detached(priority: .userInitiated) {
-                try? source.searchVersionedSkills(query, cursor: cursor, expectedGeneration: generation)
+                try? source.searchVersionedSkills(query, cursor: cursor, expectedGeneration: generation) // best-effort: failed exact metadata read becomes unavailable.
             }
             let result = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
             guard let self, !Task.isCancelled, self.pageRevision == revision else { return }
@@ -266,7 +260,8 @@ final class SkillCatalogIndexBrowser {
             guard source.startupReadReceipt == generation, let result, result.generation == generation,
                   result.query == query, self.draft.query == query,
                   expectedCatalogRevision == nil || result.catalogRevision == expectedCatalogRevision else {
-                self.pageStatus = .unavailable; return
+                self.pageStatus = .unavailable
+                return
             }
             self.storedPage = result
             self.pageStatus = .ready
@@ -286,13 +281,16 @@ final class SkillCatalogIndexBrowser {
         historyCursor = before
         historyRevision = UUID()
         let revision = historyRevision, headRevision = pageRevision
-        guard let page else { historyStatus = .unavailable; return }
+        guard let page else {
+            historyStatus = .unavailable
+            return
+        }
         let generation = page.generation, catalogRevision = page.catalogRevision
         historyStatus = .loading
         let source = database
         historyTask = Task { [weak self] in
             let work = Task.detached(priority: .userInitiated) {
-                try? source.listVersionedSkillEditions(guideID: guideID, cursor: before,
+                try? source.listVersionedSkillEditions(guideID: guideID, cursor: before, // best-effort: failed exact history read becomes unavailable.
                     limit: 20, expectedGeneration: generation)
             }
             let result = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
@@ -303,7 +301,8 @@ final class SkillCatalogIndexBrowser {
                   let result, result.generation == generation, result.catalogRevision == catalogRevision,
                   result.guideID.utf8.elementsEqual(guideID.utf8),
                   self.historyGuideID?.utf8.elementsEqual(guideID.utf8) == true else {
-                self.historyStatus = .unavailable; return
+                self.historyStatus = .unavailable
+                return
             }
             self.storedHistory = result
             self.historyStatus = .ready
@@ -322,12 +321,15 @@ final class SkillCatalogIndexBrowser {
         storedExactEdition = nil
         historyRevision = UUID()
         let revision = historyRevision, headRevision = pageRevision
-        guard let page else { historyStatus = .unavailable; return }
+        guard let page else {
+            historyStatus = .unavailable
+            return
+        }
         let generation = page.generation, catalogRevision = page.catalogRevision, source = database
         historyStatus = .loading
         historyTask = Task { [weak self] in
             let work = Task.detached(priority: .userInitiated) {
-                try? source.readVersionedSkillEdition(guideID: guideID, versionLabel: versionLabel,
+                try? source.readVersionedSkillEdition(guideID: guideID, versionLabel: versionLabel, // best-effort: failed exact edition lookup becomes unavailable.
                                                      expectedGeneration: generation)
             }
             let result = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
@@ -340,7 +342,8 @@ final class SkillCatalogIndexBrowser {
                   result.edition.versionLabel.utf8.elementsEqual(versionLabel.utf8),
                   self.historyGuideID?.utf8.elementsEqual(guideID.utf8) == true,
                   self.historyVersionDraft.utf8.elementsEqual(versionLabel.utf8) else {
-                self.historyStatus = .unavailable; return
+                self.historyStatus = .unavailable
+                return
             }
             self.storedExactEdition = result
             self.historyStatus = .ready
@@ -364,7 +367,7 @@ final class SkillCatalogIndexBrowser {
                 var output: [VersionedSkillEditionBody] = []
                 for hit in hits {
                     guard !Task.isCancelled, let digest = hit.bodySHA256,
-                          let body = try? source.readVersionedSkillEditionBody(guideID: hit.guideID,
+                          let body = try? source.readVersionedSkillEditionBody(guideID: hit.guideID, // best-effort: failed exact digest read yields no body.
                               editionID: hit.editionID, expectedDigest: digest, expectedGeneration: generation),
                           body.generation == generation, body.catalogRevision == catalogRevision,
                           body.edition.editionID == hit.editionID,
@@ -380,12 +383,19 @@ final class SkillCatalogIndexBrowser {
             self.bodyTask = nil
             guard self.page?.generation == generation, self.page?.catalogRevision == catalogRevision,
                   (!inHistory || self.historyRevision == listRevision),
-                  let result else { self.bodyStatus = .unavailable; return }
+                  let result else {
+                self.bodyStatus = .unavailable
+                return
+            }
             self.storedBodies = result
             self.bodyStatus = .ready
         }
     }
 
+    /// - Input: currently retained local preview tasks and body state.
+    /// - Output: no disclosed body, prior preview revision or pending local body read.
+    /// - What: revokes the preview receipt and clears only its presentation state.
+    /// - Dependencies: body task cancellation and a fresh revision UUID.
     private func cancelBody() {
         bodyTask?.cancel()
         bodyTask = nil
@@ -396,6 +406,10 @@ final class SkillCatalogIndexBrowser {
         storedBodies = []
     }
 
+    /// - Input: currently retained guide history, comparison and preview state.
+    /// - Output: no guide history, stale selections or retained preview authority.
+    /// - What: invalidates history delivery before revoking its dependent body disclosure.
+    /// - Dependencies: history task cancellation, revision UUID and cancelBody().
     private func cancelHistory() {
         historyTask?.cancel()
         historyTask = nil
@@ -411,6 +425,10 @@ final class SkillCatalogIndexBrowser {
         cancelBody()
     }
 
+    /// - Input: currently retained metadata page and its dependent history state.
+    /// - Output: empty page state and no previous page action authority.
+    /// - What: revokes the page revision, cursors, history and body presentation.
+    /// - Dependencies: page task cancellation, revision UUID and cancelHistory().
     private func cancelPage() {
         pageTask?.cancel()
         pageTask = nil

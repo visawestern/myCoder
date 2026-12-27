@@ -8,6 +8,8 @@ import MyCoderStorage
 @MainActor
 package final class WorkspaceSharedServices {
     package let activity = WorkspaceChatActivity()
+    // Passive local library initialization is shared by sibling windows only.
+    package let skillLibraryProvisioner = VersionedManualSkillSeedProvisioner()
     let drafts = ChatDraftWriter()
     let promptArchive = PromptArchiveService()
     let lsp = LSPManager()

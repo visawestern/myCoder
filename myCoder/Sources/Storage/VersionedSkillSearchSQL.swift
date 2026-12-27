@@ -66,7 +66,10 @@ enum VersionedSkillSearchSQL {
         return clauses
     }
 
-    /// Names originate only from the fixed private lists above.
+    /// - Input: fixed private column name, size ceiling and nullability.
+    /// - Output: static SQL predicate for bounded TEXT metadata.
+    /// - What: names come only from the fixed lists above, never user input.
+    /// - Dependencies: SQLite typeof, length and BLOB byte count.
     private static func boundedText(_ column: String, maxBytes: Int, nullable: Bool) -> String {
         let predicate = "typeof(e.\(column))='text' AND length(CAST(e.\(column) AS BLOB))<=\(maxBytes)"
         return nullable ? "(e.\(column) IS NULL OR (\(predicate)))" : "(\(predicate))"
@@ -145,23 +148,38 @@ enum VersionedSkillSearchSQL {
     /// Stored placeholders are not actual license declarations for a body.
     private static let licensePlaceholders = ["unknown", "noassertion", "none", "unlicensed", "n/a"]
 
+    /// - Input: the saved body license label.
+    /// - Output: true if bounded, nonempty and not a known placeholder.
+    /// - What: check recorded declaration shape, not independent legal rights.
+    /// - Dependencies: exact identifier and licensePlaceholders.
     static func validBodyLicenseID(_ license: String) -> Bool {
         Identity.validIdentifier(license, maxBytes: Limits.identityBytes)
             && !licensePlaceholders.contains(license.lowercased())
     }
 
+    /// - Input: the explicitly selected body's saved license notice.
+    /// - Output: true for bounded nonempty text other than a placeholder.
+    /// - What: do not treat absent/unknown text as an actual notice.
+    /// - Dependencies: validText, byte limit and licensePlaceholders.
     static func validBodyLicenseNotice(_ notice: String) -> Bool {
         Identity.validText(notice, maxBytes: Limits.licenseNoticeBytes, allowEmpty: false)
             && !licensePlaceholders.contains(notice.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
     }
 
-    /// Decode BLOB-projected TEXT exactly, avoiding SQLite.swift C-string truncation.
+    /// - Input: SQLite binding from a BLOB-projected TEXT column.
+    /// - Output: byte-exact UTF-8 or nil for invalid or NUL-bearing text.
+    /// - What: avoid SQLite.swift C-string truncation.
+    /// - Dependencies: SQLite Blob and strict Foundation UTF-8 decoding.
     static func text(_ value: Binding?) -> String? {
         guard let blob = value as? Blob, let result = String(bytes: blob.bytes, encoding: .utf8),
               result.utf8.elementsEqual(blob.bytes), !result.utf8.contains(0) else { return nil }
         return result
     }
 
+    /// - Input: SQLite INTEGER or REAL binding.
+    /// - Output: finite Double value or nil for unsupported data.
+    /// - What: convert numeric timestamps/ranks, not exact integer identities.
+    /// - Dependencies: SQLite binding types and finite Double.
     static func numeric(_ value: Binding?) -> Double? {
         if let real = value as? Double { return real.isFinite ? real : nil }
         if let integer = value as? Int64 { return Double(integer) }

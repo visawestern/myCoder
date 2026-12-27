@@ -33,7 +33,8 @@ package struct SkillsSettingsView: View {
             if librarySection == .versioned {
                 // Only this explicitly opened local library provisions the
                 // approved pinned manual seed. It does not use the active registry.
-                VersionedSkillLibraryView(database: appState.databaseBridge.db)
+                VersionedSkillLibraryView(database: appState.databaseBridge.db,
+                                          provisioner: appState.environment.skillLibraryProvisioner)
                     .id(ObjectIdentifier(appState.databaseBridge.db))
             } else if librarySection == .bundledReference {
                 // Original bundled reference source, including all historical

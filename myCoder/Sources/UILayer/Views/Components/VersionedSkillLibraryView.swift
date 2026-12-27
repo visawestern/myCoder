@@ -35,17 +35,20 @@ package struct VersionedSkillLibraryView: View {
     @State private var provisionPending = false
     @State private var provisionFailed = false
     private let database: DatabaseManager?
+    private let provisioner: VersionedManualSkillSeedProvisioner?
     private let fixture: SkillCatalogIndexFixture?
 
-    package init(database: DatabaseManager) {
+    package init(database: DatabaseManager, provisioner: VersionedManualSkillSeedProvisioner) {
         _browser = State(initialValue: SkillCatalogIndexBrowser(database: database))
         self.database = database
+        self.provisioner = provisioner
         fixture = nil
     }
 
     init(browser: SkillCatalogIndexBrowser, fixture: SkillCatalogIndexFixture) {
         _browser = State(initialValue: browser)
         database = nil // synthetic mounted reference only, never seed provisioning
+        provisioner = nil
         self.fixture = fixture
     }
 
@@ -84,22 +87,27 @@ package struct VersionedSkillLibraryView: View {
     /// - Output: an actual reviewed-seed preparation result for this database generation.
     /// - What: asynchronous, coalesced local provisioning only; no request-time seed,
     ///   network, installation or ordinary chat mutation. Browsing remains a read-only path.
-    /// - Dependencies: pinned bundled seed provisioner and prepared generation.
+    /// - Dependencies: workspace-owned seed provisioner and prepared generation.
     private func prepareReviewedLibrary() {
-        guard !provisionPending, let database else { return }
+        guard !provisionPending, let database, let provisioner else { return }
         revokeProvisionPresentation()
-        guard let generation = database.startupReadReceipt else { provisionFailed = true; return }
+        guard let generation = database.startupReadReceipt else {
+            provisionFailed = true
+            return
+        }
         provisionGeneration = generation
         provisionPending = true
         let revision = provisionRevision
         provisionTask = Task {
             do {
-                let report = try await VersionedManualSkillSeedProvisioner.shared
-                    .initializeReviewedLibrary(database: database, expectedGeneration: generation)
+                let report = try await provisioner.initializeReviewedLibrary(database: database, expectedGeneration: generation)
                 guard !Task.isCancelled, provisionRevision == revision else { return }
                 provisionTask = nil
                 provisionPending = false
-                guard database.startupReadReceipt == generation else { provisionFailed = true; return }
+                guard database.startupReadReceipt == generation else {
+                    provisionFailed = true
+                    return
+                }
                 provisionReport = report
                 browser.search() // one fresh, bounded metadata cursor after actual import
             } catch {
@@ -126,14 +134,13 @@ package struct VersionedSkillLibraryView: View {
     }
 
     /// - Input: prepared generation and exact recorded provisioning report, if any.
-    /// - Output: count, loading or explicit failure status for reviewed reference-only seed.
-    /// - What: reports neither install count nor all catalog rows; search remains available.
-    /// - Dependencies: fixed reviewed manifest counts and actual import report.
+    /// - Output: committed and expected guide/edition/batch counts, loading or explicit failure.
+    /// - What: reports approved bundled preparation only, not installed or total catalog rows;
+    ///   browsing remains available on partial completion or failure.
+    /// - Dependencies: actual reviewed inventory preflight and import receipts.
     @ViewBuilder private var provisioningStatus: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: libraryLabels.reviewedSeed + " · " + libraryLabels.guides + ": "
-                 + String(VersionedManualSkillSeedProvisioner.reviewedGuideCount) + " · " + libraryLabels.editions + ": "
-                 + String(VersionedManualSkillSeedProvisioner.reviewedEditionCount))
+            Text(verbatim: libraryLabels.reviewedSeed)
                 .interfaceFont(size: 11)
                 .foregroundColor(palette.textMuted)
             if provisionPending {
@@ -142,20 +149,37 @@ package struct VersionedSkillLibraryView: View {
                     Text(verbatim: libraryLabels.preparing)
                 }.interfaceFont(size: 11)
             } else if let report = provisionReport, database?.startupReadReceipt == provisionGeneration {
-                Text(verbatim: libraryLabels.ready + " · " + libraryLabels.guides + ": " + String(report.guideCount)
-                     + " · " + libraryLabels.editions + ": " + String(report.editionCount))
+                Text(verbatim: report.isComplete ? libraryLabels.ready : libraryLabels.partial)
                     .interfaceFont(size: 11)
-                Text(verbatim: libraryLabels.inserted + ": " + String(report.insertedCount)
+                Text(verbatim: libraryLabels.guides + ": " + count(report.guideCount, report.expectedGuideCount)
+                     + " · " + libraryLabels.editions + ": " + count(report.editionCount, report.expectedEditionCount))
+                    .interfaceFont(size: 11)
+                Text(verbatim: libraryLabels.batches + ": " + count(report.completedBatchCount, report.expectedBatchCount)
+                     + " · " + libraryLabels.inserted + ": " + String(report.insertedCount)
                      + " · " + libraryLabels.existing + ": " + String(report.alreadyPresentCount))
                     .interfaceFont(size: 11)
-                if report.reusedOperation {
+                if report.isComplete && report.reusedOperation {
                     Text(verbatim: libraryLabels.reused).interfaceFont(size: 11)
+                }
+                if !report.isComplete {
+                    if let failed = report.failedBatchID {
+                        Text(verbatim: libraryLabels.failedBatch + ": " + failed).interfaceFont(size: 11)
+                    }
+                    Button(libraryLabels.retry) { prepareReviewedLibrary() }.controlSize(.small)
                 }
             } else if provisionFailed || (provisionReport != nil && database?.startupReadReceipt != provisionGeneration) {
                 unavailable(libraryLabels.failed)
                 Button(libraryLabels.retry) { prepareReviewedLibrary() }.controlSize(.small)
             }
         }
+    }
+
+    /// - Input: actual processed and expected inventory counts.
+    /// - Output: a literal processed / expected indicator.
+    /// - What: shows progress without inferring full catalog inventory.
+    /// - Dependencies: integer counts in the actual provision report.
+    private func count(_ processed: Int, _ expected: Int) -> String {
+        String(processed) + " / " + String(expected)
     }
 
     /// - Input: manually typed search and exact metadata selectors.
@@ -175,6 +199,10 @@ package struct VersionedSkillLibraryView: View {
         }
     }
 
+    /// - Input: filter label and writable draft field key.
+    /// - Output: one bound local filter text field.
+    /// - What: routes edits through the browser's stale-receipt revocation.
+    /// - Dependencies: browser draft and edit(_:to:).
     private func field(_ label: String, _ key: WritableKeyPath<SkillCatalogSearchDraft, String>) -> some View {
         TextField(label, text: Binding(
             get: { browser.draft[keyPath: key] }, set: { browser.edit(key, to: $0) }
@@ -327,6 +355,10 @@ package struct VersionedSkillLibraryView: View {
         }
     }
 
+    /// - Input: availability of bounded adjacent pages and selection callback.
+    /// - Output: previous and next buttons with the recorded availability.
+    /// - What: does not manufacture cursors or trigger a body read.
+    /// - Dependencies: local browser paging action supplied by the caller.
     private func pageControls(previous: Bool, next: Bool, onSelect: @escaping (Bool) -> Void) -> some View {
         HStack {
             Button(title(.locSkillCatalogPreviousPage)) { onSelect(false) }.disabled(!previous)
@@ -335,8 +367,16 @@ package struct VersionedSkillLibraryView: View {
         }.controlSize(.small)
     }
 
+    /// - Input: catalog localization key.
+    /// - Output: its label for the explicitly selected display language.
+    /// - What: preserves recorded content separately from translated interface labels.
+    /// - Dependencies: AppLocalization and language.
     private func title(_ key: AppLocalizationKey) -> String { AppLocalization.string(key, language: language) }
 
+    /// - Input: localized unavailable or failed-read label.
+    /// - Output: a passive status line.
+    /// - What: tells the user no current verified result is displayed.
+    /// - Dependencies: literal label and reference palette.
     private func unavailable(_ label: String) -> some View {
         Text(verbatim: label).interfaceFont(size: 11).foregroundColor(palette.textMuted)
             .fixedSize(horizontal: false, vertical: true)
@@ -363,6 +403,10 @@ private struct IndexedSkillPreviewCaptureStyle: PrimitiveButtonStyle {
     let history: Bool
     let capture: @MainActor (Int64, UUID, Bool, PrimitiveButtonStyleConfiguration) -> Void
 
+    /// - Input: native primitive button configuration for the exact preview control.
+    /// - Output: the normal styled control and its offscreen observation hook.
+    /// - What: preserves the actual button's activation and only observes synthetic tests.
+    /// - Dependencies: PrimitiveButtonStyle configuration and SkillCatalogIndexFixture.
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.onAppear { capture(edition, revision, history, configuration) }
     }

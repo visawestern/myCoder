@@ -312,16 +312,28 @@ package enum PointSkillRecommendationProjection {
         VersionedSkillCatalogIdentity.digest(Data(text.utf8))
     }
 
+    /// - Input: Candidate digest string.
+    /// - Output: True only for the expected lower-case hexadecimal form.
+    /// - What: Checks representation; does not authenticate the underlying data.
+    /// - Dependencies: Bounded UTF-8 hexadecimal character checks.
     private static func validDigest(_ value: String) -> Bool {
         value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 
+    /// - Input: Claimed note review date.
+    /// - Output: True only within the supported UTC timestamp interval.
+    /// - What: Rejects invalid or unsupported times, without proving when review occurred.
+    /// - Dependencies: Foundation Date and finite timestamp range.
     private static func validTime(_ date: Date) -> Bool {
         (-62_135_596_800.0...253_402_300_799.0).contains(date.timeIntervalSince1970)
     }
 
     /// Reject malformed or obviously sensitive display fields. The incoming
     /// field still has to be a separately validated catalogue value.
+    /// - Input: Candidate catalogue display text and byte maximum.
+    /// - Output: True only for bounded, unaltered, printable nonsecret text.
+    /// - What: Rejects leading/trailing whitespace and redacted, illegal or control characters.
+    /// - Dependencies: Foundation character sets and existing SecretRedactor.
     private static func safeField(_ text: String, maximum: Int) -> Bool {
         !text.isEmpty && text.utf8.count <= maximum
             && text.utf8.elementsEqual(text.trimmingCharacters(in: .whitespacesAndNewlines).utf8)
@@ -331,6 +343,10 @@ package enum PointSkillRecommendationProjection {
             && text.utf8.elementsEqual(SecretRedactor.redact(text).utf8)
     }
 
+    /// - Input: Optional candidate display string and byte limit.
+    /// - Output: Exact supplied string or nil.
+    /// - What: Omitted or invalid optional text is not represented as known.
+    /// - Dependencies: safeField and unchanged UTF-8 identity.
     private static func optionalSafeField(_ text: String?, maximum: Int) -> String? {
         guard let text, safeField(text, maximum: maximum) else { return nil }
         return text
@@ -338,6 +354,10 @@ package enum PointSkillRecommendationProjection {
 
     /// A source value is kept exact or rejected, not normalized to another source.
     /// A descriptive namespace (for example github:owner/repository) is not a URL.
+    /// - Input: Declared catalogue source origin.
+    /// - Output: True for the supported source namespace or valid credential-free HTTP(S) form.
+    /// - What: Validates the exact origin shape without navigation or source authentication.
+    /// - Dependencies: safeField, catalogue source length limit and safeHTTPSource.
     private static func safeSourceOrigin(_ origin: String) -> Bool {
         guard safeField(origin, maximum: VersionedSkillCatalogLimits.sourceBytes), !origin.hasPrefix("/"),
               !origin.contains("@"), !origin.contains("?"), !origin.contains("#") else { return false }
@@ -356,6 +376,10 @@ package enum PointSkillRecommendationProjection {
     /// Retain a repository-relative source locator or an HTTP(S) source
     /// without embedded credentials or query/fragment. Local record anchors
     /// remain valid; they are a named resource location, never navigated here.
+    /// - Input: Declared catalogue source locator.
+    /// - Output: True for the supported relative locator or valid credential-free HTTP(S) form.
+    /// - What: Rejects disallowed paths, embedded credentials and malformed anchors.
+    /// - Dependencies: safeField, URLComponents and safeHTTPSource.
     private static func safeSourceLocator(_ locator: String) -> Bool {
         guard safeField(locator, maximum: VersionedSkillCatalogLimits.sourceBytes), !locator.hasPrefix("/"),
               !locator.contains("@"), !locator.contains("?") else { return false }
@@ -367,6 +391,10 @@ package enum PointSkillRecommendationProjection {
         return true
     }
 
+    /// - Input: Candidate absolute source URL.
+    /// - Output: True only for parsed HTTP(S) host without credentials, query or fragment.
+    /// - What: Checks URL structure without opening or retrieving the source.
+    /// - Dependencies: Foundation URLComponents.
     private static func safeHTTPSource(_ value: String) -> Bool {
         guard let parsed = URLComponents(string: value), let scheme = parsed.scheme,
               ["http", "https"].contains(scheme.lowercased()), parsed.host != nil,

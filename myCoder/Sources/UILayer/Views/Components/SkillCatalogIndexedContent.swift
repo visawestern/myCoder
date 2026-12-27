@@ -40,17 +40,33 @@ struct IndexedSkillMetadataContent: View {
 
     private var unknown: String { title(.locSkillCatalogNotRecorded) }
 
+    /// - Input: a catalog localization key.
+    /// - Output: the translated display label for this view's language.
+    /// - What: resolves only the label, not stored edition data.
+    /// - Dependencies: AppLocalization and the explicit AppLanguage.
     private func title(_ key: AppLocalizationKey) -> String { AppLocalization.string(key, language: language) }
 
+    /// - Input: an optional recorded metadata value.
+    /// - Output: a nonblank stored display string or explicit unknown label.
+    /// - What: does not invent absent provenance.
+    /// - Dependencies: MessageSendMetadataDisplay and unknown.
     private func shown(_ value: String?) -> String {
         MessageSendMetadataDisplay.nonblankRecordedText(value) ?? unknown
     }
 
+    /// - Input: an optional recorded list.
+    /// - Output: unknown, explicitly empty, or joined recorded values.
+    /// - What: preserves the distinction between not recorded and explicitly none.
+    /// - Dependencies: unknown and localized none-listed label.
     private func listed(_ values: [String]?) -> String {
         guard let values else { return unknown }
         return values.isEmpty ? title(.locSkillCatalogNoneListed) : values.joined(separator: ", ")
     }
 
+    /// - Input: already projected catalog metadata text.
+    /// - Output: one passive metadata display row.
+    /// - What: presents the literal label with the current palette.
+    /// - Dependencies: SkillCatalogReferenceMetadataLine.
     private func line(_ value: String) -> some View {
         SkillCatalogReferenceMetadataLine(label: value, color: palette.textMuted)
     }

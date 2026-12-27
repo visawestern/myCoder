@@ -76,6 +76,10 @@ package struct VersionedSkillSearchQuery: Equatable, Sendable {
         return true
     }
 
+    /// - Input: an optional literal filter label and its byte limit.
+    /// - Output: true for no filter or a valid bounded exact label.
+    /// - What: do not normalize, pad or infer a declared identity.
+    /// - Dependencies: VersionedSkillCatalogIdentity.
     private static func validFilter(_ value: String?, maxBytes: Int) -> Bool {
         guard let value else { return true }
         return VersionedSkillCatalogIdentity.validIdentifier(value, maxBytes: maxBytes)
@@ -94,6 +98,10 @@ package struct VersionedSkillSearchQuery: Equatable, Sendable {
             && lhs.includeReferenceOnly == rhs.includeReferenceOnly && lhs.limit == rhs.limit
     }
 
+    /// - Input: two optional declared filter labels.
+    /// - Output: true for two nils or byte-identical text.
+    /// - What: reject canonically equal but byte-distinct cursor labels.
+    /// - Dependencies: UTF-8 element equality.
     private static func same(_ lhs: String?, _ rhs: String?) -> Bool {
         switch (lhs, rhs) {
         case (nil, nil): return true
