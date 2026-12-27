@@ -150,6 +150,16 @@ enum VersionedReviewedReferencePackApprovedDescriptors {
                    resourceName: "versioned_reviewed_reference_pack_029",
                    editionCount: 40, logicalGuideCount: 40,
                    manifestSHA256: "edd4915f40c67723eb6f384704ef1c25cf8af672772d9b32cbad40c6ee81514b",
-                   allowedLicenses: ["BSD-3-Clause"])
+                   allowedLicenses: ["BSD-3-Clause"]),
+        Descriptor(id: "reviewed-reference-pack-030",
+                   resourceName: "versioned_reviewed_reference_pack_030",
+                   editionCount: 46, logicalGuideCount: 46,
+                   manifestSHA256: "bf9082ab7654eea51e1a387e06e98c2b185f1e99577dc994ab5a368014872683",
+                   allowedLicenses: ["MIT"]),
+        Descriptor(id: "reviewed-reference-pack-031",
+                   resourceName: "versioned_reviewed_reference_pack_031",
+                   editionCount: 30, logicalGuideCount: 30,
+                   manifestSHA256: "a226134acd1b0a4d8550797ee4d46b38983e42eba83b5be62991a2172dbadbbf",
+                   allowedLicenses: ["BSD-2-Clause", "MIT", "BSD-3-Clause"])
     ]
 }
