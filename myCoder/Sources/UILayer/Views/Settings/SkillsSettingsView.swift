@@ -1,10 +1,15 @@
 import SwiftUI
+import MyCoderCore
+
+private enum SkillsLibrarySection: Hashable {
+    case installed, bundledReference, versioned
+}
 
 package struct SkillsSettingsView: View {
     @EnvironmentObject package var appState: AppState
     @State private var searchQuery = ""
     @State private var skills: [SkillEntry] = []
-    @State private var showReferenceCatalog = false
+    @State private var librarySection = SkillsLibrarySection.installed
 
     private var filtered: [SkillEntry] {
         AgentResourcesLoader.filterSkills(skills, query: searchQuery)
@@ -16,11 +21,23 @@ package struct SkillsSettingsView: View {
                 .interfaceFont(size: 24, weight: .bold)
                 .foregroundColor(Color.mimo.textPrimary)
 
-            Toggle(L.t(.locSkillCatalogReferenceOnly), isOn: $showReferenceCatalog)
+            let libraryLabels = VersionedSkillLibraryLabels.localized(LocalizationRuntime.currentLanguage)
+            Picker(L.t(.locSkills), selection: $librarySection) {
+                Text(verbatim: libraryLabels.installed).tag(SkillsLibrarySection.installed)
+                Text(L.t(.locSkillCatalogReferenceOnly)).tag(SkillsLibrarySection.bundledReference)
+                Text(verbatim: libraryLabels.library).tag(SkillsLibrarySection.versioned)
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
 
-            if showReferenceCatalog {
-                // This read-only branch never mounts management rows, which
-                // evaluate local runtime dependencies.
+            if librarySection == .versioned {
+                // Only this explicitly opened local library provisions the
+                // approved pinned manual seed. It does not use the active registry.
+                VersionedSkillLibraryView(database: appState.databaseBridge.db)
+                    .id(ObjectIdentifier(appState.databaseBridge.db))
+            } else if librarySection == .bundledReference {
+                // Original bundled reference source, including all historical
+                // catalogue cards and annotations, unchanged and separately readable.
                 SkillCatalogReferenceView()
             } else {
                 VStack(alignment: .leading, spacing: 24) {
