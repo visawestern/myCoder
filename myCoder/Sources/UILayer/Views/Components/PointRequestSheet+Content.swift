@@ -16,13 +16,18 @@ extension PointRequestSheet {
             references
             Divider()
             Text(PointCopy.current.localized(language)).fontWeight(.semibold)
-            if snapshot.sources.isEmpty { Text(PointCopy.unknown.localized(language)).foregroundStyle(.secondary) }
-            ForEach(snapshot.sources) { source in eventLine(source) }
+            let verified = details?.verifiedSources ?? []
+            if verified.isEmpty { Text(PointCopy.unknown.localized(language)).foregroundStyle(.secondary) }
+            ForEach(verified) { source in eventLine(source) }
+            if verified.count < snapshot.sources.count {
+                Text(verbatim: PointCopy.omitted.localized(language) + " · " + String(snapshot.sources.count - verified.count))
+                    .foregroundStyle(.secondary)
+            }
             Text(PointCopy.selected.localized(language)).fontWeight(.semibold)
             if snapshot.materials.isEmpty { Text(PointCopy.unknown.localized(language)).foregroundStyle(.secondary) }
             ForEach(Array(snapshot.materials.enumerated()), id: \.offset) { _, material in
                 HStack {
-                    Text(verbatim: PointCopy.title(material.label, language: language))
+                    Text(verbatim: PointRecordedDisplay.materialLabel(material.label, language: language))
                     Spacer()
                     Text(status(material.status)).foregroundStyle(.secondary)
                 }
@@ -45,15 +50,18 @@ extension PointRequestSheet {
                 value.map(PointTaskEvent.excerpt).flatMap { $0.isEmpty ? nil : $0 } ?? PointCopy.unknown.localized(language)
             }
             Text(verbatim: PointCopy.model.localized(language) + " · " + model.joined(separator: " / "))
-            Text(verbatim: PointCopy.input.localized(language) + " · " + snapshot.requestID)
-            Text(verbatim: PointCopy.source.localized(language) + " · " + snapshot.userID)
-            Text(verbatim: PointCopy.assistantRow.localized(language) + " · " + snapshot.assistantID)
+            Text(verbatim: PointCopy.input.localized(language) + " · "
+                + PointRecordedDisplay.identifier(snapshot.requestID, language: language))
+            Text(verbatim: PointCopy.source.localized(language) + " · "
+                + PointRecordedDisplay.identifier(snapshot.userID, language: language))
+            Text(verbatim: PointCopy.assistantRow.localized(language) + " · "
+                + PointRecordedDisplay.identifier(snapshot.assistantID, language: language))
         }.font(.caption).foregroundStyle(.secondary)
     }
 
     var memory: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: history.first(where: { $0.kind == .request })?.detail ?? PointCopy.unknown.localized(language))
+            Text(verbatim: PointRecordedDisplay.text(history.first(where: { $0.kind == .request })?.detail, language: language))
                 .font(.headline)
             Text(PointCopy.author.localized(language)).foregroundStyle(.secondary)
             ForEach(history) { item in
@@ -138,12 +146,12 @@ extension PointRequestSheet {
             if rows.isEmpty { Text(PointCopy.unverified.localized(language)).foregroundStyle(.secondary) }
             ForEach(rows) { row in
                 Divider()
-                Text(verbatim: row.requirement.detail).fontWeight(.semibold)
+                Text(verbatim: PointRecordedDisplay.text(row.requirement.detail, language: language)).fontWeight(.semibold)
                 if let observation = row.evidence {
                     Label(PointCopy.event(observation.kind, language: language), systemImage: observation.kind == .observed
                           ? "checkmark.circle" : "exclamationmark.triangle")
                         .foregroundStyle(observation.kind == .observed ? Color.green : Color.orange)
-                    Text(verbatim: observation.detail)
+                    Text(verbatim: PointRecordedDisplay.text(observation.detail, language: language))
                     Button(PointCopy.see.localized(language)) {
                         page = .notes
                         focus = nil
@@ -167,11 +175,14 @@ extension PointRequestSheet {
     /// - What: display the provenance rather than parsing status from model text.
     /// - Dependencies: typed kind and UTC formatter.
     private func eventLine(_ event: PointTaskEvent) -> some View {
-        let author = event.sourceID == "local" ? PointCopy.local.localized(language) : event.sourceID
+        let localNote = event.sourceID.utf8.elementsEqual("local".utf8)
+            && ![PointTaskEvent.Kind.request, .statement, .interrupted].contains(event.kind)
+        let author = localNote ? PointCopy.local.localized(language)
+            : PointRecordedDisplay.identifier(event.sourceID, language: language)
         let reference = event.reference.map { " → " + $0.uuidString.prefix(8) } ?? ""
         return VStack(alignment: .leading, spacing: 4) {
             Text(PointCopy.event(event.kind, language: language)).fontWeight(.medium)
-            Text(verbatim: event.detail.isEmpty ? PointCopy.unknown.localized(language) : event.detail)
+            Text(verbatim: PointRecordedDisplay.text(event.detail, language: language))
             Text(verbatim: stamp(event.occurredAt) + " · " + author + " · " + event.id.uuidString.prefix(8) + reference)
                 .font(.caption).foregroundStyle(.secondary)
             if event.recordedAt != event.occurredAt {
@@ -200,6 +211,53 @@ extension PointRequestSheet {
         case .missing: PointCopy.missing.localized(language)
         case .unchanged: PointCopy.unchanged.localized(language)
         }
+    }
+}
+
+/// A final display boundary, even for restored snapshot metadata. The
+/// original request/record stays unchanged; an unsafe ID is not relabelled.
+enum PointRecordedDisplay {
+    /// - Input: optional restored text and display language.
+    /// - Output: bounded redacted excerpt or explicit unknown.
+    /// - What: never show a credential-bearing line from stored metadata.
+    /// - Dependencies: PointTaskEvent.excerpt and PointCopy.
+    static func text(_ raw: String?, language: AppLanguage) -> String {
+        guard let raw else { return PointCopy.unknown.localized(language) }
+        let safe = PointTaskEvent.excerpt(raw)
+        return safe.isEmpty ? PointCopy.unknown.localized(language) : safe
+    }
+
+    /// - Input: stored literal identifier and display language.
+    /// - Output: the exact safe bytes or explicit unknown.
+    /// - What: redaction or truncation cannot be mistaken for a different ID.
+    /// - Dependencies: bounded excerpt and byte equality.
+    static func identifier(_ raw: String, language: AppLanguage) -> String {
+        let safe = PointTaskEvent.excerpt(raw)
+        guard !safe.isEmpty, safe.utf8.elementsEqual(raw.utf8) else { return PointCopy.unknown.localized(language) }
+        return raw
+    }
+
+    /// - Input: one saved material's title, independent of its status.
+    /// - Output: a bounded safe local title or unknown.
+    /// - What: only localized known material titles, preserving order and status.
+    /// - Dependencies: existing bounded excerpt and PointCopy title.
+    static func materialLabel(_ raw: String, language: AppLanguage) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let visible: String
+        if trimmed.hasPrefix("/") || trimmed.hasPrefix("file://") {
+            // Imported labels must not disclose an absolute directory. No
+            // URL resolution, path lookup or filesystem access is involved.
+            guard let basename = trimmed.split(separator: "/").last,
+                  basename != ".", basename != "..", basename != "file:" else {
+                return PointCopy.unknown.localized(language)
+            }
+            visible = String(basename)
+        } else {
+            visible = raw
+        }
+        let safe = PointTaskEvent.excerpt(visible)
+        guard !safe.isEmpty else { return PointCopy.unknown.localized(language) }
+        return PointCopy.title(safe, language: language)
     }
 }
 

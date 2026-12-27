@@ -8,6 +8,16 @@ package struct PointTaskDetails: Sendable {
     package let events: [PointTaskEvent]
     package let preparations: RecordedLocalPreparationAttempts?
     package let files: PassiveRecordedFileJournal?
+    /// Exact retained facts originally selected for this request, not current truth.
+    package let verifiedSources: [PointTaskEvent]
+
+    package init(events: [PointTaskEvent], preparations: RecordedLocalPreparationAttempts?,
+                 files: PassiveRecordedFileJournal?, verifiedSources: [PointTaskEvent] = []) {
+        self.events = events
+        self.preparations = preparations
+        self.files = files
+        self.verifiedSources = verifiedSources
+    }
 }
 
 extension DatabaseManager {
@@ -36,6 +46,8 @@ extension DatabaseManager {
             files = try readPassiveRequestFileJournal(scope: scope, expectedGeneration: generation,
                                                       assistantID: snapshot.assistantID)
         }
+        guard let verifiedSources = try passivePointVerifiedSources(db, scope: scope, generation: generation,
+                                                                  captured: snapshot.sources) else { return nil }
         // The file reader uses its own read transaction. Recheck ownership
         // after it returns; these separate reads are not an atomic snapshot.
         guard preparedReceipt(for: db) == generation,
@@ -44,6 +56,6 @@ extension DatabaseManager {
         guard preparedReceipt(for: db) == generation else { return nil }
         let attributable = assistantOwnershipAtStart && assistantOwnershipAtEnd
         return .init(events: events, preparations: attributable ? attempts : nil,
-                     files: attributable ? files : nil)
+                     files: attributable ? files : nil, verifiedSources: verifiedSources)
     }
 }

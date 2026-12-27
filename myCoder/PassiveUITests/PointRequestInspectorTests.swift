@@ -22,6 +22,24 @@ struct PointRequestInspectorTests {
         #expect(Set(AppLanguage.allCases.map { PointCopy.usageUnknown.localized($0) }).count == AppLanguage.allCases.count)
     }
 
+    @Test("Unsafe restored material labels and identifiers stay unknown rather than displaying a secret or wrong ID")
+    func boundedRecordedLabels() {
+        let id = "request-e\u{301}"
+        #expect(PointRecordedDisplay.identifier(id, language: .english).utf8.elementsEqual(id.utf8))
+        #expect(PointRecordedDisplay.identifier("  altered-id ", language: .english) == "Not recorded")
+        #expect(PointRecordedDisplay.identifier("password=fixture-only-marker", language: .english) == "Not recorded")
+        #expect(PointRecordedDisplay.materialLabel("password=fixture-only-marker", language: .english) == "Not recorded")
+        #expect(PointRecordedDisplay.materialLabel("Память проекта", language: .english) == "Project memory")
+        #expect(PointRecordedDisplay.materialLabel(" /synthetic/foreign/private/Guide.swift ", language: .english) == "Guide.swift")
+        #expect(PointRecordedDisplay.materialLabel("file:///synthetic/foreign/Guide.swift", language: .english) == "Guide.swift")
+        #expect(PointRecordedDisplay.materialLabel("/", language: .english) == "Not recorded")
+        #expect(PointRecordedDisplay.materialLabel("/synthetic/..", language: .english) == "Not recorded")
+        #expect(PointRecordedDisplay.materialLabel("/synthetic/password=fixture-only-marker", language: .english) == "Not recorded")
+        #expect(PointRecordedDisplay.text("Synthetic source\npassword=fixture-only-marker\nChecked",
+                                          language: .english) == "Synthetic source Checked")
+        #expect(PointRecordedDisplay.text(nil, language: .english) == "Not recorded")
+    }
+
     @Test("A later observation never turns the statement or waiting period into verified work")
     func timelineAndEvidence() throws {
         let t = Date(timeIntervalSince1970: 1_700_000_000)

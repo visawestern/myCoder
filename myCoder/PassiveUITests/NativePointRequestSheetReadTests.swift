@@ -94,8 +94,9 @@ struct NativePointRequestSheetReadTests {
         let parts: [String]
     }
 
-    @Test("Mounted request pages retain exact records A/B/A and reject a foreign scene, retired visit and absent SQLite request")
-    func mountedRead() async throws {
+    @Test("Mounted request pages retain exact records A/B/A in the same and different projects, rejecting stale owners",
+          arguments: [false, true])
+    func mountedRead(sharedProject: Bool) async throws {
         try #require(TestRunDetector.isRunningTests && AppLog.scopedTestLogDestination != nil)
         _ = NSApplication.shared
         try #require(!NSScreen.screens.isEmpty)
@@ -121,7 +122,22 @@ struct NativePointRequestSheetReadTests {
         try #require(!FileManager.default.fileExists(atPath: home.path)
             && !FileManager.default.fileExists(atPath: state.registryHomeDirectory.path))
         let a = try seed(db, bridge: bridge, home: home, generation: generation, label: "A", completed: true)
-        let b = try seed(db, bridge: bridge, home: home, generation: generation, label: "B", completed: false)
+        var foreignSources: [PointTaskEvent] = []
+        if sharedProject {
+            let original = try #require(try db.pointEvents(scope: scope(a), generation: generation))
+            foreignSources = [try #require(original.first { $0.kind == .observed })]
+        }
+        let b = try seed(db, bridge: bridge, home: home, generation: generation, label: "B",
+                         completed: sharedProject, existingWorkspace: sharedProject ? a.workspace : nil,
+                         capturedSources: foreignSources)
+        #expect((a.workspace.path == b.workspace.path) == sharedProject)
+        #expect(a.chat.id != b.chat.id)
+        if sharedProject {
+            try #require(b.preparations != nil && b.preparations != a.preparations)
+            try #require(b.snapshot.sources == foreignSources && foreignSources.count == 1)
+        } else {
+            #expect(b.preparations == nil)
+        }
         state.sessions = [a.chat, b.chat]
         let ordinary = MessageStore(bridge: bridge)
         let baseline = try raw(db, requests: [a, b])
@@ -152,7 +168,8 @@ struct NativePointRequestSheetReadTests {
         select(b, state: state, ordinary: ordinary)
         let ownerB = try owner(b, state: state, scene: scene)
         try await read(b, owner: ownerB, scene: scene, expectedEvents: eventsB, state: state, defaults: defaults)
-        #expect(ordinary.messages.map(\.id) == [b.snapshot.userID])
+        let expectedB = sharedProject ? [b.snapshot.userID, b.snapshot.assistantID] : [b.snapshot.userID]
+        #expect(ordinary.messages.map(\.id) == expectedB)
         select(a, state: state, ordinary: ordinary)
         #expect(!oldA.isCurrent(state, scene: scene))
         let beforeRetired = trace.value
@@ -187,14 +204,20 @@ struct NativePointRequestSheetReadTests {
     }
 
     private func seed(_ db: DatabaseManager, bridge: DatabaseBridge, home: URL,
-                      generation: DatabaseStartupReadReceipt, label: String, completed: Bool) throws -> Request {
-        let root = home.appendingPathComponent("project-" + label).path
-        let workspace = Workspace(id: root, name: label, path: root)
+                      generation: DatabaseStartupReadReceipt, label: String, completed: Bool,
+                      existingWorkspace: Workspace? = nil, capturedSources: [PointTaskEvent] = []) throws -> Request {
+        let root = existingWorkspace?.path ?? home.appendingPathComponent("project-" + label).path
+        let workspace = existingWorkspace ?? Workspace(id: root, name: label, path: root)
         let chat = ChatSession(id: "chat-" + label, title: label, directory: root,
                                contextModeRaw: ContextMode.normal.rawValue)
-        try db.insertProject(id: root, name: label, path: root)
+        if existingWorkspace == nil {
+            try db.insertProject(id: root, name: label, path: root)
+        }
         try db.insertSession(id: chat.id, projectId: root, title: label, directory: root)
+        // The same-project neighbour retains a deliberately fictional forbidden
+        // line in the transcript; the passive request excerpts must not show it.
         let prompt = "Synthetic request " + label
+            + (existingWorkspace == nil ? "" : "\npassword=fixture-only-hidden-neighbour")
         let capture = PointRequestSnapshot(requestID: "request-" + label, userID: "user-" + label,
             assistantID: "assistant-" + label, mode: completed ? .pointContext : .orchestrator,
             recordedAt: date, sessionID: chat.id, projectRoot: root, prompt: prompt,
@@ -204,7 +227,7 @@ struct NativePointRequestSheetReadTests {
                 .init(key: label + "-new", label: label + "-new.swift", fingerprint: "new", status: .added),
                 .init(key: label + "-changed", label: label + "-changed.swift", fingerprint: "updated", status: .changed),
                 .init(key: label + "-missing", label: label + "-missing.swift", fingerprint: "older", status: .missing)
-            ], sources: [], omitted: 0)
+            ], sources: capturedSources, omitted: 0)
         var sendInfo = MessageSendInfo(modelID: "synthetic-model", providerID: "synthetic-provider", sentAt: date)
         sendInfo.pointRequest = capture
         let user = Message(id: capture.userID, role: .user, content: prompt,
@@ -251,7 +274,7 @@ struct NativePointRequestSheetReadTests {
         let sql = try #require(db.db)
         let table = ProjectTableNamespace.tableName(projectID: root, base: "undo_stack")
         try sql.execute("""
-            CREATE TABLE "\(table)" (session_id TEXT, action_type TEXT, target_path TEXT,
+            CREATE TABLE IF NOT EXISTS "\(table)" (session_id TEXT, action_type TEXT, target_path TEXT,
                                       created_at INTEGER, metadata TEXT, can_undo INTEGER)
             """)
         let before = String(repeating: "1", count: 40), after = String(repeating: "2", count: 40)
@@ -294,6 +317,9 @@ struct NativePointRequestSheetReadTests {
     private func read(_ request: Request, owner: PointInspectorOwner, scene: UUID,
                       expectedEvents: [PointTaskEvent], state: AppState, defaults: TestDefaults) async throws {
         let capture = PointSheetCapture()
+        let savedSettings = state.settings
+        let savedAccess = state.accessLevel
+        let savedMode = state.contextMode
         let window = try mount(request, owner: owner, scene: scene, state: state, defaults: defaults, capture: capture)
         defer { close(window) }
         for page in [PointCopy.input, .notes, .timeline, .verification] {
@@ -306,6 +332,10 @@ struct NativePointRequestSheetReadTests {
             #expect(receipt.owner == owner && receipt.size.width > 0 && capture.unavailable == nil)
             #expect(receipt.details.events == expectedEvents && receipt.details.preparations == request.preparations)
             #expect(receipt.details.events.allSatisfy { $0.requestID == request.snapshot.requestID })
+            #expect(receipt.details.verifiedSources.isEmpty)
+            #expect(!receipt.details.events.contains { $0.detail.contains("fixture-only-hidden-neighbour") })
+            #expect(!PointTaskEvent.excerpt(request.user.content).contains("fixture-only-hidden-neighbour"))
+            #expect(state.settings == savedSettings && state.accessLevel == savedAccess && state.contextMode == savedMode)
             let materials = receipt.owner.snapshot.materials
             #expect(materials == request.snapshot.materials)
             #expect(materials.map(\.key) == ["first", "second", "new", "changed", "missing"].map { request.label + "-" + $0 })

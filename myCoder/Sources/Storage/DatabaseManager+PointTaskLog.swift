@@ -104,19 +104,23 @@ extension DatabaseManager {
                             generation: DatabaseStartupReadReceipt,
                             snapshot: PointRequestSnapshot) throws -> [PointTaskEvent]? {
         guard preparedReceipt(for: db) == generation,
-              ![snapshot.requestID, snapshot.userID, snapshot.assistantID].contains(where: { $0.utf8.contains(0) })
+              [snapshot.requestID, snapshot.userID, snapshot.assistantID].allSatisfy({
+                  !$0.isEmpty && $0.utf8.count <= 1_024 && !$0.utf8.contains(0)
+              })
         else { return nil }
         let query = try db.prepare("""
             SELECT payload, CAST(event_id AS BLOB), CAST(kind AS BLOB), CAST(request_id AS BLOB)
             FROM point_task_log
             WHERE session_id COLLATE BINARY = ? AND project_root COLLATE BINARY = ?
                 AND request_id COLLATE BINARY = ? AND user_id COLLATE BINARY = ?
-                AND assistant_id COLLATE BINARY = ? AND typeof(payload) = 'blob'
+                AND assistant_id COLLATE BINARY = ? AND typeof(payload) = 'blob' AND length(payload) <= 16384
                 AND typeof(event_id) = 'text' AND typeof(kind) = 'text' AND typeof(request_id) = 'text'
+                AND length(CAST(event_id AS BLOB)) <= 1024 AND length(CAST(kind AS BLOB)) <= 1024
+                AND length(CAST(request_id AS BLOB)) <= 1024
             ORDER BY observed DESC, rowid DESC LIMIT 256
             """, [scope.sessionID, scope.projectRoot, snapshot.requestID, snapshot.userID, snapshot.assistantID])
         let events = try SQLiteSafeQuery.rows(query).reversed().compactMap {
-            Self.decodePassivePointEvent($0, snapshot: snapshot)
+            Self.decodePassivePointEvent($0, userID: snapshot.userID, assistantID: snapshot.assistantID)
         }
         guard preparedReceipt(for: db) == generation else { return nil }
         return events
@@ -126,18 +130,78 @@ extension DatabaseManager {
     /// - Output: the existing validated event with matching stored source, or nil.
     /// - What: source labels never acquire an owner from a neighboring or malformed row.
     /// - Dependencies: strict UTF-8 projection and the shared immutable event decoder.
-    private static func decodePassivePointEvent(_ row: [Binding?],
-                                                snapshot: PointRequestSnapshot) -> PointTaskEvent? {
+    private static func decodePassivePointEvent(_ row: [Binding?], userID: String,
+                                                assistantID: String) -> PointTaskEvent? {
         guard row.count == 4, let id = strictPointTaskText(row[1]),
               let kind = strictPointTaskText(row[2]), let request = strictPointTaskText(row[3]),
               let event = decodePointEvent([row[0], id, kind, request]) else { return nil }
         let source: String
         switch event.kind {
-        case .request: source = snapshot.userID
-        case .statement, .interrupted: source = snapshot.assistantID
+        case .request: source = userID
+        case .statement, .interrupted: source = assistantID
         default: source = "local"
         }
         return event.sourceID.utf8.elementsEqual(source.utf8) ? event : nil
+    }
+
+    /// - Input: the current saved request's bounded historical source references.
+    /// - Output: only individually proven same-chat events in their captured order.
+    /// - What: an embedded snapshot is not proof of a foreign event; no active
+    ///   context ranking, selection or task state changes are performed.
+    /// - Dependencies: exact saved event, original request pair and strict decoder.
+    func passivePointVerifiedSources(_ db: Connection, scope: PassiveRecordedFileJournalScope,
+                                     generation: DatabaseStartupReadReceipt,
+                                     captured: [PointTaskEvent]) throws -> [PointTaskEvent]? {
+        guard preparedReceipt(for: db) == generation, captured.count <= 12 else { return nil }
+        let grouped = Dictionary(grouping: captured, by: \.id)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        var result: [PointTaskEvent] = []
+        for source in captured where grouped[source.id]?.count == 1 {
+            guard [source.requestID, source.sourceID].allSatisfy({
+                      !$0.isEmpty && $0.utf8.count <= 1_024 && !$0.utf8.contains(0)
+                  }),
+                  let stored = try Self.sameScopePointSource(db, scope: scope, source: source)
+            else { continue }
+            // Do not compare Swift String values alone; their equality
+            // normalizes distinct UTF-8 spellings.
+            if try encoder.encode(stored) == encoder.encode(source) { result.append(stored) }
+        }
+        return preparedReceipt(for: db) == generation ? result : nil
+    }
+
+    /// - Input: a single captured event reference and exact selected owner.
+    /// - Output: actual row with matching original request pair, or nil.
+    /// - What: no neighbor substitution or reconstructed responsibility.
+    /// - Dependencies: binary SQLite identity, original typed event decoder.
+    private static func sameScopePointSource(_ db: Connection, scope: PassiveRecordedFileJournalScope,
+                                             source: PointTaskEvent) throws -> PointTaskEvent? {
+        let query = try db.prepare("""
+            SELECT e.payload, CAST(e.event_id AS BLOB), CAST(e.kind AS BLOB), CAST(e.request_id AS BLOB),
+                   CAST(e.user_id AS BLOB), CAST(e.assistant_id AS BLOB)
+            FROM point_task_log e
+            JOIN point_task_log o ON o.session_id COLLATE BINARY = e.session_id COLLATE BINARY
+                AND o.project_root COLLATE BINARY = e.project_root COLLATE BINARY
+                AND o.request_id COLLATE BINARY = e.request_id COLLATE BINARY
+                AND o.user_id COLLATE BINARY = e.user_id COLLATE BINARY
+                AND o.assistant_id COLLATE BINARY = e.assistant_id COLLATE BINARY
+                AND o.kind COLLATE BINARY = 'request'
+            WHERE e.session_id COLLATE BINARY = ? AND e.project_root COLLATE BINARY = ?
+                AND e.event_id COLLATE BINARY = ? AND e.request_id COLLATE BINARY = ?
+                AND typeof(e.payload) = 'blob' AND length(e.payload) <= 16384
+                AND typeof(e.event_id) = 'text' AND typeof(e.kind) = 'text' AND typeof(e.request_id) = 'text'
+                AND typeof(e.user_id) = 'text' AND typeof(e.assistant_id) = 'text'
+                AND length(CAST(e.event_id AS BLOB)) <= 1024 AND length(CAST(e.kind AS BLOB)) <= 1024
+                AND length(CAST(e.request_id AS BLOB)) <= 1024
+                AND length(CAST(e.user_id AS BLOB)) <= 1024 AND length(CAST(e.assistant_id AS BLOB)) <= 1024
+            LIMIT 2
+            """, [scope.sessionID, scope.projectRoot, source.id.uuidString, source.requestID])
+        let rows = try SQLiteSafeQuery.rows(query)
+        guard rows.count == 1, let row = rows.first, row.count == 6,
+              let userID = strictPointTaskText(row[4]), !userID.isEmpty, !userID.utf8.contains(0),
+              let assistantID = strictPointTaskText(row[5]), !assistantID.isEmpty, !assistantID.utf8.contains(0)
+        else { return nil }
+        return decodePassivePointEvent(Array(row.prefix(4)), userID: userID, assistantID: assistantID)
     }
 
     /// - Input: operator action targeting an existing request and optional evidence subject.
