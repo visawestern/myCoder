@@ -35,5 +35,6 @@ enum DatabaseStartupReadVerification {
         // compile. Use an ephemeral token, never actual chat content.
         let token = "mycoderstartup" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
         _ = try db.scalar("SELECT rank FROM messages_fts WHERE messages_fts MATCH ? LIMIT 1", token)
+        if schemaVersion >= 11 { try VersionedSkillCatalogSchema.verify(on: db) }
     }
 }

@@ -141,6 +141,8 @@ extension DatabaseManager {
         try addColumnIfMissing(table: "sessions", column: "context_mode", definition: "TEXT", on: db)
         // v10
         try addColumnIfMissing(table: "expected_tasks", column: "defer_trigger", definition: "TEXT", on: db)
+        // v11: additive app-wide documentation catalog, initialized atomically.
+        try VersionedSkillCatalogSchema.ensure(on: db)
     }
 
     /// - Input: migration label and the same connection that will change the schema.
@@ -225,6 +227,10 @@ extension DatabaseManager {
             // Условие отложенной директивы (директива владельца 2026-12-11):
             // задача остаётся в очереди с пометкой обстоятельства отправки.
             try addColumnIfMissing(table: "expected_tasks", column: "defer_trigger", definition: "TEXT", on: db)
+        case 11:
+            // Local versioned guide metadata and body storage; old chat data is untouched.
+            try backupDatabaseBeforeMigrationIfPossible(label: "v11", on: db)
+            try VersionedSkillCatalogSchema.ensure(on: db)
         default:
             break
         }
@@ -250,6 +256,7 @@ extension DatabaseManager {
     package func reset() throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         
+        try VersionedSkillCatalogSchema.dropForExplicitReset(on: db)
         // Drop all tables (включая таблицы поздних миграций — иначе reset
         // оставлял маршруты/задачи/архив от удалённых сессий, F-R5-24).
         try db.execute("DROP TABLE IF EXISTS prompt_fragment_term")
