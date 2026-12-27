@@ -91,7 +91,22 @@ package enum VersionedReviewedReferencePack {
                    resourceName: "versioned_reviewed_reference_pack_012",
                    editionCount: 8, logicalGuideCount: 8,
                    manifestSHA256: "3da5a92bd3a3f9c6ba2d57a54a1e8cbca3c308561bebed52a8131f138c7ccb97",
-                   allowedLicenses: ["PSF-2.0"])
+                   allowedLicenses: ["PSF-2.0"]),
+        Descriptor(id: "reviewed-reference-pack-013",
+                   resourceName: "versioned_reviewed_reference_pack_013",
+                   editionCount: 31, logicalGuideCount: 31,
+                   manifestSHA256: "0a0d767a6d0877d80e71bc41c0e100a4ce4c82453a0a4f9b55a5c3d7f4c09f16",
+                   allowedLicenses: ["CC-BY-4.0"]),
+        Descriptor(id: "reviewed-reference-pack-014",
+                   resourceName: "versioned_reviewed_reference_pack_014",
+                   editionCount: 24, logicalGuideCount: 24,
+                   manifestSHA256: "4148b07bcf732d8b477dff889d589c025156d2ad8831b0f39891933b0638e83f",
+                   allowedLicenses: ["CC-BY-4.0"]),
+        Descriptor(id: "reviewed-reference-pack-015",
+                   resourceName: "versioned_reviewed_reference_pack_015",
+                   editionCount: 43, logicalGuideCount: 43,
+                   manifestSHA256: "256c4673b2ef5b4d86f58b526352fc302dce6329387041a6d160a3a01f34a9b9",
+                   allowedLicenses: ["CC-BY-4.0"])
     ]
 
     private static let maxManifestBytes = 8_388_608
@@ -137,6 +152,7 @@ package enum VersionedReviewedReferencePack {
         let licenseSHA256: String
         let licenseNoticeSHA256: String?
         let licenseNoticeKind: String?
+        let licenseEvidenceKind: String?
         let documentationLicenseReferencePath: String?
         let documentationLicenseReferenceBlob: String?
         let upstreamAuthorDeclared: String?
@@ -314,6 +330,7 @@ package enum VersionedReviewedReferencePack {
             && validGitSHA(p.commit) && validGitSHA(p.sourceBlob) && validGitSHA(p.licenseBlob)
             && Identity.validDigest(p.sourceSHA256) && Identity.validDigest(p.licenseSHA256)
             && pack.allowedLicenses.contains(row.licenseID)
+            && validLicenseEvidence(p)
             && validDocumentationLicenseReference(p)
             && validStoredLicenseNotice(row)
             && Identity.validIdentifier(p.localEditor) && row.authorDeclared.utf8.elementsEqual(p.localEditor.utf8)
@@ -346,6 +363,25 @@ package enum VersionedReviewedReferencePack {
               let line = p.sourceAnchorStartLine, (1...10_000_000).contains(line),
               let digest = p.sourceAnchorSectionSHA256, Identity.validDigest(digest) else { return false }
         return row.sourceLocator.utf8.elementsEqual((p.path + "#" + anchor).utf8)
+    }
+
+
+    /// - Input: exact raw license evidence and its explicitly selected notice receipt.
+    /// - Output: true for a reviewed evidence kind with consistent raw identity.
+    /// - What: distinguishes policy declarations/explicit per-file headers from
+    ///   a raw legal-code file; none of these labels certifies a new right.
+    /// - Dependencies: pinned manifest and byte-exact source receipts.
+    private static func validLicenseEvidence(_ provenance: Provenance) -> Bool {
+        guard let kind = provenance.licenseEvidenceKind else { return true }
+        guard provenance.licenseNoticeSHA256 != nil else { return false }
+        switch kind {
+        case "repository-policy-statement": return true
+        case "per-file-spdx-header":
+            return provenance.licensePath.utf8.elementsEqual(provenance.path.utf8)
+                && provenance.licenseBlob == provenance.sourceBlob
+                && provenance.licenseSHA256 == provenance.sourceSHA256
+        default: return false
+        }
     }
 
     /// - Input: optional source document establishing applicability of the raw license.

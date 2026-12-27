@@ -96,19 +96,20 @@ struct VersionedReviewedReferencePackTests {
         #expect(repeated.allSatisfy { $0.disposition == .alreadyPresent && !$0.headChanged })
     }
 
-    @Test("All initial approved packs plus seed persist exactly 240 guides and 241 editions in isolation")
+    @Test("All initial approved packs plus seed persist exactly 338 guides and 339 editions in isolation")
     func actualCompleteInitialPackSet() throws {
         let inventory = try VersionedReviewedReferencePack.preflightInventory()
         let initialIDs = [
             "reviewed-reference-pack-001", "reviewed-reference-pack-002", "reviewed-reference-pack-003",
             "reviewed-reference-pack-004", "reviewed-reference-pack-005", "reviewed-reference-pack-006",
             "reviewed-reference-pack-007", "reviewed-reference-pack-008", "reviewed-reference-pack-009",
-            "reviewed-reference-pack-010", "reviewed-reference-pack-011", "reviewed-reference-pack-012"
+            "reviewed-reference-pack-010", "reviewed-reference-pack-011", "reviewed-reference-pack-012",
+            "reviewed-reference-pack-013", "reviewed-reference-pack-014", "reviewed-reference-pack-015"
         ]
         let initial = inventory.descriptors.filter { initialIDs.contains($0.id) }
         #expect(initial.map(\.id) == initialIDs)
-        #expect(initial.map(\.editionCount) == [7, 32, 45, 17, 14, 6, 10, 11, 37, 7, 38, 8])
-        #expect(inventory.editionCount >= 241 && inventory.logicalGuideCount >= 240)
+        #expect(initial.map(\.editionCount) == [7, 32, 45, 17, 14, 6, 10, 11, 37, 7, 38, 8, 31, 24, 43])
+        #expect(inventory.editionCount >= 339 && inventory.logicalGuideCount >= 338)
         let db = DatabaseManager.createInMemory()
         try #require(db.isInMemory && db.dbPath == ":memory:")
         let generation = try #require(db.startupReadReceipt)
@@ -122,10 +123,10 @@ struct VersionedReviewedReferencePackTests {
             #expect(receipts.count == descriptor.editionCount)
             #expect(receipts.allSatisfy { $0.disposition == .inserted && $0.headChanged && $0.selectedAsCurrent })
         }
-        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_guide") as? Int64 == 240)
-        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_edition WHERE body_sha256 IS NOT NULL") as? Int64 == 241)
-        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_body") as? Int64 == 241)
-        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_head") as? Int64 == 240)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_guide") as? Int64 == 338)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_edition WHERE body_sha256 IS NOT NULL") as? Int64 == 339)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_body") as? Int64 == 339)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_head") as? Int64 == 338)
         #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_verification") as? Int64 == 0)
         let revision = try #require(sql.scalar("SELECT revision FROM versioned_skill_catalog_revision WHERE id=1") as? Int64)
         for descriptor in initial {
@@ -268,6 +269,55 @@ struct VersionedReviewedReferencePackTests {
                 #expect(source["upstreamReleaseRef"] as? String == "v3.13.0")
             }
         }
+    }
+
+    @Test("Reviewed CC-BY packs preserve exact raw rights evidence and separate attributed notices")
+    func actualLaterAttributionPacks() throws {
+        let ids = ["reviewed-reference-pack-013", "reviewed-reference-pack-014", "reviewed-reference-pack-015"]
+        let counts = [31, 24, 43]
+        let digests = [
+            "0a0d767a6d0877d80e71bc41c0e100a4ce4c82453a0a4f9b55a5c3d7f4c09f16",
+            "4148b07bcf732d8b477dff889d589c025156d2ad8831b0f39891933b0638e83f",
+            "256c4673b2ef5b4d86f58b526352fc302dce6329387041a6d160a3a01f34a9b9"
+        ]
+        var policyDeclarations = 0
+        var explicitHeaders = 0
+        for (index, id) in ids.enumerated() {
+            let bytes = try VersionedReviewedReferencePack.bundledData(packID: id)
+            #expect(VersionedSkillCatalogIdentity.digest(bytes) == digests[index])
+            let editions = try VersionedReviewedReferencePack.decode(bytes, packID: id)
+            #expect(editions.count == counts[index])
+            let manifest = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+            let rows = try #require(manifest["editions"] as? [[String: Any]])
+            for (row, edition) in zip(rows, editions) {
+                let p = try #require(row["provenance"] as? [String: Any])
+                let raw = try #require(p["licenseSHA256"] as? String)
+                let stored = try #require(p["licenseNoticeSHA256"] as? String)
+                let notice = try #require(edition.licenseNotice)
+                #expect(raw != stored && VersionedSkillCatalogIdentity.digest(Data(notice.utf8)) == stored)
+                #expect(edition.licenseID == "CC-BY-4.0")
+                #expect(notice.contains("https://creativecommons.org/licenses/by/4.0/"))
+                if index == 0 {
+                    switch p["licenseEvidenceKind"] as? String ?? "" {
+                    case "repository-policy-statement": policyDeclarations += 1
+                    case "per-file-spdx-header":
+                        explicitHeaders += 1
+                        #expect(p["licensePath"] as? String == p["path"] as? String)
+                        #expect(p["licenseBlob"] as? String == p["sourceBlob"] as? String)
+                        #expect(raw == p["sourceSHA256"] as? String)
+                    default: Issue.record("Missing explicit rights evidence kind")
+                    }
+                } else if index == 1 {
+                    #expect(raw == "edfd2f7d4b99623a99ae13a1336dcdaf7d1bc6f32882a85c81e491e0538462c7")
+                    #expect(p["documentationLicenseReferencePath"] as? String == "LICENSE.md")
+                    #expect(notice.contains("Copyright © The Turing Way Community"))
+                    #expect(row["guidanceExcerptCandidate"] == nil)
+                } else {
+                    #expect(raw == "d6239afa918961b465b07bf7411cbe34ff6685854f58553db7966f4881a0211f")
+                }
+            }
+        }
+        #expect(policyDeclarations == 25 && explicitHeaders == 6)
     }
 
     @Test("Unknown ID and self-consistent fabricated content cannot enter the reviewed pack")
