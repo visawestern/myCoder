@@ -1458,7 +1458,8 @@
         ],
         "guideSections": {
           "limitations": [
-            "A timing coincidence alone does not identify the cause."
+            "A timing coincidence alone does not identify the cause.",
+            "The bundled source file declares test-driven-development, not systematic-debugging. The original systematic-debugging source is unverified."
           ],
           "qualityChecks": [
             "Isolate one variable, keep the original failing input and rerun it after the fix."

@@ -167,6 +167,52 @@ struct NativeSkillCatalogManualDisclosureTests {
         }
     }
 
+    @Test("The real bundled mismatch limitation expands in the manual reference result")
+    func opensBundledSourceMismatch() async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        try #require(!NSScreen.screens.isEmpty)
+        let document = try #require(SkillCatalogReferenceBundleLogic.read(AgentResourceCatalog.catalogBundle))
+        let inventory = SkillCatalogManualInventory(skills: document.skills, updatedAt: document.updatedAt,
+            referenceHistory: document.referenceHistory, manualReferences: document.manualReferences,
+            skillGuides: document.skillGuides)
+        let fixture = ManualReferenceDisclosureFixture(inventory: inventory)
+        fixture.browser.setStack("testing")
+        fixture.browser.setTask("debugging")
+        fixture.browser.setVersionFilter(.declared("1.0.0"))
+        let id = "systematic-debugging"
+        fixture.browser.setQuery(id)
+        #expect(fixture.browser.page.cards.map(\.id) == [id])
+        let card = try #require(fixture.browser.page.cards.first)
+        let guide = try #require(card.catalogGuide)
+        let limitation = "The bundled source file declares test-driven-development, not systematic-debugging. The original systematic-debugging source is unverified."
+        let lines = SkillCatalogManualGuideSectionsDisplay.lines(guide.guideSections, language: .english)
+        #expect(lines.first == "Declared limitations:\n• A timing coincidence alone does not identify the cause.\n• " + limitation)
+        #expect(guide.stackSupport.lines(language: .english).last == "Compatibility unverified")
+        #expect(guide.stackSupport.evidence == nil && card.manualReference == nil)
+
+        let receipt = Receipt()
+        let mount = Mount(Probe(fixture: fixture, receipt: receipt))
+        defer { mount.close() }
+        let key = Key(id: id, revision: fixture.browser.revision)
+        try await wait(mount) {
+            receipt.actions[key] != nil && receipt.height(in: mount.window) != nil
+        }
+        let baseline = try await stableHeight(mount, receipt: receipt)
+        let control = try #require(receipt.actions[key])
+        control.trigger()
+        try await wait(mount) {
+            fixture.browser.expandedManualID == id
+                && (receipt.height(in: mount.window) ?? 0) > baseline + 60
+        }
+        #expect(fixture.browser.comparisonPresentation == nil)
+        control.trigger()
+        try await wait(mount) {
+            fixture.browser.expandedManualID == nil
+                && abs((receipt.height(in: mount.window) ?? 0) - baseline) <= 1
+        }
+    }
+
     private func assertBundledAnnotation(_ card: SkillCatalogReferenceCard) throws {
         let guide = try #require(card.catalogGuide)
         let origin = try #require(guide.supplement)

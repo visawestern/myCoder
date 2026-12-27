@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 import MyCoderCore
@@ -80,6 +81,50 @@ struct SkillCatalogEnrichmentTests {
         #expect(requirements.contains("Минимальная цель примера: macOS 26.0 (декларация Package.swift)"))
         let prior = try #require(cards.first { $0.id == "manual-reference:manual-swift-architecture-planning@1.0" })
         #expect(prior.manualReference?.stackSupport.range == nil)
+    }
+
+    @Test("Bundled debugging source mismatch is reported without relabelling or verifying the source")
+    func bundledDebuggingSourceMismatch() throws {
+        let bundle = AgentResourceCatalog.catalogBundle
+        let doc = try #require(SkillCatalogReferenceBundleLogic.read(bundle))
+        let operational = try AgentResourceCatalog.loadBundled(bundle: bundle)
+        #expect(doc.catalog == operational)
+        let source = try #require(operational.skills.first { $0.id == "systematic-debugging" })
+        #expect(source == CatalogSkillItem(
+            id: "systematic-debugging", name: "Systematic Debugging",
+            description: "Structured debugging workflow before proposing fixes for bugs and test failures.",
+            category: "Quality", bundlePath: "skill-systematic-debugging.md",
+            version: "1.0.0", sourceRepo: "mimo-macos"
+        ))
+        let url = try #require(bundle.url(forResource: "skill-systematic-debugging", withExtension: "md")
+            ?? bundle.url(forResource: "skill-systematic-debugging", withExtension: "md", subdirectory: "Catalog"))
+        let bytes = try Data(contentsOf: url)
+        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        #expect(digest == "7dee67b4af6bdccc7a914ca34533184d64592d0f5b23aeae631538168db14994")
+        let markdown = try #require(String(data: bytes, encoding: .utf8))
+        #expect(markdown.hasPrefix("---\nname: test-driven-development\n"))
+        #expect(markdown.contains("\n# Test-Driven Development (TDD)\n"))
+
+        let cards = inventory(doc).page(for: .init()).cards
+        let card = try #require(cards.first { $0.id == source.id })
+        let guide = try #require(card.catalogGuide)
+        let limitation = "The bundled source file declares test-driven-development, not systematic-debugging. The original systematic-debugging source is unverified."
+        guard case .recorded(let fields) = guide.guideSections else {
+            Issue.record("Missing declared source limitation")
+            return
+        }
+        #expect(fields.limitations == ["A timing coincidence alone does not identify the cause.", limitation])
+        #expect(fields.fixtureObservation == nil && guide.stackSupport.range == nil && guide.stackSupport.evidence == nil)
+        for language in AppLanguage.allCases {
+            let labels = SkillCatalogManualGuideSectionLabels.localized(language)
+            let lines = SkillCatalogManualGuideSectionsDisplay.lines(guide.guideSections, language: language)
+            #expect(lines.first == labels.limitations + ":\n• A timing coincidence alone does not identify the cause.\n• " + limitation)
+        }
+        let matching = cards.filter {
+            guard case .recorded(let details)? = $0.guide?.guideSections else { return false }
+            return details.limitations.contains(limitation)
+        }
+        #expect(matching.map(\.id) == [source.id] && cards.count == 61)
     }
 
     @Test("Every attached author is separately labelled from the unrecorded original author")
