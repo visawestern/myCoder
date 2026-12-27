@@ -71,6 +71,7 @@ package struct ChatPanelView: View {
     @State package var passiveStructuralRuntime = PassiveStructuralPanelRuntime()
     @State package var passiveOrdinaryPrepend = PassiveOrdinaryPrependRuntime()
     @State package var passiveLazyPrepend = PassiveLazyPrependRuntime()
+    @State var inlineHistory = OrdinaryInlineHistory()
     @State package var ordinaryLatestTenPending: OrdinaryLatestTenPending?
     @State package var ordinaryLatestTenWitness: PassiveOrdinaryLatestTenNavigation.Witness?
     @State package var ordinaryLatestTenRecovery: OrdinaryLatestTenRecoveryInput?

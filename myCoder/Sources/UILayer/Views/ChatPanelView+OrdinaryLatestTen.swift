@@ -84,6 +84,7 @@ extension ChatPanelView {
     /// - Dependencies: exact local marker and pending metadata read.
     package var shouldDeferOrdinaryLatestTenAutomaticPaging: Bool {
         if ordinaryLatestTenPending != nil { return true }
+        if inlineHistoryOwnsPaging { return true }
         guard ordinaryLatestTenMayNeedProof, let stamp = passiveLazyPrepend.registry.stamp,
               let sample = passiveLazyPrepend.registry.visibleAnchor(stamp: stamp, ledger: passiveScrollRemountLedger)
         else { return false }
@@ -139,7 +140,7 @@ extension ChatPanelView {
     /// - What: use the ordinary native owner and exact current source revision;
     ///   never change the scene's saved-history browser selection or backend chat.
     /// - Dependencies: persisted route and actual raw resident IDs/roles.
-    private func ordinaryLatestTenCapture() -> PassiveOrdinaryLatestTenNavigation.Capture? {
+    func ordinaryLatestTenCapture() -> PassiveOrdinaryLatestTenNavigation.Capture? {
         guard ordinaryLatestTenMayNeedProof, let stamp = passiveLazyPrepend.registry.stamp,
               let workspace = appState.selectedWorkspace, let selected = appState.selectedSession,
               let start = messageStore.visibleWindowStart,
@@ -158,7 +159,7 @@ extension ChatPanelView {
     /// - Output: true only for the same current scene/bridge/visit/revision/raw suffix.
     /// - What: exact UTF-8 changes or a foreign publication revoke this page.
     /// - Dependencies: same current native body and local persisted route.
-    private func ordinaryLatestTenCaptureIsCurrent(_ capture: PassiveOrdinaryLatestTenNavigation.Capture,
+    func ordinaryLatestTenCaptureIsCurrent(_ capture: PassiveOrdinaryLatestTenNavigation.Capture,
                                                     allowOwnPaging: Bool) -> Bool {
         let scope = capture.scope
         guard passiveScrollSceneID == scope.owner.windowID,
@@ -186,6 +187,7 @@ extension ChatPanelView {
     @discardableResult
     package func requestOrdinaryLatestTenPage(event: NSEvent? = nil) -> Bool {
         if ordinaryLatestTenPending != nil { return true }
+        if requestInlineHistory(event: event) { return true }
         guard let capture = ordinaryLatestTenCapture() else { return false }
         let registry = passiveLazyPrepend.registry
         let sample: PassiveLazyNativeRowSample?

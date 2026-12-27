@@ -7,6 +7,7 @@ import MyCoderServices
 /// traversal, published state, timeline, model payload or native view ownership.
 @MainActor
 package final class PassiveLazyRowRegistry {
+    let ownedText = PassiveLazyOwnedTextPublication()
     private final class Entry {
         weak var view: NSView?
         let stamp: PassiveLazyPrependStamp

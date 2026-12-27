@@ -18,7 +18,7 @@ package final class PassiveLazyResidentTailTrim {
         private let publication: PassiveLazyPrependRuntime.Publication
         private let sample: PassiveLazyNativeRowSample
         private let viewportEpoch: UInt64
-        private let expiresAt: ContinuousClock.Instant
+        let expiresAt: ContinuousClock.Instant
         private let removedIDs: [String]
 
         fileprivate init(publication: PassiveLazyPrependRuntime.Publication,
@@ -206,6 +206,8 @@ package final class PassiveLazyResidentTailTrim {
     /// - Output: native outcome and an exact geometry-only acknowledgement, if demonstrable.
     /// - What: do not manufacture a release receipt for initial trim, prepublication, or
     ///   an unmeasured/foreign/stale native body. Never touch either cache or canonical rows.
+    ///   Native teardown may complete later in the run loop. Its four-second
+    ///   receipt begins at confirmation, independently of the mount timeout.
     /// - Dependencies: exclusive native acknowledgement and actual post-correction viewport.
     package func acknowledgeIdleRehide(
         id: UUID, new: PassiveLazyPrependRuntime.Publication,
@@ -224,7 +226,7 @@ package final class PassiveLazyResidentTailTrim {
               viewport.sample.scale == sample.scale else { return (outcome, nil) }
         let removed = pending.old.displayedIDs.prefix(pending.old.displayedIDs.count - new.displayedIDs.count)
         return (outcome, .init(publication: new, sample: sample, viewportEpoch: viewport.epoch,
-                               expiresAt: pending.deadline, removedIDs: Array(removed),
+                               expiresAt: ContinuousClock.now + .seconds(4), removedIDs: Array(removed),
                                registry: registry, ledger: ledger))
     }
 

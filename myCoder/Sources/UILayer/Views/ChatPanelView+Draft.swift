@@ -27,8 +27,7 @@ extension ChatPanelView {
             hydratedDraft = ChatDraftWriter.makeSnapshot(
                 text: snapshot.text ?? "", images: decoded.images, files: decoded.files)
             messageText = snapshot.text ?? ""
-            attachmentStore.replaceImages(decoded.images)
-            attachmentStore.replaceFiles(decoded.files)
+            attachmentStore.restoreDraftAttachments(images: decoded.images, files: decoded.files)
             isRestoringDraft = false
         }
     }
@@ -44,8 +43,7 @@ extension ChatPanelView {
         draftComposerSessionID = sessionID
         hydratedDraft = ChatDraftWriter.Snapshot()
         messageText = ""
-        attachmentStore.replaceImages([])
-        attachmentStore.replaceFiles([])
+        attachmentStore.restoreDraftAttachments(images: [], files: [])
         isRestoringDraft = false
     }
 

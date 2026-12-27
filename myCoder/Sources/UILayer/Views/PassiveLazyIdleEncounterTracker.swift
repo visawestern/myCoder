@@ -17,7 +17,19 @@ final class PassiveLazyIdleEncounterTracker {
         let viewport: PassiveLazyViewportReceipt
         let eligibleGroups: Set<String>
         let observedGroups: Set<String>
-        let encounteredGroups: Set<String>
+        let lastViewedAt: [String: ContinuousClock.Instant]
+        var encounteredGroups: Set<String> { Set(lastViewedAt.keys) }
+
+        /// - Input: monotonic verification instant and the last real intersections.
+        /// - Output: encountered groups past the full idle interval, never an unseen group.
+        /// - What: a later intersection with another group cannot age or renew this one.
+        /// - Dependencies: the shared display policy and this visit's positive evidence.
+        func idleGroups(at now: ContinuousClock.Instant) -> Set<String> {
+            eligibleGroups.filter { id in
+                guard let viewed = lastViewedAt[id], now >= viewed else { return false }
+                return viewed.duration(to: now) >= ChatTurnDisplayPolicy.renderedCacheIdleInterval
+            }
+        }
 
         /// Candidate for a future *verification* only. A missing lazy
         /// marker never proves invisibility; native prefix coverage and
@@ -29,7 +41,7 @@ final class PassiveLazyIdleEncounterTracker {
     }
 
     private var visit: Visit?
-    private var encountered: Set<String> = []
+    private var lastViewedAt: [String: ContinuousClock.Instant] = [:]
     private(set) var interactionID = UUID()
     private(set) var current: Observation?
 
@@ -54,20 +66,21 @@ final class PassiveLazyIdleEncounterTracker {
     /// - What: an offscreen/foreign/stale receipt never becomes an encounter.
     /// - Dependencies: local observation and encounter state.
     func invalidate() {
-        if visit != nil || current != nil || !encountered.isEmpty { interactionID = UUID() }
+        if visit != nil || current != nil || !lastViewedAt.isEmpty { interactionID = UUID() }
         visit = nil
         current = nil
-        encountered.removeAll()
+        lastViewedAt.removeAll()
     }
 
     /// - Input: actual acknowledged lazy body, initial typed baseline and fresh positive native intersections.
     /// - Output: exact current observation of earlier revealed groups for this scene.
     /// - What: only intersecting real row IDs can record an encounter; no
-    ///   inference from absent markers, no time, trim, release or body change.
+    ///   never infer a timestamp from missing markers or a complete disclosure.
     /// - Dependencies: exact canonical suffix, native receipt and DB generation.
     func record(window: PassiveChatPresentationWindow, baseline: PassiveChatPresentationWindow,
                 publication: PassiveLazyPrependRuntime.Publication, viewport: PassiveLazyViewportReceipt,
-                database: PassiveStructuralPanelRuntime.IdleDatabaseAuthority) {
+                database: PassiveStructuralPanelRuntime.IdleDatabaseAuthority,
+                now: ContinuousClock.Instant = .now) {
         guard window.owner == publication.scope.owner, baseline.owner == publication.scope.owner,
               window.owner.chatID.utf8.elementsEqual(publication.scope.owner.chatID.utf8),
               baseline.owner.chatID.utf8.elementsEqual(publication.scope.owner.chatID.utf8),
@@ -102,11 +115,13 @@ final class PassiveLazyIdleEncounterTracker {
             invalidate()
             visit = next
         }
-        encountered.formIntersection(eligible)
-        encountered.formUnion(observed.intersection(eligible))
+        lastViewedAt = lastViewedAt.filter { eligible.contains($0.key) }
+        for id in observed.intersection(eligible) {
+            lastViewedAt[id] = max(now, lastViewedAt[id] ?? now)
+        }
         let body = PassiveStructuralIdleDeadline.Publication(visit: next.display,
             presentationRevision: window.revision, interactionID: interactionID, presentedIDs: publication.displayedIDs)
         current = .init(visit: next, publication: body, viewport: viewport, eligibleGroups: eligible,
-                        observedGroups: observed, encounteredGroups: encountered)
+                        observedGroups: observed, lastViewedAt: lastViewedAt)
     }
 }

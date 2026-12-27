@@ -11,7 +11,13 @@ package struct ChatRowFrameKey: PreferenceKey {
     /// - Dependencies: нет.
     package static func reduce(value: inout [String: CGRect],
                        nextValue: () -> [String: CGRect]) {
-        value.merge(nextValue(), uniquingKeysWith: { $1 })
+        let incoming = nextValue()
+        guard !incoming.isEmpty else { return }
+        if value.isEmpty {
+            value = incoming
+        } else {
+            value.merge(incoming, uniquingKeysWith: { $1 })
+        }
     }
 }
 

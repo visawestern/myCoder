@@ -135,22 +135,28 @@ extension ChatPanelView {
     package func jumpToNavigatorMessage(_ messageID: String, proxy: ScrollViewProxy) {
         // S11: клик в навигаторе — уход от низа СРАЗУ, ещё до подгрузки
         // страниц: иначе чанки стрима тянули ленту вниз, пока цель грузится.
+        cancelReadingNavigationForLocalInput()
         releaseTailFollow()
         notePassiveStructuralInteraction(lazyNavigationTargetID: messageID)
+        if let inline = captureMountedInlineReadingTarget(messageID) {
+            inlineHistory.interrupt()
+            revealNavigatorMessage(messageID, proxy: proxy, inlineTarget: inline)
+            return
+        }
         if requestStructuralNavigation(targetID: messageID, intent: .navigator, proxy: proxy) { return }
-        if messageStore.messages.contains(where: { $0.id == messageID }) {
-            revealNavigatorMessage(messageID, proxy: proxy)
+        guard let jump = scrollTracking.beginReadingJump(context: readingJumpContext) else { return }
+        if messageStore.messages.contains(where: { $0.id.utf8.elementsEqual(messageID.utf8) }) {
+            revealNavigatorMessage(messageID, proxy: proxy, readingJump: jump)
             return
         }
         guard let sessionID = messageStore.currentSessionID else { return }
         Task { @MainActor in
-            _ = await seekMessage(messageID, sessionID: sessionID)
-            guard messageStore.currentSessionID == sessionID,
-                  messageStore.messages.contains(where: { $0.id == messageID }) else { return }
-            revealNavigatorMessage(messageID, proxy: proxy)
-            // One layout beat for LazyVStack to materialise the target row.
-            try? await Task.sleep(nanoseconds: 120_000_000)
-            revealNavigatorMessage(messageID, proxy: proxy)
+            guard stillOwnsReadingJump(jump) else { return }
+            _ = await seekMessage(messageID, sessionID: sessionID, mayApply: { stillOwnsReadingJump(jump) })
+            guard stillOwnsReadingJump(jump),
+                  messageStore.currentSessionID?.utf8.elementsEqual(sessionID.utf8) == true,
+                  messageStore.messages.contains(where: { $0.id.utf8.elementsEqual(messageID.utf8) }) else { return }
+            revealNavigatorMessage(messageID, proxy: proxy, readingJump: jump)
         }
     }
 
@@ -164,19 +170,24 @@ extension ChatPanelView {
     /// - What: Scroll to one message without animation and mark it active immediately.
     /// - Dependencies: `ScrollViewProxy`, `DispatchQueue.main`, `chatScrollBridge`, `ChatNavigatorLayoutLogic.isFrameVisible`
     package func revealNavigatorMessage(_ messageID: String, proxy: ScrollViewProxy,
-                                         presentationTicket: PassiveStructuralPanelRuntime.NavigationAuthority? = nil) {
-        guard structuralNavigationStillPublished(presentationTicket) else { return }
+                                         presentationTicket: PassiveStructuralPanelRuntime.NavigationAuthority? = nil,
+                                         readingJump: ChatScrollTracking.ReadingJump? = nil,
+                                         inlineTarget: OrdinaryInlineReadingTarget? = nil) {
+        guard structuralNavigationStillPublished(presentationTicket),
+              inlineTarget.map({ readingTargetIsCurrent(messageID, inline: $0) }) != false,
+              let sessionID = messageStore.currentSessionID,
+              let jump = readingJump ?? scrollTracking.beginReadingJump(context: readingJumpContext),
+              stillOwnsReadingJump(jump) else { return }
         currentUserMessageID = messageID
         // Переход — уход от низа: без этого следующий чанк стрима вернул
         // бы читателя вниз (C9). Активное сообщение заморожено на время
         // переходов и повторов ниже.
-        releaseTailFollow()
+        releaseTailFollow(invalidatingReadingJump: false)
         scrollTracking.currentMessageFrozenUntil = Date().addingTimeInterval(0.6)
-        let sessionID = messageStore.currentSessionID
         let attempt = {
-            guard structuralNavigationStillPublished(presentationTicket),
-                  messageStore.currentSessionID == sessionID,
-                  messageStore.messages.contains(where: { $0.id == messageID }) else { return }
+            guard stillOwnsReadingJump(jump), structuralNavigationStillPublished(presentationTicket),
+                  messageStore.currentSessionID?.utf8.elementsEqual(sessionID.utf8) == true,
+                  readingTargetIsCurrent(messageID, inline: inlineTarget) else { return }
             proxy.scrollTo(messageID, anchor: .top)
         }
         DispatchQueue.main.async { attempt() }
@@ -186,6 +197,7 @@ extension ChatPanelView {
         // поэтому поздний повтор никогда не тащит читателя обратно.
         for delay in [0.15, 0.4] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard stillOwnsReadingJump(jump) else { return }
                 let snapshot = chatScrollBridge.currentSnapshot()
                 guard !ChatNavigatorLayoutLogic.isFrameVisible(
                     chatRowFrames[messageID],

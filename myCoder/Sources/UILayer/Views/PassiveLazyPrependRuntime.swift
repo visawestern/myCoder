@@ -90,6 +90,7 @@ package final class PassiveLazyPrependRuntime {
         acceptNewPublication(publication, ledger: ledger)
         desired = publication
         registry.enter(stamp: stamp)
+        registry.ownedText.record(publication)
         return publication
     }
 
@@ -321,6 +322,7 @@ package final class PassiveLazyPrependRuntime {
         scope = nil
         desired = nil
         registry.enter(stamp: nil)
+        registry.ownedText.record(nil)
         ledger = nil
         scrollHandle = nil
     }

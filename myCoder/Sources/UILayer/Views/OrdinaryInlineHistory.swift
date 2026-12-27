@@ -1,0 +1,211 @@
+import AppKit
+import MyCoderCore
+import MyCoderServices
+import MyCoderStorage
+import Observation
+import SwiftUI
+
+/// The chat retains its own raw tail. This object owns only the display rows
+/// fetched for an older viewport in one native mount.
+@MainActor
+@Observable
+final class OrdinaryInlineHistory {
+    let state = PassiveInlineHistoryState()
+    let transaction = PassiveInlineHistoryAnchorTransaction()
+    private(set) var rows: [Message] = []
+    @ObservationIgnored private(set) var request: PassiveInlineHistoryRequest?
+    @ObservationIgnored private var pending: Task<Void, Never>?
+    @ObservationIgnored private var pendingID: UUID?
+    @ObservationIgnored private weak var scrollBridge: ChatScrollBridge?
+    @ObservationIgnored private var workspaceHandle: PassiveChatScrollHandle?
+
+    /// - Input: Scene and original workspace bridge.
+    /// - Output: Stable handle used by both the native ledger and visible history.
+    /// - What: Do not reset a pending anchor when SwiftUI reevaluates the same document.
+    /// - Dependencies: Exact attachment receipt at reservation time.
+    func handle(scene: UUID, bridge: ChatScrollBridge) -> PassiveChatScrollHandle? {
+        if scrollBridge !== bridge || workspaceHandle?.sceneID != scene {
+            scrollBridge = bridge
+            workspaceHandle = .mountedWorkspace(ownerID: scene, bridge: bridge)
+        }
+        return workspaceHandle
+    }
+
+    /// - Input: Optional stamp of the departing mount.
+    /// - Output: No outstanding visual read or retained prefix for that mount.
+    /// - What: Prevent a late cancellation from disposing another visit.
+    /// - Dependencies: Existing one-shot page and native reservation.
+    func leave(stamp: PassiveLazyPrependStamp? = nil) {
+        guard stamp == nil || request?.capture.nativeStamp == stamp else { return }
+        pending?.cancel()
+        pending = nil
+        pendingID = nil
+        transaction.leave(pageID: transaction.publishedPage?.id, reservationID: transaction.currentReservationID)
+        state.cancel()
+        request = nil
+        rows = []
+    }
+
+    /// - Input: A stable scene, raw suffix and loaded session.
+    /// - Output: Count and cursor only, never earlier message payload.
+    /// - What: Open concurrently with navigator readiness and native rendering.
+    /// - Dependencies: PassiveInlineHistoryState.
+    func prepare(_ next: PassiveInlineHistoryRequest, isCurrent: @MainActor () -> Bool) async {
+        guard isCurrent(), !Task.isCancelled else { return }
+        if request?.capture.nativeStamp != next.capture.nativeStamp || state.phase == .unavailable {
+            leave()
+        }
+        request = next
+        await state.prepare(next, isCurrent: isCurrent)
+        #if DEBUG
+        trace("open")
+        #endif
+    }
+
+    /// - Input: A user input on the current scroll, including another wheel gesture.
+    /// - Output: Old pending read or correction revoked, already mounted page retained.
+    /// - What: Never let a late insertion move a reader who has moved on.
+    /// - Dependencies: PassiveInlineHistoryAnchorTransaction.
+    func interrupt() {
+        pending?.cancel()
+        pending = nil
+        pendingID = nil
+        if let id = transaction.currentReservationID { transaction.noteInteraction(reservationID: id) }
+    }
+
+    /// - Input: A genuine navigation edge, current mount and a live owner predicate.
+    /// - Output: One bounded read on a settled viewport, with no mutation of the source feed.
+    /// - What: Coalesce wheel packets, then reserve the actual visible marker before accessing payload.
+    /// - Dependencies: ChatWindowLogic, native ledger and one-shot read permit.
+    func requestPage(runtime: PassiveLazyPrependRuntime, ledger: PassiveChatRemountLedger,
+                     bridge: ChatScrollBridge, isCurrent: @escaping @MainActor () -> Bool) {
+        guard let request, !transaction.hasPendingPresentation else { return }
+        pending?.cancel()
+        let token = UUID()
+        pendingID = token
+        pending = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(85)) } catch { return }
+            guard let self, self.pendingID == token else { return }
+            defer {
+                if self.pendingID == token {
+                    self.pendingID = nil
+                    self.pending = nil
+                }
+            }
+            guard isCurrent(), let handle = self.handle(
+                scene: request.capture.scope.owner.windowID, bridge: bridge), handle.attachmentReceipt() != nil else { return }
+            let sample = handle.currentSnapshot()
+            guard !handle.isLiveScrolling, sample.offsetY < sample.viewportHeight * ChatWindowLogic.prefetchScreens,
+                  sample.viewportHeight > 0 else { return }
+            if self.state.phase == .unavailable || self.transaction.publishedPage?.contentAuthorized == false {
+                await self.prepare(request, isCurrent: isCurrent)
+            }
+            guard !Task.isCancelled, isCurrent(), self.pendingID == token else { return }
+            await self.read(request, runtime: runtime, ledger: ledger, handle: handle, isCurrent: isCurrent)
+        }
+    }
+
+    /// - Input: Current scope, native scroll, and exact visibility lease.
+    /// - Output: Oldest adjacent page prepended atomically with its native correction request.
+    /// - What: Stage bounded keys, then decode normal lite messages and their tool receipts only on demand.
+    /// - Dependencies: DatabaseBridge.inlineHistoryMessages and the existing native transaction.
+    private func read(_ request: PassiveInlineHistoryRequest, runtime: PassiveLazyPrependRuntime,
+                      ledger: PassiveChatRemountLedger, handle: PassiveChatScrollHandle,
+                      isCurrent: @MainActor () -> Bool) async {
+        let reservation: PassiveInlineHistoryAnchorTransaction.Reservation
+        if let page = transaction.publishedPage {
+            guard rows.count < request.capture.windowStart,
+                  let next = transaction.reserveContinuation(pageID: page.id, state: state, request: request,
+                    runtime: runtime, ledger: ledger, scrollHandle: handle, includingEarlier: true, isCurrent: isCurrent)
+            else { return }
+            reservation = next
+            await state.readContinuation(next.permit, request: request, isCurrent: isCurrent)
+        } else {
+            guard let next = transaction.reserve(state: state, request: request, runtime: runtime,
+                    ledger: ledger, scrollHandle: handle, isCurrent: isCurrent) else { return }
+            reservation = next
+            await state.readAdjacent(next.permit, request: request, isCurrent: isCurrent)
+        }
+        guard let interval = state.stagedInterval, !Task.isCancelled, isCurrent(),
+              transaction.currentReservationID == reservation.id else {
+            transaction.noteInteraction(reservationID: reservation.id)
+            return
+        }
+        let receipts = state.stagedRows.map(\.receipt), bridge = request.capture.bridge
+        let decode = Task.detached(priority: .userInitiated) { () -> [Message]? in
+            guard !Task.isCancelled else { return nil }
+            do { return try bridge.inlineHistoryMessages(interval: interval, receipts: receipts) }
+            catch { return nil }
+        }
+        let result = await withTaskCancellationHandler { await decode.value } onCancel: { decode.cancel() }
+        guard let result, !Task.isCancelled, isCurrent(), transaction.currentReservationID == reservation.id,
+              result.count == receipts.count, result.count == state.stagedRows.count,
+              zip(result, state.stagedRows).allSatisfy({ $0.id.utf8.elementsEqual($1.messageID.utf8) && $0.role == $1.role }),
+              transaction.publish(reservation, state: state, request: request, isCurrent: isCurrent) else {
+            transaction.noteInteraction(reservationID: reservation.id)
+            return
+        }
+        rows.insert(contentsOf: result, at: 0)
+        #if DEBUG
+        trace("insert")
+        #endif
+    }
+
+    /// - Input: Same exact native stamp and visible session as the currently staged tail.
+    /// - Output: Published page with no stale or foreign rows.
+    /// - What: Keep a single source of authority while retaining native identities between adjacent pages.
+    /// - Dependencies: Current epoch, source, visit and raw keys.
+    func page(stamp: PassiveLazyPrependStamp?) -> PassiveInlineHistoryPresentation? {
+        guard !rows.isEmpty, let request, let stamp, request.capture.nativeStamp == stamp,
+              let page = transaction.page(scope: request.capture.scope, nativeStamp: stamp),
+              page.contentAuthorized, page.geometryRowCount == rows.count else { return nil }
+        return page
+    }
+
+    /// - Input: A live page's session and ownership check.
+    /// - Output: Standard row callbacks for the display-only prefix.
+    /// - What: Hydrate selected heavy parts and individual tool results without registering an active turn.
+    /// - Dependencies: DatabaseBridge and exact stored part receipts.
+    func hydration(for page: PassiveInlineHistoryPresentation,
+                   isCurrent: @escaping @MainActor () -> Bool) -> MessagePartsHydrationAction? {
+        guard let capture = request?.capture else { return nil }
+        let bridge = capture.bridge, chat = page.scope.owner.chatID, visit = page.scope.hydrationVisitID
+        let stamp = page.nativeStamp
+        return .init(store: ObjectIdentifier(self), bridge: ObjectIdentifier(bridge), sessionID: chat, visitID: visit,
+            run: { [weak self] id in
+                guard let self, isCurrent(), self.page(stamp: stamp) != nil,
+                      let index = self.rows.firstIndex(where: { $0.id.utf8.elementsEqual(id.utf8) }) else { return }
+                let source = self.rows[index]
+                guard !source.isStreaming, source.role != .assistant || source.isFinished,
+                      let stored = bridge.loadOwnedHeavyParts(for: source, sessionID: chat),
+                      let filled = DatabaseBridge.fillHeavyPartPlaceholders(current: source.parts, stored: stored),
+                      isCurrent(), self.page(stamp: stamp) != nil else { return }
+                self.rows[index].parts = filled
+            }, readToolResult: { [weak self] id, receipt in
+                guard let self, isCurrent(), self.page(stamp: stamp) != nil,
+                      let row = self.rows.first(where: { $0.id.utf8.elementsEqual(id.utf8) }),
+                      row.liteToolResultSnapshotID == receipt.snapshotID,
+                      ToolResultReadLogic.eligibleParts(in: row)[receipt.part.callID] == receipt.part else { return nil }
+                let part = receipt.part
+                do {
+                    let result = try bridge.db.getOwnedToolResult(partID: part.recordID, callID: part.callID,
+                        toolName: part.toolName, messageID: id, sessionID: chat)
+                    return isCurrent() && self.page(stamp: stamp) != nil ? result : nil
+                } catch { return nil }
+            })
+    }
+
+    #if DEBUG
+    /// - Input: Current fixture stage.
+    /// - Output: Opt-in local counts, no chat text or paths.
+    /// - What: Distinguish logical availability from decoded and canonical rows.
+    /// - Dependencies: Debug environment.
+    func trace(_ event: String) {
+        guard ProcessInfo.processInfo.environment["MYCODER_QA_INLINE_STATS"] == "1" else { return }
+        let raw = request?.capture.rawKeys.count ?? 0
+        let logical = state.intervalRowCount ?? -1
+        let text = "P01 \(event) raw=\(raw) logical=\(logical) decoded=\(rows.count) phase=\(state.phase) anchor=\(transaction.outcome)\n"
+        FileHandle.standardError.write(Data(text.utf8))
+    }
+    #endif
+}

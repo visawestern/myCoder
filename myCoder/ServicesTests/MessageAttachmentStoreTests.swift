@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import Combine
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
@@ -60,6 +61,74 @@ struct MessageAttachmentStoreTests {
         #expect(store.attachedImages.isEmpty)
         #expect(store.attachedFiles.isEmpty)
         #expect(store.lastImportError == nil)
+    }
+
+    @Test("Restoring an empty draft on chat open publishes no unchanged attachment lists")
+    @MainActor
+    func emptyDraftRestoreDoesNotPublish() {
+        let store = MessageAttachmentStore()
+        var publications = 0
+        var callbacks = 0
+        let subscription = store.objectWillChange.sink { publications += 1 }
+        defer { subscription.cancel() }
+        store.onChange = { callbacks += 1 }
+
+        // The first call models composer owner reset, the second the loaded empty snapshot.
+        store.restoreDraftAttachments(images: [], files: [])
+        store.restoreDraftAttachments(images: [], files: [])
+        #expect(store.attachedImages.isEmpty)
+        #expect(store.attachedFiles.isEmpty)
+        #expect(publications == 0)
+        #expect(callbacks == 0)
+
+        // Ordinary replacements must keep their documented notification contract.
+        store.replaceImages([])
+        store.replaceFiles([])
+        #expect(publications == 2)
+        #expect(callbacks == 2)
+    }
+
+    @Test("Draft restore preserves new attachment identity and clears previous chat attachments")
+    @MainActor
+    func draftRestorePreservesRealAttachmentChanges() {
+        let store = MessageAttachmentStore()
+        let image = ClipboardImage(base64: "image", mimeType: "image/png")
+        let file = FileInfo(name: "draft.swift", type: .swift, path: "/tmp/draft.swift")
+        let otherImage = ClipboardImage(base64: "other", mimeType: "image/jpeg")
+        var publications = 0
+        var callbacks = 0
+        let subscription = store.objectWillChange.sink { publications += 1 }
+        defer { subscription.cancel() }
+        store.onChange = { callbacks += 1 }
+
+        // Empty-to-empty files do not publish when just images are restored.
+        store.restoreDraftAttachments(images: [image], files: [])
+        #expect(store.attachedImages.map(\.id) == [image.id])
+        #expect(store.attachedImages.first?.base64 == image.base64)
+        #expect(store.attachedFiles.isEmpty)
+        #expect(publications == 1)
+        #expect(callbacks == 1)
+
+        // Nonempty replacements are still published, even if the other list is empty.
+        store.restoreDraftAttachments(images: [otherImage], files: [file])
+        #expect(store.attachedImages.map(\.id) == [otherImage.id])
+        #expect(store.attachedImages.first?.base64 == otherImage.base64)
+        #expect(store.attachedImages.first?.mimeType == otherImage.mimeType)
+        #expect(store.attachedFiles.map(\.id) == [file.id])
+        #expect(store.attachedFiles.first?.path == file.path)
+        #expect(publications == 3)
+        #expect(callbacks == 3)
+
+        // Both previous-chat lists must be cleared before the next owner can use the editor.
+        store.restoreDraftAttachments(images: [], files: [])
+        #expect(store.attachedImages.isEmpty)
+        #expect(store.attachedFiles.isEmpty)
+        #expect(publications == 5)
+        #expect(callbacks == 5)
+
+        store.restoreDraftAttachments(images: [], files: [])
+        #expect(publications == 5)
+        #expect(callbacks == 5)
     }
 
     @Test("Import from drop result works")

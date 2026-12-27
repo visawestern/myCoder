@@ -221,21 +221,25 @@ extension ChatPanelView {
     package func chatNotificationObserversA<Content: View>(_ content: Content) -> some View {
         content
             .onReceive(NotificationCenter.default.publisher(for: .editMessage)) { notification in
-                guard visibleMessageActionScope?.messageID(in: notification, expecting: .editMessage) != nil else { return }
+                guard let id = visibleMessageActionScope?.messageID(in: notification, expecting: .editMessage),
+                      admitInlineAction(id) else { return }
                 editMessageFromNotification(notification)
             }
             .onReceive(NotificationCenter.default.publisher(for: .resendMessage)) { notification in
-                guard visibleMessageActionScope?.messageID(in: notification, expecting: .resendMessage) != nil else { return }
+                guard let id = visibleMessageActionScope?.messageID(in: notification, expecting: .resendMessage),
+                      admitInlineAction(id) else { return }
                 resendMessageFromNotification(notification)
             }
             .onReceive(NotificationCenter.default.publisher(for: .retryMessage)) { notification in
                 guard let messageID = visibleMessageActionScope?.messageID(in: notification, expecting: .retryMessage) else {
                     return
                 }
+                guard admitInlineAction(messageID) else { return }
                 retryAssistantMessage(messageID: messageID)
             }
             .onReceive(NotificationCenter.default.publisher(for: .visibleChatRollbackRequested)) { notification in
-                guard let target = visibleMessageActionScope?.visibleRollbackTarget(in: notification) else { return }
+                guard let target = visibleMessageActionScope?.visibleRollbackTarget(in: notification),
+                      admitInlineAction(target.messageID) else { return }
                 Task {
                     await performRollback(targetMessageID: target.messageID, sessionID: target.sessionID)
                 }

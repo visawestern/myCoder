@@ -6,6 +6,9 @@ import MyCoderServices
 /// компилятор проверяет их по отдельности, а не одной огромной цепочкой
 /// (type-check timeout в сборке x86, owner 2026-12-12).
 extension ChatPanelView {
+    #if DEBUG
+    private static let reportsOpening = ProcessInfo.processInfo.environment["MYCODER_QA_OPENING_METRICS"] == "1"
+    #endif
     /// - Input: снимок фида.
     /// - Output: колонка: лента, карточки, панель ввода.
     /// - What: обычный режим чата (не центрированный ввод и не браузер).
@@ -115,6 +118,13 @@ extension ChatPanelView {
         let localController: PassiveEagerRevealAnchorController? = structuralStamp != nil ? passiveStructuralRuntime.anchor
             : ordinaryPrepend.map { _ in passiveOrdinaryPrepend.geometry.controller }
         let timingTicket = visibleProseOpeningTicket(capture: passiveCapture)
+        #if DEBUG
+        if Self.reportsOpening, let timer = passiveStructuralUIServices?.visibleProseOpeningTiming {
+            let count = timer.snapshot().attempts
+            let line = "[feed] n=\(count) raw=\(messageStore.messages.count) display=\(feed.count) navigator=\(messageStore.passiveLocalNavigatorReady)\n"
+            FileHandle.standardError.write(Data(line.utf8))
+        }
+        #endif
         let remountScope = PassiveChatRemountLedger.Scope(
             sceneID: passiveScrollSceneID, chatID: passiveCapture.chatID,
             projectRoot: passiveCapture.projectRoot)
@@ -123,14 +133,14 @@ extension ChatPanelView {
             geometryStamp: geometryStamp, revealController: localController,
             viewportHeight: $chatViewportHeight,
             allowsInitialTailPlacement: isChatBottomVisible && !scrollTracking.releasedByLiveOffset,
-            viewportTransition: { passiveIdleViewportTransition(structuralStamp: structuralStamp,
-                                                                 lazyPrepend: lazyPrepend) },
+            viewportTransition: { inlineViewportTransition(structuralStamp: structuralStamp, lazyPrepend: lazyPrepend) },
             onUserScroll: {
                 if let timingTicket {
                     passiveStructuralUIServices?.visibleProseOpeningTiming.cancel(intentID: timingTicket.intentID)
                 }
                 if let ordinaryPrepend { passiveOrdinaryPrepend.noteInteraction(expectedScope: ordinaryPrepend.scope) }
                 if let lazyPrepend {
+                    if inlineHistory.request?.capture.nativeStamp == lazyPrepend.stamp { inlineHistory.interrupt() }
                     passiveLazyPrepend.noteInteraction(expectedScope: lazyPrepend.scope)
                     if let owner = passiveLazyStructural.candidate?.scope ?? passiveLazyStructural.desired?.scope,
                        owner != lazyPrepend.scope { return }
@@ -212,9 +222,11 @@ extension ChatPanelView {
                              proseOpeningTicket: PassiveVisibleProseOpeningTiming.Ticket? = nil,
                              usesLegacyScrollProbe: Bool = true) -> some View {
         let hydration = visiblePartsHydration
+        let inline = ordinaryInlineRows(stamp: lazyStamp)
         PassiveChatFeedSurface.makeRows(
-            feed: feed, frameStamp: structuralStamp, proseOpeningTicket: proseOpeningTicket,
+            feed: inline?.feed ?? feed, frameStamp: structuralStamp, proseOpeningTicket: proseOpeningTicket,
             lazyPrepend: lazyStamp.map { (registry: passiveLazyPrepend.registry, stamp: $0) },
+            inline: inline,
             confirmedChatID: {
                 passiveCapture.confirmedChatID(
                     chatID: messageStore.currentSessionID, projectRoot: appState.toolWorkingDirectory)
@@ -228,7 +240,7 @@ extension ChatPanelView {
                     pairIndex: pairIndex,
                     isHighlighted: message.id == highlightedMessageID,
                     theme: appState.appTheme,
-                    partsHydration: hydration
+                    partsHydration: inline?.markers[message.id] == nil ? hydration : inline?.hydration
                 )
             })
 
@@ -332,6 +344,9 @@ extension ChatPanelView {
                 positionFirstHistoryAtTail(proxy: proxy)
                 applyPendingMessageFocus(proxy: proxy)
             }
+            .onChange(of: messageStore.isLoadingOlder) { _, loading in
+                if !loading { applyPendingMessageFocus(proxy: proxy) }
+            }
             .onChange(of: messageText) { _, _ in
                 saveDraftImmediately()
             }
@@ -347,7 +362,7 @@ extension ChatPanelView {
         lazyPrepend: PassiveLazyPrependRuntime.Publication? = nil, proxy: ScrollViewProxy,
         mountID: UUID
     ) -> some View {
-        content
+        inlineHistoryLifecycle(content, publication: lazyPrepend, proxy: proxy)
             .onChange(of: lazyPrepend?.stamp) { _, _ in
                 guard let lazyPrepend else { return }
                 passiveLazyPrepend.issueProxy(for: lazyPrepend, proxy: { id, anchor in
@@ -374,6 +389,7 @@ extension ChatPanelView {
                 removeScrollWheelMonitor()
                 scrollTracking.pendingOpeningTail = nil
                 scrollTracking.pendingTailJump = nil
+                scrollTracking.leaveReadingMount(mountID)
                 // End readiness only for this panel; native probe teardown owns the binding.
                 chatScrollBridge.deactivatePresentation(owner: scrollTracking, mountID: mountID)
                 removeWindowHooks()
@@ -399,13 +415,14 @@ extension ChatPanelView {
     /// - Dependencies: existing ordinary scroll bridge and composer/window hooks.
     private func installOrdinaryScrollLifecycle(lazyPrepend: PassiveLazyPrependRuntime.Publication?,
                                                 proxy: ScrollViewProxy, mountID: UUID) {
+        scrollTracking.enterReadingMount(mountID)
         // Вложения пишутся в черновик тем же путём, что и
         // текст: каждое изменение стора — сразу в БД.
         attachmentStore.onChange = { saveDraftImmediately() }
         installComposerInputObserver()
         installScrollWheelMonitor()
         scrollToBottomOnAppear(proxy: proxy)
-        applyPendingMessageFocus(proxy: proxy)
+        // Pending focus waits for the first ready owned native snapshot.
         // W1: вставка старой страницы сверху не двигает видимые строки.
         installWindowHooks()
         // The exact native probe is now ready to deliver this panel's existing

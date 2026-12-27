@@ -72,6 +72,9 @@ extension ChatPanelView {
         ) else { return }
         // An eligible exact latest-ten gap is requested by this scene's
         // genuine wheel/settled input, not a shared/layout-only snapshot.
+        // Geometry-only notifications, including our own prepend, must not
+        // start an inline read. The local wheel / user-settle path owns it.
+        if passiveLazyStructural.window?.hasHiddenCanonicalRows == true { return }
         guard !shouldDeferOrdinaryLatestTenAutomaticPaging else { return }
         loadOlderPage()
     }
@@ -87,6 +90,10 @@ extension ChatPanelView {
         if requestOrdinaryLatestTenPage(event: event) { return }
         let bridge = chatScrollBridge
         guard bridge.isEventOverChat(event) else { return }
+        if passiveLazyStructural.window != nil {
+            scheduleResidentSettle(towardOlder: event.scrollingDeltaY > 0)
+            return
+        }
         let snapshot = bridge.currentSnapshot()
         guard ChatWindowLogic.shouldLoadOlderOnWheel(
             deltaY: event.scrollingDeltaY,
@@ -109,7 +116,7 @@ extension ChatPanelView {
     /// - Dependencies: `MessageStore.loadOlderFromDatabaseInBackground`,
     ///   `loadHistory`.
     package func loadOlderPage() {
-        guard ordinaryLatestTenPending == nil else { return }
+        guard ordinaryLatestTenPending == nil, !inlineHistoryOwnsPaging else { return }
         if revealStructuralOlderRows() { return }
         guard let sessionID = messageStore.currentSessionID,
               !messageStore.messages.isEmpty,
@@ -153,25 +160,25 @@ extension ChatPanelView {
     ///   срежутся, когда чат вернётся к низу.
     /// - Dependencies: `MessageStore.loadOlderUntilContains`, `loadHistory`.
     @MainActor
-    package func seekMessage(_ messageID: String, sessionID: String) async -> Bool {
-        guard messageStore.currentSessionID == sessionID else { return false }
+    package func seekMessage(_ messageID: String, sessionID: String, mayApply: @escaping @MainActor () -> Bool) async -> Bool {
+        let canContinue: @MainActor () -> Bool = {
+            !Task.isCancelled && mayApply() && messageStore.currentSessionID?.utf8.elementsEqual(sessionID.utf8) == true
+        }
+        guard canContinue() else { return false }
         exposeStructuralRowsForCanonicalSeek()
-        if messageStore.loadOlderUntilContains(sessionId: sessionID, messageID: messageID) {
+        if messageStore.loadOlderUntilContains(sessionId: sessionID, messageID: messageID, mayApply: canContinue) {
             return true
         }
-        guard appState.serverConnected else { return false }
+        guard canContinue(), appState.serverConnected else { return false }
         var pages = 0
-        while !messageStore.messages.contains(where: { $0.id == messageID }) {
-            guard messageStore.currentSessionID == sessionID,
-                  messageStore.hasMoreMessages,
+        while !messageStore.messages.contains(where: { $0.id.utf8.elementsEqual(messageID.utf8) }) {
+            guard canContinue(), messageStore.hasMoreMessages,
                   pages < ChatWindowLogic.seekPageLimit else { return false }
             pages += 1
-            let loaded = await messageStore.loadHistory(
-                sessionID: sessionID,
-                client: appState.mimoClient,
-                useServer: true)
+            let loaded = await messageStore.loadHistory(sessionID: sessionID, client: appState.mimoClient,
+                                                        mayApply: canContinue)
             if !loaded { return false }
         }
-        return messageStore.currentSessionID == sessionID
+        return canContinue()
     }
 }

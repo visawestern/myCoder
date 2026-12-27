@@ -21,12 +21,16 @@ struct MessageStoreBridgeProtocolTests {
         var window: MessageWindow?
         var navigator: [UserMessageIndexEntry] = []
         var userCountBefore = 0
+        var onUserCountBefore: (() -> Void)?
         private(set) var saved: [String] = []
         private(set) var deleted: [String] = []
 
         func loadMessageTail(sessionId: String, take: Int?) -> [Message] { tail }
         func messageCount(sessionId: String) -> Int { totalCount }
-        func userMessageCountBefore(sessionId: String, index: Int) -> Int { userCountBefore }
+        func userMessageCountBefore(sessionId: String, index: Int) -> Int {
+            onUserCountBefore?()
+            return userCountBefore
+        }
         func loadNavigatorIndex(sessionId: String) -> [UserMessageIndexEntry] { navigator }
         func loadOlderPage(sessionId: String, beforeIndex: Int, pageSize: Int) -> (messages: [Message], hasMore: Bool) { older }
         func loadNewerPage(sessionId: String, afterIndex: Int, pageSize: Int) -> (messages: [Message], hasMore: Bool) { newer }
@@ -120,6 +124,44 @@ struct MessageStoreBridgeProtocolTests {
 
         bridge.older = ([], false)
         #expect(!store.loadOlderFromDatabase(sessionId: "s1"))
+    }
+
+    enum CountReentryPath: CaseIterable, Sendable { case local, server }
+
+    @Test("The final user-count read cannot publish a page after a same-chat round trip",
+          arguments: CountReentryPath.allCases)
+    func reentrantUserCountCannotCommitStalePage(path: CountReentryPath) throws {
+        let session = "owner"
+        let bridge = FakeBridge()
+        bridge.tail = [msg("tail")]
+        bridge.totalCount = 50
+        bridge.older = ([msg("older")], true)
+        let store = MessageStore(bridge: bridge)
+        store.loadFromDatabase(sessionId: session)
+        try #require(store.currentSessionID == session && store.windowStart != nil)
+        let start = store.windowStart, oldCount = store.feeds[session]?.olderUserMessageCount
+        let hasMore = store.hasMoreMessages, visit = store.partsHydrationVisitID
+        var called = false
+        bridge.onUserCountBefore = {
+            called = true
+            store.currentSessionID = "different"
+            store.currentSessionID = session
+        }
+        @MainActor func load(_ allowed: @escaping @MainActor () -> Bool) -> Bool {
+            switch path {
+            case .local: return store.loadOlderFromDatabase(sessionId: session, mayApply: allowed)
+            case .server: return store.mergeOlderMessages(converted: bridge.older.0, mayApply: allowed)
+            }
+        }
+        #expect(!load { store.partsHydrationVisitID == visit })
+        bridge.onUserCountBefore = nil
+        #expect(called && store.currentSessionID == session)
+        #expect(store.messages.map(\.id) == ["tail"])
+        #expect(store.windowStart == start && store.hasMoreMessages == hasMore)
+        #expect(store.feeds[session]?.olderUserMessageCount == oldCount)
+        let current = store.partsHydrationVisitID
+        #expect(load { store.partsHydrationVisitID == current })
+        #expect(store.messages.map(\.id) == ["older", "tail"])
     }
 
     @Test("loadNewerFromDatabase: guard hasNewerMessages и новая страница")

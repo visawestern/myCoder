@@ -10,7 +10,7 @@ import Quartz
 /// be selected at a time. This view draws the whole message into a single
 /// read-only `NSTextView`: the selection spans the entire answer, Copy yields
 /// plain text, and the standard macOS text menu applies to the whole message.
-package struct SelectableMarkdownTextView: NSViewRepresentable {
+package struct SelectableMarkdownTextView: View {
     package let text: String
     package var fontSize: CGFloat = 14
     /// Explicit color for a caller that owns the palette. Nil means "derive
@@ -55,6 +55,7 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
     @Environment(AppUIServices.self) private var uiServices: AppUIServices?
     @Environment(\.passiveTextPoolOwnerID) private var passivePoolOwnerID
     @Environment(\.passiveTextPoolReturnAuthorization) private var passivePoolReturnAuthorization
+    @Environment(\.passiveLazyOwnedTextVisit) private var lazyVisit
     @Environment(\.passiveTextPoolRowReceipt) private var passiveRowReceipt
     @Environment(\.passiveVisibleProseRowTicket) private var proseTimingTicket
     @Environment(\.passiveVisibleProseFixtureTiming) private var fixtureProseTiming
@@ -90,6 +91,18 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
         )
     }
 
+    package var body: some View {
+        if let visit = lazyVisit, let receipt = scopedRowReceipt, let pool = uiServices?.textViewPool,
+           let authorization = passivePoolReturnAuthorization,
+           authorization.ownerID == passivePoolOwnerID, authorization.isAuthorized(for: pool) {
+            PassiveOwnedMarkdownTextRepresentable(visit: visit, receipt: receipt,
+                makeLeaf: makeLeaf, updateLeaf: updateLeaf, measureLeaf: measureLeaf,
+                makeMenuCoordinator: makeCoordinator)
+        } else {
+            DirectSelectableMarkdownText(renderer: self)
+        }
+    }
+
     /// Создаёт текстовую поверхность из пула готовых view.
     ///
     /// - Input: SwiftUI-контекст координатора меню.
@@ -97,7 +110,7 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
     /// - What: достаёт view из `RenderedTextViewPool` по ключу рендера или
     ///   создаёт новый; вешает координатор меню путей.
     /// - Dependencies: `RenderedTextViewPool`, `FileOpenMenuCoordinator`.
-    package func makeNSView(context: Context) -> NSTextView {
+    func makeLeaf(_ coordinator: FileOpenMenuCoordinator) -> PathClickTextView {
         // Переиспользуем готовый view с сохранённой TextKit-раскладкой
         // (пул). Если свободного нет — создаём новый.
         let pool = uiServices?.textViewPool
@@ -116,6 +129,7 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
         textView.renderPoolOwnerID = passivePoolOwnerID
         textView.renderPoolReturnAuthorization = passivePoolReturnAuthorization
         textView.renderPoolRowReceipt = scopedRowReceipt
+        textView.beginPoolMount()
         textView.isEditable = false
         textView.isSelectable = true
         textView.isRichText = true
@@ -130,7 +144,7 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
         textView.usesFindBar = false
         textView.setContentHuggingPriority(.defaultLow, for: .vertical)
         textView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
-        textView.menuCoordinator = context.coordinator
+        textView.menuCoordinator = coordinator
         // Делегат перехватывает активацию .link путей (clickedOnLink):
         // без этого NSTextView открывает mycoder-file системным диалогом.
         if textView.delegate !== textView {
@@ -146,19 +160,18 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
     /// - What: строит attributed из кэша, сохраняет выделение, инвалидирует
     ///   cursor rect'ы ссылок.
     /// - Dependencies: `MarkdownAttributedStringBuilder`, `FileOpenMenuCoordinator`.
-    package func updateNSView(_ textView: NSTextView, context: Context) {
-        guard let pathView = textView as? PathClickTextView else { return }
+    func updateLeaf(_ pathView: PathClickTextView, _ coordinator: FileOpenMenuCoordinator) {
         if pathView.proseTimingTicket != nil { pathView.clearProseTiming() }
         defer {
             pathView.bindProseTimingIfAccepted(ticket: proseTimingTicket,
                 timing: uiServices?.visibleProseOpeningTiming ?? fixtureProseTiming)
         }
-        pathView.menuCoordinator = context.coordinator
+        pathView.menuCoordinator = coordinator
         // The current frame can update without replacing its attributed content.
         // Missing or inconsistent scope must not retain a previous row receipt.
         pathView.renderPoolRowReceipt = pathView.renderPoolOwnerID == passivePoolOwnerID
             ? scopedRowReceipt : nil
-        context.coordinator.projectRoot = projectRoot
+        coordinator.projectRoot = projectRoot
         MarkdownAttributedStringBuilder.noteNSViewUpdate()
         let built = MarkdownAttributedStringBuilder.cachedBuildWithKey(
             text: text,
@@ -207,7 +220,7 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
     ///   иначе при стриминге строка застревала колонкой 71–213 pt
     ///   (живая диагностика 14.12: proposal=112 при хосте 840).
     /// - Dependencies: `MarkdownAttributedStringBuilder`, `chatHostWidth`.
-    package func sizeThatFits(_ proposal: ProposedViewSize, nsView textView: NSTextView, context: Context) -> CGSize? {
+    func measureLeaf(_ proposal: ProposedViewSize, _ textView: PathClickTextView) -> CGSize? {
         // Разрешение ширины (живая диагностика 14.12): SwiftUI на проходе
         // идеального размера шлёт proposal 0/71/112/213/∞. В скролле чата
         // ассистентский пузырь берёт ширину хоста (выделена раскладкой,
@@ -271,6 +284,7 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
     /// - Dependencies: `NSTextView`
     private static func chatHostWidth(from textView: NSTextView) -> CGFloat? {
         var ancestor = textView.superview
+        if ancestor is PassiveOwnedMarkdownTextHost { ancestor = ancestor?.superview }
         while let view = ancestor {
             if view.bounds.width > 0 {
                 return view.bounds.width.isFinite ? view.bounds.width : nil
@@ -292,6 +306,7 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
         textView.clearProseTiming()
         guard let key = textView.renderPoolKey else { return }
         textView.removeFromSuperview()
+        textView.retirePoolMountForNativeReturn()
         if let authorization = textView.renderPoolReturnAuthorization {
             guard authorization.ownerID == textView.renderPoolOwnerID else { return }
             textView.renderPool?.enqueue(textView, key: key, authorization: authorization,
@@ -305,6 +320,9 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
 
 package final class PathClickTextView: NSTextView, NSTextViewDelegate {
     package weak var menuCoordinator: FileOpenMenuCoordinator?
+    #if DEBUG
+    private static let reportsOpening = ProcessInfo.processInfo.environment["MYCODER_QA_OPENING_METRICS"] == "1"
+    #endif
     package weak var proseTiming: PassiveVisibleProseOpeningTiming?
     package var proseTimingTicket: PassiveVisibleProseOpeningTiming.RowTicket?
 
@@ -320,7 +338,21 @@ package final class PathClickTextView: NSTextView, NSTextViewDelegate {
             return
         }
         if PassiveVisibleProseDraw.containsVisibleGlyph(self, dirtyRect: dirtyRect) {
-            timing.recordVisibleProse(ticket)
+            let accepted = timing.recordVisibleProse(ticket)
+            #if DEBUG
+            if accepted, Self.reportsOpening, let document = enclosingScrollView?.documentView {
+                var ids = Set<String>()
+                var stack = [document]
+                while let item = stack.popLast() {
+                    if let text = item as? PathClickTextView, let row = text.renderPoolRowReceipt,
+                       row.display == ticket.display, text.window === window { ids.insert(row.messageID) }
+                    stack.append(contentsOf: item.subviews)
+                }
+                let stats = timing.snapshot()
+                let sample = "[open] n=\(stats.attempts) mounted=\(ids.count) time=\(stats.lastSuccessfulElapsed ?? .zero)\n"
+                FileHandle.standardError.write(Data(sample.utf8))
+            }
+            #endif
             clearProseTiming()
         }
     }

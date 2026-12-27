@@ -52,7 +52,10 @@ package final class RenderedTextViewPool {
         let view: PathClickTextView
         let returnedAt: ContinuousClock.Instant
         let rowReceipt: PassiveTextPoolRowReceipt?
+        let nativeRepresentableReturn: Bool
     }
+    let scopedReturns = PassiveTextPoolScopedReturnObservations()
+    let liveFragments = PassiveTextPoolLiveFragments()
 
     private var available: [BucketKey: [Entry]] = [:]
     /// Порядок ключей по первой вставке (старый → новый) для эвикции.
@@ -126,11 +129,15 @@ package final class RenderedTextViewPool {
     /// - Dependencies: releaseDetached, immutable row receipt.
     private func releaseMatchingRows(display: ChatTurnDisplayPolicy.Owner,
                                      authorizedMessageIDs: Set<String>, cutoff: ContinuousClock.Instant,
+                                     requiredAuthorization: PassiveTextPoolSceneReturnAuthorization? = nil,
+                                     requireRepresentableReturn: Bool = false,
                                      onRemoved: ((Entry) -> Void)? = nil) -> Int {
         guard !display.chatID.isEmpty, !authorizedMessageIDs.isEmpty else { return 0 }
         return releaseDetached(owner: display.windowID, cutoff: cutoff, onRemoved: onRemoved) { entry in
             guard let receipt = entry.rowReceipt, receipt.display == display,
-                  receipt.display.chatID.utf8.elementsEqual(display.chatID.utf8) else { return false }
+                  receipt.display.chatID.utf8.elementsEqual(display.chatID.utf8),
+                  requiredAuthorization.map({ entry.sceneAuthorization?.isAuthorized(for: self, matching: $0) == true }) != false,
+                  !requireRepresentableReturn || entry.nativeRepresentableReturn else { return false }
             // Swift String/Set equality accepts canonically equivalent Unicode.
             // Persisted row identities are exact UTF-8, never normalized here.
             return authorizedMessageIDs.contains { $0.utf8.elementsEqual(receipt.messageID.utf8) }
@@ -156,18 +163,20 @@ package final class RenderedTextViewPool {
 
     /// - Input: the same acknowledged idle release and its live scene authorization.
     /// - Output: original removal count and receipts of actually removed live-lease entries.
-    /// - What: preserves native removal policy; legacy or unmatched lease entries yield no derived authority.
+    /// - What: old callers preserve removal policy; strict callers retain legacy or unmatched lease entries.
     /// - Dependencies: releaseMatchingRows, exact scene lease.
     func releaseScopedDetachedRows(display: ChatTurnDisplayPolicy.Owner, authorizedMessageIDs: Set<String>,
                                    returnedAtOrBefore cutoff: ContinuousClock.Instant,
-                                   authorization: PassiveTextPoolSceneReturnAuthorization)
+                                   authorization: PassiveTextPoolSceneReturnAuthorization, requireMatchingSceneLease: Bool = false,
+                                   requireRepresentableReturn: Bool = false)
         -> (count: Int, scopedRows: [PassiveTextPoolRowReceipt]) {
         guard authorization.ownerID == display.windowID, authorization.isAuthorized(for: self) else {
             return (0, [])
         }
         var rows: [PassiveTextPoolRowReceipt] = []
         let count = releaseMatchingRows(display: display, authorizedMessageIDs: authorizedMessageIDs,
-                                        cutoff: cutoff) { entry in
+                                        cutoff: cutoff, requiredAuthorization: requireMatchingSceneLease ? authorization : nil,
+                                        requireRepresentableReturn: requireRepresentableReturn) { entry in
             if let receipt = entry.rowReceipt,
                entry.sceneAuthorization?.isAuthorized(for: self, matching: authorization) == true {
                 rows.append(receipt)
@@ -195,6 +204,7 @@ package final class RenderedTextViewPool {
     ///   unrelated legacy buckets or another scene. There is no retired-ID list.
     /// - Dependencies: entry's weak authorization and removeDetached.
     fileprivate func retireSceneOwner(_ owner: UUID) {
+        scopedReturns.cancel(ownerID: owner)
         _ = removeDetached(owner: owner) { entry in
             guard let authorization = entry.sceneAuthorization else { return false }
             return !authorization.isAuthorized(for: self)
@@ -289,8 +299,9 @@ package final class RenderedTextViewPool {
     package func enqueue(_ view: PathClickTextView, key: MarkdownAttributedStringBuilder.RenderKey,
                          owner: UUID? = nil, returnedAt: ContinuousClock.Instant = ContinuousClock.now,
                          rowReceipt: PassiveTextPoolRowReceipt? = nil) {
-        insertDetached(view, key: key, owner: owner, returnedAt: returnedAt, rowReceipt: rowReceipt,
-                       sceneAuthorization: nil)
+        _ = view.takeNativePoolReturnReceipt(pool: self, authorization: nil)
+        _ = insertDetached(view, key: key, owner: owner, returnedAt: returnedAt, rowReceipt: rowReceipt,
+                          sceneAuthorization: nil, nativeRepresentableReturn: false)
     }
 
     /// - Input: detached view, profile and original scene return authorization.
@@ -302,26 +313,31 @@ package final class RenderedTextViewPool {
                          authorization: PassiveTextPoolSceneReturnAuthorization,
                          returnedAt: ContinuousClock.Instant = ContinuousClock.now,
                          rowReceipt: PassiveTextPoolRowReceipt? = nil) {
+        let witness = view.takeNativePoolReturnReceipt(pool: self, authorization: authorization)
+        let actualReturn = witness != nil && witness == rowReceipt
         guard authorization.isAuthorized(for: self) else {
             discards += 1
             return
         }
-        insertDetached(view, key: key, owner: authorization.ownerID, returnedAt: returnedAt,
-                       rowReceipt: rowReceipt, sceneAuthorization: authorization)
+        if let receipt = insertDetached(view, key: key, owner: authorization.ownerID, returnedAt: returnedAt,
+                                       rowReceipt: rowReceipt, sceneAuthorization: authorization,
+                                       nativeRepresentableReturn: actualReturn), actualReturn {
+            scopedReturns.noteReturn(receipt, pool: self, authorization: authorization)
+        }
     }
 
     /// - Input: already checked owner and optional scoped authorization.
-    /// - Output: none.
+    /// - Output: actually stored row receipt, if any.
     /// - What: existing shared accounting and physical detach check.
     /// - Dependencies: available, keyOrder, totalCached.
     private func insertDetached(
         _ view: PathClickTextView, key: MarkdownAttributedStringBuilder.RenderKey,
         owner: UUID?, returnedAt: ContinuousClock.Instant, rowReceipt: PassiveTextPoolRowReceipt?,
-        sceneAuthorization: PassiveTextPoolSceneReturnAuthorization?
-    ) {
+        sceneAuthorization: PassiveTextPoolSceneReturnAuthorization?, nativeRepresentableReturn: Bool
+    ) -> PassiveTextPoolRowReceipt? {
         guard view.superview == nil, view.window == nil else {
             discards += 1
-            return
+            return nil
         }
         if totalCached >= Self.maxCachedViews {
             evictOne()
@@ -338,9 +354,11 @@ package final class RenderedTextViewPool {
             receipt = nil
         }
         available[bucket, default: []].append(Entry(sceneAuthorization: sceneAuthorization, view: view,
-                                                     returnedAt: returnedAt, rowReceipt: receipt))
+                                                     returnedAt: returnedAt, rowReceipt: receipt,
+                                                     nativeRepresentableReturn: nativeRepresentableReturn && receipt != nil))
         totalCached += 1
         returns += 1
+        return receipt
     }
 
     /// Полностью очистить пул (тесты/выход).
@@ -349,6 +367,7 @@ package final class RenderedTextViewPool {
     /// - What: Полностью очистить пул (тесты/выход).
     /// - Dependencies: нет
     package func reset() {
+        scopedReturns.cancelAll()
         available = [:]
         keyOrder = []
         totalCached = 0

@@ -277,6 +277,58 @@ struct PassiveInlineHistoryStateTests {
         try expectUnchanged(fixture)
     }
 
+    @Test("Ordinary controls receive exact lite rows and a separate gesture can go before the latest ten")
+    func wholeOrdinaryWindowWithExplicitPredecessors() async throws {
+        let f = try makeFixture(), state = PassiveInlineHistoryState()
+        let request = PassiveInlineHistoryRequest(holder: f.requestA.holder, capture: f.requestA.capture,
+                                                  includePreviewText: false)
+        let saved = try f.database.getMessagesBySession(sessionId: "a")
+        let initial = request.capture.rawKeys
+        await state.prepare(request, isCurrent: { true })
+        #expect(state.intervalRowCount == 106 && state.stagedInterval == nil)
+        var parent: UUID?
+        var prefix: [Message] = []
+        var visual: PassiveInlineHistoryPresentation?
+        for (n, expected) in [40, 6, 10].enumerated() {
+            if let parent {
+                if n == 2 {
+                    #expect(state.continuationPermit(pageID: parent, request: request, isCurrent: { true }) == nil)
+                }
+                let permit = try #require(state.continuationPermit(pageID: parent, request: request,
+                    includingEarlier: n == 2, isCurrent: { true }))
+                await state.readContinuation(permit, request: request, isCurrent: { true })
+            } else {
+                let permit = try #require(state.readPermit(request, isCurrent: { true }))
+                await state.readAdjacent(permit, request: request, isCurrent: { true })
+            }
+            let interval = try #require(state.stagedInterval)
+            let receipts = state.stagedRows.map(\.receipt)
+            #expect(state.stagedRows.allSatisfy { $0.visibleTexts.isEmpty && !$0.canReadVisibleTextIndividually })
+            let rows = try #require(try f.bridge.inlineHistoryMessages(interval: interval, receipts: receipts))
+            #expect(rows.count == expected)
+            #expect(rows.map(\.id) == state.stagedRows.map(\.messageID))
+            #expect(try f.bridge.inlineHistoryMessages(interval: interval, receipts: Array(receipts.reversed())) == nil)
+            let id = try #require(state.stagedPageID)
+            let next = try #require(state.takeStagedPage(id, request: request, isCurrent: { true }))
+            if let previous = visual { visual = previous.prepending(next) }
+            else { visual = .initial(next) }
+            parent = id
+            prefix.insert(contentsOf: rows, at: 0)
+            let combined = prefix.map(\.id) + initial.map(\.id)
+            #expect(combined == saved.suffix(combined.count).map(\.id))
+            #expect(visual?.rows.map(\.messageID) == prefix.map(\.id))
+            #expect(state.intervalRowCount == 106 && request.capture.rawKeys == initial)
+            if n == 1 { #expect(combined == f.expectedA) }
+        }
+        let last = try #require(parent)
+        #expect(state.continuationPermit(pageID: last, request: request, includingEarlier: true, isCurrent: { true }) == nil)
+        #expect(prefix.map(\.content) == saved.prefix(56).map(\.content))
+        #expect(prefix.filter(\.wasInterrupted).map(\.id) == ["a-u9-a1"])
+        state.leavePresentation(pageID: last, request: request)
+        #expect(state.phase == .idle && state.stagedInterval == nil)
+        try expectUnchanged(f)
+    }
+
     private func expectUnchanged(_ fixture: Fixture) throws {
         let sql = try #require(fixture.database.db)
         let a = try fixture.database.getMessagesBySession(sessionId: "a")

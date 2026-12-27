@@ -362,21 +362,43 @@ struct ChatScrollLogicTests {
         #expect(!ChatScrollLogic.shouldPinToBottom(isFollowing: false, offsetY: 800, maxOffsetY: 1000))
     }
 
-    @Test("jumpToTail повторно материализует последнюю строку после раскладки (S1)")
-    func jumpToTailRematerializesTail() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Scroll.swift")
-        guard let start = source.range(of: "func jumpToTail"),
-              let end = source.range(of: "func releaseTailFollow") else {
-            Issue.record("jumpToTail/releaseTailFollow не найдены")
-            return
-        }
-        let jump = String(source[start.lowerBound..<end.lowerBound])
-        // Отложенная фаза обязана звать scrollTo заново, а не только pin:
-        // pin по оценённой высоте оставлял вьюпорт в пустоте.
-        #expect(jump.contains("asyncAfter"))
-        #expect(jump.contains("scrollToTail()"))
-        #expect(jump.contains("pinToBottom()"))
-        #expect(jump.contains("isUserScrolling()"))
+    // The actual delayed materialization/pin sequence is verified with
+    // PassiveChatTailJumpSchedule in NativePassiveScrollRootTailScheduleTests.
+    // Here the owner tracker must accept only the real settled native tail.
+    @Test("An explicit tail placement records only the confirmed post-layout native bottom")
+    func tailPlacementRequiresMeasuredBottom() throws {
+        _ = NSApplication.shared
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 520, height: 300))
+        let document = NSView(frame: NSRect(x: 0, y: 0, width: 520, height: 1300))
+        scroll.documentView = document
+        let bridge = ChatScrollBridge.shared
+        let tracking = ChatScrollTracking()
+        let clip = scroll.contentView
+        clip.scroll(to: NSPoint(x: 0, y: bridge.snapshot(for: scroll).maxOffsetY))
+        let initial = bridge.snapshot(for: scroll)
+        try #require(initial.viewportHeight > 0 && initial.offsetY > 0
+            && initial.offsetY == initial.maxOffsetY)
+        tracking.rememberLiveTail(initial, backingScale: 1)
+        let jump = tracking.beginTailJump()
+
+        // A layout which grows the document can leave the clip at the old
+        // estimated tail. Its unconfirmed anchor must not replace the true one.
+        document.setFrameSize(NSSize(width: 520, height: 1460))
+        let estimated = bridge.snapshot(for: scroll)
+        try #require(estimated.maxOffsetY > initial.maxOffsetY && estimated.offsetY < estimated.maxOffsetY)
+        tracking.rememberLiveTail(estimated, backingScale: 1)
+        #expect(tracking.followAnchorOffsetY == initial.offsetY)
+        #expect(tracking.lastMaxOffsetY == initial.maxOffsetY)
+        #expect(tracking.pendingTailJump == jump)
+
+        clip.scroll(to: NSPoint(x: 0, y: estimated.maxOffsetY))
+        let actual = bridge.snapshot(for: scroll)
+        tracking.rememberLiveTail(actual, backingScale: 1)
+        #expect(actual.offsetY == actual.maxOffsetY)
+        #expect(tracking.lastOffsetY == actual.offsetY && tracking.followAnchorOffsetY == actual.offsetY)
+        #expect(tracking.lastMaxOffsetY == actual.maxOffsetY)
+        tracking.finishTailJump(jump)
+        #expect(tracking.pendingTailJump == nil)
     }
 
     @Test("Eager-стек ленты: короткая сессия — да, длинная — нет (S1b)")
@@ -451,21 +473,28 @@ struct ChatScrollLogicTests {
         #expect(!paging.contains("proxy.scrollTo(anchorMessageID"))
     }
 
-    @Test("Смена сессии и открытие чата — единственная авто-прокрутка, один переход")
-    func onlySessionSwitchesMoveTheFeed() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Scroll.swift")
-        // Все переходы вниз (кнопка, открытие чата, смена сессии) идут через
-        // jumpToTail (последняя строка + fallback-якорь); ещё одна точка —
-        // явный фокус на сообщение из уведомления. Больше ничего:
-        // асинхронная компенсация пагинации скролл не двигает, а догрузки
-        // страниц больше нет (2026-12-12).
-        let focus = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+MessageFocus.swift")
-        let tailMoves = source.components(separatedBy: "proxy.scrollTo(").count - 1
-        let focusMoves = focus.components(separatedBy: "proxy.scrollTo(").count - 1
-        #expect(tailMoves == 2)
-        #expect(focusMoves == 1)
+    @Test("Only a new nonempty session creates an opening placement; old retries cannot consume its successor")
+    func openingPlacementOnlyOnSessionChange() throws {
+        let tracking = ChatScrollTracking()
+        let changes: [String?] = [nil, "alpha", "alpha", "", "beta", "beta", nil, "beta", "alpha"]
+        var lastOpened: String?
+        var admitted: [String] = []
+        var tickets: [UUID] = []
+        for selected in changes {
+            guard ChatScrollLogic.shouldScrollOnSessionChange(oldSessionID: lastOpened, newSessionID: selected),
+                  let selected else { continue }
+            lastOpened = selected
+            admitted.append(selected)
+            tickets.append(tracking.beginTailJump())
+        }
+        #expect(admitted == ["alpha", "beta", "alpha"])
+        try #require(tickets.count == 3)
+        #expect(Set(tickets).count == 3)
+        for stale in tickets.dropLast() { tracking.finishTailJump(stale) }
+        #expect(tracking.pendingTailJump == tickets.last)
+        tracking.finishTailJump(try #require(tickets.last))
+        #expect(tracking.pendingTailJump == nil)
     }
-
 
     /// - Input: снапшоты до и после сдвига вверх с размером документа.
     /// - Output: latch выключен при сдвиге без сжатия документа.
@@ -527,32 +556,17 @@ struct ChatScrollLogicTests {
         #expect(tracking.pendingTailJump == nil)
     }
 
-    /// - Input: исходники прокрутки чата.
-    /// - Output: прыжок взводит grace-окно, пин — после scrollTo, сброс чистит окно.
-    /// - What: S1c — программный settle прыжка не гасит latch, а уход
-    ///   навигатором отменяет и окно, и отложенные прижатия.
-    /// - Dependencies: `RepoRoot.sourceText`.
-    @Test("jumpToTail: grace-окно и пин после применения scrollTo (S1c)")
-    func jumpToTailGraceAndSettledPin() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Scroll.swift")
-        guard let start = source.range(of: "func jumpToTail"),
-              let end = source.range(of: "func releaseTailFollow") else {
-            Issue.record("jumpToTail/releaseTailFollow не найдены")
-            return
-        }
-        let jump = String(source[start.lowerBound..<end.lowerBound])
-        #expect(jump.contains("scrollTracking.beginTailJump()"))
-        #expect(jump.contains("scrollTracking.pendingTailJump == jump"))
-        #expect(jump.contains("scrollTracking.finishTailJump(jump)"))
-        #expect(jump.contains("isFollowSuppressed"))
-        #expect(jump.contains("bridge.lastUserScrollAt == nil"))
-        guard let releaseStart = source.range(of: "func releaseTailFollow"),
-              let releaseEnd = source.range(of: "func followTailOnContentGrowth") else {
-            Issue.record("releaseTailFollow/followTailOnContentGrowth не найдены")
-            return
-        }
-        let release = String(source[releaseStart.lowerBound..<releaseEnd.lowerBound])
-        #expect(release.contains("pendingTailJump = nil"))
+    @Test("An explicit reading jump cancels an opening retry without changing its last measured tail")
+    func readingTransitionCancelsOpeningRetryWithoutRelocatingTheAnchor() {
+        let tracking = ChatScrollTracking()
+        tracking.pendingOpeningTail = UUID()
+        let oldJump = tracking.beginTailJump()
+        tracking.followAnchorOffsetY = 800
+        tracking.lastOffsetY = 800
+        tracking.suppressTailForReading()
+        tracking.finishTailJump(oldJump)
+        #expect(tracking.pendingOpeningTail == nil && tracking.pendingTailJump == nil)
+        #expect(tracking.followAnchorOffsetY == 800 && tracking.lastOffsetY == 800)
     }
 
     /// - Input: исходники навигатора и прокрутки.

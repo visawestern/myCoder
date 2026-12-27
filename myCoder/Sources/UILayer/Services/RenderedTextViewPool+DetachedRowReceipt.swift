@@ -42,9 +42,13 @@ extension RenderedTextViewPool {
     /// - Dependencies: releaseScopedDetachedRows.
     package func releaseDetachedRows(display: ChatTurnDisplayPolicy.Owner, authorizedMessageIDs: Set<String>,
                                      returnedAtOrBefore cutoff: ContinuousClock.Instant,
-                                     authorization: PassiveTextPoolSceneReturnAuthorization) -> DetachedRowRelease {
+                                     authorization: PassiveTextPoolSceneReturnAuthorization,
+                                     requireMatchingSceneLease: Bool = false,
+                                     requireRepresentableReturn: Bool = false) -> DetachedRowRelease {
         let removal = releaseScopedDetachedRows(display: display, authorizedMessageIDs: authorizedMessageIDs,
-                                                returnedAtOrBefore: cutoff, authorization: authorization)
+                                                returnedAtOrBefore: cutoff, authorization: authorization,
+                                                requireMatchingSceneLease: requireMatchingSceneLease,
+                                                requireRepresentableReturn: requireRepresentableReturn)
         return .init(count: removal.count, scopedRows: removal.scopedRows, authorization: authorization)
     }
 }

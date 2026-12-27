@@ -207,9 +207,10 @@ final class ChatScrollPresentationBindings {
     /// - Output: opaque receipt only for a ready immutable scene/reader.
     /// - What: late local work cannot borrow a new mount or native attachment.
     /// - Dependencies: active weak native registration and reader readiness.
-    func activeReceipt(for scroll: NSScrollView, epoch: UUID) -> PassiveChatScrollReceipt? {
+    func activeReceipt(for scroll: NSScrollView, epoch: UUID, workspaceOwner: UUID? = nil) -> PassiveChatScrollReceipt? {
         guard let entry = entries[ObjectIdentifier(scroll)], entry.scroll === scroll, entry.isCurrent,
-              let sceneID, entry.callbacks.sceneID == sceneID,
+              let sceneID = sceneID ?? workspaceOwner, entry.callbacks.sceneID == sceneID,
+              workspaceOwner == nil || (workspaceOwner == sceneID && entry.callbacks.hasWorkspaceBridge),
               let clip = entry.clip, let window = entry.window, let document = scroll.documentView,
               document.window === window, entry.probe?.isDescendant(of: document) == true,
               activeMounts[entry.callbacks.mountID]?.value === entry.callbacks.owner else { return nil }

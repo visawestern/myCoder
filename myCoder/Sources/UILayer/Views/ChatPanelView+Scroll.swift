@@ -113,6 +113,7 @@ extension ChatPanelView {
         // вьюпорт: мост компенсирует прирост высоты до отрисовки.
         maybeLoadOlderPage(snapshot: snapshot)
         if following, atPhysicalBottom { retryPassiveStructuralAdmissionAtPhysicalBottom() }
+        retireStaleFocusIntent()
     }
 
     /// Кнопка «вниз» в правом нижнем углу (вынесена из ChatPanelView.swift
@@ -135,6 +136,7 @@ extension ChatPanelView {
                 // Без анимации: анимированный scrollTo останавливается у
                 // нижней кромки последней строки, выше настоящего низа, и
                 // спорил бы с прижатием к низу кадр за кадром (дрожь).
+                cancelReadingNavigationForLocalInput()
                 notePassiveStructuralInteraction()
                 jumpToTail(proxy: proxy, animated: false)
             }
@@ -157,6 +159,7 @@ extension ChatPanelView {
     /// - Dependencies: `ChatScrollBridge.currentSnapshot`, `disarmPrependAnchors`,
     ///   `messageStore.navigatorIndex`.
     package func activateTailFollow() {
+        scrollTracking.cancelReadingJump()
         isChatBottomVisible = true
         messageStore.isPinnedToBottom = true
         let snapshot = chatScrollBridge.currentSnapshot()
@@ -234,14 +237,8 @@ extension ChatPanelView {
     ///   (C1); без явного выключения следующий чанк стрима утянул бы
     ///   читателя обратно вниз (C9).
     /// - Dependencies: `isChatBottomVisible`, `messageStore.isPinnedToBottom`.
-    package func releaseTailFollow() {
-        // S11: переход ещё не доехал — запоздавший снапшот у старого низа
-        // не должен снова включить следование и утащить ленту вниз.
-        scrollTracking.followSuppressedUntil = Date().addingTimeInterval(0.8)
-        // S1c: уход от низа отменяет и окно прыжка — отложенные прижатия
-        // фазы 2 не должны вернуть ленту вниз после навигатора/фокуса.
-        scrollTracking.pendingTailJump = nil
-        scrollTracking.pendingOpeningTail = nil
+    package func releaseTailFollow(invalidatingReadingJump: Bool = true) {
+        scrollTracking.suppressTailForReading(invalidatingReadingJump: invalidatingReadingJump)
         // A3: переход владеет вьюпортом — якорь подгрузки, взведённый до
         // него, больше не возвращает ленту к прежней строке.
         chatScrollBridge.disarmPrependAnchors()
@@ -279,6 +276,26 @@ extension ChatPanelView {
             bridge.pinToBottom()
             return bridge.currentSnapshot()
         }
+    }
+
+    /// Stable context sampled before a local navigation begins and before every delayed retry.
+    var readingJumpContext: ChatScrollTracking.ReadingContext {
+        let backend = appState.workspaceSceneBackendVisit
+        let document = scrollTracking.readingMount.flatMap {
+            chatScrollBridge.readingDocument(owner: scrollTracking, mountID: $0)
+        }
+        return .init(visit: messageStore.partsHydrationVisitID, selection: appState.sessionRecords.selectionEpoch,
+                     workspace: appState.tabs.workspaceSelectionGeneration,
+                     projectOwner: backend.projectOwnershipEpoch, chatOwner: backend.chatOwnershipEpoch,
+                     inputVersion: chatScrollBridge.userScrollInputVersion, document: document)
+    }
+
+    /// - Input: previously owned ordinary navigator or focus attempt.
+    /// - Output: true only for an unchanged reading intent, never a live gesture.
+    /// - What: asynchronous retry cannot move a newer reader; tail-follow keeps its own pixel policy.
+    /// - Dependencies: current scene mount, selection/visit and bridge input evidence.
+    func stillOwnsReadingJump(_ jump: ChatScrollTracking.ReadingJump) -> Bool {
+        !chatScrollBridge.isLiveScrolling && scrollTracking.ownsReadingJump(jump, context: readingJumpContext)
     }
 
     /// Кадры пользовательских строк в content-пространстве. Меняются только
@@ -343,15 +360,20 @@ extension ChatPanelView {
     package func installScrollWheelMonitor() {
         guard scrollEventMonitor == nil else { return }
         scrollEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .keyDown, .leftMouseDown]) { event in
-            guard chatScrollBridge.ownsWindow(of: event) else { return event }
+            let bridge = chatScrollBridge
+            guard bridge.ownsWindow(of: event) else { return event }
             noteExactLazyStructuralInput(event)
-            if event.type == .leftMouseDown { return event }
+            if event.type == .leftMouseDown {
+                if bridge.isEventOverChat(event) { cancelReadingNavigationForLocalInput() }
+                return event
+            }
             // Клавиши прокрутки (PageUp/Down, стрелки, Home/End, пробел) в
             // ленте — тоже жест пользователя: без этого во время стрима
             // лента тянулась вниз, как будто прокрутки не было (2026-12-12).
             if event.type == .keyDown {
                 chatScrollBridge.noteKeyEvent(event)
                 if ChatScrollBridge.scrollKeyCodes.contains(event.keyCode), chatScrollBridge.isFocusInChat(event) {
+                    cancelReadingNavigationForLocalInput()
                     notePassiveStructuralInteraction()
                 }
                 return event
@@ -359,7 +381,10 @@ extension ChatPanelView {
             // Счётчик диагностики + отметка жеста пользователя над лентой:
             // только такой сдвиг вверх выключает следование за низом (C1).
             chatScrollBridge.noteWheelEvent(event)
-            if chatScrollBridge.isEventOverChat(event) { notePassiveStructuralInteraction() }
+            if chatScrollBridge.isEventOverChat(event) {
+                cancelReadingNavigationForLocalInput()
+                notePassiveStructuralInteraction()
+            }
             // W1: короткая лента не скроллится — жест вверх сам просит
             // старую страницу.
             loadOlderOnWheelIfNeeded(event)
@@ -394,6 +419,7 @@ extension ChatPanelView {
             newSessionID: newID
         ) else { return }
         scrolledSessionID = newID
+        scrollTracking.cancelReadingJump()
         chatScrollBridge.disarmPrependAnchors()
         // Вход в чат — все спойлеры закрыты (owner report 2026-12-06):
         // выбор предыдущего чата не протекает в новый.

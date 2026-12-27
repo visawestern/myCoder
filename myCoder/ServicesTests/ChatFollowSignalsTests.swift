@@ -162,17 +162,17 @@ struct ChatFollowSignalsTests {
         #expect(!tracking.isCurrentMessageFrozen(now: Date().addingTimeInterval(1)))
     }
 
-    @Test("Переходы навигатора и фокуса выключают следование (C9)")
-    func programmaticJumpsReleaseFollow() throws {
-        let scroll = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Scroll.swift")
-        let paging = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Paging.swift")
-        let panel = try RepoRoot.chatPanelSourceText
-        #expect(scroll.contains("func releaseTailFollow()"))
-        let focus = try #require(panel.range(of: "func revealFocusedMessage"))
-        #expect(panel[focus.lowerBound...].prefix(400).contains("releaseTailFollow()"))
-        let reveal = try #require(paging.range(of: "func revealNavigatorMessage"))
-        #expect(paging[reveal.lowerBound...].prefix(600).contains("releaseTailFollow()"))
-        #expect(panel.contains("ChatScrollBridge.shared.onGeometryChange = {"))
+    @Test("Reading navigation retires both deferred tail placements and suppresses stale follow")
+    func programmaticJumpsReleaseFollow() {
+        let tracking = ChatScrollTracking()
+        tracking.pendingOpeningTail = UUID()
+        _ = tracking.beginTailJump()
+        let now = Date(timeIntervalSince1970: 100)
+        tracking.suppressTailForReading(now: now)
+        #expect(tracking.pendingOpeningTail == nil)
+        #expect(tracking.pendingTailJump == nil)
+        #expect(tracking.isFollowSuppressed(now: now.addingTimeInterval(0.79)))
+        #expect(!tracking.isFollowSuppressed(now: now.addingTimeInterval(0.81)))
     }
 }
 

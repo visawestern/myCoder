@@ -102,6 +102,19 @@ package final class MessageAttachmentStore: ObservableObject {
         onChange?()
     }
 
+    /// - Input: images and files from the selected chat's draft (empty for a new owner).
+    /// - Output: none; updates only attachment lists that are or were nonempty.
+    /// - What: avoids publishing empty-to-empty replacements on draft restore.
+    /// - Dependencies: `replaceImages`, `replaceFiles`; ordinary composer edits are unchanged.
+    package func restoreDraftAttachments(images: [ClipboardImage], files: [FileInfo]) {
+        if !attachedImages.isEmpty || !images.isEmpty {
+            replaceImages(images)
+        }
+        if !attachedFiles.isEmpty || !files.isEmpty {
+            replaceFiles(files)
+        }
+    }
+
     /// - Input: файл.
     /// - Output: нет.
     /// - What: добавляет файл без дубля по пути и уведомляет onChange.

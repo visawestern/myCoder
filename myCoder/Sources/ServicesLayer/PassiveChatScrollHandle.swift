@@ -57,6 +57,15 @@ package final class PassiveChatScrollHandle {
         .init(sceneID: nil, directFixture: false, bridge: nil)
     }
 
+    /// - Input: Scene and the native bridge of its already mounted chat.
+    /// - Output: A handle that requires the exact live mount receipt for each new reservation.
+    /// - What: Borrow the existing scroll without registering another presentation or observer.
+    /// - Dependencies: ChatScrollPresentationBindings checks the window, owner, document and lease.
+    package static func mountedWorkspace(ownerID: UUID, bridge: ChatScrollBridge) -> PassiveChatScrollHandle? {
+        guard bridge !== ChatScrollBridge.shared, bridge.passiveSceneID == nil else { return nil }
+        return PassiveChatScrollHandle(sceneID: ownerID, directFixture: false, bridge: bridge)
+    }
+
     package var hasCurrentNativeMapping: Bool { nativeBridge?.passiveBoundScrollView != nil }
 
     /// - Input: current exact mounted reader or explicit direct fixture.
@@ -65,6 +74,12 @@ package final class PassiveChatScrollHandle {
     /// - Dependencies: local active native lease.
     package func attachmentReceipt() -> PassiveChatScrollReceipt? {
         guard !isDirectFixture, let nativeBridge else { return nil }
+        if nativeBridge.passiveSceneID == nil {
+            guard let sceneID, let scroll = nativeBridge.passiveBoundScrollView,
+                  nativeBridge.presentationBindings.callbacks(for: scroll)?.workspaceBridge === nativeBridge else { return nil }
+            return nativeBridge.presentationBindings.activeReceipt(
+                for: scroll, epoch: nativeBridge.bindingEpoch, workspaceOwner: sceneID)
+        }
         return nativeBridge.currentPassiveReceipt()
     }
 

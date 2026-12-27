@@ -92,7 +92,7 @@ package enum PassiveInlineHistoryAnchorTarget: Sendable {
 /// rows exist only to keep the already-mounted layout inert, not as actions.
 @MainActor
 package struct PassiveInlineHistoryPresentation {
-    fileprivate struct Entry {
+    struct Entry {
         let key: PassiveInlinePreviewRowKey
         let row: PassiveVisualHistoryRow
 
@@ -106,7 +106,7 @@ package struct PassiveInlineHistoryPresentation {
     package let logicalRowCount: Int
     package let unreadPrefixCount: Int
     package let contentAuthorized: Bool
-    fileprivate let entries: [Entry]
+    let entries: [Entry]
 
     package var rows: [PassiveVisualHistoryRow] { contentAuthorized ? entries.map(\.row) : [] }
     package var geometryRowCount: Int { entries.count }
@@ -132,8 +132,9 @@ package struct PassiveInlineHistoryPresentation {
     package func prepending(_ page: PassiveInlineHistoryState.StagedPage) -> Self? {
         guard contentAuthorized, page.scope == scope, page.nativeStamp == nativeStamp,
               page.logicalRowCount == logicalRowCount, page.id != id,
-              page.rows.count == unreadPrefixCount - page.unreadPrefixCount,
-              page.rows.map(\.index) == Array(page.unreadPrefixCount..<unreadPrefixCount),
+              let next = entries.first?.key.index, let start = page.rows.first?.index,
+              page.rows.count == next - start, page.unreadPrefixCount == max(0, start),
+              page.rows.map(\.index) == Array(start..<next),
               Set(page.rows.map { Data($0.messageID.utf8) }).isDisjoint(with: Set(entries.map(\.key.messageID))) else { return nil }
         return .init(id: page.id, scope: scope, nativeStamp: nativeStamp, previewStamp: previewStamp,
                      logicalRowCount: logicalRowCount, unreadPrefixCount: page.unreadPrefixCount,

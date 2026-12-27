@@ -10,11 +10,15 @@ extension WorkspaceRenderedRowsPresentation {
     @discardableResult
     package func releaseDetachedRows(_ detached: RenderedTextViewPool.DetachedRowRelease,
                                      expectedOwner: ChatTurnDisplayPolicy.Owner, pool: RenderedTextViewPool,
-                                     authorization: PassiveTextPoolSceneReturnAuthorization) -> Int {
+                                     authorization: PassiveTextPoolSceneReturnAuthorization,
+                                     requireNoLiveTextSibling: Bool = false) -> Int {
         guard ownerID == expectedOwner.windowID, !expectedOwner.chatID.isEmpty,
               let rows = detached.claimScopedRows(for: pool, display: expectedOwner,
                                                   authorization: authorization) else { return 0 }
-        let ids = Set(rows.map { RenderedCacheID($0.messageID) })
+        let ids = Set(rows.compactMap { row -> RenderedCacheID? in
+            guard !requireNoLiveTextSibling || !pool.liveFragments.hasLiveSibling(row) else { return nil }
+            return RenderedCacheID(row.messageID)
+        })
         return store.removeReconstructibleRows(sessionID: expectedOwner.chatID, messageIDs: ids)
     }
 }

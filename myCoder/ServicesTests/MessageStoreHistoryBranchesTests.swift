@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Testing
 @testable import MyCoderCore
@@ -70,5 +71,49 @@ struct MessageStoreHistoryBranchesTests {
         // Повторный вызов с тем же индексом — no-op ветка.
         store.refreshNavigatorIndex(sessionId: "s1", using: [])
         #expect(store.messages.contains { $0.id == "u1" })
+    }
+
+    @Test("A synchronous selection during pagination metadata publication cannot alter either chat")
+    func paginationMetadataDoesNotFollowAReentrantSelection() {
+        let store = makeStore()
+        store.currentSessionID = "origin"
+        let visit = store.partsHydrationVisitID
+        let previous = store.currentHistoryLimit
+        var switched = false
+        let observation = store.objectWillChange.sink { _ in
+            guard !switched else { return }
+            switched = true
+            store.currentSessionID = "other"
+        }
+        #expect(!store.publishOlderPagination(sessionID: "origin", limit: previous + 40, hasMore: false,
+                                             mayApply: { store.partsHydrationVisitID == visit }))
+        observation.cancel()
+        #expect(switched && store.currentSessionID == "other")
+        #expect(store.currentHistoryLimit == previous && store.hasMoreMessages)
+        store.currentSessionID = "origin"
+        #expect(store.currentHistoryLimit == previous && store.hasMoreMessages)
+        let fresh = store.partsHydrationVisitID
+        #expect(store.publishOlderPagination(sessionID: "origin", limit: previous + 40, hasMore: false,
+                                            mayApply: { store.partsHydrationVisitID == fresh }))
+        #expect(store.currentHistoryLimit == previous + 40 && !store.hasMoreMessages)
+    }
+
+    @Test("A same-chat round trip during prepend cannot apply the stale page")
+    func staleReadingReceiptRevokesServerPageAtPublication() {
+        let store = makeStore()
+        store.currentSessionID = "origin"
+        let visit = store.partsHydrationVisitID
+        let row = Message(id: "older", role: .assistant, content: "older synthetic answer")
+        store.onWillPrependOlder = {
+            store.currentSessionID = "other"
+            store.currentSessionID = "origin"
+        }
+        #expect(!store.mergeOlderMessages(converted: [row], mayApply: { store.partsHydrationVisitID == visit }))
+        #expect(store.messages.isEmpty)
+        #expect(store.hasMoreMessages)
+        store.onWillPrependOlder = nil
+        let current = store.partsHydrationVisitID
+        #expect(store.mergeOlderMessages(converted: [row], mayApply: { store.partsHydrationVisitID == current }))
+        #expect(store.messages.map(\.id) == ["older"])
     }
 }

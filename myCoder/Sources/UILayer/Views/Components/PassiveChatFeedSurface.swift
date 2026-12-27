@@ -41,6 +41,7 @@ package enum PassiveChatFeedSurface {
         frameStamp: PassiveEagerRevealAnchorController.Stamp?,
         proseOpeningTicket: PassiveVisibleProseOpeningTiming.Ticket? = nil,
         lazyPrepend: (registry: PassiveLazyRowRegistry, stamp: PassiveLazyPrependStamp)? = nil,
+        inline: OrdinaryInlineRows? = nil,
         confirmedChatID: @escaping () -> String?,
         separator: @escaping (String) -> Separator,
         row: @escaping (Message, Int?) -> Row
@@ -54,6 +55,12 @@ package enum PassiveChatFeedSurface {
                 .equatable()
                 .modifier(PassiveTextPoolRowScope(
                     chatID: confirmedChatID(), messageID: message.id, proseOpeningTicket: proseOpeningTicket))
+                // Inline display-only rows have their own marker registry and are
+                // not members of the canonical lazy publication. Keep their
+                // existing direct native renderer rather than issue a denied visit.
+                .environment(\.passiveLazyOwnedTextVisit, inline?.markers[message.id] == nil ? lazyPrepend.map {
+                    $0.registry.ownedText.offer(stamp: $0.stamp, rowID: message.id)
+                } : nil)
                 .id(message.id)
                 .chatRowFrameReporter(
                     id: message.id,
@@ -62,7 +69,10 @@ package enum PassiveChatFeedSurface {
                     passiveAnchorStamp: frameStamp
                 )
                 .background {
-                    if let lazyPrepend,
+                    if let inline, let entry = inline.markers[message.id] {
+                        PassiveLazyRowMarker(registry: inline.registry, stamp: inline.stamp, rowID: entry.nativeID)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    } else if let lazyPrepend,
                        confirmedChatID()?.utf8.elementsEqual(lazyPrepend.stamp.owner.chatID.utf8) == true {
                         PassiveLazyRowMarker(registry: lazyPrepend.registry, stamp: lazyPrepend.stamp, rowID: message.id)
                             .allowsHitTesting(false).accessibilityHidden(true)

@@ -154,9 +154,9 @@ package final class PassiveInlineHistoryAnchorTransaction {
     package func reserveContinuation(pageID: UUID, state: PassiveInlineHistoryState,
                                      request: PassiveInlineHistoryRequest, runtime: PassiveLazyPrependRuntime,
                                      ledger: PassiveChatRemountLedger, scrollHandle: PassiveChatScrollHandle,
-                                     isCurrent: @MainActor () -> Bool) -> Reservation? {
+                                     includingEarlier: Bool = false, isCurrent: @MainActor () -> Bool) -> Reservation? {
         let originalVisit = visit, capture = request.capture
-        guard pending == nil, let page = publishedPage, page.id == pageID, page.hasOlder,
+        guard pending == nil, let page = publishedPage, page.id == pageID, page.hasOlder || includingEarlier,
               authority?.state === state, !Task.isCancelled, !runtime.hasPendingPage,
               runtime.registry.stamp == capture.nativeStamp, previewRegistry.isObservationVacant,
               scrollHandle.isDirectFixture || scrollHandle.sceneID == capture.scope.owner.windowID,
@@ -170,7 +170,8 @@ package final class PassiveInlineHistoryAnchorTransaction {
               let origin = PassiveLazyPrependScrollOrigin(handle: scrollHandle, mapping: anchor.mapping),
               origin.hasNoLiveStock(boundHandle: scrollHandle) else { return nil }
         let atInput = scrollHandle.lastUserScrollAt
-        guard let permit = state.continuationPermit(pageID: pageID, request: request, isCurrent: isCurrent),
+        guard let permit = state.continuationPermit(pageID: pageID, request: request,
+                                                    includingEarlier: includingEarlier, isCurrent: isCurrent),
               originalVisit == visit, pending == nil, presentation?.id == pageID, !Task.isCancelled else { return nil }
         let reservation = Reservation(id: UUID(), permit: permit)
         let current = Pending(reservation: reservation, request: request, state: state, runtime: runtime,

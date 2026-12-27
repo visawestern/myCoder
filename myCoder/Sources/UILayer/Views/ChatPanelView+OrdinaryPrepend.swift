@@ -61,7 +61,8 @@ extension ChatPanelView {
         }
         let publication = passiveLazyPrepend.stageBody(scope: base, sourceRevision: passiveStructuralRuntime.sourceRevision,
             rawIDs: messageStore.messages.map(\.id), displayedIDs: presented.messages.map(\.id),
-            ledger: passiveScrollRemountLedger, structuralWindow: passiveLazyStructural.window)
+            ledger: passiveScrollRemountLedger, structuralWindow: passiveLazyStructural.window,
+            scrollHandle: inlineHistory.handle(scene: base.owner.windowID, bridge: chatScrollBridge))
         recordLazyStructuralPublication(publication)
         return publication
     }

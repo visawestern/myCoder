@@ -175,7 +175,9 @@ extension MessageStore {
     /// - Output: Bool
     /// - What: Догрузить одну страницу более старых сообщений из локальной БД (для сессий без серверной истории: local/auto-free). Дубликаты по id пропускаются — хвост мог сдвинуться живыми дописываниями.
     /// - Dependencies: `SessionFeed`, `InterruptedTurnRepairLogic.repaired`
-    package func loadOlderFromDatabase(sessionId: String, pageSize: Int = 20) -> Bool {
+    package func loadOlderFromDatabase(sessionId: String, pageSize: Int = 20,
+                                        mayApply: @MainActor () -> Bool = { true }) -> Bool {
+        guard mayApply() else { return false }
         var feed = feeds[sessionId] ?? SessionFeed()
         // A middle window has a real global start. A tail feed without one
         // computes it from the total count, preserving the old behaviour.
@@ -190,6 +192,7 @@ extension MessageStore {
         let fresh = InterruptedTurnRepairLogic.repaired(
             page.messages.filter { !existingIDs.contains($0.id) }
         )
+        guard mayApply() else { return false }
         guard !fresh.isEmpty else {
             feed.windowStart = start
             feed.hasMoreMessages = page.hasMore
@@ -198,7 +201,9 @@ extension MessageStore {
             return false
         }
         if sessionId == visibleKey { onWillPrependOlder?() }
+        guard mayApply() else { return false }
         objectWillChange.send()
+        guard mayApply() else { return false }
         let restored = feed.restoreDetachedStreaming(in: fresh)
         feed.messages = restored + feed.messages
         feed.windowStart = max(0, start - fresh.count)
@@ -207,6 +212,7 @@ extension MessageStore {
             sessionId: sessionId,
             index: feed.windowStart ?? 0
         )
+        guard mayApply() else { return false }
         feeds[sessionId] = feed
         return true
     }
@@ -272,23 +278,31 @@ extension MessageStore {
     /// - Dependencies: `onWillPrependOlder`, `UserMessageIndexLogic`.
     @MainActor
     @discardableResult
-    package func mergeOlderMessages(converted loadedMessages: [Message]) -> Bool {
+    package func mergeOlderMessages(converted loadedMessages: [Message],
+                                    mayApply: @escaping @MainActor () -> Bool = { true }) -> Bool {
+        let sessionID = visibleKey, visit = partsHydrationVisitID
+        let canCommit: @MainActor () -> Bool = {
+            mayApply() && self.partsHydrationVisitID == visit && self.visibleKey.utf8.elementsEqual(sessionID.utf8)
+        }
+        guard canCommit() else { return false }
         let existingIDs = Set(messages.map(\.id))
         let newMessages = loadedMessages.filter { !existingIDs.contains($0.id) }
         let allServerIDs = Set(loadedMessages.map(\.id))
 
         guard !newMessages.isEmpty else {
-            hasMoreMessages = false
+            _ = publishOlderPagination(sessionID: sessionID, hasMore: false, mayApply: canCommit)
             return false
         }
 
         onWillPrependOlder?()
+        guard canCommit() else { return false }
         objectWillChange.send()
-        var feed = feeds[visibleKey] ?? SessionFeed()
+        guard canCommit() else { return false }
+        var feed = feeds[sessionID] ?? SessionFeed()
         if let start = feed.windowStart {
             feed.windowStart = max(0, start - newMessages.count)
             feed.olderUserMessageCount = dbBridge.userMessageCountBefore(
-                sessionId: visibleKey,
+                sessionId: sessionID,
                 index: feed.windowStart ?? 0
             )
         }
@@ -297,12 +311,10 @@ extension MessageStore {
             messages: feed.messages,
             into: feed.navigatorIndex
         )
-        feeds[visibleKey] = feed
-
-        let localIDs = Set(messages.map(\.id))
-        if allServerIDs.isSubset(of: localIDs) {
-            hasMoreMessages = false
-        }
+        let localIDs = Set(feed.messages.map(\.id))
+        if allServerIDs.isSubset(of: localIDs) { feed.hasMoreMessages = false }
+        guard canCommit() else { return false }
+        feeds[sessionID] = feed
         scheduleMarkdownPrewarm(for: newMessages)
         return true
     }
@@ -370,15 +382,17 @@ extension MessageStore {
     ///   вставляется в чужую ленту (ревью 2026-12-13, A1).
     /// - Dependencies: `MimoServeClient.getMessages`, `mergeOlderMessages`.
     @MainActor
-    package func loadHistory(sessionID: String, client: MimoServeClient,
-                     useServer: Bool = true) async -> Bool {
-        // Локальный чат без сервера не должен вешать индикатор «загрузка старых
-        // сообщений» на сетевом запросе, который никогда не вернётся.
-        guard useServer else { return false }
-        guard currentSessionID == sessionID else { return false }
-        guard !isLoadingOlder, hasMoreMessages else { return false }
+    package func loadHistory(sessionID: String, client: MimoServeClient, useServer: Bool = true,
+                             mayApply: @escaping @MainActor () -> Bool = { true }) async -> Bool {
+        let visit = partsHydrationVisitID
+        let canApply: @MainActor () -> Bool = {
+            !Task.isCancelled && mayApply() && self.partsHydrationVisitID == visit
+                && self.currentSessionID?.utf8.elementsEqual(sessionID.utf8) == true
+        }
+        guard useServer, canApply(), !isLoadingOlder, hasMoreMessages else { return false }
         isLoadingOlder = true
         defer { isLoadingOlder = false }
+        guard canApply() else { return false }
 
         do {
             let requestedLimit = MessageHistoryPaginationLogic.nextLimit(after: currentHistoryLimit)
@@ -386,9 +400,9 @@ extension MessageStore {
                 sessionID: sessionID,
                 limit: requestedLimit
             )
-            guard currentSessionID == sessionID else { return false }
+            guard canApply() else { return false }
             guard !serverMessages.isEmpty else {
-                hasMoreMessages = false
+                _ = publishOlderPagination(sessionID: sessionID, hasMore: false, mayApply: canApply)
                 return false
             }
             // Сервер присылает весь хвост целиком: конвертация (с base64
@@ -398,19 +412,33 @@ extension MessageStore {
             let converted = await Task.detached(priority: .userInitiated) {
                 serverMessages.map { MessageStore.message(from: $0) }
             }.value
-            guard currentSessionID == sessionID else { return false }
-            let loadedNewMessages = mergeOlderMessages(converted: converted)
-            currentHistoryLimit = requestedLimit
-            hasMoreMessages = loadedNewMessages
-                && MessageHistoryPaginationLogic.hasMore(
-                    receivedCount: serverMessages.count,
-                    requestedLimit: requestedLimit
-                )
-            return loadedNewMessages
+            guard canApply() else { return false }
+            let loadedNewMessages = mergeOlderMessages(converted: converted, mayApply: canApply)
+            let more = loadedNewMessages && MessageHistoryPaginationLogic.hasMore(
+                receivedCount: serverMessages.count, requestedLimit: requestedLimit)
+            let published = publishOlderPagination(sessionID: sessionID, limit: requestedLimit,
+                                                    hasMore: more, mayApply: canApply)
+            return published && loadedNewMessages
         } catch {
-            if currentSessionID == sessionID { hasMoreMessages = false }
+            _ = publishOlderPagination(sessionID: sessionID, hasMore: false, mayApply: canApply)
             return false
         }
+    }
+
+    /// - Input: original page owner, optional requested limit and exact live admission.
+    /// - Output: its pagination metadata published together, or no update.
+    /// - What: subscribers can synchronously select another chat in objectWillChange.
+    /// - Dependencies: captured session feed and a fresh owner check after notification.
+    func publishOlderPagination(sessionID: String, limit: Int? = nil, hasMore: Bool,
+                                mayApply: @MainActor () -> Bool) -> Bool {
+        guard mayApply(), visibleKey.utf8.elementsEqual(sessionID.utf8) else { return false }
+        objectWillChange.send()
+        guard mayApply(), visibleKey.utf8.elementsEqual(sessionID.utf8) else { return false }
+        var feed = feeds[sessionID] ?? SessionFeed()
+        if let limit { feed.historyLimit = limit }
+        feed.hasMoreMessages = hasMore
+        feeds[sessionID] = feed
+        return true
     }
 
     /// W1: global position of the visible feed's first row in the local
@@ -429,17 +457,18 @@ extension MessageStore {
     /// - Dependencies: `loadOlderFromDatabase`, `ChatWindowLogic`.
     @MainActor
     @discardableResult
-    package func loadOlderUntilContains(sessionId: String, messageID: String) -> Bool {
+    package func loadOlderUntilContains(sessionId: String, messageID: String,
+                                        mayApply: @MainActor () -> Bool = { true }) -> Bool {
         var pages = 0
-        while !(feeds[sessionId]?.messages.contains(where: { $0.id == messageID }) ?? false) {
-            guard pages < ChatWindowLogic.seekPageLimit,
+        while !(feeds[sessionId]?.messages.contains(where: { $0.id.utf8.elementsEqual(messageID.utf8) }) ?? false) {
+            guard mayApply(), pages < ChatWindowLogic.seekPageLimit,
                   feeds[sessionId]?.hasMoreMessages ?? true,
-                  loadOlderFromDatabase(sessionId: sessionId, pageSize: ChatWindowLogic.seekPageSize) else {
+                  loadOlderFromDatabase(sessionId: sessionId, pageSize: ChatWindowLogic.seekPageSize, mayApply: mayApply) else {
                 return false
             }
             pages += 1
         }
-        return true
+        return mayApply()
     }
 
 }

@@ -11,11 +11,13 @@ import MyCoderStorage
 package struct PassiveInlineHistoryRequest {
     package let holder: WorkspacePassiveVisualHistoryPresentation
     package let capture: PassiveOrdinaryLatestTenNavigation.Capture
+    package let includePreviewText: Bool
 
     package init(holder: WorkspacePassiveVisualHistoryPresentation,
-                 capture: PassiveOrdinaryLatestTenNavigation.Capture) {
+                 capture: PassiveOrdinaryLatestTenNavigation.Capture, includePreviewText: Bool = true) {
         self.holder = holder
         self.capture = capture
+        self.includePreviewText = includePreviewText
     }
 
     /// - Input: the supplied immutable ordinary local tail and exact scene holder.
@@ -65,6 +67,7 @@ package final class PassiveInlineHistoryState {
         let rawKeys: [PassiveVisualHistoryResidentKey]
         let windowStart: Int
         let nativeStamp: PassiveLazyPrependStamp
+        let includePreviewText: Bool
 
         @MainActor
         init(_ request: PassiveInlineHistoryRequest) {
@@ -76,6 +79,7 @@ package final class PassiveInlineHistoryState {
             rawKeys = capture.rawKeys
             windowStart = capture.windowStart
             nativeStamp = capture.nativeStamp
+            includePreviewText = request.includePreviewText
         }
     }
 
@@ -125,6 +129,8 @@ package final class PassiveInlineHistoryState {
     @ObservationIgnored private var transferredPageID: UUID?
     @ObservationIgnored private var transferredPermitToken: UUID?
     @ObservationIgnored private var activePermitToken: UUID?
+    @ObservationIgnored private var firstReceipt: PassiveVisualHistoryRowReceipt?
+    package var stagedInterval: PassiveVisualHistoryInterval? { phase == .staged ? stagedOpening?.interval : nil }
     @ObservationIgnored private var olderCursor: PassiveVisualHistoryCursor?
     @ObservationIgnored private var stagedOlderCursor: PassiveVisualHistoryCursor?
     @ObservationIgnored private var continuationToken = UUID()
@@ -231,11 +237,13 @@ package final class PassiveInlineHistoryState {
         let source = request.capture.source, scope = wanted.scope
         let keys = wanted.rawKeys, start = wanted.windowStart
         let opening = prepared.opening, count = prepared.receipt.rowCount
+        let includePreviewText = request.includePreviewText
         let read = Task.detached(priority: .utility) { () -> PassiveVisualHistoryAdjacentPrefix? in
             guard !Task.isCancelled else { return nil }
             do {
                 return try source.readAdjacentPrefix(opening: opening, currentScope: scope,
-                    residentSuffix: keys, residentWindowStart: start, rowLimit: count)
+                    residentSuffix: keys, residentWindowStart: start, rowLimit: count,
+                    includePreviewText: includePreviewText)
             } catch { return nil } // no fallback to canonical loading or a different source
         }
         let adjacent = await withTaskCancellationHandler { await read.value } onCancel: { read.cancel() }
@@ -255,9 +263,12 @@ package final class PassiveInlineHistoryState {
     /// - What: the logical latest-ten range stays unchanged while rows materialize in bounded pages.
     /// - Dependencies: exact page receipt, original DB epoch and local owner.
     package func continuationPermit(pageID: UUID, request: PassiveInlineHistoryRequest,
-                                    isCurrent: @MainActor () -> Bool) -> ReadPermit? {
+                                    includingEarlier: Bool = false, isCurrent: @MainActor () -> Bool) -> ReadPermit? {
         let wanted = Identity(request)
-        guard transferredPageID == pageID, unreadPrefixCount > 0, olderCursor != nil,
+        let allowEarlier = includingEarlier && firstReceipt.map {
+            $0.index <= 0 && wanted.windowStart - missingRowCount + $0.index > 0
+        } == true
+        guard transferredPageID == pageID, allowEarlier || (unreadPrefixCount > 0 && olderCursor != nil),
               isTransferredPageCurrent(pageID, request: request, isCurrent: isCurrent) else { return nil }
         return .init(visit: visitID, token: continuationToken, identity: wanted, predecessorPageID: pageID)
     }
@@ -271,29 +282,37 @@ package final class PassiveInlineHistoryState {
         let wanted = Identity(request)
         guard let previous = permit.predecessorPageID, previous == transferredPageID,
               permit.token == continuationToken, permit.visit == visitID, permit.identity == wanted,
-              let opening = stagedOpening, let cursor = olderCursor,
-              unreadPrefixCount > 0, isTransferredPageCurrent(previous, request: request, isCurrent: isCurrent)
+              let opening = stagedOpening, let first = firstReceipt,
+              isTransferredPageCurrent(previous, request: request, isCurrent: isCurrent)
               else { return }
+        let cursor = olderCursor, frontier = first.index
+        let count = min(40, frontier > 0 ? frontier : wanted.windowStart - missingRowCount + frontier)
+        guard count > 0, frontier <= 0 || cursor != nil else { return }
         activePermitToken = permit.token
         continuationToken = UUID()
         phase = .reading
         readID = UUID()
-        let id = readID, frontier = unreadPrefixCount, count = min(frontier, 40)
+        let id = readID
         let source = request.capture.source, scope = wanted.scope
+        let includePreviewText = request.includePreviewText
         let read = Task.detached(priority: .utility) { () -> PassiveVisualHistoryPage? in
             guard !Task.isCancelled else { return nil }
             do {
+                if frontier <= 0 {
+                    return try source.readEarlierInlinePage(opening: opening, currentScope: scope,
+                        before: first, count: count, includePreviewText: includePreviewText)
+                }
                 return try source.readPage(opening: opening, currentScope: scope, direction: .older,
-                                           cursor: cursor, rowLimit: count)
+                    cursor: cursor, rowLimit: count, includePreviewText: includePreviewText)
             } catch { return nil } // unreadable older proof authorizes no publication
         }
         let result = await withTaskCancellationHandler { await read.value } onCancel: { read.cancel() }
         guard accepts(request, identity: wanted, visit: permit.visit, id: id,
                       phase: .reading, isCurrent: isCurrent) else { return }
         guard let result, openingIsCurrent(opening, request: request), !Task.isCancelled,
-              transferredPageID == previous, unreadPrefixCount == frontier,
+              transferredPageID == previous, firstReceipt == first,
               result.rows.count == count, result.rows.map(\.index) == Array((frontier - count)..<frontier),
-              (result.olderCursor != nil) == (frontier > count), result.newerCursor != nil,
+              (result.olderCursor != nil) == (frontier > count), (result.newerCursor != nil) == (frontier > 0),
               exactDistinct(result.rows, rawKeys: wanted.rawKeys) else {
             invalidate()
             return
@@ -328,10 +347,11 @@ package final class PassiveInlineHistoryState {
             return nil
         }
         guard let first = stagedRows.first, let count = intervalRowCount,
-              let token = activePermitToken, first.index == unreadPrefixCount - stagedRows.count else { return nil }
+              let token = activePermitToken, first.index == (firstReceipt?.index ?? unreadPrefixCount) - stagedRows.count else { return nil }
         let page = StagedPage(id: pageID, scope: wanted.scope, nativeStamp: wanted.nativeStamp,
-                              rows: stagedRows, logicalRowCount: count, unreadPrefixCount: first.index)
-        unreadPrefixCount = first.index
+                              rows: stagedRows, logicalRowCount: count, unreadPrefixCount: max(0, first.index))
+        firstReceipt = first.receipt
+        unreadPrefixCount = max(0, first.index)
         olderCursor = stagedOlderCursor
         stagedRows = []
         stagedPageID = nil
@@ -522,6 +542,7 @@ package final class PassiveInlineHistoryState {
         transferredPageID = nil
         transferredPermitToken = nil
         activePermitToken = nil
+        firstReceipt = nil
         olderCursor = nil
         stagedOlderCursor = nil
         continuationToken = UUID()

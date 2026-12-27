@@ -27,6 +27,11 @@ final class PassiveLazyIdleDeadlineState {
     struct Verified {
         let armed: Armed
         let groups: Set<String>
+
+        var sourceIsCurrent: Bool {
+            do { return try armed.request.source.isCurrent(opening: armed.opening, currentScope: armed.request.scope) }
+            catch { return false }
+        }
     }
 
     private var reducer = PassiveStructuralIdleDeadline()
@@ -73,6 +78,7 @@ final class PassiveLazyIdleDeadlineState {
               opening.interval.generation == current.visit.database.generation,
               epochMatches(source: expected.source, opening: opening, scope: expected.scope) else { return nil }
         let groups = current.eligibleGroups.intersection(current.encounteredGroups)
+        guard !groups.isEmpty, current.lastViewedAt.values.allSatisfy({ $0 <= now }) else { return nil }
         reducer.noteEncounter(visit: current.visit.display, observedGroupIDs: groups)
         guard let ticket = reducer.beginIdle(publication: current.publication,
             eligibleGroupIDs: groups, isAtPhysicalBottom: true, now: now) else { return nil }
@@ -110,7 +116,12 @@ final class PassiveLazyIdleDeadlineState {
             invalidate()
             return nil
         }
-        let groups = current.eligibleGroups.intersection(current.encounteredGroups)
+        guard now >= armed.ticket.due else { return nil }
+        let groups = current.idleGroups(at: now)
+        guard groups == armed.ticket.groupIDs else {
+            invalidate()
+            return nil
+        }
         guard let claimed = reducer.take(ticket: armed.ticket, publication: current.publication,
             eligibleGroupIDs: groups, isAtPhysicalBottom: true, now: now) else { return nil }
         wakeTask?.cancel()
@@ -127,6 +138,7 @@ final class PassiveLazyIdleDeadlineState {
     func finishPreparation(id: UUID) {
         guard request?.id == id else { return }
         preparationTask = nil
+        if verified != nil { invalidate() }
     }
 
     /// - Input: actual current source/native invalidation, input or scene disposal.

@@ -45,6 +45,10 @@ package final class PassiveLazyStructuralPanelRuntime {
     package let trim = PassiveLazyResidentTailTrim()
     let idleObservation = PassiveLazyIdleEncounterTracker()
     let idleDeadline = PassiveLazyIdleDeadlineState()
+    var idleRehide: PassiveLazyIdleRehideHandoff?
+    var acknowledgedIdleRelease: PassiveLazyIdleDerivativeRelease?
+    let idleReturnSubscription = PassiveLazyIdleReturnSubscription()
+    var idleReleaseInteractionID = UUID()
     package var trimID: UUID?
     package var trimIssued = false
     package var reveal: PassiveLazyPrependRuntime.ResidentReveal?
@@ -54,6 +58,7 @@ package final class PassiveLazyStructuralPanelRuntime {
     package var observation: UUID?
     package var observedStamp: PassiveLazyPrependStamp?
     package var timeout: Task<Void, Never>?
+    var settleTask: Task<Void, Never>?
     package var postReadAttemptScope: Scope?
     package var postReadID: UUID?
     package var postReadTask: Task<Void, Never>?
@@ -69,7 +74,7 @@ package final class PassiveLazyStructuralPanelRuntime {
     /// before acknowledgement so a later native ack needs no extra SwiftUI
     /// rebuild. This flag never admits an observation on its own.
     var mayObserveIdleGeometry: Bool {
-        guard let candidate, let window, window.hasHiddenCanonicalRows else { return false }
+        guard let candidate, let window else { return false }
         return window.hiddenPrefixCount < candidate.window.hiddenPrefixCount
     }
 
@@ -122,6 +127,7 @@ package final class PassiveLazyStructuralPanelRuntime {
     /// - Input: actual local reading input/seek. - Output: revoke present idle observation.
     /// - What: no scroll command or operational mutation. - Dependencies: local interaction identity.
     func noteIdleInput() {
+        revokeIdleRelease()
         idleObservation.noteInput()
         idleDeadline.invalidate()
     }
@@ -147,6 +153,7 @@ package final class PassiveLazyStructuralPanelRuntime {
     /// - Dependencies: exact owner/source/raw ID match and actual body stamp.
     package func recordPublication(_ publication: Publication?) -> Bool {
         if desired?.stamp != publication?.stamp {
+            if idleRehide == nil { revokeIdleRelease() }
             idleObservation.clearCurrent()
             idleDeadline.invalidate()
         }
@@ -189,6 +196,12 @@ package final class PassiveLazyStructuralPanelRuntime {
     /// - What: one physical pixel invalidates provisional layout authority.
     /// - Dependencies: old real marker, same source and current typed window.
     package func prepareBody(native: PassiveLazyPrependRuntime, ledger: PassiveChatRemountLedger) -> Bool {
+        if let handoff = idleRehide {
+            guard handoff.reservationID == trimID, window?.revision == handoff.target.revision,
+                  handoff.interactionID == idleReleaseInteractionID, handoff.sourceIsCurrent,
+                  trimIssued || handoff.admitsOld(publication: handoff.old, native: native, ledger: ledger)
+                  else { return false }
+        }
         if let trimID, !trimIssued {
             guard let previous = acknowledged ?? desired,
                   trim.mayPublish(id: trimID, old: previous, registry: native.registry, ledger: ledger) else { return false }
@@ -208,8 +221,14 @@ package final class PassiveLazyStructuralPanelRuntime {
                                  ledger: PassiveChatRemountLedger) -> PassiveLazyResidentTailTrim.Outcome {
         guard let id = trimID, trimIssued, let window, desired == publication,
               publication.structuralRevision == window.revision else { return .rejected }
-        let outcome = trim.acknowledge(id: id, new: publication, registry: native.registry, ledger: ledger)
+        let outcome: PassiveLazyResidentTailTrim.Outcome
+        if let handoff = idleRehide {
+            outcome = acknowledgeIdleRehide(handoff, publication: publication, native: native, ledger: ledger)
+        } else {
+            outcome = trim.acknowledge(id: id, new: publication, registry: native.registry, ledger: ledger)
+        }
         if outcome == .confirmed {
+            idleRehide = nil
             trimID = nil
             trimIssued = false
             acknowledged = publication
@@ -229,6 +248,7 @@ package final class PassiveLazyStructuralPanelRuntime {
         guard let previous = window, previous.hasHiddenCanonicalRows, !isTransitionPending,
               acknowledged != nil, acknowledged == desired,
               let next = native.beginResidentReveal(window: previous, onCompletion: onCompletion) else { return false }
+        revokeIdleRelease()
         idleObservation.clearCurrent()
         idleDeadline.invalidate()
         clearObservation(native: native)
@@ -282,6 +302,10 @@ package final class PassiveLazyStructuralPanelRuntime {
               case .reveal(let plan) = window.planExplicitTarget(first, owner: window.owner, revision: window.revision),
               window.commit(plan), !window.hasHiddenCanonicalRows,
               let ticket = window.navigationTicket(targetID: targetID) else { return nil }
+        revokeIdleRelease()
+        idleRehide = nil
+        idleObservation.invalidate()
+        idleDeadline.invalidate()
         if let trimID { trim.cancel(id: trimID) }
         if let reveal { native.cancelResidentReveal(requestID: reveal.requestID) }
         clearObservation(native: native)
@@ -366,6 +390,10 @@ package final class PassiveLazyStructuralPanelRuntime {
     /// - What: retire own IDs/tasks/observation, no scrolling or other active data mutation.
     /// - Dependencies: exact trim and resident reveal request IDs.
     package func discard(native: PassiveLazyPrependRuntime) {
+        settleTask?.cancel()
+        settleTask = nil
+        revokeIdleRelease()
+        idleRehide = nil
         idleObservation.invalidate()
         idleDeadline.invalidate()
         if let trimID { trim.cancel(id: trimID) }

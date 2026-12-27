@@ -36,6 +36,11 @@ extension ChatPanelView {
         }, onScroll: { snapshot in
             // Один AppKit-наблюдатель вместо трёх GeometryReader-preferences на каждый кадр.
             applyScrollSnapshot(snapshot, proxy: proxy)
+            if snapshot.viewportHeight > 0,
+               let document = chatScrollBridge.readingDocument(owner: scrollTracking, mountID: mountID),
+               scrollTracking.observeReadingDocument(document, mount: mountID) {
+                applyPendingMessageFocus(proxy: proxy)
+            }
         }, onGeometryChange: {
             // Рост документа / сжатие вьюпорта: пока follow включён, низ остаётся на месте (C2).
             followTailOnContentGrowth()

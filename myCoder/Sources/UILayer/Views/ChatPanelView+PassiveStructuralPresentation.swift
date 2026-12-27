@@ -361,6 +361,16 @@ extension ChatPanelView {
     /// - What: cheap conservative precheck before native frame scan or SQL.
     /// - Dependencies: MessageStore read-only flags and existing scroll state.
     package func canStartStructuralRead(scope: PassiveStructuralPanelRuntime.Scope) -> Bool {
+        canReadStructuralScope(scope: scope)
+            && PassiveStructuralReadViewport.initialTrim(isFollowing: isChatBottomVisible,
+                releasedByLiveOffset: scrollTracking.releasedByLiveOffset).mayRead
+    }
+
+    /// - Input: bound ordinary reader, independent of any scroll authority.
+    /// - Output: storage/source readiness; not permission to move the clip.
+    /// - What: check common owner, model/paging activity and navigation vetoes.
+    /// - Dependencies: exact scope and the current panel's store/tracking state.
+    func canReadStructuralScope(scope: PassiveStructuralPanelRuntime.Scope) -> Bool {
         messageStore.currentSessionID == scope.owner.chatID
             && messageStore.partsHydrationVisitID == scope.hydrationVisitID
             && appState.selectedSession?.id == scope.owner.chatID
@@ -370,7 +380,6 @@ extension ChatPanelView {
             && !messageStore.isLoadingMessages && !messageStore.isPagingOlder && !messageStore.isLoadingOlder
             && !appState.serverConnected && !visibleSessionIsStreaming && !messageStore.hasUnsavedHistoryChanges
             && highlightedMessageID == nil && appState.messageFocusRequest == nil
-            && isChatBottomVisible && !scrollTracking.releasedByLiveOffset
             && scrollTracking.pendingOpeningTail == nil && scrollTracking.pendingTailJump == nil
             && !scrollTracking.isFollowSuppressed()
     }

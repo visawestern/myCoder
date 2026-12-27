@@ -128,14 +128,29 @@ package final class PassiveVisualHistorySource: Sendable {
     /// - Dependencies: DatabaseManager passive page, exact scene/visit and generation.
     package func readPage(opening: Opening, currentScope: PassiveVisualHistoryScope,
                           direction: PassiveVisualHistoryPageDirection, cursor: PassiveVisualHistoryCursor? = nil,
-                          rowLimit: Int = 20) throws -> PassiveVisualHistoryPage? {
+                          rowLimit: Int = 20, includePreviewText: Bool = true) throws -> PassiveVisualHistoryPage? {
         guard matches(opening: opening, currentScope: currentScope),
               let page = try bridge.db.readPassiveVisualHistoryPage(interval: opening.interval,
-                direction: direction, cursor: cursor, rowLimit: rowLimit),
+                direction: direction, cursor: cursor, rowLimit: rowLimit, includePreviewText: includePreviewText),
               bridge.db.startupReadReceipt == opening.interval.generation else { return nil }
         let rows = page.rows.compactMap(Self.visualRow)
         guard rows.count == page.rows.count else { return nil }
         return .init(rows: rows, olderCursor: page.olderCursor, newerCursor: page.newerCursor)
+    }
+
+    /// - Input: Explicit older navigation from a page with no unread latest-ten prefix.
+    /// - Output: Adjacent saved rows bound to this visit.
+    /// - What: Keep older reads independent of canonical chat and the initial latest-ten range.
+    /// - Dependencies: DatabaseManager.readEarlierInlinePage.
+    package func readEarlierInlinePage(opening: Opening, currentScope: PassiveVisualHistoryScope,
+                                       before first: PassiveVisualHistoryRowReceipt, count: Int,
+                                       includePreviewText: Bool = true) throws -> PassiveVisualHistoryPage? {
+        guard matches(opening: opening, currentScope: currentScope),
+              let page = try bridge.db.readEarlierInlinePage(interval: opening.interval, before: first, count: count,
+                includePreviewText: includePreviewText),
+              bridge.db.startupReadReceipt == opening.interval.generation else { return nil }
+        let rows = page.rows.compactMap(Self.visualRow)
+        return rows.count == count ? .init(rows: rows, olderCursor: nil, newerCursor: nil) : nil
     }
 
     /// - Input: the source opening, current scene scope and a row receipt issued by a saved page.
@@ -158,11 +173,12 @@ package final class PassiveVisualHistorySource: Sendable {
     /// - Dependencies: same owner/visit, DatabaseManager adjacent prefix read.
     package func readAdjacentPrefix(opening: Opening, currentScope: PassiveVisualHistoryScope,
                                    residentSuffix: [PassiveVisualHistoryResidentKey],
-                                   residentWindowStart: Int, rowLimit: Int = 40)
+                                   residentWindowStart: Int, rowLimit: Int = 40, includePreviewText: Bool = true)
         throws -> PassiveVisualHistoryAdjacentPrefix? {
         guard matches(opening: opening, currentScope: currentScope),
               let adjacent = try bridge.db.readPassiveVisualHistoryAdjacentPrefix(interval: opening.interval,
-                residentSuffix: residentSuffix, residentWindowStart: residentWindowStart, rowLimit: rowLimit),
+                residentSuffix: residentSuffix, residentWindowStart: residentWindowStart, rowLimit: rowLimit,
+                includePreviewText: includePreviewText),
               bridge.db.startupReadReceipt == opening.interval.generation else { return nil }
         let rows = adjacent.page.rows.compactMap(Self.visualRow)
         guard rows.count == adjacent.page.rows.count else { return nil }

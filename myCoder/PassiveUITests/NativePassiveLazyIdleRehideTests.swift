@@ -13,7 +13,7 @@ import MyCoderStorage
 /// automatic eviction. The native views are offscreen/non-key, so this test
 /// makes no claim about compositor visibility or user-profile data.
 @MainActor @Observable
-private final class IdleRehideFixture {
+final class IdleRehideFixture {
     let baseScope: PassiveLazyPrependRuntime.Scope
     let capture: PassiveChatDisplayCapture
     let raw: [Message]
@@ -61,15 +61,22 @@ private final class IdleRehideFixture {
 private struct IdleRehideLeaf: SwiftUI.View, Equatable {
     let id: String
     let height: CGFloat
-    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id && lhs.height == rhs.height }
+    let renderText: Bool
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id && lhs.height == rhs.height && lhs.renderText == rhs.renderText
+    }
     var body: some SwiftUI.View {
         NativePassiveEagerRevealControllerTests.Marker(id: id).frame(width: 240, height: height)
+            .overlay {
+                if renderText { SelectableMarkdownTextView(text: id, fontSize: 12) }
+            }
     }
 }
 
 @MainActor
-private struct IdleRehideContent: SwiftUI.View {
+struct IdleRehideContent: SwiftUI.View {
     let fixture: IdleRehideFixture
+    var renderText = false
     @State private var viewportHeight = NativePassiveEagerRevealControllerTests.viewportHeight
 
     var body: some SwiftUI.View {
@@ -83,7 +90,7 @@ private struct IdleRehideContent: SwiftUI.View {
                             lazyPrepend: (registry: fixture.runtime.registry, stamp: publication.stamp),
                             confirmedChatID: { fixture.capture.chatID }, separator: { _ in Color.clear.frame(height: 1) },
                             row: { message, _ in
-                                IdleRehideLeaf(id: message.id, height: message.role == .user ? 28 : 48)
+                                IdleRehideLeaf(id: message.id, height: message.role == .user ? 28 : 48, renderText: renderText)
                             })
                         Color.clear.frame(height: 1).id(ChatScrollLogic.bottomAnchorID)
                     })
@@ -279,7 +286,7 @@ extension NativePassiveEagerRevealControllerTests {
         try await provePublishedPixelVeto(fixture, current: revealed, candidate: candidate, trim: trim, mount: replacement)
     }
 
-    private func makeRehideDatabase(chat: String, root: String) throws -> DatabaseManager {
+    func makeRehideDatabase(chat: String, root: String) throws -> DatabaseManager {
         let db = DatabaseManager.createInMemory()
         try #require(db.isInMemory && db.dbPath == ":memory:")
         try db.insertProject(id: "fixture", name: "Fixture", path: root)
@@ -291,7 +298,7 @@ extension NativePassiveEagerRevealControllerTests {
         return db
     }
 
-    private func rehideEvidence(_ fixture: IdleRehideFixture, db: DatabaseManager,
+    func rehideEvidence(_ fixture: IdleRehideFixture, db: DatabaseManager,
                                 confirmedBottom: Bool) throws -> PassiveChatPresentationWindow.Evidence {
         let request = try #require(PassiveStructuralSpanReceipt.capture(raw: fixture.raw, displayed: fixture.canonical,
             owner: fixture.baseScope.owner, projectRoot: fixture.baseScope.projectRoot,
@@ -308,7 +315,7 @@ extension NativePassiveEagerRevealControllerTests {
 
     /// Failure-only synthetic native diagnostic. Normal waits/actions and
     /// acceptance predicates are identical to the existing component fixture.
-    private func rehideSettled(_ fixture: IdleRehideFixture, mount: Mount, rowID: String,
+    func rehideSettled(_ fixture: IdleRehideFixture, mount: Mount, rowID: String,
                                phase: String, matches: (Geometry) -> Bool) async throws -> Geometry {
         do {
             return try await settled(mount, rowID: rowID, matches: matches)
@@ -393,7 +400,7 @@ extension NativePassiveEagerRevealControllerTests {
         throw RehideNativeGeometryError.unavailable
     }
 
-    private func rehideBottom(_ fixture: IdleRehideFixture, mount: Mount, phase: String) async throws -> PassiveLazyNativeRowSample {
+    func rehideBottom(_ fixture: IdleRehideFixture, mount: Mount, phase: String) async throws -> PassiveLazyNativeRowSample {
         let last = try #require(fixture.publication.displayedIDs.last)
         let measured = try await rehideMeasuredClip(fixture, mount: mount, phase: phase + "-measure")
         // This is explicit reader setup before reservation, or after an
@@ -404,7 +411,7 @@ extension NativePassiveEagerRevealControllerTests {
         }
     }
 
-    private func initialRehideWindow(_ fixture: IdleRehideFixture, db: DatabaseManager,
+    func initialRehideWindow(_ fixture: IdleRehideFixture, db: DatabaseManager,
                                      mount: Mount) async throws -> PassiveChatPresentationWindow {
         let bottom = try await rehideBottom(fixture, mount: mount, phase: "initial")
         let evidence = try rehideEvidence(fixture, db: db, confirmedBottom: bottom.isAtPhysicalBottom)
@@ -423,7 +430,7 @@ extension NativePassiveEagerRevealControllerTests {
         return window
     }
 
-    private func revealRehideWindow(_ fixture: IdleRehideFixture, initial: PassiveChatPresentationWindow,
+    func revealRehideWindow(_ fixture: IdleRehideFixture, initial: PassiveChatPresentationWindow,
                                     mount: Mount) async throws -> PassiveChatPresentationWindow {
         let measured = try await rehideMeasuredClip(fixture, mount: mount, phase: "reveal-measure")
         let pixel = 1 / measured.sample.scale
@@ -455,7 +462,7 @@ extension NativePassiveEagerRevealControllerTests {
         return reveal.window
     }
 
-    private func encounterEarlierRehideGroup(_ fixture: IdleRehideFixture, initial: PassiveChatPresentationWindow,
+    func encounterEarlierRehideGroup(_ fixture: IdleRehideFixture, initial: PassiveChatPresentationWindow,
                                              revealed: PassiveChatPresentationWindow, mount: Mount) async throws -> Set<String> {
         let earlier = try #require(revealed.presentedIDs.first)
         let measured = try await rehideMeasuredClip(fixture, mount: mount, phase: "encounter-measure")

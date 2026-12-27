@@ -31,25 +31,22 @@ package struct UserMessageNavigator: View {
     /// the navigator jump around.
     @State private var centerTask: Task<Void, Never>?
 
-    /// Индекс, вокруг которого строится окно и от которого шагают стрелки:
-    /// явный курсор пользователя либо текущее сообщение чата.
-    private var effectiveIndex: Int? {
-        paging.effectiveIndex(entries: entries, currentID: currentMessageID)
-    }
-
     package var body: some View {
         if !entries.isEmpty {
+            // Resolve one index for both controls, both spacers and the dot slice.
+            let index = paging.effectiveIndex(entries: entries, currentID: currentMessageID)
+            let window = UserMessageNavigatorLogic.windowRange(currentIndex: index ?? 0, total: entries.count)
             ScrollViewReader { scrollProxy in
             VStack(spacing: 0) {
                 stepButton(icon: "chevron.up",
-                           enabled: effectiveIndex != nil && effectiveIndex != 0) {
+                           enabled: index != nil && index != 0) {
                     moveCursor(direction: .up, using: scrollProxy)
                 }
                 .accessibilityLabel(L.t("Previous message"))
                 .padding(.bottom, UserMessageNavigatorMetrics.stepGap)
-                navigatorList(scrollProxy: scrollProxy)
+                navigatorList(scrollProxy: scrollProxy, window: window)
                 stepButton(icon: "chevron.down",
-                           enabled: effectiveIndex != nil && effectiveIndex != entries.count - 1) {
+                           enabled: index != nil && index != entries.count - 1) {
                     moveCursor(direction: .down, using: scrollProxy)
                 }
                 .accessibilityLabel(L.t("Next message"))
@@ -70,7 +67,7 @@ package struct UserMessageNavigator: View {
             .overlayPreferenceValue(UserMessageNavigatorAnchors.self) { anchors in
                 GeometryReader { proxy in
                     if let hoveredID,
-                       let entry = entries.first(where: { $0.id == hoveredID }),
+                       let entry = entries[window].first(where: { $0.id == hoveredID }),
                        let anchor = anchors[hoveredID] {
                         let rect = proxy[anchor]
                         tooltip(for: entry)
@@ -94,7 +91,7 @@ package struct UserMessageNavigator: View {
     /// - Output: представление оконного списка с центровкой и хуверами.
     /// - What: рендерит окно вокруг эффективного индекса с прозрачными вставками.
     /// - Dependencies: `UserMessageNavigatorLogic`, `scheduleCenter`.
-    private func navigatorList(scrollProxy: ScrollViewProxy) -> some View {
+    private func navigatorList(scrollProxy: ScrollViewProxy, window: Range<Int>) -> some View {
                     ScrollView(.vertical, showsIndicators: false) {
                         // Оконный список: рендерим только записи вокруг активной
                         // (см. UserMessageNavigatorLogic.windowRange). Активная
@@ -109,7 +106,7 @@ package struct UserMessageNavigator: View {
                                 .frame(height: UserMessageNavigatorLogic.topInsetHeight(
                                     windowStart: window.lowerBound
                                 ))
-                            ForEach(windowEntries) { entry in
+                            ForEach(entries[window]) { entry in
                                 navigatorButton(entry: entry)
                             }
                             Color.clear
@@ -131,9 +128,7 @@ package struct UserMessageNavigator: View {
                     .onChange(of: currentMessageID) { _, newID in
                         // Ручной скролл чата сбрасывает курсор выбора: дальше
                         // пагинатор снова следует за текущим сообщением.
-                        if let selected = paging.cursorID, selected != newID {
-                            paging.follow(newID)
-                        }
+                        paging.follow(newID)
                         scheduleCenter(using: scrollProxy)
                     }
                     .onChange(of: entries.first?.id) { _, _ in
@@ -143,16 +138,6 @@ package struct UserMessageNavigator: View {
                     .onAppear {
                         scheduleCenter(using: scrollProxy)
                     }
-    }
-
-    /// Записи, которые реально рендерится: окно вокруг активного индекса.
-    private var window: Range<Int> {
-        paging.window(entries: entries, currentID: currentMessageID)
-    }
-
-    private var windowEntries: [UserMessageIndexEntry] {
-        guard !window.isEmpty else { return [] }
-        return Array(entries[window])
     }
 
     /// Debounced, non-animated centering of the active number.
@@ -218,8 +203,8 @@ package struct UserMessageNavigator: View {
     /// - What: ставит курсор на entry и по нажатию скроллит к нему.
     /// - Dependencies: `UserMessageIndexEntry`, `cursorID`, `currentMessageID`.
     private func navigatorButton(entry: UserMessageIndexEntry) -> some View {
-        let isCurrent = entry.id == currentMessageID
-        let isCursor = paging.cursorID == entry.id && !isCurrent
+        let isCurrent = currentMessageID?.utf8.elementsEqual(entry.id.utf8) == true
+        let isCursor = paging.cursorID?.utf8.elementsEqual(entry.id.utf8) == true && !isCurrent
         return Button {
             let selection = paging.select(entry.id)
             selection.dispatch(to: onSelect)
