@@ -91,6 +91,9 @@ struct IndexedSkillBodyContent: View {
                     .foregroundColor(palette.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if bodyReceipt.edition.licenseID == "Apache-2.0" {
+                IndexedSkillLegalArtifactsDisclosure(bodyReceipt: bodyReceipt, language: language, palette: palette)
+            }
             Divider()
             Text(verbatim: labels.recordedChecks).fontWeight(.medium)
             if bodyReceipt.verifications.isEmpty && !bodyReceipt.hasInvalidVerificationRecords {

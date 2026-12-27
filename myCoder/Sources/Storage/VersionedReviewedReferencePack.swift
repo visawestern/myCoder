@@ -13,6 +13,22 @@ package enum VersionedReviewedReferencePack {
         // Internal approval receipt fields; callers can only request a compiled pack ID.
         let manifestSHA256: String
         let allowedLicenses: Set<String>
+        let requiredLegalArtifactIDs: Set<String>
+
+        /// - Input: compiled exact pack identity, allowed rights and optional legal resource receipts.
+        /// - Output: internal fixed descriptor; callers cannot register new packs.
+        /// - What: ordinary complete notices keep the empty resource set.
+        /// - Dependencies: fixed compiled descriptor source.
+        init(id: String, resourceName: String, editionCount: Int, logicalGuideCount: Int,
+             manifestSHA256: String, allowedLicenses: Set<String>, requiredLegalArtifactIDs: Set<String> = []) {
+            self.id = id
+            self.resourceName = resourceName
+            self.editionCount = editionCount
+            self.logicalGuideCount = logicalGuideCount
+            self.manifestSHA256 = manifestSHA256
+            self.allowedLicenses = allowedLicenses
+            self.requiredLegalArtifactIDs = requiredLegalArtifactIDs
+        }
     }
 
     package struct Inventory: Sendable {
@@ -39,7 +55,7 @@ package enum VersionedReviewedReferencePack {
     private static let maxCatalogEditions = 32_768
     private typealias Identity = VersionedSkillCatalogIdentity
 
-    private struct Manifest: Decodable {
+    struct Manifest: Decodable {
         let format: String
         let packID: String
         let approvalState: String
@@ -48,13 +64,13 @@ package enum VersionedReviewedReferencePack {
         let editions: [Edition]
     }
 
-    private struct Content: Decodable {
+    struct Content: Decodable {
         let kind: String
         let markdownUTF8: String
         let expectedSHA256: String
     }
 
-    private struct Review: Decodable {
+    struct Review: Decodable {
         let status: String
         let dateUTC: String
         let method: String
@@ -63,7 +79,7 @@ package enum VersionedReviewedReferencePack {
         let sourceCandidateIndex: Int
     }
 
-    private struct Provenance: Decodable {
+    struct Provenance: Decodable {
         let sourceRepo: String
         let commit: String
         let path: String
@@ -78,6 +94,7 @@ package enum VersionedReviewedReferencePack {
         let licenseNoticeSHA256: String?
         let licenseNoticeKind: String?
         let licenseEvidenceKind: String?
+        let bundledLegalArtifacts: [VersionedReviewedLegalArtifacts.Reference]?
         let documentationLicenseReferencePath: String?
         let documentationLicenseReferenceBlob: String?
         let upstreamAuthorDeclared: String?
@@ -89,7 +106,7 @@ package enum VersionedReviewedReferencePack {
         let independentReview: Review
     }
 
-    private struct Edition: Decodable {
+    struct Edition: Decodable {
         let guideID: String
         let versionLabel: String
         let sourceOrigin: String
@@ -137,8 +154,23 @@ package enum VersionedReviewedReferencePack {
     /// - Output: reviewed data-only import proposals, in manifest order.
     /// - What: fails closed on any unapproved digest or invalid data.
     /// - Dependencies: immutable descriptor, decoder and import validation.
-    package static func decode(_ data: Data, packID: String) throws -> [VersionedSkillImportEdition] {
+    package static func decode(_ data: Data, packID: String, bundle: Bundle = AgentResourceCatalog.catalogBundle)
+        throws -> [VersionedSkillImportEdition] {
         let pack = try descriptor(packID)
+        let manifest = try approvedManifest(data, pack: pack)
+        try validateLegalBindings(manifest, pack: pack, bundle: bundle)
+        let editions = try manifest.editions.map { try validated($0, pack: pack) }
+        guard Set(editions.map { Data($0.guideID.utf8) }).count == manifest.logicalGuideCount else {
+            throw PackError.invalidManifest
+        }
+        return editions
+    }
+
+    /// - Input: fixed pack descriptor and its literal bytes.
+    /// - Output: exact digest-pinned, structurally bounded manifest.
+    /// - What: never accepts another pack, a changed hash or unapproved content.
+    /// - Dependencies: fixed receipt and JSON decoder.
+    static func approvedManifest(_ data: Data, pack: Descriptor) throws -> Manifest {
         guard !data.isEmpty, data.count <= maxManifestBytes else { throw PackError.oversizedManifest }
         guard Identity.digest(data) == pack.manifestSHA256 else { throw PackError.invalidManifest }
         let manifest: Manifest
@@ -150,11 +182,37 @@ package enum VersionedReviewedReferencePack {
               manifest.editionCount == pack.editionCount, manifest.logicalGuideCount == pack.logicalGuideCount,
               (1...maxEditionsPerPack).contains(manifest.editions.count),
               manifest.editions.count == manifest.editionCount else { throw PackError.invalidManifest }
-        let editions = try manifest.editions.map { try validated($0, pack: pack) }
-        guard Set(editions.map { Data($0.guideID.utf8) }).count == manifest.logicalGuideCount else {
-            throw PackError.invalidManifest
+        return manifest
+    }
+
+    /// - Input: approved manifest, its fixed allowed legal artifact IDs and bundle.
+    /// - Output: no value unless each exact edition's required complete text exists.
+    /// - What: validates row-source/rights associations, then all fixed legal bytes
+    ///   before import; an unreferenced, missing or swapped artifact cannot pass.
+    /// - Dependencies: immutable legal descriptor receipts and exact row identities.
+    static func validateLegalBindings(_ manifest: Manifest, pack: Descriptor, bundle: Bundle) throws {
+        var used = Set<String>()
+        for row in manifest.editions {
+            let references = try legalReferences(row, pack: pack)
+            used.formUnion(references.map(\.id))
         }
-        return editions
+        guard used == pack.requiredLegalArtifactIDs else { throw PackError.invalidManifest }
+        try VersionedReviewedLegalArtifacts.preflight(pack.requiredLegalArtifactIDs, bundle: bundle)
+    }
+
+    /// - Input: one exact row and its compiled pack descriptor.
+    /// - Output: validated complete license/NOTICE pointers, or refusal.
+    /// - What: ordinary bounded notices have no separate resource; Apache-2.0
+    ///   requires the exact reviewed artifact set and stored attribution receipt.
+    /// - Dependencies: source identity, raw legal hashes and fixed legal descriptors.
+    static func legalReferences(_ row: Edition, pack: Descriptor) throws -> [VersionedReviewedLegalArtifacts.Reference] {
+        let p = row.provenance
+        let rights = VersionedReviewedLegalArtifacts.EditionRights(
+            licenseID: row.licenseID, sourceRepo: p.sourceRepo, sourceCommit: p.commit,
+            licensePath: p.licensePath, licenseBlob: p.licenseBlob,
+            licenseSHA256: p.licenseSHA256, storedNotice: row.licenseNotice)
+        return try VersionedReviewedLegalArtifacts.references(for: rights,
+            declared: p.bundledLegalArtifacts ?? [], allowedArtifactIDs: pack.requiredLegalArtifactIDs)
     }
 
     /// - Input: one fixed reviewed pack ID, not a path or URL.
@@ -163,7 +221,7 @@ package enum VersionedReviewedReferencePack {
     /// - Dependencies: bounded local read and digest-pinned decoder.
     package static func bundledEditions(packID: String, bundle: Bundle = AgentResourceCatalog.catalogBundle)
         throws -> [VersionedSkillImportEdition] {
-        try decode(bundledData(packID: packID, bundle: bundle), packID: packID)
+        try decode(bundledData(packID: packID, bundle: bundle), packID: packID, bundle: bundle)
     }
 
     /// - Input: the application's bundled manual seed and all compiled reviewed packs.
@@ -211,7 +269,7 @@ package enum VersionedReviewedReferencePack {
     /// - What: checks body and rights digest; original source receipt is explicit,
     ///   not fetched by the app, and runtime compatibility is not manufactured.
     /// - Dependencies: review receipt and shared import validation.
-    private static func validated(_ row: Edition, pack: Descriptor) throws -> VersionedSkillImportEdition {
+    static func validated(_ row: Edition, pack: Descriptor) throws -> VersionedSkillImportEdition {
         let p = row.provenance
         let body = Data(row.content.markdownUTF8.utf8)
         guard row.content.kind == "reviewedBody",
