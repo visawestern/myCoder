@@ -35,7 +35,7 @@ package struct PassiveVisualHistoryCursor: Sendable {
 /// It does not authorize any operational message action.
 package struct PassiveVisualHistoryRowReceipt: Equatable, Sendable {
     let position: LocalDisplayHistoryPosition
-    let index: Int
+    package let index: Int
     let intervalID: UUID
     let allowsIndividualRead: Bool
 

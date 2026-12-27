@@ -31,7 +31,7 @@ extension DatabaseManager {
     /// - Dependencies: immutable interval stamp, PassiveVisualHistorySQL.
     package func readPassiveVisualHistoryPage(
         interval: PassiveVisualHistoryInterval, direction: PassiveVisualHistoryPageDirection,
-        cursor: PassiveVisualHistoryCursor? = nil, rowLimit: Int = 20
+        cursor: PassiveVisualHistoryCursor? = nil, rowLimit: Int = 20, includePreviewText: Bool = true
     ) throws -> PassiveVisualHistoryStoredPage? {
         guard (1...60).contains(rowLimit),
               let plan = passiveVisualPagePlan(interval: interval, direction: direction,
@@ -48,10 +48,38 @@ extension DatabaseManager {
             }
             guard let lower = interval.lower, let upper = interval.upper,
                 let metadata = try PassiveVisualHistorySQL.pageMetadata(connection, sessionID: interval.sessionID,
-                    lower: lower, upper: upper, direction: direction, cursor: cursor, count: plan.count),
+                    lower: lower, upper: upper, direction: direction, cursor: cursor, count: plan.count,
+                    includePreviewText: includePreviewText),
                 metadata.count == plan.count else { return nil }
             return try PassiveVisualHistorySQL.materialize(connection, interval: interval, metadata: metadata,
-                                                            startIndex: plan.start, direction: direction)
+                startIndex: plan.start, direction: direction, includePreviewText: includePreviewText)
+        }
+    }
+
+    /// - Input: The first visible receipt at or before the latest ten and one explicit older request.
+    /// - Output: The exact adjacent 1...40 earlier rows. Negative ordinals stay outside the original interval.
+    /// - What: Verify both ends in the same snapshot without extending the default opening or walking the chat.
+    /// - Dependencies: PassiveVisualHistorySQL keyset reads and original generation.
+    package func readEarlierInlinePage(interval: PassiveVisualHistoryInterval,
+                                       before first: PassiveVisualHistoryRowReceipt, count: Int,
+                                       includePreviewText: Bool = true) throws -> PassiveVisualHistoryStoredPage? {
+        guard (1...40).contains(count), first.intervalID == interval.intervalID,
+              first.index <= 0, first.index >= Int.min + count, let lower = interval.lower,
+              first.index == 0 ? PassiveVisualHistorySQL.exactPosition(first.position, lower)
+                               : PassiveVisualHistorySQL.less(first.position, lower) else { return nil }
+        return try withPassiveVisualSnapshot(generation: interval.generation, requiredStamp: interval.readStamp) {
+            connection, _ in
+            let sql = PassiveVisualHistorySQL.self
+            guard try sql.ownsSession(connection, sessionID: interval.sessionID, projectRoot: interval.projectRoot,
+                                      directory: interval.sessionDirectory),
+                  let keys = try sql.residentPredecessors(connection, sessionID: interval.sessionID,
+                                                          through: first.position, count: count + 1),
+                  let start = keys.first?.position, let end = keys.dropLast().last?.position,
+                  let metadata = try sql.pageMetadata(connection, sessionID: interval.sessionID, lower: start,
+                      upper: end, direction: .older, cursor: nil, count: count,
+                      includePreviewText: includePreviewText) else { return nil }
+            return try sql.materialize(connection, interval: interval, metadata: metadata,
+                startIndex: first.index - count, direction: .older, includePreviewText: includePreviewText)
         }
     }
 
@@ -85,7 +113,7 @@ extension DatabaseManager {
     /// - Dependencies: immutable interval, residentTail and V3 page materialization.
     package func readPassiveVisualHistoryAdjacentPrefix(
         interval: PassiveVisualHistoryInterval, residentSuffix: [PassiveVisualHistoryResidentKey],
-        residentWindowStart: Int, rowLimit: Int = 40
+        residentWindowStart: Int, rowLimit: Int = 40, includePreviewText: Bool = true
     ) throws -> PassiveVisualHistoryStoredAdjacentPrefix? {
         guard (1...60).contains(residentSuffix.count), (1...40).contains(rowLimit),
               residentWindowStart >= 0, interval.rowCount > residentSuffix.count,
@@ -106,10 +134,12 @@ extension DatabaseManager {
             let count = min(rowLimit, cursor.index)
             guard residentWindowStart >= count, count > 0,
                   let metadata = try PassiveVisualHistorySQL.pageMetadata(connection, sessionID: interval.sessionID,
-                    lower: lower, upper: upper, direction: .older, cursor: cursor, count: count),
+                    lower: lower, upper: upper, direction: .older, cursor: cursor, count: count,
+                    includePreviewText: includePreviewText),
                   let prefix = Self.passiveAdjacentKeys(metadata, residentSuffix: residentSuffix),
                   let page = try PassiveVisualHistorySQL.materialize(connection, interval: interval, metadata: metadata,
-                    startIndex: cursor.index - count, direction: .older) else { return nil }
+                    startIndex: cursor.index - count, direction: .older,
+                    includePreviewText: includePreviewText) else { return nil }
             let receipt = PassiveVisualHistoryAdjacentPrefixReceipt(intervalID: interval.intervalID,
                 residentSuffix: residentSuffix, prefix: prefix, residentWindowStart: residentWindowStart,
                 expectedHasMore: residentWindowStart > count)

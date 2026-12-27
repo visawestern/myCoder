@@ -246,7 +246,7 @@ enum PassiveVisualHistorySQL {
     static func pageMetadata(_ connection: Connection, sessionID: String,
                              lower: LocalDisplayHistoryPosition, upper: LocalDisplayHistoryPosition,
                              direction: PassiveVisualHistoryPageDirection, cursor: PassiveVisualHistoryCursor?,
-                             count: Int) throws -> [Metadata]? {
+                             count: Int, includePreviewText: Bool = true) throws -> [Metadata]? {
         let older = direction == .older
         let order = older ? "DESC" : "ASC"
         let comparator = older ? "<" : ">"
@@ -264,7 +264,7 @@ enum PassiveVisualHistorySQL {
                 AND (created_at, rowid) >= (?, ?) AND (created_at, rowid) <= (?, ?)\(cursorClause)
                 ORDER BY created_at \(order), rowid \(order) LIMIT ?
             )
-            \(metadataProjection)
+            \(metadataProjection(includePreviewText: includePreviewText))
             """, bindings))
         let decoded = rows.compactMap { decodeMetadata($0, sessionID: sessionID) }
         guard decoded.count == rows.count, decoded.count == count,
@@ -286,7 +286,7 @@ enum PassiveVisualHistorySQL {
                 WHERE rowid = ? AND session_id = ? COLLATE BINARY
                   AND id = ? COLLATE BINARY AND created_at = ? LIMIT 1
             )
-            \(metadataProjection)
+            \(metadataProjection(includePreviewText: true))
             """, [position.rowID, sessionID, position.id, position.createdAt]))
         guard rows.count == 1, let row = rows.first,
               let metadata = decodeMetadata(row, sessionID: sessionID),
@@ -297,14 +297,14 @@ enum PassiveVisualHistorySQL {
     // The only fields inspected outside the selected keyset are message-table
     // index keys. Correlated part queries count/size text parts of picked rows,
     // never select other part payloads or any tool arguments/results.
-    static let metadataProjection = """
-        SELECT CASE WHEN typeof(m.id) = 'text' AND length(CAST(m.id AS BLOB)) <= 1024
-                    THEN CAST(m.id AS BLOB) END,
-               CASE WHEN typeof(m.session_id) = 'text' AND length(CAST(m.session_id AS BLOB)) <= 1024
-                    THEN CAST(m.session_id AS BLOB) END,
-               CASE WHEN typeof(m.role) = 'text' AND length(CAST(m.role AS BLOB)) <= 32
-                    THEN CAST(m.role AS BLOB) END,
-               m.created_at, m.rowid, m.is_finished, m.is_streaming,
+    /// - Input: whether this bounded page requests independent preview text.
+    /// - Output: fixed SQLite projection for exact metadata and optional byte counts.
+    /// - What: the ordinary receipt mode never inspects message prose or parts.
+    /// - Dependencies: the base positional keys and typed metadata decoder.
+    private static func metadataProjection(includePreviewText: Bool) -> String {
+        // Receipt-only ordinary stitching never selects prose or visits the
+        // part table. Only the bounded, exact lite decoder reads that payload.
+        let payloadFields = includePreviewText ? """
                CASE WHEN typeof(m.content) = 'text' THEN length(CAST(m.content AS BLOB)) ELSE -1 END,
                m.reasoning IS NOT NULL, m.metadata IS NOT NULL,
                (SELECT COUNT(*) FROM message_parts p WHERE p.message_id = m.id COLLATE BINARY
@@ -317,9 +317,20 @@ enum PassiveVisualHistorySQL {
                     AND (typeof(p.content) <> 'text' OR typeof(p.sequence_order) <> 'integer')),
                EXISTS(SELECT 1 FROM message_parts p WHERE p.message_id = m.id COLLATE BINARY
                     AND (typeof(p.type) <> 'text' OR p.type <> 'text' COLLATE BINARY))
+        """ : "0, 0, m.metadata IS NOT NULL, 0, 0, 0, 0"
+        return """
+        SELECT CASE WHEN typeof(m.id) = 'text' AND length(CAST(m.id AS BLOB)) <= 1024
+                    THEN CAST(m.id AS BLOB) END,
+               CASE WHEN typeof(m.session_id) = 'text' AND length(CAST(m.session_id AS BLOB)) <= 1024
+                    THEN CAST(m.session_id AS BLOB) END,
+               CASE WHEN typeof(m.role) = 'text' AND length(CAST(m.role AS BLOB)) <= 32
+                    THEN CAST(m.role AS BLOB) END,
+               m.created_at, m.rowid, m.is_finished, m.is_streaming,
+               \(payloadFields)
         FROM picked CROSS JOIN messages m ON m.rowid = picked.key
         ORDER BY m.created_at, m.rowid
         """
+    }
 
     /// - Input: one selected bounded metadata row.
     /// - Output: exact key, owner, flags and sizes or nil.

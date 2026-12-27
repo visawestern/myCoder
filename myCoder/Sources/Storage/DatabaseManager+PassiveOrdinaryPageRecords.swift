@@ -9,7 +9,7 @@ extension DatabaseManager {
     ///   deliberately disqualifies the session index; only the indexed id-IN
     ///   predicate can select rows. The caller sorts at most 40 exact positions.
     /// - Dependencies: SQLite primary key, parameterized expressions, canonical decoder columns.
-    func passiveOrdinaryPageQuery(sessionID: String, predecessorIDs: [String]) -> Table? {
+    func passiveOrdinaryPageQuery(sessionID: String, predecessorIDs: [String], strictInlineText: Bool = false) -> Table? {
         guard PassiveVisualHistorySQL.isIdentifier(sessionID), (1...40).contains(predecessorIDs.count),
               predecessorIDs.allSatisfy(PassiveVisualHistorySQL.isIdentifier),
               Set(predecessorIDs).count == predecessorIDs.count else { return nil }
@@ -30,8 +30,9 @@ extension DatabaseManager {
             AND (cost_usd IS NULL OR typeof(cost_usd) = 'real')
             AND (metadata IS NULL OR typeof(metadata) = 'text')
             """)
+        let content: any Expressible = strictInlineText ? inlineOrdinaryContentBytes : messageContent
         return messages.filter(predecessorIDs.contains(messageId) && owner && types)
-            .select(messageRowID, messageId, messageSessionId, messageRole, messageContent,
+            .select(messageRowID, messageId, messageSessionId, messageRole, content,
                     messageCreatedAt, messageReasoning, messageIsFinished, messageModelId,
                     messageProviderId, messagePromptTokens, messageCompletionTokens, messageCostUsd,
                     messageMetadata)
@@ -49,28 +50,54 @@ extension DatabaseManager {
     ) throws -> [MessageRecord]? {
         guard receipt.exact.intervalID == interval.intervalID,
               receipt.residentWindowStart >= receipt.rowCount,
-              try PassiveVisualHistorySQL.ownsSession(connection, sessionID: interval.sessionID,
+              let checked = try orderedOrdinaryRecords(connection, interval: interval, ids: receipt.predecessorIDs),
+              let first = checked.first?.position,
+              PassiveVisualHistorySQL.exactPosition(first, receipt.continuationFirst),
+              zip(checked, receipt.exact.prefix).allSatisfy({ row, key in
+                  row.record.id.utf8.elementsEqual(key.id.utf8)
+                    && row.record.role.utf8.elementsEqual(key.role.utf8)
+              }) else { return nil }
+        return checked.map(\.record)
+    }
+
+    /// - Input: Receipts issued by a single adjacent page, in display order.
+    /// - Output: Only records for the identical database rows.
+    /// - What: Resolve a requested page to the same data used by ordinary message controls.
+    /// - Dependencies: Ordered tuple identity and the caller's original SQLite snapshot.
+    func inlineRecords(_ connection: Connection, interval: PassiveVisualHistoryInterval,
+                       receipts: [PassiveVisualHistoryRowReceipt]) throws -> [MessageRecord]? {
+        guard receipts.allSatisfy({ $0.intervalID == interval.intervalID }),
+              let checked = try orderedOrdinaryRecords(connection, interval: interval,
+                  ids: receipts.map { $0.position.id }, strictInlineText: true),
+              zip(checked, receipts).allSatisfy({
+                  PassiveVisualHistorySQL.exactPosition($0.position, $1.position)
+              }) else { return nil }
+        return checked.map(\.record)
+    }
+
+    /// - Input: At most forty exact keys from the caller's interval.
+    /// - Output: Typed rows sorted by creation time and SQLite row number.
+    /// - What: Share strict decoding between ordinary navigation and local display.
+    /// - Dependencies: SQLiteSafeQuery and the session owner check.
+    private func orderedOrdinaryRecords(_ connection: Connection, interval: PassiveVisualHistoryInterval,
+                                        ids: [String], strictInlineText: Bool = false)
+        throws -> [(position: LocalDisplayHistoryPosition, record: MessageRecord)]? {
+        guard try PassiveVisualHistorySQL.ownsSession(connection, sessionID: interval.sessionID,
                 projectRoot: interval.projectRoot, directory: interval.sessionDirectory),
               let query = passiveOrdinaryPageQuery(sessionID: interval.sessionID,
-                                                    predecessorIDs: receipt.predecessorIDs) else { return nil }
+                predecessorIDs: ids, strictInlineText: strictInlineText) else { return nil }
         let rows = try SQLiteSafeQuery.rows(connection.prepareRowIterator(query))
-        guard rows.count == receipt.rowCount else { return nil }
+        guard rows.count == ids.count else { return nil }
         var checked = rows.compactMap { row in
-            try? checkedPassiveOrdinaryRecord(row) // best-effort: malformed persisted typed fields deny this strict page without forcing the legacy decoder
+            try? checkedPassiveOrdinaryRecord(row, strictInlineText: strictInlineText) // best-effort: malformed persisted typed fields deny this strict page without forcing the legacy decoder
         }
         guard checked.count == rows.count else { return nil }
         checked.sort {
             $0.position.createdAt == $1.position.createdAt
                 ? $0.position.rowID < $1.position.rowID : $0.position.createdAt < $1.position.createdAt
         }
-        guard let first = checked.first?.position,
-              PassiveVisualHistorySQL.exactPosition(first, receipt.continuationFirst),
-              zip(checked, receipt.exact.prefix).allSatisfy({ row, key in
-                  row.record.sessionId.utf8.elementsEqual(interval.sessionID.utf8)
-                    && row.record.id.utf8.elementsEqual(key.id.utf8)
-                    && row.record.role.utf8.elementsEqual(key.role.utf8)
-              }) else { return nil }
-        return checked.map(\.record)
+        guard checked.allSatisfy({ $0.record.sessionId.utf8.elementsEqual(interval.sessionID.utf8) }) else { return nil }
+        return checked
     }
 
     /// - Input: one typed SQLite row from the issued-ID projection.
@@ -79,22 +106,33 @@ extension DatabaseManager {
     ///   throwing typed gets guard the decoder's subscripts without a
     ///   separate body interpretation.
     /// - Dependencies: SQLite Row.get, existing decodeMessageRow.
-    private func checkedPassiveOrdinaryRecord(_ row: Row)
-        throws -> (position: LocalDisplayHistoryPosition, record: MessageRecord) {
+    private func checkedPassiveOrdinaryRecord(_ row: Row, strictInlineText: Bool)
+        throws -> (position: LocalDisplayHistoryPosition, record: MessageRecord)? {
         let id = try row.get(messageId)
         let createdAt = try row.get(messageCreatedAt)
         let rowID = try row.get(messageRowID)
-        _ = try row.get(messageSessionId)
-        _ = try row.get(messageRole)
-        _ = try row.get(messageContent)
-        _ = try row.get(messageReasoning)
-        _ = try row.get(messageIsFinished)
-        _ = try row.get(messageModelId)
-        _ = try row.get(messageProviderId)
-        _ = try row.get(messagePromptTokens)
-        _ = try row.get(messageCompletionTokens)
-        _ = try row.get(messageCostUsd)
-        _ = try row.get(messageMetadata)
-        return (.init(id: id, createdAt: createdAt, rowID: rowID), decodeMessageRow(row))
+        let sessionID = try row.get(messageSessionId)
+        let role = try row.get(messageRole)
+        let content: String
+        if strictInlineText {
+            // The ordinary inline page uses one payload read. Do not pass
+            // malformed UTF-8 or embedded NUL through the SQLite text getter.
+            guard let text = PassiveVisualHistorySQL.strictText(try row.get(inlineOrdinaryContentBytes)) else { return nil }
+            content = text
+        } else {
+            content = try row.get(messageContent)
+        }
+        let record = try MessageRecord(id: id, sessionId: sessionID, role: role, content: content,
+            createdAt: Date(timeIntervalSince1970: TimeInterval(createdAt)),
+            reasoning: row.get(messageReasoning), isFinished: row.get(messageIsFinished),
+            modelId: row.get(messageModelId), providerId: row.get(messageProviderId),
+            promptTokens: row.get(messagePromptTokens).map { Int($0) },
+            completionTokens: row.get(messageCompletionTokens).map { Int($0) },
+            costUsd: row.get(messageCostUsd), metadata: row.get(messageMetadata))
+        return (.init(id: id, createdAt: createdAt, rowID: rowID), record)
+    }
+
+    private var inlineOrdinaryContentBytes: SQLite.Expression<Blob> {
+        SQLite.Expression<Blob>(literal: "CAST(content AS BLOB)")
     }
 }

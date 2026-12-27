@@ -159,9 +159,10 @@ extension DatabaseManager {
     /// - What: skips a scan of hidden reasoning, image and context text just to measure its unused length.
     /// - Dependencies: readBatchedMessageParts. No changes to deferred hydration or result metadata.
     func getMessagePartsForHistoryDisplay(messageIds: [String], connection: Connection? = nil,
-                                          ownedBySessionID: String? = nil) throws -> [String: [HistoryDisplayMessagePart]] {
+                                          ownedBySessionID: String? = nil, strictInlineText: Bool = false)
+        throws -> [String: [HistoryDisplayMessagePart]] {
         try readBatchedMessageParts(messageIds: messageIds, includeContentLength: false,
-            connection: connection, ownedBySessionID: ownedBySessionID) { id, messageId, row in
+            connection: connection, ownedBySessionID: ownedBySessionID, strictInlineText: strictInlineText) { id, messageId, row in
             HistoryDisplayMessagePart(
                 id: id,
                 messageId: messageId,
@@ -183,14 +184,22 @@ extension DatabaseManager {
     /// - Dependencies: SQLiteSafeQuery.
     private func readBatchedMessageParts<Part>(
         messageIds: [String], includeContentLength: Bool,
-        connection: Connection? = nil, ownedBySessionID: String? = nil,
+        connection: Connection? = nil, ownedBySessionID: String? = nil, strictInlineText: Bool = false,
         makePart: (String, String, [Binding?]) -> Part
     ) throws -> [String: [Part]] {
-        guard (connection == nil) == (ownedBySessionID == nil),
+        guard (connection == nil) == (ownedBySessionID == nil), !strictInlineText || ownedBySessionID != nil,
               let db = connection ?? self.db else { throw DatabaseError.notInitialized }
         let unique = Array(Set(messageIds))
         guard !unique.isEmpty else { return [:] }
         let contentLength = includeContentLength ? ", COALESCE(LENGTH(content), 0) AS content_length" : ""
+        let displayContent = "CASE WHEN type IN ('reasoning', 'compiled_context', 'image') THEN NULL ELSE content END"
+        // Strict ordinary inline reads validate the originally visible text
+        // as bytes in this one query. Reasoning, images and context stay omitted.
+        let selectedText = strictInlineText ? """
+            CASE WHEN type = 'text' COLLATE BINARY
+                 THEN CASE WHEN typeof(content) IN ('text', 'null') THEN CAST(content AS BLOB) ELSE X'ff' END
+                 ELSE \(displayContent) END
+            """ : displayContent
         var grouped: [String: [Part]] = [:]
         var start = 0
         while start < unique.count {
@@ -201,7 +210,7 @@ extension DatabaseManager {
                 " AND EXISTS (SELECT 1 FROM messages AS owner WHERE owner.id = message_parts.message_id COLLATE BINARY AND typeof(owner.session_id) = 'text' AND CAST(owner.session_id AS BLOB) = ?)"
             let sql = """
                 SELECT id, message_id, type,
-                       CASE WHEN type IN ('reasoning', 'compiled_context', 'image') THEN NULL ELSE content END AS content,
+                       \(selectedText) AS content,
                        tool_name,
                        NULL AS tool_args,
                        tool_call_id, sequence_order,
@@ -213,7 +222,14 @@ extension DatabaseManager {
             """
             var bindings: [Binding?] = chunk.map { $0 }
             if let ownedBySessionID { bindings.append(Blob(bytes: Array(ownedBySessionID.utf8))) }
-            for row in try SQLiteSafeQuery.rows(db.prepare(sql, bindings)) {
+            for stored in try SQLiteSafeQuery.rows(db.prepare(sql, bindings)) {
+                var row = stored
+                if strictInlineText, row.count == 10, (row[2] as? String) == "text", let value = row[3] {
+                    guard let text = PassiveVisualHistorySQL.strictText(value) else {
+                        throw StrictPassiveOrdinaryPartsError.malformed
+                    }
+                    row[3] = text
+                }
                 if ownedBySessionID != nil, !Self.validStrictHistoryDisplayPart(row, messageIDs: chunk) {
                     throw StrictPassiveOrdinaryPartsError.malformed
                 }

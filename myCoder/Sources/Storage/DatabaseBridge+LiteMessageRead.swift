@@ -82,17 +82,34 @@ extension DatabaseBridge {
         return (messages, receipt.residentWindowStart > receipt.rowCount)
     }
 
+    /// - Input: One already requested page and its immutable interval.
+    /// - Output: Same lite parts, status and metadata as the live feed, or nil on any mismatch.
+    /// - What: Materialize only rows approaching the viewport, without inserting into MessageStore.
+    /// - Dependencies: Strict SQLite epoch and the ordinary batched parts decoder.
+    package func inlineHistoryMessages(interval: PassiveVisualHistoryInterval,
+                                       receipts: [PassiveVisualHistoryRowReceipt]) throws -> [Message]? {
+        try db.withPassiveVisualSnapshot(generation: interval.generation, requiredStamp: interval.readStamp) {
+            connection, _ in
+            guard let records = try db.inlineRecords(connection, interval: interval, receipts: receipts) else { return nil }
+            let decoded = decodeLiteMessageRows(records, sessionId: interval.sessionID,
+                strictConnection: connection, strictInlineText: true)
+            return decoded.partsReadSucceeded ? decoded.messages : nil
+        }
+    }
+
     /// - Input: existing message records and owning chat.
     /// - Output: identical lite message rows and whether the parts read succeeded.
     /// - What: one existing batched parts SELECT and shared canonical decoding.
     /// - Dependencies: getMessagePartsForHistoryDisplay, metadata and lite part conversion.
-    private func decodeLiteMessageRows(_ records: [MessageRecord], sessionId: String, strictConnection: Connection? = nil)
+    private func decodeLiteMessageRows(_ records: [MessageRecord], sessionId: String,
+                                       strictConnection: Connection? = nil, strictInlineText: Bool = false)
         -> (messages: [Message], partsReadSucceeded: Bool) {
         // Одним пакетом на всё окно, а не запросом на каждое сообщение.
         let readParts: [String: [HistoryDisplayMessagePart]]?
         if let strictConnection {
             readParts = try? db.getMessagePartsForHistoryDisplay( // best-effort: strict owner/snapshot/typed parts denial means no canonical page, never a synthetic fallback
-                messageIds: records.map(\.id), connection: strictConnection, ownedBySessionID: sessionId)
+                messageIds: records.map(\.id), connection: strictConnection, ownedBySessionID: sessionId,
+                    strictInlineText: strictInlineText)
             guard readParts != nil else { return ([], false) }
         } else {
             readParts = AppLog.attempt("Load message parts of \(sessionId)") {

@@ -1,6 +1,8 @@
 import Foundation
 import SQLite
+import SQLite3
 import Testing
+@testable import MyCoderCore
 @testable import MyCoderStorage
 import MyCoderStorageTestSupport
 
@@ -309,6 +311,119 @@ struct PassiveVisualHistoryReadTests {
         #expect(!(try db.authorizesPassiveVisualHistoryPreparedPage(interval: interval, receipt: result.receipt,
             currentResident: resident, currentWindowStart: 51, preparedPrefix: prefix,
             preparedStart: 51, preparedHasMore: true)))
+    }
+
+    @Test("Ordinary inline reads only bounded positional receipts before the single owned lite read")
+    func receiptOnlyPredecessorsDoNotSelectMessageOrPartPayload() throws {
+        let (db, sql, resident) = try adjacentFixture(aliasAcrossBoundary: false)
+        let interval = try openIndividualRead(db)
+        let bridge = DatabaseBridge(db: db, projectHomeDirectory: URL(fileURLWithPath: "/fixture"))
+        try sql.execute("PRAGMA query_only = ON")
+
+        let (adjacent, older) = try withoutInlinePreviewPayloadAccess(sql) {
+            let first = try #require(try db.readPassiveVisualHistoryAdjacentPrefix(interval: interval,
+                residentSuffix: resident, residentWindowStart: 51, rowLimit: 40, includePreviewText: false))
+            let cursor = try #require(first.page.olderCursor)
+            let older = try #require(try db.readPassiveVisualHistoryPage(interval: interval,
+                direction: .older, cursor: cursor, rowLimit: 40, includePreviewText: false))
+            return (first, older)
+        }
+
+        #expect(adjacent.page.rows.map(\.index) == Array(11..<51))
+        #expect(older.rows.map(\.index) == Array(0..<11))
+        for row in older.rows + adjacent.page.rows {
+            #expect(row.fallback == nil && row.textParts.isEmpty && row.needsMaterialization)
+            #expect(!row.canReadVisibleTextIndividually)
+        }
+        let receipts = adjacent.page.rows.map(\.receipt)
+        let materialized = try #require(try bridge.inlineHistoryMessages(interval: interval, receipts: receipts))
+        #expect(materialized.map(\.id) == (10..<50).map { "reply-\($0)" })
+        #expect(materialized.allSatisfy { $0.content == "saved" })
+        #expect(try bridge.inlineHistoryMessages(interval: interval, receipts: Array(receipts.reversed())) == nil)
+    }
+
+    @Test("The ordinary lite read denies malformed UTF-8 and NUL in both fallback and text parts",
+          arguments: [false, true], [[UInt8(0xff)], [UInt8(0x61), 0, 0x62]])
+    func malformedInlineTextIsRejected(inPart: Bool, bytes: [UInt8]) throws {
+        let (db, sql, resident) = try adjacentFixture(aliasAcrossBoundary: false)
+        let damaged = Blob(bytes: bytes)
+        if inPart {
+            try db.insertMessagePart(id: "invalid-inline-part", messageId: "reply-10", type: "text",
+                                     content: "temporary", sequenceOrder: 0)
+            try sql.run("UPDATE message_parts SET content = CAST(? AS TEXT) WHERE id = 'invalid-inline-part'", damaged)
+        } else {
+            try sql.run("UPDATE messages SET content = CAST(? AS TEXT) WHERE id = 'reply-10'", damaged)
+        }
+        let interval = try openIndividualRead(db)
+        let bridge = DatabaseBridge(db: db, projectHomeDirectory: URL(fileURLWithPath: "/fixture"))
+        try sql.execute("PRAGMA query_only = ON")
+        let adjacent = try withoutInlinePreviewPayloadAccess(sql) {
+            try #require(try db.readPassiveVisualHistoryAdjacentPrefix(interval: interval,
+                residentSuffix: resident, residentWindowStart: 51, rowLimit: 40, includePreviewText: false))
+        }
+        #expect(adjacent.receipt.rowCount == 40)
+        #expect(try bridge.inlineHistoryMessages(interval: interval, receipts: adjacent.page.rows.map(\.receipt)) == nil)
+    }
+
+    @Test("The ordinary lite read preserves exact Unicode and empty text, without expanding hidden part payload")
+    func validInlineTextKeepsExactBytesAndDeferredParts() throws {
+        let (db, sql, resident) = try adjacentFixture(aliasAcrossBoundary: false)
+        let fallback = "é / e\u{0301} 🐱"
+        let text = "再見 e\u{0301} 🌿"
+        let result = "fixture saved result"
+        try sql.run("UPDATE messages SET content = ? WHERE id = 'reply-10'", fallback)
+        try sql.run("UPDATE messages SET content = '' WHERE id = 'reply-11'")
+        for (index, item) in [("text", text), ("reasoning", "hidden reasoning"),
+            ("compiled_context", "hidden context"), ("image", "hidden image")].enumerated() {
+            try db.insertMessagePart(id: "strict-part-\(index)", messageId: "reply-10", type: item.0,
+                                     content: item.1, sequenceOrder: index)
+        }
+        try db.insertMessagePart(id: "strict-part-4", messageId: "reply-10", type: "tool_call",
+            toolName: "fixture", toolArgs: "fixture args", toolResult: result, toolCallId: "fixture-call", sequenceOrder: 4)
+        try db.insertMessagePart(id: "strict-empty", messageId: "reply-11", type: "text", content: "", sequenceOrder: 0)
+        let interval = try openIndividualRead(db)
+        let bridge = DatabaseBridge(db: db, projectHomeDirectory: URL(fileURLWithPath: "/fixture"))
+        try sql.execute("PRAGMA query_only = ON")
+        let adjacent = try withoutInlinePreviewPayloadAccess(sql) {
+            try #require(try db.readPassiveVisualHistoryAdjacentPrefix(interval: interval,
+                residentSuffix: resident, residentWindowStart: 51, rowLimit: 40, includePreviewText: false))
+        }
+        let rows = try #require(try bridge.inlineHistoryMessages(interval: interval, receipts: adjacent.page.rows.map(\.receipt)))
+        #expect(rows.map(\.id) == (10..<50).map { "reply-\($0)" })
+        let first = try #require(rows.first)
+        let empty = try #require(rows.dropFirst().first)
+        #expect(first.content.utf8.elementsEqual(fallback.utf8) && empty.content.isEmpty)
+        try #require(first.parts.count == 5 && empty.parts.count == 1)
+        guard case let .text(visible) = first.parts[0],
+              case let .reasoning(reasoning) = first.parts[1],
+              case let .compiledContext(context) = first.parts[2],
+              case let .image(base64, _) = first.parts[3],
+              case let .toolCall(name, args, body, callID) = first.parts[4],
+              case let .text(emptyText) = empty.parts[0] else {
+            Issue.record("Unexpected inline lite part shape")
+            return
+        }
+        #expect(visible.utf8.elementsEqual(text.utf8) && emptyText.isEmpty)
+        #expect(reasoning.isEmpty && context.isEmpty && base64.isEmpty)
+        #expect(name == "fixture" && args == "{}" && body == nil && callID == "fixture-call")
+        #expect(first.toolResultMeta["fixture-call"]?.hasStoredResult == true)
+        #expect(first.toolResultMeta["fixture-call"]?.length == result.count)
+        #expect(first.litePartRecordIDs == (0..<5).map { "strict-part-\($0)" })
+        #expect(empty.litePartRecordIDs == ["strict-empty"])
+    }
+
+    /// SQLite itself denies prose or any parts query during the receipt-only read.
+    private func withoutInlinePreviewPayloadAccess<T>(_ sql: Connection, _ read: () throws -> T) throws -> T {
+        let status = sqlite3_set_authorizer(sql.handle, { _, operation, rawTable, rawColumn, _, _ in
+            guard operation == SQLITE_READ, let rawTable else { return SQLITE_OK }
+            let table = String(cString: rawTable)
+            if table == "message_parts" { return SQLITE_DENY }
+            guard table == "messages", let rawColumn else { return SQLITE_OK }
+            return ["content", "reasoning"].contains(String(cString: rawColumn)) ? SQLITE_DENY : SQLITE_OK
+        }, nil)
+        try #require(status == SQLITE_OK)
+        defer { _ = sqlite3_set_authorizer(sql.handle, nil, nil) }
+        return try read()
     }
 
     @Test("Canonical-equivalent sibling IDs across the adjacent seam cannot enter the existing canonical APIs")

@@ -7,16 +7,16 @@ extension PassiveVisualHistorySQL {
     ///   of visible fallback/text bytes, with an explicit omitted-payload state.
     /// - Dependencies: payloadBudget, readPayloads, exact interval identity.
     static func materialize(_ connection: Connection, interval: PassiveVisualHistoryInterval,
-                            metadata: [Metadata], startIndex: Int, direction: PassiveVisualHistoryPageDirection)
-        throws -> PassiveVisualHistoryStoredPage? {
-        let selected = payloadBudget(metadata, direction: direction)
+                            metadata: [Metadata], startIndex: Int, direction: PassiveVisualHistoryPageDirection,
+                            includePreviewText: Bool = true) throws -> PassiveVisualHistoryStoredPage? {
+        let selected = includePreviewText ? payloadBudget(metadata, direction: direction) : []
         guard let payloads = try readPayloads(connection, sessionID: interval.sessionID, selected: selected)
         else { return nil }
         let rows = metadata.enumerated().map { offset, row in
             let payload = payloads[row.position.rowID]
             let receipt = PassiveVisualHistoryRowReceipt(position: row.position, index: startIndex + offset,
                 intervalID: interval.intervalID,
-                allowsIndividualRead: payload == nil && individuallyReadable(row))
+                allowsIndividualRead: includePreviewText && payload == nil && individuallyReadable(row))
             return storedRow(row, receipt: receipt, payload: payload)
         }
         let older = rows.first.flatMap { row -> PassiveVisualHistoryCursor? in
