@@ -363,6 +363,7 @@ extension ChatPanelView {
             let bridge = chatScrollBridge
             guard bridge.ownsWindow(of: event) else { return event }
             noteExactLazyStructuralInput(event)
+            noteInlineEarlierCacheInput(event)
             if event.type == .leftMouseDown {
                 if bridge.isEventOverChat(event) { cancelReadingNavigationForLocalInput() }
                 return event

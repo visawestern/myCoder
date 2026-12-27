@@ -148,7 +148,12 @@ extension ChatPanelView {
                 }
                 notePassiveStructuralInteraction(notifyOrdinary: false)
             },
-            onUserScrollSettled: { notePassiveIdleScrollSettled(structuralStamp: structuralStamp) }
+            onUserScrollSettled: {
+                notePassiveIdleScrollSettled(structuralStamp: structuralStamp)
+                if inlineHistory.request?.capture.nativeStamp == lazyPrepend?.stamp, lazyPrepend != nil {
+                    noteInlineEarlierCache(publication: lazyPrepend)
+                }
+            }
         ) {
             chatFeedStack(feed: feed, passiveCapture: passiveCapture, structuralStamp: structuralStamp,
                           ordinaryStamp: ordinaryPrepend?.stamp, lazyStamp: lazyPrepend?.stamp,

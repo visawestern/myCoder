@@ -8,6 +8,7 @@ import MyCoderServices
 @MainActor
 package final class PassiveLazyRowRegistry {
     let ownedText = PassiveLazyOwnedTextPublication()
+    let inlineText = PassiveInlineNativeTextMembership()
     private final class Entry {
         weak var view: NSView?
         let stamp: PassiveLazyPrependStamp

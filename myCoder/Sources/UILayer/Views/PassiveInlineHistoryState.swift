@@ -139,6 +139,9 @@ package final class PassiveInlineHistoryState {
 
     package init() {}
 
+    /// Read-only metadata identity for scene-local derivative cache timing.
+    var cacheOwnershipVisitID: UUID { visitID }
+
     /// - Input: actual current owner and its exact existing local raw suffix.
     /// - Output: metadata-only interval and one optional bounded predecessor plan.
     /// - What: an unchanged visit cannot retry, and no saved prose is read here.

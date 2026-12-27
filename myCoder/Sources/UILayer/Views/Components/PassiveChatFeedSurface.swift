@@ -62,6 +62,11 @@ package enum PassiveChatFeedSurface {
                 .environment(\.passiveLazyOwnedTextVisit, inline?.markers[message.id] == nil ? lazyPrepend.map {
                     $0.registry.ownedText.offer(stamp: $0.stamp, rowID: message.id)
                 } : nil)
+                .environment(\.passiveInlineNativeTextVisit, inline.flatMap { preview in
+                    preview.markers[message.id].map {
+                        preview.registry.inlineText.offer(stamp: preview.stamp, key: $0.key)
+                    }
+                })
                 .id(message.id)
                 .chatRowFrameReporter(
                     id: message.id,

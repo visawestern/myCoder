@@ -12,12 +12,14 @@ import SwiftUI
 final class OrdinaryInlineHistory {
     let state = PassiveInlineHistoryState()
     let transaction = PassiveInlineHistoryAnchorTransaction()
+    let earlierCache = PassiveInlineEarlierCacheRuntime()
     private(set) var rows: [Message] = []
     @ObservationIgnored private(set) var request: PassiveInlineHistoryRequest?
     @ObservationIgnored private var pending: Task<Void, Never>?
     @ObservationIgnored private var pendingID: UUID?
     @ObservationIgnored private weak var scrollBridge: ChatScrollBridge?
     @ObservationIgnored private var workspaceHandle: PassiveChatScrollHandle?
+    @ObservationIgnored private var earlierCacheBinding: PassiveInlineEarlierCacheRuntime.Binding?
 
     /// - Input: Scene and original workspace bridge.
     /// - Output: Stable handle used by both the native ledger and visible history.
@@ -48,6 +50,8 @@ final class OrdinaryInlineHistory {
     /// - What: Retire the old proof without cancelling its caller's current navigation token.
     /// - Dependencies: One-shot native transaction and bound source state.
     private func retirePresentation() {
+        earlierCache.resetVisit()
+        earlierCacheBinding = nil
         transaction.leave(pageID: transaction.publishedPage?.id, reservationID: transaction.currentReservationID)
         state.cancel()
         request = nil
@@ -58,13 +62,44 @@ final class OrdinaryInlineHistory {
     /// - Output: Count and cursor only, never earlier message payload.
     /// - What: Open concurrently with navigator readiness and native rendering.
     /// - Dependencies: PassiveInlineHistoryState.
-    func prepare(_ next: PassiveInlineHistoryRequest, isCurrent: @MainActor () -> Bool) async {
+    func prepare(_ next: PassiveInlineHistoryRequest, backend: PassiveInlineEarlierCacheRuntime.Backend? = nil,
+                 isCurrent: @MainActor () -> Bool) async {
         guard isCurrent(), !Task.isCancelled else { return }
+        let recovering = request?.capture.nativeStamp == next.capture.nativeStamp
+            && (state.phase == .unavailable || transaction.publishedPage?.contentAuthorized == false)
+        let frozenBackend = recovering ? earlierCacheBinding?.backend : backend
         if request?.capture.nativeStamp != next.capture.nativeStamp || state.phase == .unavailable {
             leave()
         }
+        if let binding = earlierCacheBinding,
+           !binding.matches(next, backend: binding.backend, stateVisit: state.cacheOwnershipVisitID) {
+            earlierCache.resetVisit()
+            earlierCacheBinding = nil
+        }
+        let fresh = request == nil || (recovering && frozenBackend != nil)
+        await prepareCurrent(next, newBindingBackend: fresh ? frozenBackend : nil, isCurrent: isCurrent)
+    }
+
+    /// - Input: Exact caller-admitted metadata request and optional frozen cache owner.
+    /// - Output: Current read state and its newly prepared derivative-cache binding, if admitted.
+    /// - What: Does not cancel the calling navigation token or adopt a replacement backend.
+    /// - Dependencies: Exact current request, source/bridge and state visit identity.
+    private func prepareCurrent(_ next: PassiveInlineHistoryRequest,
+                                newBindingBackend: PassiveInlineEarlierCacheRuntime.Backend?,
+                                isCurrent: @MainActor () -> Bool) async {
+        guard isCurrent(), !Task.isCancelled else { return }
         request = next
         await state.prepare(next, isCurrent: isCurrent)
+        let preparedVisit = state.cacheOwnershipVisitID
+        if earlierCacheBinding == nil, let backend = newBindingBackend, let current = request,
+           current.holder === next.holder, current.capture.source === next.capture.source,
+           current.capture.bridge === next.capture.bridge, current.capture.scope == next.capture.scope,
+           current.capture.nativeStamp == next.capture.nativeStamp, current.capture.rawKeys == next.capture.rawKeys,
+           (state.phase == .ready || state.phase == .complete), isCurrent(), !Task.isCancelled,
+           state.cacheOwnershipVisitID == preparedVisit, request?.capture.nativeStamp == next.capture.nativeStamp,
+           request?.capture.source === next.capture.source {
+            earlierCacheBinding = .init(request: next, backend: backend, stateVisit: preparedVisit)
+        }
         #if DEBUG
         trace("open")
         #endif
@@ -75,6 +110,7 @@ final class OrdinaryInlineHistory {
     /// - What: Never let a late insertion move a reader who has moved on.
     /// - Dependencies: PassiveInlineHistoryAnchorTransaction.
     func interrupt() {
+        earlierCache.noteInput()
         pending?.cancel()
         pending = nil
         pendingID = nil
@@ -88,6 +124,7 @@ final class OrdinaryInlineHistory {
     func requestPage(runtime: PassiveLazyPrependRuntime, ledger: PassiveChatRemountLedger,
                      bridge: ChatScrollBridge, isCurrent: @escaping @MainActor () -> Bool) {
         guard let request, !transaction.hasPendingPresentation else { return }
+        earlierCache.noteInput()
         pending?.cancel()
         let token = UUID()
         pendingID = token
@@ -114,9 +151,9 @@ final class OrdinaryInlineHistory {
                       !anchor.isAtPhysicalBottom,
                       request.capture.rawKeys.contains(where: { $0.id.utf8.elementsEqual(anchor.rowID.utf8) }),
                       handle.acceptsCurrent(attachment, expectedMapping: anchor.mapping) else { return }
+                let frozenBackend = self.earlierCacheBinding?.backend
                 self.retirePresentation()
-                self.request = request
-                await self.prepare(request, isCurrent: {
+                await self.prepareCurrent(request, newBindingBackend: frozenBackend, isCurrent: {
                     guard self.pendingID == token, !Task.isCancelled, handle.acceptsCurrent(attachment),
                           isCurrent() else { return false }
                     return self.pendingID == token && !Task.isCancelled && handle.acceptsCurrent(attachment)
@@ -193,6 +230,32 @@ final class OrdinaryInlineHistory {
               let page = transaction.page(scope: request.capture.scope, nativeStamp: stamp),
               page.contentAuthorized, page.geometryRowCount == rows.count else { return nil }
         return page
+    }
+
+    /// - Input: exact actual ordinary body, owner and current local native reader.
+    /// - Output: a passive detached-cache observation context, never a body publisher.
+    /// - What: no outstanding read/correction; retain every decoded display row.
+    /// - Dependencies: exact canonical keys, source epoch, A01 owner and native lease.
+    func earlierCacheContext(publication: PassiveLazyPrependRuntime.Publication?, runtime: PassiveLazyPrependRuntime,
+                             ledger: PassiveChatRemountLedger, bridge: ChatScrollBridge,
+                             backend: PassiveInlineEarlierCacheRuntime.Backend,
+                             isCurrent: @escaping @MainActor () -> Bool) -> PassiveInlineEarlierCacheRuntime.Context? {
+        guard let publication, let request, earlierCacheBinding?.matches(request, backend: backend, stateVisit: state.cacheOwnershipVisitID) == true,
+              pending == nil, !transaction.hasPendingPresentation,
+              request.capture.nativeStamp == publication.stamp,
+              PassiveLazyPrependRuntime.exact(publication.rawIDs, request.capture.rawKeys.map(\.id)),
+              let handle = handle(scene: request.capture.scope.owner.windowID, bridge: bridge),
+              isCurrent() else { return nil }
+        return .init(publication: publication, runtime: runtime, ledger: ledger, handle: handle,
+                     preview: transaction.previewRegistry, backend: backend, isCurrent: { [weak self] in
+            guard let self, let current = self.request, self.earlierCacheBinding?.matches(current, backend: backend, stateVisit: self.state.cacheOwnershipVisitID) == true,
+                  self.pending == nil, !self.transaction.hasPendingPresentation,
+                  current.capture.nativeStamp == request.capture.nativeStamp,
+                  current.capture.scope == request.capture.scope,
+                  current.capture.source === request.capture.source,
+                  self.transaction.publishedPage?.contentAuthorized == true else { return false }
+            return isCurrent()
+        })
     }
 
     /// - Input: A live page's session and ownership check.

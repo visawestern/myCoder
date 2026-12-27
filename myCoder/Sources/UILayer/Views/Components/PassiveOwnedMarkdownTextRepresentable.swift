@@ -72,19 +72,53 @@ struct PassiveOwnedMarkdownTextRepresentable: NSViewRepresentable {
 @MainActor
 struct DirectSelectableMarkdownText: NSViewRepresentable {
     let renderer: SelectableMarkdownTextView
+    @Environment(\.passiveInlineNativeTextVisit) private var inlineVisit
+
+    init(renderer: SelectableMarkdownTextView) { self.renderer = renderer }
+
+    /// The menu and optional inline membership share the actual representable
+    /// lifecycle; neither one owns the native leaf or another scene.
+    @MainActor
+    final class Coordinator {
+        let menu: FileOpenMenuCoordinator
+        private weak var membership: PassiveInlineNativeTextMembership?
+
+        init(menu: FileOpenMenuCoordinator) { self.menu = menu }
+
+        /// - Input: the current explicit inline row offer (or ordinary nil).
+        /// - Output: weak registration of this actual direct native leaf.
+        /// - What: never suppress text or route it into canonical owned shells.
+        /// - Dependencies: the same native coordinator, exact preview key.
+        func record(_ leaf: PathClickTextView, visit: PassiveInlineNativeTextMembership.Visit?) {
+            let next = visit?.authority
+            if membership !== next || next == nil { membership?.unregister(leaf) }
+            membership = next
+            if let visit { next?.register(leaf, visit: visit) }
+        }
+
+        /// - Input: real representable teardown. - Output: retire this registration.
+        /// - What: no removal command or artificial native return.
+        /// - Dependencies: the genuine direct native lifecycle.
+        func unregister(_ leaf: PathClickTextView) {
+            membership?.unregister(leaf)
+            membership = nil
+        }
+    }
 
     /// - Input: renderer menu factory.
     /// - Output: local coordinator.
     /// - What: preserve localized file actions.
     /// - Dependencies: common selectable renderer.
-    func makeCoordinator() -> FileOpenMenuCoordinator { renderer.makeCoordinator() }
+    func makeCoordinator() -> Coordinator { Coordinator(menu: renderer.makeCoordinator()) }
 
     /// - Input: host coordinator.
     /// - Output: a direct selectable leaf.
     /// - What: preserve the original AppKit hierarchy outside lazy history.
     /// - Dependencies: renderer and text pool.
     func makeNSView(context: Context) -> PathClickTextView {
-        renderer.makeLeaf(context.coordinator)
+        let leaf = renderer.makeLeaf(context.coordinator.menu)
+        context.coordinator.record(leaf, visit: inlineVisit)
+        return leaf
     }
 
     /// - Input: existing native text view.
@@ -92,7 +126,8 @@ struct DirectSelectableMarkdownText: NSViewRepresentable {
     /// - What: apply the common markdown renderer.
     /// - Dependencies: shared renderer, local coordinator.
     func updateNSView(_ view: PathClickTextView, context: Context) {
-        renderer.updateLeaf(view, context.coordinator)
+        renderer.updateLeaf(view, context.coordinator.menu)
+        context.coordinator.record(view, visit: inlineVisit)
     }
 
     /// - Input: proposal and live native text.
@@ -107,7 +142,8 @@ struct DirectSelectableMarkdownText: NSViewRepresentable {
     /// - Output: ordinary return to the pool.
     /// - What: keep direct native views on the existing teardown path.
     /// - Dependencies: renderer and originating lease.
-    static func dismantleNSView(_ view: PathClickTextView, coordinator: FileOpenMenuCoordinator) {
-        SelectableMarkdownTextView.dismantleNSView(view, coordinator: coordinator)
+    static func dismantleNSView(_ view: PathClickTextView, coordinator: Coordinator) {
+        SelectableMarkdownTextView.dismantleNSView(view, coordinator: coordinator.menu)
+        coordinator.unregister(view)
     }
 }

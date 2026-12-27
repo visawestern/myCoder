@@ -247,6 +247,7 @@ package final class PassiveInlineHistoryAnchorTransaction {
         published.deadline = ContinuousClock.now + .milliseconds(650)
         pending = published
         presentation = next
+        previewRegistry.inlineText.record(page: next)
         authority = Authority(state: state, request: request)
         outcome = .awaitingBody
         scheduleExpiry(reservationID: reservation.id)
@@ -334,6 +335,7 @@ package final class PassiveInlineHistoryAnchorTransaction {
             authority.state.leavePresentation(pageID: pageID, request: authority.request)
         }
         presentation = nil
+        previewRegistry.inlineText.record(page: nil)
         authority = nil
         revocationCheckID = nil
         previewRegistry.enter(stamp: nil)
@@ -514,6 +516,7 @@ package final class PassiveInlineHistoryAnchorTransaction {
     package func revokeContent(pageID: UUID) {
         guard let current = presentation, current.id == pageID, current.contentAuthorized else { return }
         presentation = current.redacted()
+        previewRegistry.inlineText.record(page: nil)
         previewRegistry.enter(stamp: nil)
         if let authority { authority.state.leavePresentation(pageID: pageID, request: authority.request) }
         if pending != nil { finish(accepted: false) }
