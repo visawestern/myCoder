@@ -40,6 +40,50 @@ struct SkillCatalogEnrichmentTests {
         #expect(page.cards.allSatisfy { $0.guide?.stackSupport.evidence == nil })
     }
 
+    @Test("Every attached author is separately labelled from the unrecorded original author")
+    func separatesAuthorScopes() throws {
+        let doc = try #require(SkillCatalogReferenceBundleLogic.read(AgentResourceCatalog.catalogBundle))
+        let cards = inventory(doc).page(for: .init()).cards
+        let active = cards.filter { $0.manualReference == nil }
+        let manual = cards.filter { $0.manualReference != nil }
+        #expect(active.count == 52 && manual.count == 9)
+        for card in active {
+            let guide = try #require(card.catalogGuide)
+            #expect(SkillCatalogReferenceMetadataDisplay.originalSkillAuthor(card, language: .english)
+                    == "Original skill author: Not recorded")
+            #expect(SkillCatalogReferenceMetadataDisplay.guideAuthor(guide, language: .english)
+                    == "Guide author: OpenAI Codex")
+            #expect(SkillCatalogReferenceMetadataDisplay.originalSkillAuthor(card, language: .russian)
+                    == "Автор исходного навыка: Не указано")
+            #expect(SkillCatalogReferenceMetadataDisplay.guideAuthor(guide, language: .russian)
+                    == "Автор справки: OpenAI Codex")
+            for language in AppLanguage.allCases {
+                let labels = SkillCatalogEvidenceLabels.localized(language)
+                let unknown = AppLocalization.string(.locSkillCatalogNotRecorded, language: language)
+                let original = SkillCatalogReferenceMetadataDisplay.originalSkillAuthor(card, language: language)
+                let annotation = SkillCatalogReferenceMetadataDisplay.guideAuthor(guide, language: language)
+                #expect(!labels.originalSkillAuthor.isEmpty && !labels.guideAuthor.isEmpty)
+                #expect(labels.originalSkillAuthor != labels.guideAuthor)
+                #expect(original == labels.originalSkillAuthor + ": " + unknown)
+                #expect(annotation == labels.guideAuthor + ": OpenAI Codex")
+            }
+        }
+        for card in manual {
+            let guide = try #require(card.manualReference)
+            #expect(SkillCatalogReferenceMetadataDisplay.originalSkillAuthor(card, language: .english) == nil)
+            #expect(SkillCatalogReferenceMetadataDisplay.guideAuthor(guide, language: .english)
+                    == "Declared author: OpenAI Dot")
+        }
+        // The source author is still unrecorded if the optional local note
+        // is missing or rejected; no annotation is needed to show this fact.
+        let unannotated = SkillCatalogManualInventory(skills: doc.skills).page(for: .init()).cards
+        #expect(unannotated.count == 52 && unannotated.allSatisfy { $0.catalogGuide == nil })
+        #expect(unannotated.allSatisfy {
+            SkillCatalogReferenceMetadataDisplay.originalSkillAuthor($0, language: .english)
+                == "Original skill author: Not recorded"
+        })
+    }
+
     @Test("Skill annotations are searchable, collapsible and never replace the original skill history")
     func searchesBoundGuide() throws {
         let doc = try #require(SkillCatalogReferenceBundleLogic.read(AgentResourceCatalog.catalogBundle))

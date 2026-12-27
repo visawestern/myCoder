@@ -39,6 +39,26 @@ package enum SkillCatalogReferenceMetadataDisplay {
         return label(.locSkillCatalogDeclaredRequirements, value: value, language: language)
     }
 
+    /// - Input: a current passive card and explicit language.
+    /// - Output: the original skill author's absent attribution, or no upstream field for a manual-only edition.
+    /// - What: a supplementary guide author is not evidence of original authorship.
+    /// - Dependencies: original CatalogSkillItem has no author declaration and localized evidence labels.
+    package static func originalSkillAuthor(_ card: SkillCatalogReferenceCard, language: AppLanguage) -> String? {
+        guard card.manualReference == nil else { return nil }
+        return SkillCatalogEvidenceLabels.localized(language).originalSkillAuthor + ": "
+            + AppLocalization.string(.locSkillCatalogNotRecorded, language: language)
+    }
+
+    /// - Input: one guide edition and explicit language.
+    /// - Output: the literal author's label, specifically the guide author for an attached annotation.
+    /// - What: preserves manual-only authors, and does not assign guide authorship to the original skill.
+    /// - Dependencies: the guide's explicit supplement provenance and AppLocalization.
+    package static func guideAuthor(_ manual: SkillCatalogManualReferenceMetadata, language: AppLanguage) -> String {
+        let title = manual.supplement == nil ? AppLocalization.string(.locSkillCatalogDeclaredAuthor, language: language)
+            : SkillCatalogEvidenceLabels.localized(language).guideAuthor
+        return title + ": " + (manual.author ?? AppLocalization.string(.locSkillCatalogNotRecorded, language: language))
+    }
+
     /// - Input: the display label, optional declared value, and explicit language.
     /// - Output: a single provenance line with an honest unknown value.
     /// - What: formats only supplied metadata; does not parse or infer it.

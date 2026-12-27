@@ -97,6 +97,9 @@ package struct SkillCatalogReferenceCardContent: View {
                 label: SkillCatalogReferenceMetadataDisplay.declaredRequirements(card.provenance, language: language),
                 color: palette.textMuted
             )
+            if let originalAuthor = SkillCatalogReferenceMetadataDisplay.originalSkillAuthor(card, language: language) {
+                SkillCatalogReferenceMetadataLine(label: originalAuthor, color: palette.textMuted)
+            }
             if let guide = card.guide {
                 manualMetadata(guide)
             }
@@ -124,8 +127,8 @@ package struct SkillCatalogReferenceCardContent: View {
             SkillCatalogReferenceMetadataLine(label: labels.task + ": " + manual.taskTags.joined(separator: ", "),
                                               color: palette.textMuted)
             SkillCatalogReferenceMetadataLine(
-                label: AppLocalization.string(.locSkillCatalogDeclaredAuthor, language: language)
-                    + ": " + (manual.author ?? unknown), color: palette.textMuted)
+                label: SkillCatalogReferenceMetadataDisplay.guideAuthor(manual, language: language),
+                color: palette.textMuted)
             SkillCatalogReferenceMetadataLine(
                 label: AppLocalization.string(.locSkillCatalogDeclaredEditedAt, language: language)
                     + ": " + (manual.editedAt ?? unknown), color: palette.textMuted)
