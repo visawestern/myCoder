@@ -366,4 +366,47 @@ struct VersionedReviewedReferencePackAdditionalTests {
         #expect(sections == 15)
     }
 
+    @Test("Pillow local image guide pack preserves the exact full MIT-CMU notice")
+    func actualPillowPack() throws {
+        let id = "reviewed-reference-pack-028"
+        let data = try VersionedReviewedReferencePack.bundledData(packID: id)
+        #expect(VersionedSkillCatalogIdentity.digest(data)
+            == "099d3902e6d7ff48801e4c68092eb183e86167a0b2e6ae24b6046aca090937af")
+        let editions = try VersionedReviewedReferencePack.decode(data, packID: id)
+        #expect(editions.count == 28 && Set(editions.map(\.guideID)).count == 28)
+        for edition in editions {
+            #expect(edition.licenseID == "MIT-CMU" && edition.sourceOrigin == "github:python-pillow/Pillow")
+            let notice = try #require(edition.licenseNotice)
+            #expect(Data(notice.utf8).count == 1_453)
+            #expect(VersionedSkillCatalogIdentity.digest(Data(notice.utf8))
+                == "17f240ae101143707e5e7303a5d800450d9ccc7475b463cedb555cefdb3c6ece")
+        }
+    }
+
+    @Test("NumPy reference pack has 40 exact distinct source sections and full BSD notice")
+    func actualNumPyPack() throws {
+        let id = "reviewed-reference-pack-029"
+        let data = try VersionedReviewedReferencePack.bundledData(packID: id)
+        #expect(VersionedSkillCatalogIdentity.digest(data)
+            == "edd4915f40c67723eb6f384704ef1c25cf8af672772d9b32cbad40c6ee81514b")
+        let editions = try VersionedReviewedReferencePack.decode(data, packID: id)
+        #expect(editions.count == 40 && Set(editions.map(\.guideID)).count == 40)
+        let manifest = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let rows = try #require(manifest["editions"] as? [[String: Any]])
+        for (row, edition) in zip(rows, editions) {
+            #expect(edition.licenseID == "BSD-3-Clause" && edition.sourceOrigin == "github:numpy/numpy")
+            let notice = try #require(edition.licenseNotice)
+            #expect(VersionedSkillCatalogIdentity.digest(Data(notice.utf8))
+                == "1be1df33863f97a7bc1c4d67980bd6c69c9a6fef0a5ee76e6ad6cb91e56e8491")
+            let p = try #require(row["provenance"] as? [String: Any])
+            let path = try #require(p["path"] as? String)
+            let anchor = try #require(p["sourceAnchor"] as? String)
+            let line = try #require(p["sourceAnchorStartLine"] as? Int)
+            let digest = try #require(p["sourceAnchorSectionSHA256"] as? String)
+            #expect(edition.sourceLocator == path + "#" + anchor)
+            #expect(line > 0 && VersionedSkillCatalogIdentity.validDigest(digest))
+        }
+        #expect(Set(editions.map(\.sourceLocator)).count == 40)
+    }
+
 }
