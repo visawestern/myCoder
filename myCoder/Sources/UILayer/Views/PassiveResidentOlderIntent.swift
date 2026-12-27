@@ -7,6 +7,35 @@ import MyCoderServices
 @MainActor
 struct PassiveResidentOlderIntent {
     private(set) var consumedVersion: UInt64?
+    private var directedVersion: UInt64?
+    private var rememberedDirection: Bool?
+
+    /// - Input: the ordinary older-page wheel delta (positive toward older history).
+    /// - Output: explicit direction for a nonzero finite packet, nil for phase-only packets.
+    /// - What: preserve the existing older-page polarity; zero is not a down gesture.
+    /// - Dependencies: the existing ordinary wheel pagination convention.
+    static func wheelIntent(deltaY: CGFloat) -> Bool? {
+        guard deltaY.isFinite, abs(deltaY) > 0.001 else { return nil }
+        return deltaY > 0
+    }
+
+    /// - Input: exact current owner-local version and optional explicit wheel/key direction.
+    /// - Output: that version's genuine recorded direction, or nil if never known.
+    /// - What: a zero/settled phase cannot overwrite the real packet or revive a prior version.
+    /// - Dependencies: a new reader/visit discards this local intent tracker.
+    mutating func resolveDirection(version: UInt64, explicit: Bool?) -> Bool? {
+        guard version != 0 else {
+            directedVersion = nil
+            rememberedDirection = nil
+            return nil
+        }
+        if directedVersion != version {
+            directedVersion = version
+            rememberedDirection = nil
+        }
+        if let explicit { rememberedDirection = explicit }
+        return rememberedDirection
+    }
 
     /// - Input: current genuine user scroll version.
     /// - Output: true only for a new nonzero version.

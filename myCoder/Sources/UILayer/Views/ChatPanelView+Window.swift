@@ -95,7 +95,7 @@ extension ChatPanelView {
         let bridge = chatScrollBridge
         guard bridge.isEventOverChat(event) else { return }
         if passiveLazyStructural.window != nil {
-            scheduleResidentSettle(towardOlder: event.scrollingDeltaY > 0)
+            scheduleResidentSettle(towardOlder: PassiveResidentOlderIntent.wheelIntent(deltaY: event.scrollingDeltaY))
             return
         }
         let snapshot = bridge.currentSnapshot()

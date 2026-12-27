@@ -268,13 +268,18 @@ extension ChatPanelView {
     /// - Dependencies: Window-local bridge, matching raw stamp and native receipt.
     func scheduleResidentSettle(towardOlder: Bool?) {
         let runtime = passiveLazyStructural, bridge = chatScrollBridge
-        guard let publication = runtime.acknowledged, runtime.window != nil else { return }
+        guard let publication = runtime.acknowledged, runtime.window != nil,
+              let mount = scrollTracking.readingMount,
+              let document = bridge.readingDocument(owner: scrollTracking, mountID: mount) else { return }
         runtime.settleTask?.cancel()
         runtime.settleTask = nil
         let version = bridge.userScrollInputVersion
-        let direction = towardOlder ?? bridge.userScrollTowardTail.map { !$0 }
-        let origin = bridge.userScrollOrigin
         guard version != 0 else { return }
+        // The raw older-page route owns its explicit wheel/key direction.
+        // A phase-only callback can preserve it for this version, but an
+        // unknown new version must prove actual same-extent upward motion.
+        let direction = runtime.olderIntent.resolveDirection(version: version, explicit: towardOlder)
+        let origin = bridge.userScrollOrigin
         runtime.settleTask = Task { @MainActor in
             // Coalesce one actual input burst, including its trailing SwiftUI
             // settled callback. Downward/repeated input still measures idle,
@@ -283,6 +288,8 @@ extension ChatPanelView {
             guard !Task.isCancelled, publication == runtime.acknowledged,
                   publication == runtime.desired, !runtime.isTransitionPending,
                   bridge.userScrollInputVersion == version, !bridge.isUserScrolling(),
+                  scrollTracking.readingMount == mount,
+                  bridge.readingDocument(owner: scrollTracking, mountID: mount) == document,
                   lazyStructuralStillCurrent() else { return }
             runtime.settleTask = nil
             sampleLazyIdleViewport()
@@ -290,6 +297,15 @@ extension ChatPanelView {
             traceLazyVisit("settle")
             #endif
             let snapshot = bridge.currentSnapshot()
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["MYCODER_QA_INLINE_STATS"] == "1" {
+                let resolved = direction.map { $0 ? "older" : "newer" } ?? "unknown"
+                let starting = origin.map { "\($0.offsetY)/\($0.maxOffsetY)" } ?? "none"
+                let line = "[P01 resident-direction] input=\(version) direction=\(resolved)"
+                    + " origin=\(starting) actual=\(snapshot.offsetY)/\(snapshot.maxOffsetY)\n"
+                FileHandle.standardError.write(Data(line.utf8))
+            }
+            #endif
             guard snapshot.viewportHeight > 0, !ChatScrollLogic.isAtPhysicalBottom(offsetY: snapshot.offsetY,
                     maxOffsetY: snapshot.maxOffsetY, backingScale: bridge.scrollBackingScale),
                   snapshot.offsetY < snapshot.viewportHeight * ChatWindowLogic.prefetchScreens,

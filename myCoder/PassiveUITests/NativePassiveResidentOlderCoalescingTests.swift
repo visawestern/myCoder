@@ -50,7 +50,17 @@ extension NativePassiveEagerRevealControllerTests {
         let reading = try await actualAnchor(fixture, mount: mount) { !$0.isAtPhysicalBottom }
         let current = ChatScrollBridge.shared.snapshot(for: scroll)
         try #require(origin.offsetY - current.offsetY >= pixel)
-        let older = PassiveResidentOlderIntent.isOlder(explicit: true, origin: origin, current: current, scale: reading.scale)
+        try #require(current.offsetY < current.viewportHeight * ChatWindowLogic.prefetchScreens)
+        let wheel = PassiveResidentOlderIntent.wheelIntent(deltaY: 3)
+        #expect(wheel == true)
+        let explicitDirection = coordinator.olderIntent.resolveDirection(version: 1, explicit: wheel)
+        #expect(explicitDirection == true)
+        let zeroPacket = PassiveResidentOlderIntent.wheelIntent(deltaY: 0)
+        #expect(zeroPacket == nil)
+        let phaseDirection = coordinator.olderIntent.resolveDirection(version: 1, explicit: zeroPacket)
+        #expect(phaseDirection == true)
+        let settled = coordinator.olderIntent.resolveDirection(version: 1, explicit: nil)
+        let older = PassiveResidentOlderIntent.isOlder(explicit: settled, origin: origin, current: current, scale: reading.scale)
         let firstClaim = older && coordinator.olderIntent.claim(version: 1, isOlder: older)
         try #require(firstClaim)
 
@@ -231,6 +241,33 @@ extension NativePassiveEagerRevealControllerTests {
             isAtPhysicalBottom: anchor.isAtPhysicalBottom, isScrollable: anchor.maxOffsetY >= 1 / anchor.scale)
         coordinator.idleObservation.record(window: window, baseline: baseline, publication: fixture.publication,
                                            viewport: viewport, database: database)
+    }
+
+    @Test("A phase-only resident packet preserves only its same-version explicit older or down direction")
+    func residentWheelPhaseDirection() {
+        var intent = PassiveResidentOlderIntent()
+        #expect(PassiveResidentOlderIntent.wheelIntent(deltaY: 0) == nil)
+        #expect(PassiveResidentOlderIntent.wheelIntent(deltaY: 0.0001) == nil)
+        #expect(PassiveResidentOlderIntent.wheelIntent(deltaY: .infinity) == nil)
+        let older = intent.resolveDirection(version: 1, explicit: PassiveResidentOlderIntent.wheelIntent(deltaY: 3))
+        #expect(older == true)
+        let retainedOlder = intent.resolveDirection(version: 1, explicit: nil)
+        #expect(retainedOlder == true)
+        let firstClaim = intent.claim(version: 1, isOlder: true)
+        #expect(firstClaim)
+        let duplicateClaim = intent.claim(version: 1, isOlder: true)
+        #expect(!duplicateClaim)
+        let down = intent.resolveDirection(version: 2, explicit: PassiveResidentOlderIntent.wheelIntent(deltaY: -3))
+        #expect(down == false)
+        let retainedDown = intent.resolveDirection(version: 2, explicit: nil)
+        #expect(retainedDown == false)
+        let unknown = intent.resolveDirection(version: 3, explicit: nil)
+        #expect(unknown == nil)
+        let noVersion = intent.resolveDirection(version: 0, explicit: nil)
+        #expect(noVersion == nil)
+        var replacement = PassiveResidentOlderIntent()
+        let fresh = replacement.resolveDirection(version: 1, explicit: nil)
+        #expect(fresh == nil)
     }
 
     @Test("A settled unknown direction needs a genuine physical upward delta in the same native extent")
