@@ -56,7 +56,7 @@ package enum GoalVerdictPresentationLogic {
     ///   extra, ambiguous or contradictory facts. The active verifier's parser is not changed.
     /// - Dependencies: JSONSerialization, CFBoolean type identity and member count.
     private static func strictReportedVerdict(_ body: String) -> Presentation? {
-        guard let object = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any], // malformed JSON stays ordinary text.
+        guard let object = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any], // best-effort: malformed JSON stays ordinary text.
               Set(object.keys) == ["complete", "notDone", "reason"],
               let complete = object["complete"] as? NSNumber, CFGetTypeID(complete) == CFBooleanGetTypeID(),
               let notDone = object["notDone"] as? [String], let reason = object["reason"] as? String,
