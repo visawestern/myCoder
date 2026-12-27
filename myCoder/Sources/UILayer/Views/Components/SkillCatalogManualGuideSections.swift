@@ -11,6 +11,7 @@ package enum SkillCatalogManualGuideSectionsDeclaration: Decodable, Equatable {
         package let qualityChecks: [String]
         package let example: String
         package let fixtureObservation: FixtureObservation?
+        package let stackSupport: SkillCatalogStackDeclaration?
     }
 
     package struct FixtureObservation: Decodable, Equatable {
@@ -68,7 +69,7 @@ package enum SkillCatalogManualGuideSections: Equatable {
     /// - Output: true if nonblank, bounded, and free of control characters.
     /// - What: protects the read-only metadata display from malformed prose.
     /// - Dependencies: Foundation whitespace and control character sets.
-    private static func label(_ value: String, limit: Int) -> Bool {
+    static func label(_ value: String, limit: Int) -> Bool {
         value.utf8.prefix(limit + 1).count <= limit
             && !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
@@ -78,7 +79,7 @@ package enum SkillCatalogManualGuideSections: Equatable {
     /// - Output: true only for a dated, bounded literal source and outcome.
     /// - What: validates shape, not whether the observation proves compatibility.
     /// - Dependencies: Gregorian date and bounded label validation.
-    private static func validObservation(_ value: SkillCatalogManualGuideSectionsDeclaration.FixtureObservation) -> Bool {
+    static func validObservation(_ value: SkillCatalogManualGuideSectionsDeclaration.FixtureObservation) -> Bool {
         isCalendarDate(value.recordedAt) && label(value.source, limit: 512) && label(value.outcome, limit: 1_024)
     }
 
@@ -86,7 +87,7 @@ package enum SkillCatalogManualGuideSections: Equatable {
     /// - Output: true for the exact ASCII YYYY-MM-DD form and a real Gregorian day.
     /// - What: avoids displaying an impossible day as recorded evidence.
     /// - Dependencies: ASCII decimal digits and Gregorian month lengths.
-    private static func isCalendarDate(_ value: String) -> Bool {
+    static func isCalendarDate(_ value: String) -> Bool {
         guard value.utf8.prefix(11).count == 10,
               value.utf8.allSatisfy({ $0 == 45 || (48...57).contains($0) }) else { return false }
         let parts = value.split(separator: "-", omittingEmptySubsequences: false)

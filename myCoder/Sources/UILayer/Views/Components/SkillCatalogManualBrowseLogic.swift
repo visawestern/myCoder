@@ -90,10 +90,13 @@ package struct SkillCatalogReferenceCard: Equatable, Identifiable {
     package let referenceArchive: SkillCatalogReferenceArchive
     /// Present only for an authored manual-only edition, never a catalog skill.
     package let manualReference: SkillCatalogManualReferenceMetadata?
+    package let catalogGuide: SkillCatalogManualReferenceMetadata?
+    package var guide: SkillCatalogManualReferenceMetadata? { manualReference ?? catalogGuide }
 
     package init(id: String, name: String, description: String, category: String?,
                  provenance: SkillCatalogDeclaredProvenance, referenceArchive: SkillCatalogReferenceArchive,
-                 manualReference: SkillCatalogManualReferenceMetadata? = nil) {
+                 manualReference: SkillCatalogManualReferenceMetadata? = nil,
+                 catalogGuide: SkillCatalogManualReferenceMetadata? = nil) {
         self.id = id
         self.name = name
         self.description = description
@@ -101,6 +104,7 @@ package struct SkillCatalogReferenceCard: Equatable, Identifiable {
         self.provenance = provenance
         self.referenceArchive = referenceArchive
         self.manualReference = manualReference
+        self.catalogGuide = catalogGuide
     }
 }
 
@@ -216,7 +220,9 @@ package struct SkillCatalogManualInventory {
     /// - Dependencies: SkillCatalogManualBrowseLogic metadata projection.
     package init(skills: [CatalogSkillItem], updatedAt: String? = nil,
                  referenceHistory: SkillCatalogReferenceHistoryInput = .unrecorded,
-                 manualReferences: SkillCatalogManualReferencesInput = .unrecorded) {
+                 manualReferences: SkillCatalogManualReferencesInput = .unrecorded,
+                 skillGuides: SkillCatalogGuideSupplement? = nil) {
+        let notes = SkillCatalogGuideIndex(skillGuides)
         let history = SkillCatalogReferenceHistoryIndex(referenceHistory)
         var counts: [String: Int] = [:]
         for skill in skills {
@@ -231,7 +237,8 @@ package struct SkillCatalogManualInventory {
                 id: id, name: name, description: item.description,
                 category: SkillCatalogManualBrowseLogic.nonEmpty(item.category),
                 provenance: SkillCatalogManualBrowseLogic.provenance(for: item),
-                referenceArchive: history.archive(for: item, normalizedID: id)
+                referenceArchive: history.archive(for: item, normalizedID: id),
+                catalogGuide: notes.guide(for: item)
             )
         }
         let manual = SkillCatalogManualReferenceProjection(manualReferences, catalogIDs: Set(counts.keys))
@@ -244,8 +251,8 @@ package struct SkillCatalogManualInventory {
         invalidCount = skills.count - cards.count + manual.rejectedCount
         categories = Set(combined.compactMap(\.category)).sorted()
         declaredVersions = Set(combined.compactMap { $0.provenance.version }).sorted()
-        stackTags = Set(manual.cards.flatMap { $0.manualReference?.stackTags ?? [] }).sorted()
-        taskTags = Set(manual.cards.flatMap { $0.manualReference?.taskTags ?? [] }).sorted()
+        stackTags = Set(combined.flatMap { $0.guide?.stackTags ?? [] }).sorted()
+        taskTags = Set(combined.flatMap { $0.guide?.taskTags ?? [] }).sorted()
         self.updatedAt = SkillCatalogManualBrowseLogic.nonEmpty(updatedAt)
     }
 
@@ -311,8 +318,8 @@ package struct SkillCatalogManualInventory {
     private func matches(_ card: SkillCatalogReferenceCard, words: [String],
                          selection: SkillCatalogManualBrowseSelection) -> Bool {
         guard selection.category == nil || card.category == selection.category else { return false }
-        if let stack = selection.stack, card.manualReference?.stackTags.contains(stack) != true { return false }
-        if let task = selection.task, card.manualReference?.taskTags.contains(task) != true { return false }
+        if let stack = selection.stack, card.guide?.stackTags.contains(stack) != true { return false }
+        if let task = selection.task, card.guide?.taskTags.contains(task) != true { return false }
         switch selection.versionFilter {
         case .all:
             break
@@ -325,12 +332,14 @@ package struct SkillCatalogManualInventory {
         var fields = [card.id, card.name, card.description, card.category ?? "",
                       card.provenance.version ?? "", card.provenance.declaredSource ?? ""]
         fields.append(contentsOf: card.provenance.declaredRequirements ?? [])
-        if let manual = card.manualReference {
+        if let manual = card.guide {
             fields.append(contentsOf: manual.stackTags)
             fields.append(contentsOf: manual.taskTags)
+            if let stack = manual.stackSupport.range { fields.append(stack) }
             if case .recorded(let sections) = manual.guideSections {
                 fields.append(contentsOf: sections.limitations)
                 fields.append(contentsOf: sections.qualityChecks)
+                fields.append(sections.example)
             }
         }
         return SkillCatalogManualBrowseLogic.matchesWords(words, fields: fields)

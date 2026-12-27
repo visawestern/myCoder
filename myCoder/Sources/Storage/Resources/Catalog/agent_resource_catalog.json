@@ -1324,5 +1324,1081 @@
         }
       }
     }
-  ]
+  ],
+  "skillGuides": {
+    "origin": {
+      "author": "OpenAI Codex",
+      "revision": "1.0",
+      "editedAt": "2026-12-27",
+      "source": "myCoder · agent_resource_catalog.json · skillGuides",
+      "review": {
+        "recordedAt": "2026-12-27",
+        "source": "myCoder · SkillCatalogEnrichmentTests.bundledGuideCoverage",
+        "outcome": "Checked guide fields and their link to each catalog ID, version and source. Runtime compatibility was outside this check."
+      }
+    },
+    "cards": [
+      {
+        "id": "lazyweb",
+        "version": "1.0.0",
+        "source": "mimo-macos",
+        "stackTags": [
+          "web",
+          "mobile"
+        ],
+        "taskTags": [
+          "design-research"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Screens show a state, not the user's path or a conversion rate."
+          ],
+          "qualityChecks": [
+            "Compare the same flow step at the same viewport size. Record the source of each image."
+          ],
+          "example": "For an onboarding comparison, line up the first permission prompt, its explanation and the skip action in three supplied screenshots."
+        }
+      },
+      {
+        "id": "canvas",
+        "version": "1.0.0",
+        "source": "mimo-macos",
+        "stackTags": [
+          "react",
+          "web"
+        ],
+        "taskTags": [
+          "data-visualization"
+        ],
+        "guideSections": {
+          "limitations": [
+            "A chart may hide missing rows, rounding and time-zone boundaries."
+          ],
+          "qualityChecks": [
+            "Reconcile every visible total with the filtered table and test keyboard selection."
+          ],
+          "example": "Show weekly orders as a bar chart. Selecting a bar filters a table whose count matches that bar."
+        }
+      },
+      {
+        "id": "create-skill",
+        "version": "1.0.0",
+        "source": "mimo-macos",
+        "stackTags": [
+          "cursor",
+          "markdown"
+        ],
+        "taskTags": [
+          "skill-authoring"
+        ],
+        "guideSections": {
+          "limitations": [
+            "A broad trigger may match unrelated tasks. Bundled examples may contain private input."
+          ],
+          "qualityChecks": [
+            "Validate front matter and relative paths. Check a matching prompt and a near miss."
+          ],
+          "example": "For release notes, use a sample tag range and an empty range. An ordinary question about tags should leave the skill idle."
+        }
+      },
+      {
+        "id": "create-hook",
+        "version": "1.0.0",
+        "source": "mimo-macos",
+        "stackTags": [
+          "cursor",
+          "json"
+        ],
+        "taskTags": [
+          "automation"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Input fields depend on the event. A handler that triggers itself can loop."
+          ],
+          "qualityChecks": [
+            "Use isolated event samples, check the exit status and make repeated input harmless."
+          ],
+          "example": "Pass a sample save event to a formatter twice. The second invocation should leave the file unchanged."
+        }
+      },
+      {
+        "id": "review-bugbot",
+        "version": "1.0.0",
+        "source": "mimo-macos",
+        "stackTags": [
+          "git",
+          "bugbot"
+        ],
+        "taskTags": [
+          "code-review"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Only the supplied changes and base revision are in scope. A review finding still needs reproduction."
+          ],
+          "qualityChecks": [
+            "Link each finding to a changed line, an observable failure and a focused regression test."
+          ],
+          "example": "For a pagination diff, check the page after an item is deleted and record the first repeated ID."
+        }
+      },
+      {
+        "id": "systematic-debugging",
+        "version": "1.0.0",
+        "source": "mimo-macos",
+        "stackTags": [
+          "testing"
+        ],
+        "taskTags": [
+          "debugging"
+        ],
+        "guideSections": {
+          "limitations": [
+            "A timing coincidence alone does not identify the cause."
+          ],
+          "qualityChecks": [
+            "Isolate one variable, keep the original failing input and rerun it after the fix."
+          ],
+          "example": "Replay an empty response with and without the decoder change. Keep the same fixture for both runs."
+        }
+      },
+      {
+        "id": "pdf",
+        "version": "1.0.0",
+        "source": "anthropics/skills",
+        "stackTags": [
+          "pdf"
+        ],
+        "taskTags": [
+          "document-processing"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Scanned pages may have no text layer. Extraction can reorder columns."
+          ],
+          "qualityChecks": [
+            "Compare extracted text, reading order and totals with the rendered source pages."
+          ],
+          "example": "Extract a two-column invoice. Match the number, currency and final total against the rendered page."
+        }
+      },
+      {
+        "id": "docx",
+        "version": "1.0.0",
+        "source": "anthropics/skills",
+        "stackTags": [
+          "docx",
+          "word"
+        ],
+        "taskTags": [
+          "document-processing"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Fonts, page breaks and tracked edits can change layout across readers."
+          ],
+          "qualityChecks": [
+            "Reopen the file and inspect headings, page breaks, footnotes and table widths."
+          ],
+          "example": "Add a heading before a multipage table and verify that each new page repeats the column labels."
+        }
+      },
+      {
+        "id": "pptx",
+        "version": "1.0.0",
+        "source": "anthropics/skills",
+        "stackTags": [
+          "pptx",
+          "powerpoint"
+        ],
+        "taskTags": [
+          "presentation"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Font substitution and image cropping can move slide content."
+          ],
+          "qualityChecks": [
+            "Render every slide and inspect edges, captions, contrast and speaker notes."
+          ],
+          "example": "Replace a short title with a two-line title and check that the chart legend remains visible."
+        }
+      },
+      {
+        "id": "xlsx",
+        "version": "1.0.0",
+        "source": "anthropics/skills",
+        "stackTags": [
+          "xlsx",
+          "excel"
+        ],
+        "taskTags": [
+          "spreadsheet"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Stored formula results can be stale. Empty cells and zeros have different meanings."
+          ],
+          "qualityChecks": [
+            "Recalculate, inspect formula references and reconcile one total independently."
+          ],
+          "example": "Append a row to a monthly budget and verify the new total, including a category with no spending."
+        }
+      },
+      {
+        "id": "mcp-builder",
+        "version": "1.0.0",
+        "source": "anthropics/skills",
+        "stackTags": [
+          "node",
+          "mcp"
+        ],
+        "taskTags": [
+          "tool-integration"
+        ],
+        "guideSections": {
+          "limitations": [
+            "A transport choice alone says nothing about available methods or validated arguments."
+          ],
+          "qualityChecks": [
+            "Check the schema and expected outputs against a local test client. Keep credentials out of examples."
+          ],
+          "example": "Specify a local temperature conversion tool and check Celsius, Fahrenheit and a missing unit with fixed input."
+        }
+      },
+      {
+        "id": "web-artifacts-builder",
+        "version": "1.0.0",
+        "source": "anthropics/skills",
+        "stackTags": [
+          "html",
+          "javascript",
+          "web"
+        ],
+        "taskTags": [
+          "interactive-demo"
+        ],
+        "guideSections": {
+          "limitations": [
+            "An offline document cannot assume that external scripts or fonts are available."
+          ],
+          "qualityChecks": [
+            "Open with networking disabled and try the controls at narrow and wide widths."
+          ],
+          "example": "Package an interactive sorting table with inline sample data. After sorting, verify the rows and headers still align."
+        }
+      },
+      {
+        "id": "webapp-testing",
+        "version": "1.0.0",
+        "source": "anthropics/skills",
+        "stackTags": [
+          "web",
+          "browser"
+        ],
+        "taskTags": [
+          "ui-testing"
+        ],
+        "guideSections": {
+          "limitations": [
+            "The returned HTML may omit data rendered after JavaScript completes."
+          ],
+          "qualityChecks": [
+            "Wait for a visible state in a local browser and capture the exact input, viewport and failed expectation."
+          ],
+          "example": "Compare the empty document with the list visible after a local fixture finishes loading."
+        }
+      },
+      {
+        "id": "skill-creator",
+        "version": "1.0.0",
+        "source": "anthropics/skills",
+        "stackTags": [
+          "markdown"
+        ],
+        "taskTags": [
+          "skill-authoring"
+        ],
+        "guideSections": {
+          "limitations": [
+            "A generic description cannot distinguish similar skills."
+          ],
+          "qualityChecks": [
+            "Check trigger wording against positive and negative sample requests and validate bundled examples."
+          ],
+          "example": "A table-cleaning skill accepts an attached spreadsheet and asks for the file when the request only names it."
+        }
+      },
+      {
+        "id": "canvas-design",
+        "version": "1.0.0",
+        "source": "anthropics/skills",
+        "stackTags": [
+          "web",
+          "svg"
+        ],
+        "taskTags": [
+          "data-visualization"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Small labels and colour alone can make series indistinguishable."
+          ],
+          "qualityChecks": [
+            "Test long labels, keyboard focus and an empty data set at the smallest intended width."
+          ],
+          "example": "Pair a labelled sparkline with a table so the same trend is readable without interpreting colour."
+        }
+      },
+      {
+        "id": "brand-guidelines",
+        "version": "1.0.0",
+        "source": "anthropics/skills",
+        "stackTags": [
+          "design-system"
+        ],
+        "taskTags": [
+          "visual-design"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Use only approved colour and font definitions. Missing tokens require a documented choice."
+          ],
+          "qualityChecks": [
+            "Check type hierarchy, contrast and spacing across interaction states."
+          ],
+          "example": "Compare a destructive button in default, focused and disabled states against the supplied component sheet."
+        }
+      },
+      {
+        "id": "algorithmic-art",
+        "version": "1.0.0",
+        "source": "anthropics/skills",
+        "stackTags": [
+          "svg",
+          "javascript",
+          "shaders"
+        ],
+        "taskTags": [
+          "procedural-art"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Random output is hard to reproduce without a seed and fixed dimensions."
+          ],
+          "qualityChecks": [
+            "Render the same seed twice, check boundaries and inspect a high-resolution export."
+          ],
+          "example": "Draw a seeded SVG grid, then double the canvas dimensions while preserving the margins and line spacing."
+        }
+      },
+      {
+        "id": "brainstorming",
+        "version": "1.0.0",
+        "source": "obra/superpowers",
+        "stackTags": [
+          "planning"
+        ],
+        "taskTags": [
+          "ideation"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Suggestions are proposals until someone selects one."
+          ],
+          "qualityChecks": [
+            "Record the constraint, alternatives, decision owner and open trade-offs."
+          ],
+          "example": "Compare pagination and incremental scrolling for a small display using the same accessibility criteria."
+        }
+      },
+      {
+        "id": "dispatching-parallel-agents",
+        "version": "1.0.0",
+        "source": "obra/superpowers",
+        "stackTags": [
+          "planning"
+        ],
+        "taskTags": [
+          "parallel-work"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Tasks touching the same file or shared fixture can interfere with one another."
+          ],
+          "qualityChecks": [
+            "Assign one owner per output and verify the integrated result after all branches finish."
+          ],
+          "example": "Split a storage migration and its sample data generator at a documented schema boundary."
+        }
+      },
+      {
+        "id": "executing-plans",
+        "version": "1.0.0",
+        "source": "obra/superpowers",
+        "stackTags": [
+          "planning"
+        ],
+        "taskTags": [
+          "delivery"
+        ],
+        "guideSections": {
+          "limitations": [
+            "A checked box requires observable acceptance evidence."
+          ],
+          "qualityChecks": [
+            "Record each completed step with a result, its dependency and the next unresolved condition."
+          ],
+          "example": "After updating a parser, run the named fixture before starting the export step that consumes it."
+        }
+      },
+      {
+        "id": "finishing-dev-branch",
+        "version": "1.0.0",
+        "source": "obra/superpowers",
+        "stackTags": [
+          "git"
+        ],
+        "taskTags": [
+          "release"
+        ],
+        "guideSections": {
+          "limitations": [
+            "A passing local branch may differ from the final integration tree."
+          ],
+          "qualityChecks": [
+            "Confirm the intended base, review only the branch diff and test the integrated revision."
+          ],
+          "example": "Compare the feature with its current base and identify the exact revision used for smoke tests."
+        }
+      },
+      {
+        "id": "receiving-code-review",
+        "version": "1.0.0",
+        "source": "obra/superpowers",
+        "stackTags": [
+          "git"
+        ],
+        "taskTags": [
+          "code-review"
+        ],
+        "guideSections": {
+          "limitations": [
+            "An older comment can refer to lines that have moved."
+          ],
+          "qualityChecks": [
+            "Check each comment against the current revision and record a reproduction or a reasoned disposition."
+          ],
+          "example": "For an empty-list concern, supply an empty fixture and link the assertion that covers it."
+        }
+      },
+      {
+        "id": "requesting-code-review",
+        "version": "1.0.0",
+        "source": "obra/superpowers",
+        "stackTags": [
+          "git"
+        ],
+        "taskTags": [
+          "code-review"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Reviewers need an explicit scope and a known test boundary."
+          ],
+          "qualityChecks": [
+            "List changed behaviour, risky paths, test results and unanswered questions."
+          ],
+          "example": "Ask for review of a date conversion at midnight, with a sample for each side of the day boundary."
+        }
+      },
+      {
+        "id": "subagent-driven-development",
+        "version": "1.0.0",
+        "source": "obra/superpowers",
+        "stackTags": [
+          "planning"
+        ],
+        "taskTags": [
+          "delegation"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Independent changes may disagree about a shared contract."
+          ],
+          "qualityChecks": [
+            "Document ownership and interfaces first. Recheck the combined behaviour after integration."
+          ],
+          "example": "Give the list view and persistence layer the same sample record and verify a full save and reload."
+        }
+      },
+      {
+        "id": "test-driven-development",
+        "version": "1.0.0",
+        "source": "obra/superpowers",
+        "stackTags": [
+          "testing"
+        ],
+        "taskTags": [
+          "regression-testing"
+        ],
+        "guideSections": {
+          "limitations": [
+            "A green test that never failed may miss the intended bug."
+          ],
+          "qualityChecks": [
+            "Observe the expected failure, apply the smallest working change and rerun after refactoring."
+          ],
+          "example": "Check that an empty search returns zero matches, reproduce the unexpected match, then keep the fixture."
+        }
+      },
+      {
+        "id": "using-git-worktrees",
+        "version": "1.0.0",
+        "source": "obra/superpowers",
+        "stackTags": [
+          "git"
+        ],
+        "taskTags": [
+          "parallel-work"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Worktrees can share repository metadata and external build caches."
+          ],
+          "qualityChecks": [
+            "Check each worktree path, branch and build destination before starting concurrent work."
+          ],
+          "example": "Use two isolated directories for a release fix and a feature. Verify each branch sees only its own changes."
+        }
+      },
+      {
+        "id": "verification-before-completion",
+        "version": "1.0.0",
+        "source": "obra/superpowers",
+        "stackTags": [
+          "testing"
+        ],
+        "taskTags": [
+          "verification"
+        ],
+        "guideSections": {
+          "limitations": [
+            "An old log does not validate a newer revision."
+          ],
+          "qualityChecks": [
+            "Record the tested revision, command, exit status and untested behaviours."
+          ],
+          "example": "After a text wrapping fix, keep one narrow-window screenshot alongside the passing layout test."
+        }
+      },
+      {
+        "id": "writing-plans",
+        "version": "1.0.0",
+        "source": "obra/superpowers",
+        "stackTags": [
+          "planning"
+        ],
+        "taskTags": [
+          "specification"
+        ],
+        "guideSections": {
+          "limitations": [
+            "A plan should not hide prerequisites or assume approval for external actions."
+          ],
+          "qualityChecks": [
+            "Give each step an observable output, a check and a blocking dependency when it exists."
+          ],
+          "example": "Before a data import, identify the sample file, validation rule and expected row count after import."
+        }
+      },
+      {
+        "id": "writing-skills",
+        "version": "1.0.0",
+        "source": "obra/superpowers",
+        "stackTags": [
+          "markdown"
+        ],
+        "taskTags": [
+          "skill-authoring"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Instructions that depend on one local checkout are difficult to reuse."
+          ],
+          "qualityChecks": [
+            "Validate relative resource paths, supported inputs and a minimal end-to-end example."
+          ],
+          "example": "Write a changelog guide around two sample commits and include the expected section headings."
+        }
+      },
+      {
+        "id": "check-compiler-errors",
+        "version": "1.0.0",
+        "source": "cursor-team-kit",
+        "stackTags": [
+          "compiler"
+        ],
+        "taskTags": [
+          "build"
+        ],
+        "guideSections": {
+          "limitations": [
+            "An incremental build and a clean build may use different cached objects."
+          ],
+          "qualityChecks": [
+            "Record toolchain, target and configuration. Rebuild the failing target after correcting its first diagnostic."
+          ],
+          "example": "For a missing symbol, check which module exports it and compile the dependent target with that import."
+        }
+      },
+      {
+        "id": "control-cli",
+        "version": "1.0.0",
+        "source": "cursor-team-kit",
+        "stackTags": [
+          "cli"
+        ],
+        "taskTags": [
+          "command-validation"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Human-readable output may change with locale or tool version."
+          ],
+          "qualityChecks": [
+            "Check the working directory, exit status and both output streams on controlled input."
+          ],
+          "example": "Compare an empty input with a valid two-row file and verify the reported row count in each case."
+        }
+      },
+      {
+        "id": "control-ui",
+        "version": "1.0.0",
+        "source": "cursor-team-kit",
+        "stackTags": [
+          "web",
+          "browser"
+        ],
+        "taskTags": [
+          "ui-testing"
+        ],
+        "guideSections": {
+          "limitations": [
+            "A present element can be hidden or covered by another control."
+          ],
+          "qualityChecks": [
+            "Verify the visible state, focus order and expected effect after the interaction."
+          ],
+          "example": "Open the test settings panel at a narrow width and confirm the save control remains reachable by keyboard."
+        }
+      },
+      {
+        "id": "deslop",
+        "version": "1.0.0",
+        "source": "cursor-team-kit",
+        "stackTags": [
+          "refactoring"
+        ],
+        "taskTags": [
+          "cleanup"
+        ],
+        "guideSections": {
+          "limitations": [
+            "A seemingly unused path can be reached by callbacks or generated code."
+          ],
+          "qualityChecks": [
+            "Review references and compare public outputs before and after the cleanup."
+          ],
+          "example": "Consolidate two formatters and compare their results for empty, negative and fractional amounts."
+        }
+      },
+      {
+        "id": "fix-ci",
+        "version": "1.0.0",
+        "source": "cursor-team-kit",
+        "stackTags": [
+          "ci"
+        ],
+        "taskTags": [
+          "build"
+        ],
+        "guideSections": {
+          "limitations": [
+            "A different runner image or dependency lock can hide the failure."
+          ],
+          "qualityChecks": [
+            "Match versions and environment, reproduce the failing step locally and rerun the exact command."
+          ],
+          "example": "Use the failing locale and a fixed date to reproduce a date format assertion in the affected test target."
+        }
+      },
+      {
+        "id": "fix-merge-conflicts",
+        "version": "1.0.0",
+        "source": "cursor-team-kit",
+        "stackTags": [
+          "git"
+        ],
+        "taskTags": [
+          "integration"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Choosing one side wholesale may discard an unrelated behaviour."
+          ],
+          "qualityChecks": [
+            "Identify the intent of both changes and test each behaviour in the resolved tree."
+          ],
+          "example": "Combine a new field and an updated validation rule, then test requests with and without that field."
+        }
+      },
+      {
+        "id": "get-pr-comments",
+        "version": "1.0.0",
+        "source": "cursor-team-kit",
+        "stackTags": [
+          "git"
+        ],
+        "taskTags": [
+          "code-review"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Outdated threads can refer to superseded revisions."
+          ],
+          "qualityChecks": [
+            "Separate unresolved feedback from resolved discussions and link the relevant revision."
+          ],
+          "example": "Group two comments about the same field into one action with both thread references."
+        }
+      },
+      {
+        "id": "loop-on-ci",
+        "version": "1.0.0",
+        "source": "cursor-team-kit",
+        "stackTags": [
+          "ci"
+        ],
+        "taskTags": [
+          "build"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Repeated reruns can obscure a deterministic failure and consume unnecessary resources."
+          ],
+          "qualityChecks": [
+            "Classify the failure before retrying and compare the same job on the intended revision."
+          ],
+          "example": "Replay the failing local build step twice with identical inputs and report whether the failure repeats."
+        }
+      },
+      {
+        "id": "make-pr-easy-to-review",
+        "version": "1.0.0",
+        "source": "cursor-team-kit",
+        "stackTags": [
+          "git"
+        ],
+        "taskTags": [
+          "code-review"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Mixed formatting and behaviour changes make regressions difficult to identify."
+          ],
+          "qualityChecks": [
+            "Summarize each independent change, list verification steps and identify intentionally excluded work."
+          ],
+          "example": "Separate file moves from a parser change so a reviewer can inspect the behaviour in one diff."
+        }
+      },
+      {
+        "id": "new-branch-and-pr",
+        "version": "1.0.0",
+        "source": "cursor-team-kit",
+        "stackTags": [
+          "git"
+        ],
+        "taskTags": [
+          "delivery"
+        ],
+        "guideSections": {
+          "limitations": [
+            "An incorrect base can include unrelated commits. Publication requires authorization."
+          ],
+          "qualityChecks": [
+            "Inspect the local branch range, title, description and exact changed files before publication."
+          ],
+          "example": "Prepare a draft for a tooltip fix and verify that the diff contains only the relevant view and test."
+        }
+      },
+      {
+        "id": "review-and-ship",
+        "version": "1.0.0",
+        "source": "cursor-team-kit",
+        "stackTags": [
+          "git"
+        ],
+        "taskTags": [
+          "release"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Local verification alone cannot prove publication or deployment."
+          ],
+          "qualityChecks": [
+            "Record the reviewed commit, checks and independent publication evidence when available."
+          ],
+          "example": "Show a tested revision as ready locally while deployment remains unconfirmed."
+        }
+      },
+      {
+        "id": "run-smoke-tests",
+        "version": "1.0.0",
+        "source": "cursor-team-kit",
+        "stackTags": [
+          "testing"
+        ],
+        "taskTags": [
+          "smoke-testing"
+        ],
+        "guideSections": {
+          "limitations": [
+            "A smoke test covers only the selected critical paths."
+          ],
+          "qualityChecks": [
+            "Capture the build identity, start state and visible result for every scenario."
+          ],
+          "example": "Launch a clean test profile, open a saved document and verify its title after reopening the app."
+        }
+      },
+      {
+        "id": "verify-this",
+        "version": "1.0.0",
+        "source": "cursor-team-kit",
+        "stackTags": [
+          "testing"
+        ],
+        "taskTags": [
+          "verification"
+        ],
+        "guideSections": {
+          "limitations": [
+            "A screenshot alone cannot demonstrate persistence or ordering across restarts."
+          ],
+          "qualityChecks": [
+            "State the claim and expected result. Test a positive case and a counterexample."
+          ],
+          "example": "Check a saved filter after reopening, then confirm another workspace still has its own filter."
+        }
+      },
+      {
+        "id": "weekly-review",
+        "version": "1.0.0",
+        "source": "cursor-team-kit",
+        "stackTags": [
+          "reporting"
+        ],
+        "taskTags": [
+          "progress"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Merge dates and completion dates can differ across time zones."
+          ],
+          "qualityChecks": [
+            "Declare the reporting interval and tie each completed item to a dated source."
+          ],
+          "example": "List completed changes and unresolved blockers for one calendar week in the team's reporting zone."
+        }
+      },
+      {
+        "id": "what-did-i-get-done",
+        "version": "1.0.0",
+        "source": "cursor-team-kit",
+        "stackTags": [
+          "git",
+          "reporting"
+        ],
+        "taskTags": [
+          "changelog"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Squashes and reverts can distort a count of completed changes."
+          ],
+          "qualityChecks": [
+            "Check the final diff and separate merged, reverted and pending work."
+          ],
+          "example": "Count a feature and its later revert as a reversed change in the release summary."
+        }
+      },
+      {
+        "id": "workflow-from-chats",
+        "version": "1.0.0",
+        "source": "cursor-team-kit",
+        "stackTags": [
+          "planning"
+        ],
+        "taskTags": [
+          "documentation"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Chat suggestions may be unapproved or contain private details."
+          ],
+          "qualityChecks": [
+            "Separate observed actions from ideas and remove unnecessary personal information."
+          ],
+          "example": "Convert a supplied troubleshooting conversation into prerequisites, checks and a repeatable recovery step."
+        }
+      },
+      {
+        "id": "design-create",
+        "version": "1.0.0",
+        "source": "appdisign",
+        "stackTags": [
+          "figma",
+          "design-system"
+        ],
+        "taskTags": [
+          "visual-design"
+        ],
+        "guideSections": {
+          "limitations": [
+            "An incomplete brief may omit empty, loading and error states."
+          ],
+          "qualityChecks": [
+            "Check navigation, component tokens and the longest intended labels before handoff."
+          ],
+          "example": "Design a search panel with results, no matches and a recoverable loading failure."
+        }
+      },
+      {
+        "id": "design-umbrella",
+        "version": "1.0.0",
+        "source": "appdisign",
+        "stackTags": [
+          "design-system"
+        ],
+        "taskTags": [
+          "design-planning"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Design discovery and implementation need different inputs."
+          ],
+          "qualityChecks": [
+            "Identify the requested output and confirm the selected workflow fits the available assets."
+          ],
+          "example": "Route a request about button placement to a flow review before proposing a replacement layout."
+        }
+      },
+      {
+        "id": "explain-flow",
+        "version": "1.0.0",
+        "source": "appdisign",
+        "stackTags": [
+          "design-system"
+        ],
+        "taskTags": [
+          "workflow-diagram"
+        ],
+        "guideSections": {
+          "limitations": [
+            "A diagram can imply transitions the product does not support."
+          ],
+          "qualityChecks": [
+            "Trace each transition against a supplied screen and mark missing or uncertain paths."
+          ],
+          "example": "Draw the route from an empty workspace to a saved task, including cancellation at the naming step."
+        }
+      },
+      {
+        "id": "propose-ui-changes",
+        "version": "1.0.0",
+        "source": "appdisign",
+        "stackTags": [
+          "design-system"
+        ],
+        "taskTags": [
+          "visual-design"
+        ],
+        "guideSections": {
+          "limitations": [
+            "A proposed improvement needs a measurable goal and still requires validation."
+          ],
+          "qualityChecks": [
+            "Show the old and proposed states at the same size with explicit acceptance criteria."
+          ],
+          "example": "Give two similar controls distinct labels and check whether both fit at the smallest supported width."
+        }
+      },
+      {
+        "id": "quick-search",
+        "version": "1.0.0",
+        "source": "appdisign",
+        "stackTags": [
+          "source-code"
+        ],
+        "taskTags": [
+          "project-navigation"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Identical file names and overloaded symbols can produce ambiguous matches."
+          ],
+          "qualityChecks": [
+            "Confirm the repository path, enclosing type and at least one caller."
+          ],
+          "example": "Find the view that renders a settings title and distinguish it from the translation table containing the same text."
+        }
+      },
+      {
+        "id": "design-update",
+        "version": "1.0.0",
+        "source": "appdisign",
+        "stackTags": [
+          "figma",
+          "design-system"
+        ],
+        "taskTags": [
+          "visual-design"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Changing a shared token can affect unrelated components."
+          ],
+          "qualityChecks": [
+            "Compare before and after at matching sizes and check focused, disabled and loading states."
+          ],
+          "example": "Widen a compact picker label and confirm sibling controls retain their original spacing."
+        }
+      },
+      {
+        "id": "remotion-video",
+        "version": "1.0.0",
+        "source": "remotion-dev/remotion",
+        "stackTags": [
+          "node",
+          "react",
+          "remotion"
+        ],
+        "taskTags": [
+          "video-composition"
+        ],
+        "guideSections": {
+          "limitations": [
+            "Preview timing can differ from exported frames when assets load late."
+          ],
+          "qualityChecks": [
+            "Verify frame count, frame rate, safe areas and the first and last rendered frames."
+          ],
+          "example": "For a three-second composition at 30 fps, inspect frames 0 and 89 and confirm the export has 90 frames."
+        }
+      }
+    ]
+  }
 }

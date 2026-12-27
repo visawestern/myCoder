@@ -107,6 +107,87 @@ struct NativeSkillCatalogManualDisclosureTests {
         #expect(Set(fixture.browser.page.cards.map(\.id)) == Set([source, render]))
     }
 
+    @Test("An actual bundled skill annotation opens through its mounted result and never claims compatibility")
+    func opensBundledSkillAnnotation() async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        try #require(!NSScreen.screens.isEmpty)
+        let document = try #require(SkillCatalogReferenceBundleLogic.read(AgentResourceCatalog.catalogBundle))
+        let inventory = SkillCatalogManualInventory(skills: document.skills, updatedAt: document.updatedAt,
+            referenceHistory: document.referenceHistory, manualReferences: document.manualReferences,
+            skillGuides: document.skillGuides)
+        let fixture = ManualReferenceDisclosureFixture(inventory: inventory)
+        fixture.browser.setStack("remotion")
+        fixture.browser.setTask("video-composition")
+        fixture.browser.setVersionFilter(.declared("1.0.0"))
+        fixture.browser.setQuery("90 frames")
+        let id = "remotion-video"
+        #expect(fixture.browser.page.cards.map(\.id) == [id])
+        let card = try #require(fixture.browser.page.cards.first)
+        try assertBundledAnnotation(card)
+
+        let receipt = Receipt()
+        let mount = Mount(Probe(fixture: fixture, receipt: receipt))
+        defer { mount.close() }
+        let initial = Key(id: id, revision: fixture.browser.revision)
+        try await wait(mount) {
+            receipt.actions[initial] != nil && receipt.height(in: mount.window) != nil
+        }
+        let baseline = try await stableHeight(mount, receipt: receipt)
+        let control = try #require(receipt.actions[initial])
+        control.trigger()
+        try await wait(mount) {
+            fixture.browser.expandedManualID == id
+                && (receipt.height(in: mount.window) ?? 0) > baseline + 60
+        }
+        #expect(fixture.browser.comparisonPresentation == nil)
+        control.trigger()
+        try await wait(mount) {
+            fixture.browser.expandedManualID == nil
+                && abs((receipt.height(in: mount.window) ?? 0) - baseline) <= 1
+        }
+
+        fixture.browser.setStack("pdf")
+        #expect(fixture.browser.page.cards.isEmpty && fixture.browser.expandedManualID == nil)
+        control.trigger()
+        #expect(fixture.browser.expandedManualID == nil)
+        fixture.browser.setStack("remotion")
+        let returned = Key(id: id, revision: fixture.browser.revision)
+        try await wait(mount) {
+            receipt.actions[returned] != nil && fixture.browser.expandedManualID == nil
+                && abs((receipt.height(in: mount.window) ?? 0) - baseline) <= 1
+        }
+        control.trigger()
+        #expect(fixture.browser.expandedManualID == nil)
+        let current = try #require(receipt.actions[returned])
+        current.trigger()
+        try await wait(mount) {
+            fixture.browser.expandedManualID == id
+                && (receipt.height(in: mount.window) ?? 0) > baseline + 60
+        }
+    }
+
+    private func assertBundledAnnotation(_ card: SkillCatalogReferenceCard) throws {
+        let guide = try #require(card.catalogGuide)
+        let origin = try #require(guide.supplement)
+        guard case .recorded(let sections) = guide.guideSections else {
+            Issue.record("Bundled annotation is missing its declared guide sections")
+            return
+        }
+        #expect(card.manualReference == nil)
+        #expect(card.provenance.version == "1.0.0")
+        #expect(card.provenance.declaredSource == "remotion-dev/remotion")
+        #expect(guide.guideID == card.id && guide.stackTags == ["node", "react", "remotion"])
+        #expect(sections.limitations == ["Preview timing can differ from exported frames when assets load late."])
+        #expect(sections.qualityChecks == ["Verify frame count, frame rate, safe areas and the first and last rendered frames."])
+        #expect(sections.example.contains("frames 0 and 89"))
+        #expect(origin.author == "OpenAI Codex" && origin.revision == "1.0")
+        #expect(origin.source.contains("skillGuides"))
+        #expect(origin.review.outcome.contains("Runtime compatibility was outside this check."))
+        #expect(guide.stackSupport.range == nil && guide.stackSupport.evidence == nil)
+        #expect(guide.stackSupport.lines(language: .english).last == "Compatibility unverified")
+    }
+
     private struct Key: Hashable {
         let id: String
         let revision: UUID

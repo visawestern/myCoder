@@ -97,9 +97,10 @@ package struct SkillCatalogReferenceCardContent: View {
                 label: SkillCatalogReferenceMetadataDisplay.declaredRequirements(card.provenance, language: language),
                 color: palette.textMuted
             )
-            if let manual = card.manualReference {
-                manualMetadata(manual)
-            } else {
+            if let guide = card.guide {
+                manualMetadata(guide)
+            }
+            if card.manualReference == nil {
                 SkillCatalogReferenceHistoryContent(card: card, language: language, palette: palette)
             }
         }
@@ -112,7 +113,11 @@ package struct SkillCatalogReferenceCardContent: View {
         let labels = SkillCatalogManualReferenceLabels.localized(language)
         let unknown = AppLocalization.string(.locSkillCatalogNotRecorded, language: language)
         return VStack(alignment: .leading, spacing: 3) {
-            SkillCatalogReferenceMetadataLine(label: labels.manual, color: palette.textSecondary)
+            if let note = manual.supplement {
+                annotation(note)
+            } else {
+                SkillCatalogReferenceMetadataLine(label: labels.manual, color: palette.textSecondary)
+            }
             SkillCatalogReferenceMetadataLine(label: labels.guideID + ": " + manual.guideID, color: palette.textMuted)
             SkillCatalogReferenceMetadataLine(label: labels.stack + ": " + manual.stackTags.joined(separator: ", "),
                                               color: palette.textMuted)
@@ -124,9 +129,9 @@ package struct SkillCatalogReferenceCardContent: View {
             SkillCatalogReferenceMetadataLine(
                 label: AppLocalization.string(.locSkillCatalogDeclaredEditedAt, language: language)
                     + ": " + (manual.editedAt ?? unknown), color: palette.textMuted)
-            SkillCatalogReferenceMetadataLine(
-                label: AppLocalization.string(.locSkillCatalogVerificationNotRecorded, language: language),
-                color: palette.textMuted)
+            ForEach(Array(manual.stackSupport.lines(language: language).enumerated()), id: \.offset) { index, value in
+                SkillCatalogReferenceMetadataLine(label: value, color: index == 1 ? palette.textPrimary : palette.textMuted)
+            }
             ForEach(
                 Array(SkillCatalogManualGuideSectionsDisplay.lines(manual.guideSections, language: language).enumerated()),
                 id: \.offset
@@ -136,4 +141,19 @@ package struct SkillCatalogReferenceCardContent: View {
         }
     }
 
+    /// - Input: attribution for matched reference documentation.
+    /// - Output: documentation edition, source and scope of the recorded review.
+    /// - What: keeps editorial checks separate from actual skill author and runtime compatibility.
+    /// - Dependencies: the current palette, language and supplied annotation record.
+    private func annotation(_ note: SkillCatalogGuideSupplement.Origin) -> some View {
+        let labels = SkillCatalogEvidenceLabels.localized(language)
+        return VStack(alignment: .leading, spacing: 3) {
+            Divider()
+            SkillCatalogReferenceMetadataLine(label: labels.note + " · " + note.revision + " · " + note.source,
+                                              color: palette.textPrimary)
+            SkillCatalogReferenceMetadataLine(label: labels.review + " · " + note.review.recordedAt
+                                              + "\n" + note.review.source + "\n" + note.review.outcome,
+                                              color: palette.textMuted)
+        }
+    }
 }

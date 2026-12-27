@@ -35,7 +35,7 @@ package struct SkillCatalogReferenceResultList<Style: PrimitiveButtonStyle>: Vie
     package var body: some View {
         LazyVStack(alignment: .leading, spacing: 8) {
             ForEach(page.cards) { card in
-                if let manual = card.manualReference {
+                if let manual = card.guide {
                     SkillCatalogManualResultCard(card: card, manual: manual,
                         expanded: expandedManualID?.utf8.elementsEqual(card.id.utf8) == true,
                         language: language, palette: palette, style: style(card.id, presentedRevision),
@@ -105,7 +105,7 @@ private struct SkillCatalogManualResultCard<Style: PrimitiveButtonStyle>: View {
     private var compactDetails: some View {
         let labels = SkillCatalogManualReferenceLabels.localized(language)
         return Group {
-            Text(verbatim: labels.manual)
+            Text(verbatim: manual.supplement == nil ? labels.manual : SkillCatalogEvidenceLabels.localized(language).note)
                 .interfaceFont(size: 11)
                 .foregroundColor(palette.textMuted)
             Text(verbatim: card.category ?? AppLocalization.string(.locSkillCatalogNotRecorded, language: language))

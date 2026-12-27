@@ -66,7 +66,7 @@ package struct SkillCatalogReferenceView: View {
                 ),
                 color: Color.mimo.textMuted
             )
-            Text(L.t(.locSkillCatalogVerificationNotRecorded))
+            Text(verbatim: SkillCatalogEvidenceLabels.localized(LocalizationRuntime.currentLanguage).scope)
                 .interfaceFont(size: 11)
                 .foregroundColor(Color.mimo.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -186,7 +186,8 @@ package struct SkillCatalogReferenceView: View {
         guard let decoded = SkillCatalogReferenceBundleLogic.read(AgentResourceCatalog.catalogBundle) else { return }
         let inventory = SkillCatalogManualInventory(skills: decoded.skills, updatedAt: decoded.updatedAt,
                                                     referenceHistory: decoded.referenceHistory,
-                                                    manualReferences: decoded.manualReferences)
+                                                    manualReferences: decoded.manualReferences,
+                                                    skillGuides: decoded.skillGuides)
         browser = SkillCatalogManualBrowseState(inventory: inventory)
         unavailable = false
     }

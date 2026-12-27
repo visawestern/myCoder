@@ -88,7 +88,7 @@ package struct SkillCatalogManualBrowseState {
     package mutating func toggleManualDetail(cardID: String, presentedRevision: UUID) {
         guard revision == presentedRevision,
               let card = page.cards.first(where: {
-                  $0.manualReference != nil && $0.id.utf8.elementsEqual(cardID.utf8)
+                  $0.guide != nil && $0.id.utf8.elementsEqual(cardID.utf8)
               }) else { return }
         if expandedManualID?.utf8.elementsEqual(cardID.utf8) == true {
             expandedManualID = nil

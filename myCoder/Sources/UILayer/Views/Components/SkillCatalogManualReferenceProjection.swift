@@ -7,6 +7,25 @@ package struct SkillCatalogManualReferenceMetadata: Equatable {
     package let author: String?
     package let editedAt: String?
     package let guideSections: SkillCatalogManualGuideSections
+    package let supplement: SkillCatalogGuideSupplement.Origin?
+    package let stackSupport: SkillCatalogStackSupport
+
+    /// - Input: one edition, its author, tags, declared sections and optional annotation origin.
+    /// - Output: metadata bound to that exact edition.
+    /// - What: never imports a compatibility claim from a neighbouring edition.
+    /// - Dependencies: SkillCatalogStackSupport.
+    init(guideID: String, version: String, stackTags: [String], taskTags: [String], author: String?,
+         editedAt: String?, guideSections: SkillCatalogManualGuideSections,
+         supplement: SkillCatalogGuideSupplement.Origin? = nil) {
+        self.guideID = guideID
+        self.stackTags = stackTags
+        self.taskTags = taskTags
+        self.author = author
+        self.editedAt = editedAt
+        self.guideSections = guideSections
+        self.supplement = supplement
+        stackSupport = .init(guideID: guideID, version: version, editedAt: editedAt, sections: guideSections)
+    }
 }
 
 /// Independent read-only authored editions; no operational skill is created.
@@ -60,7 +79,7 @@ struct SkillCatalogManualReferenceProjection {
     /// - Output: bounded lower-case ASCII key, with dots permitted for versions only.
     /// - What: prevents separator and Unicode-alias collisions.
     /// - Dependencies: UTF8 byte validation.
-    private static func token(_ value: String, allowDot: Bool = false) -> Bool {
+    static func token(_ value: String, allowDot: Bool = false) -> Bool {
         let bytes = value.utf8
         guard (1...64).contains(bytes.prefix(65).count), let first = bytes.first, let last = bytes.last else { return false }
         let alphanumeric: (UInt8) -> Bool = { (97...122).contains($0) || (48...57).contains($0) }
@@ -74,7 +93,7 @@ struct SkillCatalogManualReferenceProjection {
     /// - Output: whether all keys are valid and unique.
     /// - What: rejects empty or ambiguous tag groups, never infers a stack.
     /// - Dependencies: token and Set.
-    private static func validTags(_ tags: [String]) -> Bool {
+    static func validTags(_ tags: [String]) -> Bool {
         (1...12).contains(tags.count) && tags.allSatisfy { token($0) } && Set(tags).count == tags.count
     }
 
@@ -82,7 +101,7 @@ struct SkillCatalogManualReferenceProjection {
     /// - Output: supplied nonblank, printable bounded label or nil.
     /// - What: excludes malformed text without synthesizing metadata.
     /// - Dependencies: UTF8 and control character validation.
-    private static func boundedLabel(_ value: String?, limit: Int, multiline: Bool = false) -> String? {
+    static func boundedLabel(_ value: String?, limit: Int, multiline: Bool = false) -> String? {
         guard let value, value.utf8.prefix(limit + 1).count <= limit,
               SkillCatalogManualBrowseLogic.nonEmpty(value) != nil,
               !value.unicodeScalars.contains(where: {
@@ -104,7 +123,7 @@ struct SkillCatalogManualReferenceProjection {
             values.count <= 20 && values.allSatisfy { boundedLabel($0, limit: 256) != nil } ? values : nil
         }
         let metadata = SkillCatalogManualReferenceMetadata(
-            guideID: record.id, stackTags: record.stackTags, taskTags: record.taskTags,
+            guideID: record.id, version: record.version, stackTags: record.stackTags, taskTags: record.taskTags,
             author: boundedLabel(record.author, limit: 256), editedAt: boundedLabel(record.editedAt, limit: 64),
             guideSections: .init(record.guideSections))
         return .init(id: id, name: name, description: description, category: category,

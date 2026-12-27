@@ -175,6 +175,115 @@ struct NativeSkillCatalogManualEditionComparisonTests {
         #expect(fixture.browser.page.cards.map(\.id) == [firstID])
     }
 
+    // All values are invented specifically for this isolated fixture, not
+    // observations of a real stack. Verify the actual comparison control
+    // and its mounted layout, alongside the exact projected status strings.
+    @Test("Mounted comparison keeps dated synthetic evidence with its own edition and unknown stays unknown")
+    func comparesSyntheticStackEvidence() async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        try #require(!NSScreen.screens.isEmpty)
+        let source = String(repeating: "Synthetic proof source ", count: 10) + "end"
+        let outcome = String(repeating: "Synthetic observable result ", count: 12) + "end"
+        let inventory = try syntheticStackInventory(source: source, outcome: outcome)
+        let fixture = ManualEditionComparisonFixture(inventory: inventory)
+        let receipt = ManualEditionComparisonReceipt()
+        let window = mount(ManualEditionComparisonProbe(fixture: fixture, receipt: receipt))
+        defer {
+            window.orderOut(nil)
+            window.contentView = nil
+            window.close()
+        }
+        let prefix = "manual-reference:manual-synthetic-stack-status@"
+        let anchorID = prefix + "1.0"
+        let verifiedID = prefix + "0.9"
+        let unknownID = prefix + "1.1"
+        #expect(fixture.browser.page.cards.map(\.id) == [anchorID])
+        let detailKey = ManualEditionControlKey(id: anchorID, revision: fixture.browser.revision)
+        try await wait(window) { receipt.actions[detailKey] != nil }
+        let detail = try #require(receipt.actions[detailKey])
+        detail.trigger()
+        let initial = try #require(fixture.browser.comparisonPresentation)
+        let unknownKey = ManualEditionControlKey(id: "manual-comparison:edition:" + unknownID,
+                                                 revision: initial.receipt.controlsRevision)
+        try await wait(window) { receipt.actions[unknownKey] != nil }
+        let initialHeight = try await height(window, receipt: receipt)
+        let unknownChoice = try #require(receipt.actions[unknownKey])
+        unknownChoice.trigger()
+        try await wait(window) {
+            fixture.browser.comparisonPresentation?.second?.id == unknownID
+                && (receipt.height(in: window) ?? 0) > initialHeight + 100
+        }
+        let unknownPair = try #require(fixture.browser.comparisonPresentation)
+        let unknownHeight = try await height(window, receipt: receipt)
+        #expect(unknownPair.second?.manualReference?.stackSupport.lines(language: .english) ==
+                ["Declared stack versions: Fixture stack 8.0", "Compatibility unverified"])
+        let verifiedKey = ManualEditionControlKey(id: "manual-comparison:edition:" + verifiedID,
+                                                  revision: unknownPair.receipt.controlsRevision)
+        try await wait(window) { receipt.actions[verifiedKey] != nil }
+        let verifiedChoice = try #require(receipt.actions[verifiedKey])
+        verifiedChoice.trigger()
+        // The cards otherwise have identical fields. The additional
+        // wrapped evidence lines occupy real space in the mounted pair.
+        try await wait(window) {
+            fixture.browser.comparisonPresentation?.second?.id == verifiedID
+                && (receipt.height(in: window) ?? 0) > unknownHeight + 68
+        }
+        let pair = try #require(fixture.browser.comparisonPresentation)
+        let verified = try #require(pair.second?.manualReference)
+        #expect(pair.anchor.provenance.version == "1.0")
+        #expect(pair.second?.provenance.version == "0.9")
+        #expect(pair.second?.provenance.declaredSource == "Synthetic fixture guide")
+        #expect(verified.author == "Synthetic fixture author" && verified.editedAt == "2026-12-20")
+        #expect(verified.stackSupport.lines(language: .english) == [
+            "Declared stack versions: Fixture stack 8.0", "Verified for this stack · 2026-12-21", source, outcome
+        ])
+        #expect(pair.anchor.manualReference?.stackSupport.lines(language: .english) ==
+                ["Declared stack versions: Fixture stack 9.0", "Compatibility unverified"])
+        #expect(pair.anchor.manualReference?.stackSupport.evidence == nil)
+        unknownChoice.trigger()
+        #expect(fixture.browser.comparisonPresentation?.second?.id == verifiedID)
+        let returnedKey = ManualEditionControlKey(id: "manual-comparison:edition:" + unknownID,
+                                                  revision: pair.receipt.controlsRevision)
+        try await wait(window) { receipt.actions[returnedKey] != nil }
+        let returnedChoice = try #require(receipt.actions[returnedKey])
+        returnedChoice.trigger()
+        try await wait(window) {
+            fixture.browser.comparisonPresentation?.second?.id == unknownID
+                && abs((receipt.height(in: window) ?? 0) - unknownHeight) <= 1
+        }
+        #expect(fixture.browser.comparisonPresentation?.second?.manualReference?.stackSupport.evidence == nil)
+        #expect(fixture.browser.page.cards.map(\.id) == [anchorID])
+    }
+
+    private func syntheticStackInventory(source: String, outcome: String) throws -> SkillCatalogManualInventory {
+        let records: [[String: Any]] = ["1.0", "0.9", "1.1"].map { version in
+            let range = version == "1.0" ? "Fixture stack 9.0" : "Fixture stack 8.0"
+            var support: [String: Any] = ["range": range]
+            if version == "0.9" {
+                support["evidence"] = [
+                    "guideID": "manual-synthetic-stack-status", "version": version, "range": range,
+                    "decision": "verified",
+                    "observation": ["recordedAt": "2026-12-21", "source": source, "outcome": outcome]
+                ] as [String: Any]
+            }
+            return [
+                "id": "manual-synthetic-stack-status", "version": version,
+                "name": "Synthetic comparison fixture", "category": "Synthetic",
+                "description": "Test-only edition with invented evidence.",
+                "stackTags": ["swift"], "taskTags": ["project-planning"],
+                "author": "Synthetic fixture author", "editedAt": "2026-12-20", "source": "Synthetic fixture guide",
+                "guideSections": ["example": "Fixture example", "qualityChecks": ["Fixture check"],
+                                  "limitations": ["Only a synthetic test"], "stackSupport": support] as [String: Any]
+            ]
+        }
+        let data = try JSONSerialization.data(withJSONObject: [
+            "version": 1, "updatedAt": "2026-12-20", "skills": [], "mcpServers": [], "manualReferences": records
+        ] as [String: Any])
+        let document = try SkillCatalogReferenceDocument.decode(data)
+        return SkillCatalogManualInventory(skills: document.skills, manualReferences: document.manualReferences)
+    }
+
     private func mount<V: View>(_ content: V) -> NSWindow {
         let frame = NSRect(x: -20_000, y: -20_000, width: 900, height: 1_100)
         let window = ManualEditionComparisonWindow(contentRect: frame, styleMask: [.borderless],

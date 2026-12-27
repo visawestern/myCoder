@@ -51,10 +51,11 @@ package struct SkillCatalogReferenceDocument: Decodable, Equatable {
     package let catalog: AgentResourceCatalogDocument
     package let referenceHistory: SkillCatalogReferenceHistoryInput
     package let manualReferences: SkillCatalogManualReferencesInput
+    package let skillGuides: SkillCatalogGuideSupplement?
     package var skills: [CatalogSkillItem] { catalog.skills }
     package var updatedAt: String { catalog.updatedAt }
 
-    private enum CodingKeys: String, CodingKey { case referenceHistory, manualReferences }
+    private enum CodingKeys: String, CodingKey { case referenceHistory, manualReferences, skillGuides }
 
     /// - Input: one decoder for the named reference bundle document.
     /// - Output: current catalog and independent optional reference sections.
@@ -63,6 +64,11 @@ package struct SkillCatalogReferenceDocument: Decodable, Equatable {
     package init(from decoder: Decoder) throws {
         catalog = try AgentResourceCatalogDocument(from: decoder)
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        do {
+            skillGuides = try values.decodeIfPresent(SkillCatalogGuideSupplement.self, forKey: .skillGuides)
+        } catch {
+            skillGuides = nil
+        }
         do {
             let records = try values.decodeIfPresent([SkillCatalogReferenceRevisionRecord].self, forKey: .referenceHistory)
             referenceHistory = records.map { .recorded($0) } ?? .unrecorded
