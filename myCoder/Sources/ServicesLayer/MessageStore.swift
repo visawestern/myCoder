@@ -287,12 +287,20 @@ package class MessageStore: ObservableObject {
         }
         let loaded = visibleTotalMessageCount
         guard loaded > 0 else { return true }
-        // The old max(loaded, storedCount) can only increase the total.
-        // Once the local window already establishes a lazy stack (including
-        // the unknown total of a middle window), another SQLite COUNT cannot
-        // change that decision. Short tails still check the persisted count.
-        let eager = ChatScrollLogic.usesEagerFeedStack(totalMessageCount: loaded)
-            && ChatScrollLogic.usesEagerFeedStack(totalMessageCount: dbBridge.messageCount(sessionId: key))
+        // The exact local window count, or an unknown middle-window total,
+        // already rejects the eager stack. A second COUNT cannot undo that.
+        guard ChatScrollLogic.usesEagerFeedStack(totalMessageCount: loaded) else {
+            eagerStackDecision = (key, false)
+            return false
+        }
+        // A small database can still have one reply spanning several raw pages.
+        // Keep one lazy document for this visit so fetching the missing prefix
+        // never replaces a mounted eager stack while the reader is scrolling.
+        let persisted = dbBridge.messageCount(sessionId: key)
+        let raw = messages
+        let fragmented = persisted > raw.count && raw.count == ChatWindowLogic.initialTail
+            && raw.lazy.filter { $0.role == .user }.prefix(11).count < 11
+        let eager = !fragmented && ChatScrollLogic.usesEagerFeedStack(totalMessageCount: persisted)
         eagerStackDecision = (key, eager)
         return eager
     }

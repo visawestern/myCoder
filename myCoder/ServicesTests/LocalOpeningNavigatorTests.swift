@@ -123,6 +123,36 @@ struct LocalOpeningNavigatorTests {
         #expect(store.presentedNavigatorIndex.map(\.id) == ["older-B", "recent-B"])
     }
 
+    @Test func longColdTailDoesNotRepeatDatabaseCountWhenChoosingLazyStack() {
+        let bridge = NavigatorBridge(paddingCount: 400)
+        let store = MessageStore(bridge: bridge)
+        store.loadFromDatabase(sessionId: "B", limit: 1)
+
+        #expect(store.visibleTotalMessageCount == 402)
+        #expect(bridge.countReads(for: "B") == 1)
+        #expect(!store.visibleUsesEagerFeedStack)
+        #expect(!store.visibleUsesEagerFeedStack)
+        #expect(bridge.countReads(for: "B") == 1)
+        #expect(store.messages.map(\.id) == ["recent-B"])
+        #expect(store.visibleWindowStart == 401)
+    }
+
+    @Test func shortButFragmentedTailStillKeepsOneLazyDocument() {
+        let bridge = NavigatorBridge(paddingCount: 110, tailCount: ChatWindowLogic.initialTail)
+        let store = MessageStore(bridge: bridge)
+        store.loadFromDatabase(sessionId: "B", limit: ChatWindowLogic.initialTail)
+
+        let resident = store.messages.map(\.id)
+        #expect(resident.count == ChatWindowLogic.initialTail)
+        #expect(store.visibleTotalMessageCount == 112)
+        #expect(store.visibleWindowStart == 52)
+        #expect(!store.visibleUsesEagerFeedStack)
+        #expect(bridge.countReads(for: "B") == 2)
+        #expect(!store.visibleUsesEagerFeedStack)
+        #expect(bridge.countReads(for: "B") == 2)
+        #expect(store.messages.map(\.id) == resident)
+    }
+
     private final class NavigatorBridge: LocalHistoryMessagePositionReading {
         let resumeRead = DispatchSemaphore(value: 0)
         let started: AsyncStream<Bool>
@@ -131,19 +161,27 @@ struct LocalOpeningNavigatorTests {
         private struct State: Sendable {
             var deletions: Set<String> = []
             var reads: [String: Int] = [:]
+            var countReads: [String: Int] = [:]
         }
         private let state = Mutex(State())
         private let paddingCount: Int
+        private let tailCount: Int
 
-        init(paddingCount: Int = 4) {
+        init(paddingCount: Int = 4, tailCount: Int = 1) {
             self.paddingCount = paddingCount
+            self.tailCount = tailCount
             let (stream, continuation) = AsyncStream<Bool>.makeStream()
             started = stream
             onStart = continuation
         }
 
         func loadMessageTail(sessionId: String, take: Int?) -> [Message] {
-            [Message(id: "recent-\(sessionId)", role: .user, content: "Latest", isFinished: true)]
+            state.withLock { state in
+                orderedIDs(sessionId, excluding: state.deletions).suffix(min(tailCount, max(0, take ?? tailCount))).map { id in
+                    Message(id: id, role: id.hasPrefix("assistant-") ? .assistant : .user,
+                            content: id == "recent-\(sessionId)" ? "Latest" : id, isFinished: true)
+                }
+            }
         }
         private func orderedIDs(_ sessionID: String, excluding deleted: Set<String>) -> [String] {
             let middle = (0..<paddingCount).map { "assistant-\(sessionID)-\($0)" }
@@ -151,7 +189,13 @@ struct LocalOpeningNavigatorTests {
         }
 
         func messageCount(sessionId: String) -> Int {
-            state.withLock { orderedIDs(sessionId, excluding: $0.deletions).count }
+            state.withLock { state in
+                state.countReads[sessionId, default: 0] += 1
+                return orderedIDs(sessionId, excluding: state.deletions).count
+            }
+        }
+        func countReads(for sessionID: String) -> Int {
+            state.withLock { $0.countReads[sessionID, default: 0] }
         }
         func userMessageCountBefore(sessionId: String, index: Int) -> Int {
             state.withLock {

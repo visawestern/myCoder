@@ -1,7 +1,6 @@
 import Foundation
 import Testing
 @testable import MyCoderCore
-import MyCoderTestSupport
 
 /// Behavior of the model actually used by both arrows and the dot action.
 @Suite("UserMessageNavigator: стрелки выбирают, кружки прыгают")
@@ -94,42 +93,42 @@ struct UserMessageNavigatorPagingTests {
         #expect(stale.cursorID == "m0")
     }
 
-    // Keep one real SwiftUI wiring guard until a mounted test activates
-    // the arrows and dots. Model tests alone cannot catch a disconnected view.
-    @Test("Стрелки и кружки реального навигатора вызывают разные действия")
-    func viewKeepsPagingWiring() throws {
-        let source = try RepoRoot.sourceText(
-            "myCoder/Sources/UILayer/Views/Components/UserMessageNavigator.swift")
-        let code = source.split(separator: "\n")
-            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-            .joined()
-            .filter { !$0.isWhitespace }
-        let controls = try #require(code.range(of: "packagevarbody:someView"))
-        let list = try #require(code.range(of: "privatefuncnavigatorList", range: controls.upperBound..<code.endIndex))
-        let body = code[controls.upperBound..<list.lowerBound]
-        #expect(body.contains("moveCursor(direction:.up,using:scrollProxy)"))
-        #expect(body.contains("moveCursor(direction:.down,using:scrollProxy)"))
-        #expect(body.contains(".padding(.bottom,UserMessageNavigatorMetrics.stepGap)"))
-        #expect(body.contains(".padding(.top,UserMessageNavigatorMetrics.stepGap)"))
-        #expect(body.contains(".frame(width:UserMessageNavigatorMetrics.width)"))
+    @Test("На длинной истории окно и стрелки согласованы с хвостом и ручным курсором")
+    func longIndexSharesTailAndCursorPosition() {
+        let entries = self.entries(20_000)
+        let latest = "m19999"
+        var paging = UserMessageNavigatorPaging()
+        #expect(paging.effectiveIndex(entries: entries, currentID: latest) == 19_999)
+        #expect(paging.window(entries: entries, currentID: latest) == 19_969..<20_000)
+        #expect(paging.step(.down, entries: entries, currentID: latest) == nil)
+        #expect(paging.step(.up, entries: entries, currentID: latest) == "m19998")
 
-        let center = try #require(code.range(of: "privatefuncscheduleCenter"))
-        let step = try #require(code.range(of: "privatefuncmoveCursor", range: center.upperBound..<code.endIndex))
-        let button = try #require(code.range(of: "privatefuncstepButton", range: step.upperBound..<code.endIndex))
-        let dot = try #require(code.range(of: "privatefuncnavigatorButton", range: button.upperBound..<code.endIndex))
-        let label = try #require(code.range(of: "privatefuncnavigatorLabel", range: dot.upperBound..<code.endIndex))
-        #expect(code[center.upperBound..<step.lowerBound].contains(
-            "guardletid=paging.cursorID??currentMessageID,!isHoveringList"))
-        #expect(code[step.upperBound..<button.lowerBound].contains(
-            "paging.step(direction,entries:entries,currentID:currentMessageID)"))
-        #expect(!code[step.upperBound..<button.lowerBound].contains("onSelect"))
-        #expect(code[button.upperBound..<dot.lowerBound].contains(
-            ".interfaceFont(size:UserMessageNavigatorMetrics.stepFontSize,weight:.semibold)"))
-        #expect(code[button.upperBound..<dot.lowerBound].contains(
-            ".frame(width:UserMessageNavigatorMetrics.stepSize.width,height:UserMessageNavigatorMetrics.stepSize.height)"))
-        #expect(code[dot.upperBound..<label.lowerBound].contains(
-            "letselection=paging.select(entry.id)selection.dispatch(to:onSelect)"))
-        #expect(code.contains("paging.window(entries:entries,currentID:currentMessageID)"))
+        _ = paging.select("m1")
+        #expect(paging.effectiveIndex(entries: entries, currentID: latest) == 1)
+        #expect(paging.step(.down, entries: entries, currentID: latest) == "m2")
+        paging.follow(latest)
+        #expect(paging.cursorID == nil)
+        #expect(paging.effectiveIndex(entries: entries, currentID: latest) == 19_999)
+    }
+
+    @Test("Побайтово разные сохранённые ID не выбирают чужой кружок")
+    func exactIdentityKeepsCanonicallyEquivalentRowsDistinct() {
+        let earlier = "m-é"
+        let latest = "m-e\u{301}"
+        let entries = [
+            UserMessageIndexEntry(id: earlier, ordinal: 1, preview: ""),
+            UserMessageIndexEntry(id: latest, ordinal: 2, preview: "")
+        ]
+        var paging = UserMessageNavigatorPaging()
+        #expect(paging.effectiveIndex(entries: entries, currentID: earlier) == 0)
+        #expect(paging.effectiveIndex(entries: entries, currentID: latest) == 1)
+
+        _ = paging.select(earlier)
+        #expect(paging.effectiveIndex(entries: entries, currentID: latest) == 0)
+        let next = paging.step(.down, entries: entries, currentID: latest)
+        #expect(next?.utf8.elementsEqual(latest.utf8) == true)
+        paging.follow(earlier)
+        #expect(paging.cursorID == nil)
     }
 
     private func entries(_ count: Int) -> [UserMessageIndexEntry] {

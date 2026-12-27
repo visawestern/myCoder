@@ -11,10 +11,19 @@ package struct UserMessageNavigatorPaging {
     /// - What: ignores a cursor that no longer exists in the index.
     /// - Dependencies: `UserMessageIndexEntry`.
     package func effectiveIndex(entries: [UserMessageIndexEntry], currentID: String?) -> Int? {
-        if let cursorID, let index = entries.firstIndex(where: { $0.id == cursorID }) {
-            return index
-        }
-        return entries.firstIndex { $0.id == currentID }
+        if let cursorID, let index = index(of: cursorID, entries: entries) { return index }
+        guard let currentID else { return nil }
+        return index(of: currentID, entries: entries)
+    }
+
+    /// - Input: exact saved message ID and ordered navigator entries.
+    /// - Output: the matching position, or nil for a missing ID.
+    /// - What: opening and live follow normally target the tail. Resolve it
+    ///   without scanning the whole index, with the same identity as a step.
+    /// - Dependencies: saved IDs are unique and compared by UTF-8 bytes.
+    private func index(of id: String, entries: [UserMessageIndexEntry]) -> Int? {
+        if entries.last?.id.utf8.elementsEqual(id.utf8) == true { return entries.count - 1 }
+        return entries.firstIndex { $0.id.utf8.elementsEqual(id.utf8) }
     }
 
     /// - Input: the ordered index and currently visible message.
@@ -78,8 +87,9 @@ package struct UserMessageNavigatorPaging {
     /// - What: a matching chat jump keeps the cursor; manual movement resumes following.
     /// - Dependencies: none.
     package mutating func follow(_ currentID: String?) {
-        if cursorID != currentID {
-            cursorID = nil
+        guard let cursorID else { return }
+        if currentID?.utf8.elementsEqual(cursorID.utf8) != true {
+            self.cursorID = nil
         }
     }
 }
