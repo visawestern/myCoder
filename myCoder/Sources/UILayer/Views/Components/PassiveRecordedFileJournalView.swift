@@ -80,33 +80,32 @@ package struct PassiveRecordedFileJournalView: View {
         resetReadState()
         attempted = true
         let id = UUID()
-        let offered = presented.authority
-        let scope = offered.scope, generation = offered.generation
-        let authority = PassiveRecordedFileJournalDeliveryAuthority(sceneID: offered.sceneID, requestID: id,
-            selectionGeneration: offered.selectionGeneration, scope: scope, generation: generation,
-            bridgeIdentity: offered.bridgeIdentity)
+        let admitted = PassiveRecordedFileJournalPendingRead(presented: presented, requestID: id)
+        let authority = admitted.authority
         // Capture only projected role/time/outcome metadata already supplied
         // to this selected chat's route panel. The SQLite read is independent.
         let routes = RoutingJournalTimelinePresentation.chronologySnapshot(
-            sessionID: scope.sessionID, entries: appState.modelRouteJournal)
+            sessionID: authority.scope.sessionID, entries: appState.modelRouteJournal)
         requestID = id
         readTask = Task { @MainActor in
-            let result = await Task.detached(priority: .userInitiated) {
-                try? bridge.db.readPassiveRecordedFileJournal(scope: scope, expectedGeneration: generation) // best-effort: failed read displays unavailable, not empty.
-            }.value
-            let pending = requestID
-            guard !Task.isCancelled, pending == id else { return }
-            requestID = nil
-            readTask = nil
-            let currentBridge = appState.databaseBridge
-            guard let result, presented.backendVisit == appState.workspaceSceneBackendVisit,
-                  authority.admits(result, pendingRequestID: pending, sceneID: self.sceneID,
-                selectionGeneration: self.selectionGeneration, scope: self.scope, generation: currentBridge.db.startupReadReceipt,
-                bridgeIdentity: ObjectIdentifier(currentBridge)) else { return }
+            defer {
+                if requestID == id {
+                    requestID = nil
+                    readTask = nil
+                }
+            }
+            let result = await admitted.readIfCurrent(bridge: bridge) {
+                (readControlReceipt(bridge: appState.databaseBridge), requestID)
+            }
+            // Recheck the actual publication boundary as well; an admitted
+            // SQLite read can complete after changing the selected visit.
+            guard !Task.isCancelled, let result,
+                  admitted.accepts(result, current: readControlReceipt(bridge: appState.databaseBridge),
+                                   pendingRequestID: requestID) else { return }
             snapshot = result
             chronology = PassiveRecordedChronology(journal: result, routes: routes)
             snapshotAuthority = authority
-            snapshotBackendVisit = presented.backendVisit
+            snapshotBackendVisit = admitted.backendVisit
         }
     }
 
@@ -161,6 +160,61 @@ package struct PassiveRecordedFileJournalView: View {
 package struct PassiveRecordedFileJournalReadReceipt: Equatable, Sendable {
     package let authority: PassiveRecordedFileJournalDeliveryAuthority
     package let backendVisit: WorkspaceSceneBackendVisit
+}
+
+/// The admitted local query retains its original backend/bridge and actual
+/// pending request, not the one-use rendered control nonce after consumption.
+package struct PassiveRecordedFileJournalPendingRead: Sendable {
+    package let authority: PassiveRecordedFileJournalDeliveryAuthority
+    package let backendVisit: WorkspaceSceneBackendVisit
+
+    package init(presented: PassiveRecordedFileJournalReadReceipt, requestID: UUID) {
+        let offered = presented.authority
+        authority = .init(sceneID: offered.sceneID, requestID: requestID,
+            selectionGeneration: offered.selectionGeneration, scope: offered.scope,
+            generation: offered.generation, bridgeIdentity: offered.bridgeIdentity)
+        backendVisit = presented.backendVisit
+    }
+
+    /// - Input: newly sampled rendered owner and active request UUID.
+    /// - Output: true only for the still-current captured query owner.
+    /// - What: the rotated rendered-button nonce is intentionally independent of the admitted request.
+    /// - Dependencies: exact byte scope, scene/selection, backend visit and prepared database generation.
+    package func isCurrent(at current: PassiveRecordedFileJournalReadReceipt?, pendingRequestID: UUID?) -> Bool {
+        guard let current, pendingRequestID == authority.requestID,
+              backendVisit == current.backendVisit else { return false }
+        let owner = current.authority
+        return authority.matchesOwner(sceneID: owner.sceneID, selectionGeneration: owner.selectionGeneration,
+            scope: owner.scope, generation: owner.generation, bridgeIdentity: owner.bridgeIdentity)
+    }
+
+    /// - Input: existing exact read and a fresh main-actor owner snapshot immediately before dispatch.
+    /// - Output: bounded originally admitted journal snapshot, or nil before any SQL if stale/cancelled.
+    /// - What: a queued cancelled/old owner task cannot launch detached work. Once dispatched,
+    ///   the existing read remains scoped to the original owner and must pass the separate publication gate.
+    /// - Dependencies: captured bridge identity, current owner/request and existing prepared metadata read.
+    @MainActor
+    package func readIfCurrent(bridge: DatabaseBridge,
+                                current: @MainActor () -> (PassiveRecordedFileJournalReadReceipt?, UUID?))
+        async -> PassiveRecordedFileJournal? {
+        let (receipt, pendingID) = current()
+        guard !Task.isCancelled, ObjectIdentifier(bridge) == authority.bridgeIdentity,
+              isCurrent(at: receipt, pendingRequestID: pendingID) else { return nil }
+        let scope = authority.scope, generation = authority.generation
+        return await Task.detached(priority: .userInitiated) {
+            try? bridge.db.readPassiveRecordedFileJournal(scope: scope, expectedGeneration: generation) // best-effort: failed read displays unavailable, not empty.
+        }.value
+    }
+
+    /// - Input: actual bounded result and present owner/request at delivery.
+    /// - Output: exact publication authorization, not permission to run actions.
+    /// - What: rejects changed selection, backend, generation and superseded request after a valid read.
+    /// - Dependencies: isCurrent and original result scope/generation.
+    package func accepts(_ snapshot: PassiveRecordedFileJournal, current: PassiveRecordedFileJournalReadReceipt?,
+                         pendingRequestID: UUID?) -> Bool {
+        isCurrent(at: current, pendingRequestID: pendingRequestID)
+            && snapshot.scope == authority.scope && snapshot.generation == authority.generation
+    }
 }
 
 /// One local rendered-button visit, separate from an admitted query's request ID.
