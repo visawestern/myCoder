@@ -406,6 +406,11 @@ package enum LocalizationRuntime {
             "провайдер заявляет сброс через %@ (не используем, проверка каждые 5 мин)",
         "Waiting for your approval: %@": "Жду вашего одобрения: %@",
         "Generation log": "Консоль чата",
+        "Provider cache report (recent captured events)": "Отчёт провайдера о кэше (последние записанные события)",
+        "No usable provider usage recorded": "Нет пригодных записанных данных провайдера",
+        "Event %@ · Response ID: %@": "Событие %@ · ID ответа: %@",
+        "Read from cache: %@ · Input: %@ · Reported cost (USD): %@":
+            "Из кэша: %@ · Вход: %@ · Стоимость по данным провайдера (USD): %@",
         "No events": "Событий нет",
         "Filter…": "Фильтр…",
         "Running…": "Выполняется…",

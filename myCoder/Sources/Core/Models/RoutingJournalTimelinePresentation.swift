@@ -35,7 +35,7 @@ package enum RoutingJournalTimelinePresentation {
         package let finishUTC: String?
         package let outcome: Outcome
         package let recordedIntervalSeconds: Double?
-        /// Sort keys from the same validated timestamps; display remains at second precision.
+        /// Sort keys from the same validated timestamps; recorded route fractions remain visible.
         package let startInstant: Date?
         package let finishInstant: Date?
 
@@ -160,11 +160,10 @@ package enum RoutingJournalTimelinePresentation {
     }
 
     /// - Input: stored date. - Output: ISO 8601 UTC or unknown.
-    /// - What: no substitute wall clock, no fabricated timestamp.
-    /// - Dependencies: Foundation Date formatter.
+    /// - What: preserves recorded route fractions; no substitute wall clock or fabricated precision.
+    /// - Dependencies: existing exact UTC projection for recorded Date values.
     private static func utc(_ date: Date) -> String? {
-        guard (-62_135_596_800.0...253_402_300_799.0).contains(date.timeIntervalSince1970) else { return nil }
-        return Date.ISO8601FormatStyle(timeZone: .gmt).format(date)
+        MessageSendMetadataDisplay(sentAt: date).utcTime
     }
 
     /// - Input: stored identifier. - Output: bounded printable ID or unknown.

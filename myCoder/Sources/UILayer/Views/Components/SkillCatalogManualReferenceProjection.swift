@@ -6,6 +6,7 @@ package struct SkillCatalogManualReferenceMetadata: Equatable {
     package let taskTags: [String]
     package let author: String?
     package let editedAt: String?
+    package let guideSections: SkillCatalogManualGuideSections
 }
 
 /// Independent read-only authored editions; no operational skill is created.
@@ -104,7 +105,8 @@ struct SkillCatalogManualReferenceProjection {
         }
         let metadata = SkillCatalogManualReferenceMetadata(
             guideID: record.id, stackTags: record.stackTags, taskTags: record.taskTags,
-            author: boundedLabel(record.author, limit: 256), editedAt: boundedLabel(record.editedAt, limit: 64))
+            author: boundedLabel(record.author, limit: 256), editedAt: boundedLabel(record.editedAt, limit: 64),
+            guideSections: .init(record.guideSections))
         return .init(id: id, name: name, description: description, category: category,
                      provenance: .init(version: record.version, declaredSource: boundedLabel(record.source, limit: 512),
                                        declaredRequirements: requirements),

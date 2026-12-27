@@ -48,12 +48,13 @@ package struct PassiveRecordedChronology: Equatable, Sendable {
             || journal.rows.count > 50 || routes.omittedOlderSuppliedRecords || routes.records.count > 50
     }
 
-    /// - Input: two events with canonical whole-second UTC labels.
+    /// - Input: two events with canonical UTC labels (route labels may contain recorded fractions).
     /// - Output: stable display order, using exact instants only between routes in the same second.
-    /// - What: file records use a separate display tie rank, not a fabricated instant.
-    /// - Dependencies: validated route values and original display ordinal.
+    /// - What: compare the UTC second before the fractional suffix; never assign file rows a fractional instant.
+    /// - Dependencies: validated UTC strings, precision-known route instants and the original ordinal.
     private static func recordedTimeOrder(_ left: Event, _ right: Event) -> Bool {
-        let leftSecond = left.utc ?? "", rightSecond = right.utc ?? ""
+        // Sorting the labels directly would place .125Z before Z in the same second.
+        let leftSecond = (left.utc ?? "").prefix(19), rightSecond = (right.utc ?? "").prefix(19)
         if leftSecond != rightSecond { return leftSecond < rightSecond }
         switch (left.routeInstant, right.routeInstant) {
         case let (leftTime?, rightTime?) where leftTime != rightTime:

@@ -95,7 +95,7 @@ struct NativeRecordedFileJournalRenderingTests {
         var records: [TurnRouteJournalEntry] = []
         let assignment = ModelAssignment(providerID: "fixture", modelID: "fixture")
         for index in 0..<50 {
-            let startSeconds: TimeInterval = 1_704_067_200 + Double(index)
+            let startSeconds: TimeInterval = 1_704_067_200 + Double(index) + (index == 0 ? 0.125 : 0)
             let start = Date(timeIntervalSince1970: startSeconds)
             let end: Date? = index == 0 ? nil : Date(timeIntervalSince1970: 1_704_067_260)
             let error: String? = index == 0 ? "fictional untimed error" : nil
@@ -114,10 +114,12 @@ struct NativeRecordedFileJournalRenderingTests {
         let empty = try #require(PassiveRecordedChronology(journal: emptyJournal, routes: emptyRoutes))
         let first = try #require(routes.records.first)
         let enStart = RecordedChronologyRouteLabels(route: first, terminal: false, language: .english)
+        let ruStart = RecordedChronologyRouteLabels(route: first, terminal: false, language: .russian)
         let enError = RecordedChronologyRouteLabels(route: first, terminal: true, language: .english)
         let ruError = RecordedChronologyRouteLabels(route: first, terminal: true, language: .russian)
         #expect(enStart.heading == "Recorded route start")
-        #expect(enStart.time == "Recorded start (UTC): 2024-01-01T00:00:00Z")
+        #expect(enStart.time == "Recorded start (UTC): 2024-01-01T00:00:00.125Z")
+        #expect(ruStart.time == "Записанное начало (UTC): 2024-01-01T00:00:00.125Z")
         #expect(enError.heading == "Route error recorded")
         #expect(enError.time == "Recorded end (UTC): Not recorded")
         #expect(enStart.interval == nil && enError.interval == "Recorded wall interval: Not recorded")

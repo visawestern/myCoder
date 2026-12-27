@@ -36,7 +36,7 @@ struct RoutingJournalTimelinePresentationTests {
         let rows = RoutingJournalTimelinePresentation.rows(sessionID: "chat", entries: entries)
         try #require(rows.count == 4)
         #expect(rows[0].startUTC == "2024-01-01T00:00:00Z")
-        #expect(rows[0].finishUTC == "2024-01-01T00:00:02Z")
+        #expect(rows[0].finishUTC == "2024-01-01T00:00:02.5Z")
         #expect(rows[0].recordedIntervalSeconds == 2.5 && rows[0].outcome == .completionRecorded)
         #expect(rows[1].recordedIntervalSeconds == nil && rows[1].outcome == .errorRecorded)
         #expect(rows[1].errorReason == "Failed")

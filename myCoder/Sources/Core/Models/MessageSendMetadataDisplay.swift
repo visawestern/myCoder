@@ -133,4 +133,23 @@ package struct MessageSendMetadataDisplay {
             language: language
         )
     }
+
+    /// - Input: the explicit display language.
+    /// - Output: the historical fields absent from the send-metadata schema.
+    /// - What: does not substitute current chat settings, route node IDs or elapsed time.
+    /// - Dependencies: all supported application languages.
+    package static func requestHistoryNotice(language: AppLanguage) -> String {
+        switch language {
+        case .english: "The context mode, shift ID and retry attempt are not recorded in these send details."
+        case .russian: "Режим контекста, ID смены и номер попытки здесь не записаны."
+        case .spanish: "Estos datos de envío no registran el modo de contexto, el ID de la etapa ni el número de intento."
+        case .french: "Ces détails d’envoi n’indiquent ni le mode de contexte, ni l’identifiant de la phase, ni le numéro de tentative."
+        case .german: "Diese Sendedaten enthalten weder Kontextmodus noch Phasen-ID oder Versuchsnummer."
+        case .chineseSimplified: "这些发送详情未记录上下文模式、阶段 ID 或重试次数。"
+        case .japanese: "この送信の詳細には、コンテキストモード、フェーズ ID、再試行の試行番号は記録されていません。"
+        case .korean: "이 전송 세부 정보에는 컨텍스트 모드, 단계 ID 및 재시도 번호가 기록되어 있지 않습니다."
+        case .portuguese: "Estes dados de envio não registam o modo de contexto, o ID da fase nem o número da tentativa."
+        case .arabic: "لا تسجل تفاصيل الإرسال هذه وضع السياق أو معرّف المرحلة أو رقم المحاولة."
+        }
+    }
 }

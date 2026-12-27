@@ -1,17 +1,25 @@
 import SwiftUI
+import MyCoderCore
 
 extension MessageRow {
-    /// Raw unformatted answer: single selectable Text so the whole reply can
-    /// be selected/copied as plain text in the same bubble.
+    /// Raw unformatted answer remains one selectable Text. The optional
+    /// provider-usage inspection is separate and never modifies copied text.
     var rawTextBubble: some View {
         ScrollView {
-            Text(TurnPresentation.rawText(events: message.rawResponses, fallback: messageText))
-                .font(.system(size: 12, design: .monospaced))
-                .foregroundColor(Color.mimo.textPrimary)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+            VStack(alignment: .leading, spacing: 8) {
+                if message.role == .assistant, !message.isStreaming {
+                    ProviderCacheUsageDetails(reports: CapturedProviderCacheUsageReader.recentReports(
+                        events: message.rawResponses
+                    ))
+                }
+                Text(TurnPresentation.rawText(events: message.rawResponses, fallback: messageText))
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundColor(Color.mimo.textPrimary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.mimo.surface)

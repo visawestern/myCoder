@@ -127,6 +127,12 @@ package struct SkillCatalogReferenceCardContent: View {
             SkillCatalogReferenceMetadataLine(
                 label: AppLocalization.string(.locSkillCatalogVerificationNotRecorded, language: language),
                 color: palette.textMuted)
+            ForEach(
+                Array(SkillCatalogManualGuideSectionsDisplay.lines(manual.guideSections, language: language).enumerated()),
+                id: \.offset
+            ) { entry in
+                SkillCatalogReferenceMetadataLine(label: entry.element, color: palette.textSecondary)
+            }
         }
     }
 

@@ -328,6 +328,10 @@ package struct SkillCatalogManualInventory {
         if let manual = card.manualReference {
             fields.append(contentsOf: manual.stackTags)
             fields.append(contentsOf: manual.taskTags)
+            if case .recorded(let sections) = manual.guideSections {
+                fields.append(contentsOf: sections.limitations)
+                fields.append(contentsOf: sections.qualityChecks)
+            }
         }
         return SkillCatalogManualBrowseLogic.matchesWords(words, fields: fields)
     }

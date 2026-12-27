@@ -199,6 +199,9 @@ package struct ProviderUsage: Equatable, Sendable {
     package var completionTokens: Int { reportedCompletionTokens ?? 0 }
     package var costUSD: Double?
     package var providerID: String?
+    /// Exact facts from this frame; the optional diagnostic is never filled by
+    /// retainingOmitted, or used for quota, retry, routing or billing estimates.
+    package let recordedCacheUsage: ProviderCacheUsageEvidence
     package var extra: [String: JSONValue]
 
     private static let knownKeys: Set<String> = [
@@ -215,6 +218,7 @@ package struct ProviderUsage: Equatable, Sendable {
         reportedCompletionTokens = object["completion_tokens"]?.intValue
         costUSD = object["cost_usd"]?.doubleValue ?? object["cost"]?.doubleValue
         providerID = object["provider_id"]?.stringValue
+        recordedCacheUsage = ProviderCacheUsageEvidence(usage: object)
         extra = JSONValue.unknownFields(of: object, known: Self.knownKeys)
     }
 

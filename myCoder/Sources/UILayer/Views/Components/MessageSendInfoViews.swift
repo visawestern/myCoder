@@ -197,6 +197,10 @@ package struct MessageSendInfoCardContent: View {
                 .interfaceFont(size: 11)
                 .foregroundColor(palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: MessageSendMetadataDisplay.requestHistoryNotice(language: language))
+                .interfaceFont(size: 11)
+                .foregroundColor(palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
             parameterRows
         }
         .padding(14)

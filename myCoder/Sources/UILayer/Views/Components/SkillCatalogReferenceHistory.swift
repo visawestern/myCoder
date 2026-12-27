@@ -36,6 +36,7 @@ package struct SkillCatalogManualReferenceRecord: Decodable, Equatable {
     package let requirements: [String]?
     package let author: String?
     package let editedAt: String?
+    package let guideSections: SkillCatalogManualGuideSectionsDeclaration?
 }
 
 package enum SkillCatalogManualReferencesInput: Equatable {

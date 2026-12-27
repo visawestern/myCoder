@@ -7,13 +7,12 @@ import MyCoderStorage
 package struct PassiveStoredProjectMemoryView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.passiveTextPoolOwnerID) private var sceneID
-    @State private var snapshot: PassiveStoredProjectMemory?
-    @State private var snapshotAuthority: PassiveRecordedFileJournalDeliveryAuthority?
+    @State private var completedRead: StoredMemoryReadResult?
     @State private var requestID: UUID?
     @State private var readTask: Task<Void, Never>?
     @State private var attempted = false
     @State private var searchDraft = StoredMemorySearchDraft()
-    @State private var snapshotSearchVisit: UUID?
+    @State private var readVisit = PassiveRecordedFileJournalReadVisit()
 
     private var scope: PassiveRecordedFileJournalScope? {
         .init(sessionID: appState.selectedSession?.id,
@@ -24,27 +23,24 @@ package struct PassiveStoredProjectMemoryView: View {
     private var selectionGeneration: UUID { appState.presentation.projectlessBindingSelectionGeneration }
 
     private var currentSnapshot: PassiveStoredProjectMemory? {
-        let bridge = appState.databaseBridge
-        guard let snapshot, let authority = snapshotAuthority,
-              authority.matchesOwner(sceneID: sceneID, selectionGeneration: selectionGeneration, scope: scope,
-                                     generation: bridge.db.startupReadReceipt, bridgeIdentity: ObjectIdentifier(bridge)),
-              snapshot.scope == authority.scope, snapshot.generation == authority.generation else { return nil }
-        if let search = snapshot.search {
-            guard let visit = snapshotSearchVisit, searchDraft.accepts(search, presentedVisit: visit) else { return nil }
-        }
-        return snapshot
+        guard let completedRead,
+              completedRead.request.accepts(completedRead.snapshot, at: readControlReceipt(),
+                                            draft: searchDraft) else { return nil }
+        return completedRead.snapshot
     }
 
     package var body: some View {
-        let presentedOwner = currentSearchOwner(visit: searchDraft.visit)
+        let presented = readControlReceipt()
         return VStack(alignment: .leading, spacing: 4) {
-            Button(L.t("Read stored memory for this chat"), action: readMemory)
+            PassiveRecordedFileJournalReadButton(title: L.t("Read stored memory for this chat"),
+                presented: presented, pending: requestID != nil, onRead: readLatest)
                 .buttonStyle(HandCursorButtonStyle())
                 .interfaceFont(size: 10, weight: .semibold)
-                .disabled(sceneID == nil || scope == nil || requestID != nil)
-            StoredMemorySearchControls(draft: searchDraft, canSearch: presentedOwner != nil && requestID == nil,
-                language: LocalizationRuntime.currentLanguage, style: DefaultButtonStyle(), onEdit: editSearch,
-                onSearch: { query, visit in readSearch(query, visit: visit, presentedOwner: presentedOwner) })
+            StoredMemorySearchControls(draft: searchDraft, canSearch: presented != nil && requestID == nil,
+                language: LocalizationRuntime.currentLanguage, style: DefaultButtonStyle(),
+                onEdit: { editSearch($0, presented: presented) },
+                onSearch: { query, visit in readSearch(query, visit: visit, presented: presented) })
+                .disabled(presented == nil)
             if requestID != nil {
                 Text(L.t("Loading…")).interfaceFont(size: 10)
             } else if let snapshot = currentSnapshot {
@@ -58,109 +54,101 @@ package struct PassiveStoredProjectMemoryView: View {
         .onChange(of: scope) { _, _ in resetOwner() }
         .onChange(of: sceneID) { _, _ in resetOwner() }
         .onChange(of: selectionGeneration) { _, _ in resetOwner() }
+        .onChange(of: appState.workspaceSceneBackendVisit) { _, _ in resetOwner() }
         .onDisappear { resetOwner() }
     }
 
-    /// - Input: current draft visit and actual selected chat/scene.
-    /// - Output: exact owner receipt for the presented search control.
-    /// - What: captures ownership before a stale button could choose a successor.
-    /// - Dependencies: prepared bridge and existing passive delivery authority.
-    private func currentSearchOwner(visit: UUID) -> PassiveRecordedFileJournalDeliveryAuthority? {
+    /// - Input: current displayed scene and actual prepared bridge.
+    /// - Output: immutable owner receipt for manual read controls.
+    /// - What: captures backend visit separately from the rendered selection.
+    /// - Dependencies: prepared read generation and one-use local visit.
+    private func readControlReceipt() -> PassiveRecordedFileJournalReadReceipt? {
         let bridge = appState.databaseBridge
-        guard let sceneID, let scope, let generation = bridge.db.startupReadReceipt else { return nil }
-        return .init(sceneID: sceneID, requestID: visit, selectionGeneration: selectionGeneration,
-                     scope: scope, generation: generation, bridgeIdentity: ObjectIdentifier(bridge))
+        return readVisit.receipt(sceneID: sceneID, selectionGeneration: selectionGeneration,
+            backendVisit: appState.workspaceSceneBackendVisit, scope: scope,
+            generation: bridge.db.startupReadReceipt, bridgeIdentity: ObjectIdentifier(bridge))
     }
 
-    /// - Input: literal text edited in the local search field.
+    /// - Input: literal text edited in the presented local search field.
     /// - Output: new draft and no pending previous search result.
-    /// - What: edits never initiate a storage read.
-    /// - Dependencies: exact draft visit and local reset.
-    private func editSearch(_ value: String) {
-        if searchDraft.setText(value) { reset() }
+    /// - What: ignores a stale selection's input; edits never initiate a read.
+    /// - Dependencies: exact rendered owner, draft visit and local reset.
+    private func editSearch(_ value: String, presented: PassiveRecordedFileJournalReadReceipt?) {
+        guard let presented, presented == readControlReceipt() else { return }
+        if searchDraft.setText(value) { resetReadState() }
     }
 
-    /// - Input: explicit search Button, current draft and its presented owner.
-    /// - Output: one exact owner-bound manual search if still current.
-    /// - What: refuses old draft/owner A→B→A or a second in-flight request.
-    /// - Dependencies: existing delivery authority and draft visit.
+    /// - Input: explicit search Button, captured draft and captured read receipt.
+    /// - Output: one manual literal read only under the current owner.
+    /// - What: old draft or owner cannot choose a successor; no load on edit.
+    /// - Dependencies: current draft and one-use display visit.
     private func readSearch(_ query: PassiveStoredMemorySearchQuery, visit: UUID,
-                            presentedOwner: PassiveRecordedFileJournalDeliveryAuthority?) {
-        guard requestID == nil, searchDraft.accepts(query, presentedVisit: visit),
-              let presentedOwner, presentedOwner.requestID == visit else { return }
-        let bridge = appState.databaseBridge
-        guard presentedOwner.matchesOwner(sceneID: sceneID, selectionGeneration: selectionGeneration,
-                                          scope: scope, generation: bridge.db.startupReadReceipt,
-                                          bridgeIdentity: ObjectIdentifier(bridge)) else { return }
-        readMemory(search: query, searchVisit: visit)
+                            presented: PassiveRecordedFileJournalReadReceipt?) {
+        guard let presented, searchDraft.accepts(query, presentedVisit: visit) else { return }
+        beginRead(.init(owner: presented, kind: .search(query, draftVisit: visit)))
     }
 
-    /// - Input: explicit unfiltered read button invocation.
-    /// - Output: newest stored records and a cleared search draft.
-    /// - What: keeps the original latest-records action separate from search.
-    /// - Dependencies: existing manual read path.
-    private func readMemory() {
-        searchDraft.invalidate()
-        readMemory(search: nil, searchVisit: nil)
+    /// - Input: exact read Button receipt, not a subsequently selected chat.
+    /// - Output: one latest-record read when the receipt is still current.
+    /// - What: old controls cannot reset a successor's draft or start a read.
+    /// - Dependencies: one-use display visit.
+    private func readLatest(_ presented: PassiveRecordedFileJournalReadReceipt) {
+        beginRead(.init(owner: presented, kind: .latest))
     }
 
-    /// - Input: explicit current selected-chat read invocation and optional validated literal.
-    /// - Output: one bounded stored preview owned by the exact current scene/visit.
-    /// - What: no creation, mining, storage opening, context send, tool or task mutation.
-    /// - Dependencies: prepared bridge generation and existing passive delivery authority.
-    private func readMemory(search: PassiveStoredMemorySearchQuery?, searchVisit: UUID?) {
-        reset()
+    /// - Input: explicit request captured by its current rendered control.
+    /// - Output: one bounded stored preview owned by the exact admitted visit.
+    /// - What: revalidates before starting detached SQL and before displaying its result.
+    /// - Dependencies: current backend visit, prepared bridge and local request state.
+    private func beginRead(_ request: StoredMemoryPresentedRead) {
+        let current = readControlReceipt()
+        guard readVisit.consume(request.owner, current: current, hasPendingRead: requestID != nil) else { return }
+        resetReadState()
+        if case .latest = request.kind { searchDraft.invalidate() }
         attempted = true
         let bridge = appState.databaseBridge
-        guard let sceneID, let scope, let generation = bridge.db.startupReadReceipt else { return }
+        let authority = request.owner.authority
         let id = UUID()
-        let authority = PassiveRecordedFileJournalDeliveryAuthority(sceneID: sceneID, requestID: id,
-            selectionGeneration: selectionGeneration, scope: scope, generation: generation, bridgeIdentity: ObjectIdentifier(bridge))
         requestID = id
         readTask = Task { @MainActor in
-            let result = await Task.detached(priority: .userInitiated) {
-                try? bridge.db.readPassiveStoredProjectMemory(scope: scope, expectedGeneration: generation, search: search) // best-effort: failed read displays unavailable.
-            }.value
-            let pending = requestID
-            guard !Task.isCancelled, pending == authority.requestID else { return }
-            requestID = nil
-            readTask = nil
-            let currentBridge = appState.databaseBridge
-            guard let result, result.scope == authority.scope, result.generation == authority.generation,
-                  result.search == search,
-                  authority.matchesOwner(sceneID: self.sceneID, selectionGeneration: self.selectionGeneration,
-                      scope: self.scope, generation: currentBridge.db.startupReadReceipt,
-                      bridgeIdentity: ObjectIdentifier(currentBridge)) else { return }
-            if let search {
-                guard let searchVisit, searchDraft.accepts(search, presentedVisit: searchVisit) else { return }
+            defer {
+                if requestID == id {
+                    requestID = nil
+                    readTask = nil
+                }
             }
-            snapshot = result
-            snapshotAuthority = authority
-            snapshotSearchVisit = searchVisit
+            guard !Task.isCancelled, requestID == id,
+                  request.isCurrent(at: readControlReceipt(), draft: searchDraft) else { return }
+            let result = await Task.detached(priority: .userInitiated) {
+                try? bridge.db.readPassiveStoredProjectMemory(scope: authority.scope,
+                    expectedGeneration: authority.generation, search: request.kind.query) // best-effort: failed read displays unavailable.
+            }.value
+            guard !Task.isCancelled, requestID == id, let result,
+                  request.accepts(result, at: readControlReceipt(), draft: searchDraft) else { return }
+            completedRead = .init(request: request, snapshot: result)
         }
     }
 
-    /// - Input: departure/reselection or a new manual read.
-    /// - Output: no retained old-view snapshot or result authority.
-    /// - What: cancels local display only, never changes memory or context.
+    /// - Input: local draft edit, departure or a newly admitted manual read.
+    /// - Output: no retained prior pending read or presented result.
+    /// - What: cancels local display only; no change to stored memory or context.
     /// - Dependencies: SwiftUI view-owned state.
-    private func reset() {
+    private func resetReadState() {
         readTask?.cancel()
         readTask = nil
         requestID = nil
-        snapshot = nil
-        snapshotAuthority = nil
-        snapshotSearchVisit = nil
+        completedRead = nil
         attempted = false
     }
 
     /// - Input: departure, hide or a changed owner.
-    /// - Output: no retained search text or result from the earlier visit.
-    /// - What: old controls cannot reactivate the earlier query.
-    /// - Dependencies: local search draft and request reset.
+    /// - Output: no retained search text, old control or result from the earlier visit.
+    /// - What: coalesced same-ID owner changes still rotate the delivery boundary.
+    /// - Dependencies: local visit, search draft and request reset.
     private func resetOwner() {
+        readVisit.invalidate()
         searchDraft.invalidate()
-        reset()
+        resetReadState()
     }
 
     /// - Input: already validated selected snapshot.
@@ -174,6 +162,65 @@ package struct PassiveStoredProjectMemoryView: View {
                 textSecondary: Color.mimo.textSecondary, textMuted: Color.mimo.textMuted),
             isSearch: snapshot.search != nil)
     }
+}
+
+/// A stored-memory read can never adopt a later visit after admission.
+package struct StoredMemoryPresentedRead: Sendable {
+    package enum Kind: Sendable {
+        case latest
+        case search(PassiveStoredMemorySearchQuery, draftVisit: UUID)
+
+        package var query: PassiveStoredMemorySearchQuery? {
+            switch self {
+            case .latest: nil
+            case .search(let query, _): query
+            }
+        }
+    }
+
+    package let owner: PassiveRecordedFileJournalReadReceipt
+    package let kind: Kind
+
+    /// - Input: the actual rendered control's owner plus optional typed draft.
+    /// - Output: immutable request facts for the one-use manual read.
+    /// - What: avoids recapturing a successor's scope.
+    /// - Dependencies: existing passive owner receipt.
+    package init(owner: PassiveRecordedFileJournalReadReceipt, kind: Kind) {
+        self.owner = owner
+        self.kind = kind
+    }
+
+    /// - Input: fresh rendered visit and local draft after control consumption.
+    /// - Output: whether the exact owner and query are still current.
+    /// - What: ignores the rotated one-use nonce, not the backend epoch or byte-exact scope.
+    /// - Dependencies: captured authority, current owner and draft.
+    package func isCurrent(at current: PassiveRecordedFileJournalReadReceipt?,
+                           draft: StoredMemorySearchDraft) -> Bool {
+        guard let current, owner.backendVisit == current.backendVisit else { return false }
+        let authority = current.authority
+        guard owner.authority.matchesOwner(sceneID: authority.sceneID,
+            selectionGeneration: authority.selectionGeneration, scope: authority.scope,
+            generation: authority.generation, bridgeIdentity: authority.bridgeIdentity) else { return false }
+        if case .search(let query, let visit) = kind {
+            return draft.accepts(query, presentedVisit: visit)
+        }
+        return true
+    }
+
+    /// - Input: captured SQL snapshot, fresh visit and local draft.
+    /// - Output: exact stale/foreign-data delivery decision.
+    /// - What: lookup/delivery use the original query and prepared generation; no new read.
+    /// - Dependencies: already projected storage value and owner comparison.
+    package func accepts(_ snapshot: PassiveStoredProjectMemory, at current: PassiveRecordedFileJournalReadReceipt?,
+                         draft: StoredMemorySearchDraft) -> Bool {
+        snapshot.scope == owner.authority.scope && snapshot.generation == owner.authority.generation
+            && snapshot.search == kind.query && isCurrent(at: current, draft: draft)
+    }
+}
+
+private struct StoredMemoryReadResult {
+    let request: StoredMemoryPresentedRead
+    let snapshot: PassiveStoredProjectMemory
 }
 
 /// Explicit appearance for the actual passive memory content.

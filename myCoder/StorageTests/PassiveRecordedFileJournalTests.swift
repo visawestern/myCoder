@@ -215,7 +215,7 @@ struct PassiveRecordedFileJournalTests {
         #expect(combined.hasLimitedOrOmittedRecords)
     }
 
-    @Test("Overlapping recorded routes sort by exact instants without inventing subsecond file times")
+    @Test("Stored fractional route timestamps are visible and sorted without inventing subsecond file times")
     func recordedSameSecondOrder() throws {
         let fixture = try makeFixture()
         let selection = try #require(scope(sessionA, rootA))
@@ -226,24 +226,33 @@ struct PassiveRecordedFileJournalTests {
         let journal = try #require(try fixture.db.readPassiveRecordedFileJournal(
             scope: selection, expectedGeneration: fixture.generation))
         try #require(journal.rows.count == 2)
+        let exactSecond = fractionalRoute(.dispatch, start: 0)
         let a = fractionalRoute(.execution, start: 0.125, finish: 0.875)
         let b = fractionalRoute(.review, start: 0.25, finish: 0.375)
         let sameInstant = fractionalRoute(.planning, start: 0.25)
         let invalidFinish = syntheticRoute(sessionA, role: .execution, start: time + 1,
                                            end: 253_402_300_800, error: "PRIVATE-ERROR")
-        let encoded = try JSONEncoder().encode([a, b, sameInstant, invalidFinish])
+        let encoded = try JSONEncoder().encode([a, b, sameInstant, invalidFinish, exactSecond])
         let decoded = try JSONDecoder().decode([TurnRouteJournalEntry].self, from: encoded)
         let routes = RoutingJournalTimelinePresentation.chronologySnapshot(sessionID: sessionA, entries: decoded)
-        try #require(routes.records.count == 4)
+        try #require(routes.records.count == 5)
         let chronology = try #require(PassiveRecordedChronology(journal: journal, routes: routes))
 
         #expect(chronology.dated.map(\.record) == [
-            .routeStart(routes.records[0]), .routeStart(routes.records[1]), .routeStart(routes.records[2]),
+            .routeStart(routes.records[4]), .routeStart(routes.records[0]),
+            .routeStart(routes.records[1]), .routeStart(routes.records[2]),
             .routeOutcome(routes.records[1]), .routeOutcome(routes.records[0]),
             .fileOperation(journal.rows[1]), .fileOperation(journal.rows[0]), .routeStart(routes.records[3])
         ])
-        #expect(chronology.dated.map(\.utc) ==
-            Array(repeating: "2024-01-01T00:00:00Z", count: 7) + ["2024-01-01T00:00:01Z"])
+        #expect(chronology.dated.map(\.utc) == [
+            "2024-01-01T00:00:00Z", "2024-01-01T00:00:00.125Z",
+            "2024-01-01T00:00:00.25Z", "2024-01-01T00:00:00.25Z",
+            "2024-01-01T00:00:00.375Z", "2024-01-01T00:00:00.875Z",
+            "2024-01-01T00:00:00Z", "2024-01-01T00:00:00Z", "2024-01-01T00:00:01Z"
+        ])
+        let detail = RoutingJournalTimelinePresentation.rows(sessionID: sessionA, entries: decoded)
+        #expect(detail.map(\.startUTC) == routes.records.map(\.startUTC))
+        #expect(detail.map(\.finishUTC) == routes.records.map(\.finishUTC))
         #expect(chronology.undated.map(\.record) == [.routeOutcome(routes.records[3])])
         #expect(chronology.undated.allSatisfy { $0.utc == nil })
         #expect(routes.records[3].finishUTC == nil)
