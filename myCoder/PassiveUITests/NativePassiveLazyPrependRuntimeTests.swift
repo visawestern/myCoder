@@ -468,7 +468,7 @@ extension NativePassiveEagerRevealControllerTests {
         print("P01 lazy_resident_ten raw=\(rawIDs.count) displayed=\(presented.count) exactBottom=\(acknowledgement.isAtPhysicalBottom) onePixelVeto=\(!away.isAtPhysicalBottom)")
     }
 
-    @Test("Actual settled SQLite lazy source uses production coordinator and generic navigator refresh revokes it")
+    @Test("Actual settled SQLite lazy source keeps navigator-only publication and revokes on generic source changes")
     func lazyResidentCoordinatorSameReadAndPostSettle() async throws {
         try await exerciseLazyResidentCoordinator(visibleWindow: false)
     }
@@ -513,7 +513,7 @@ extension NativePassiveEagerRevealControllerTests {
             actualIdleSignals += 1
             coordinator.observeIdleViewport(native: native, ledger: ledger)
         }
-        var source = UUID(), sourceEvents = 0
+        var source = UUID(), sourceEvents = 0, metadataEvents = 0
         // Exact production source rule: every generic publisher revokes the
         // passive candidate, even when IDs and content happen to be unchanged.
         let subscription = store.objectWillChange.sink { _ in
@@ -523,9 +523,20 @@ extension NativePassiveEagerRevealControllerTests {
                 coordinator.discard(native: fixture.runtime)
             }
         }
-        defer { subscription.cancel(); coordinator.discard(native: fixture.runtime); fixture.runtime.suspend() }
-        // Use the unchanged ordinary opening. No special lazy opt-in or
-        // suppression of the asynchronous navigator publisher.
+        let metadataSubscription = store.openingNavigatorMetadataChanges.sink { publication in
+            MainActor.assumeIsolated {
+                #expect(store.isCurrentOpeningNavigatorMetadata(publication))
+                metadataEvents += 1
+            }
+        }
+        defer {
+            subscription.cancel()
+            metadataSubscription.cancel()
+            coordinator.discard(native: fixture.runtime)
+            fixture.runtime.suspend()
+        }
+        // Ordinary opening and its actual independently completed navigator;
+        // no suppression of generic canonical source changes.
         store.loadFromDatabase(sessionId: session, limit: ChatWindowLogic.initialTail, deferNavigator: true)
         try #require(fixture.baseScope.hydrationVisitID == store.partsHydrationVisitID)
         let raw = store.messages, rawIDs = raw.map(\.id), canonical = ChatFeedRenderLogic.snapshot(from: raw)
@@ -543,28 +554,29 @@ extension NativePassiveEagerRevealControllerTests {
         let scrollBridge = ChatScrollBridge.shared
         scrollBridge.detach()
         defer { scrollBridge.detach(); mount.close() }
-        // Never cancel or suppress the actual navigator task. Its real source
-        // publication revokes even the recorded old canonical publication.
+        // Actual index-only completion must keep the exact recorded body and
+        // source. Generic canonical/DB-change events are still tested below.
         let navigatorDeadline = ContinuousClock.now + .seconds(5)
         while !store.passiveLocalNavigatorReady && ContinuousClock.now < navigatorDeadline {
             mount.host.layoutSubtreeIfNeeded()
             mount.window.displayIfNeeded()
             try await Task.sleep(for: .milliseconds(8))
         }
-        try #require(store.passiveLocalNavigatorReady && sourceEvents > beforeNavigatorEvents)
+        try #require(store.passiveLocalNavigatorReady && sourceEvents == beforeNavigatorEvents && metadataEvents == 1)
         try #require(store.presentedNavigatorIndex.map(\.id) == olderUserIDs)
         try #require(store.presentedNavigatorIndex.map(\.ordinal) == Array(1...120))
-        try #require(source != originalRevision && !coordinator.hasState && coordinator.window == nil && coordinator.desired == nil)
+        try #require(source == originalRevision && !coordinator.hasState && coordinator.window == nil && coordinator.desired == original)
         #expect(store.messages.map(\.id) == rawIDs)
         #expect(store.messages.map(\.content) == raw.map(\.content))
         #expect(store.messages.map(\.role) == raw.map(\.role))
         #expect(store.messages.map(\.reasoning) == raw.map(\.reasoning))
-        // New current body, after the real generic publisher; not resealing the
-        // old opening proof. The actual post-settle path uses a new typed SQL span.
+        // The same current native body remains valid. The actual post-settle
+        // path still obtains its own independent typed SQL span.
         let settledSource = source
         let current = fixture.runtime.stageBody(scope: fixture.baseScope, sourceRevision: settledSource,
             rawIDs: rawIDs, displayedIDs: canonicalIDs, ledger: fixture.ledger)
         fixture.publication = try #require(current)
+        #expect(fixture.publication == original)
         try #require(coordinator.recordPublication(fixture.publication))
         let last = try #require(canonicalIDs.last)
         let first = try await settled(mount, rowID: last) { $0.rowVisible }
@@ -692,7 +704,7 @@ extension NativePassiveEagerRevealControllerTests {
         try db.insertMessage(id: "prod-u0", sessionId: session, role: "user", content: "Synthetic navigator preview changed")
         let beforeRefresh = sourceEvents
         store.refreshNavigatorIndex(sessionId: session)
-        #expect(sourceEvents > beforeRefresh && source != settledSource)
+        #expect(sourceEvents > beforeRefresh && source != settledSource && metadataEvents == 1)
         #expect(!coordinator.hasState && coordinator.window == nil && coordinator.desired == nil)
         #expect(!coordinator.hasRevealedIdleRows && coordinator.idleObservation.current == nil)
         #expect(coordinator.idleDeadline.request == nil && coordinator.idleDeadline.armed == nil)

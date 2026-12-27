@@ -1,4 +1,6 @@
+import Foundation
 import Dispatch
+import Combine
 import Synchronization
 import Testing
 @testable import MyCoderCore
@@ -9,8 +11,19 @@ import Testing
 @Suite("Local chat tail and navigator load independently")
 struct LocalOpeningNavigatorTests {
     @Test func firstRowsAreVisibleBeforeNavigatorFinishes() async throws {
-        let bridge = NavigatorBridge()
+        let bridge = NavigatorBridge(metadataEpoch: true)
         let store = MessageStore(bridge: bridge)
+        var genericEvents = 0
+        var metadataEvents: [OpeningNavigatorMetadataPublication] = []
+        let generic = store.objectWillChange.sink { _ in genericEvents += 1 }
+        let metadata = store.openingNavigatorMetadataChanges.sink { publication in
+            MainActor.assumeIsolated {
+                #expect(store.passiveLocalNavigatorReady)
+                #expect(store.isCurrentOpeningNavigatorMetadata(publication))
+                metadataEvents.append(publication)
+            }
+        }
+        defer { generic.cancel(); metadata.cancel(); bridge.resumeRead.signal() }
         store.loadFromDatabase(sessionId: "A", limit: 1, deferNavigator: true)
         let read = try #require(store.openingNavigatorRead)
         var starts = bridge.started.makeAsyncIterator()
@@ -21,9 +34,13 @@ struct LocalOpeningNavigatorTests {
         #expect(store.hasMoreMessages)
         #expect(store.navigatorIndex.map(\.id) == ["recent-A"])
         #expect(store.presentedNavigatorIndex.isEmpty)
+        let before = genericEvents
 
         bridge.resumeRead.signal()
         await read.value
+        #expect(genericEvents == before && metadataEvents.count == 1)
+        let publication = try #require(metadataEvents.first)
+        #expect(store.isCurrentOpeningNavigatorMetadata(publication))
         #expect(store.navigatorIndex.map(\.id) == ["older-A", "recent-A"])
         #expect(store.presentedNavigatorIndex.map(\.ordinal) == [1, 2])
         #expect(store.olderUserMessageCount == 1)
@@ -32,8 +49,11 @@ struct LocalOpeningNavigatorTests {
     }
 
     @Test func oldNavigatorCannotPublishAfterReturningToTheSameChat() async throws {
-        let bridge = NavigatorBridge()
+        let bridge = NavigatorBridge(metadataEpoch: true)
         let store = MessageStore(bridge: bridge)
+        var metadataEvents = 0
+        let subscription = store.openingNavigatorMetadataChanges.sink { _ in metadataEvents += 1 }
+        defer { subscription.cancel(); bridge.resumeRead.signal() }
         store.loadFromDatabase(sessionId: "A", limit: 1, deferNavigator: true)
         let read = try #require(store.openingNavigatorRead)
         var starts = bridge.started.makeAsyncIterator()
@@ -52,6 +72,133 @@ struct LocalOpeningNavigatorTests {
         #expect(store.messages.map(\.id) == ["recent-A"])
         #expect(store.navigatorIndex.map(\.id) == ["recent-A"])
         #expect(store.feeds["B"]?.navigatorIndex.map(\.id) == ["older-B", "recent-B"])
+        #expect(metadataEvents == 0)
+    }
+
+    @Test("A byte-distinct normalized chat alias cannot receive the old metadata")
+    func normalizedAliasCannotReceiveMetadata() async throws {
+        let composed = "\u{00E9}", decomposed = "e\u{0301}"
+        let bridge = NavigatorBridge(metadataEpoch: true, blockingSessions: [composed])
+        let store = MessageStore(bridge: bridge)
+        var metadataEvents = 0
+        let subscription = store.openingNavigatorMetadataChanges.sink { _ in metadataEvents += 1 }
+        defer { subscription.cancel(); bridge.resumeRead.signal() }
+        store.loadFromDatabase(sessionId: composed, limit: 1, deferNavigator: true)
+        let read = try #require(store.openingNavigatorRead)
+        var starts = bridge.started.makeAsyncIterator()
+        let didStart = await starts.next()
+        #expect(didStart != nil)
+        let visit = store.partsHydrationVisitID
+        // Swift String equality and dictionary lookup intentionally collide;
+        // the original read must still compare the actual current bytes.
+        #expect(composed == decomposed && Data(composed.utf8) != Data(decomposed.utf8))
+        store.currentSessionID = decomposed
+        #expect(store.partsHydrationVisitID == visit)
+        bridge.resumeRead.signal()
+        await read.value
+        #expect(store.currentSessionID.map { Data($0.utf8) } == Data(decomposed.utf8))
+        #expect(metadataEvents == 0 && !store.passiveLocalNavigatorReady)
+        #expect(store.presentedNavigatorIndex.isEmpty)
+    }
+
+    @Test("A reentrant metadata subscriber starts B without old A cleanup clearing the new read")
+    func metadataSubscriberStartsReplacement() async throws {
+        let bridge = NavigatorBridge(metadataEpoch: true, blockingSessions: ["A", "B"])
+        let store = MessageStore(bridge: bridge)
+        var publications: [OpeningNavigatorMetadataPublication] = []
+        let subscription = store.openingNavigatorMetadataChanges.sink { publication in
+            MainActor.assumeIsolated {
+                publications.append(publication)
+                #expect(store.isCurrentOpeningNavigatorMetadata(publication))
+                if store.currentSessionID == "A" {
+                    store.loadFromDatabase(sessionId: "B", limit: 1, deferNavigator: true)
+                    #expect(!store.isCurrentOpeningNavigatorMetadata(publication))
+                }
+            }
+        }
+        defer {
+            subscription.cancel()
+            bridge.resumeRead.signal()
+            bridge.resumeRead.signal()
+        }
+        store.loadFromDatabase(sessionId: "A", limit: 1, deferNavigator: true)
+        let firstRead = try #require(store.openingNavigatorRead)
+        var starts = bridge.started.makeAsyncIterator()
+        let didStart = await starts.next()
+        #expect(didStart != nil)
+        bridge.resumeRead.signal()
+        await firstRead.value
+        let replacement = try #require(store.openingNavigatorRead)
+        let first = try #require(publications.first)
+        #expect(store.currentSessionID == "B" && !store.passiveLocalNavigatorReady)
+        #expect(!store.isCurrentOpeningNavigatorMetadata(first))
+        bridge.resumeRead.signal()
+        await replacement.value
+        #expect(store.currentSessionID == "B" && store.passiveLocalNavigatorReady)
+        #expect(store.presentedNavigatorIndex.map(\.id) == ["older-B", "recent-B"])
+        #expect(store.messages.map(\.id) == ["recent-B"])
+        #expect(publications.count == 2)
+        let last = try #require(publications.last)
+        #expect(store.isCurrentOpeningNavigatorMetadata(last))
+        #expect(!store.isCurrentOpeningNavigatorMetadata(first))
+    }
+
+    @Test("A synchronous metadata subscriber writing SQLite invalidates the old pulse and retains broad source refresh")
+    func metadataDeliveryWriteUsesGenericRefresh() async throws {
+        let bridge = NavigatorBridge(metadataEpoch: true)
+        let store = MessageStore(bridge: bridge)
+        var publications: [OpeningNavigatorMetadataPublication] = []
+        var genericEvents = 0
+        let generic = store.objectWillChange.sink { _ in genericEvents += 1 }
+        let metadata = store.openingNavigatorMetadataChanges.sink { publication in
+            MainActor.assumeIsolated {
+                publications.append(publication)
+                #expect(store.isCurrentOpeningNavigatorMetadata(publication))
+                do {
+                    try bridge.changeMetadataEpoch(reopen: false)
+                    #expect(!store.isCurrentOpeningNavigatorMetadata(publication))
+                } catch {
+                    Issue.record("Synthetic storage write failed: \(error)")
+                }
+            }
+        }
+        defer { metadata.cancel(); generic.cancel(); bridge.resumeRead.signal() }
+        store.loadFromDatabase(sessionId: "A", limit: 1, deferNavigator: true)
+        let read = try #require(store.openingNavigatorRead)
+        var starts = bridge.started.makeAsyncIterator()
+        let didStart = await starts.next()
+        #expect(didStart != nil)
+        let before = genericEvents
+        bridge.resumeRead.signal()
+        await read.value
+        #expect(publications.count == 1 && genericEvents > before)
+        let publication = try #require(publications.first)
+        #expect(!store.isCurrentOpeningNavigatorMetadata(publication))
+        #expect(store.passiveLocalNavigatorReady && store.messages.map(\.id) == ["recent-A"])
+    }
+
+    @Test("Unknown, written or reopened storage retains generic source invalidation", arguments: [0, 1, 2])
+    func storageChangeUsesGenericPublication(change: Int) async throws {
+        let bridge = NavigatorBridge(metadataEpoch: change != 0)
+        let store = MessageStore(bridge: bridge)
+        var metadataEvents = 0
+        var genericEvents = 0
+        let metadata = store.openingNavigatorMetadataChanges.sink { _ in metadataEvents += 1 }
+        let generic = store.objectWillChange.sink { _ in genericEvents += 1 }
+        defer { metadata.cancel(); generic.cancel(); bridge.resumeRead.signal() }
+        store.loadFromDatabase(sessionId: "A", limit: 1, deferNavigator: true)
+        let read = try #require(store.openingNavigatorRead)
+        var starts = bridge.started.makeAsyncIterator()
+        let didStart = await starts.next()
+        #expect(didStart != nil)
+        let before = genericEvents
+        if change != 0 { try bridge.changeMetadataEpoch(reopen: change == 2) }
+        bridge.resumeRead.signal()
+        await read.value
+        #expect(metadataEvents == 0 && genericEvents > before)
+        #expect(store.passiveLocalNavigatorReady)
+        #expect(store.presentedNavigatorIndex.map(\.id) == ["older-A", "recent-A"])
+        #expect(store.messages.map(\.id) == ["recent-A"])
     }
 
     @Test func warmNavigatorRemainsVisibleWhileItsIndexIsRefreshed() async throws {
@@ -153,7 +300,7 @@ struct LocalOpeningNavigatorTests {
         #expect(store.messages.map(\.id) == resident)
     }
 
-    private final class NavigatorBridge: LocalHistoryMessagePositionReading {
+    private final class NavigatorBridge: LocalHistoryMessagePositionReading, OpeningNavigatorMetadataEpochReading {
         let resumeRead = DispatchSemaphore(value: 0)
         let started: AsyncStream<Bool>
         private let onStart: AsyncStream<Bool>.Continuation
@@ -166,13 +313,31 @@ struct LocalOpeningNavigatorTests {
         private let state = Mutex(State())
         private let paddingCount: Int
         private let tailCount: Int
+        private let epochDatabase: DatabaseManager?
+        private let blockingSessions: Set<String>
 
-        init(paddingCount: Int = 4, tailCount: Int = 1) {
+        init(paddingCount: Int = 4, tailCount: Int = 1, metadataEpoch: Bool = false,
+             blockingSessions: Set<String> = ["A"]) {
             self.paddingCount = paddingCount
             self.tailCount = tailCount
+            self.epochDatabase = metadataEpoch ? DatabaseManager.createInMemory() : nil
+            self.blockingSessions = blockingSessions
             let (stream, continuation) = AsyncStream<Bool>.makeStream()
             started = stream
             onStart = continuation
+        }
+
+        func openingNavigatorMetadataEpoch() -> LocalHistoryNavigatorMetadataEpoch? {
+            epochDatabase?.navigatorMetadataReadEpoch()
+        }
+        func changeMetadataEpoch(reopen: Bool) throws {
+            let database = try #require(epochDatabase)
+            if reopen {
+                database.disconnectForReset()
+                database.reopenAfterReset()
+            } else {
+                try database.insertProject(id: "fixture-epoch-write", name: "Synthetic", path: "/synthetic")
+            }
         }
 
         func loadMessageTail(sessionId: String, take: Int?) -> [Message] {
@@ -218,7 +383,7 @@ struct LocalOpeningNavigatorTests {
                     ? [] : [UserMessageIndexEntry(id: id, ordinal: 1, preview: "Old")]
                 return (entries, count == 1)
             }
-            if sessionId == "A", isFirstRead {
+            if blockingSessions.contains(sessionId), isFirstRead {
                 onStart.yield(true)
                 onStart.finish()
                 // Block after capture so a later deletion can make this

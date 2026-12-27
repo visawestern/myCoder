@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import SwiftUI
 
 import MyCoderCore
@@ -146,7 +147,10 @@ package class MessageStore: ObservableObject {
     @MainActor package var openingHistoryID: UUID?
     /// Optional navigator work does not own the visibility of the history rows.
     var openingNavigatorRead: Task<Void, Never>?
+    var openingNavigatorReadID: UUID?
     var openingNavigatorMutationID = UUID()
+    let openingNavigatorMetadataSubject = PassthroughSubject<OpeningNavigatorMetadataPublication, Never>()
+    var publishedOpeningNavigatorMetadata: OpeningNavigatorMetadataPublication?
 
     package init(maxVisible: Int = 100,
          pruneBuffer: Int = 30,

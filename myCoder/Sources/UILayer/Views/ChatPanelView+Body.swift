@@ -82,7 +82,6 @@ extension ChatPanelView {
             )
         })
     }
-
     /// - Input: снимок фида и прокси прокрутки.
     /// - Output: лента с наблюдателями и оверлеями.
     /// - What: собирает ленту из трёх независимых кусков.
@@ -385,6 +384,11 @@ extension ChatPanelView {
                 observeLazyStructuralPublication(lazyPrepend, proxy: proxy)
             }
             .onAppear { installOrdinaryScrollLifecycle(lazyPrepend: lazyPrepend, proxy: proxy, mountID: mountID) }
+            .onChange(of: messageStore.passiveLocalNavigatorReady) { _, ready in
+                // Same stamp: rearm only the native/source-gated observer at navigator readiness.
+                guard ready, let lazyPrepend else { return }
+                observeLazyStructuralPublication(lazyPrepend, proxy: proxy)
+            }
             .onChange(of: ordinaryLatestTenOwnerKey) { _, _ in revokeOrdinaryLatestTenRead() }
             .onDisappear {
                 revokeOrdinaryLatestTenRead(expectedStamp: lazyPrepend?.stamp)
@@ -442,5 +446,4 @@ extension ChatPanelView {
         chatScrollBridge.activatePresentation(owner: scrollTracking, mountID: mountID)
         if let lazyPrepend { observeLazyStructuralPublication(lazyPrepend, proxy: proxy) }
     }
-
 }

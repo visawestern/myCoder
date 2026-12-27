@@ -82,6 +82,9 @@ extension MessageStore {
             }
             return nil
         }
+        // Capture only scalar generation/write evidence before the ordinary raw read.
+        // A changed or unknown database later keeps the broad source notification.
+        let navigatorCanonicalEpoch = deferNavigator ? captureOpeningNavigatorCanonicalEpoch() : nil
         let openingRead = readPassiveLocalOpeningIfOwned(
             passiveOpening, sessionID: sessionId, limit: limit, deferNavigator: deferNavigator
         )
@@ -158,7 +161,7 @@ extension MessageStore {
         refreshStreamingSessions()
         scheduleMarkdownPrewarm(for: feed.messages)
         if deferNavigator, currentSessionID == sessionId, partsHydrationVisitID == visit, !feed.messages.isEmpty {
-            loadOpeningNavigatorInBackground(sessionID: sessionId)
+            loadOpeningNavigatorInBackground(sessionID: sessionId, canonicalEpoch: navigatorCanonicalEpoch)
         }
         return finishPassiveLocalOpeningIfOwned(
             passiveOpening, read: openingRead, sessionID: sessionId, totalCount: totalCount,

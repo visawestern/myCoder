@@ -240,6 +240,12 @@ package struct ChatPanelView: View {
             passiveLazyStructural.discard(native: passiveLazyPrepend)
             ordinaryPrependSourceChanged(previousRevision: previous, revision: passiveStructuralRuntime.sourceRevision)
         }
+        .onReceive(messageStore.openingNavigatorMetadataChanges) { publication in
+            guard messageStore.isCurrentOpeningNavigatorMetadata(publication) else { return }
+            // Only the index changed: redraw its overlay/ready state without
+            // retiring genuine native reading or canonical source authority.
+            passiveStructuralPublicationPulse = publication.id
+        }
         .onChange(of: passiveStructuralIdleWakeID) { _, wake in
             if let wake { handleStructuralIdleWake(wake) }
         }
