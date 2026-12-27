@@ -5,7 +5,7 @@ import SQLite
 
 @Suite("Complete approved reference inventory and isolated import/replay", .serialized)
 struct VersionedReviewedReferencePackInventoryTests {
-    @Test("All initial approved packs plus seed persist exactly 1117 guides and 1118 editions in isolation")
+    @Test("All initial approved packs plus seed persist exactly 1309 guides and 1310 editions in isolation")
     func actualCompleteInitialPackSet() throws {
         let inventory = try VersionedReviewedReferencePack.preflightInventory()
         let initialIDs = [
@@ -21,12 +21,13 @@ struct VersionedReviewedReferencePackInventoryTests {
             "reviewed-reference-pack-028", "reviewed-reference-pack-029", "reviewed-reference-pack-030",
             "reviewed-reference-pack-031", "reviewed-reference-pack-032", "reviewed-reference-pack-033",
             "reviewed-reference-pack-034", "reviewed-reference-pack-035", "reviewed-reference-pack-036",
-            "reviewed-reference-pack-037"
+            "reviewed-reference-pack-037", "reviewed-reference-pack-038", "reviewed-reference-pack-039",
+            "reviewed-reference-pack-040", "reviewed-reference-pack-041", "reviewed-reference-pack-042"
         ]
         let initial = inventory.descriptors.filter { initialIDs.contains($0.id) }
         #expect(initial.map(\.id) == initialIDs)
-        #expect(initial.map(\.editionCount) == [7, 32, 45, 17, 14, 6, 10, 11, 37, 7, 38, 8, 31, 24, 43, 45, 38, 47, 40, 5, 32, 46, 38, 40, 22, 18, 37, 28, 40, 46, 30, 34, 39, 45, 40, 34, 35])
-        #expect(inventory.editionCount >= 1118 && inventory.logicalGuideCount >= 1117)
+        #expect(initial.map(\.editionCount) == [7, 32, 45, 17, 14, 6, 10, 11, 37, 7, 38, 8, 31, 24, 43, 45, 38, 47, 40, 5, 32, 46, 38, 40, 22, 18, 37, 28, 40, 46, 30, 34, 39, 45, 40, 34, 35, 28, 46, 45, 35, 38])
+        #expect(inventory.editionCount >= 1310 && inventory.logicalGuideCount >= 1309)
         let db = DatabaseManager.createInMemory()
         try #require(db.isInMemory && db.dbPath == ":memory:")
         let generation = try #require(db.startupReadReceipt)
@@ -40,10 +41,10 @@ struct VersionedReviewedReferencePackInventoryTests {
             #expect(receipts.count == descriptor.editionCount)
             #expect(receipts.allSatisfy { $0.disposition == .inserted && $0.headChanged && $0.selectedAsCurrent })
         }
-        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_guide") as? Int64 == 1117)
-        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_edition WHERE body_sha256 IS NOT NULL") as? Int64 == 1118)
-        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_body") as? Int64 == 1118)
-        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_head") as? Int64 == 1117)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_guide") as? Int64 == 1309)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_edition WHERE body_sha256 IS NOT NULL") as? Int64 == 1310)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_body") as? Int64 == 1310)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_head") as? Int64 == 1309)
         #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_verification") as? Int64 == 0)
         let revision = try #require(sql.scalar("SELECT revision FROM versioned_skill_catalog_revision WHERE id=1") as? Int64)
         for descriptor in initial {
