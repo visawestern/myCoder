@@ -88,6 +88,8 @@ struct VersionedSkillReferenceSchemaTests {
             edition("guide-b", version: "1", body: bodyB, head: .ifAbsent)
         ], expectedGeneration: generation)
         let a = receipts[0].editionID, b = receipts[1].editionID
+        #expect(digestA != digestB)
+        #expect(try sql.scalar("SELECT body_sha256 FROM versioned_skill_edition WHERE edition_id=?", b) as? String == digestB)
         let initialRevision = try #require(try revision(sql))
         let editor = UUID().uuidString
         let noteA = Data("Synthetic reference note one".utf8), noteB = Data("Synthetic reference note two".utf8)
