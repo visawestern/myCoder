@@ -25,6 +25,7 @@ struct PassiveLazyIdleDeadlineTests {
         let scroll: NSScrollView
         let tracker = PassiveLazyIdleEncounterTracker()
         let state = PassiveLazyIdleDeadlineState()
+        let backendVisit = WorkspaceSceneBackendVisit(projectOwnershipEpoch: UUID(), chatOwnershipEpoch: 1)
 
         init(revealCount: Int = 2) throws {
             let root = URL(fileURLWithPath: "/synthetic-lazy-deadline")
@@ -89,14 +90,26 @@ struct PassiveLazyIdleDeadlineTests {
                 protectedDisplayIDs: [], confirmedBottom: true, searchingOrSeeking: false))
         }
 
+        func identity(directory: String? = nil, visit: WorkspaceSceneBackendVisit? = nil,
+                      sourceOverride: PassiveVisualHistorySource? = nil) -> PassiveLazyIdleEncounterTracker.SourceIdentity {
+            let directory = directory ?? scope.sessionDirectory
+            let route = PassiveVisualHistoryScope(owner: scope.owner, projectRoot: scope.projectRoot,
+                sessionDirectory: directory, hydrationVisitID: scope.hydrationVisitID, sourceRevision: scope.sourceRevision)
+            return .init(scope: route, backendScope: .init(projectID: "project", projectPath: scope.projectRoot,
+                                                          chatID: scope.owner.chatID, chatDirectory: directory),
+                         backendVisit: visit ?? backendVisit, sourceObjectID: ObjectIdentifier(sourceOverride ?? source))
+        }
+
         func record(_ visible: String, at now: ContinuousClock.Instant, bottom: Bool = false,
-                    remount: Bool = false) {
+                    remount: Bool = false, into target: PassiveLazyIdleEncounterTracker? = nil,
+                    bindSource: Bool = false, sourceIdentity: PassiveLazyIdleEncounterTracker.SourceIdentity? = nil) {
             let currentLease = remount ? PassiveChatRemountLedger.Lease(scope: lease.scope, displayGeneration: UUID()) : lease
             let viewport = PassiveLazyViewportReceipt(stamp: publication.stamp, lease: currentLease, mapping: mapping,
                 viewportEpoch: bottom ? 2 : 1, observedVisibleIDs: [Data(visible.utf8)],
                 isAtPhysicalBottom: bottom, isScrollable: true)
-            tracker.record(window: revealed, baseline: baseline, publication: publication, viewport: viewport,
-                           database: database, now: now)
+            (target ?? tracker).record(window: revealed, baseline: baseline, publication: publication, viewport: viewport,
+                                       database: database, source: bindSource ? source : nil,
+                                       sourceIdentity: bindSource ? (sourceIdentity ?? identity()) : nil, now: now)
         }
 
         func arm(at now: ContinuousClock.Instant) throws -> PassiveLazyIdleDeadlineState.Ticket {
@@ -126,6 +139,108 @@ struct PassiveLazyIdleDeadlineTests {
         #expect(f.tracker.current?.lastViewedAt.isEmpty == true)
         f.record("unknown", at: now + .seconds(320))
         #expect(f.tracker.current == nil)
+    }
+
+    @Test("An exact marker gap retains only historical intersections and forces a fresh complete deadline",
+          arguments: [false, true])
+    func sameAttachmentMarkerGap(inputBeforeGap: Bool) throws {
+        let f = try Fixture(), runtime = PassiveLazyStructuralPanelRuntime()
+        let tracker = runtime.idleObservation, state = runtime.idleDeadline, now = ContinuousClock.now
+        f.record("a18", at: now, into: tracker, bindSource: true)
+        f.record("a29", at: now + .seconds(5), bottom: true, into: tracker, bindSource: true)
+        let first = try #require(tracker.current)
+        let opening = try #require(try f.source.open(scope: f.scope))
+        let wrongRoute = state.prepare(observation: first, source: f.source, scope: f.identity(directory: "").scope)
+        #expect(wrongRoute == nil)
+        let firstRequest = try #require(state.prepare(observation: first, source: f.source, scope: f.scope))
+        let old = try #require(state.arm(firstRequest, opening: opening, current: first, now: now + .seconds(5)))
+        if inputBeforeGap { runtime.noteIdleInput() }
+        let priorInteraction = tracker.interactionID, priorRelease = runtime.idleReleaseInteractionID
+        runtime.suspendIdleEncounterForMarkerGap(publication: f.publication, database: f.database,
+                                                lease: f.lease, mapping: f.mapping, source: f.source,
+                                                sourceIdentity: f.identity())
+        #expect(tracker.current == nil && tracker.historicalEncounterCount == 1)
+        #expect(tracker.interactionID != priorInteraction && runtime.idleReleaseInteractionID != priorRelease)
+        #expect(state.request == nil && state.armed == nil && state.verified == nil)
+        #expect(state.verify(wakeID: old.id, current: first, source: f.source, scope: f.scope, now: old.due) == nil)
+        f.record("a29", at: now + .seconds(10), bottom: true, into: tracker, bindSource: true)
+        let bottom = try #require(tracker.current)
+        #expect(bottom.mayCheckDeadline && bottom.lastViewedAt == ["u18": now])
+        let newRequest = try #require(state.prepare(observation: bottom, source: f.source, scope: f.scope))
+        let freshOpening = try #require(try f.source.open(scope: f.scope))
+        let fresh = try #require(state.arm(newRequest, opening: freshOpening, current: bottom, now: now + .seconds(10)))
+        #expect(fresh.id != old.id && fresh.due == now + .seconds(310))
+        #expect(state.verify(wakeID: fresh.id, current: bottom, source: f.source, scope: f.scope,
+                             now: now + .seconds(309)) == nil)
+        let verified = try #require(state.verify(wakeID: fresh.id, current: bottom, source: f.source,
+                                                 scope: f.scope, now: fresh.due))
+        #expect(verified.groups == ["u18"] && f.bridge.messageCount(sessionId: f.scope.owner.chatID) == 62)
+    }
+
+    @Test("A marker gap cannot carry an encounter across an unknown or changed source, publication or native mapping",
+          arguments: ["source", "missingSource", "missingIdentity", "directory", "backendABA",
+                      "lease", "mapping", "publication", "database", "invalid"])
+    func rejectsForeignMarkerGap(change: String) throws {
+        let f = try Fixture(), runtime = PassiveLazyStructuralPanelRuntime(), now = ContinuousClock.now
+        let tracker = runtime.idleObservation
+        f.record("a18", at: now, into: tracker, bindSource: true)
+        runtime.noteIdleInput()
+        let otherDB = try Fixture()
+        let otherSource = PassiveVisualHistorySource(sceneID: f.scope.owner.windowID, bridge: f.bridge)
+        let otherLease = PassiveChatRemountLedger.Lease(scope: f.lease.scope, displayGeneration: UUID())
+        let otherStamp = PassiveLazyPrependStamp(owner: f.publication.stamp.owner,
+            projectRoot: f.publication.stamp.projectRoot, hydrationVisitID: f.publication.stamp.hydrationVisitID,
+            sourceRevision: f.publication.stamp.sourceRevision, revision: UUID())
+        let otherPublication = PassiveLazyPrependRuntime.Publication(scope: f.publication.scope, stamp: otherStamp,
+            rawIDs: f.publication.rawIDs, displayedIDs: f.publication.displayedIDs,
+            structuralRevision: f.publication.structuralRevision)
+        let otherMapping = otherDB.mapping
+        let returned = WorkspaceSceneBackendVisit(projectOwnershipEpoch: f.backendVisit.projectOwnershipEpoch,
+                                                   chatOwnershipEpoch: f.backendVisit.chatOwnershipEpoch + 2)
+        let identity = f.identity(directory: change == "directory" ? "" : nil,
+                                  visit: change == "backendABA" ? returned : nil,
+                                  sourceOverride: change == "source" ? otherSource : nil)
+        if change == "invalid" {
+            runtime.invalidateIdleEncounter(reason: "native-invalid")
+        } else {
+            runtime.suspendIdleEncounterForMarkerGap(publication: change == "publication" ? otherPublication : f.publication,
+                database: change == "database" ? otherDB.database : f.database,
+                lease: change == "lease" ? otherLease : f.lease, mapping: change == "mapping" ? otherMapping : f.mapping,
+                source: change == "missingSource" ? nil : (change == "source" ? otherSource : f.source),
+                sourceIdentity: change == "missingIdentity" ? nil : identity)
+        }
+        #expect(tracker.current == nil && tracker.historicalEncounterCount == 0)
+        f.record("a29", at: now + .seconds(1), bottom: true, into: tracker, bindSource: true)
+        #expect(tracker.current?.mayCheckDeadline == false && tracker.current?.lastViewedAt.isEmpty == true)
+    }
+
+    @Test("A changed saved directory or returned backend visit invalidates even a new positive bottom",
+          arguments: ["directory", "backendABA"])
+    func rejectsChangedPositiveSource(change: String) throws {
+        let f = try Fixture(), runtime = PassiveLazyStructuralPanelRuntime(), now = ContinuousClock.now
+        let tracker = runtime.idleObservation, state = runtime.idleDeadline
+        f.record("a18", at: now, into: tracker, bindSource: true)
+        f.record("a29", at: now + .seconds(1), bottom: true, into: tracker, bindSource: true)
+        let old = try #require(tracker.current)
+        let opening = try #require(try f.source.open(scope: f.scope))
+        let request = try #require(state.prepare(observation: old, source: f.source, scope: f.scope))
+        let ticket = try #require(state.arm(request, opening: opening, current: old, now: now + .seconds(1)))
+        let sameInteraction = tracker.interactionID, priorRelease = runtime.idleReleaseInteractionID
+        f.record("a29", at: now + .milliseconds(1500), bottom: true, into: tracker, bindSource: true)
+        runtime.reconcileIdleEncounterRecord(previousInteractionID: sameInteraction)
+        #expect(state.armed?.ticket.id == ticket.id && runtime.idleReleaseInteractionID == priorRelease)
+        let returned = WorkspaceSceneBackendVisit(projectOwnershipEpoch: f.backendVisit.projectOwnershipEpoch,
+                                                   chatOwnershipEpoch: f.backendVisit.chatOwnershipEpoch + 2)
+        let changed = f.identity(directory: change == "directory" ? "" : nil,
+                                 visit: change == "backendABA" ? returned : nil)
+        f.record("a29", at: now + .seconds(2), bottom: true, into: tracker, bindSource: true, sourceIdentity: changed)
+        let current = try #require(tracker.current)
+        #expect(current.visit.sourceIdentity == changed && current.lastViewedAt.isEmpty && !current.mayCheckDeadline)
+        #expect(current.publication.interactionID != old.publication.interactionID)
+        runtime.reconcileIdleEncounterRecord(previousInteractionID: sameInteraction)
+        #expect(runtime.idleReleaseInteractionID != priorRelease)
+        #expect(state.verify(wakeID: ticket.id, current: old, source: f.source, scope: f.scope, now: ticket.due) == nil)
+        #expect(state.request == nil && state.armed == nil && state.verified == nil)
     }
 
     @Test("A verified claim only hides the contiguous witnessed prefix and cannot be replayed")

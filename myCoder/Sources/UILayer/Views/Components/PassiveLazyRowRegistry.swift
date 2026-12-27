@@ -41,8 +41,7 @@ package final class PassiveLazyRowRegistry {
     package init() {}
 
     /// - Input: actual new passive lazy body. - Output: clear superseded weak registrations.
-    /// - What: one immutable body authority; old deferred marker callbacks cannot resurrect it.
-    /// - Dependencies: exact stamp.
+    /// - What: old callbacks cannot revive superseded authority. - Dependencies: exact stamp.
     package func enter(stamp next: PassiveLazyPrependStamp?) {
         guard stamp != next else { return }
         stamp = next
@@ -182,19 +181,24 @@ package final class PassiveLazyRowRegistry {
         return nativeSample(entry, stamp: stamp, lease: lease, scroll: scroll)
     }
 
-    /// - Input: exact current displayed publication and its existing local remount ledger.
-    /// - Output: current physical viewport and positively intersecting row IDs.
-    /// - What: some visible onscreen window region and coherent unchanged
-    ///   scalar epoch are mandatory, not unobscured row pixels. Unknown lazy
-    ///   markers never prove absence. No per-scroll scan or eviction.
+    /// - Input: exact displayed body and local remount ledger. - Output: physical viewport and positive row IDs.
+    /// - What: a visible window and stable epoch, not unobscured row pixels; missing markers never prove absence.
     /// - Dependencies: native mapping, bounded weak row registry, exact viewport epoch.
     package func observedViewportReceipt(stamp: PassiveLazyPrependStamp, presentedIDs: [String],
                                          ledger: PassiveChatRemountLedger) -> PassiveLazyViewportReceipt? {
+        guard case .observed(let receipt) = idleViewportRead(stamp: stamp, presentedIDs: presentedIDs,
+                                                            ledger: ledger, classifyNoRows: false) else { return nil }
+        return receipt
+    }
+
+    /// - Input: exact native body. - Output: positive receipt, classified marker gap, or denial.
+    /// - What: no gap is viewport authority. - Dependencies: local native scalar epoch and row registry.
+    func idleViewportRead(stamp: PassiveLazyPrependStamp, presentedIDs: [String],
+                          ledger: PassiveChatRemountLedger, classifyNoRows: Bool = true) -> PassiveLazyIdleViewportRead {
         guard self.stamp == stamp, !overflowed, !presentedIDs.isEmpty,
               Set(presentedIDs).count == presentedIDs.count, presentedIDs.allSatisfy({ !$0.isEmpty }),
-              let lease = currentLease(stamp: stamp, ledger: ledger),
-              let current = ledger.currentLazyViewport(lease: lease), current.sample.isWindowVisibleOnScreen,
-              let scroll = ledger.currentLazyNativeScroll(lease: lease) else { return nil }
+              let lease = currentLease(stamp: stamp, ledger: ledger), let current = ledger.currentLazyViewport(lease: lease),
+              current.sample.isWindowVisibleOnScreen, let scroll = ledger.currentLazyNativeScroll(lease: lease) else { return .invalid }
         let allowed = Set(presentedIDs.map { Data($0.utf8) })
         var observed = Set<Data>()
         for entry in entries.values {
@@ -203,15 +207,18 @@ package final class PassiveLazyRowRegistry {
             guard allowed.contains(id), observed.insert(id).inserted,
                   row.mapping == current.sample.mapping, row.offsetY == current.sample.offsetY,
                   row.maxOffsetY == current.sample.maxOffsetY, row.scale == current.sample.scale,
-                  row.viewportHeight == current.sample.clipBounds.height else { return nil }
+                  row.viewportHeight == current.sample.clipBounds.height else { return .invalid }
         }
-        guard !observed.isEmpty, let checked = ledger.currentLazyViewport(lease: lease),
-              checked.epoch == current.epoch, checked.sample == current.sample else { return nil }
-        return .init(stamp: stamp, lease: lease, mapping: current.sample.mapping, viewportEpoch: current.epoch,
+        let gap = observed.isEmpty && classifyNoRows && PassiveLazyIdleViewportRead.hasExactEmptyIntersection(
+            entries.values.compactMap { entry in entry.view.map { .init(stamp: entry.stamp, rowID: entry.rowID, view: $0) } },
+            stamp: stamp, allowed: allowed, scroll: scroll, sample: current.sample)
+        guard let checked = ledger.currentLazyViewport(lease: lease), checked.epoch == current.epoch,
+              checked.sample == current.sample else { return .invalid }
+        guard !observed.isEmpty else { return gap ? .noRows(lease: lease, mapping: current.sample.mapping) : .invalid }
+        return .observed(.init(stamp: stamp, lease: lease, mapping: current.sample.mapping, viewportEpoch: current.epoch,
                      observedVisibleIDs: observed, isAtPhysicalBottom: current.sample.isAtPhysicalBottom,
-                     isScrollable: current.sample.isScrollable)
+                     isScrollable: current.sample.isScrollable))
     }
-
     /// - Input: previous native capture, including its exact remount lease.
     /// - Output: whether its same weak native document is still current.
     /// - What: independent of old row materialization; necessary before rematerializing it.

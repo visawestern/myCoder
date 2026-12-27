@@ -5,10 +5,18 @@ import MyCoderServices
 /// trim or cache authority. No canonical payload, task or native view retained.
 @MainActor
 final class PassiveLazyIdleEncounterTracker {
+    struct SourceIdentity: Equatable {
+        let scope: PassiveVisualHistoryScope
+        let backendScope: WorkspaceSceneSelectionScope
+        let backendVisit: WorkspaceSceneBackendVisit
+        let sourceObjectID: ObjectIdentifier
+    }
+
     struct Visit: Equatable {
         let display: PassiveStructuralIdleDeadline.Visit
         let hydrationVisitID: UUID
         let database: PassiveStructuralPanelRuntime.IdleDatabaseAuthority
+        let sourceIdentity: SourceIdentity?
     }
 
     struct Observation: Equatable {
@@ -40,8 +48,19 @@ final class PassiveLazyIdleEncounterTracker {
         }
     }
 
+    private struct HistoricalBinding: Equatable {
+        let publication: PassiveLazyPrependRuntime.Publication
+        let lease: PassiveChatRemountLedger.Lease
+        let mapping: ChatScrollPrependMapping
+        let database: PassiveStructuralPanelRuntime.IdleDatabaseAuthority
+        let sourceIdentity: SourceIdentity?
+    }
+
     private var visit: Visit?
     private var lastViewedAt: [String: ContinuousClock.Instant] = [:]
+    private var historicalBinding: HistoricalBinding?
+    private weak var historicalSource: PassiveVisualHistorySource?
+    var historicalEncounterCount: Int { lastViewedAt.count }
     private(set) var interactionID = UUID()
     private(set) var current: Observation?
 
@@ -69,7 +88,29 @@ final class PassiveLazyIdleEncounterTracker {
         if visit != nil || current != nil || !lastViewedAt.isEmpty { interactionID = UUID() }
         visit = nil
         current = nil
+        historicalBinding = nil
+        historicalSource = nil
         lastViewedAt.removeAll()
+    }
+
+    /// - Input: classified empty native intersection in the exact previously witnessed live source/attachment.
+    /// - Output: whether only old positive encounters were retained; no current viewport remains.
+    /// - What: a new bottom receipt must establish a fresh timer; never invent or renew a prior row's view time.
+    /// - Dependencies: exact same publication, actual source, prepared DB, native lease and mapping.
+    func preserveHistoricalEncounters(publication: PassiveLazyPrependRuntime.Publication,
+                                      database: PassiveStructuralPanelRuntime.IdleDatabaseAuthority,
+                                      lease: PassiveChatRemountLedger.Lease, mapping: ChatScrollPrependMapping,
+                                      source: PassiveVisualHistorySource?,
+                                      sourceIdentity: SourceIdentity?) -> Bool {
+        guard let source, let sourceIdentity, historicalSource === source,
+              matchesSourceIdentity(source, identity: sourceIdentity, publication: publication), !lastViewedAt.isEmpty,
+              historicalBinding == HistoricalBinding(publication: publication, lease: lease, mapping: mapping,
+                                                      database: database, sourceIdentity: sourceIdentity) else {
+            invalidate()
+            return false
+        }
+        noteInput()
+        return true
     }
 
     /// - Input: actual acknowledged lazy body, initial typed baseline and fresh positive native intersections.
@@ -80,8 +121,10 @@ final class PassiveLazyIdleEncounterTracker {
     func record(window: PassiveChatPresentationWindow, baseline: PassiveChatPresentationWindow,
                 publication: PassiveLazyPrependRuntime.Publication, viewport: PassiveLazyViewportReceipt,
                 database: PassiveStructuralPanelRuntime.IdleDatabaseAuthority,
+                source: PassiveVisualHistorySource? = nil, sourceIdentity: SourceIdentity? = nil,
                 now: ContinuousClock.Instant = .now) {
-        guard window.owner == publication.scope.owner, baseline.owner == publication.scope.owner,
+        guard matchesSourceIdentity(source, identity: sourceIdentity, publication: publication),
+              window.owner == publication.scope.owner, baseline.owner == publication.scope.owner,
               window.owner.chatID.utf8.elementsEqual(publication.scope.owner.chatID.utf8),
               baseline.owner.chatID.utf8.elementsEqual(publication.scope.owner.chatID.utf8),
               publication.structuralRevision == window.revision,
@@ -110,11 +153,15 @@ final class PassiveLazyIdleEncounterTracker {
         }
         let next = Visit(display: .init(owner: publication.scope.owner, projectRoot: publication.scope.projectRoot,
             sourceRevision: publication.stamp.sourceRevision, attachmentID: viewport.lease.displayGeneration),
-            hydrationVisitID: publication.scope.hydrationVisitID, database: database)
-        if visit != next {
+            hydrationVisitID: publication.scope.hydrationVisitID, database: database, sourceIdentity: sourceIdentity)
+        if visit != next || historicalBinding.map({ $0.mapping != viewport.mapping }) == true
+            || (historicalBinding != nil && historicalSource !== source) {
             invalidate()
             visit = next
         }
+        historicalBinding = .init(publication: publication, lease: viewport.lease, mapping: viewport.mapping,
+                                  database: database, sourceIdentity: sourceIdentity)
+        historicalSource = source
         lastViewedAt = lastViewedAt.filter { eligible.contains($0.key) }
         for id in observed.intersection(eligible) {
             lastViewedAt[id] = max(now, lastViewedAt[id] ?? now)
@@ -123,5 +170,24 @@ final class PassiveLazyIdleEncounterTracker {
             presentationRevision: window.revision, interactionID: interactionID, presentedIDs: publication.displayedIDs)
         current = .init(visit: next, publication: body, viewport: viewport, eligibleGroups: eligible,
                         observedGroups: observed, lastViewedAt: lastViewedAt)
+    }
+
+    /// - Input: actual source and exact saved directory/scene/backend visit.
+    /// - Output: true only for matching full source identity; legacy source-less tests cannot preserve a gap.
+    /// - What: a directory change or backend round trip under the same chat/bridge is a new source visit.
+    /// - Dependencies: byte-exact visual/backend scope and existing source object identity.
+    private func matchesSourceIdentity(_ source: PassiveVisualHistorySource?, identity: SourceIdentity?,
+                                       publication: PassiveLazyPrependRuntime.Publication) -> Bool {
+        guard let source, let identity else { return source == nil && identity == nil }
+        let scope = identity.scope, backend = identity.backendScope
+        return ObjectIdentifier(source) == identity.sourceObjectID && source.sceneID == publication.scope.owner.windowID
+            && scope.sessionDirectory.utf8.count <= 4096 && !scope.sessionDirectory.utf8.contains(0)
+            && scope == PassiveVisualHistoryScope(owner: publication.scope.owner, projectRoot: publication.scope.projectRoot,
+                sessionDirectory: scope.sessionDirectory, hydrationVisitID: publication.scope.hydrationVisitID,
+                sourceRevision: publication.stamp.sourceRevision)
+            && backend.projectID?.isEmpty == false
+            && backend.projectPath?.utf8.elementsEqual(scope.projectRoot.utf8) == true
+            && backend.chatID?.utf8.elementsEqual(scope.owner.chatID.utf8) == true
+            && backend.chatDirectory?.utf8.elementsEqual(scope.sessionDirectory.utf8) == true
     }
 }

@@ -59,3 +59,49 @@ package struct PassiveLazyViewportReceipt: Equatable, Sendable {
     package let isAtPhysicalBottom: Bool
     package let isScrollable: Bool
 }
+
+/// A missing marker is distinguished from invalid ownership/geometry only for
+/// retaining old positive encounter facts. It cannot arm or release anything.
+@MainActor
+enum PassiveLazyIdleViewportRead {
+    case observed(PassiveLazyViewportReceipt)
+    case noRows(lease: PassiveChatRemountLedger.Lease, mapping: ChatScrollPrependMapping)
+    case invalid
+
+    struct Marker {
+        let stamp: PassiveLazyPrependStamp
+        let rowID: String
+        let view: NSView
+    }
+
+    /// - Input: current live registrations and independently measured visible scalar geometry.
+    /// - Output: true only when all live markers are coherent known offscreen rows (or none exist).
+    /// - What: duplicate, foreign, hidden, ambiguous or transformed live rows are not a gap.
+    /// - Dependencies: exact native document/clip and positive geometry; caller rechecks the epoch.
+    static func hasExactEmptyIntersection(_ markers: [Marker], stamp: PassiveLazyPrependStamp,
+                                          allowed: Set<Data>, scroll: NSScrollView,
+                                          sample: PassiveLazyViewportSample) -> Bool {
+        guard sample.isWindowVisibleOnScreen, let window = scroll.window, let document = scroll.documentView,
+              ChatScrollPrependMapping(scrollView: scroll) == sample.mapping,
+              scroll.contentView.bounds == sample.clipBounds else { return false }
+        var seen = Set<Data>()
+        for marker in markers {
+            let id = Data(marker.rowID.utf8), view = marker.view
+            guard marker.stamp == stamp, allowed.contains(id), seen.insert(id).inserted,
+                  view.window === window, view.enclosingScrollView === scroll, view.isDescendant(of: document),
+                  !view.isHiddenOrHasHiddenAncestor else { return false }
+            let box = view.convert(view.bounds, to: scroll.contentView)
+            guard positive(box), positive(view.bounds),
+                  abs(box.height - view.bounds.height) < 0.001, abs(box.width - view.bounds.width) < 0.001,
+                  !positive(box.intersection(sample.clipBounds)) else { return false }
+        }
+        return true
+    }
+
+    /// - Input: actual native rectangle. - Output: true for a finite positive area.
+    /// - What: unknown geometry cannot prove an empty intersection. - Dependencies: CGRect.
+    private static func positive(_ rect: CGRect) -> Bool {
+        !rect.isNull && rect.width > 0 && rect.height > 0
+            && rect.minX.isFinite && rect.maxX.isFinite && rect.minY.isFinite && rect.maxY.isFinite
+    }
+}

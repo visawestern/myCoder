@@ -96,7 +96,8 @@ package final class PassiveLazyStructuralPanelRuntime {
     ///   here require the actual acknowledged body, exact candidate/bridge
     ///   generation and fresh visible-window row intersections. No timer.
     /// - Dependencies: precise current native receipt and original structural baseline.
-    func observeIdleViewport(native: PassiveLazyPrependRuntime, ledger: PassiveChatRemountLedger) {
+    func observeIdleViewport(native: PassiveLazyPrependRuntime, ledger: PassiveChatRemountLedger,
+                             source: PassiveVisualHistorySource? = nil, sourceIdentity: PassiveLazyIdleEncounterTracker.SourceIdentity? = nil) {
         guard mayObserveIdleGeometry else {
             idleObservation.invalidate()
             idleDeadline.invalidate()
@@ -112,18 +113,75 @@ package final class PassiveLazyStructuralPanelRuntime {
               Self.exact(publication.rawIDs, candidate.rawIDs),
               let bridge = candidate.bridge,
               let database = PassiveStructuralPanelRuntime.IdleDatabaseAuthority(bridge: bridge),
-              database.generation == candidate.generation,
-              let viewport = native.registry.observedViewportReceipt(stamp: publication.stamp,
-                  presentedIDs: publication.displayedIDs, ledger: ledger) else {
-            idleObservation.invalidate()
+              database.generation == candidate.generation else {
+            invalidateIdleEncounter(reason: "source")
+            return
+        }
+        switch native.registry.idleViewportRead(stamp: publication.stamp,
+                                                presentedIDs: publication.displayedIDs, ledger: ledger) {
+        case .observed(let viewport):
+            let interaction = idleObservation.interactionID
+            idleObservation.record(window: window, baseline: candidate.window, publication: publication,
+                                   viewport: viewport, database: database, source: source, sourceIdentity: sourceIdentity)
+            reconcileIdleEncounterRecord(previousInteractionID: interaction)
+        case .noRows(let lease, let mapping):
+            suspendIdleEncounterForMarkerGap(publication: publication, database: database,
+                                             lease: lease, mapping: mapping, source: source, sourceIdentity: sourceIdentity)
+        case .invalid:
+            invalidateIdleEncounter(reason: "native-invalid")
+        }
+    }
+
+    /// - Input: previous tracker interaction before an actual positive receipt was recorded.
+    /// - Output: revoke stale late release and deadline authority if that visit changed or the record failed.
+    /// - What: unchanged positive geometry leaves an exact existing ticket intact; no new release is authorized.
+    /// - Dependencies: current local tracker and existing release/deadline state.
+    func reconcileIdleEncounterRecord(previousInteractionID: UUID) {
+        guard idleObservation.current != nil, idleObservation.interactionID == previousInteractionID else {
+            revokeIdleRelease()
             idleDeadline.invalidate()
             return
         }
-        idleObservation.record(window: window, baseline: candidate.window, publication: publication,
-                               viewport: viewport, database: database)
         if let previous = idleDeadline.request, idleObservation.current != previous.observation {
             idleDeadline.invalidate()
         }
+    }
+
+    /// - Input: classified same-visible-attachment marker gap after current source validation.
+    /// - Output: cancel all previous timer/release authority; retain historical encounters only on exact identity.
+    /// - What: never a viewport observation, hide or release; next positive bottom starts the full fresh interval.
+    /// - Dependencies: exact prior publication/source/native mapping and current release/timer state.
+    func suspendIdleEncounterForMarkerGap(publication: Publication,
+                                         database: PassiveStructuralPanelRuntime.IdleDatabaseAuthority,
+                                         lease: PassiveChatRemountLedger.Lease, mapping: ChatScrollPrependMapping,
+                                         source: PassiveVisualHistorySource?, sourceIdentity: PassiveLazyIdleEncounterTracker.SourceIdentity?) {
+        let count = idleObservation.historicalEncounterCount
+        let preserved = idleObservation.preserveHistoricalEncounters(publication: publication, database: database,
+                                                                      lease: lease, mapping: mapping, source: source,
+                                                                      sourceIdentity: sourceIdentity)
+        revokeIdleRelease()
+        idleDeadline.invalidate()
+        traceIdleEncounterInterruption(preserved ? "row-gap" : "row-gap-identity", before: count)
+    }
+
+    /// - Input: missing or changed owner/native/source authority. - Output: no retained encounter or timer/release.
+    /// - What: bad identity cannot become a temporary row gap. - Dependencies: current local runtime.
+    func invalidateIdleEncounter(reason: String) {
+        let count = idleObservation.historicalEncounterCount
+        idleObservation.invalidate()
+        idleDeadline.invalidate()
+        revokeIdleRelease()
+        traceIdleEncounterInterruption(reason, before: count)
+    }
+
+    /// - Input: fixed reason and prior encounter count. - Output: optional anonymous QA interruption trace.
+    /// - What: no row, source, path, or user data. - Dependencies: current scene's opt-in trace only.
+    private func traceIdleEncounterInterruption(_ reason: String, before: Int) {
+        #if DEBUG
+        guard before > 0, ProcessInfo.processInfo.environment["MYCODER_QA_INLINE_STATS"] == "1" else { return }
+        let line = "[P01 idle-observation] reason=\(reason) before=\(before) kept=\(idleObservation.historicalEncounterCount)\n"
+        FileHandle.standardError.write(Data(line.utf8))
+        #endif
     }
 
     /// - Input: actual local reading input/seek. - Output: revoke present idle observation.

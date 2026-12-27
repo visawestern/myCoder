@@ -95,6 +95,12 @@ struct NativePassiveLazyViewportAccountingTests {
         #expect(fixture.registry.visibleAnchor(stamp: fixture.stamp, ledger: fixture.ledger) != nil)
         #expect(fixture.registry.observedViewportReceipt(stamp: fixture.stamp,
             presentedIDs: fixture.ids, ledger: fixture.ledger) == nil)
+        let markerGap = PassiveLazyRowRegistry()
+        markerGap.enter(stamp: fixture.stamp)
+        switch markerGap.idleViewportRead(stamp: fixture.stamp, presentedIDs: fixture.ids, ledger: fixture.ledger) {
+        case .invalid: break
+        default: Issue.record("An offscreen attachment cannot preserve encounters through a marker gap")
+        }
         let stationary = try #require(fixture.ledger.currentLazyViewport(lease: lease))
         #expect(stationary.epoch == first.epoch && stationary.sample == first.sample)
 
@@ -121,6 +127,84 @@ struct NativePassiveLazyViewportAccountingTests {
         #expect(stale != lease && fixture.ledger.currentLazyViewport(lease: lease) == nil)
         #expect(fixture.registry.observedViewportReceipt(stamp: fixture.stamp,
             presentedIDs: fixture.ids, ledger: fixture.ledger) == nil)
+    }
+
+    @Test("Opt-in visible native attachment classifies absent row markers without granting a viewport receipt",
+          .enabled(if: ProcessInfo.processInfo.environment["MYCODER_QA_POSITIVE_LAZY_IDLE_WINDOW"] == "1"))
+    func visibleEmptyMarkerClassification() async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        let screen = try #require(NSScreen.screens.first)
+        let fixture = Fixture(), mount = Mount(Content(fixture: fixture))
+        defer { mount.close() }
+        // Explicitly opted-in test window, never key and never on an ordinary run.
+        mount.window.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - 160, y: screen.visibleFrame.midY - 120))
+        mount.window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        mount.window.level = .floating
+        mount.window.orderFrontRegardless()
+        let (lease, _) = try await settled(fixture, mount: mount)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while fixture.ledger.currentLazyViewport(lease: lease)?.sample.isWindowVisibleOnScreen != true,
+              ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        let current = try #require(fixture.ledger.currentLazyViewport(lease: lease))
+        try #require(current.sample.isWindowVisibleOnScreen)
+        let registry = PassiveLazyRowRegistry()
+        registry.enter(stamp: fixture.stamp)
+        switch registry.idleViewportRead(stamp: fixture.stamp, presentedIDs: fixture.ids, ledger: fixture.ledger) {
+        case .noRows(let actual, let mapping):
+            #expect(actual == lease && mapping == current.sample.mapping)
+        default: Issue.record("Same visible native document with no row registrations must be an empty marker gap")
+        }
+        #expect(registry.observedViewportReceipt(stamp: fixture.stamp, presentedIDs: fixture.ids,
+                                                  ledger: fixture.ledger) == nil)
+        try proveMarkerMembership(fixture, lease: lease, current: current.sample)
+        let visible = try #require(fixture.registry.visibleAnchor(stamp: fixture.stamp, ledger: fixture.ledger))
+        switch fixture.registry.idleViewportRead(stamp: fixture.stamp,
+            presentedIDs: fixture.ids.filter { $0 != visible.rowID }, ledger: fixture.ledger) {
+        case .invalid: break
+        default: Issue.record("A visible foreign row must invalidate the current receipt")
+        }
+        switch registry.idleViewportRead(stamp: fixture.stamp,
+            presentedIDs: fixture.ids + [fixture.ids[0]], ledger: fixture.ledger) {
+        case .invalid: break
+        default: Issue.record("Duplicate publication IDs cannot classify as an empty marker gap")
+        }
+        mount.window.orderOut(nil)
+        switch registry.idleViewportRead(stamp: fixture.stamp, presentedIDs: fixture.ids, ledger: fixture.ledger) {
+        case .invalid: break
+        default: Issue.record("A hidden native window cannot classify an empty marker gap")
+        }
+    }
+
+    private func proveMarkerMembership(_ fixture: Fixture, lease: PassiveChatRemountLedger.Lease,
+                                       current: PassiveLazyViewportSample) throws {
+        let scroll = try #require(fixture.ledger.currentLazyNativeScroll(lease: lease))
+        let document = try #require(scroll.documentView)
+        let visible = current.visibleDocumentRect, bounds = document.bounds
+        let y = visible.minY - bounds.minY > 20 ? bounds.minY + 5 : bounds.maxY - 15
+        let first = NSView(frame: NSRect(x: bounds.minX + 5, y: y, width: 10, height: 10))
+        let duplicate = NSView(frame: NSRect(x: bounds.minX + 20, y: y, width: 10, height: 10))
+        document.addSubview(first)
+        document.addSubview(duplicate)
+        defer {
+            first.removeFromSuperview()
+            duplicate.removeFromSuperview()
+        }
+        let allowed = Set(fixture.ids.map { Data($0.utf8) })
+        let a = PassiveLazyIdleViewportRead.Marker(stamp: fixture.stamp, rowID: fixture.ids[0], view: first)
+        let b = PassiveLazyIdleViewportRead.Marker(stamp: fixture.stamp, rowID: fixture.ids[0], view: duplicate)
+        let foreign = PassiveLazyIdleViewportRead.Marker(stamp: fixture.stamp, rowID: "foreign", view: duplicate)
+        #expect(PassiveLazyIdleViewportRead.hasExactEmptyIntersection([a], stamp: fixture.stamp,
+                                                                     allowed: allowed, scroll: scroll, sample: current))
+        #expect(!PassiveLazyIdleViewportRead.hasExactEmptyIntersection([a, b], stamp: fixture.stamp,
+                                                                      allowed: allowed, scroll: scroll, sample: current))
+        #expect(!PassiveLazyIdleViewportRead.hasExactEmptyIntersection([a, foreign], stamp: fixture.stamp,
+                                                                      allowed: allowed, scroll: scroll, sample: current))
+        first.isHidden = true
+        #expect(!PassiveLazyIdleViewportRead.hasExactEmptyIntersection([a], stamp: fixture.stamp,
+                                                                      allowed: allowed, scroll: scroll, sample: current))
     }
 
     @Test("Actual local window close invalidates the lazy viewport lease and late captures cannot renew it")

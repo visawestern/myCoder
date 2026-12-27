@@ -53,7 +53,10 @@ final class PassiveLazyIdleDeadlineState {
               scope.owner.chatID.utf8.elementsEqual(observation.visit.display.owner.chatID.utf8),
               scope.projectRoot.utf8.elementsEqual(observation.visit.display.projectRoot.utf8),
               scope.hydrationVisitID == observation.visit.hydrationVisitID,
-              scope.sourceRevision == observation.visit.display.sourceRevision else {
+              scope.sourceRevision == observation.visit.display.sourceRevision,
+              observation.visit.sourceIdentity.map({
+                  $0.scope == scope && $0.sourceObjectID == ObjectIdentifier(source)
+              }) != false else {
             invalidate()
             return nil
         }

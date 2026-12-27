@@ -41,12 +41,22 @@ extension ChatPanelView {
             runtime.idleDeadline.invalidate()
             return
         }
-        guard lazyStructuralStillCurrent() else {
-            runtime.idleObservation.invalidate()
-            runtime.idleDeadline.invalidate()
+        guard lazyStructuralStillCurrent(), let candidate = runtime.candidate, let bridge = candidate.bridge,
+              let selected = appState.selectedSession, let workspace = appState.selectedWorkspace,
+              workspace.path.utf8.elementsEqual(candidate.scope.projectRoot.utf8),
+              passiveScrollSceneID == candidate.scope.owner.windowID,
+              let source = workspacePassiveVisualHistory?.source(sceneID: passiveScrollSceneID, bridge: bridge) else {
+            runtime.invalidateIdleEncounter(reason: "source")
             return
         }
-        runtime.observeIdleViewport(native: passiveLazyPrepend, ledger: passiveScrollRemountLedger)
+        let scope = PassiveVisualHistoryScope(owner: candidate.scope.owner, projectRoot: workspace.path,
+            sessionDirectory: selected.directory, hydrationVisitID: candidate.scope.hydrationVisitID,
+            sourceRevision: candidate.sourceRevision)
+        let identity = PassiveLazyIdleEncounterTracker.SourceIdentity(scope: scope,
+            backendScope: appState.workspaceSceneBackendSelection.scope, backendVisit: appState.workspaceSceneBackendVisit,
+            sourceObjectID: ObjectIdentifier(source))
+        runtime.observeIdleViewport(native: passiveLazyPrepend, ledger: passiveScrollRemountLedger,
+                                    source: source, sourceIdentity: identity)
     }
 
     /// - Input: actual mounted eager or lazy publication.

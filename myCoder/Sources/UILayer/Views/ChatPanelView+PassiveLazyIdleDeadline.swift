@@ -53,6 +53,10 @@ extension ChatPanelView {
         let scope = PassiveVisualHistoryScope(owner: candidate.scope.owner, projectRoot: workspace.path,
             sessionDirectory: selected.directory, hydrationVisitID: candidate.scope.hydrationVisitID,
             sourceRevision: candidate.sourceRevision)
+        guard let identity = observation.visit.sourceIdentity, identity.scope == scope,
+              identity.sourceObjectID == ObjectIdentifier(source),
+              identity.backendScope == appState.workspaceSceneBackendSelection.scope,
+              identity.backendVisit == appState.workspaceSceneBackendVisit else { return nil }
         return (source, scope)
     }
 
