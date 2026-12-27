@@ -119,6 +119,9 @@ package struct ChatPanelView: View {
     @State package var highlightedMessageID: String?
     @State package var highlightClearTask: Task<Void, Never>?
     @State package var focusLoadingTask: Task<Void, Never>?
+    /// A fresh measurement nonce requests geometry from the one explicit target only.
+    @State package var focusGeometryRequest: UUID?
+    @State package var focusLandingAuthority: FocusLandingAuthority?
     /// Восстановление черновика из БД в ходу: пока флаг поднят, изменения
     /// текста/вложений не считаются пользовательским вводом и не пишутся
     /// обратно (иначе черновик прошлого чата уехал бы в новый).

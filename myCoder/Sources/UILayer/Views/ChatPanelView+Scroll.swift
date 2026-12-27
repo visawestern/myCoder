@@ -477,9 +477,10 @@ extension ChatPanelView {
     package func positionFirstHistoryAtTail(proxy: ScrollViewProxy) {
         guard let ticket = scrollTracking.pendingOpeningTail,
               let sessionID = messageStore.currentSessionID, scrolledSessionID == sessionID,
+              !hasPendingFocusInCurrentChat,
               !messageStore.messages.isEmpty || messageStore.loadedSessionID == sessionID else { return }
         DispatchQueue.main.async {
-            guard scrollTracking.pendingOpeningTail == ticket else { return }
+            guard scrollTracking.pendingOpeningTail == ticket, !hasPendingFocusInCurrentChat else { return }
             scrollTracking.pendingOpeningTail = nil
             let bridge = chatScrollBridge
             guard messageStore.currentSessionID == sessionID, scrolledSessionID == sessionID,

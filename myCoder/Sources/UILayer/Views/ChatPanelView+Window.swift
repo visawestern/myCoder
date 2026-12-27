@@ -63,6 +63,10 @@ extension ChatPanelView {
     ///   полутора экранов — страница встаёт до того, как верх покажется.
     /// - Dependencies: `ChatWindowLogic.shouldLoadOlder`, `loadOlderPage`.
     package func maybeLoadOlderPage(snapshot: ChatScrollBridge.Snapshot) {
+        // An unacknowledged explicit focus owns its layout transition, not
+        // an implicit page at an estimated intermediate offset. Actual
+        // local input retires this exact request; explicit seek is separate.
+        guard !hasPendingFocusInCurrentChat else { return }
         guard ChatWindowLogic.shouldLoadOlder(
             offsetY: snapshot.offsetY,
             viewportHeight: snapshot.viewportHeight,

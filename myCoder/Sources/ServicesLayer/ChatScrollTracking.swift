@@ -75,6 +75,52 @@ package final class ChatScrollTracking {
         fileprivate let id: UUID
     }
 
+    package struct FocusReveal: Equatable, Sendable {
+        package let request: UUID
+        package let jump: ReadingJump
+        package let id: UUID
+    }
+
+    package struct FocusRevealFrame: Equatable, Sendable {
+        package let rect: CGRect
+        package let measurement: UUID
+        package let sourceRevision: UUID
+        package let documentSize: CGSize
+        package let viewportSize: CGSize
+
+        package init(rect: CGRect, measurement: UUID, sourceRevision: UUID,
+                     documentSize: CGSize, viewportSize: CGSize) {
+            self.rect = rect
+            self.measurement = measurement
+            self.sourceRevision = sourceRevision
+            self.documentSize = documentSize
+            self.viewportSize = viewportSize
+        }
+    }
+
+    package private(set) var focusReveal: FocusReveal?
+    package private(set) var focusRevealFrame: FocusRevealFrame?
+
+    /// - Input: the exact focus request and guarded reading jump.
+    /// - Output: an exclusive landing receipt, initially without geometry.
+    /// - What: an issued proxy jump is not proof that its target row landed.
+    /// - Dependencies: the already admitted owner and reading context.
+    package func beginFocusReveal(request: UUID, jump: ReadingJump) -> FocusReveal {
+        let reveal = FocusReveal(request: request, jump: jump, id: UUID())
+        focusReveal = reveal
+        focusRevealFrame = nil
+        return reveal
+    }
+
+    /// - Input: the currently reported target frame for one exact landing.
+    /// - Output: only that reveal's fresh geometry (or nil if removed).
+    /// - What: never reuse geometry from a previous request or mounting.
+    /// - Dependencies: current reveal nonce, checked by its owning panel.
+    package func reportFocusRevealFrame(_ frame: FocusRevealFrame?, reveal: FocusReveal) {
+        guard focusReveal == reveal else { return }
+        focusRevealFrame = frame
+    }
+
     package private(set) var readingMount: UUID?
     private var readingDocument: ReadingDocument?
     private var readingJumpID: UUID?
@@ -107,6 +153,10 @@ package final class ChatScrollTracking {
     /// - Dependencies: current focus intent identity.
     package func retireFocusIntent(_ request: UUID) {
         if focusIntent?.request == request { focusIntent = nil }
+        if focusReveal?.request == request {
+            focusReveal = nil
+            focusRevealFrame = nil
+        }
     }
 
     /// - Input: a positive attached snapshot from the actual reader.

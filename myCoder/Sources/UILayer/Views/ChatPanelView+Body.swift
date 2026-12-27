@@ -100,7 +100,8 @@ extension ChatPanelView {
                                         ordinaryPrepend: ordinaryPrepend, lazyPrepend: lazyPrepend,
                                         presentation: ordinaryScrollPresentation(proxy: proxy, mountID: mountID))
             let observed = chatScrollObservers(scroll, feed: rendered, canonicalFeed: canonicalFeed,
-                                               structuralStamp: structuralStamp, ordinaryPrepend: ordinaryPrepend, proxy: proxy)
+                                               structuralStamp: structuralStamp, ordinaryPrepend: ordinaryPrepend,
+                                               proxy: proxy, mountID: mountID)
             return chatScrollLifecycle(observed, feed: rendered, structuralOwner: passiveStructuralRuntime.scope?.owner,
                                        ordinaryScope: ordinaryPrepend?.scope, lazyPrepend: lazyPrepend, proxy: proxy, mountID: mountID)
         }
@@ -227,6 +228,7 @@ extension ChatPanelView {
             feed: inline?.feed ?? feed, frameStamp: structuralStamp, proseOpeningTicket: proseOpeningTicket,
             lazyPrepend: lazyStamp.map { (registry: passiveLazyPrepend.registry, stamp: $0) },
             inline: inline,
+            focusTarget: pendingFocusGeometryTarget,
             confirmedChatID: {
                 passiveCapture.confirmedChatID(
                     chatID: messageStore.currentSessionID, projectRoot: appState.toolWorkingDirectory)
@@ -304,7 +306,8 @@ extension ChatPanelView {
     /// - Dependencies: `followTailOnContentGrowth`, `handleSessionChange`, `applyPendingMessageFocus`.
     package func chatScrollObservers<Content: View>(
         _ content: Content, feed: ChatFeedSnapshot, canonicalFeed: ChatFeedSnapshot,
-        structuralStamp: StructuralStamp?, ordinaryPrepend: PassiveOrdinaryPrependRuntime.Publication?, proxy: ScrollViewProxy
+        structuralStamp: StructuralStamp?, ordinaryPrepend: PassiveOrdinaryPrependRuntime.Publication?,
+        proxy: ScrollViewProxy, mountID: UUID
     ) -> some View {
         let structuralIDs = structuralStamp.map { _ in feed.messages.map(\.id) }
         return content
@@ -329,6 +332,9 @@ extension ChatPanelView {
                     handleUserRowFrames(value, latestID: feed.lastMessageID)
                 }
             }
+            .onPreferenceChange(ChatFocusGeometryFrameKey.self) { frames in
+                reportFocusGeometry(frames, mountID: mountID)
+            }
             .onChange(of: ChatScrollLogic.revision(messages: canonicalFeed.messages)) { _, _ in
                 positionFirstHistoryAtTail(proxy: proxy)
                 followTailOnContentGrowth()
@@ -337,8 +343,9 @@ extension ChatPanelView {
             .onChange(of: messageStore.currentSessionID) { _, newID in
                 handleSessionChange(newID, proxy: proxy)
             }
-            .onChange(of: appState.messageFocusRequest?.token) { _, _ in
-                applyPendingMessageFocus(proxy: proxy)
+            .onChange(of: appState.messageFocusRequest?.token) { _, token in
+                if token == nil { positionFirstHistoryAtTail(proxy: proxy) }
+                else { applyPendingMessageFocus(proxy: proxy) }
             }
             .onChange(of: messageStore.loadedSessionID) { _, _ in
                 positionFirstHistoryAtTail(proxy: proxy)

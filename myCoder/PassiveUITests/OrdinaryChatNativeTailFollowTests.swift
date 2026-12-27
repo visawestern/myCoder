@@ -37,8 +37,7 @@ struct OrdinaryChatNativeTailFollowTests {
         let environment = AppEnvironment(internalModelDefaults: defaults, expectedTaskDatabase: database,
                                          workspaceServices: WorkspaceSharedServices())
         let state = AppState(defaults: defaults, databaseBridge: database, environment: environment)
-        let transport = try await OrdinaryNavigationTestIsolation.installVerifiedTransport(on: state)
-        defer { transport.invalidateAndCancel() }
+        try await OrdinaryNavigationTestIsolation.installVerifiedTransport(on: state)
         try #require(db.isInMemory && !state.serverConnected && state.selectedWorkspace == nil)
         var chat = state.createStandaloneSession(title: "Native tail fixture")
         // No local repository or user workspace participates in this fixture.
@@ -134,8 +133,7 @@ struct OrdinaryChatNativeTailFollowTests {
         let environment = AppEnvironment(internalModelDefaults: defaults, expectedTaskDatabase: database,
                                          workspaceServices: WorkspaceSharedServices())
         let state = AppState(defaults: defaults, databaseBridge: database, environment: environment)
-        let transport = try await OrdinaryNavigationTestIsolation.installVerifiedTransport(on: state)
-        defer { transport.invalidateAndCancel() }
+        try await OrdinaryNavigationTestIsolation.installVerifiedTransport(on: state)
         try #require(db.isInMemory && !state.serverConnected && state.selectedWorkspace == nil)
         var chat = state.createStandaloneSession(title: "Native appended replies fixture")
         // No local repository or user workspace participates in this fixture.

@@ -1,6 +1,15 @@
 import SwiftUI
 import Foundation
 
+/// The exact UI authority captured at the admitted focus landing. It stays
+/// local to this panel until either a fresh measured row or cancellation.
+package struct FocusLandingAuthority {
+    let reveal: ChatScrollTracking.FocusReveal
+    let request: MessageFocusRequest
+    let presentationTicket: PassiveStructuralPanelRuntime.NavigationAuthority?
+    let inlineTarget: OrdinaryInlineReadingTarget?
+}
+
 extension ChatPanelView {
     // MARK: - Notification focus (open the exact tool-call message)
 
@@ -14,7 +23,7 @@ extension ChatPanelView {
     /// - Dependencies: `MessageFocusLogic`, `revealFocusedMessage`, `loadOlderPagesForFocus`.
     package func applyPendingMessageFocus(proxy: ScrollViewProxy) {
         guard let request = appState.messageFocusRequest else { return }
-        guard messageStore.currentSessionID?.utf8.elementsEqual(request.sessionID.utf8) == true else {
+        guard hasPendingFocusInCurrentChat else {
             if scrollTracking.hasFocusIntent(request.id) { retirePendingMessageFocus(request.id, cancelRead: true) }
             return
         }
@@ -25,6 +34,13 @@ extension ChatPanelView {
             return
         }
         guard !messageStore.isLoadingMessages else { return }
+        if let active = scrollTracking.focusReveal {
+            if active.request == request.id {
+                if !stillOwnsReadingJump(active.jump) { retirePendingMessageFocus(request.id, cancelRead: true) }
+                return
+            }
+            retirePendingMessageFocus(active.request, cancelRead: true)
+        }
         if let active = scrollTracking.focusRead {
             if active.request == request.id, scrollTracking.ownsReadingVisit(active.jump, context: context) { return }
             focusLoadingTask?.cancel()
@@ -39,7 +55,10 @@ extension ChatPanelView {
             revealFocusedMessage(request, proxy: proxy, inlineTarget: inline)
             return
         }
-        if requestStructuralNavigation(targetID: request.messageID, intent: .focus(request.id), proxy: proxy) { return }
+        if requestStructuralNavigation(targetID: request.messageID, intent: .focus(request.id), proxy: proxy) {
+            expireUnhandedStructuralFocus(request.id)
+            return
+        }
         if MessageFocusLogic.isLoaded(messageID: request.messageID, in: messageStore.messages) {
             revealFocusedMessage(request, proxy: proxy)
             return
@@ -54,20 +73,24 @@ extension ChatPanelView {
     }
 
     /// - Input: запрос фокуса и proxy ленты.
-    /// - Output: нет; запрос снят, следование за низом выключено, сообщение
-    ///   подсвечено на 2,6 с и прокручено в центр.
-    /// - What: прокрутка повторяется трижды, пока LazyVStack раскладывает строку.
-    /// - Dependencies: `releaseTailFollow`, `MessageFocusLogic.isLoaded`.
+    /// - Output: pending focus remains owned until its actual row intersects the live viewport.
+    /// - What: issue a bounded native landing, not a successful acknowledgement on proxy invocation.
+    /// - Dependencies: exact owner/input receipt, `releaseTailFollow` and current source.
     package func revealFocusedMessage(_ request: MessageFocusRequest, proxy: ScrollViewProxy,
                                       presentationTicket: PassiveStructuralPanelRuntime.NavigationAuthority? = nil,
                                       readingJump: ChatScrollTracking.ReadingJump? = nil,
                                       inlineTarget: OrdinaryInlineReadingTarget? = nil) {
         guard structuralNavigationStillPublished(presentationTicket),
               inlineTarget.map({ readingTargetIsCurrent(request.messageID, inline: $0) }) != false,
-              appState.messageFocusRequest?.id == request.id,
+              appState.messageFocusRequest?.id == request.id, hasPendingFocusInCurrentChat,
+              scrollTracking.focusReveal?.request != request.id,
               let jump = readingJump ?? scrollTracking.beginReadingJump(context: readingJumpContext),
               stillOwnsReadingJump(jump) else { return }
-        retirePendingMessageFocus(request.id)
+        let reveal = scrollTracking.beginFocusReveal(request: request.id, jump: jump)
+        let authority = FocusLandingAuthority(reveal: reveal, request: request,
+                                              presentationTicket: presentationTicket, inlineTarget: inlineTarget)
+        focusLandingAuthority = authority
+        focusGeometryRequest = UUID()
         releaseTailFollow(invalidatingReadingJump: false)
         highlightedMessageID = request.messageID
         highlightClearTask?.cancel()
@@ -78,21 +101,156 @@ extension ChatPanelView {
                 highlightedMessageID = nil
             }
         }
-        // LazyVStack needs a beat to lay the target row out; retry a few
-        // times instead of scrolling once into an empty slot.
-        for delay in [0.05, 0.25, 0.6] {
+        // LazyVStack may not have materialized an arbitrary target yet.
+        // Deanimated retries match the normal navigator and stop immediately
+        // at a confirmed intersection or any newer native reader input.
+        for delay in [0.05, 0.25, 0.6, 1.0] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                guard stillOwnsReadingJump(jump), structuralNavigationStillPublished(presentationTicket),
-                      appState.messageFocusRequest == nil,
-                      messageStore.currentSessionID?.utf8.elementsEqual(request.sessionID.utf8) == true,
-                      readingTargetIsCurrent(request.messageID, inline: inlineTarget) else {
+                guard scrollTracking.focusReveal == reveal,
+                      appState.messageFocusRequest?.id == request.id else { return }
+                guard focusLandingIsCurrent(authority) else {
+                    retirePendingMessageFocus(request.id, cancelRead: true)
                     return
                 }
-                withAnimation(.easeOut(duration: 0.25)) {
-                    proxy.scrollTo(request.messageID, anchor: .center)
+                if focusRowIsVisible(reveal) {
+                    retirePendingMessageFocus(request.id)
+                    return
                 }
+                if delay == 1.0 {
+                    retirePendingMessageFocus(request.id)
+                    reportFailedFocus()
+                    return
+                }
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { proxy.scrollTo(request.messageID, anchor: .center) }
+                // A synchronous preference callback can acknowledge the exact
+                // row while scrollTo runs. Never resurrect that retired landing
+                // or overwrite a successor's measurement.
+                guard focusLandingIsCurrent(authority) else { return }
+                // Otherwise demand a fresh measurement from the resulting
+                // lazy body, not a pre-jump frame.
+                scrollTracking.reportFocusRevealFrame(nil, reveal: reveal)
+                focusGeometryRequest = UUID()
             }
         }
+    }
+
+    /// - Input: exact request handed to structural navigation.
+    /// - Output: retire only that still-unhanded request after the bounded publication window.
+    /// - What: a canceled structural body cannot reserve the focus/paging gate forever.
+    /// - Dependencies: original admitted intent, current owner and no active landing/seek.
+    private func expireUnhandedStructuralFocus(_ id: UUID) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            guard appState.messageFocusRequest?.id == id, scrollTracking.focusReveal?.request != id,
+                  scrollTracking.focusRead?.request != id else { return }
+            let stillCurrent = scrollTracking.hasFocusIntent(id, context: readingJumpContext)
+                && hasPendingFocusInCurrentChat && !chatScrollBridge.isLiveScrolling
+            retirePendingMessageFocus(id, cancelRead: true)
+            if stillCurrent { reportFailedFocus() }
+        }
+    }
+
+    /// - Input: the just-retired request failed to land in the current view.
+    /// - Output: an honest localized notice, never an assertion of missing history.
+    /// - What: a successor request must not receive its predecessor's failure.
+    /// - Dependencies: exact current pending token check.
+    private func reportFailedFocus() {
+        guard appState.messageFocusRequest == nil else { return }
+        appState.shellActionNotice = L.t("Could not reveal the requested message.")
+        appState.shellActionNoticeTone = .error
+    }
+
+    /// - Input: this panel's current pending focus request and selected chat.
+    /// - Output: whether automatic opening/paging must wait for the same request.
+    /// - What: unrelated sessions and real local input keep their existing behavior.
+    /// - Dependencies: byte-exact current session and request.
+    var hasPendingFocusInCurrentChat: Bool {
+        guard let request = appState.messageFocusRequest else { return false }
+        return messageStore.currentSessionID?.utf8.elementsEqual(request.sessionID.utf8) == true
+            && appState.selectedSession?.id.utf8.elementsEqual(request.sessionID.utf8) == true
+    }
+
+    /// - Input: active exact focus attempt and pending request.
+    /// - Output: a single geometry measurement target for the normal row renderer.
+    /// - What: assistant/tool rows are also measurable, without expanding navigator geometry.
+    /// - Dependencies: active nonce and current chat.
+    var pendingFocusGeometryTarget: ChatFocusGeometryTarget? {
+        guard hasPendingFocusInCurrentChat, let request = appState.messageFocusRequest,
+              let reveal = scrollTracking.focusReveal, reveal.request == request.id,
+              let measurement = focusGeometryRequest else { return nil }
+        return .init(nonce: reveal.id, measurement: measurement,
+                     sourceRevision: passiveStructuralRuntime.sourceRevision, messageID: request.messageID)
+    }
+
+    /// - Input: fresh preference from the actual current reader.
+    /// - Output: only the matching reveal's one current frame, or no frame.
+    /// - What: detached, ambiguous and stale preference packets cannot acknowledge focus.
+    /// - Dependencies: exact mount, nonce, message and current native reading context.
+    func reportFocusGeometry(_ frames: [ChatFocusGeometryFrame], mountID: UUID) {
+        guard scrollTracking.readingMount == mountID,
+              let reveal = scrollTracking.focusReveal, stillOwnsReadingJump(reveal.jump),
+              let target = pendingFocusGeometryTarget else { return }
+        let matches = frames.filter {
+            $0.target.nonce == target.nonce && $0.target.measurement == target.measurement
+                && $0.target.sourceRevision == target.sourceRevision
+                && $0.target.messageID.utf8.elementsEqual(target.messageID.utf8)
+        }
+        guard matches.count == 1,
+              let geometry = chatScrollBridge.readingGeometry(owner: scrollTracking, mountID: mountID),
+              geometry.document == readingJumpContext.document else {
+            scrollTracking.reportFocusRevealFrame(nil, reveal: reveal)
+            return
+        }
+        let receipt = ChatScrollTracking.FocusRevealFrame(
+            rect: matches[0].rect, measurement: target.measurement, sourceRevision: target.sourceRevision,
+            documentSize: geometry.documentSize, viewportSize: geometry.viewportSize)
+        scrollTracking.reportFocusRevealFrame(receipt, reveal: reveal)
+        // A fresh actual target can already intersect the native clip now.
+        // Waiting for a timer to revisit this receipt would reject it after
+        // LazyVStack revises unrelated estimated heights. Acknowledge only
+        // the exact original inline/structural/reading authority and current
+        // native geometry in this same non-suspending preference callback.
+        if let authority = focusLandingAuthority, authority.reveal == reveal,
+           focusLandingIsCurrent(authority), focusRowIsVisible(reveal) {
+            retirePendingMessageFocus(authority.request.id)
+        }
+    }
+
+    /// - Input: the exact original admitted UI landing.
+    /// - Output: current same request, displayed source and native reader authority.
+    /// - What: both immediate measured acknowledgement and delayed retry share this gate.
+    /// - Dependencies: byte-exact request, current scene/input, structural and inline receipts.
+    private func focusLandingIsCurrent(_ authority: FocusLandingAuthority) -> Bool {
+        let request = authority.request
+        guard focusLandingAuthority?.reveal == authority.reveal,
+              scrollTracking.focusReveal == authority.reveal,
+              let pending = appState.messageFocusRequest, pending.id == request.id,
+              pending.sessionID.utf8.elementsEqual(request.sessionID.utf8),
+              pending.messageID.utf8.elementsEqual(request.messageID.utf8),
+              hasPendingFocusInCurrentChat, stillOwnsReadingJump(authority.reveal.jump),
+              structuralNavigationStillPublished(authority.presentationTicket),
+              readingTargetIsCurrent(request.messageID, inline: authority.inlineTarget) else { return false }
+        return true
+    }
+
+    /// - Input: exact still-owned landing and its freshly reported frame.
+    /// - Output: actual positive intersection with the live native clip.
+    /// - What: a loaded row, lazy prefetch or issued proxy alone is not success.
+    /// - Dependencies: matching native document and current measured geometry.
+    private func focusRowIsVisible(_ reveal: ChatScrollTracking.FocusReveal) -> Bool {
+        guard scrollTracking.focusReveal == reveal, let receipt = scrollTracking.focusRevealFrame,
+              receipt.measurement == focusGeometryRequest,
+              receipt.sourceRevision == passiveStructuralRuntime.sourceRevision,
+              stillOwnsReadingJump(reveal.jump), let mountID = scrollTracking.readingMount,
+              let geometry = chatScrollBridge.readingGeometry(owner: scrollTracking, mountID: mountID),
+              geometry.document == readingJumpContext.document,
+              receipt.documentSize == geometry.documentSize,
+              receipt.viewportSize == geometry.viewportSize else { return false }
+        let frame = receipt.rect
+        return frame.minY.isFinite && frame.maxY.isFinite && frame.width > 0 && frame.height > 0
+            && geometry.offsetY.isFinite && geometry.viewportSize.height > 0
+            && frame.maxY > geometry.offsetY && frame.minY < geometry.offsetY + geometry.viewportSize.height
     }
 
     /// Фокус на сообщение, которого нет в ленте: лента — окно (W1), поэтому
@@ -102,7 +260,8 @@ extension ChatPanelView {
     /// - What: второй запрос, пока идёт догрузка, игнорируется.
     /// - Dependencies: `seekMessage`, `MessageFocusLogic`, `revealFocusedMessage`.
     package func loadOlderPagesForFocus(_ request: MessageFocusRequest, proxy: ScrollViewProxy) {
-        guard focusLoadingTask == nil, !messageStore.isLoadingOlder else { return }
+        guard focusLoadingTask == nil, !messageStore.isLoadingOlder,
+              appState.messageFocusRequest?.id == request.id, hasPendingFocusInCurrentChat else { return }
         releaseTailFollow()
         guard let jump = scrollTracking.beginReadingJump(context: readingJumpContext) else { return }
         let read = scrollTracking.beginFocusRead(request: request.id, jump: jump)
@@ -110,7 +269,7 @@ extension ChatPanelView {
             defer { finishPendingFocusRead(read, proxy: proxy) }
             let mayApply: @MainActor () -> Bool = {
                 !Task.isCancelled && scrollTracking.focusRead == read && stillOwnsReadingJump(jump)
-                    && appState.messageFocusRequest?.id == request.id
+                    && appState.messageFocusRequest?.id == request.id && hasPendingFocusInCurrentChat
             }
             guard mayApply() else { return }
             _ = await seekMessage(request.messageID, sessionID: request.sessionID, mayApply: mayApply)
@@ -146,6 +305,9 @@ extension ChatPanelView {
         scrollTracking.cancelReadingJump()
         guard let pending = appState.messageFocusRequest,
               messageStore.currentSessionID?.utf8.elementsEqual(pending.sessionID.utf8) == true else { return }
+        // A genuine local cancellation must not re-arm the deferred default
+        // opening jump when its token disappears before the first landing.
+        scrollTracking.pendingOpeningTail = nil
         retirePendingMessageFocus(pending.id, cancelRead: true)
     }
 
@@ -154,6 +316,14 @@ extension ChatPanelView {
     /// - What: retire the reading receipt and current request together.
     /// - Dependencies: AppState's exact request check and owned focus read.
     private func retirePendingMessageFocus(_ id: UUID, cancelRead: Bool = false) {
+        if scrollTracking.focusReveal?.request == id { focusGeometryRequest = nil }
+        if focusLandingAuthority?.request.id == id { focusLandingAuthority = nil }
+        // A failed/unhanded eager publication also retains its own lease;
+        // retire only this request, never a navigator or successor focus.
+        if let pending = passiveStructuralRuntime.pendingNavigation,
+           case .focus(let requestID) = pending.intent, requestID == id {
+            passiveStructuralRuntime.pendingNavigation = nil
+        }
         scrollTracking.retireFocusIntent(id)
         if cancelRead, scrollTracking.focusRead?.request == id { focusLoadingTask?.cancel() }
         appState.clearMessageFocus(id: id)
@@ -168,7 +338,9 @@ extension ChatPanelView {
         focusLoadingTask = nil
         guard let pending = appState.messageFocusRequest else { return }
         if pending.id == read.request {
-            retirePendingMessageFocus(read.request)
+            // The asynchronous seek can finish before the exact native row
+            // lands. Its active reveal, not this defer, consumes the request.
+            if scrollTracking.focusReveal?.request != read.request { retirePendingMessageFocus(read.request) }
         } else if scrollTracking.ownsReadingVisit(read.jump, context: readingJumpContext) {
             applyPendingMessageFocus(proxy: proxy)
         }

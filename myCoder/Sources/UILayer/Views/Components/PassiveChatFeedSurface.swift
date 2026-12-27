@@ -42,6 +42,7 @@ package enum PassiveChatFeedSurface {
         proseOpeningTicket: PassiveVisibleProseOpeningTiming.Ticket? = nil,
         lazyPrepend: (registry: PassiveLazyRowRegistry, stamp: PassiveLazyPrependStamp)? = nil,
         inline: OrdinaryInlineRows? = nil,
+        focusTarget: ChatFocusGeometryTarget? = nil,
         confirmedChatID: @escaping () -> String?,
         separator: @escaping (String) -> Separator,
         row: @escaping (Message, Int?) -> Row
@@ -66,7 +67,8 @@ package enum PassiveChatFeedSurface {
                     id: message.id,
                     isUser: message.role == .user,
                     isLatest: message.id == feed.lastMessageID,
-                    passiveAnchorStamp: frameStamp
+                    passiveAnchorStamp: frameStamp,
+                    focusTarget: focusTarget?.messageID.utf8.elementsEqual(message.id.utf8) == true ? focusTarget : nil
                 )
                 .background {
                     if let inline, let entry = inline.markers[message.id] {

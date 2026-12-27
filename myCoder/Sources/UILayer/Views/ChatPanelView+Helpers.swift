@@ -30,6 +30,33 @@ package struct ScrollToBottomButton: View {
 
 
 
+/// One measurement for a pending explicit focus, independent of the
+/// navigator's user/latest-only preference and never reused across attempts.
+package struct ChatFocusGeometryTarget: Equatable {
+    package let nonce: UUID
+    package let measurement: UUID
+    package let sourceRevision: UUID
+    package let messageID: String
+}
+
+package struct ChatFocusGeometryFrame: Equatable {
+    package let target: ChatFocusGeometryTarget
+    package let rect: CGRect
+}
+
+package struct ChatFocusGeometryFrameKey: PreferenceKey {
+    package static var defaultValue: [ChatFocusGeometryFrame] { [] }
+
+    /// - Input: frames reported by the current explicit target only.
+    /// - Output: all matching reports; ambiguous duplicates are denied by the reader.
+    /// - What: ordinary rows remain in the normal navigator preference.
+    /// - Dependencies: current landing nonce.
+    package static func reduce(value: inout [ChatFocusGeometryFrame],
+                               nextValue: () -> [ChatFocusGeometryFrame]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
 /// Reports a chat message row's frame in the chat scroll space (used to
 /// resolve the currently visible user message for the navigator).
 package struct ChatRowFrameReporter: ViewModifier {
@@ -37,13 +64,16 @@ package struct ChatRowFrameReporter: ViewModifier {
     package let isUser: Bool
     package let isLatest: Bool
     package let passiveAnchorStamp: PassiveEagerRevealAnchorController.Stamp?
+    package let focusTarget: ChatFocusGeometryTarget?
 
     package init(rowID: String, isUser: Bool, isLatest: Bool,
-                 passiveAnchorStamp: PassiveEagerRevealAnchorController.Stamp? = nil) {
+                 passiveAnchorStamp: PassiveEagerRevealAnchorController.Stamp? = nil,
+                 focusTarget: ChatFocusGeometryTarget? = nil) {
         self.rowID = rowID
         self.isUser = isUser
         self.isLatest = isLatest
         self.passiveAnchorStamp = passiveAnchorStamp
+        self.focusTarget = focusTarget
     }
 
     /// - Input: `content`.
@@ -58,7 +88,8 @@ package struct ChatRowFrameReporter: ViewModifier {
         let reports = isUser || isLatest
         content.background(
             GeometryReader { geo in
-                let frame = reports || passiveAnchorStamp != nil ? geo.frame(in: .named(ChatScrollSpace.content)) : .zero
+                let frame = reports || passiveAnchorStamp != nil || focusTarget != nil
+                    ? geo.frame(in: .named(ChatScrollSpace.content)) : .zero
                 Color.clear.preference(
                     key: ChatRowFrameKey.self,
                     // Content-relative: стабильно при скролле, меняется
@@ -73,6 +104,8 @@ package struct ChatRowFrameReporter: ViewModifier {
                         [PassiveEagerAnchorFramePacket(stamp: $0, rowID: rowID, rect: frame)]
                     } ?? []
                 )
+                .preference(key: ChatFocusGeometryFrameKey.self,
+                            value: focusTarget.map { [.init(target: $0, rect: frame)] } ?? [])
             }
         )
     }
@@ -84,9 +117,10 @@ extension View {
     /// - What: применяет `ChatRowFrameReporter`.
     /// - Dependencies: `ChatRowFrameReporter`.
     package func chatRowFrameReporter(id: String, isUser: Bool, isLatest: Bool = false,
-                                      passiveAnchorStamp: PassiveEagerRevealAnchorController.Stamp? = nil) -> some View {
+                                      passiveAnchorStamp: PassiveEagerRevealAnchorController.Stamp? = nil,
+                                      focusTarget: ChatFocusGeometryTarget? = nil) -> some View {
         modifier(ChatRowFrameReporter(rowID: id, isUser: isUser, isLatest: isLatest,
-                                      passiveAnchorStamp: passiveAnchorStamp))
+                                      passiveAnchorStamp: passiveAnchorStamp, focusTarget: focusTarget))
     }
 }
 
