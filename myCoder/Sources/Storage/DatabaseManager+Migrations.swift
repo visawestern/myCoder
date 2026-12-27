@@ -143,6 +143,8 @@ extension DatabaseManager {
         try addColumnIfMissing(table: "expected_tasks", column: "defer_trigger", definition: "TEXT", on: db)
         // v11: additive app-wide documentation catalog, initialized atomically.
         try VersionedSkillCatalogSchema.ensure(on: db)
+        // v12: separate editorial reference facts, initially empty.
+        try VersionedSkillReferenceSchema.ensure(on: db)
     }
 
     /// - Input: migration label and the same connection that will change the schema.
@@ -231,6 +233,10 @@ extension DatabaseManager {
             // Local versioned guide metadata and body storage; old chat data is untouched.
             try backupDatabaseBeforeMigrationIfPossible(label: "v11", on: db)
             try VersionedSkillCatalogSchema.ensure(on: db)
+        case 12:
+            // Separately reviewed notes, no changes to v11 guide editions or selection.
+            try backupDatabaseBeforeMigrationIfPossible(label: "v12", on: db)
+            try VersionedSkillReferenceSchema.ensure(on: db)
         default:
             break
         }
@@ -256,6 +262,7 @@ extension DatabaseManager {
     package func reset() throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         
+        try VersionedSkillReferenceSchema.dropForExplicitReset(on: db)
         try VersionedSkillCatalogSchema.dropForExplicitReset(on: db)
         // Drop all tables (включая таблицы поздних миграций — иначе reset
         // оставлял маршруты/задачи/архив от удалённых сессий, F-R5-24).

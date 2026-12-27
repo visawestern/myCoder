@@ -36,5 +36,6 @@ enum DatabaseStartupReadVerification {
         let token = "mycoderstartup" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
         _ = try db.scalar("SELECT rank FROM messages_fts WHERE messages_fts MATCH ? LIMIT 1", token)
         if schemaVersion >= 11 { try VersionedSkillCatalogSchema.verify(on: db) }
+        if schemaVersion >= 12 { try VersionedSkillReferenceSchema.verify(on: db) }
     }
 }

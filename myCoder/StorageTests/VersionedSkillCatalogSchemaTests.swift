@@ -10,7 +10,7 @@ import MyCoderStorageTestSupport
 struct VersionedSkillCatalogSchemaTests {
     private let stamp = 1_704_067_200.125
 
-    @Test("Fresh v11 persists exact editions and only current metadata in its FTS index")
+    @Test("The current schema persists v11 editions and only current metadata in its FTS index")
     func persistentEditions() throws {
         let scratch = try TestDatabaseScratch.directory("versioned-skill-schema")
         defer { TestDatabaseScratch.cleanup(scratch) }
@@ -22,7 +22,7 @@ struct VersionedSkillCatalogSchemaTests {
         let newHash = VersionedSkillCatalogIdentity.digest(newBody)
         do {
             let db = try #require(manager.db)
-            #expect(try scalar(db, "SELECT MAX(version) FROM schema_version") == 11)
+            #expect(try scalar(db, "SELECT MAX(version) FROM schema_version") == Int64(DatabaseManager.schemaVersion))
             try insertGuide(db, "guide")
             try insertBody(db, oldBody)
             try insertBody(db, newBody)
@@ -81,8 +81,9 @@ struct VersionedSkillCatalogSchemaTests {
             try manager.insertMessage(id: "message", sessionId: "chat", role: "user", content: "Saved pre-migration")
             _ = try manager.loadOrInitializeInterfaceLayout()
             previousLayout = try manager.updateInterfaceLayout(.sidebar, width: 305)
+            try VersionedSkillReferenceSchema.dropForExplicitReset(on: db)
             try VersionedSkillCatalogSchema.dropForExplicitReset(on: db)
-            try db.run("DELETE FROM schema_version WHERE version = 11")
+            try db.run("DELETE FROM schema_version WHERE version > 10")
             try db.run("INSERT INTO schema_version(version, migrated_at) VALUES (10, 1704067200)")
         }
         manager.disconnectForReset()
@@ -92,7 +93,7 @@ struct VersionedSkillCatalogSchemaTests {
         let saved = try db.scalar("SELECT content FROM messages WHERE id = 'message'") as? String
         #expect(saved == "Saved pre-migration")
         #expect(try manager.readInterfaceLayoutIfPresent() == previousLayout)
-        #expect(try scalar(db, "SELECT MAX(version) FROM schema_version") == 11)
+        #expect(try scalar(db, "SELECT MAX(version) FROM schema_version") == Int64(DatabaseManager.schemaVersion))
         #expect(try scalar(db, "SELECT COUNT(*) FROM versioned_skill_edition") == 0)
         #expect(try scalar(db, "SELECT revision FROM versioned_skill_catalog_revision") == 0)
         let backupURL = url.appendingPathExtension("pre-v11-backup")
