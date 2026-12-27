@@ -120,6 +120,26 @@ enum VersionedReviewedReferencePackApprovedDescriptors {
                    resourceName: "versioned_reviewed_reference_pack_023",
                    editionCount: 38, logicalGuideCount: 38,
                    manifestSHA256: "877c8c08d3d52cd05393b830b7c18baf62d7a3eb06ba56dca7e060314481d050",
-                   allowedLicenses: ["PostgreSQL"])
+                   allowedLicenses: ["PostgreSQL"]),
+        Descriptor(id: "reviewed-reference-pack-024",
+                   resourceName: "versioned_reviewed_reference_pack_024",
+                   editionCount: 40, logicalGuideCount: 40,
+                   manifestSHA256: "b72ab5aef0166e11ec9cfb0bedeb95f0e8b050f60c52fa96ad9e471845b99a4c",
+                   allowedLicenses: ["BSD-3-Clause", "MIT", "CC-BY-4.0", "CC0-1.0", "CC-BY-3.0"]),
+        Descriptor(id: "reviewed-reference-pack-025",
+                   resourceName: "versioned_reviewed_reference_pack_025",
+                   editionCount: 22, logicalGuideCount: 22,
+                   manifestSHA256: "278f06bc9d79381b8f192a6e9b1062fa6f22cf88009e329af34904a57bfb042a",
+                   allowedLicenses: ["LicenseRef-Matplotlib"]),
+        Descriptor(id: "reviewed-reference-pack-026",
+                   resourceName: "versioned_reviewed_reference_pack_026",
+                   editionCount: 18, logicalGuideCount: 18,
+                   manifestSHA256: "3083ad270d5cfbbc968e2a3c050db45dee46381942c528613dfd7a8e6024699e",
+                   allowedLicenses: ["CC-BY-4.0"]),
+        Descriptor(id: "reviewed-reference-pack-027",
+                   resourceName: "versioned_reviewed_reference_pack_027",
+                   editionCount: 37, logicalGuideCount: 37,
+                   manifestSHA256: "ad4a926d96b37f4ef9af1d1a0f40daa29dfcf583efb9564c36660e9a2e5de44e",
+                   allowedLicenses: ["BSD-3-Clause"])
     ]
 }

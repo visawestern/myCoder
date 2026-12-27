@@ -254,4 +254,116 @@ struct VersionedReviewedReferencePackAdditionalTests {
         #expect(anchored == 31)
     }
 
+    @Test("Defensive reference pack retains exact reviewed source and rights receipts without execution")
+    func actualDefensiveReferencePack() throws {
+        let id = "reviewed-reference-pack-024"
+        let data = try VersionedReviewedReferencePack.bundledData(packID: id)
+        #expect(VersionedSkillCatalogIdentity.digest(data)
+            == "b72ab5aef0166e11ec9cfb0bedeb95f0e8b050f60c52fa96ad9e471845b99a4c")
+        let editions = try VersionedReviewedReferencePack.decode(data, packID: id)
+        #expect(editions.count == 40 && Set(editions.map(\.guideID)).count == 40)
+        #expect(editions.filter { $0.licenseID == "BSD-3-Clause" }.count == 2)
+        #expect(editions.filter { $0.licenseID == "MIT" }.count == 6)
+        #expect(editions.filter { $0.licenseID == "CC-BY-4.0" }.count == 23)
+        #expect(editions.filter { $0.licenseID == "CC0-1.0" }.count == 4)
+        #expect(editions.filter { $0.licenseID == "CC-BY-3.0" }.count == 5)
+        let manifest = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let rows = try #require(manifest["editions"] as? [[String: Any]])
+        var anchored = 0
+        for (row, edition) in zip(rows, editions) {
+            let p = try #require(row["provenance"] as? [String: Any])
+            let path = try #require(p["path"] as? String)
+            let raw = try #require(p["licenseSHA256"] as? String)
+            let stored = p["licenseNoticeSHA256"] as? String ?? raw
+            let notice = try #require(edition.licenseNotice)
+            #expect(VersionedSkillCatalogIdentity.digest(Data(notice.utf8)) == stored)
+            if let selector = p["sourceAnchor"] as? String {
+                anchored += 1
+                #expect(edition.sourceLocator == path + "#" + selector)
+            } else {
+                #expect(edition.sourceLocator == path)
+            }
+        }
+        #expect(anchored == 39)
+    }
+
+    @Test("Matplotlib reference rights remain the actual project-specific license, not a substituted SPDX ID")
+    func actualMatplotlibPack() throws {
+        let id = "reviewed-reference-pack-025"
+        let data = try VersionedReviewedReferencePack.bundledData(packID: id)
+        #expect(VersionedSkillCatalogIdentity.digest(data)
+            == "278f06bc9d79381b8f192a6e9b1062fa6f22cf88009e329af34904a57bfb042a")
+        let editions = try VersionedReviewedReferencePack.decode(data, packID: id)
+        #expect(editions.count == 22 && Set(editions.map(\.guideID)).count == 22)
+        for edition in editions {
+            #expect(edition.licenseID == "LicenseRef-Matplotlib")
+            #expect(edition.sourceOrigin == "github:matplotlib/matplotlib")
+            let notice = try #require(edition.licenseNotice)
+            #expect(Data(notice.utf8).count == 4_830)
+            #expect(VersionedSkillCatalogIdentity.digest(Data(notice.utf8))
+                == "5a1a81ea301728c8bba2933da832c0cd62229daf20893a024ab3d53244468dbc")
+        }
+    }
+
+    @Test("Local handoff pack keeps exact original and corrected source review receipt identities")
+    func actualHandoffPack() throws {
+        let id = "reviewed-reference-pack-026"
+        let data = try VersionedReviewedReferencePack.bundledData(packID: id)
+        #expect(VersionedSkillCatalogIdentity.digest(data)
+            == "3083ad270d5cfbbc968e2a3c050db45dee46381942c528613dfd7a8e6024699e")
+        let editions = try VersionedReviewedReferencePack.decode(data, packID: id)
+        #expect(editions.count == 18 && Set(editions.map(\.guideID)).count == 18)
+        let manifest = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let rows = try #require(manifest["editions"] as? [[String: Any]])
+        var corrected = 0
+        for (row, edition) in zip(rows, editions) {
+            #expect(edition.licenseID == "CC-BY-4.0")
+            let p = try #require(row["provenance"] as? [String: Any])
+            let review = try #require(p["independentReview"] as? [String: Any])
+            let idx = try #require(review["sourceCandidateIndex"] as? Int)
+            let prior = try #require(review["sourceCandidateOriginalZeroBasedIndex"] as? Int)
+            #expect(idx == prior + 1 && idx > 0)
+            let receipt = try #require(review["independentReviewReceiptBlob"] as? String)
+            if receipt == "2b74eb6ddc7b93f2bcd2f1a59900144669e61fda" {
+                corrected += 1
+            } else {
+                #expect(receipt == "0374ac191285a9667f326cab3ad9a3a502128a34")
+            }
+            let stored = try #require(p["licenseNoticeSHA256"] as? String)
+            let notice = try #require(edition.licenseNotice)
+            #expect(VersionedSkillCatalogIdentity.digest(Data(notice.utf8)) == stored)
+            #expect(row["guidanceExcerptCandidate"] == nil)
+        }
+        #expect(corrected == 3)
+    }
+
+    @Test("Go1.24 reference pack retains full BSD notice, exact source and declared release evidence")
+    func actualGoPack() throws {
+        let id = "reviewed-reference-pack-027"
+        let data = try VersionedReviewedReferencePack.bundledData(packID: id)
+        #expect(VersionedSkillCatalogIdentity.digest(data)
+            == "ad4a926d96b37f4ef9af1d1a0f40daa29dfcf583efb9564c36660e9a2e5de44e")
+        let editions = try VersionedReviewedReferencePack.decode(data, packID: id)
+        #expect(editions.count == 37 && Set(editions.map(\.guideID)).count == 37)
+        let manifest = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let rows = try #require(manifest["editions"] as? [[String: Any]])
+        var sections = 0
+        for (row, edition) in zip(rows, editions) {
+            #expect(edition.licenseID == "BSD-3-Clause" && edition.sourceOrigin == "github:golang/go")
+            let notice = try #require(edition.licenseNotice)
+            #expect(VersionedSkillCatalogIdentity.digest(Data(notice.utf8))
+                == "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad")
+            let p = try #require(row["provenance"] as? [String: Any])
+            #expect(p["upstreamVersionDeclared"] as? String == "go1.24.0")
+            let path = try #require(p["path"] as? String)
+            if let section = p["sourceAnchor"] as? String {
+                sections += 1
+                #expect(edition.sourceLocator == path + "#" + section)
+            } else {
+                #expect(edition.sourceLocator == path)
+            }
+        }
+        #expect(sections == 15)
+    }
+
 }
