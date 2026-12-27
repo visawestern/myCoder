@@ -170,6 +170,14 @@ enum VersionedReviewedReferencePackApprovedDescriptors {
                    resourceName: "versioned_reviewed_reference_pack_033",
                    editionCount: 39, logicalGuideCount: 39,
                    manifestSHA256: "47cd597c23e700c20e3de703bf0b5b65b4977078b11f138ed3e7e5528e24fa79",
-                   allowedLicenses: ["MIT"])
+                   allowedLicenses: ["MIT"]),
+        Descriptor(id: "reviewed-reference-pack-034",
+                   resourceName: "versioned_reviewed_reference_pack_034",
+                   editionCount: 45, logicalGuideCount: 45,
+                   manifestSHA256: "e0ca587663893f389e92555044a0439c24f1bb2830445c864070344b94815f67",
+                   allowedLicenses: ["Apache-2.0"],
+                   requiredLegalArtifactIDs: ["kotlin-website-apache-2-0", "kotlinx-coroutines-apache-2-0",
+                                               "kotlinx-coroutines-apache-notice", "now-in-android-apache-2-0",
+                                               "androidx-apache-2-0"])
     ]
 }
