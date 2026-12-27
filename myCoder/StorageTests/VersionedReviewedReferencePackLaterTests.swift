@@ -61,4 +61,73 @@ struct VersionedReviewedReferencePackLaterTests {
         #expect(editions.filter { $0.sourceOrigin == "github:pypa/wheel" }.count == 3)
         #expect(editions.filter { $0.sourceOrigin == "github:pypa/flit" }.count == 2)
     }
+    @Test("Browser reference pack retains distinct attributed, root and per-file rights receipts")
+    func actualBrowserPack() throws {
+        let id = "reviewed-reference-pack-032"
+        let data = try VersionedReviewedReferencePack.bundledData(packID: id)
+        #expect(VersionedSkillCatalogIdentity.digest(data)
+            == "296140781696654bb26dae42c1c8098893cdadc593097de3984afdb0974b4ec4")
+        let editions = try VersionedReviewedReferencePack.decode(data, packID: id)
+        #expect(editions.count == 34 && Set(editions.map(\.guideID)).count == 34)
+        #expect(editions.filter { $0.licenseID == "CC-BY-4.0" }.count == 18)
+        #expect(editions.filter { $0.licenseID == "BSD-3-Clause" }.count == 9)
+        #expect(editions.filter { $0.licenseID == "MIT" }.count == 2)
+        #expect(editions.filter { $0.licenseID == "BSD-2-Clause" }.count == 5)
+        let manifest = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let rows = try #require(manifest["editions"] as? [[String: Any]])
+        var sections = 0
+        for (row, edition) in zip(rows, editions) {
+            let p = try #require(row["provenance"] as? [String: Any])
+            let notice = try #require(edition.licenseNotice)
+            let raw = try #require(p["licenseSHA256"] as? String)
+            let stored = try #require(p["licenseNoticeSHA256"] as? String)
+            #expect(VersionedSkillCatalogIdentity.digest(Data(notice.utf8)) == stored)
+            let path = try #require(p["path"] as? String)
+            if let anchor = p["sourceAnchor"] as? String {
+                sections += 1
+                #expect(edition.sourceLocator == path + "#" + anchor)
+            } else {
+                #expect(edition.sourceLocator == path)
+            }
+            if edition.licenseID == "BSD-2-Clause" {
+                #expect(edition.sourceOrigin == "github:WebKit/WebKit")
+                #expect(p["licensePath"] as? String == path)
+                #expect(p["licenseBlob"] as? String == p["sourceBlob"] as? String)
+                #expect(raw == p["sourceSHA256"] as? String)
+                #expect(raw != stored)
+                let header = try #require(p["licenseHeaderSHA256"] as? String)
+                #expect(VersionedSkillCatalogIdentity.validDigest(header))
+            }
+        }
+        #expect(sections == 26)
+    }
+
+    @Test("Tokio local-concurrency references preserve the actual separate per-crate MIT notice")
+    func actualTokioPack() throws {
+        let id = "reviewed-reference-pack-033"
+        let data = try VersionedReviewedReferencePack.bundledData(packID: id)
+        #expect(VersionedSkillCatalogIdentity.digest(data)
+            == "47cd597c23e700c20e3de703bf0b5b65b4977078b11f138ed3e7e5528e24fa79")
+        let editions = try VersionedReviewedReferencePack.decode(data, packID: id)
+        #expect(editions.count == 39 && Set(editions.map(\.guideID)).count == 39)
+        let manifest = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let rows = try #require(manifest["editions"] as? [[String: Any]])
+        var macros = 0
+        for (row, edition) in zip(rows, editions) {
+            #expect(edition.licenseID == "MIT" && edition.sourceOrigin == "github:tokio-rs/tokio")
+            let p = try #require(row["provenance"] as? [String: Any])
+            let path = try #require(p["licensePath"] as? String)
+            let notice = try #require(edition.licenseNotice)
+            let digest = VersionedSkillCatalogIdentity.digest(Data(notice.utf8))
+            if path == "tokio-macros/LICENSE" {
+                macros += 1
+                #expect(digest == "0b83dc40cba89b9922bb84b0a9c7d2768ce37c1d7e138b7424fd4549915778c9")
+            } else {
+                #expect(digest == "253cd04c6714889df2d32f3f64d669179a1c95c76ac43c40882c52eb06bc3552")
+            }
+            #expect(digest == p["licenseSHA256"] as? String)
+        }
+        #expect(macros == 1)
+    }
+
 }
