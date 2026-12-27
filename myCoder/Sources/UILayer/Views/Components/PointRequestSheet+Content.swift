@@ -11,8 +11,9 @@ extension PointRequestSheet {
             let mode = snapshot.mode == .orchestrator
                 ? AppLocalization.string(.locContextModeOrchestrator, language: language)
                 : AppLocalization.string(.locPointContext, language: language)
-            Text(verbatim: mode + " · " + stamp(snapshot.recordedAt)).foregroundStyle(.secondary)
-            Text(verbatim: PointTaskEvent.excerpt(message.content)).font(.headline)
+            Text(verbatim: mode + " · " + PointRecordedDisplay.preparationTime(snapshot.recordedAt, language: language))
+                .foregroundStyle(.secondary)
+            Text(verbatim: PointRecordedDisplay.text(message.content, language: language)).font(.headline)
             references
             Divider()
             Text(PointCopy.current.localized(language)).fontWeight(.semibold)
@@ -32,8 +33,8 @@ extension PointRequestSheet {
                     Text(status(material.status)).foregroundStyle(.secondary)
                 }
             }
-            if snapshot.omitted > 0 {
-                Text(verbatim: PointCopy.omitted.localized(language) + " · " + String(snapshot.omitted))
+            if let omissions = PointRecordedDisplay.preparationOmissions(snapshot.omitted, language: language) {
+                Text(verbatim: omissions)
             }
             Divider()
             let response = Message(id: snapshot.assistantID, role: .assistant, content: "",
@@ -217,6 +218,23 @@ extension PointRequestSheet {
 /// A final display boundary, even for restored snapshot metadata. The
 /// original request/record stays unchanged; an unsafe ID is not relabelled.
 enum PointRecordedDisplay {
+    /// - Input: the saved local preparation observation time and interface language.
+    /// - Output: explicit UTC observation label, never a dispatch timestamp.
+    /// - What: share exact stored-time rendering and preserve unknown values.
+    /// - Dependencies: PointTimeline timestamp and PointCopy.
+    static func preparationTime(_ date: Date, language: AppLanguage) -> String {
+        PointCopy.preparationTime.localized(language) + ": " + PointTimeline.timestamp(date, language: language)
+    }
+
+    /// - Input: the existing generic recorded omission count and interface language.
+    /// - Output: bounded meaning of a positive count, not a total material claim.
+    /// - What: do not infer a complete path or material inventory from this field.
+    /// - Dependencies: existing snapshot count and PointCopy.
+    static func preparationOmissions(_ count: Int, language: AppLanguage) -> String? {
+        guard count > 0 else { return nil }
+        return PointCopy.preparationOmissions.localized(language) + ": " + String(count)
+    }
+
     /// - Input: optional restored text and display language.
     /// - Output: bounded redacted excerpt or explicit unknown.
     /// - What: never show a credential-bearing line from stored metadata.

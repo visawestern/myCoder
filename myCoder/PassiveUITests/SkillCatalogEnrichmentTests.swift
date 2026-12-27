@@ -40,6 +40,48 @@ struct SkillCatalogEnrichmentTests {
         #expect(page.cards.allSatisfy { $0.guide?.stackSupport.evidence == nil })
     }
 
+    @Test("Only the actual declared version ranges are shown; none certifies compatibility")
+    func declaresLiteralStackRanges() throws {
+        let doc = try #require(SkillCatalogReferenceBundleLogic.read(AgentResourceCatalog.catalogBundle))
+        let cards = inventory(doc).page(for: .init()).cards
+        let swiftID = "manual-reference:manual-swift-architecture-planning@1.1"
+        let expected = [
+            "mcp-builder": "node>=18",
+            "remotion-video": "node>=18",
+            swiftID: "Только пример myCoder (Package.swift): swift-tools-version: 6.0; минимальная цель macOS 26.0"
+        ]
+        #expect(cards.count == 61)
+        let declared = cards.reduce(into: [String: String]()) { result, card in
+            if let range = card.guide?.stackSupport.range { result[card.id] = range }
+        }
+        #expect(declared == expected)
+        for card in cards {
+            let support = try #require(card.guide?.stackSupport)
+            #expect(support.evidence == nil)
+            for language in AppLanguage.allCases {
+                let labels = SkillCatalogEvidenceLabels.localized(language)
+                let unknown = AppLocalization.string(.locSkillCatalogNotRecorded, language: language)
+                #expect(support.lines(language: language) == [
+                    labels.range + ": " + (expected[card.id] ?? unknown), labels.unknown
+                ])
+            }
+        }
+
+        // These two ranges duplicate literal dependency declarations,
+        // not facts inferred from the guide's tags or example.
+        for id in ["mcp-builder", "remotion-video"] {
+            let source = try #require(doc.skills.first { $0.id == id })
+            #expect(source.dependencies?.contains("node>=18") == true)
+        }
+        let swift = try #require(cards.first { $0.id == swiftID })
+        #expect(swift.provenance.declaredSource?.contains("cabeb37a52abdcfe0c698e89fd20fca8b67cb999") == true)
+        let requirements = try #require(swift.provenance.declaredRequirements)
+        #expect(requirements.contains("Для примера myCoder: swift-tools-version: 6.0 (декларация Package.swift)"))
+        #expect(requirements.contains("Минимальная цель примера: macOS 26.0 (декларация Package.swift)"))
+        let prior = try #require(cards.first { $0.id == "manual-reference:manual-swift-architecture-planning@1.0" })
+        #expect(prior.manualReference?.stackSupport.range == nil)
+    }
+
     @Test("Every attached author is separately labelled from the unrecorded original author")
     func separatesAuthorScopes() throws {
         let doc = try #require(SkillCatalogReferenceBundleLogic.read(AgentResourceCatalog.catalogBundle))

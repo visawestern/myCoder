@@ -188,8 +188,10 @@ struct NativeSkillCatalogManualDisclosureTests {
                 == "Guide author: OpenAI Codex")
         #expect(origin.source.contains("skillGuides"))
         #expect(origin.review.outcome.contains("Runtime compatibility was outside this check."))
-        #expect(guide.stackSupport.range == nil && guide.stackSupport.evidence == nil)
-        #expect(guide.stackSupport.lines(language: .english).last == "Compatibility unverified")
+        #expect(guide.stackSupport.range == "node>=18" && guide.stackSupport.evidence == nil)
+        #expect(guide.stackSupport.lines(language: .english) == [
+            "Declared stack versions: node>=18", "Compatibility unverified"
+        ])
     }
 
     private struct Key: Hashable {

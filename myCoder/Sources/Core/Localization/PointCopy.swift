@@ -29,6 +29,8 @@ package enum PointCopy: CaseIterable {
     case added
     case missing
     case omitted
+    case preparationTime
+    case preparationOmissions
     case source
     case author
     case captured
@@ -133,6 +135,10 @@ package enum PointCopy: CaseIterable {
             ["No longer included", "Больше не входит", "Ya no incluido", "Écarté", "Nicht mehr enthalten", "已移除", "対象外", "제외됨", "Já não incluído", "لم يعد مدرجًا"]
         case .omitted:
             ["Omitted", "Пропущено", "Omitidos", "Omis", "Ausgelassen", "已省略", "省略", "생략됨", "Omitidos", "محذوف"]
+        case .preparationTime:
+            ["Local preparation observation (UTC)", "Записанное наблюдение локальной подготовки (UTC)", "Observación de la preparación local (UTC)", "Observation de la préparation locale (UTC)", "Beobachtung der lokalen Vorbereitung (UTC)", "本地准备观察记录（UTC）", "ローカル準備の観測時刻（UTC）", "로컬 준비 관찰 기록(UTC)", "Observação da preparação local (UTC)", "ملاحظة التحضير المحلي (UTC)"]
+        case .preparationOmissions:
+            ["Recorded omissions during preparation (not total materials)", "Пропуски, записанные при подготовке (не общее число материалов)", "Omisiones registradas en la preparación (no es el total de materiales)", "Omissions enregistrées lors de la préparation (pas le total des éléments)", "Bei der Vorbereitung erfasste Auslassungen (nicht die Gesamtzahl der Materialien)", "准备阶段记录的省略项（并非材料总数）", "準備時に記録された省略数（全資料数ではない）", "준비 중 기록된 누락 수(전체 자료 수 아님)", "Omissões registadas na preparação (não o total de materiais)", "الاستبعادات المسجلة أثناء التحضير (ليست إجمالي المواد)"]
         case .source:
             ["Source", "Источник", "Fuente", "Source", "Quelle", "来源", "出典", "출처", "Fonte", "المصدر"]
         case .author:

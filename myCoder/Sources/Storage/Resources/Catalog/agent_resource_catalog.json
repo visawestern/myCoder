@@ -1281,7 +1281,10 @@
           "Разделить точное чтение SQLite, сборку затронутой цели и фактическую отрисовку.",
           "Записать источник каждой версии и не переносить его на другой проект."
         ],
-        "example": "Для myCoder отдельно указать декларации Swift tools 6.0 и macOS 26.0 и результаты нативного теста; при отсутствии прогона результат на иной ОС неизвестен."
+        "example": "Для myCoder отдельно указать декларации Swift tools 6.0 и macOS 26.0 и результаты нативного теста; при отсутствии прогона результат на иной ОС неизвестен.",
+        "stackSupport": {
+          "range": "Только пример myCoder (Package.swift): swift-tools-version: 6.0; минимальная цель macOS 26.0"
+        }
       }
     },
     {
@@ -1564,7 +1567,10 @@
           "qualityChecks": [
             "Check the schema and expected outputs against a local test client. Keep credentials out of examples."
           ],
-          "example": "Specify a local temperature conversion tool and check Celsius, Fahrenheit and a missing unit with fixed input."
+          "example": "Specify a local temperature conversion tool and check Celsius, Fahrenheit and a missing unit with fixed input.",
+          "stackSupport": {
+            "range": "node>=18"
+          }
         }
       },
       {
@@ -2396,7 +2402,10 @@
           "qualityChecks": [
             "Verify frame count, frame rate, safe areas and the first and last rendered frames."
           ],
-          "example": "For a three-second composition at 30 fps, inspect frames 0 and 89 and confirm the export has 90 frames."
+          "example": "For a three-second composition at 30 fps, inspect frames 0 and 89 and confirm the export has 90 frames.",
+          "stackSupport": {
+            "range": "node>=18"
+          }
         }
       }
     ]

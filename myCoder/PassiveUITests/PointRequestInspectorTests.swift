@@ -38,6 +38,23 @@ struct PointRequestInspectorTests {
         #expect(PointRecordedDisplay.text("Synthetic source\npassword=fixture-only-marker\nChecked",
                                           language: .english) == "Synthetic source Checked")
         #expect(PointRecordedDisplay.text(nil, language: .english) == "Not recorded")
+        #expect(PointRecordedDisplay.text("   ", language: .english) == "Not recorded")
+        #expect(PointRecordedDisplay.text("password=fixture-only-marker", language: .english) == "Not recorded")
+    }
+
+    @Test("Preparation labels distinguish a recorded local observation and generic omissions from dispatch or a material total")
+    func preparationLabels() {
+        let date = Date(timeIntervalSinceReferenceDate: 0)
+        #expect(PointRecordedDisplay.preparationTime(date, language: .english)
+            == "Local preparation observation (UTC): 2001-01-01T00:00:00Z")
+        #expect(PointRecordedDisplay.preparationTime(Date(timeIntervalSince1970: 253_402_300_800), language: .english)
+            == "Local preparation observation (UTC): Not recorded")
+        #expect(PointRecordedDisplay.preparationOmissions(3, language: .english)
+            == "Recorded omissions during preparation (not total materials): 3")
+        #expect(PointRecordedDisplay.preparationOmissions(0, language: .english) == nil)
+        #expect(PointRecordedDisplay.preparationOmissions(-1, language: .english) == nil)
+        #expect(PointCopy.preparationOmissions.localized(.russian)
+            == "Пропуски, записанные при подготовке (не общее число материалов)")
     }
 
     @Test("A later observation never turns the statement or waiting period into verified work")
