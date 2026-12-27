@@ -18,8 +18,10 @@ extension DatabaseManager {
             }
             var receipts: [VersionedSkillImportReceipt] = []
             try connection.transaction(.immediate) {
+                var newGuideIDs = Set<Data>()
                 for edition in validated {
-                    receipts.append(try Self.importSkillEdition(on: connection, edition, date: importedAt))
+                    receipts.append(try Self.importSkillEdition(on: connection, edition, date: importedAt,
+                                                               newGuideIDs: &newGuideIDs))
                 }
                 guard preparedReceipt(for: connection) == expectedGeneration else {
                     throw VersionedSkillImportError.staleGeneration
@@ -56,12 +58,14 @@ extension DatabaseManager {
     /// - What: collisions by either source revision or guide/version fail closed; no REPLACE/UPDATE of editions.
     /// - Dependencies: exact identity queries, body deduplication, explicit head CAS.
     private static func importSkillEdition(on connection: Connection, _ edition: ValidatedSkillImportEdition,
-                                           date: Date) throws -> VersionedSkillImportReceipt {
+                                           date: Date, newGuideIDs: inout Set<Data>) throws -> VersionedSkillImportReceipt {
         let collisions = try conflictingSkillEditionIDs(connection, edition)
         let id: Int64
         let disposition: VersionedSkillImportReceipt.Disposition
         if collisions.isEmpty {
-            try ensureSkillGuide(on: connection, id: edition.input.guideID, date: date)
+            if try ensureSkillGuide(on: connection, id: edition.input.guideID, date: date) {
+                newGuideIDs.insert(Data(edition.input.guideID.utf8))
+            }
             try ensureSkillBody(on: connection, edition, allowInsert: true)
             try connection.run("""
                 INSERT INTO main.versioned_skill_edition(
@@ -82,7 +86,8 @@ extension DatabaseManager {
             disposition = .alreadyPresent
         }
         let head = try chooseSkillHead(on: connection, guideID: edition.input.guideID, editionID: id,
-                                       choice: edition.input.head)
+                                       choice: edition.input.head, disposition: disposition,
+                                       newGuide: newGuideIDs.contains(Data(edition.input.guideID.utf8)))
         return .init(editionID: id, disposition: disposition, selectedAsCurrent: head.selected, headChanged: head.changed)
     }
 
@@ -122,13 +127,14 @@ extension DatabaseManager {
     }
 
     /// - Input: exact new/existing guide key and current batch timestamp.
-    /// - Output: ensure immutable guide identity exists, retaining original creation time.
+    /// - Output: whether the immutable guide was created now, retaining original creation time otherwise.
     /// - What: never updates an existing guide or touches other tables.
     /// - Dependencies: binary key and bound INSERT.
-    private static func ensureSkillGuide(on db: Connection, id: String, date: Date) throws {
-        if try db.scalar("SELECT 1 FROM main.versioned_skill_guide WHERE guide_id=? COLLATE BINARY", id) != nil { return }
+    private static func ensureSkillGuide(on db: Connection, id: String, date: Date) throws -> Bool {
+        if try db.scalar("SELECT 1 FROM main.versioned_skill_guide WHERE guide_id=? COLLATE BINARY", id) != nil { return false }
         try db.run("INSERT INTO main.versioned_skill_guide(guide_id,created_at) VALUES (?,?)", id, date.timeIntervalSince1970)
         guard db.changes == 1 else { throw VersionedSkillImportError.writeFailed }
+        return true
     }
 
     /// - Input: validated optional body bytes and expected SHA-256.
@@ -154,12 +160,14 @@ extension DatabaseManager {
         guard db.changes == 1 else { throw VersionedSkillImportError.writeFailed }
     }
 
-    /// - Input: exact existing guide/edition and explicit head choice.
+    /// - Input: exact guide/edition, import disposition and explicit head choice.
     /// - Output: whether this edition is the selected head and whether that selection changed.
-    /// - What: keep/default never writes, ifAbsent never replaces, replacement compares current selection.
+    /// - What: keep never writes, ifAbsent never replaces, seed-only ifAbsentOnInsert
+    ///   selects only new editions in new guides, replacement compares current selection.
     /// - Dependencies: edition ownership, head triggers and the caller's transaction.
     private static func chooseSkillHead(on db: Connection, guideID: String, editionID: Int64,
-                                        choice: VersionedSkillImportHead) throws -> (selected: Bool, changed: Bool) {
+                                        choice: VersionedSkillImportHead, disposition: VersionedSkillImportReceipt.Disposition,
+                                        newGuide: Bool) throws -> (selected: Bool, changed: Bool) {
         let current = try db.scalar("SELECT edition_id FROM main.versioned_skill_head WHERE guide_id=? COLLATE BINARY",
                                     guideID) as? Int64
         if let current {
@@ -172,7 +180,8 @@ extension DatabaseManager {
         switch choice {
         case .keep:
             return (false, false)
-        case .ifAbsent:
+        case .ifAbsent, .ifAbsentOnInsert:
+            if case .ifAbsentOnInsert = choice, disposition != .inserted || !newGuide { return (false, false) }
             guard current == nil else { return (false, false) }
             try db.run("INSERT INTO main.versioned_skill_head(guide_id,edition_id) VALUES (?,?)", guideID, editionID)
         case .replace(let expected):

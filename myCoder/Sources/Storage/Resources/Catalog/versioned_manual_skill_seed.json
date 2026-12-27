@@ -1,0 +1,406 @@
+{
+  "format": "mycoder-manual-skill-seed-v1",
+  "scope": "Existing authored local manual editions only. Explicit importer invocation; no startup or automatic use. Original author and date are declared; compatibility evidence unavailable. Own local guide fields rendered as Markdown without external instructions.",
+  "canonicalRecordSerialization": "JSON sorted keys, UTF-8, ensure_ascii=false, separators comma/colon, no trailing newline; SHA-256",
+  "logicalGuideCount": 8,
+  "editionCount": 9,
+  "editions": [
+    {
+      "guideID": "manual-pwa-render-planning",
+      "versionLabel": "1.0",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/Resources/Catalog/agent_resource_catalog.json#manualReferences[id=manual-pwa-render-planning]",
+      "sourceRevision": "sha256:4692bdc007641b894553e04a0241e91bc2584b28c27b5cb46b6b71d27925db50",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "План проверки отображения JavaScript и PWA",
+      "summary": "Локальное сравнение исходного HTML и видимого DOM после JavaScript. Явные условия готовности элемента; офлайн PWA и внешние сайты не подтверждаются.",
+      "category": "Web · ручная справка",
+      "tags": [
+        "render-planning",
+        "dynamic-content",
+        "offline-verification"
+      ],
+      "stack": [
+        "javascript",
+        "pwa",
+        "html"
+      ],
+      "declaredRequirements": [
+        "HTML/JavaScript/PWA, локально предоставленная тестовая страница",
+        "Браузерный движок с отрисовкой и возможность измерить готовое визуальное состояние"
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# План проверки отображения JavaScript и PWA\n\nСначала определите, достаточно ли исходного HTML для нужного вывода или данные появляются после выполнения JavaScript. Для PWA разделите первое открытие, готовность интерфейса, загрузку данных и автономное состояние. На собственной локальной фикстуре задайте ожидаемый видимый элемент и проверяйте его в движке с отрисовкой, а не по исходной разметке. Отдельно фиксируйте холодный и повторный сценарий, версию браузера и недоступную сеть; не выдавайте результат одного за другой.\n\n## Заявленные предпосылки\n- HTML/JavaScript/PWA, локально предоставленная тестовая страница\n- Браузерный движок с отрисовкой и возможность измерить готовое визуальное состояние\n\n## Границы применения\n- Не подтверждает поддержку офлайн-режима PWA или внешних сайтов.\n- Не заменяется анализом текста исходного HTML.\n\n## Проверки качества\n- Зафиксировать момент готовности элемента и версию движка.\n- Отдельно сравнить видимое состояние и исходный документ.\n\n## Пример\nНа локальной странице JavaScript собирает маркер из частей; исходный HTML не содержит итоговую строку, а после обработки DOM она должна стать видимой.\n\n## Заявленная редакция\nАвтор: OpenAI Dot\nДата редакции: 2026-12-25\nИсточник: Новая авторская ручная справка myCoder; не исторический источник и не подтверждённая внешняя методика.\n\n## Записанное наблюдение (не доказательство совместимости)\nДата: 2026-12-26\nИсточник: visawestern/myCoder @ 9a16295db5c1d6358ffe16d50cd1940bf48f2031 · NativeOfflineSkillGuideRenderingTests.staticAndRenderedExamples\nРезультат: На синтетической странице без внешней сети итоговой строки не было в исходнике. Нативный WebKit подтвердил её видимый текст и положительный размер DOM-элемента после JavaScript.\n",
+        "expectedSHA256": "50785a7b99a7a2c074354f451bc23c5602b4d3a40cc411c7c2caaacb0a6ae8ad"
+      },
+      "head": "ifAbsent",
+      "provenance": {
+        "catalogCommit": "92411d24d2cab55c993a543f81444ccae792320e",
+        "catalogBlob": "42cd4e7497b54be9bfd2db671930ffa3611d652b",
+        "canonicalRecordSHA256": "4692bdc007641b894553e04a0241e91bc2584b28c27b5cb46b6b71d27925db50",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "declaredEditedAt": "2026-12-25",
+        "originalSource": "Новая авторская ручная справка myCoder; не исторический источник и не подтверждённая внешняя методика.",
+        "compatibilityEvidence": null
+      }
+    },
+    {
+      "guideID": "manual-3d-model-workflow",
+      "versionLabel": "1.0",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/Resources/Catalog/agent_resource_catalog.json#manualReferences[id=manual-3d-model-workflow]",
+      "sourceRevision": "sha256:268be0bd5f974315f9c53aa387b07973819b8c872c9e4f88ffe85e031fef084f",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "План производства 3D-модели",
+      "summary": "План локального экспорта и повторного импорта 3D-модели: размеры, оси, материалы, нормали и контроль отсутствующих текстур.",
+      "category": "3D · ручная справка",
+      "tags": [
+        "3d-model",
+        "asset-planning",
+        "geometry-verification"
+      ],
+      "stack": [
+        "3d",
+        "gltf"
+      ],
+      "declaredRequirements": [
+        "Редактор 3D-геометрии и независимая возможность повторного открытия экспортированного файла",
+        "Исходные требования к масштабу, формату и материалам"
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# План производства 3D-модели\n\nДо разработки согласуйте назначение модели, масштаб, оси, целевое число полигонов и форматы экспорта. Разделите форму, топологию, UV-развёртку, материалы и, если требуется, скелет. Проверяйте итоговый файл повторным импортом в чистую сцену и осмотром всех ракурсов: единицы, нормали, материалы и отсутствующие текстуры. Для статичной модели не требуйте видеоролик вместо пригодного многократно используемого ресурса.\n\n## Заявленные предпосылки\n- Редактор 3D-геометрии и независимая возможность повторного открытия экспортированного файла\n- Исходные требования к масштабу, формату и материалам\n\n## Границы применения\n- Статическая модель не подтверждает готовность анимации или видеоролика.\n\n## Проверки качества\n- После повторного импорта сверить масштаб, оси, материалы и отсутствующие текстуры.\n- Осмотреть модель с разных ракурсов на нормали и артефакты.\n\n## Пример\nЭкспортировать один условный стул и повторно открыть его в чистой сцене. Проверить высоту, направление осей и соответствие материалов ожидаемым.\n\n## Заявленная редакция\nАвтор: OpenAI Dot\nДата редакции: 2026-12-25\nИсточник: Новая авторская ручная справка myCoder; не исторический источник и не подтверждённая внешняя методика.\n",
+        "expectedSHA256": "0ac1f13c9dbe6d43571c17f27792563b7c49d7a374413aafa9f5f5acf48c03e5"
+      },
+      "head": "ifAbsent",
+      "provenance": {
+        "catalogCommit": "92411d24d2cab55c993a543f81444ccae792320e",
+        "catalogBlob": "42cd4e7497b54be9bfd2db671930ffa3611d652b",
+        "canonicalRecordSHA256": "268be0bd5f974315f9c53aa387b07973819b8c872c9e4f88ffe85e031fef084f",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "declaredEditedAt": "2026-12-25",
+        "originalSource": "Новая авторская ручная справка myCoder; не исторический источник и не подтверждённая внешняя методика.",
+        "compatibilityEvidence": null
+      }
+    },
+    {
+      "guideID": "manual-3d-video-workflow",
+      "versionLabel": "1.0",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/Resources/Catalog/agent_resource_catalog.json#manualReferences[id=manual-3d-video-workflow]",
+      "sourceRevision": "sha256:3772b8477b1ae9b519dc2689117beed6cb9733f20a070dbce40dd699e5969611",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "План производства 3D-видео и анимации",
+      "summary": "План синтетического короткого 3D-ролика: два участка раскадровки, граничные кадры, движение, длительность, частота и разрешение.",
+      "category": "3D · ручная справка",
+      "tags": [
+        "3d-video",
+        "scene-planning",
+        "timing-verification"
+      ],
+      "stack": [
+        "3d",
+        "animation",
+        "video"
+      ],
+      "declaredRequirements": [
+        "3D-сцена или предоставленные модели, раскадровка и заданные параметры кадра",
+        "Средство просмотра готового видео и покадрового результата"
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# План производства 3D-видео и анимации\n\nНачните с длительности, частоты кадров, разрешения, сценария и раскадровки. Разделите повторно используемые модели и окружение, постановку сцен, анимацию, камеру и свет. Сначала проверьте короткие участки с переходами и взаимодействием объектов, затем полный экспорт. Сопоставьте ожидаемую длительность, движение, склейки и готовые кадры; отдельно зафиксируйте качество и скорость. Подтверждённый экспорт модели сам по себе не является готовым видеороликом.\n\n## Заявленные предпосылки\n- 3D-сцена или предоставленные модели, раскадровка и заданные параметры кадра\n- Средство просмотра готового видео и покадрового результата\n\n## Границы применения\n- Экспорт геометрии не подтверждает качество движения или готовность ролика.\n\n## Проверки качества\n- Проверить граничные кадры перехода и фактическое взаимодействие объектов.\n- После полного экспорта сверить длительность, частоту кадров и разрешение.\n\n## Пример\nСначала подготовить короткий переход из двух синтетических сцен. Проверить по кадрам, что движение и склейка совпадают с раскадровкой.\n\n## Заявленная редакция\nАвтор: OpenAI Dot\nДата редакции: 2026-12-25\nИсточник: Новая авторская ручная справка myCoder; не исторический источник и не подтверждённая внешняя методика.\n",
+        "expectedSHA256": "c6e9245699636a3a2182e79077742a625d3bbdf9886a708606b5da8840a5d167"
+      },
+      "head": "ifAbsent",
+      "provenance": {
+        "catalogCommit": "92411d24d2cab55c993a543f81444ccae792320e",
+        "catalogBlob": "42cd4e7497b54be9bfd2db671930ffa3611d652b",
+        "canonicalRecordSHA256": "3772b8477b1ae9b519dc2689117beed6cb9733f20a070dbce40dd699e5969611",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "declaredEditedAt": "2026-12-25",
+        "originalSource": "Новая авторская ручная справка myCoder; не исторический источник и не подтверждённая внешняя методика.",
+        "compatibilityEvidence": null
+      }
+    },
+    {
+      "guideID": "manual-swift-architecture-planning",
+      "versionLabel": "1.0",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/Resources/Catalog/agent_resource_catalog.json#manualReferences[id=manual-swift-architecture-planning]",
+      "sourceRevision": "sha256:5b48be76db95279d0624d71e273a7086ecc5dac2f832d00ce13a5e851b3ab605",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Проектирование приложения Swift и SwiftPM",
+      "summary": "План модулей Swift/SwiftPM и раздельной проверки контракта SQLite, владения состоянием и нативного интерфейса.",
+      "category": "Architecture · ручная справка",
+      "tags": [
+        "project-planning",
+        "architecture",
+        "module-testing"
+      ],
+      "stack": [
+        "swift",
+        "swiftpm",
+        "macos",
+        "sqlite"
+      ],
+      "declaredRequirements": [
+        "Исходный проект Swift/SwiftPM и его фактический граф целей",
+        "Локально предоставленная фикстура SQLite, если изменяется хранение",
+        "Для нативной приёмки — подходящая версия macOS"
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Проектирование приложения Swift и SwiftPM\n\nДо правок постройте граф целей SwiftPM и границы Core, хранения, сервисов и UI. Выделите владельца изменяемого состояния и точную зависимость окна; интерфейс не должен случайно выбирать глобальную базу взамен переданной. Для сценариев SQLite зафиксируйте схему, принадлежность данных, отказ и восстановление. План тестирования разделяет целевой модуль, связанные зависимости и настоящее окно AppKit/SwiftUI; успешная компиляция не подтверждает отрисовку.\n\n## Заявленные предпосылки\n- Исходный проект Swift/SwiftPM и его фактический граф целей\n- Локально предоставленная фикстура SQLite, если изменяется хранение\n- Для нативной приёмки — подходящая версия macOS\n\n## Границы применения\n- Успех сборки не подтверждает отрисовку или готовность нативного окна.\n\n## Проверки качества\n- Зафиксировать направление зависимостей и владельца изменяемого состояния.\n- Проверять контракт хранилища на отдельной синтетической SQLite.\n\n## Пример\nВ примере окна A и B передать разные тестовые хранилища, проверить что запрос окна B не читает данные окна A, затем отдельно проверить нативный UI.\n\n## Заявленная редакция\nАвтор: OpenAI Dot\nДата редакции: 2026-12-25\nИсточник: Новая справка, основана на структуре visawestern/myCoder @ d396e3b2 (Package.swift; docs/CODING_STANDARDS.md). Не независимое подтверждение совместимости.\n",
+        "expectedSHA256": "42de45b52d82c057b69a56dadf540ce3edae8b1cdef3ed7d474a906371a2a947"
+      },
+      "head": "keep",
+      "provenance": {
+        "catalogCommit": "92411d24d2cab55c993a543f81444ccae792320e",
+        "catalogBlob": "42cd4e7497b54be9bfd2db671930ffa3611d652b",
+        "canonicalRecordSHA256": "5b48be76db95279d0624d71e273a7086ecc5dac2f832d00ce13a5e851b3ab605",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "declaredEditedAt": "2026-12-25",
+        "originalSource": "Новая справка, основана на структуре visawestern/myCoder @ d396e3b2 (Package.swift; docs/CODING_STANDARDS.md). Не независимое подтверждение совместимости.",
+        "compatibilityEvidence": null
+      }
+    },
+    {
+      "guideID": "manual-rust-architecture-planning",
+      "versionLabel": "1.0",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/Resources/Catalog/agent_resource_catalog.json#manualReferences[id=manual-rust-architecture-planning]",
+      "sourceRevision": "sha256:30acebfb985886f6d46157f41841b5b2712947b473223424d1fe0f80a93b57fc",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Проектирование модульного проекта Rust и Cargo",
+      "summary": "План Rust workspace: границы crates, владельцы конкурентных операций, локальные типовые входы, отказ и отмена.",
+      "category": "Architecture · ручная справка",
+      "tags": [
+        "project-planning",
+        "architecture",
+        "module-testing"
+      ],
+      "stack": [
+        "rust",
+        "cargo"
+      ],
+      "declaredRequirements": [
+        "Исходный Cargo workspace и целевые платформы",
+        "Явные модульные контракты и синтетические контрольные данные"
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Проектирование модульного проекта Rust и Cargo\n\nНачните с инвентаризации crates, публичных типов и потоков данных. Разведите платформенные адаптеры, доменную логику и сохранение данных; для каждой ошибки и конкурентной операции укажите владельца, срок жизни и границы отмены. Сначала уточните контракт одного модуля и его тестовые фикстуры, затем совместимость соседних crates. Если используется многопоточность, измеряйте фактическое выполнение при заданном числе потоков и не переносите вывод замера на неизмеренные нагрузки.\n\n## Заявленные предпосылки\n- Исходный Cargo workspace и целевые платформы\n- Явные модульные контракты и синтетические контрольные данные\n\n## Границы применения\n- Замер одного числа потоков не доказывает скорость при другой нагрузке.\n\n## Проверки качества\n- Выделить публичный контракт и владельца каждой конкурентной операции.\n- Отдельно проверить отказ, отмену и пропуск неподходящих данных.\n\n## Пример\nДля условных crates core, storage и cli сначала подтвердить разбор примера в core, затем ошибку записи в изолированном storage и отдельно поведение cli.\n\n## Заявленная редакция\nАвтор: OpenAI Dot\nДата редакции: 2026-12-25\nИсточник: Новая авторская ручная справка myCoder; не исторический источник и не подтверждённая внешняя методика.\n",
+        "expectedSHA256": "73f09512e8ef74ab551dbb1cb5f7a4637b059146c68af138048bc80224c2b7fc"
+      },
+      "head": "ifAbsent",
+      "provenance": {
+        "catalogCommit": "92411d24d2cab55c993a543f81444ccae792320e",
+        "catalogBlob": "42cd4e7497b54be9bfd2db671930ffa3611d652b",
+        "canonicalRecordSHA256": "30acebfb985886f6d46157f41841b5b2712947b473223424d1fe0f80a93b57fc",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "declaredEditedAt": "2026-12-25",
+        "originalSource": "Новая авторская ручная справка myCoder; не исторический источник и не подтверждённая внешняя методика.",
+        "compatibilityEvidence": null
+      }
+    },
+    {
+      "guideID": "manual-react-architecture-planning",
+      "versionLabel": "1.0",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/Resources/Catalog/agent_resource_catalog.json#manualReferences[id=manual-react-architecture-planning]",
+      "sourceRevision": "sha256:812fb7cceb475be0528bdc81cfeef66f4ed4a57a77db7746db2eb21d9580c767",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Проектирование проекта React и TypeScript",
+      "summary": "План React/TypeScript компонента: слои, состояния загрузки/пустого результата/успеха/ошибки, отдельная проверка видимого результата.",
+      "category": "Architecture · ручная справка",
+      "tags": [
+        "project-planning",
+        "architecture",
+        "component-testing"
+      ],
+      "stack": [
+        "react",
+        "typescript"
+      ],
+      "declaredRequirements": [
+        "Исходный React/TypeScript проект и его реальная конфигурация",
+        "Предоставленные синтетические ответы для изолированной проверки"
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Проектирование проекта React и TypeScript\n\nОпишите маршруты, границы компонентов, владельца состояния и видимую реакцию на загрузку, отказ и смену данных. Отдельно определите типы входных данных, слой адаптеров и поведение компонентов без внешнего сервиса. Проверьте локальную фикстуру на уровне логики, смонтированного компонента и пользовательского сценария. Замер отдельного преобразования не является временем готовности страницы; сравнивайте одинаковое содержание и повторное обращение.\n\n## Заявленные предпосылки\n- Исходный React/TypeScript проект и его реальная конфигурация\n- Предоставленные синтетические ответы для изолированной проверки\n\n## Границы применения\n- Микрозамер преобразования данных не равен времени готовности страницы.\n\n## Проверки качества\n- Различать загрузку, пустой результат, успех и отказ на одной синтетической фикстуре.\n- Отдельно сверить локальную логику и видимое состояние компонента.\n\n## Пример\nУсловный список сначала показывает загрузку, затем ровно две тестовые карточки; при отказе вместо старых карточек показывается предусмотренное состояние ошибки.\n\n## Заявленная редакция\nАвтор: OpenAI Dot\nДата редакции: 2026-12-25\nИсточник: Новая авторская ручная справка myCoder; не исторический источник и не подтверждённая внешняя методика.\n",
+        "expectedSHA256": "31c48ea51686632bdfd01e292a7fedb9f12fa59e2a19064ae8d51ad9a5c35e22"
+      },
+      "head": "ifAbsent",
+      "provenance": {
+        "catalogCommit": "92411d24d2cab55c993a543f81444ccae792320e",
+        "catalogBlob": "42cd4e7497b54be9bfd2db671930ffa3611d652b",
+        "canonicalRecordSHA256": "812fb7cceb475be0528bdc81cfeef66f4ed4a57a77db7746db2eb21d9580c767",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "declaredEditedAt": "2026-12-25",
+        "originalSource": "Новая авторская ручная справка myCoder; не исторический источник и не подтверждённая внешняя методика.",
+        "compatibilityEvidence": null
+      }
+    },
+    {
+      "guideID": "manual-static-html-source-reading",
+      "versionLabel": "1.0",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/Resources/Catalog/agent_resource_catalog.json#manualReferences[id=manual-static-html-source-reading]",
+      "sourceRevision": "sha256:b88c8d200f3135235ebbc02a147e4da3ab27729ac8647423e024f72748a91944",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "План проверки исходного статического HTML",
+      "summary": "Чтение локального исходного HTML без выполнения JS. Разделение присутствующих в исходнике и реально видимых элементов.",
+      "category": "Web · ручная справка",
+      "tags": [
+        "source-reading",
+        "static-content",
+        "structure-verification"
+      ],
+      "stack": [
+        "html",
+        "static-html"
+      ],
+      "declaredRequirements": [
+        "Пользователем предоставленный HTML-документ или локальная тестовая фикстура без выполнения сценариев",
+        "Ожидаемая структура и значения для ручной проверки исходника"
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# План проверки исходного статического HTML\n\nПодходит, когда нужна информация, уже присутствующая в предоставленном исходном HTML без выполнения JavaScript. До проверки согласуйте точный ожидаемый элемент, заголовок, текст или структуру документа и используйте отдельную локальную контрольную страницу. Различайте содержимое самой разметки, скрытые элементы и текст, видимый после отрисовки; наличие слова в исходнике ещё не доказывает его видимость. Зафиксируйте, что действительно присутствует в исходном документе и чего не найдено. Если сведения появляются только после отрисовки JavaScript или зависят от состояния PWA, исходник недостаточен: для отдельной проверки используйте руководство по отображению JavaScript/PWA. Отсутствующее содержание и недоступные сведения остаются неизвестными.\n\n## Заявленные предпосылки\n- Пользователем предоставленный HTML-документ или локальная тестовая фикстура без выполнения сценариев\n- Ожидаемая структура и значения для ручной проверки исходника\n\n## Границы применения\n- Присутствие текста в исходнике не доказывает видимость.\n- Для данных после JavaScript или состояния PWA исходника недостаточно.\n\n## Проверки качества\n- Сверить ожидаемый текст и элемент, не запуская сценарии в самом чтении исходника.\n- Не приписывать отсутствие в исходнике всему видимому интерфейсу.\n\n## Пример\nНа странице с обычным абзацем и элементом hidden найти в исходнике обе строки, но не утверждать, что обе отображаются.\n\n## Заявленная редакция\nАвтор: OpenAI Dot\nДата редакции: 2026-12-26\nИсточник: Новая авторская ручная справка myCoder; не исторический источник и не подтверждённая внешняя методика.\n\n## Записанное наблюдение (не доказательство совместимости)\nДата: 2026-12-26\nИсточник: visawestern/myCoder @ 9a16295db5c1d6358ffe16d50cd1940bf48f2031 · NativeOfflineSkillGuideRenderingTests.staticAndRenderedExamples\nРезультат: На локальной статической странице видимый и скрытый маркеры были в исходнике; нативный WebKit подтвердил видимость первого и отсутствие второго в видимом тексте.\n",
+        "expectedSHA256": "c8da3529dd76305b02fa0979396ad9ee7d00a1b7a78364bec20c5c8814388a77"
+      },
+      "head": "ifAbsent",
+      "provenance": {
+        "catalogCommit": "92411d24d2cab55c993a543f81444ccae792320e",
+        "catalogBlob": "42cd4e7497b54be9bfd2db671930ffa3611d652b",
+        "canonicalRecordSHA256": "b88c8d200f3135235ebbc02a147e4da3ab27729ac8647423e024f72748a91944",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "declaredEditedAt": "2026-12-26",
+        "originalSource": "Новая авторская ручная справка myCoder; не исторический источник и не подтверждённая внешняя методика.",
+        "compatibilityEvidence": null
+      }
+    },
+    {
+      "guideID": "manual-swift-architecture-planning",
+      "versionLabel": "1.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/Resources/Catalog/agent_resource_catalog.json#manualReferences[id=manual-swift-architecture-planning]",
+      "sourceRevision": "sha256:7305a03c3ba979ec1df544b4a09fd9cfccceb6f2941462fbe757e132700b827c",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Проектирование приложения Swift и SwiftPM: декларации и границы проверки",
+      "summary": "План Swift 6/macOS 26 для примера myCoder с точным манифестом, отдельными SQLite, модульной сборкой и нативной приёмкой; диапазон не подтверждён.",
+      "category": "Architecture · ручная справка",
+      "tags": [
+        "project-planning",
+        "architecture",
+        "module-testing"
+      ],
+      "stack": [
+        "swift",
+        "swiftpm",
+        "macos",
+        "sqlite"
+      ],
+      "declaredRequirements": [
+        "Для примера myCoder: swift-tools-version: 6.0 (декларация Package.swift)",
+        "Минимальная цель примера: macOS 26.0 (декларация Package.swift)",
+        "Для изменения хранения — локальная синтетическая SQLite и точный контракт модуля"
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Проектирование приложения Swift и SwiftPM: декларации и границы проверки\n\nПрочитайте фактический Package.swift. В myCoder объявлены swift-tools-version: 6.0 и минимальная цель macOS 26.0, но это не матрица реально проверенных компиляторов и ОС. Зафиксируйте граф целей MyCoderCore, MyCoderStorage, MyCoderServices и MyCoderUI, владельца состояния и путь данных. Изменение чтения SQLite проверяется в MyCoderStorage на локальной синтетической базе; изменение интерфейса требует отдельного подтверждения MyCoderUI и фактического нативного представления, если заявлена отрисовка. Успех сборки не равен успеху окна. У другого проекта свои версии из манифеста.\n\n## Заявленные предпосылки\n- Для примера myCoder: swift-tools-version: 6.0 (декларация Package.swift)\n- Минимальная цель примера: macOS 26.0 (декларация Package.swift)\n- Для изменения хранения — локальная синтетическая SQLite и точный контракт модуля\n\n## Границы применения\n- swift-tools-version и минимальная цель ОС в манифесте не подтверждают матрицу совместимости.\n\n## Проверки качества\n- Разделить точное чтение SQLite, сборку затронутой цели и фактическую отрисовку.\n- Записать источник каждой версии и не переносить его на другой проект.\n\n## Пример\nДля myCoder отдельно указать декларации Swift tools 6.0 и macOS 26.0 и результаты нативного теста; при отсутствии прогона результат на иной ОС неизвестен.\n\n## Заявленная редакция\nАвтор: OpenAI Dot\nДата редакции: 2026-12-26\nИсточник: Новая авторская редакция на основе visawestern/myCoder @ d396e3b2194e1d3391a0cd7f428eccb55b06e33f, Package.swift (blob cabeb37a52abdcfe0c698e89fd20fca8b67cb999). Декларации проекта, не независимая проверка совместимости.\n\n## Декларация стека (не доказанная совместимость)\nТолько пример myCoder (Package.swift): swift-tools-version: 6.0; минимальная цель macOS 26.0\n",
+        "expectedSHA256": "1374fb3fef356f0d0502f867961b4a5b5871172243e43d8a3bc1863cf5ffc331"
+      },
+      "head": "ifAbsent",
+      "provenance": {
+        "catalogCommit": "92411d24d2cab55c993a543f81444ccae792320e",
+        "catalogBlob": "42cd4e7497b54be9bfd2db671930ffa3611d652b",
+        "canonicalRecordSHA256": "7305a03c3ba979ec1df544b4a09fd9cfccceb6f2941462fbe757e132700b827c",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "declaredEditedAt": "2026-12-26",
+        "originalSource": "Новая авторская редакция на основе visawestern/myCoder @ d396e3b2194e1d3391a0cd7f428eccb55b06e33f, Package.swift (blob cabeb37a52abdcfe0c698e89fd20fca8b67cb999). Декларации проекта, не независимая проверка совместимости.",
+        "compatibilityEvidence": null
+      }
+    },
+    {
+      "guideID": "manual-swiftui-macos-line-wrapping",
+      "versionLabel": "1.0",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "myCoder/Sources/Storage/Resources/Catalog/agent_resource_catalog.json#manualReferences[id=manual-swiftui-macos-line-wrapping]",
+      "sourceRevision": "sha256:4e4387ca98910b3f8f65792af54232cdda3e787b387266f64b58b684d6c55c2c",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Dot",
+      "name": "Длинные строки в SwiftUI/macOS: перенос и проверка геометрии",
+      "summary": "Проверка длинной строки метаданных SwiftUI при ширинах 280 и 620 pt, с восстановлением исходной геометрии. Не доказательство глифов или всех ОС.",
+      "category": "UI · ручная справка",
+      "tags": [
+        "line-wrapping",
+        "layout-verification",
+        "metadata-rendering"
+      ],
+      "stack": [
+        "swiftui",
+        "macos",
+        "swift"
+      ],
+      "declaredRequirements": [
+        "SwiftUI/macOS и подходящий нативный тестовый хост",
+        "Контрольные короткие и длинные строки, фиксированные ширины 280 и 620 pt для примера myCoder",
+        "Отдельная проверка точного текста и измеряемой геометрии, включая возврат исходного размера"
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Длинные строки в SwiftUI/macOS: перенос и проверка геометрии\n\nДля длинной подписи сохраняйте буквальный текст и отдельно проверяйте перенос. В карточке myCoder применяется Text(verbatim:) и .fixedSize(horizontal: false, vertical: true) для метаданных: фиксируйте доступную ширину, а высоте разрешайте расти. Не подменяйте полное значение обрезанным однострочным текстом. В нативной фикстуре myCoder при 280 и 620 pt независимо меняют длину версии, источника и требований. Сверяют рост высоты с короткой строкой, уменьшение на широкой карточке и восстановление геометрии после возврата. Сравнивайте точную строку отдельно: измерение высоты не доказывает каждый глиф, системную доступность или совместимость всех ОС.\n\n## Заявленные предпосылки\n- SwiftUI/macOS и подходящий нативный тестовый хост\n- Контрольные короткие и длинные строки, фиксированные ширины 280 и 620 pt для примера myCoder\n- Отдельная проверка точного текста и измеряемой геометрии, включая возврат исходного размера\n\n## Границы применения\n- Измерение высоты не доказывает точное совпадение глифов, системную доступность или совместимость на всех ОС.\n\n## Проверки качества\n- Сравнить короткую и длинную строку при одинаковой ширине.\n- После смены ширины проверить восстановление исходной геометрии.\n\n## Пример\nВ нативной фикстуре myCoder сопоставить карточки шириной 280 и 620 pt с одним и тем же буквальным значением версии, источника и требований.\n\n## Заявленная редакция\nАвтор: OpenAI Dot\nДата редакции: 2026-12-26\nИсточник: Новая авторская справка: visawestern/myCoder @ e885a33f24017fb35058f6dc14bfe69ef88cda43; SkillCatalogReferenceCardContent.swift (blob de4417d2e27248dd7c3242f45560600f5f9770fe), NativeSkillCatalogMetadataLayoutTests.swift (blob 22d237b244ca506b6c1c049a374a9e278d48ce49). Геометрия локальной фикстуры, не общая совместимость ОС.\n\n## Записанное наблюдение (не доказательство совместимости)\nДата: 2026-12-25\nИсточник: visawestern/myCoder @ e885a33f24017fb35058f6dc14bfe69ef88cda43 · NativeSkillCatalogMetadataLayoutTests\nРезультат: Локальная нативная проверка показала изменение высоты длинной карточки при переносе и восстановление после возвращения исходной ширины.\n",
+        "expectedSHA256": "afbbcf367b5edcb4ca7d819d5b6409e2a9e6417bc5d8ac6890b106a94bffc622"
+      },
+      "head": "ifAbsent",
+      "provenance": {
+        "catalogCommit": "92411d24d2cab55c993a543f81444ccae792320e",
+        "catalogBlob": "42cd4e7497b54be9bfd2db671930ffa3611d652b",
+        "canonicalRecordSHA256": "4e4387ca98910b3f8f65792af54232cdda3e787b387266f64b58b684d6c55c2c",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "declaredEditedAt": "2026-12-26",
+        "originalSource": "Новая авторская справка: visawestern/myCoder @ e885a33f24017fb35058f6dc14bfe69ef88cda43; SkillCatalogReferenceCardContent.swift (blob de4417d2e27248dd7c3242f45560600f5f9770fe), NativeSkillCatalogMetadataLayoutTests.swift (blob 22d237b244ca506b6c1c049a374a9e278d48ce49). Геометрия локальной фикстуры, не общая совместимость ОС.",
+        "compatibilityEvidence": null
+      }
+    }
+  ]
+}

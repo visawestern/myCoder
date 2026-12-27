@@ -12,6 +12,9 @@ package enum VersionedSkillImportContent: Sendable {
 package enum VersionedSkillImportHead: Sendable {
     case keep
     case ifAbsent
+    /// For the reviewed built-in seed only: select a new edition of a guide created
+    /// in this batch, never restore an existing guide's previously cleared head.
+    case ifAbsentOnInsert
     case replace(expectedEditionID: Int64)
 }
 
@@ -170,7 +173,7 @@ struct ValidatedSkillImportEdition {
             && (input.licenseNotice.map { Identity.validText($0, maxBytes: Limits.licenseNoticeBytes) } ?? true)
             && Identity.validText(input.name, maxBytes: Limits.nameBytes)
             && Identity.validText(input.summary, maxBytes: Limits.summaryBytes)
-            && Identity.validText(input.category, maxBytes: Limits.identityBytes)
+            && Identity.validIdentifier(input.category, maxBytes: Limits.identityBytes)
             && (input.authorDeclared.map { Identity.validText($0, maxBytes: Limits.identityBytes) } ?? true)
     }
 

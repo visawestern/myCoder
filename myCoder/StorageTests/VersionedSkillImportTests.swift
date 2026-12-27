@@ -51,6 +51,33 @@ struct VersionedSkillImportTests {
         #expect(try count(connection, "SELECT COUNT(*) FROM versioned_skill_verification") == 0)
     }
 
+    @Test("Seed-only duplicate import never restores cleared selection; explicit manual ifAbsent remains available")
+    func seedHeadChoiceDoesNotReselectClearedDuplicate() throws {
+        let db = DatabaseManager.createInMemory()
+        let generation = try #require(db.startupReadReceipt)
+        let connection = try #require(db.db)
+        let seed = edition(version: "1.0", sourceRevision: "rev-1", name: "Seed", head: .ifAbsentOnInsert)
+        let first = try #require(try db.importReviewedSkillEditions([seed], expectedGeneration: generation).first)
+        #expect(first.disposition == .inserted && first.headChanged)
+        try connection.run("DELETE FROM versioned_skill_head WHERE guide_id=?", "guide")
+        let afterClear = try revision(connection)
+        let changed = connection.totalChanges
+        let duplicate = try #require(try db.importReviewedSkillEditions([seed], expectedGeneration: generation).first)
+        #expect(duplicate.disposition == .alreadyPresent && !duplicate.selectedAsCurrent && !duplicate.headChanged)
+        #expect(connection.totalChanges == changed)
+        #expect(try revision(connection) == afterClear)
+        #expect(try count(connection, "SELECT COUNT(*) FROM versioned_skill_head") == 0)
+        let later = edition(version: "2.0", sourceRevision: "rev-2", name: "Later seed", head: .ifAbsentOnInsert)
+        let importedLater = try #require(try db.importReviewedSkillEditions([later], expectedGeneration: generation).first)
+        #expect(importedLater.disposition == .inserted && !importedLater.selectedAsCurrent && !importedLater.headChanged)
+        #expect(try count(connection, "SELECT COUNT(*) FROM versioned_skill_edition") == 2)
+        #expect(try count(connection, "SELECT COUNT(*) FROM versioned_skill_head") == 0)
+        let explicit = edition(version: "1.0", sourceRevision: "rev-1", name: "Seed", head: .ifAbsent)
+        let manual = try #require(try db.importReviewedSkillEditions([explicit], expectedGeneration: generation).first)
+        #expect(manual.disposition == .alreadyPresent && manual.selectedAsCurrent && manual.headChanged)
+        #expect(try connection.scalar("SELECT edition_id FROM versioned_skill_head") as? Int64 == first.editionID)
+    }
+
     @Test("Conflicting source or version and stale head selection roll back the entire batch")
     func conflictsRollbackWithoutReplacing() throws {
         let db = DatabaseManager.createInMemory()
@@ -124,7 +151,9 @@ struct VersionedSkillImportTests {
             edition(version: "1.0", sourceLocator: "https://example.invalid/guide?sample=placeholder",
                     sourceRevision: "rev-1", name: "Locator query"),
             edition(version: "1.0", sourceLocator: "https://example.invalid/guide#placeholder",
-                    sourceRevision: "rev-1", name: "Locator fragment")
+                    sourceRevision: "rev-1", name: "Locator fragment"),
+            edition(version: "1.0", sourceRevision: "rev-1", name: "Padded category", category: " drawing "),
+            edition(version: "1.0", sourceRevision: "rev-1", name: "Multiline category", category: "drawing\nother")
         ]
         for candidate in invalid {
             #expect(throws: VersionedSkillImportError.invalidEdition(index: 0)) {
@@ -200,11 +229,12 @@ struct VersionedSkillImportTests {
     private func edition(guideID: String = "guide", version: String, sourceLocator: String = "local:guide",
                          sourceRevision: String, name: String, bodyData: Data? = nil, expectedDigest: String? = nil,
                          license: String? = "MIT", notice: String? = "Synthetic fixture notice\nNo external material.",
-                         head: VersionedSkillImportHead = .keep, sourceOrigin: String = "local") -> VersionedSkillImportEdition {
+                         head: VersionedSkillImportHead = .keep, sourceOrigin: String = "local",
+                         category: String = "drawing") -> VersionedSkillImportEdition {
         let data = bodyData ?? body
         return .init(guideID: guideID, versionLabel: version, sourceOrigin: sourceOrigin, sourceLocator: sourceLocator,
             sourceRevision: sourceRevision, licenseID: license, licenseNotice: notice, name: name, summary: "Synthetic guide",
-            category: "drawing", tags: ["drawing"], stack: [], declaredRequirements: [],
+            category: category, tags: ["drawing"], stack: [], declaredRequirements: [],
             content: .reviewedBody(markdownUTF8: data, expectedSHA256: expectedDigest ?? VersionedSkillCatalogIdentity.digest(data)), head: head)
     }
 
