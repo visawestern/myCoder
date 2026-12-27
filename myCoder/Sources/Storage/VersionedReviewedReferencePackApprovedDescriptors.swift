@@ -218,6 +218,26 @@ enum VersionedReviewedReferencePackApprovedDescriptors {
                    resourceName: "versioned_reviewed_reference_pack_042",
                    editionCount: 38, logicalGuideCount: 38,
                    manifestSHA256: "f31d450628cd53ea4cd507b300ab988ca9b5db29b61b87c615e081af1363ffaf",
-                   allowedLicenses: ["BSD-3-Clause"])
+                   allowedLicenses: ["BSD-3-Clause"]),
+        Descriptor(id: "reviewed-reference-pack-043",
+                   resourceName: "versioned_reviewed_reference_pack_043",
+                   editionCount: 40, logicalGuideCount: 40,
+                   manifestSHA256: "ce8dd2807096e659208b08209d14c2c56cd0911a03da50217b76dcb82f9a21a4",
+                   allowedLicenses: ["MIT"]),
+        Descriptor(id: "reviewed-reference-pack-044",
+                   resourceName: "versioned_reviewed_reference_pack_044",
+                   editionCount: 35, logicalGuideCount: 35,
+                   manifestSHA256: "79023a7118682c1728487ab2252ff6208394cc604c1973978ad0125c669e61a5",
+                   allowedLicenses: ["MIT"]),
+        Descriptor(id: "reviewed-reference-pack-045",
+                   resourceName: "versioned_reviewed_reference_pack_045",
+                   editionCount: 42, logicalGuideCount: 42,
+                   manifestSHA256: "cf741e99a7fbaa25bc5acc62176aad91f8a6e2f05bc9f2ac0ed9773e173cd178",
+                   allowedLicenses: ["MIT"]),
+        Descriptor(id: "reviewed-reference-pack-046",
+                   resourceName: "versioned_reviewed_reference_pack_046",
+                   editionCount: 35, logicalGuideCount: 35,
+                   manifestSHA256: "988b8c52d88729a728c68699e127c1cef6244335320bb3ad25d4298d672eca64",
+                   allowedLicenses: ["MIT"])
     ]
 }
