@@ -49,9 +49,8 @@ package struct RoutingJournalTimelineRow: View {
             line(L.t("Recorded route node ID"), entry.recordedNodeID ?? unknown)
             line(L.t("Recorded start (UTC)"), entry.startUTC ?? unknown)
             line(L.t("Recorded end (UTC)"), entry.finishUTC ?? unknown)
-            line(L.t("Recorded wall interval"), entry.recordedIntervalSeconds.map {
-                String(format: "%.3f s", $0)
-            } ?? unknown)
+            line(L.t("Recorded wall interval"),
+                 RoutingJournalTimelinePresentation.recordedIntervalDisplay(entry.recordedIntervalSeconds) ?? unknown)
             if entry.inputTokens != nil || entry.outputTokens != nil {
                 Text(verbatim: "↓\(entry.inputTokens.map { String($0) } ?? "—") ↑\(entry.outputTokens.map { String($0) } ?? "—")")
                     .foregroundColor(Color.mimo.textMuted)

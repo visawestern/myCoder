@@ -84,6 +84,40 @@ struct NativeRecordedFileJournalRenderingTests {
         #expect(missing.sourceRole == nil && missing.sourceMessageUTC == nil)
     }
 
+    @Test("Actual chronology labels distinguish a recorded zero, two sub-millisecond intervals and an unknown interval")
+    func preciseIntervalLabels() throws {
+        let origin = Date(timeIntervalSinceReferenceDate: 0)
+        let intervals: [Double?] = [0, 1.0 / 8192, 1.0 / 4096, 2.5, nil]
+        let recorded = intervals.map { interval in
+            TurnRouteJournalEntry(id: UUID().uuidString, sessionID: "synthetic-intervals",
+                role: .execution, assignment: .init(providerID: "fixture", modelID: "fixture"),
+                startedAt: origin, finishedAt: interval.map { origin.addingTimeInterval($0) },
+                inputArtifacts: [], error: interval == nil ? "Fictional untimed error" : nil)
+        }
+        let restored = try JSONDecoder().decode([TurnRouteJournalEntry].self, from: JSONEncoder().encode(recorded))
+        let routes = RoutingJournalTimelinePresentation.chronologySnapshot(sessionID: "synthetic-intervals",
+                                                                             entries: restored)
+        let english = routes.records.map { RecordedChronologyRouteLabels(route: $0, terminal: true, language: .english) }
+        let russian = routes.records.map { RecordedChronologyRouteLabels(route: $0, terminal: true, language: .russian) }
+        let expectedEnglish: [String?] = [
+            "Recorded wall interval: 0.000 s", "Recorded wall interval: 0.0001220703125 s",
+            "Recorded wall interval: 0.000244140625 s", "Recorded wall interval: 2.500 s",
+            "Recorded wall interval: Not recorded"
+        ]
+        let expectedRussian: [String?] = [
+            "Интервал между записанными датами: 0.000 s",
+            "Интервал между записанными датами: 0.0001220703125 s",
+            "Интервал между записанными датами: 0.000244140625 s",
+            "Интервал между записанными датами: 2.500 s",
+            "Интервал между записанными датами: Не указано"
+        ]
+        #expect(english.map(\.interval) == expectedEnglish)
+        #expect(russian.map(\.interval) == expectedRussian)
+        #expect(routes.records.allSatisfy {
+            RecordedChronologyRouteLabels(route: $0, terminal: false, language: .english).interval == nil
+        })
+    }
+
     @Test("The actual combined chronology has bounded scroll, distinct recorded times, and honest route outcomes")
     func mountedRecordedChronology() async throws {
         try requireSyntheticHost()

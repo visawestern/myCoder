@@ -140,6 +140,21 @@ package enum RoutingJournalTimelinePresentation {
             errorReason: reason.text, reasonOmitted: reason.omitted, recordedCacheEvents: cache)
     }
 
+    /// - Input: the already recorded nonnegative interval between two validated dates.
+    /// - Output: a round-trippable number of seconds or nil for unknown/invalid.
+    /// - What: keep at least three fractional digits for ordinary decimal values
+    ///   without rounding a positive interval to zero or merging distinct values.
+    /// - Dependencies: locale-independent Swift Double decimal representation.
+    package static func recordedIntervalDisplay(_ seconds: Double?) -> String? {
+        guard let seconds, seconds.isFinite, seconds >= 0 else { return nil }
+        if seconds == 0 { return "0.000 s" }
+        let exact = String(seconds)
+        if exact.contains("e") || exact.contains("E") { return exact + " s" }
+        guard let point = exact.firstIndex(of: ".") else { return exact + ".000 s" }
+        let fractionCount = exact.distance(from: exact.index(after: point), to: exact.endIndex)
+        return exact + String(repeating: "0", count: max(0, 3 - fractionCount)) + " s"
+    }
+
     /// - Input: stored start/end and their already validated UTC labels.
     /// - Output: finite, nonnegative interval or unknown.
     /// - What: chronology and route detail use the same recorded dates; no clock or inferred duration.

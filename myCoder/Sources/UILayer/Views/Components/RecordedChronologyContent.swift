@@ -73,7 +73,7 @@ package struct RecordedChronologyRouteLabels: Equatable {
         node = LocalizationRuntime.t("Recorded route node ID", language: language) + ": "
             + (route.recordedNodeID ?? unknown)
         interval = terminal ? LocalizationRuntime.t("Recorded wall interval", language: language) + ": "
-            + (route.recordedIntervalSeconds.map { String(format: "%.3f s", $0) } ?? unknown) : nil
+            + (RoutingJournalTimelinePresentation.recordedIntervalDisplay(route.recordedIntervalSeconds) ?? unknown) : nil
         note = !terminal && route.outcome == .noTerminalRecord
             ? LocalizationRuntime.t(outcome, language: language) : nil
     }

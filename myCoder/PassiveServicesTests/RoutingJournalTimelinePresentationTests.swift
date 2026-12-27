@@ -44,6 +44,43 @@ struct RoutingJournalTimelinePresentationTests {
         #expect(rows[3].startUTC == nil && rows[3].recordedIntervalSeconds == nil)
     }
 
+    @Test("Stored route intervals remain distinct and round-trippable in both passive projections")
+    func recordedIntervalPrecision() throws {
+        // Exact binary fractions survive the stored Date's actual JSON coding.
+        let origin = Date(timeIntervalSinceReferenceDate: 0)
+        let intervals: [Double?] = [0, 1.0 / 8192, 1.0 / 4096, 2.5, -1.0 / 8192, nil]
+        let expected: [String?] = ["0.000 s", "0.0001220703125 s", "0.000244140625 s", "2.500 s", nil, nil]
+        let records = intervals.map { duration in
+            record(session: "interval-chat", role: .execution, date: origin,
+                   finish: duration.map { origin.addingTimeInterval($0) })
+        }
+        let restored = try JSONDecoder().decode([TurnRouteJournalEntry].self, from: JSONEncoder().encode(records))
+        #expect(restored == records)
+        let rows = RoutingJournalTimelinePresentation.rows(sessionID: "interval-chat", entries: restored)
+        let chronology = RoutingJournalTimelinePresentation.chronologySnapshot(sessionID: "interval-chat", entries: restored)
+        let projected = rows.map(\.recordedIntervalSeconds)
+        let rowLabels = projected.map(RoutingJournalTimelinePresentation.recordedIntervalDisplay)
+        let chronologyLabels = chronology.records.map {
+            RoutingJournalTimelinePresentation.recordedIntervalDisplay($0.recordedIntervalSeconds)
+        }
+        let expectedIntervals: [Double?] = [0, 1.0 / 8192, 1.0 / 4096, 2.5, nil, nil]
+        #expect(projected == expectedIntervals)
+        #expect(rowLabels == expected)
+        #expect(chronologyLabels == expected)
+        for (label, scalar) in zip(rowLabels, projected) {
+            if let label, let scalar {
+                #expect(Double(String(label.dropLast(2))) == scalar)
+            }
+        }
+        #expect(RoutingJournalTimelinePresentation.recordedIntervalDisplay(Double.nan) == nil)
+        #expect(RoutingJournalTimelinePresentation.recordedIntervalDisplay(Double.infinity) == nil)
+        #expect(RoutingJournalTimelinePresentation.recordedIntervalDisplay(-0.5) == nil)
+        #expect(RoutingJournalTimelinePresentation.recordedIntervalDisplay(Double(1).nextDown) == "0.9999999999999999 s")
+        let smallest = Double.leastNonzeroMagnitude
+        let smallestLabel = try #require(RoutingJournalTimelinePresentation.recordedIntervalDisplay(smallest))
+        #expect(Double(String(smallestLabel.dropLast(2))) == smallest)
+    }
+
     @Test("Unknown usage stays unknown; bounded reason cannot expose raw stored payloads")
     func boundedFacts() throws {
         let secret = "sk-fictional-test-value1234"
