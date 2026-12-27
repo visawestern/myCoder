@@ -178,6 +178,21 @@ enum VersionedReviewedReferencePackApprovedDescriptors {
                    allowedLicenses: ["Apache-2.0"],
                    requiredLegalArtifactIDs: ["kotlin-website-apache-2-0", "kotlinx-coroutines-apache-2-0",
                                                "kotlinx-coroutines-apache-notice", "now-in-android-apache-2-0",
-                                               "androidx-apache-2-0"])
+                                               "androidx-apache-2-0"]),
+        Descriptor(id: "reviewed-reference-pack-035",
+                   resourceName: "versioned_reviewed_reference_pack_035",
+                   editionCount: 40, logicalGuideCount: 40,
+                   manifestSHA256: "6718576ce2b36cfa5098fc043de3015b9d193086fe44601a088b3a293299d1f5",
+                   allowedLicenses: ["MIT"]),
+        Descriptor(id: "reviewed-reference-pack-036",
+                   resourceName: "versioned_reviewed_reference_pack_036",
+                   editionCount: 34, logicalGuideCount: 34,
+                   manifestSHA256: "bf9ca1548f1cb9ec83eab10179729566fcc359718a3230fed87bb2a2e6984ab7",
+                   allowedLicenses: ["MIT"]),
+        Descriptor(id: "reviewed-reference-pack-037",
+                   resourceName: "versioned_reviewed_reference_pack_037",
+                   editionCount: 35, logicalGuideCount: 35,
+                   manifestSHA256: "edfb3f67aba320e30ba96a749fec1f715ac4c329067c404ca4e57533fc803ec7",
+                   allowedLicenses: ["LicenseRef-SQLite-Public-Domain"])
     ]
 }
