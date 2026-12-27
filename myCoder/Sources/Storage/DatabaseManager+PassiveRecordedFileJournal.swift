@@ -276,11 +276,51 @@ extension DatabaseManager {
     /// - Dependencies: JSONSerialization and UTF8 bounds.
     private static func journalMessageID(_ metadata: String?) -> String? {
         guard let metadata, metadata.utf8.count <= 4_096,
-              let dictionary = (try? JSONSerialization.jsonObject(with: Data(metadata.utf8))) as? [String: Any], // best-effort: malformed recorded association stays unknown.
+              let dictionary = (try? JSONSerialization.jsonObject(with: Data(metadata.utf8))) as? NSDictionary, // best-effort: malformed recorded association stays unknown.
+              unambiguousJournalMetadata(metadata, decoded: dictionary),
               let id = dictionary["messageId"] as? String, !id.isEmpty, id.utf8.count <= 1_024,
               !id.utf8.contains(0), !id.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
               else { return nil }
         return id
+    }
+
+    /// - Input: a bounded JSONSerialization-validated metadata object.
+    /// - Output: whether every raw object member survived decoding.
+    /// - What: a duplicate key (including escaped equivalents) or trailing comma
+    ///   cannot establish a message association. Valid unrelated fields remain allowed.
+    /// - Dependencies: JSON structural bytes and decoded dictionaries/arrays.
+    private static func unambiguousJournalMetadata(_ raw: String, decoded: NSDictionary) -> Bool {
+        var members = 0
+        var quoted = false, escaped = false
+        var previousStructuralByte: UInt8?
+        for byte in raw.utf8 {
+            if quoted {
+                if escaped { escaped = false }
+                else if byte == 0x5C { escaped = true }
+                else if byte == 0x22 { quoted = false }
+                continue
+            }
+            if byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D { continue }
+            if (byte == 0x7D || byte == 0x5D), previousStructuralByte == 0x2C { return false }
+            previousStructuralByte = byte
+            if byte == 0x22 { quoted = true }
+            if byte == 0x3A { members += 1 }
+        }
+        // JSONSerialization can collapse duplicate keys before returning a
+        // dictionary. Keep Foundation collection identity instead of collapsing
+        // canonically equivalent Swift String keys. The original 4096-byte
+        // metadata bound limits this walk; no other field is exposed.
+        var pending: [Any] = [decoded]
+        while let value = pending.popLast() {
+            if let object = value as? NSDictionary {
+                guard object.count <= members else { return false }
+                members -= object.count
+                pending.append(contentsOf: object.allValues)
+            } else if let array = value as? NSArray {
+                for element in array { pending.append(element) }
+            }
+        }
+        return members == 0
     }
 
     /// - Input: same selected snapshot and at most 50 candidate message IDs.
