@@ -110,6 +110,16 @@ enum VersionedReviewedReferencePackApprovedDescriptors {
                    resourceName: "versioned_reviewed_reference_pack_021",
                    editionCount: 32, logicalGuideCount: 32,
                    manifestSHA256: "f8bf70a27d467fd2ecd6a7eababbd076319b91c35a7bb0c1db79399475c700cb",
-                   allowedLicenses: ["BSD-3-Clause"])
+                   allowedLicenses: ["BSD-3-Clause"]),
+        Descriptor(id: "reviewed-reference-pack-022",
+                   resourceName: "versioned_reviewed_reference_pack_022",
+                   editionCount: 46, logicalGuideCount: 46,
+                   manifestSHA256: "0b3e3074395fa0979b3789c60ff0111505135dbf0550f00454d4206da6f49cd6",
+                   allowedLicenses: ["CC-BY-4.0", "BSD-3-Clause"]),
+        Descriptor(id: "reviewed-reference-pack-023",
+                   resourceName: "versioned_reviewed_reference_pack_023",
+                   editionCount: 38, logicalGuideCount: 38,
+                   manifestSHA256: "877c8c08d3d52cd05393b830b7c18baf62d7a3eb06ba56dca7e060314481d050",
+                   allowedLicenses: ["PostgreSQL"])
     ]
 }

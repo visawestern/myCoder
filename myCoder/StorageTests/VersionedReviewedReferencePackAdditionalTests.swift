@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import MyCoderStorage
 
-@Suite("Additional reviewed CMake, UI, document, quality, media and planning reference packs", .serialized)
+@Suite("Additional reviewed CMake, UI, document, quality, media, planning and research reference packs", .serialized)
 struct VersionedReviewedReferencePackAdditionalTests {
     @Test("CMake pack retains exact full raw BSD notice and immutable editions")
     func actualCMakePack() throws {
@@ -180,6 +180,78 @@ struct VersionedReviewedReferencePackAdditionalTests {
             let notice = try #require(edition.licenseNotice)
             #expect(VersionedSkillCatalogIdentity.digest(Data(notice.utf8)) == expected)
         }
+    }
+
+    @Test("Research pack keeps current-fact methodology distinct from local source and section receipts")
+    func actualResearchPack() throws {
+        let id = "reviewed-reference-pack-022"
+        let data = try VersionedReviewedReferencePack.bundledData(packID: id)
+        #expect(VersionedSkillCatalogIdentity.digest(data)
+            == "0b3e3074395fa0979b3789c60ff0111505135dbf0550f00454d4206da6f49cd6")
+        let editions = try VersionedReviewedReferencePack.decode(data, packID: id)
+        #expect(editions.count == 46 && Set(editions.map(\.guideID)).count == 46)
+        let manifest = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let rows = try #require(manifest["editions"] as? [[String: Any]])
+        var sourceSections = 0
+        var attributed = 0
+        for (row, edition) in zip(rows, editions) {
+            let p = try #require(row["provenance"] as? [String: Any])
+            let path = try #require(p["path"] as? String)
+            let raw = try #require(p["licenseSHA256"] as? String)
+            let stored = try #require(p["licenseNoticeSHA256"] as? String)
+            let notice = try #require(edition.licenseNotice)
+            #expect(VersionedSkillCatalogIdentity.digest(Data(notice.utf8)) == stored)
+            if let anchor = p["sourceAnchor"] as? String {
+                sourceSections += 1
+                #expect(edition.licenseID == "BSD-3-Clause")
+                #expect(edition.sourceOrigin == "github:scikit-learn/scikit-learn")
+                let line = try #require(p["sourceAnchorStartLine"] as? Int)
+                let digest = try #require(p["sourceAnchorSectionSHA256"] as? String)
+                #expect(edition.sourceLocator == path + "#" + anchor)
+                #expect(line > 0 && VersionedSkillCatalogIdentity.validDigest(digest))
+                #expect(raw == stored)
+            } else {
+                attributed += 1
+                #expect(edition.licenseID == "CC-BY-4.0")
+                #expect(edition.sourceOrigin == "github:github/docs")
+                #expect(edition.sourceLocator == path)
+                #expect(raw != stored)
+            }
+        }
+        #expect(sourceSections == 31 && attributed == 15)
+    }
+
+    @Test("PostgreSQL17 pack retains 38 exact full-license logical guides and 31 source sections")
+    func actualPostgreSQLPack() throws {
+        let id = "reviewed-reference-pack-023"
+        let data = try VersionedReviewedReferencePack.bundledData(packID: id)
+        #expect(VersionedSkillCatalogIdentity.digest(data)
+            == "877c8c08d3d52cd05393b830b7c18baf62d7a3eb06ba56dca7e060314481d050")
+        let editions = try VersionedReviewedReferencePack.decode(data, packID: id)
+        #expect(editions.count == 38 && Set(editions.map(\.guideID)).count == 38)
+        let manifest = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let rows = try #require(manifest["editions"] as? [[String: Any]])
+        var anchored = 0
+        for (row, edition) in zip(rows, editions) {
+            #expect(edition.licenseID == "PostgreSQL" && edition.sourceOrigin == "github:postgres/postgres")
+            let p = try #require(row["provenance"] as? [String: Any])
+            let notice = try #require(edition.licenseNotice)
+            let raw = try #require(p["licenseSHA256"] as? String)
+            let stored = try #require(p["licenseNoticeSHA256"] as? String)
+            #expect(raw == "9bf20ee493926a7e17a74bc7f05089fbc014269667b1540bc35a6b194a40c9de")
+            #expect(raw == stored && VersionedSkillCatalogIdentity.digest(Data(notice.utf8)) == raw)
+            let path = try #require(p["path"] as? String)
+            if let anchor = p["sourceAnchor"] as? String {
+                anchored += 1
+                let line = try #require(p["sourceAnchorStartLine"] as? Int)
+                let digest = try #require(p["sourceAnchorSectionSHA256"] as? String)
+                #expect(edition.sourceLocator == path + "#" + anchor)
+                #expect(line > 0 && VersionedSkillCatalogIdentity.validDigest(digest))
+            } else {
+                #expect(edition.sourceLocator == path)
+            }
+        }
+        #expect(anchored == 31)
     }
 
 }
