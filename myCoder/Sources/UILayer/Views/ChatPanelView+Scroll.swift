@@ -375,6 +375,7 @@ extension ChatPanelView {
                 if ChatScrollBridge.scrollKeyCodes.contains(event.keyCode), chatScrollBridge.isFocusInChat(event) {
                     cancelReadingNavigationForLocalInput()
                     notePassiveStructuralInteraction()
+                    if passiveLazyStructural.window != nil { scheduleResidentSettle(towardOlder: nil) }
                 }
                 return event
             }

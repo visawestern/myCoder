@@ -16,6 +16,9 @@ extension ChatPanelView {
         let runtime = passiveLazyStructural
         guard let candidate = runtime.candidate else { return canonical }
         guard let scope, lazyStructuralFacts(candidate, canonical: canonical, scope: scope) else {
+            #if DEBUG
+            traceLazyVisit("discard-facts")
+            #endif
             runtime.discard(native: passiveLazyPrepend)
             return canonical
         }
@@ -24,8 +27,14 @@ extension ChatPanelView {
               runtime.prepareBody(native: passiveLazyPrepend, ledger: passiveScrollRemountLedger) else {
             if (runtime.cancelUnissuedIdleRehide(native: passiveLazyPrepend)
                 || runtime.cancelUnissuedReveal(native: passiveLazyPrepend)), let previous = runtime.window {
+                #if DEBUG
+                traceLazyVisit("preissue-veto-retained")
+                #endif
                 return previous.presentation(canonical: canonical, owner: scope.owner)
             }
+            #if DEBUG
+            traceLazyVisit("discard-body-veto")
+            #endif
             runtime.discard(native: passiveLazyPrepend)
             return canonical
         }
@@ -67,73 +76,6 @@ extension ChatPanelView {
     func lazyStructuralStillCurrent() -> Bool {
         guard let candidate = passiveLazyStructural.candidate, let scope = passiveStructuralRuntime.scope else { return false }
         return lazyStructuralFacts(candidate, canonical: ChatFeedRenderLogic.snapshot(from: messageStore.messages), scope: scope)
-    }
-
-    /// - Input: actual current lazy scene's native geometry transition.
-    /// - Output: a fresh positive idle encounter observation or no authority.
-    /// - What: only a real acknowledged partial resident reveal participates;
-    ///   existing current store/owner/protection facts and visible native
-    ///   intersections are mandatory. No timer, cache release or scroll.
-    /// - Dependencies: same-read lazy candidate and local native registry.
-    package func sampleLazyIdleViewport() {
-        refreshLazyIdleObservation()
-        reconcileLazyIdleDeadline()
-    }
-
-    /// - Input: current actual lazy scene state.
-    /// - Output: current positive observation, independent of a scheduled wake.
-    /// - What: the wake can refresh native/store facts without rearming itself.
-    /// - Dependencies: exact current partial resident presentation.
-    func refreshLazyIdleObservation() {
-        let runtime = passiveLazyStructural
-        guard runtime.mayObserveIdleGeometry else {
-            runtime.idleObservation.invalidate()
-            runtime.idleDeadline.invalidate()
-            return
-        }
-        guard runtime.hasRevealedIdleRows else {
-            runtime.idleObservation.clearCurrent()
-            runtime.idleDeadline.invalidate()
-            return
-        }
-        guard lazyStructuralStillCurrent() else {
-            runtime.idleObservation.invalidate()
-            runtime.idleDeadline.invalidate()
-            return
-        }
-        runtime.observeIdleViewport(native: passiveLazyPrepend, ledger: passiveScrollRemountLedger)
-    }
-
-    /// - Input: actual mounted eager or lazy publication.
-    /// - Output: its own optional native viewport callback.
-    /// - What: ordinary lazy bodies never scan for idle encounters; only
-    ///   the exact prospective revealed body installs only the signal; the
-    ///   receiver still requires actual acknowledgement.
-    /// - Dependencies: existing eager callback and exact lazy scene state.
-    func passiveIdleViewportTransition(structuralStamp: StructuralStamp?,
-                                       lazyPrepend: PassiveLazyPrependRuntime.Publication?) -> (() -> Void)? {
-        if structuralStamp != nil { return { sampleStructuralIdleViewport() } }
-        let runtime = passiveLazyStructural
-        guard let lazyPrepend, runtime.mayObserveIdleGeometry,
-              lazyPrepend.structuralRevision == runtime.window?.revision,
-              lazyPrepend.scope == runtime.candidate?.scope else { return nil }
-        return { sampleLazyIdleViewport() }
-    }
-
-    /// - Input: genuine existing user-driven scroll settle in the actual mounted body.
-    /// - Output: its same local idle sample; ordinary navigation remains unchanged.
-    /// - What: no synthetic layout wake or new paging behavior.
-    /// - Dependencies: existing eager sample and ordinary latest-ten route.
-    func notePassiveIdleScrollSettled(structuralStamp: StructuralStamp?) {
-        if structuralStamp != nil { sampleStructuralIdleViewport() }
-        else {
-            if passiveLazyStructural.window != nil {
-                scheduleResidentSettle(towardOlder: true)
-            } else {
-                _ = requestOrdinaryLatestTenPage()
-            }
-            sampleLazyIdleViewport()
-        }
     }
 
     /// - Input: current actual lazy marker publication (canonical or projected).
@@ -197,11 +139,14 @@ extension ChatPanelView {
         }
         let awaitsNavigation = runtime.navigation != nil && runtime.navigation?.published == nil
         let awaitsInitial = runtime.window == nil && runtime.navigation == nil
-        guard runtime.reveal == nil, runtime.trimID != nil || awaitsNavigation || awaitsInitial else { return }
+        let awaitsRetainedReveal = runtime.revealCorrectionCancelled
+            && publication.structuralRevision == runtime.window?.revision
+        guard runtime.reveal == nil || awaitsRetainedReveal,
+              runtime.trimID != nil || awaitsNavigation || awaitsInitial || awaitsRetainedReveal else { return }
         if runtime.observedStamp != publication.stamp {
             runtime.clearObservation(native: passiveLazyPrepend)
             runtime.observedStamp = publication.stamp
-            if runtime.navigation != nil || runtime.idleRehide != nil {
+            if runtime.navigation != nil || runtime.idleRehide != nil || awaitsRetainedReveal {
                 runtime.observation = passiveLazyPrepend.registry.observeCurrentBody(stamp: publication.stamp) {
                     acknowledgeLazyStructuralPublication(publication, proxy: proxy)
                 }
@@ -226,6 +171,10 @@ extension ChatPanelView {
         guard lazyStructuralStillCurrent(),
               runtime.idleRehide.map({ lazyIdleRehideStillCurrent($0) }) != false else {
             discardLazyStructuralProjection()
+            return
+        }
+        if runtime.revealCorrectionCancelled {
+            sampleLazyIdleViewport()
             return
         }
         if runtime.navigation != nil {
@@ -260,16 +209,33 @@ extension ChatPanelView {
         }
         guard runtime.beginReveal(native: passiveLazyPrepend, onCompletion: { id, accepted in
             guard runtime.reveal?.requestID == id else { return }
-            #if DEBUG
-            traceLazyVisit(accepted ? "reveal-accepted" : "reveal-rejected")
-            #endif
-            guard lazyStructuralStillCurrent(), runtime.finishReveal(id: id, accepted: accepted) else {
-                discardLazyStructuralProjection()
+            guard lazyStructuralStillCurrent() else {
+                discardLazyStructuralProjection(reason: "reveal-source")
                 return
             }
-            // An eleventh request can be the final hidden resident group.
-            // Keep its typed publication while the standard older pager remains available.
-            sampleLazyIdleViewport()
+            if accepted, runtime.finishReveal(id: id, accepted: accepted) {
+                #if DEBUG
+                traceLazyVisit("reveal-accepted")
+                #endif
+                sampleLazyIdleViewport()
+                return
+            }
+            if runtime.retainIssuedRevealWithoutCorrection(native: passiveLazyPrepend) {
+                #if DEBUG
+                traceLazyVisit("reveal-correction-retired")
+                #endif
+                passiveStructuralPublicationPulse = UUID()
+                sampleLazyIdleViewport()
+                return
+            }
+            if runtime.cancelUnissuedReveal(native: passiveLazyPrepend) {
+                #if DEBUG
+                traceLazyVisit("reveal-preissue-retained")
+                #endif
+                passiveStructuralPublicationPulse = UUID()
+                return
+            }
+            discardLazyStructuralProjection(reason: "reveal-rejection")
         }) else {
             // A transient lack of markers is not permission to expose the entire resident tail.
             // Leave the current document in place and retry only on a new navigation edge.
@@ -278,6 +244,9 @@ extension ChatPanelView {
             #endif
             return true
         }
+        #if DEBUG
+        traceLazyVisit("reveal-begin")
+        #endif
         releaseTailFollow()
         passiveStructuralPublicationPulse = UUID()
         return true
@@ -348,16 +317,31 @@ extension ChatPanelView {
             runtime.idleRehide = nil
             runtime.reveal = nil
             runtime.revealIssued = false
+            runtime.revealCorrectionCancelled = false
             runtime.previousRevealWindow = nil
             runtime.navigation = nil
             return
+        }
+        if runtime.revealIssued, lazyStructuralStillCurrent() {
+            let retained = runtime.revealCorrectionCancelled
+            if runtime.retainIssuedRevealWithoutCorrection(native: passiveLazyPrepend) {
+                if !retained {
+                    #if DEBUG
+                    traceLazyVisit("reveal-input-retained")
+                    #endif
+                    passiveStructuralPublicationPulse = UUID()
+                }
+                return
+            }
         }
         if runtime.reveal != nil, !runtime.revealIssued, lazyStructuralStillCurrent(),
            runtime.cancelUnissuedReveal(native: passiveLazyPrepend) {
             passiveStructuralPublicationPulse = UUID()
             return
         }
-        if runtime.window == nil || runtime.isTransitionPending || runtime.navigation != nil { discardLazyStructuralProjection() }
+        if runtime.window == nil || runtime.isTransitionPending || runtime.navigation != nil {
+            discardLazyStructuralProjection(reason: "input-pending")
+        }
     }
 
     /// - Input: existing local AppKit event before normal delivery to this exact native window.
@@ -382,8 +366,11 @@ extension ChatPanelView {
 
     /// - Input: current optional passive runtime. - Output: original canonical feed restored.
     /// - What: no force scroll, no source or model action. - Dependencies: local runtime and UI pulse.
-    package func discardLazyStructuralProjection() {
+    package func discardLazyStructuralProjection(reason: String = "scope") {
         guard passiveLazyStructural.hasState || passiveLazyStructural.hasPendingRead else { return }
+        #if DEBUG
+        traceLazyVisit("discard-" + reason)
+        #endif
         passiveLazyStructural.discard(native: passiveLazyPrepend)
         passiveStructuralPublicationPulse = UUID()
     }

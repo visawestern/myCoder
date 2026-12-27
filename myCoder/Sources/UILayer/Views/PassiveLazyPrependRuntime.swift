@@ -179,7 +179,7 @@ package final class PassiveLazyPrependRuntime {
                                  onCompletion: onCompletion)
         page = current
         scheduleExpiry(id: id)
-        return .init(requestID: id, window: next)
+        return .init(requestID: id, window: next, originalAnchor: anchor)
     }
 
     /// - Input: actual first-body reservation and exact proposed typed resident window.

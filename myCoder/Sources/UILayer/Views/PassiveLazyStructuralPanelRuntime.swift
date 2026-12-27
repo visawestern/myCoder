@@ -53,12 +53,14 @@ package final class PassiveLazyStructuralPanelRuntime {
     package var trimIssued = false
     package var reveal: PassiveLazyPrependRuntime.ResidentReveal?
     package var revealIssued = false
+    var revealCorrectionCancelled = false
     package var previousRevealWindow: PassiveChatPresentationWindow?
     package var navigation: Navigation?
     package var observation: UUID?
     package var observedStamp: PassiveLazyPrependStamp?
     package var timeout: Task<Void, Never>?
     var settleTask: Task<Void, Never>?
+    var olderIntent = PassiveResidentOlderIntent()
     package var postReadAttemptScope: Scope?
     package var postReadID: UUID?
     package var postReadTask: Task<Void, Never>?
@@ -239,57 +241,6 @@ package final class PassiveLazyStructuralPanelRuntime {
         return outcome
     }
 
-    /// - Input: actual acknowledged shortened body and explicit older resident request.
-    /// - Output: pending exact same-source whole-group reveal or nil; no canonical data operation.
-    /// - What: previous accepted window remains recoverable only until first new body is issued.
-    /// - Dependencies: native visible anchor, typed window commit and current publication.
-    package func beginReveal(native: PassiveLazyPrependRuntime,
-                             onCompletion: @escaping @MainActor (UUID, Bool) -> Void) -> Bool {
-        guard let previous = window, previous.hasHiddenCanonicalRows, !isTransitionPending,
-              acknowledged != nil, acknowledged == desired,
-              let next = native.beginResidentReveal(window: previous, onCompletion: onCompletion) else { return false }
-        revokeIdleRelease()
-        idleObservation.clearCurrent()
-        idleDeadline.invalidate()
-        clearObservation(native: native)
-        previousRevealWindow = previous
-        window = next.window
-        reveal = next
-        revealIssued = false
-        return true
-    }
-
-    /// - Input: a vetoed reveal before any new body was issued.
-    /// - Output: previous still-acknowledged local window retained, or false for fail-open.
-    /// - What: never re-hide published data. Real input cannot provoke a new prepend.
-    /// - Dependencies: same old acknowledged publication and exact typed request.
-    package func cancelUnissuedReveal(native: PassiveLazyPrependRuntime) -> Bool {
-        guard let reveal, !revealIssued, let previous = previousRevealWindow,
-              let acknowledged, desired == acknowledged, acknowledged.structuralRevision == previous.revision,
-              acknowledged.stamp.sourceRevision == candidate?.sourceRevision,
-              Self.exact(previous.presentedIDs, acknowledged.displayedIDs) else { return false }
-        native.cancelResidentReveal(requestID: reveal.requestID)
-        self.reveal = nil
-        revealIssued = false
-        previousRevealWindow = nil
-        window = previous
-        return true
-    }
-
-    /// - Input: exact native terminal reveal callback and current recorded publication.
-    /// - Output: true only for accepted real reading-anchor acknowledgement.
-    /// - What: a stale callback cannot overwrite the old or a later window.
-    /// - Dependencies: exact request, owner/source and structural revision.
-    package func finishReveal(id: UUID, accepted: Bool) -> Bool {
-        guard let reveal, reveal.requestID == id, accepted, revealIssued, let publication = desired,
-              publication.structuralRevision == reveal.window.revision else { return false }
-        acknowledged = publication
-        self.reveal = nil
-        revealIssued = false
-        previousRevealWindow = nil
-        return true
-    }
-
     /// - Input: original explicit target/intent and current interaction ticket.
     /// - Output: one exact full-canonical native publication handoff, or nil.
     /// - What: preserve the original explicit plan and commit all resident rows; no native navigation command yet.
@@ -314,6 +265,7 @@ package final class PassiveLazyStructuralPanelRuntime {
         trimIssued = false
         reveal = nil
         revealIssued = false
+        revealCorrectionCancelled = false
         previousRevealWindow = nil
         self.window = nil
         acknowledged = nil
@@ -392,6 +344,7 @@ package final class PassiveLazyStructuralPanelRuntime {
     package func discard(native: PassiveLazyPrependRuntime) {
         settleTask?.cancel()
         settleTask = nil
+        olderIntent = .init()
         revokeIdleRelease()
         idleRehide = nil
         idleObservation.invalidate()
@@ -413,6 +366,7 @@ package final class PassiveLazyStructuralPanelRuntime {
         trimIssued = false
         reveal = nil
         revealIssued = false
+        revealCorrectionCancelled = false
         previousRevealWindow = nil
         navigation = nil
     }

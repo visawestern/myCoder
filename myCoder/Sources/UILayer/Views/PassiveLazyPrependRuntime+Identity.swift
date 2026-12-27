@@ -20,6 +20,7 @@ extension PassiveLazyPrependRuntime {
     package struct ResidentReveal {
         package let requestID: UUID
         package let window: PassiveChatPresentationWindow
+        package let originalAnchor: PassiveLazyNativeRowSample
     }
 
     /// - Input: two persisted IDs. - Output: byte-exact identity.

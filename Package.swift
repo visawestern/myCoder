@@ -220,7 +220,8 @@ let package = Package(
                 .byName(name: "MyCoderCore"),
                 .byName(name: "MyCoderStorage"),
                 .byName(name: "MyCoderServices"),
-                .byName(name: "MyCoderUI")
+                .byName(name: "MyCoderUI"),
+                .byName(name: "MyCoderTestSupport")
             ],
             path: "myCoder/PassiveUITests"
         ),

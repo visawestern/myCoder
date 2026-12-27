@@ -40,6 +40,14 @@ final class OrdinaryInlineHistory {
         pending?.cancel()
         pending = nil
         pendingID = nil
+        retirePresentation()
+    }
+
+    /// - Input: This display owner's old page/read state.
+    /// - Output: An empty, unauthorized passive presentation.
+    /// - What: Retire the old proof without cancelling its caller's current navigation token.
+    /// - Dependencies: One-shot native transaction and bound source state.
+    private func retirePresentation() {
         transaction.leave(pageID: transaction.publishedPage?.id, reservationID: transaction.currentReservationID)
         state.cancel()
         request = nil
@@ -92,17 +100,42 @@ final class OrdinaryInlineHistory {
                     self.pending = nil
                 }
             }
-            guard isCurrent(), let handle = self.handle(
-                scene: request.capture.scope.owner.windowID, bridge: bridge), handle.attachmentReceipt() != nil else { return }
-            let sample = handle.currentSnapshot()
-            guard !handle.isLiveScrolling, sample.offsetY < sample.viewportHeight * ChatWindowLogic.prefetchScreens,
-                  sample.viewportHeight > 0 else { return }
+            guard isCurrent(), !Task.isCancelled, self.pendingID == token, let handle = self.handle(
+                scene: request.capture.scope.owner.windowID, bridge: bridge),
+                  let attachment = handle.attachmentReceipt() else { return }
+            guard Self.isNearTop(handle) else { return }
             if self.state.phase == .unavailable || self.transaction.publishedPage?.contentAuthorized == false {
-                await self.prepare(request, isCurrent: isCurrent)
+                // This genuine request is already the retry. Calling leave()
+                // here would cancel its own task and discard its replacement.
+                // Old content is no longer authorized; do not retract a
+                // prefix under a reader who has no actual canonical row yet.
+                // A fresh same-owner canonical marker is the only safe origin.
+                guard let anchor = runtime.registry.visibleAnchor(stamp: request.capture.nativeStamp, ledger: ledger),
+                      !anchor.isAtPhysicalBottom,
+                      request.capture.rawKeys.contains(where: { $0.id.utf8.elementsEqual(anchor.rowID.utf8) }),
+                      handle.acceptsCurrent(attachment, expectedMapping: anchor.mapping) else { return }
+                self.retirePresentation()
+                self.request = request
+                await self.prepare(request, isCurrent: {
+                    guard self.pendingID == token, !Task.isCancelled, handle.acceptsCurrent(attachment),
+                          isCurrent() else { return false }
+                    return self.pendingID == token && !Task.isCancelled && handle.acceptsCurrent(attachment)
+                })
             }
-            guard !Task.isCancelled, isCurrent(), self.pendingID == token else { return }
+            guard !Task.isCancelled, isCurrent(), self.pendingID == token, !Task.isCancelled,
+                  handle.acceptsCurrent(attachment), Self.isNearTop(handle) else { return }
             await self.read(request, runtime: runtime, ledger: ledger, handle: handle, isCurrent: isCurrent)
         }
+    }
+
+    /// - Input: The same mounted reader's actual current native geometry.
+    /// - Output: A settled viewport still within the ordinary prefetch distance.
+    /// - What: Recheck after any recovery read; no stale geometry authorizes more paging.
+    /// - Dependencies: Current scene-local scroll snapshot.
+    private static func isNearTop(_ handle: PassiveChatScrollHandle) -> Bool {
+        let sample = handle.currentSnapshot()
+        return !handle.isLiveScrolling && sample.viewportHeight > 0
+            && sample.offsetY < sample.viewportHeight * ChatWindowLogic.prefetchScreens
     }
 
     /// - Input: Current scope, native scroll, and exact visibility lease.

@@ -335,6 +335,81 @@ struct NativeOrdinaryJoinedLatestTenTests {
         print("P01 native joined ordinary: raw=60 prefix=46 logical=106, same clip, visible prefix and tail glyphs")
     }
 
+    @Test("One actual ordinary paging retry replaces revoked earlier content without cancelling its current request",
+          arguments: [false, true])
+    func expiredInlinePageRecoversOnOneRequest(invalidateState: Bool) async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        let fixture = try JoinedLatestTenFixture()
+        let mount = Mount(fixture)
+        defer {
+            fixture.history.leave()
+            fixture.runtime.suspend()
+            mount.close()
+            fixture.bridge.detach()
+        }
+        let tail = try #require(fixture.raw.last)
+        let leaf = try await waitForGlyph(id: tail.id, text: tail.content, fixture: fixture, mount: mount)
+        let scroll = try #require(leaf.enclosingScrollView)
+        let document = try #require(scroll.documentView)
+        let lease = try #require(fixture.ledger.activeLease)
+        let attachment = try #require(fixture.handle.attachmentReceipt())
+        await fixture.history.prepare(fixture.request, isCurrent: fixture.current)
+        try #require(fixture.history.state.phase == .ready)
+        _ = try await nearTop(fixture: fixture, mount: mount, scroll: scroll,
+            registry: fixture.runtime.registry, stamp: fixture.publication.stamp)
+        fixture.requestOlder()
+        let oldPage = try await waitForPage(count: 40, fixture: fixture, mount: mount)
+        let changedID = "u5-a0", newText = "Updated saved answer five"
+        try #require(fixture.history.rows.contains { $0.id == changedID && $0.content == "Saved answer 5 0" })
+        let sql = try #require(fixture.database.db)
+        let chat = fixture.scope.owner.chatID
+        let before = try fixture.database.getMessagesBySession(sessionId: chat)
+        // One explicitly synthetic saved-row change invalidates the original
+        // store epoch without touching the ordinary raw suffix or row order.
+        try sql.execute("PRAGMA query_only = OFF")
+        try fixture.database.insertMessage(id: changedID, sessionId: chat, role: "assistant", content: newText)
+        try sql.execute("PRAGMA query_only = ON")
+        let afterWrite = try fixture.database.getMessagesBySession(sessionId: chat)
+        #expect(afterWrite.map(\.id) == before.map(\.id))
+        #expect(afterWrite.first { $0.id == changedID }?.content == newText)
+        #expect(!fixture.history.state.isPresentationCurrent(oldPage.id, request: fixture.request))
+        #expect(fixture.history.transaction.publishedPage?.contentAuthorized == false)
+        if invalidateState {
+            // The same real expired epoch can already have been discovered
+            // while attempting an exact next predecessor reservation.
+            #expect(fixture.history.state.continuationPermit(pageID: oldPage.id, request: fixture.request,
+                includingEarlier: true, isCurrent: fixture.current) == nil)
+            try #require(fixture.history.state.phase == .unavailable)
+        } else {
+            try #require(fixture.history.state.phase == .transferred)
+        }
+        try #require(fixture.history.page(stamp: fixture.publication.stamp) == nil)
+        // Read from a currently visible canonical row, not the revoked
+        // preview, and deliver exactly one explicit local history request.
+        let anchor = try await nearTop(fixture: fixture, mount: mount, scroll: scroll,
+            registry: fixture.runtime.registry, stamp: fixture.publication.stamp, targetID: fixture.raw[0].id)
+        try #require(fixture.history.rows.count == 40)
+        let proxyCount = fixture.proxyCount
+        fixture.requestOlder()
+        let fresh = try await waitForPage(count: 40, fixture: fixture, mount: mount)
+        let returned = try #require(fixture.runtime.registry.sample(rowID: anchor.rowID,
+            stamp: fixture.publication.stamp, ledger: fixture.ledger))
+        expectAnchor(returned, previous: anchor)
+        #expect(fresh.id != oldPage.id && fresh.rows.map(\.messageID) == oldPage.rows.map(\.messageID))
+        #expect(fresh.logicalRowCount == 106 && fresh.unreadPrefixCount == 6)
+        #expect(!fixture.history.state.isPresentationCurrent(oldPage.id, request: fixture.request))
+        #expect(fixture.history.rows.contains { $0.id == changedID && $0.content == newText })
+        #expect(fixture.proxyCount <= proxyCount + 1)
+        fixture.readingJump = .init(id: changedID, anchor: .center)
+        let refreshed = try await waitForGlyph(id: changedID, text: newText, fixture: fixture, mount: mount)
+        #expect(refreshed.enclosingScrollView === scroll)
+        try assertUnchanged(fixture, scroll: scroll, document: document, lease: lease, receipt: attachment)
+        let afterRetry = try fixture.database.getMessagesBySession(sessionId: chat)
+        #expect(afterRetry.map(\.id) == afterWrite.map(\.id) && afterRetry.map(\.content) == afterWrite.map(\.content))
+        #expect(try sql.scalar("PRAGMA query_only") as? Int64 == 1)
+    }
+
     private func waitForPage(count: Int, fixture: JoinedLatestTenFixture, mount: Mount) async throws
         -> PassiveInlineHistoryPresentation {
         let deadline = ContinuousClock.now + .seconds(8)
@@ -352,13 +427,14 @@ struct NativeOrdinaryJoinedLatestTenTests {
     }
 
     private func nearTop(fixture: JoinedLatestTenFixture, mount: Mount, scroll: NSScrollView,
-                         registry: PassiveLazyRowRegistry, stamp: PassiveLazyPrependStamp) async throws
+                         registry: PassiveLazyRowRegistry, stamp: PassiveLazyPrependStamp,
+                         targetID: String? = nil) async throws
         -> PassiveLazyNativeRowSample {
         let deadline = ContinuousClock.now + .seconds(6)
         var prior: PassiveLazyNativeRowSample?
         // Disable the fixture's one-time initial tail anchor via a local
         // ordinary-reader target before moving its own native clip.
-        fixture.readingJump = .init(id: fixture.history.rows.first?.id ?? fixture.raw[0].id, anchor: .top)
+        fixture.readingJump = .init(id: targetID ?? fixture.history.rows.first?.id ?? fixture.raw[0].id, anchor: .top)
         repeat {
             try await mount.tick()
             let current = fixture.handle.currentSnapshot()

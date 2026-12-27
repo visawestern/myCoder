@@ -127,28 +127,39 @@ extension ChatPanelView {
     /// - What: Inserting during a gesture invalidates the old anchor before SwiftUI
     ///   can mount its successor. Reserve only once, after the last packet.
     /// - Dependencies: Window-local bridge, matching raw stamp and native receipt.
-    func scheduleResidentSettle(towardOlder: Bool) {
-        let runtime = passiveLazyStructural
+    func scheduleResidentSettle(towardOlder: Bool?) {
+        let runtime = passiveLazyStructural, bridge = chatScrollBridge
         guard let publication = runtime.acknowledged, runtime.window != nil else { return }
         runtime.settleTask?.cancel()
+        runtime.settleTask = nil
+        let version = bridge.userScrollInputVersion
+        let direction = towardOlder ?? bridge.userScrollTowardTail.map { !$0 }
+        let origin = bridge.userScrollOrigin
+        guard version != 0 else { return }
         runtime.settleTask = Task { @MainActor in
-            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            // Coalesce one actual input burst, including its trailing SwiftUI
+            // settled callback. Downward/repeated input still measures idle,
+            // but a same-version or non-older callback cannot reveal twice.
+            do { try await Task.sleep(for: .milliseconds(370)) } catch { return }
             guard !Task.isCancelled, publication == runtime.acknowledged,
                   publication == runtime.desired, !runtime.isTransitionPending,
-                  !chatScrollBridge.isLiveScrolling, lazyStructuralStillCurrent() else { return }
+                  bridge.userScrollInputVersion == version, !bridge.isUserScrolling(),
+                  lazyStructuralStillCurrent() else { return }
             runtime.settleTask = nil
             sampleLazyIdleViewport()
             #if DEBUG
             traceLazyVisit("settle")
             #endif
-            let snapshot = chatScrollBridge.currentSnapshot()
-            guard towardOlder, !isChatBottomVisible, snapshot.viewportHeight > 0,
-                  snapshot.offsetY < snapshot.viewportHeight * ChatWindowLogic.prefetchScreens else { return }
-            if runtime.window?.hasHiddenCanonicalRows == true {
-                _ = revealLazyStructuralOlderRows()
-            } else if messageStore.hasMoreMessages {
-                loadOlderPage()
-            }
+            let snapshot = bridge.currentSnapshot()
+            guard snapshot.viewportHeight > 0, !ChatScrollLogic.isAtPhysicalBottom(offsetY: snapshot.offsetY,
+                    maxOffsetY: snapshot.maxOffsetY, backingScale: bridge.scrollBackingScale),
+                  snapshot.offsetY < snapshot.viewportHeight * ChatWindowLogic.prefetchScreens,
+                  PassiveResidentOlderIntent.isOlder(explicit: direction, origin: origin,
+                    current: snapshot, scale: bridge.scrollBackingScale),
+                  runtime.window?.hasHiddenCanonicalRows == true || messageStore.hasMoreMessages,
+                  runtime.olderIntent.claim(version: version, isOlder: true) else { return }
+            if runtime.window?.hasHiddenCanonicalRows == true { _ = revealLazyStructuralOlderRows() }
+            else { loadOlderPage() }
         }
     }
 
@@ -167,7 +178,10 @@ extension ChatPanelView {
         let line = "[P01] \(event) raw=\(messageStore.messages.count) rows=\(runtime.desired?.displayedIDs.count ?? 0)"
             + " y=\(sample.offsetY)/\(sample.maxOffsetY) visible=\(viewport?.sample.isWindowVisibleOnScreen == true)"
             + " anchor=\(anchor != nil) seen=\(current?.encounteredGroups.count ?? -1)"
-            + " old=\(current?.observedGroups.count ?? -1) eligible=\(current?.mayCheckDeadline == true)\n"
+            + " old=\(current?.observedGroups.count ?? -1) eligible=\(current?.mayCheckDeadline == true)"
+            + " ack=\(runtime.acknowledged?.displayedIDs.count ?? 0) reveal=\(runtime.reveal != nil)"
+            + " issued=\(runtime.revealIssued) retained=\(runtime.revealCorrectionCancelled) trim=\(runtime.trimID != nil)"
+            + " input=\(chatScrollBridge.userScrollInputVersion)\n"
         FileHandle.standardError.write(Data(line.utf8))
     }
     #endif
