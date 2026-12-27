@@ -9,6 +9,9 @@ extension MessageRow {
             VStack(alignment: .leading, spacing: 8) {
                 if message.role == .assistant, !message.isStreaming {
                     RecordedLocalPreparationDetails(attempts: message.recordedLocalPreparationAttempts)
+                    if message.recordedLocalPreparationAttempts?.observations.contains(where: { $0.apiAttempts != nil }) == true {
+                        RecordedAPIAttemptDetails(message: message)
+                    }
                     ProviderCacheUsageDetails(reports: CapturedProviderCacheUsageReader.recentReports(
                         events: message.rawResponses
                     ))

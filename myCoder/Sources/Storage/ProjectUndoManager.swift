@@ -44,7 +44,34 @@ package final class ProjectUndoManager {
         messageId: String? = nil,
         execute: () throws -> Void
     ) throws {
-        let snapshotId = try snapshotManager.snapshotFile(at: filePath, operation: operation, sessionId: sessionId)
+        try recordOperation(operation: operation, filePath: filePath, sessionId: sessionId, messageId: messageId,
+                            writtenUTF8: nil, execute: execute)
+    }
+
+    /// - Input: authorised target and the exact text to write.
+    /// - Output: a successful atomic write with an undo row, or the original error.
+    /// - What: the bytes sent to disk and those used for journal comparison cannot differ by caller choice.
+    /// - Dependencies: Foundation UTF-8 atomic write, project undo stack.
+    package func writeUTF8WithUndo(_ text: String, operation: String, fileURL: URL,
+                                   sessionId: String, messageId: String?) throws {
+        try recordOperation(operation: operation, filePath: fileURL.path, sessionId: sessionId,
+                            messageId: messageId, writtenUTF8: text) {
+            try text.write(to: fileURL, atomically: true, encoding: .utf8)
+        }
+    }
+
+    /// - Input: scoped action, optional exact UTF-8 output and mutation.
+    /// - Output: undo row only after the mutation succeeds.
+    /// - What: reuse the pre-edit snapshot bytes without another file read.
+    /// - Dependencies: ProjectSnapshotManager, PassiveRecordedFileChange.
+    private func recordOperation(operation: String, filePath: String, sessionId: String, messageId: String?,
+                                 writtenUTF8: String?, execute: () throws -> Void) throws {
+        var originalBlob: String?
+        let snapshotId = try snapshotManager.snapshotFile(at: filePath, operation: operation, sessionId: sessionId) { bytes in
+            if writtenUTF8 != nil {
+                originalBlob = PassiveRecordedFileChange.blobID(bytes)
+            }
+        }
         do {
             try execute()
         } catch {
@@ -53,14 +80,8 @@ package final class ProjectUndoManager {
         }
         // Привязка к сообщению модели: откат диалога удаляет и правки этого
         // хода, не полагаясь на секундную точность времени.
-        var metadata: String?
-        if let messageId, !messageId.isEmpty,
-           let data = AppLog.attempt("Encode undo entry metadata", {
-               try JSONSerialization.data(withJSONObject: ["messageId": messageId])
-           }),
-           let text = String(data: data, encoding: .utf8) {
-            metadata = text
-        }
+        let metadata = PassiveRecordedFileChange.metadata(messageID: messageId,
+            before: originalBlob, writtenUTF8: writtenUTF8)
         try db.insertUndoEntry(
             id: UUID().uuidString,
             sessionId: sessionId,

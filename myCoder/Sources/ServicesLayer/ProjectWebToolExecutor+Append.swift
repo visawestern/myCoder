@@ -36,9 +36,7 @@ extension ProjectWebToolExecutor {
         }
         do {
             try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try performFileOperation(operation: "append_file", fileURL: url, execute: {
-                try updated.write(to: url, atomically: true, encoding: .utf8)
-            })
+            try performFileOperation(operation: "append_file", fileURL: url, writtenUTF8: updated)
             return await fileWriteResult(path: url.path, displayPath: path, contentCount: updated.count)
         } catch {
             return "error: \(error.localizedDescription)"

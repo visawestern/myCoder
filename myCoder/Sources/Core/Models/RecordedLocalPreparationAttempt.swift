@@ -10,6 +10,9 @@ package struct RecordedLocalPreparationAttempt: Codable, Hashable, Sendable {
     package let ordinal: Int
     package let kind: Kind
     package let observedAt: Date
+    /// Independently observed sends within this preparation. An old row or
+    /// missing wire observation cannot produce an inferred API attempt.
+    package private(set) var apiAttempts: [RecordedAPIAttempt]?
 
     /// - Input: actual existing local preparation ordinal, type and time.
     /// - Output: bounded observation or nil; no guessed attempt identity.
@@ -24,7 +27,18 @@ package struct RecordedLocalPreparationAttempt: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case ordinal, kind, observedAt
+        case ordinal, kind, observedAt, apiAttempts
+    }
+
+    /// - Input: validated recent wire observations for this exact local attempt.
+    /// - Output: updated copy or the original evidence if the new list is invalid.
+    /// - What: keep preparation ordinals separate from actual HTTP dispatches.
+    /// - Dependencies: RecordedAPIAttempt and its bounded evidence rules.
+    package func recording(_ entries: [RecordedAPIAttempt]) -> Self {
+        guard RecordedAPIAttempt.valid(entries) else { return self }
+        var result = self
+        result.apiAttempts = entries
+        return result
     }
 
     package init(from decoder: Decoder) throws {
@@ -37,6 +51,20 @@ package struct RecordedLocalPreparationAttempt: Codable, Hashable, Sendable {
                 debugDescription: "Invalid recorded local preparation observation"))
         }
         self = valid
+        if values.contains(.apiAttempts) {
+            do {
+                var list = try values.nestedUnkeyedContainer(forKey: .apiAttempts)
+                var entries: [RecordedAPIAttempt] = []
+                while !list.isAtEnd {
+                    guard entries.count < RecordedAPIAttempt.historyLimit else { return }
+                    entries.append(try list.decode(RecordedAPIAttempt.self))
+                }
+                if RecordedAPIAttempt.valid(entries) { apiAttempts = entries }
+            } catch {
+                // Damaged optional telemetry cannot invalidate the local preparation.
+                apiAttempts = nil
+            }
+        }
     }
 }
 

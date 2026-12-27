@@ -1,5 +1,6 @@
 import SwiftUI
 import MyCoderStorage
+import MyCoderServices
 
 /// Explicit local journal read for the currently selected project/chat only.
 /// No automatic query, new connection, file action, or persistent UI setting.
@@ -145,6 +146,14 @@ package struct PassiveRecordedFileJournalView: View {
         let language = fixture?.language ?? LocalizationRuntime.currentLanguage
         let palette = fixture?.filePalette ?? RecordedFileJournalPalette(textPrimary: Color.mimo.textPrimary,
             textSecondary: Color.mimo.textSecondary, textMuted: Color.mimo.textMuted)
+        if let visit = snapshotAuthority?.requestID, !appState.serverConnected,
+           PassiveRecordedFileRevision.canCompare(snapshot) {
+            PassiveRecordedRevisionControl(journal: snapshot, labels: PassiveRecordedFileLabels(language),
+                                           palette: palette) {
+                !appState.serverConnected && snapshotAuthority?.requestID == visit && currentSnapshot == snapshot
+            }
+            .id(visit)
+        }
         RecordedFileJournalContent(rows: snapshot.rows, hasEarlierRecords: snapshot.hasEarlierRecords,
             hasOmittedPaths: snapshot.hasOmittedPaths, language: language, palette: palette)
             .onAppear { fixture?.presentFiles(snapshot, true) }
@@ -399,8 +408,9 @@ package struct RecordedFileJournalRow: View {
     package var body: some View {
         let labels = RecordedFileJournalRowLabels(row: row, language: language)
         VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: labels.operation)
+            Text(verbatim: labels.operation + " · " + PassiveRecordedFileLabels(language).caption(row))
                 .foregroundColor(palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
             Text(verbatim: labels.path)
                 .foregroundColor(palette.textPrimary)
                 .lineLimit(2)

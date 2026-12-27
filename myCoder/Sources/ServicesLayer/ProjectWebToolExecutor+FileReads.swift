@@ -112,18 +112,17 @@ extension ProjectWebToolExecutor {
     /// configured: snapshot the pre-change state, execute, record the undo
     /// entry and a `request_history` row. Without an undo manager (tests / no
     /// open project) the plain write runs unchanged.
-    /// - Input: `operation` — String, `fileURL` — URL, `execute` — () throws -> Void
+    /// - Input: approved operation, file URL and exact UTF-8 text.
     /// - Output: нет
     /// - What: Runs a file-modifying tool under the project's undo manager when one is configured: snapshot the pre-change state, execute, record the undo entry and a `request_history` row. Without an undo manager (tests / no open project) the plain write runs unchanged.
     /// - Dependencies: нет
-    package func performFileOperation(operation: String, fileURL: URL, execute: () throws -> Void) throws {
+    package func performFileOperation(operation: String, fileURL: URL, writtenUTF8: String) throws {
         guard let undoManager, let sessionId else {
-            try execute()
+            try writtenUTF8.write(to: fileURL, atomically: true, encoding: .utf8)
             return
         }
-        try undoManager.executeWithUndo(operation: operation, filePath: fileURL.path,
-                                        sessionId: sessionId, messageId: messageId,
-                                        execute: execute)
+        try undoManager.writeUTF8WithUndo(writtenUTF8, operation: operation, fileURL: fileURL,
+                                         sessionId: sessionId, messageId: messageId)
         try undoManager.db.recordRequestHistory(
             sessionId: sessionId,
             type: "file_edit",

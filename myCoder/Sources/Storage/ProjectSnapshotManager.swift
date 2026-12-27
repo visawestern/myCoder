@@ -48,19 +48,23 @@ package final class ProjectSnapshotManager {
     /// - Output: id снимка (строка в БД).
     /// - What: сохраняет содержимое файла сжатым BLOB до правки.
     /// - Dependencies: `DatabaseManager` (namespace), `StorageCompression`
-    package func snapshotFile(at path: String, operation: String, sessionId: String) throws -> String {
+    package func snapshotFile(at path: String, operation: String, sessionId: String,
+                              observeOriginal: ((Data?) -> Void)? = nil) throws -> String {
         let snapshotId = "\(sessionId)_\(Date().timeIntervalSince1970)_\(UUID().uuidString.prefix(8))"
         let existed = fileManager.fileExists(atPath: path)
         var payload: Data?
         var encoding = "raw"
         if existed {
             let content = try Data(contentsOf: URL(fileURLWithPath: path))
+            observeOriginal?(content)
             if let compressed = StorageCompression.compress(content) {
                 payload = compressed
                 encoding = "zlib"
             } else {
                 payload = content
             }
+        } else {
+            observeOriginal?(nil)
         }
         try database.db.run("""
             INSERT OR REPLACE INTO \(table)

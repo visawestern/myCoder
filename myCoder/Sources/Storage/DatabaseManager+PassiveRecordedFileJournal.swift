@@ -59,15 +59,18 @@ package struct PassiveRecordedFileJournal: Equatable, Sendable {
         /// The existing source row's metadata, not an attributed file-operation actor.
         package let sourceRole: SourceRole?
         package let sourceMessageUTC: String?
+        /// Present only for a validated byte change on an unredacted journal path.
+        package let change: PassiveRecordedFileChange?
 
         package init(id: Int64, operation: Operation, displayPath: String, recordedUTC: String?,
                      messageID: String?, sourceRole: SourceRole? = nil, sourceMessageUTC: String? = nil,
-                     storedUndoFlag: Bool? = nil) {
+                     storedUndoFlag: Bool? = nil, change: PassiveRecordedFileChange? = nil) {
             self.id = id
             self.operation = operation
             self.displayPath = displayPath
             self.recordedUTC = recordedUTC
             self.storedUndoFlag = storedUndoFlag
+            self.change = change
             self.messageID = messageID
             self.sourceRole = messageID == nil ? nil : sourceRole
             self.sourceMessageUTC = messageID == nil ? nil : sourceMessageUTC
@@ -138,11 +141,12 @@ extension DatabaseManager {
         let displayPath: String
         let recordedUTC: String?
         let candidateMessageID: String?
+        let change: PassiveRecordedFileChange?
         let storedUndoFlag: Bool?
     }
 
     /// Metadata from the exact source message in the same captured transaction.
-    private struct JournalSourceMetadata {
+    struct JournalSourceMetadata {
         let role: PassiveRecordedFileJournal.SourceRole?
         let utc: String?
     }
@@ -169,7 +173,8 @@ extension DatabaseManager {
                 return PassiveRecordedFileJournal.Row(id: entry.rowID, operation: entry.operation,
                     displayPath: entry.displayPath, recordedUTC: entry.recordedUTC,
                     messageID: messageID.map { SecretRedactor.redact($0) },
-                    sourceRole: source?.role, sourceMessageUTC: source?.utc, storedUndoFlag: entry.storedUndoFlag)
+                    sourceRole: source?.role, sourceMessageUTC: source?.utc, storedUndoFlag: entry.storedUndoFlag,
+                    change: entry.change)
             }
             result = .init(scope: scope, generation: expectedGeneration, rows: rows,
                 hasEarlierRecords: raw.count > 50, hasOmittedPaths: candidates.count < min(raw.count, 50))
@@ -178,11 +183,50 @@ extension DatabaseManager {
         return result
     }
 
+    /// - Input: the same captured journal connection and exact request source.
+    /// - Output: same-session saved assistant metadata, never message content.
+    /// - What: confirm ownership before reading any journal candidate.
+    /// - Dependencies: bound SQLite binary identity and existing UTC projection.
+    static func requestJournalSource(_ connection: Connection, scope: PassiveRecordedFileJournalScope,
+                                     id: String) throws -> JournalSourceMetadata? {
+        let statement = try connection.prepare("""
+            SELECT CAST(id AS BLOB), created_at FROM messages
+            WHERE session_id=? COLLATE BINARY AND id=? COLLATE BINARY
+              AND typeof(id)='text' AND role='assistant' COLLATE BINARY LIMIT 1
+            """, [scope.sessionID, id])
+        guard let row = try statement.failableNext(), row.count == 2,
+              strictJournalText(row[0])?.utf8.elementsEqual(id.utf8) == true else { return nil }
+        return .init(role: .assistant, utc: (row[1] as? Int64).flatMap(journalUTC))
+    }
+
+    /// - Input: one bounded candidate from the exact-source SQL prefilter.
+    /// - Output: a proven selected-source row; omitted marks an unavailable proven path.
+    /// - What: SQLite's JSON parser alone cannot certify an unambiguous owner or byte change.
+    /// - Dependencies: existing strict UTF8 metadata, redaction and validated journal projection.
+    static func projectRequestJournalRow(_ raw: [Binding?], scope: PassiveRecordedFileJournalScope,
+                                         assistantID: String, source: JournalSourceMetadata)
+        -> (row: PassiveRecordedFileJournal.Row?, omitted: Bool) {
+        guard raw.count == 6 else { return (nil, false) }
+        let metadata = journalObject(strictJournalText(raw[4]))
+        guard source.role == .assistant,
+              journalMessageID(metadata)?.utf8.elementsEqual(assistantID.utf8) == true,
+              let change = PassiveRecordedFileChange(before: metadata?["beforeBlob"] as? String,
+                                                     after: metadata?["afterBlob"] as? String) else { return (nil, false) }
+        guard let entry = journalCandidate(raw, root: scope.projectRoot), entry.change == change else {
+            return (nil, true)
+        }
+        let projected = PassiveRecordedFileJournal.Row(id: entry.rowID, operation: entry.operation,
+            displayPath: entry.displayPath, recordedUTC: entry.recordedUTC,
+            messageID: SecretRedactor.redact(assistantID), sourceRole: source.role,
+            sourceMessageUTC: source.utc, storedUndoFlag: entry.storedUndoFlag, change: change)
+        return (projected, false)
+    }
+
     /// - Input: same captured connection and selected exact owner/namespace.
     /// - Output: existing owned global session and namespaced journal table.
     /// - What: a missing/projectless/foreign session or absent table is unknown, not empty.
     /// - Dependencies: existing sessions and SQLite table catalog.
-    private static func journalOwnerExists(connection: Connection, scope: PassiveRecordedFileJournalScope,
+    static func journalOwnerExists(connection: Connection, scope: PassiveRecordedFileJournalScope,
                                            table: String) throws -> Bool {
         let owner = try connection.prepare("""
             SELECT 1 FROM sessions WHERE id = ? COLLATE BINARY
@@ -226,14 +270,19 @@ extension DatabaseManager {
               let action = PassiveRecordedFileJournal.Operation(rawValue: rawAction),
               let path = strictJournalText(row[2]), let relative = journalRelativePath(path, root: root) else { return nil }
         let utc = (row[3] as? Int64).flatMap(journalUTC)
-        let candidate = journalMessageID(strictJournalText(row[4]))
+        let metadata = journalObject(strictJournalText(row[4]))
+        let candidate = journalMessageID(metadata)
+        let displayPath = SecretRedactor.redact(relative)
+        let change = displayPath.utf8.elementsEqual(relative.utf8)
+            ? PassiveRecordedFileChange(before: metadata?["beforeBlob"] as? String, after: metadata?["afterBlob"] as? String)
+            : nil
         let storedUndoFlag: Bool? = switch row[5] as? Int64 {
         case .some(0): false
         case .some(1): true
         default: nil
         }
-        return JournalCandidate(rowID: rowID, operation: action, displayPath: SecretRedactor.redact(relative),
-                                recordedUTC: utc, candidateMessageID: candidate, storedUndoFlag: storedUndoFlag)
+        return JournalCandidate(rowID: rowID, operation: action, displayPath: displayPath, recordedUTC: utc,
+                                candidateMessageID: candidate, change: change, storedUndoFlag: storedUndoFlag)
     }
 
     /// - Input: bounded selected raw SQLite BLOB projected from a TEXT column.
@@ -274,11 +323,18 @@ extension DatabaseManager {
     /// - Output: candidate message ID only, no other payload.
     /// - What: never returns raw metadata or infers an executor.
     /// - Dependencies: JSONSerialization and UTF8 bounds.
-    private static func journalMessageID(_ metadata: String?) -> String? {
+    private static func journalObject(_ metadata: String?) -> NSDictionary? {
         guard let metadata, metadata.utf8.count <= 4_096,
               let dictionary = (try? JSONSerialization.jsonObject(with: Data(metadata.utf8))) as? NSDictionary, // best-effort: malformed recorded association stays unknown.
-              unambiguousJournalMetadata(metadata, decoded: dictionary),
-              let id = dictionary["messageId"] as? String, !id.isEmpty, id.utf8.count <= 1_024,
+              unambiguousJournalMetadata(metadata, decoded: dictionary) else { return nil }
+        return dictionary
+    }
+
+    /// - Input: validated metadata. - Output: optional candidate message identifier.
+    /// - What: reject invalid text before resolving it against the current chat.
+    /// - Dependencies: Foundation.
+    private static func journalMessageID(_ dictionary: NSDictionary?) -> String? {
+        guard let id = dictionary?["messageId"] as? String, !id.isEmpty, id.utf8.count <= 1_024,
               !id.utf8.contains(0), !id.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
               else { return nil }
         return id

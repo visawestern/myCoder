@@ -288,6 +288,9 @@ package struct MessageRow: View {
         }
 
         if let info = message.sendInfo {
+            if let captured = info.pointRequest, message.role == .user {
+                PointRequestButton(snapshot: captured, message: message, sessionID: sessionID)
+            }
             MessageSendInfoFooter(info: info)
         }
     }

@@ -110,6 +110,7 @@ extension DatabaseManager {
         })
         
         // Message Parts table
+        try Self.createPointTaskLog(on: db)
         try db.run(messageParts.create(ifNotExists: true) { t in
             t.column(partId, primaryKey: true)
             t.column(partMessageId)

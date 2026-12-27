@@ -100,9 +100,7 @@ extension ProjectWebToolExecutor {
             }
             do {
                 try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try performFileOperation(operation: "write_file", fileURL: url, execute: {
-                    try content.write(to: url, atomically: true, encoding: .utf8)
-                })
+                try performFileOperation(operation: "write_file", fileURL: url, writtenUTF8: content)
                 return await fileWriteResult(path: url.path, displayPath: path, contentCount: content.count)
             } catch { return "error: \(error.localizedDescription)" }
         case .appendFile:
@@ -144,9 +142,7 @@ extension ProjectWebToolExecutor {
                 return refusal
             }
             do {
-                try performFileOperation(operation: "edit_file", fileURL: url, execute: {
-                    try updated.write(to: url, atomically: true, encoding: .utf8)
-                })
+                try performFileOperation(operation: "edit_file", fileURL: url, writtenUTF8: updated)
                 return await fileEditResult(path: url.path, displayPath: path)
             } catch { return "error: \(error.localizedDescription)" }
         case .listDir:

@@ -18,9 +18,11 @@ package struct MessageSendInfo: Codable, Equatable, Hashable, Sendable {
     /// Observed at the existing collection decision, only for the owned user row.
     package var recordedContextCollection: RecordedContextCollectionFact? = nil
 
+    package var pointRequest: PointRequestSnapshot? = nil
+
     private enum CodingKeys: String, CodingKey {
         case modelID, providerID, temperature, topP, maxTokens, systemPrompt, variant, tools, sentAt
-        case recordedContextCollection
+        case recordedContextCollection, pointRequest
     }
 
     /// - Input: independent stored send metadata, possibly with a damaged observation.
@@ -44,6 +46,11 @@ package struct MessageSendInfo: Codable, Equatable, Hashable, Sendable {
         } catch {
             // Unknown/damaged optional evidence is not a claim about execution.
             recordedContextCollection = nil
+        }
+        do {
+            pointRequest = try values.decodeIfPresent(PointRequestSnapshot.self, forKey: .pointRequest)
+        } catch {
+            pointRequest = nil
         }
     }
 
