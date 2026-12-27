@@ -15,6 +15,9 @@ package struct PassiveRecordedFileJournalView: View {
     @State private var readTask: Task<Void, Never>?
     @State private var attempted = false
     @State private var readVisit = PassiveRecordedFileJournalReadVisit()
+    private let fixture: PassiveRecordedEvidenceFixture?
+
+    package init(fixture: PassiveRecordedEvidenceFixture? = nil) { self.fixture = fixture }
 
     private var scope: PassiveRecordedFileJournalScope? {
         .init(sessionID: appState.selectedSession?.id,
@@ -38,18 +41,18 @@ package struct PassiveRecordedFileJournalView: View {
     package var body: some View {
         let presented = readControlReceipt(bridge: appState.databaseBridge)
         return VStack(alignment: .leading, spacing: 4) {
-            PassiveRecordedFileJournalReadButton(title: L.t("Read recorded file journal"),
+            PassiveRecordedFileJournalReadButton(title: fixture?.label("Read recorded file journal") ?? L.t("Read recorded file journal"),
                 presented: presented, pending: requestID != nil, onRead: readJournal)
-                .buttonStyle(HandCursorButtonStyle())
+                .modifier(PassiveRecordedEvidenceButtonStyle(fixture: fixture, control: .journal, visit: presented?.authority.requestID, enabled: presented != nil && requestID == nil))
                 .interfaceFont(size: 10, weight: .semibold)
             if requestID != nil {
-                Text(L.t("Loading…")).interfaceFont(size: 10)
+                Text(fixture?.label("Loading…") ?? L.t("Loading…")).interfaceFont(size: 10)
             } else if let snapshot = currentSnapshot {
                 journal(snapshot)
             } else if attempted {
-                Text(L.t("Recorded file journal unavailable for this chat"))
+                Text(fixture?.label("Recorded file journal unavailable for this chat") ?? L.t("Recorded file journal unavailable for this chat"))
                     .interfaceFont(size: 10)
-                    .foregroundColor(Color.mimo.textMuted)
+                    .foregroundColor(fixture?.filePalette.textMuted ?? Color.mimo.textMuted)
             }
         }
         .onChange(of: scope) { _, _ in reset() }
@@ -139,18 +142,23 @@ package struct PassiveRecordedFileJournalView: View {
     /// - Dependencies: already projected bounded rows and existing scene appearance.
     @ViewBuilder
     private func journal(_ snapshot: PassiveRecordedFileJournal) -> some View {
-        let language = LocalizationRuntime.currentLanguage
-        let palette = RecordedFileJournalPalette(textPrimary: Color.mimo.textPrimary,
+        let language = fixture?.language ?? LocalizationRuntime.currentLanguage
+        let palette = fixture?.filePalette ?? RecordedFileJournalPalette(textPrimary: Color.mimo.textPrimary,
             textSecondary: Color.mimo.textSecondary, textMuted: Color.mimo.textMuted)
         RecordedFileJournalContent(rows: snapshot.rows, hasEarlierRecords: snapshot.hasEarlierRecords,
             hasOmittedPaths: snapshot.hasOmittedPaths, language: language, palette: palette)
+            .onAppear { fixture?.presentFiles(snapshot, true) }
+            .onDisappear { fixture?.presentFiles(snapshot, false) }
         if let chronology {
             DisclosureGroup {
                 RecordedChronologyContent(chronology: chronology, language: language, palette: palette)
+                    .onAppear { fixture?.presentChronology(chronology, true) }
+                    .onDisappear { fixture?.presentChronology(chronology, false) }
             } label: {
                 Text(verbatim: LocalizationRuntime.t("Recorded chronology", language: language))
                     .interfaceFont(size: 10, weight: .semibold)
             }
+            .modifier(PassiveRecordedEvidenceDisclosureStyle(fixture: fixture, visit: snapshotAuthority?.requestID))
         }
     }
 }

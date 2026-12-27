@@ -13,6 +13,9 @@ package struct PassiveStoredProjectMemoryView: View {
     @State private var attempted = false
     @State private var searchDraft = StoredMemorySearchDraft()
     @State private var readVisit = PassiveRecordedFileJournalReadVisit()
+    private let fixture: PassiveRecordedEvidenceFixture?
+
+    package init(fixture: PassiveRecordedEvidenceFixture? = nil) { self.fixture = fixture }
 
     private var scope: PassiveRecordedFileJournalScope? {
         .init(sessionID: appState.selectedSession?.id,
@@ -32,23 +35,25 @@ package struct PassiveStoredProjectMemoryView: View {
     package var body: some View {
         let presented = readControlReceipt()
         return VStack(alignment: .leading, spacing: 4) {
-            PassiveRecordedFileJournalReadButton(title: L.t("Read stored memory for this chat"),
+            PassiveRecordedFileJournalReadButton(title: fixture?.label("Read stored memory for this chat") ?? L.t("Read stored memory for this chat"),
                 presented: presented, pending: requestID != nil, onRead: readLatest)
-                .buttonStyle(HandCursorButtonStyle())
+                .modifier(PassiveRecordedEvidenceButtonStyle(fixture: fixture, control: .memory, visit: presented?.authority.requestID, enabled: presented != nil && requestID == nil))
                 .interfaceFont(size: 10, weight: .semibold)
-            StoredMemorySearchControls(draft: searchDraft, canSearch: presented != nil && requestID == nil,
-                language: LocalizationRuntime.currentLanguage, style: DefaultButtonStyle(),
-                onEdit: { editSearch($0, presented: presented) },
-                onSearch: { query, visit in readSearch(query, visit: visit, presented: presented) })
-                .disabled(presented == nil)
+            if let fixture {
+                searchControls(presented: presented, language: fixture.language,
+                    style: PassiveRecordedEvidenceCaptureStyle(fixture: fixture, control: .search, visit: searchDraft.visit, enabled: presented != nil && requestID == nil && searchDraft.query != nil),
+                    captureDraft: fixture.captureDraft)
+            } else {
+                searchControls(presented: presented, language: LocalizationRuntime.currentLanguage, style: DefaultButtonStyle())
+            }
             if requestID != nil {
-                Text(L.t("Loading…")).interfaceFont(size: 10)
+                Text(fixture?.label("Loading…") ?? L.t("Loading…")).interfaceFont(size: 10)
             } else if let snapshot = currentSnapshot {
                 memory(snapshot)
             } else if attempted {
-                Text(L.t("Stored memory unavailable for this chat"))
+                Text(fixture?.label("Stored memory unavailable for this chat") ?? L.t("Stored memory unavailable for this chat"))
                     .interfaceFont(size: 10)
-                    .foregroundColor(Color.mimo.textMuted)
+                    .foregroundColor(fixture?.memoryPalette.textMuted ?? Color.mimo.textMuted)
             }
         }
         .onChange(of: scope) { _, _ in resetOwner() }
@@ -56,6 +61,19 @@ package struct PassiveStoredProjectMemoryView: View {
         .onChange(of: selectionGeneration) { _, _ in resetOwner() }
         .onChange(of: appState.workspaceSceneBackendVisit) { _, _ in resetOwner() }
         .onDisappear { resetOwner() }
+    }
+
+    /// - Input: current owner and existing explicit search presentation style.
+    /// - Output: the same live draft and real Button for production or a fixture.
+    /// - What: changing the fixture appearance does not change the read path.
+    /// - Dependencies: the existing owner-bound editor and search action.
+    private func searchControls<Style: PrimitiveButtonStyle>(presented: PassiveRecordedFileJournalReadReceipt?,
+        language: AppLanguage, style: Style, captureDraft: (@MainActor (UUID, Binding<String>) -> Void)? = nil) -> some View {
+        StoredMemorySearchControls(draft: searchDraft, canSearch: presented != nil && requestID == nil,
+            language: language, style: style, onEdit: { editSearch($0, presented: presented) },
+            onSearch: { query, visit in readSearch(query, visit: visit, presented: presented) },
+            captureDraft: captureDraft, captureDraftRefreshID: presented?.authority.requestID)
+            .disabled(presented == nil)
     }
 
     /// - Input: current displayed scene and actual prepared bridge.
@@ -157,10 +175,12 @@ package struct PassiveStoredProjectMemoryView: View {
     /// - Dependencies: bounded storage projection.
     private func memory(_ snapshot: PassiveStoredProjectMemory) -> some View {
         StoredProjectMemoryContent(rows: snapshot.rows, hasEarlierRecords: snapshot.hasEarlierRecords,
-            hasOmittedInvalidSources: snapshot.hasOmittedInvalidSources, language: LocalizationRuntime.currentLanguage,
-            palette: StoredProjectMemoryPalette(textPrimary: Color.mimo.textPrimary,
+            hasOmittedInvalidSources: snapshot.hasOmittedInvalidSources, language: fixture?.language ?? LocalizationRuntime.currentLanguage,
+            palette: fixture?.memoryPalette ?? StoredProjectMemoryPalette(textPrimary: Color.mimo.textPrimary,
                 textSecondary: Color.mimo.textSecondary, textMuted: Color.mimo.textMuted),
             isSearch: snapshot.search != nil)
+            .onAppear { fixture?.presentMemory(snapshot, true) }
+            .onDisappear { fixture?.presentMemory(snapshot, false) }
     }
 }
 

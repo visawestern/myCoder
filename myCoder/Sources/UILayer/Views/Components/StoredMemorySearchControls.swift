@@ -50,24 +50,49 @@ package struct StoredMemorySearchControls<Style: PrimitiveButtonStyle>: View {
     private let style: Style
     private let onEdit: (String) -> Void
     private let onSearch: (PassiveStoredMemorySearchQuery, UUID) -> Void
+    private let captureDraft: (@MainActor (UUID, Binding<String>) -> Void)?
+    private let captureDraftRefreshID: UUID?
 
     package init(draft: StoredMemorySearchDraft, canSearch: Bool, language: AppLanguage, style: Style,
                  onEdit: @escaping (String) -> Void,
-                 onSearch: @escaping (PassiveStoredMemorySearchQuery, UUID) -> Void) {
+                 onSearch: @escaping (PassiveStoredMemorySearchQuery, UUID) -> Void,
+                 captureDraft: (@MainActor (UUID, Binding<String>) -> Void)? = nil,
+                 captureDraftRefreshID: UUID? = nil) {
         self.draft = draft
         self.canSearch = canSearch
         self.language = language
         self.style = style
         self.onEdit = onEdit
         self.onSearch = onSearch
+        self.captureDraft = captureDraft
+        self.captureDraftRefreshID = captureDraftRefreshID
+    }
+
+    /// - Input: fixed field label and the actual owner-bound draft binding.
+    /// - Output: standard styled field or explicit test field/capture.
+    /// - What: the fixture captures the real binding without global theme lookup.
+    /// - Dependencies: current draft and SwiftUI TextField.
+    @ViewBuilder
+    private func searchField(_ placeholder: String) -> some View {
+        let binding = Binding(get: { draft.text }, set: onEdit)
+        if let captureDraft {
+            TextField(placeholder, text: binding)
+                .textFieldStyle(.plain)
+                .interfaceFont(size: 10)
+                .onAppear { captureDraft(draft.visit, binding) }
+                .onChange(of: draft.visit) { _, visit in captureDraft(visit, binding) }
+                .onChange(of: captureDraftRefreshID) { _, _ in captureDraft(draft.visit, binding) }
+        } else {
+            TextField(placeholder, text: binding)
+                .zcodeTextFieldStyle()
+                .interfaceFont(size: 10)
+        }
     }
 
     package var body: some View {
         let labels = StoredMemorySearchLabels.localized(language)
         VStack(alignment: .leading, spacing: 4) {
-            TextField(labels.placeholder, text: Binding(get: { draft.text }, set: onEdit))
-                .zcodeTextFieldStyle()
-                .interfaceFont(size: 10)
+            searchField(labels.placeholder)
             Button(action: {
                 if let query = draft.query, canSearch { onSearch(query, draft.visit) }
             }) {
