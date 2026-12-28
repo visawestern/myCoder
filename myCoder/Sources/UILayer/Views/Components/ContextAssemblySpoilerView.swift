@@ -7,6 +7,7 @@ import MyCoderCore
 package struct ContextAssemblySpoilerView: View {
     /// Выборы пользователя по спойлерам окна (книга, п. 3.4); nil — без памяти
     /// (вью вне окна приложения).
+    @Environment(\.contextInterfaceLanguage) private var language
     private let spoilers: ChatSpoilerStore?
     package let report: ContextAssemblyReport
     /// Стабильный ключ выбора пользователя (сообщение + сегмент).
@@ -37,9 +38,9 @@ package struct ContextAssemblySpoilerView: View {
     }
 
     private var headerTitle: String {
-        let title = L.t(AppLocalizationKey.locContextAssemblyLog)
+        let title = AppLocalization.string(.locContextAssemblyLog, language: language)
         guard !report.summary.isEmpty else { return title }
-        return "\(title) · \(report.summary)"
+        return "\(title) · \(ContextInterfaceCopy.summary(report.summary, language: language))"
     }
 
     /// - Input: `toggle` — нет входов.
@@ -54,7 +55,6 @@ package struct ContextAssemblySpoilerView: View {
 
     package var body: some View {
         let recordedSummary = ContextAssemblyRecordedSummary(report: report)
-        let language = LocalizationRuntime.currentLanguage
         VStack(alignment: .leading, spacing: 0) {
             Button(action: toggle) {
                 HStack(spacing: 6) {

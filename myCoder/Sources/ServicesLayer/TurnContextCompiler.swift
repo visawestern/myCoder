@@ -47,6 +47,7 @@ package enum TurnContextCompiler {
                         lspSection: ContextSection? = nil,
                         focusFiles: [String] = [],
                         /// Проверка существования файла (в тестах подменяется).
+                        language: AppLanguage = .russian,
                         fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
                         /// Размер файла на диске (nil — не прочитать).
                         fileSize: (String) -> Int? = { path in
@@ -58,6 +59,7 @@ package enum TurnContextCompiler {
                             }
                         },
                         onStage: (@Sendable (ContextStageLogLogic.Stage) -> Void)? = nil) -> CompiledContextPack {
+        let ru = language == .russian
         let deterministic = ContextQueryPlanner.plan(for: message)
         let plan = merged(deterministic, with: localPlan?.plan)
         // Фокусный запрос вместо склейки всего текста хода: на goal-промпте
@@ -142,14 +144,14 @@ package enum TurnContextCompiler {
         if let localPlan {
             sections.append(ContextSection(
                 title: "План запроса",
-                body: livePlanTraceText(localPlan) { fileExists(resolved($0)) }
+                body: livePlanTraceText(localPlan, language: language) { fileExists(resolved($0)) }
             ))
         }
         // The chat itself is context: prior turns are part of what the model
         // needs for a coherent next step (user directive 2026-10-30 — later
         // prompts in a chat use the studied data AND the chat history).
         if !chatHistory.isEmpty {
-            sections.append(historySection(chatHistory))
+            sections.append(historySection(chatHistory, language: language))
         }
         var citations: [ContextCitation] = []
         var unknowns: [String] = []
@@ -161,7 +163,7 @@ package enum TurnContextCompiler {
         // Task state comes before evidence: the model must know what is being
         // built and what was already decided before reading code.
         // Сводка без путей к файлам, которых уже нет на диске (п. 1.6).
-        let ledgerSummary = ledger.map { liveLedgerSummary($0) { fileExists(resolved($0)) } }
+        let ledgerSummary = ledger.map { liveLedgerSummary($0, language: language) { fileExists(resolved($0)) } }
         if let ledgerSummary, !ledgerSummary.isEmpty {
             sections.append(ContextSection(title: "Состояние задачи", body: ledgerSummary))
         }
@@ -183,11 +185,11 @@ package enum TurnContextCompiler {
             let lines = relevantMemories.map { chunk -> String in
                 let source: String
                 if let messageID = chunk.sourceMessageID, !messageID.isEmpty {
-                    source = "сообщение \(messageID)"
+                    source = (ru ? "сообщение " : "message ") + messageID
                 } else {
                     source = "id \(chunk.id)"
                 }
-                return "- [\(chunk.kind)] \(chunk.text) (источник: \(source))"
+                return "- [\(chunk.kind)] \(chunk.text) (\(ru ? "источник" : "source"): \(source))"
             }
             sections.append(ContextSection(title: "Память проекта", body: lines.joined(separator: "\n")))
         }
@@ -220,7 +222,7 @@ package enum TurnContextCompiler {
         }
         if let questions = localPlan?.plan?.questions, !questions.isEmpty {
             sections.append(ContextSection(title: "Вопросы внутренней модели", body:
-                "Гипотезы для проверки по коду, не готовые выводы:\n" + questions.map { "- " + $0 }.joined(separator: "\n")))
+                (ru ? "Гипотезы для проверки по коду, не готовые выводы:\n" : "Hypotheses to verify against the code:\n") + questions.map { "- " + $0 }.joined(separator: "\n")))
         }
         // Owner design 2026-11-04: every task turn carries "how to work"
         // instructions picked by the prompt. The internal model's own
@@ -260,13 +262,13 @@ package enum TurnContextCompiler {
                     query: query,
                     records: records,
                     focusTerms: candidates.flatMap { $0.matchedSymbols.map(\.name) }
-                        + candidates.map(\.path)
+                        + candidates.map(\.path), language: language
                 )
                 if !graph.body.isEmpty {
                     sections.append(graph)
                 }
             } catch {
-                unknowns.append("граф кода недоступен: \(error.localizedDescription)")
+                unknowns.append(ru ? "граф кода недоступен: \(error.localizedDescription)" : "Code graph unavailable: \(error.localizedDescription)")
             }
         }
 
@@ -276,17 +278,17 @@ package enum TurnContextCompiler {
         // the analyzer really found edges; an empty report never renders.
         if let impact {
             onStage?(.impact)
-            if !impact.isEmpty { sections.append(impact.section()) }
+            if !impact.isEmpty { sections.append(impact.section(language: language)) }
         }
 
         if candidates.isEmpty {
-            unknowns.append("в индексе проекта нет файлов, подходящих под запрос")
+            unknowns.append(ru ? "в индексе проекта нет файлов, подходящих под запрос" : "No files in the project index matched this request.")
         }
 
         onStage?(.files)
         for candidate in candidates {
             guard let ref = reference(for: candidate, plan: plan) else {
-                dropped.append(DroppedSource(path: candidate.path, reason: "не найден подходящий символ"))
+                dropped.append(DroppedSource(path: candidate.path, reason: ru ? "не найден подходящий символ" : "No matching symbol"))
                 continue
             }
             let block: String
@@ -294,11 +296,11 @@ package enum TurnContextCompiler {
                 // Только для точных ссылок: whole-file и так читает файл целиком.
                 if (ref.startLine != nil || ref.symbol != nil),
                    let stale = Self.staleIndexReason(
-                    for: candidate, projectRoot: projectRoot, fileSize: fileSize) {
+                    for: candidate, projectRoot: projectRoot, fileSize: fileSize, language: language) {
                     throw LocalCompilerError.materializationFailed(
                         path: candidate.path, reason: stale)
                 }
-                block = try ContextMaterializer.block(for: ref, projectRoot: projectRoot)
+                block = try ContextMaterializer.block(for: ref, projectRoot: projectRoot, language: language)
             } catch {
                 // Точная ссылка не сработала — не теряем файл: показываем его
                 // целиком с пометкой причины (запрос 2026-11-13). Успешный
@@ -307,22 +309,22 @@ package enum TurnContextCompiler {
                 if let fallback = fallbackBlock(
                     path: candidate.path,
                     projectRoot: projectRoot,
-                    reason: "точная ссылка не сработала: \(detail) — показан весь файл"
+                    reason: ru ? "точная ссылка не сработала: \(detail) — показан весь файл" : "Exact reference failed: \(detail). Showing the whole file.", language: language
                 ) {
                     block = fallback
                 } else {
                     readFailures.append(DroppedSource(path: candidate.path, reason: detail))
-                    dropped.append(DroppedSource(path: candidate.path, reason: "файл не прочитан"))
+                    dropped.append(DroppedSource(path: candidate.path, reason: ru ? "файл не прочитан" : "File could not be read"))
                     continue
                 }
             }
 
             let section = ContextSection(title: candidate.path, body: "````\n" + block + "\n````")
             let proposed = sections + [section]
-            if render(sections: proposed, unknowns: unknowns, dropped: dropped).utf8.count > budgetBytes {
+            if render(sections: proposed, unknowns: unknowns, dropped: dropped, language: language).utf8.count > budgetBytes {
                 dropped.append(DroppedSource(
                     path: candidate.path,
-                    reason: "не влезает в бюджет \(budgetTokens) токенов"
+                    reason: ru ? "не влезает в бюджет \(budgetTokens) токенов" : "Exceeds the budget of \(budgetTokens) tokens"
                 ))
                 continue
             }
@@ -337,7 +339,7 @@ package enum TurnContextCompiler {
         // is deciding about with real lines, not only its name in the graph.
         // Same budget and same honesty rules as the primary candidates.
         if let impact, !impact.isEmpty {
-            for ref in impact.refs {
+            for ref in impact.references(language: language) {
                 guard !citations.contains(where: { citation in
                     citation.path == ref.path && ((ref.symbol != nil && citation.symbol == ref.symbol)
                         || (ref.startLine.map { citation.startLine <= $0 } == true
@@ -345,7 +347,7 @@ package enum TurnContextCompiler {
                 }) else { continue }
                 let block: String
                 do {
-                    block = try ContextMaterializer.block(for: ref, projectRoot: projectRoot)
+                    block = try ContextMaterializer.block(for: ref, projectRoot: projectRoot, language: language)
                 } catch {
                     // Зависимость не читается по точной ссылке — весь файл с
                     // пометкой; успешный fallback не создаёт пробел.
@@ -353,21 +355,21 @@ package enum TurnContextCompiler {
                     if let fallback = fallbackBlock(
                         path: ref.path,
                         projectRoot: projectRoot,
-                        reason: "точная ссылка не сработала: \(detail) — показан весь файл"
+                        reason: ru ? "точная ссылка не сработала: \(detail) — показан весь файл" : "Exact reference failed: \(detail). Showing the whole file.", language: language
                     ) {
                         block = fallback
                     } else {
                         readFailures.append(DroppedSource(path: ref.path, reason: detail))
-                        dropped.append(DroppedSource(path: ref.path, reason: "зависимость не прочитана"))
+                        dropped.append(DroppedSource(path: ref.path, reason: ru ? "зависимость не прочитана" : "Dependency could not be read"))
                         continue
                     }
                 }
                 let section = ContextSection(title: "\(ref.path) — зависимость", body: "````\n" + block + "\n````")
                 let proposed = sections + [section]
-                if render(sections: proposed, unknowns: unknowns, dropped: dropped).utf8.count > budgetBytes {
+                if render(sections: proposed, unknowns: unknowns, dropped: dropped, language: language).utf8.count > budgetBytes {
                     dropped.append(DroppedSource(
                         path: ref.path,
-                        reason: "зависимость не влезает в бюджет \(budgetTokens) токенов"
+                        reason: ru ? "зависимость не влезает в бюджет \(budgetTokens) токенов" : "Dependency exceeds the budget of \(budgetTokens) tokens"
                     ))
                     continue
                 }
@@ -425,10 +427,11 @@ package enum TurnContextCompiler {
         // Never trim the request to fit the evidence budget: losing the user's
         // words is worse than exceeding it. If the request alone is bigger,
         // say so instead of cutting it.
-        var text = render(sections: sections, unknowns: unknowns, dropped: dropped, detailedDrop: true)
-        if text.utf8.count > budgetBytes {
-            unknowns.append("запрос больше бюджета \(budgetTokens) токенов — отправлен целиком")
-            text = render(sections: sections, unknowns: unknowns, dropped: dropped, detailedDrop: false)
+        var text = render(sections: sections, unknowns: unknowns, dropped: dropped, detailedDrop: true, language: language)
+        let detailedDrop = text.utf8.count <= budgetBytes
+        if !detailedDrop {
+            unknowns.append(ru ? "запрос больше бюджета \(budgetTokens) токенов — отправлен целиком" : "Request exceeds the budget of \(budgetTokens) tokens and was sent in full")
+            text = render(sections: sections, unknowns: unknowns, dropped: dropped, detailedDrop: false, language: language)
         }
 
         return CompiledContextPack(
@@ -441,7 +444,7 @@ package enum TurnContextCompiler {
             memoryIDs: memoryIDs,
             ledgerSummary: ledgerSummary,
             planStatus: localPlan?.status,
-            systemPrompt: systemPrompt
+            systemPrompt: systemPrompt, language: language, detailedDrop: detailedDrop
         )
     }
 

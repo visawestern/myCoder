@@ -43,8 +43,8 @@ package enum PointGuidePreparation {
                 ? (supplement == nil ? .metadata : .included) : .excluded
             guides.append(.init(id: edition.guideID, version: edition.versionLabel,
                 title: result.name ?? edition.guideID, source: edition.sourceOrigin + "/" + edition.sourceLocator,
-                revision: edition.sourceRevision, status: status, note: result.referenceNote?.text,
-                noteSHA256: supplement?.editorialNoteSHA256, preparedTextSHA256: supplement?.preparedUserTextSHA256))
+                revision: edition.sourceRevision, status: status, note: supplement?.renderedNote ?? result.referenceNote?.text,
+                noteSHA256: supplement.map { Projection.digest($0.renderedNote) }, preparedTextSHA256: supplement?.preparedUserTextSHA256))
             text = supplement?.userText ?? text
         }
         guard owner == current() else { return unmodified }

@@ -85,6 +85,20 @@ extension DatabaseManager {
             conditions.append(VersionedSkillSearchSQL.exactTagPredicate(isStack: true))
             bindings.append(stack)
         }
+        if query.evidence != .any {
+            // Same last recorded observation as the edition detail, scoped to its exact bytes.
+            let last = """
+                (SELECT v.outcome FROM versioned_skill_verification v
+                 WHERE v.edition_id=e.edition_id AND v.body_sha256=e.body_sha256
+                 ORDER BY v.verification_id DESC LIMIT 1)
+                """
+            if query.evidence == .missing {
+                conditions.append(last + " IS NULL")
+            } else {
+                conditions.append(last + " = ?")
+                bindings.append(query.evidence.rawValue)
+            }
+        }
         bindings.append(Int64(query.limit + 1))
         if ranked { bindings.append(cursor?.rankedOffset ?? 0) }
         let from = ranked

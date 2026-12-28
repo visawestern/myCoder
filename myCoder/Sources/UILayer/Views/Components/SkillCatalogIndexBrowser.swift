@@ -81,6 +81,16 @@ final class SkillCatalogIndexBrowser {
         cancelPage()
     }
 
+    /// - Input: latest recorded check selector.
+    /// - Output: new draft with no stale results.
+    /// - What: cancel pending reads before the next manual search.
+    /// - Dependencies: catalog draft and page lifetime.
+    func selectEvidence(_ evidence: VersionedSkillSearchQuery.Evidence) {
+        guard draft.evidence != evidence else { return }
+        draft.evidence = evidence
+        cancelPage()
+    }
+
     /// - Input: current manual filter draft and prepared local database generation.
     /// - Output: one new metadata-only page, or an honest unavailable state.
     /// - What: user-initiated browsing only; no body preload or external request.

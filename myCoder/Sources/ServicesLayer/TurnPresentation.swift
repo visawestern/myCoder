@@ -30,7 +30,8 @@ package enum TurnPresentation {
         var groups: [String: [String]] = [:]
         for section in sections(text) {
             let group: String
-            switch section.title {
+            let key = ContextPromptLabels.key(section.title)
+            switch key {
             case "Системная инструкция": group = "Инструкции"
             case "План запроса", "Состояние задачи", "Вопросы внутренней модели", "Инструкции задачи": group = "Задача"
             case "История чата": group = "Диалог"
@@ -40,8 +41,8 @@ package enum TurnPresentation {
             case "Запрос", "Запрос пользователя": group = "Запрос"
             case "Контекст", "Точечный контекст": group = "Контекст"
             default:
-                if section.title.hasPrefix("Инструкции проекта") { group = "Инструкции" }
-                else if section.title.hasPrefix("Скилл:") { group = "Навыки" }
+                if key.hasPrefix("Инструкции проекта") { group = "Инструкции" }
+                else if key.hasPrefix("Скилл:") { group = "Навыки" }
                 else { group = "Файлы" }
             }
             groups[group, default: []].append("## \(section.title)\n\(section.body)")

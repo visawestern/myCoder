@@ -8,6 +8,9 @@ struct PointRequestButton: View {
     let snapshot: PointRequestSnapshot
     let message: Message
     let sessionID: String?
+    let partsHydration: MessagePartsHydrationAction?
+    let openSaved: @MainActor () -> Void
+    @Environment(\.contextInterfaceLanguage) private var language
     @EnvironmentObject private var appState: AppState
     @Environment(\.passiveTextPoolOwnerID) private var sceneID
     @State private var presented: PointInspectorOwner?
@@ -16,10 +19,14 @@ struct PointRequestButton: View {
         let owner = PointInspectorOwner(app: appState, scene: sceneID, session: sessionID,
                                         snapshot: snapshot, message: message)
         Button {
-            guard let owner, owner.isCurrent(appState, scene: sceneID) else { return }
+            guard let owner else {
+                if MessageContextDestination.hasSavedContext(message) { openSaved() }
+                return
+            }
+            guard owner.isCurrent(appState, scene: sceneID) else { return }
             presented = owner
         } label: {
-            Label(PointCopy.requestCard.text, systemImage: "list.bullet.rectangle")
+            Label(PointCopy.requestCard.localized(language), systemImage: "list.bullet.rectangle")
                 .interfaceFont(size: 11, weight: .medium)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4)
@@ -29,9 +36,10 @@ struct PointRequestButton: View {
         }
         .accessibilityIdentifier("point.request." + snapshot.requestID)
         .buttonStyle(.plain)
-        .disabled(owner == nil)
+        .disabled(owner == nil && !MessageContextDestination.hasSavedContext(message))
         .sheet(item: $presented) { selected in
-            PointRequestSheet(snapshot: snapshot, message: message, owner: selected)
+            PointRequestSheet(snapshot: snapshot, message: message, owner: selected,
+                              partsHydration: partsHydration)
                 .environmentObject(appState)
         }
     }
@@ -128,6 +136,9 @@ struct PointRequestSheet: View {
     let message: Message
     let owner: PointInspectorOwner
     let fixture: PointRequestSheetFixture?
+    let partsHydration: MessagePartsHydrationAction?
+    @Environment(\.contextInterfaceLanguage) private var interfaceLanguage
+    @State private var showingPrompt = false
     @EnvironmentObject var appState: AppState
     @Environment(\.passiveTextPoolOwnerID) private var sceneID
     @Environment(\.dismiss) private var dismiss
@@ -147,14 +158,15 @@ struct PointRequestSheet: View {
                                                  .failed, .wait, .withdrawn]
 
     init(snapshot: PointRequestSnapshot, message: Message, owner: PointInspectorOwner,
-         fixture: PointRequestSheetFixture? = nil) {
+         fixture: PointRequestSheetFixture? = nil, partsHydration: MessagePartsHydrationAction? = nil) {
         self.snapshot = snapshot
         self.message = message
         self.owner = owner
         self.fixture = fixture
+        self.partsHydration = partsHydration
     }
 
-    var language: AppLanguage { fixture?.language ?? LocalizationRuntime.currentLanguage }
+    var language: AppLanguage { fixture?.language ?? interfaceLanguage }
     var palette: RecordedFileJournalPalette {
         fixture?.palette ?? .init(textPrimary: Color.mimo.textPrimary,
             textSecondary: Color.mimo.textSecondary, textMuted: Color.mimo.textMuted)
@@ -174,6 +186,14 @@ struct PointRequestSheet: View {
                 Label(PointCopy.requestCard.localized(language), systemImage: "list.bullet.rectangle")
                     .font(.headline)
                 Spacer()
+                if expected.current && MessageContextDestination.hasSavedContext(message) {
+                    Button(ContextInterfaceCopy.promptTitle(hasPrompt: MessageContextDestination.hasPrompt(message), language: language)) {
+                        guard ticket.current else { return }
+                        partsHydration?.run(message.id)
+                        showingPrompt = true
+                    }
+                    .accessibilityIdentifier("point.compiledPrompt")
+                }
                 Button(LocalizationRuntime.t("Close", language: language)) { dismiss() }.keyboardShortcut(.cancelAction)
             }
             if !expected.current {
@@ -207,6 +227,16 @@ struct PointRequestSheet: View {
         .frame(minWidth: 630, idealWidth: 720, maxWidth: 900, minHeight: 430, idealHeight: 560, maxHeight: 760)
         .foregroundColor(palette.textPrimary)
         .background(fixture?.background ?? Color.mimo.background)
+        .sheet(isPresented: $showingPrompt) {
+            if ticket.current {
+                let content = MessageContextSheetLogic.content(for: message)
+                CompiledContextSheet(text: content.text, fallback: content.fallback)
+                    .environment(\.contextInterfaceLanguage, language)
+            } else {
+                unavailable
+            }
+        }
+        .onChange(of: expected.current) { _, current in if !current { showingPrompt = false } }
         .onChange(of: sceneID) { _, _ in retireDelivery() }
         .onDisappear { retireDelivery() }
         .task(id: expected) { await reload(expected) }

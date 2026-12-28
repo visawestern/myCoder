@@ -17,14 +17,15 @@ extension TurnContextCompiler {
     ///   Счётчик говорит модели, что часть файлов удалена, переименована или
     ///   ещё не создана, не подставляя устаревший путь.
     /// - Dependencies: `TaskLedger.summaryText`.
-    static func liveLedgerSummary(_ ledger: TaskLedger, exists: (String) -> Bool) -> String {
+    static func liveLedgerSummary(_ ledger: TaskLedger, language: AppLanguage = .russian, exists: (String) -> Bool) -> String {
         var live = ledger
         live.artifacts = ledger.artifacts.filter(exists)
         let missing = ledger.artifacts.count - live.artifacts.count
-        var text = live.summaryText
+        var text = live.summary(language: language)
         if missing > 0 {
-            let note = "- Файлов из истории задачи сейчас нет на диске: \(missing) "
+            let note = language == .russian ? "- Файлов из истории задачи сейчас нет на диске: \(missing) "
                 + "(удалены, переименованы или ещё не созданы); их старые пути не приводятся."
+                : "- \(missing) files from task history are absent on disk. Old paths are omitted."
             text = text.isEmpty ? note : text + "\n" + note
         }
         return text
@@ -36,9 +37,9 @@ extension TurnContextCompiler {
     /// - What: файл, удалённый между планированием и сборкой пакета, не
     ///   попадает в контекст и через строку плана (книга, п. 1.6).
     /// - Dependencies: `planTraceText`, `LocalQueryPlan`.
-    static func livePlanTraceText(_ result: LocalQueryPlanResult, exists: (String) -> Bool) -> String {
+    static func livePlanTraceText(_ result: LocalQueryPlanResult, language: AppLanguage = .russian, exists: (String) -> Bool) -> String {
         guard let plan = result.plan, plan.files.contains(where: { !exists($0) }) else {
-            return planTraceText(result)
+            return planTraceText(result, language: language)
         }
         let live = LocalQueryPlan(
             intent: plan.intent, terms: plan.terms, symbols: plan.symbols, files: plan.files.filter(exists),
@@ -46,6 +47,6 @@ extension TurnContextCompiler {
             instructions: plan.instructions, modules: plan.modules, fragments: plan.fragments,
             acceptance: plan.acceptance)
         let trimmed = LocalQueryPlanResult(plan: live, status: result.status, dropped: result.dropped)
-        return planTraceText(trimmed)
+        return planTraceText(trimmed, language: language)
     }
 }

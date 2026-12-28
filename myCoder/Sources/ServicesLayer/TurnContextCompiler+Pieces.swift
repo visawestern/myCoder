@@ -13,12 +13,12 @@ extension TurnContextCompiler {
     /// - Dependencies: `ContextMaterializer.block`, `TaskReference`
     package static func fallbackBlock(path: String,
                               projectRoot: String,
-                              reason: String) -> String? {
+                              reason: String, language: AppLanguage = .russian) -> String? {
         try? ContextMaterializer.block(
             for: TaskReference(path: path, symbol: nil,
                                startLine: nil, endLine: nil, why: nil),
             projectRoot: projectRoot,
-            fallbackReason: reason
+            fallbackReason: reason, language: language
         )
     }
 
@@ -61,12 +61,13 @@ extension TurnContextCompiler {
     /// - Dependencies: `fileSize`.
     package static func staleIndexReason(for candidate: ContextCandidate,
                                          projectRoot: String,
-                                         fileSize: (String) -> Int?) -> String? {
+                                         fileSize: (String) -> Int?, language: AppLanguage = .russian) -> String? {
         guard candidate.estimatedBytes > 0 else { return nil }
         let path = candidate.path.hasPrefix("/")
             ? candidate.path
             : URL(fileURLWithPath: projectRoot).appendingPathComponent(candidate.path).path
         guard let size = fileSize(path), size != candidate.estimatedBytes else { return nil }
+        if language != .russian { return "Stale index. Disk \(size) B, index \(candidate.estimatedBytes) B." }
         return "индекс устарел: на диске \(size) Б, в индексе \(candidate.estimatedBytes) Б"
     }
 

@@ -102,6 +102,14 @@ package struct SkillCatalogReferenceCardContent: View {
             }
             if let guide = card.guide {
                 manualMetadata(guide)
+                if let check = card.localCheck {
+                    let label = SkillCatalogEvidenceLabels.localized(language).review
+                    SkillCatalogReferenceMetadataLine(label: [
+                        label + " · " + check.dateUTC + " · " + check.reviewer,
+                        check.environment, check.scope, check.result, check.evidence
+                    ].joined(separator: "\n"), color: palette.textSecondary)
+                    .accessibilityIdentifier("catalog.check." + check.id + "." + check.version)
+                }
             }
             if card.manualReference == nil {
                 SkillCatalogReferenceHistoryContent(card: card, language: language, palette: palette)

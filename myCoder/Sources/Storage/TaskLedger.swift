@@ -48,31 +48,38 @@ package struct TaskLedger: Codable, Equatable, Sendable {
 
     /// Stable text used by the context pack. Constraints and decisions stay
     /// verbatim; nothing is silently shortened.
-    package var summaryText: String {
+    package var summaryText: String { summary(language: .russian) }
+
+    /// - Input: language captured at the beginning of this turn.
+    /// - Output: a labeled ledger with the original literal facts.
+    /// - What: translate the application's labels only.
+    /// - Dependencies: AppLanguage.
+    package func summary(language: AppLanguage) -> String {
+        let ru = language == .russian
         var lines: [String] = []
         if let goal, !goal.isEmpty {
-            lines.append("- Цель: \(goal)")
+            lines.append(ru ? "- Цель: \(goal)" : "- Goal: \(goal)")
         }
         if !constraints.isEmpty {
-            lines.append("- Ограничения (дословно):")
+            lines.append(ru ? "- Ограничения (дословно):" : "- Constraints (verbatim):")
             lines.append(contentsOf: constraints.map { "  - \($0)" })
         }
         if !decisions.isEmpty {
-            lines.append("- Решения:")
+            lines.append(ru ? "- Решения:" : "- Decisions:")
             lines.append(contentsOf: decisions.map { "  - \($0)" })
         }
         if !entities.isEmpty {
-            lines.append("- Сущности: \(entities.joined(separator: ", "))")
+            lines.append(ru ? "- Сущности: \(entities.joined(separator: ", "))" : "- Entities: \(entities.joined(separator: ", "))")
         }
         if !artifacts.isEmpty {
-            lines.append("- Артефакты: \(artifacts.joined(separator: ", "))")
+            lines.append(ru ? "- Артефакты: \(artifacts.joined(separator: ", "))" : "- Artifacts: \(artifacts.joined(separator: ", "))")
         }
         if !openQuestions.isEmpty {
-            lines.append("- Открытые вопросы:")
+            lines.append(ru ? "- Открытые вопросы:" : "- Open questions:")
             lines.append(contentsOf: openQuestions.map { "  - \($0)" })
         }
         if !coverage.isEmpty {
-            lines.append("- Покрытие: \(coverage.count) сообщений, \(artifacts.count) файлов")
+            lines.append(ru ? "- Покрытие: \(coverage.count) сообщений, \(artifacts.count) файлов" : "- Coverage: \(coverage.count) messages, \(artifacts.count) files")
         }
         return lines.joined(separator: "\n")
     }

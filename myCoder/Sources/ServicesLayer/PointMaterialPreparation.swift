@@ -75,16 +75,16 @@ package enum PointMaterialPreparation {
     /// - Output: pack limited to the request, active facts and explicit goal.
     /// - What: let a standalone chat reuse accepted notes without touching a directory.
     /// - Dependencies: TurnContextCompiler rendering only.
-    static func standalone(message: String, ledger: TaskLedger, systemPrompt: String?) -> CompiledContextPack {
-        let state = ledger.summaryText
+    static func standalone(message: String, ledger: TaskLedger, systemPrompt: String?, language: AppLanguage = .russian) -> CompiledContextPack {
+        let state = ledger.summary(language: language)
         let sections = [ContextSection(title: "Запрос", body: message),
                         ContextSection(title: "Состояние задачи", body: state)]
-        let text = TurnContextCompiler.render(sections: sections, unknowns: [], dropped: [])
+        let text = TurnContextCompiler.render(sections: sections, unknowns: [], dropped: [], language: language)
         let unit = TurnContextCompiler.bytesPerToken
         return CompiledContextPack(sections: sections, citations: [], unknowns: [],
             manifest: ContextManifest(included: [], dropped: [], considered: 0),
             estimatedTokens: (text.utf8.count + unit - 1) / unit, text: text, memoryIDs: [],
-            ledgerSummary: state, planStatus: nil, systemPrompt: systemPrompt)
+            ledgerSummary: state, planStatus: nil, systemPrompt: systemPrompt, language: language)
     }
 
     private struct Item: Sendable {
@@ -111,13 +111,14 @@ package enum PointMaterialPreparation {
         let sections = pack.sections.filter { $0.title == "Запрос" } + ordered.map(\.section)
         let text = TurnContextCompiler.render(
             sections: sections, unknowns: pack.unknowns, dropped: pack.manifest.dropped,
-            detailedDrop: !pack.text.contains("полный список в манифесте")
+            detailedDrop: pack.detailedDrop, language: pack.language
         )
         let output = CompiledContextPack(
             sections: sections, citations: pack.citations, unknowns: pack.unknowns, manifest: pack.manifest,
             estimatedTokens: (text.utf8.count + TurnContextCompiler.bytesPerToken - 1) / TurnContextCompiler.bytesPerToken,
             text: text, memoryIDs: pack.memoryIDs, ledgerSummary: pack.ledgerSummary,
-            planStatus: pack.planStatus, systemPrompt: pack.systemPrompt
+            planStatus: pack.planStatus, systemPrompt: pack.systemPrompt,
+            language: pack.language, detailedDrop: pack.detailedDrop
         )
         var isolated = SendContextPreparation(modelText: text, pack: output, warning: input.warning, status: input.status)
         isolated.onlyCurrentRequest = true

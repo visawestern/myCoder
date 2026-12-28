@@ -75,8 +75,11 @@ package struct CompiledContextPack: Equatable, Sendable {
     /// The system instruction sent alongside this pack. Kept so the context
     /// viewer can show the whole payload, not only the evidence half.
     package let systemPrompt: String?
+    /// Immutable language of the generated scaffolding, independent of later UI changes.
+    package let language: AppLanguage
+    package let detailedDrop: Bool
 
-    package init(sections: [ContextSection], citations: [ContextCitation], unknowns: [String], manifest: ContextManifest, estimatedTokens: Int, text: String, memoryIDs: [String], ledgerSummary: String?, planStatus: LocalQueryPlanStatus?, systemPrompt: String?) {
+    package init(sections: [ContextSection], citations: [ContextCitation], unknowns: [String], manifest: ContextManifest, estimatedTokens: Int, text: String, memoryIDs: [String], ledgerSummary: String?, planStatus: LocalQueryPlanStatus?, systemPrompt: String?, language: AppLanguage = .russian, detailedDrop: Bool = true) {
         self.sections = sections
         self.citations = citations
         self.unknowns = unknowns
@@ -87,12 +90,23 @@ package struct CompiledContextPack: Equatable, Sendable {
         self.ledgerSummary = ledgerSummary
         self.planStatus = planStatus
         self.systemPrompt = systemPrompt
+        self.language = language
+        self.detailedDrop = detailedDrop
     }
 
     /// The complete payload in assembly order: system instruction, then point
     /// context, then the user's request. `text` is only the wire half.
     package var auditText: String {
         guard let systemPrompt, !systemPrompt.isEmpty else { return text }
-        return "## Системная инструкция\n\(systemPrompt)\n\n\(text)"
+        return Self.join(system: systemPrompt, text: text, language: language)
+    }
+
+    /// - Input: generated system instruction, exact model text, captured language.
+    /// - Output: the same wrapper for an embedded request and its saved copy.
+    /// - What: leave literal user content, source files and project rules untouched.
+    /// - Dependencies: AppLanguage.
+    package static func join(system: String, text: String, language: AppLanguage) -> String {
+        let title = language == .russian ? "Системная инструкция" : "System instruction"
+        return "## \(title)\n\(system)\n\n\(text)"
     }
 }

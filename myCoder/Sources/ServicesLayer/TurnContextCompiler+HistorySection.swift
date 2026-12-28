@@ -18,7 +18,8 @@ extension TurnContextCompiler {
     /// Зависимости: `HistoryCompactifier`.
     package static func historySection(_ turns: [ChatHistoryBuilder.Turn],
                                maxTurns: Int = 40,
-                               maxCharsPerTurn: Int = 800) -> ContextSection {
+                               maxCharsPerTurn: Int = 800,
+                               language: AppLanguage = .russian) -> ContextSection {
         var cleaned = turns.filter { $0.role == "user" || $0.role == "assistant" }
         // C1 (ревью 2026-12-13): сводка сжатия — единственная копия ранней
         // части разговора. Она идёт в секцию целиком, а не через выжимку
@@ -35,15 +36,15 @@ extension TurnContextCompiler {
         // thesis chain (done / not-done per the chat's version), not as a raw
         // dump of full messages. Each extracted thesis is short, so we keep
         // many more turns than the old raw 12.
-        var body = HistoryCompactifier.compact(recent)
+        var body = HistoryCompactifier.compact(recent, language: language)
         // Директива 2026-11-14: последние вопросы и ответы сохраняются
         // дословно, чтобы модель их не забывала.
-        let recentText = HistoryCompactifier.recentExchanges(recent)
+        let recentText = HistoryCompactifier.recentExchanges(recent, language: language)
         if !recentText.isEmpty {
-            body += "\n\nПоследние вопросы и ответы (дословно):\n" + recentText
+            body += (language == .russian ? "\n\nПоследние вопросы и ответы (дословно):\n" : "\n\nRecent exchanges (verbatim):\n") + recentText
         }
         if !summaryText.isEmpty {
-            body = "Сводка ранней части разговора:\n" + summaryText
+            body = (language == .russian ? "Сводка ранней части разговора:\n" : "Earlier conversation summary:\n") + summaryText
                 + (body.isEmpty ? "" : "\n\n" + body)
         }
         return ContextSection(title: "История чата", body: body)
@@ -65,15 +66,15 @@ extension TurnContextCompiler {
                                    turns: [ChatHistoryBuilder.Turn],
                                    budgetTokens: Int = defaultBudgetTokens,
                                    maxTurns: Int = 40,
-                                   systemPrompt: String? = nil) -> CompiledContextPack? {
+                                   systemPrompt: String? = nil, language: AppLanguage = .russian) -> CompiledContextPack? {
         let request = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        let history = historySection(turns, maxTurns: maxTurns)
+        let history = historySection(turns, maxTurns: maxTurns, language: language)
         guard !request.isEmpty || !history.body.isEmpty else { return nil }
         var sections = [ContextSection(title: "Запрос", body: request)]
         if !history.body.isEmpty {
             sections.append(history)
         }
-        let text = render(sections: sections, unknowns: [], dropped: [])
+        let text = render(sections: sections, unknowns: [], dropped: [], language: language)
         return CompiledContextPack(
             sections: sections,
             citations: [],
@@ -84,7 +85,7 @@ extension TurnContextCompiler {
             memoryIDs: [],
             ledgerSummary: nil,
             planStatus: nil,
-            systemPrompt: systemPrompt
+            systemPrompt: systemPrompt, language: language
         )
     }
 }

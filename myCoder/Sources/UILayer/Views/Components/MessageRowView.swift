@@ -277,20 +277,18 @@ package struct MessageRow: View {
             FileChangeSummaryRow(path: message.agentName ?? "Changes", additions: added, deletions: removed)
         }
 
-        // Кнопка «Контекст» показывается всегда: либо с собранным пакетом
-        // (часть .compiledContext выше), либо с честной причиной отсутствия.
-        if let summary = message.contextSummary,
-           !message.parts.contains(where: {
-               if case .compiledContext = $0 { return true }
-               return false
-           }) {
-            contextSummaryButton(summary)
+        // All saved parts and the request receipt share one entry point.
+        switch MessageContextDestination(message) {
+        case .request(let captured):
+            PointRequestButton(snapshot: captured, message: message, sessionID: sessionID,
+                               partsHydration: partsHydration, openSaved: openSavedContext)
+        case .saved:
+            SavedContextButton(open: openSavedContext)
+        case .absent:
+            EmptyView()
         }
 
         if let info = message.sendInfo {
-            if let captured = info.pointRequest, message.role == .user {
-                PointRequestButton(snapshot: captured, message: message, sessionID: sessionID)
-            }
             MessageSendInfoFooter(info: info)
         }
     }

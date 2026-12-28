@@ -95,9 +95,9 @@ package enum ContextMaterializer {
                       projectRoot: String,
                       maxBytes: Int = defaultMaxBlockBytes,
                       maxFileBytes: Int = ProjectFileIndexLogic.defaultMaxFileSize,
-                      fallbackReason: String? = nil) throws -> String {
+                      fallbackReason: String? = nil, language: AppLanguage = .russian) throws -> String {
         try codeBlock(for: reference, projectRoot: projectRoot, maxBytes: maxBytes,
-                      maxFileBytes: maxFileBytes, fallbackReason: fallbackReason)
+                      maxFileBytes: maxFileBytes, fallbackReason: fallbackReason, language: language)
     }
 
     /// - Input: ссылка, корень, лимиты, причина fallback.
@@ -108,7 +108,8 @@ package enum ContextMaterializer {
                                   projectRoot: String,
                                   maxBytes: Int,
                                   maxFileBytes: Int,
-                                  fallbackReason: String? = nil) throws -> String {
+                                  fallbackReason: String? = nil, language: AppLanguage = .russian) throws -> String {
+        let ru = language == .russian
         let path = reference.path
         let url = try resolve(path: path, projectRoot: projectRoot)
 
@@ -135,7 +136,7 @@ package enum ContextMaterializer {
         guard let decoded = ContextFileDecoding.readText(url: url) else {
             throw LocalCompilerError.materializationFailed(
                 path: path,
-                reason: "не удалось декодировать текст файла"
+                reason: ru ? "не удалось декодировать текст файла" : "Unable to decode file text"
             )
         }
         text = decoded
@@ -180,7 +181,7 @@ package enum ContextMaterializer {
                     reason: "symbol '\(symbol)' is no longer at the recorded lines")
             }
             if let end = reference.endLine, end > lines.count {
-                notes.append("файл заканчивается на строке \(lines.count)")
+                notes.append(ru ? "файл заканчивается на строке \(lines.count)" : "file ends at line \(lines.count)")
             }
         } else if let symbol = reference.symbol, !symbol.isEmpty {
             let cleaned = symbol.replacingOccurrences(of: "()", with: "")
@@ -205,7 +206,7 @@ package enum ContextMaterializer {
             header += " — \(symbol)"
         }
         if let why = reference.why, !why.isEmpty {
-            header += "\n(зачем: \(why))"
+            header += ru ? "\n(зачем: \(why))" : "\n(reason: \(why))"
         }
         if let fallbackReason, !fallbackReason.isEmpty {
             header += "\n(_\(fallbackReason)_)"
@@ -216,13 +217,13 @@ package enum ContextMaterializer {
         // block itself so the model knows the excerpt is partial.
         var body = renderBody(lines: lines, range: range)
         if header.utf8.count + body.utf8.count + 1 > maxBytes {
-            let marker = "\n(_усечено по лимиту: показаны строки \(range.lowerBound)-"
+            let marker = ru ? "\n(_усечено по лимиту: показаны строки \(range.lowerBound)-" : "\n(_truncated to fit: lines \(range.lowerBound)-"
             while range.upperBound > range.lowerBound,
                   header.utf8.count + body.utf8.count + marker.utf8.count + 12 > maxBytes {
                 range = range.lowerBound...(range.upperBound - 1)
                 body = renderBody(lines: lines, range: range)
             }
-            notes.append("усечено по лимиту: показаны строки \(range.lowerBound)-\(range.upperBound)")
+            notes.append(ru ? "усечено по лимиту: показаны строки \(range.lowerBound)-\(range.upperBound)" : "truncated to fit: lines \(range.lowerBound)-\(range.upperBound)")
             header = "### \(path):\(range.lowerBound)-\(range.upperBound)"
             if let symbol = reference.symbol, !symbol.isEmpty {
                 header += " — \(symbol)"

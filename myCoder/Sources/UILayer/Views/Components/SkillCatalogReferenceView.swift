@@ -187,7 +187,7 @@ package struct SkillCatalogReferenceView: View {
         let inventory = SkillCatalogManualInventory(skills: decoded.skills, updatedAt: decoded.updatedAt,
                                                     referenceHistory: decoded.referenceHistory,
                                                     manualReferences: decoded.manualReferences,
-                                                    skillGuides: decoded.skillGuides)
+                                                    skillGuides: decoded.skillGuides, checks: decoded.checks)
         browser = SkillCatalogManualBrowseState(inventory: inventory)
         unavailable = false
     }

@@ -66,7 +66,7 @@ package enum ToolInstructionGuide {
         case .todoRead:
             return "No arguments. Read current task/checklist state before replacing or changing it."
         case .todoWrite:
-            return "todos is the COMPLETE replacement list passed as a real JSON array (not key=value plist form). Each object needs non-empty string \"id\" and \"content\"; optional \"status\" is exactly \"pending\", \"in_progress\" or \"completed\". Preserve unrelated tasks when updating; output only valid JSON. Example: {\"todos\": [{\"id\": \"1\", \"content\": \"сделать X\", \"status\": \"pending\"}]}."
+            return "todos is the COMPLETE replacement list passed as a real JSON array (not key=value plist form). Each object needs non-empty string \"id\" and \"content\"; optional \"status\" is exactly \"pending\", \"in_progress\" or \"completed\". Preserve unrelated tasks when updating; output only valid JSON. Example: {\"todos\": [{\"id\": \"1\", \"content\": \"Do X\", \"status\": \"pending\"}]}."
         case .task:
             return "description labels the task and prompt supplies the full delegated objective and constraints. subagentType names the requested role; actual runner availability and behavior depend on the active transport. Use the returned result as evidence."
         case .webFetch:

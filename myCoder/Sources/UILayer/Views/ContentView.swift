@@ -116,6 +116,7 @@ package struct ContentView: View {
         // (toolbar `unifiedCompact` без системной надписи, см. MyCoderApp).
         .modifier(TitlebarTabsToolbar())
         .environment(\.interfaceFontScale, appState.settings.zoom.fontScale)
+        .environment(\.contextInterfaceLanguage, appState.appLanguage)
         // Code blocks in chat/reasoning/spec follow Settings → Code Preview.
         .environment(\.codeDisplaySettings, CodeDisplaySettings(settings: appState.settings))
         .preferredColorScheme(appState.appTheme.preferredColorScheme)

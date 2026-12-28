@@ -3,6 +3,12 @@ import Foundation
 /// Literal metadata search only: no executable guide bodies, tool permissions
 /// or request text are retained by this value.
 package struct VersionedSkillSearchQuery: Equatable, Sendable {
+    package enum Evidence: String, CaseIterable, Sendable {
+        case any, passed, failed, inconclusive, missing
+    }
+
+    package let evidence: Evidence
+    package let matchLastPrefix: Bool
     package let terms: [String]
     package let category: String?
     package let tag: String?
@@ -16,11 +22,14 @@ package struct VersionedSkillSearchQuery: Equatable, Sendable {
     /// - What: treat FTS operators as literal words, never executable syntax.
     /// - Dependencies: bounded Unicode tokenization and exact filter labels.
     package init?(text: String, category: String? = nil, tag: String? = nil, stack: String? = nil,
-                  versionLabel: String? = nil, includeReferenceOnly: Bool = false, limit: Int = 8) {
+                  versionLabel: String? = nil, evidence: Evidence = .any, matchLastPrefix: Bool = false,
+                  includeReferenceOnly: Bool = false, limit: Int = 8) {
         guard let terms = Self.literalTerms(text),
               Self.validFilter(category, maxBytes: VersionedSkillCatalogLimits.identityBytes),
               Self.validFilter(tag, maxBytes: 256), Self.validFilter(stack, maxBytes: 256),
               Self.validFilter(versionLabel, maxBytes: VersionedSkillCatalogLimits.identityBytes) else { return nil }
+        self.evidence = evidence
+        self.matchLastPrefix = matchLastPrefix && (terms.last?.count ?? 0) >= 3
         self.terms = terms
         self.category = category
         self.tag = tag
@@ -88,12 +97,13 @@ package struct VersionedSkillSearchQuery: Equatable, Sendable {
     /// FTS syntax is constructed solely from the bounded literal terms above.
     var matchExpression: String? {
         guard !terms.isEmpty else { return nil }
-        return terms.map { "\"" + $0 + "\"" }.joined(separator: " AND ")
+        return terms.map { "\"" + $0 + "\"" }.joined(separator: " AND ") + (matchLastPrefix ? "*" : "")
     }
 
     /// Exact byte identity matters for declared labels and cursor association.
     package static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.terms == rhs.terms && same(lhs.category, rhs.category) && same(lhs.tag, rhs.tag)
+        lhs.matchLastPrefix == rhs.matchLastPrefix && lhs.evidence == rhs.evidence
+            && lhs.terms == rhs.terms && same(lhs.category, rhs.category) && same(lhs.tag, rhs.tag)
             && same(lhs.stack, rhs.stack) && same(lhs.versionLabel, rhs.versionLabel)
             && lhs.includeReferenceOnly == rhs.includeReferenceOnly && lhs.limit == rhs.limit
     }

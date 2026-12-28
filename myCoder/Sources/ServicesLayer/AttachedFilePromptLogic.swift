@@ -60,7 +60,9 @@ package enum AttachedFilePromptLogic {
                              priorFiles: [FileInfo] = [],
                              projectRoot: String,
                              maxBytes: Int = maxFileBytes,
-                             maxPriorBytes: Int = maxPriorTotalBytes) -> AttachedFilePrompt {
+                             maxPriorBytes: Int = maxPriorTotalBytes,
+                             language: AppLanguage = .russian) -> AttachedFilePrompt {
+        let ru = language == .russian
         let currentPaths = Set(files.compactMap { $0.path.map(standardized) })
         let prior = priorFiles.filter { file in
             guard let path = file.path, !path.isEmpty else { return false }
@@ -79,7 +81,7 @@ package enum AttachedFilePromptLogic {
                 markers.append(pathMarkerPrefix + standardized(path) + pathMarkerSuffix)
             }
             guard let path = file.path, !path.isEmpty else {
-                blocks.append("### \(file.name) — не прочитан: путь не указан")
+                blocks.append(ru ? "### \(file.name) — не прочитан: путь не указан" : "### \(file.name) — unreadable: no path")
                 warnings.append("Файл \(file.name) не прочитан: путь не указан.")
                 continue
             }
@@ -87,15 +89,16 @@ package enum AttachedFilePromptLogic {
             do {
                 attributes = try FileManager.default.attributesOfItem(atPath: path)
             } catch {
-                blocks.append("### \(file.name) — не прочитан: \(error.localizedDescription)")
+                blocks.append(ru ? "### \(file.name) — не прочитан: \(error.localizedDescription)" : "### \(file.name) — unreadable: \(error.localizedDescription)")
                 warnings.append("Файл \(file.name) не прочитан: \(error.localizedDescription)")
                 continue
             }
             let limitKB = max(1, (maxBytes + 1023) / 1024)
             if let size = attributes[.size] as? NSNumber, size.intValue > maxBytes {
                 blocks.append(
-                    "### \(file.name) — целиком не включён: файл больше лимита \(limitKB) КБ (\(size.intValue) байт). "
+                    ru ? "### \(file.name) — целиком не включён: файл больше лимита \(limitKB) КБ (\(size.intValue) байт). "
                         + "Точечный фрагмент может быть приведён выше; дочитай файл инструментом, если нужен целиком."
+                        : "### \(file.name) — above the \(limitKB) KB limit. Only an excerpt may be present. Read with a tool if needed."
                 )
                 warnings.append("Файл \(file.name) больше лимита \(limitKB) КБ: целиком не включён в промпт.")
                 continue
@@ -105,20 +108,21 @@ package enum AttachedFilePromptLogic {
             do {
                 data = try Data(contentsOf: url)
             } catch {
-                blocks.append("### \(file.name) — не прочитан: \(error.localizedDescription)")
+                blocks.append(ru ? "### \(file.name) — не прочитан: \(error.localizedDescription)" : "### \(file.name) — unreadable: \(error.localizedDescription)")
                 warnings.append("Файл \(file.name) не прочитан: \(error.localizedDescription)")
                 continue
             }
             if data.count > maxBytes {
                 blocks.append(
-                    "### \(file.name) — целиком не включён: файл больше лимита \(limitKB) КБ (\(data.count) байт). "
+                    ru ? "### \(file.name) — целиком не включён: файл больше лимита \(limitKB) КБ (\(data.count) байт). "
                         + "Точечный фрагмент может быть приведён выше; дочитай файл инструментом, если нужен целиком."
+                        : "### \(file.name) — above the \(limitKB) KB limit. Only an excerpt may be present. Read with a tool if needed."
                 )
                 warnings.append("Файл \(file.name) больше лимита \(limitKB) КБ: целиком не включён в промпт.")
                 continue
             }
             guard let content = String(data: data, encoding: .utf8) else {
-                blocks.append("### \(file.name) — не включён: не текст UTF-8")
+                blocks.append(ru ? "### \(file.name) — не включён: не текст UTF-8" : "### \(file.name) — omitted: not UTF-8 text")
                 warnings.append("Файл \(file.name) не прочитан: это не текст UTF-8.")
                 continue
             }
@@ -133,12 +137,12 @@ package enum AttachedFilePromptLogic {
             guard let path = file.path else { continue }
             let absolute = standardized(path)
             guard let data = FileManager.default.contents(atPath: absolute) else {
-                priorBlocks.append("### \(file.name) — приложен ранее, сейчас не читается (удалён или перемещён): \(absolute)")
+                priorBlocks.append(ru ? "### \(file.name) — приложен ранее, сейчас не читается (удалён или перемещён): \(absolute)" : "### \(file.name) — earlier attachment unavailable (removed or moved): \(absolute)")
                 continue
             }
             guard data.count <= maxBytes, priorUsed + data.count <= maxPriorBytes,
                   let content = String(data: data, encoding: .utf8) else {
-                priorBlocks.append("### \(file.name) — приложен ранее, целиком не включён (лимит вложений хода); дочитай инструментом: \(absolute)")
+                priorBlocks.append(ru ? "### \(file.name) — приложен ранее, целиком не включён (лимит вложений хода); дочитай инструментом: \(absolute)" : "### \(file.name) — earlier attachment omitted (turn budget). Read with a tool if needed: \(absolute)")
                 continue
             }
             priorUsed += data.count
@@ -149,11 +153,11 @@ package enum AttachedFilePromptLogic {
         }
         var lines: [String] = markers
         if anyIncluded {
-            lines.append("Каждый файл приложен целиком — перечитывать инструментами не нужно.")
+            lines.append(ru ? "Каждый файл приложен целиком — перечитывать инструментами не нужно." : "The following files are included in full. There is no need to reread them.")
         }
         lines.append(contentsOf: blocks)
         if !priorBlocks.isEmpty {
-            lines.append(priorHeading)
+            lines.append(ru ? priorHeading : "Earlier attachments in this chat, read again from disk for this turn:")
             lines.append(contentsOf: priorBlocks)
         }
         let body = historyStart + "\n" + lines.joined(separator: "\n") + "\n" + historyEnd
@@ -209,9 +213,9 @@ package enum AttachedFilePromptLogic {
     /// - What: для ходов без пака (контекст выключен, нет проекта, история
     ///   чата) — вложение всё равно обязано дойти до модели.
     /// - Dependencies: `sectionTitle`.
-    package static func applying(_ section: ContextSection?, to text: String) -> String {
+    package static func applying(_ section: ContextSection?, to text: String, language: AppLanguage = .russian) -> String {
         guard let section, !section.body.isEmpty else { return text }
-        let block = "## \(section.title)\n\(section.body)"
+        let block = "## \(ContextPromptLabels.title(section.title, language: language))\n\(section.body)"
         return text.isEmpty ? block : block + "\n\n" + text
     }
 
@@ -341,12 +345,12 @@ package enum AttachedFilePromptLogic {
             dropped: pack.manifest.dropped.filter { !included.contains($0.path) },
             considered: pack.manifest.considered
         )
-        let detailedDrop = !pack.text.contains("полный список в манифесте")
+        let detailedDrop = pack.detailedDrop
         let text = TurnContextCompiler.render(
             sections: sections,
             unknowns: pack.unknowns,
             dropped: manifest.dropped,
-            detailedDrop: detailedDrop
+            detailedDrop: detailedDrop, language: pack.language
         )
         return CompiledContextPack(
             sections: sections,
@@ -358,7 +362,7 @@ package enum AttachedFilePromptLogic {
             memoryIDs: pack.memoryIDs,
             ledgerSummary: pack.ledgerSummary,
             planStatus: pack.planStatus,
-            systemPrompt: pack.systemPrompt
+            systemPrompt: pack.systemPrompt, language: pack.language, detailedDrop: detailedDrop
         )
     }
 }

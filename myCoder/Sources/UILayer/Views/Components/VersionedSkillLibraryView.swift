@@ -207,6 +207,14 @@ package struct VersionedSkillLibraryView: View {
     private var browseControls: some View {
         VStack(alignment: .leading, spacing: 6) {
             field(title(.locSearchSkills), \.text)
+            Picker(selection: Binding(get: { browser.draft.evidence }, set: { browser.selectEvidence($0) })) {
+                Text(verbatim: PointCopy.anyCheck.localized(language)).tag(VersionedSkillSearchQuery.Evidence.any)
+                Text(verbatim: PointCopy.checkPassed.localized(language)).tag(VersionedSkillSearchQuery.Evidence.passed)
+                Text(verbatim: PointCopy.checkFailed.localized(language)).tag(VersionedSkillSearchQuery.Evidence.failed)
+                Text(verbatim: PointCopy.inconclusiveCheck.localized(language)).tag(VersionedSkillSearchQuery.Evidence.inconclusive)
+                Text(verbatim: PointCopy.noCheck.localized(language)).tag(VersionedSkillSearchQuery.Evidence.missing)
+            } label: { Text(verbatim: PointCopy.latestCheck.localized(language)) }
+            .controlSize(.small)
             field(title(.locSkillCatalogCategory), \.category)
             field(title(.locPickerTag), \.tag)
             field(SkillCatalogManualReferenceLabels.localized(language).stack, \.stack)

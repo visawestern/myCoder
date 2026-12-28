@@ -56,35 +56,69 @@ package struct ImpactReport: Equatable, Sendable {
     package var depthLimit: Int = 2
     package var relationLimit: Int = 12
 
+    // Only analyzer templates can be translated. Manually supplied questions,
+    // instructions, reference notes and triggers must be preserved verbatim.
+    package var usesAnalyzerPrompts = false
+
     package var isEmpty: Bool { dependents.isEmpty && questions.isEmpty }
 
-    /// - Input: нет (отчёт уже собран).
+    /// - Input: язык системной инструкции.
+    /// - Output: ссылки с пояснениями на языке инструкции.
+    /// - What: сохраняет пути, символы, диапазоны и переданные извне пояснения.
+    /// - Dependencies: `ImpactAnalyzer.references`, `AppLanguage`.
+    package func references(language: AppLanguage) -> [TaskReference] {
+        guard usesAnalyzerPrompts, language != .russian else { return refs }
+        return ImpactAnalyzer.references(for: dependents, seeds: affected, language: language)
+    }
+
+    /// - Input: язык системной инструкции, по умолчанию русский.
     /// - Output: секция контекста с обходом, кандидатами и вопросами.
-    /// - What: собирает текст отчёта, не выдавая отсутствие улик за их наличие.
-    /// - Dependencies: `ContextSection`, `ImpactFate`, `ImpactDependency`.
-    package func section() -> ContextSection {
+    /// - What: локализует только шаблоны, сохраняя данные проекта и границы обхода.
+    /// - Dependencies: `ContextSection`, `ImpactAnalyzer`, `AppLanguage`.
+    package func section(language: AppLanguage = .russian) -> ContextSection {
+        let russian = language == .russian
+        let englishTemplates = usesAnalyzerPrompts && !russian
         var lines: [String] = []
         if !triggers.isEmpty {
-            lines.append("Признаки изменения в запросе: \(triggers.joined(separator: ", ")).")
+            let markers = englishTemplates && triggers == [ImpactAnalyzer.refactorTrigger]
+                ? "intent: refactor" : triggers.joined(separator: ", ")
+            lines.append(russian
+                ? "Признаки изменения в запросе: \(markers)."
+                : "Change indicators in the request: \(markers).")
         }
-        lines.append("Обход входящих и исходящих связей: глубина: \(depthLimit); лимит связей: \(relationLimit).")
-        lines.append("Это ограниченный срез; полнота графа не гарантирована. За его границами продолжи поиск по коду и данным, прежде чем объявить работу завершённой.")
-        if affected.isEmpty {
-            lines.append("Ядро задачи не найдено в индексе — уточни символы поиском. Это не доказывает отсутствие зависимостей.")
+        if russian {
+            lines.append("Обход входящих и исходящих связей: глубина: \(depthLimit); лимит связей: \(relationLimit).")
+            lines.append("Это ограниченный срез; полнота графа не гарантирована. За его границами продолжи поиск по коду и данным, прежде чем объявить работу завершённой.")
         } else {
-            lines.append("Кандидаты ядра (релевантность нужно проверить): " + affected.map {
+            lines.append("Incoming and outgoing dependencies (depth: \(depthLimit), relation limit: \(relationLimit)).")
+            lines.append("This traversal is bounded and the graph may be incomplete. Search the code and data beyond these limits before declaring the work complete.")
+        }
+        if affected.isEmpty {
+            lines.append(russian
+                ? "Ядро задачи не найдено в индексе — уточни символы поиском. Это не доказывает отсутствие зависимостей."
+                : "The index found no core symbols for this task. Search for them directly. Missing index entries do not rule out dependencies.")
+        } else {
+            let candidates = affected.map {
                 "\($0.path):\($0.startLine)-\($0.endLine) \($0.name)"
-            }.joined(separator: "; "))
+            }.joined(separator: "; ")
+            lines.append(russian
+                ? "Кандидаты ядра (релевантность нужно проверить): \(candidates)"
+                : "Candidate core symbols (verify relevance): \(candidates)")
         }
         if dependents.isEmpty {
-            lines.append("Подтверждённых связей в выбранном срезе нет. Это не доказывает отсутствие зависимостей: проверь вызовы, чтение/запись состояния, привязки UI, конфигурацию и документацию поиском.")
+            lines.append(russian
+                ? "Подтверждённых связей в выбранном срезе нет. Это не доказывает отсутствие зависимостей: проверь вызовы, чтение/запись состояния, привязки UI, конфигурацию и документацию поиском."
+                : "The traversal found no confirmed connections. Dependencies may still exist. Search for calls, state reads and writes, UI bindings, configuration and documentation.")
         }
         lines.append("")
-        lines.append("Порядок работы, если запрос требует изменения кода:")
-        lines += order.map { "  \($0)" }
+        lines.append(russian
+            ? "Порядок работы, если запрос требует изменения кода:"
+            : "If the request requires code changes, follow these steps.")
+        let steps = englishTemplates ? ImpactAnalyzer.changeOrder(core: affected, language: language) : order
+        lines += steps.map { "  \($0)" }
         if !fates.isEmpty {
             lines.append("")
-            lines.append("Связи и решение по каждой:")
+            lines.append(russian ? "Связи и решение по каждой:" : "Decide what to do with each dependency.")
             for fate in fates {
                 let dependency = fate.dependency
                 let relation: String
@@ -94,15 +128,21 @@ package struct ImpactReport: Equatable, Sendable {
                     let location = dependency.startLine.map { ":\($0)" } ?? ""
                     relation = "\(dependency.path)\(location) \(dependency.name)"
                 }
-                let confidence = dependency.confidence == .heuristic
+                let warning = russian
                     ? "heuristic; гипотеза — проверь по исходникам"
-                    : dependency.confidence.rawValue
-                lines.append("  - \(relation) [\(dependency.edge.rawValue), \(confidence); глубина \(dependency.depth)]: \(fate.question)")
+                    : "heuristic, verify this hypothesis against the source"
+                let confidence = dependency.confidence == .heuristic ? warning : dependency.confidence.rawValue
+                let question = englishTemplates ? ImpactAnalyzer.fateQuestion(language: language) : fate.question
+                let depth = russian ? "глубина" : "depth"
+                lines.append("  - \(relation) [\(dependency.edge.rawValue), \(confidence); \(depth) \(dependency.depth)]: \(question)")
             }
         }
         lines.append("")
-        lines.append("Вспомогательные вопросы (проверь доказательствами, не считай предположения фактами):")
-        lines += questions.map { "  - \($0)" }
+        lines.append(russian
+            ? "Вспомогательные вопросы (проверь доказательствами, не считай предположения фактами):"
+            : "Review questions (verify assumptions with evidence before treating them as facts)")
+        let review = englishTemplates ? ImpactAnalyzer.questions(for: dependents, language: language) : questions
+        lines += review.map { "  - \($0)" }
         return ContextSection(title: ContextSection.impactTitle, body: lines.joined(separator: "\n"))
     }
 }
@@ -141,6 +181,7 @@ package enum ImpactAnalyzer {
         "remove", "delete", "replace", "migrate", "refactor", "deprecat", "drop ", "rename"
     ]
     package static let maxDepth = 3
+    fileprivate static let refactorTrigger = "намерение: refactor"
 
     /// - Input: сообщение и интент.
     /// - Output: сработавшие маркеры изменения.
@@ -149,7 +190,7 @@ package enum ImpactAnalyzer {
     package static func triggers(message: String, intent: LocalQueryIntent? = nil) -> [String] {
         let lower = message.lowercased()
         var result = changeMarkers.filter { lower.contains($0) }
-        if intent == .refactor, result.isEmpty { result.append("намерение: refactor") }
+        if intent == .refactor, result.isEmpty { result.append(refactorTrigger) }
         return result
     }
 
@@ -215,22 +256,43 @@ package enum ImpactAnalyzer {
             frontier = next
         }
         let fates = found.map {
-            ImpactFate(dependency: $0, question: "обновить / удалить / оставить — реши явно и обоснуй исходниками; удаляй только после проверки всех потребителей")
+            ImpactFate(dependency: $0, question: fateQuestion(language: .russian))
         }
         return ImpactReport(
             triggers: triggers(message: message, intent: intent),
             affected: affected, dependents: found, fates: fates,
             order: changeOrder(core: affected), questions: questions(for: found),
             refs: references(for: found, seeds: affected),
-            depthLimit: hops, relationLimit: cap
+            depthLimit: hops, relationLimit: cap, usesAnalyzerPrompts: true
         )
     }
 
-    /// - Input: `core` — ключевые символы.
+    /// - Input: язык системной инструкции.
+    /// - Output: требование принять решение по одной связи.
+    /// - What: требует обоснования по исходникам и проверки потребителей перед удалением.
+    /// - Dependencies: `AppLanguage`.
+    fileprivate static func fateQuestion(language: AppLanguage) -> String {
+        language == .russian
+            ? "обновить / удалить / оставить — реши явно и обоснуй исходниками; удаляй только после проверки всех потребителей"
+            : "Choose whether to update, remove or keep this dependency. Cite the source and check every consumer before removing it."
+    }
+
+    /// - Input: `core` — ключевые символы, `language` — язык инструкции.
     /// - Output: пошаговый чеклист изменения кода.
     /// - What: формирует порядок работ с учётом имён символов.
-    /// - Dependencies: `CodeSymbol`.
-    package static func changeOrder(core: [CodeSymbol]) -> [String] {
+    /// - Dependencies: `CodeSymbol`, `AppLanguage`.
+    package static func changeOrder(core: [CodeSymbol], language: AppLanguage = .russian) -> [String] {
+        if language != .russian {
+            let names = core.isEmpty ? "the mechanism you identified" : core.map(\.name).joined(separator: ", ")
+            return [
+                "1. Write a test for the requested behavior and its effects on consumers. Run it and record the failure.",
+                "2. Clarify the contract and compatibility requirements for inputs, outputs, state, storage and data migration.",
+                "3. Update \(names) according to the new contract and test.",
+                "4. Follow every incoming and outgoing connection. Check callers and callees and decide what to update, remove or keep.",
+                "5. Review the UI, settings, legacy parameters and dead code. Remove an item only after checking that no consumer still needs it.",
+                "6. Get the tests passing, run regression checks across the affected chain and update the documentation. State what remains unverified."
+            ]
+        }
         let names = core.isEmpty ? "найденный механизм" : core.map(\.name).joined(separator: ", ")
         return [
             "1. Сначала тест на требуемое поведение и последствия для потребителей; выполни его и зафиксируй красный результат.",
@@ -242,45 +304,62 @@ package enum ImpactAnalyzer {
         ]
     }
 
-    /// - Input: `dependents` — зависимые узлы.
+    /// - Input: `dependents` — зависимые узлы, `language` — язык инструкции.
     /// - Output: вопросы для анализа последствий.
     /// - What: собирает вопросы о контракте, связях и хранилищах.
-    /// - Dependencies: `ImpactDependency`.
-    package static func questions(for dependents: [ImpactDependency]) -> [String] {
-        var result = [
+    /// - Dependencies: `ImpactDependency`, `AppLanguage`.
+    package static func questions(for dependents: [ImpactDependency], language: AppLanguage = .russian) -> [String] {
+        let russian = language == .russian
+        var result = russian ? [
             "Нужны ли правки по запросу, или достаточно объяснения? Для вопроса об устройстве кода выполни анализ без изменения файлов.",
             "Как изменится контракт и что произойдёт с вызывающим кодом и вызываемыми функциями по всей цепочке? Какие связи требуют обновления, удаления или сохранения?",
             "Проведи поиск ссылок в UI и настройках, включая чтение/запись состояния и привязки, которые граф вызовов может не видеть. Если путь хранения или выбор папки теряет смысл, остались ли экспорт, кэш, резервное копирование или другие потребители? Пока это не доказано, не объявляй настройку ненужной.",
             "Нужны ли миграция сохранённых настроек/данных, очистка старого формата, совместимость API и изменение обработки ошибок?",
             "Какие тесты докажут новое поведение и отсутствие регрессий во всей затронутой цепочке? Какую документацию, примеры и подсказки нужно обновить?"
+        ] : [
+            "Does the request call for edits or just an explanation? If the user asks how the code works, analyze it without changing files.",
+            "How will the contract change? How will this affect callers and callees along the entire chain? Which connections should you update, remove or keep?",
+            "Search the UI and settings for references, including state reads, writes and bindings the call graph may miss. If a storage path or folder picker seems obsolete, do exports, caches, backups or other consumers still use it? Verify this before declaring a setting unnecessary.",
+            "Should you migrate saved settings or data, clean up an old format, preserve API compatibility or change error handling?",
+            "Which tests will demonstrate the new behavior and detect regressions across the affected chain? Which documentation, examples and hints need updates?"
         ]
         let uiPaths = uniquePaths(dependents.filter {
             let path = $0.path.lowercased()
             return path.contains("view") || path.contains("ui/") || path.contains("setting") || $0.name.lowercased().hasSuffix("view")
         })
         if !uiPaths.isEmpty {
-            result.append("Какие разделы UI/настроек связаны с механизмом и сохраняют смысл? Проверь конкретные файлы: " + uiPaths.joined(separator: ", "))
+            let prompt = russian
+                ? "Какие разделы UI/настроек связаны с механизмом и сохраняют смысл? Проверь конкретные файлы: "
+                : "Which parts of the UI and settings still serve a purpose for this mechanism? Check "
+            result.append(prompt + uiPaths.joined(separator: ", "))
         }
         let testPaths = uniquePaths(dependents.filter(\.isTest))
         if !testPaths.isEmpty {
-            result.append("Какие существующие тесты нужно дополнить перед правками? Проверь: " + testPaths.joined(separator: ", "))
+            let prompt = russian
+                ? "Какие существующие тесты нужно дополнить перед правками? Проверь: "
+                : "Which existing tests should you extend before editing the code? Check "
+            result.append(prompt + testPaths.joined(separator: ", "))
         }
         if dependents.contains(where: { $0.kind == "var" }) {
-            result.append("Кто ещё читает или пишет это состояние? Проверь каждое чтение и каждую запись.")
+            result.append(russian
+                ? "Кто ещё читает или пишет это состояние? Проверь каждое чтение и каждую запись."
+                : "Who else reads or writes this state? Check each read and write.")
         }
         return result
     }
 
     /// Keep a same-file caller's symbol: the seed's materialized block may not
     /// contain it. Only an exact seed symbol/range is already represented.
-    /// - Input: `dependents` — [ImpactDependency], `seeds` — [CodeSymbol], `limit` — Int
+    /// - Input: зависимости, исходные символы, лимит ссылок и язык пояснений.
     /// - Output: [TaskReference]
     /// - What: Keep a same-file caller's symbol: the seed's materialized block may not contain it. Only an exact seed symbol/range is already represented.
-    /// - Dependencies: `ImpactDependency`, `CodeSymbol`, `TaskReference`
+    /// - Dependencies: `ImpactDependency`, `CodeSymbol`, `TaskReference`, `AppLanguage`
     package static func references(for dependents: [ImpactDependency],
                            seeds: [CodeSymbol],
-                           limit: Int = 8) -> [TaskReference] {
+                           limit: Int = 8,
+                           language: AppLanguage = .russian) -> [TaskReference] {
         guard limit > 0 else { return [] }
+        let label = language == .russian ? "зависимость" : "dependency"
         var result: [TaskReference] = []
         var seen = Set<String>()
         for dependency in dependents {
@@ -293,7 +372,7 @@ package enum ImpactAnalyzer {
             result.append(TaskReference(
                 path: dependency.path, symbol: dependency.kind == "file" ? nil : dependency.name,
                 startLine: dependency.kind == "file" ? 1 : dependency.startLine,
-                endLine: dependency.endLine, why: "зависимость: \(dependency.edge.rawValue), \(dependency.confidence.rawValue)"
+                endLine: dependency.endLine, why: "\(label): \(dependency.edge.rawValue), \(dependency.confidence.rawValue)"
             ))
             if result.count >= limit { break }
         }

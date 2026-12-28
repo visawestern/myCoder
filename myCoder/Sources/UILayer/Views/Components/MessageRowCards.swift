@@ -223,18 +223,19 @@ package struct CompiledContextSheet: View {
     /// Показывается, когда `text` пуст — честная причина, почему контекст
     /// не собран (первый промпт, чат без проекта, нет соответствий, ошибка).
     package var fallback: String? = nil
+    @Environment(\.contextInterfaceLanguage) private var language
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
 
     private var displayText: String {
         if !text.isEmpty { return text }
-        return fallback ?? L.t("Context was not collected.")
+        return ContextInterfaceCopy.summary(fallback, language: language)
     }
 
     package var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                Text(L.t(AppLocalizationKey.locCompiledContextTitle))
+                Text(text.isEmpty ? PointCopy.requestCard.localized(language) : AppLocalization.string(.locCompiledContextTitle, language: language))
                     .interfaceFont(size: 13, weight: .semibold)
                     .foregroundColor(Color.mimo.textPrimary)
                 Spacer(minLength: 8)
@@ -243,7 +244,7 @@ package struct CompiledContextSheet: View {
                     NSPasteboard.general.setString(displayText, forType: .string)
                     copied = true
                 } label: {
-                    Label(L.t(AppLocalizationKey.locCopyAll), systemImage: "doc.on.doc")
+                    Label(AppLocalization.string(.locCopyAll, language: language), systemImage: "doc.on.doc")
                         .interfaceFont(size: 11)
                 }
                 .buttonStyle(HandCursorButtonStyle())
@@ -258,7 +259,12 @@ package struct CompiledContextSheet: View {
                 .foregroundColor(Color.mimo.textSecondary)
             }
 
-            TabView {
+            if text.isEmpty {
+                Text(displayText)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                TabView {
                 ForEach(Array(TurnPresentation.inspectionTabs(displayText).enumerated()), id: \.offset) { index, section in
                 ScrollView {
                 Text(section.body)
@@ -272,10 +278,10 @@ package struct CompiledContextSheet: View {
                     if index == 0 {
                         // Первая вкладка «Итоговый промпт» — зелёная и открыта
                         // по умолчанию (директива 2026-11-08).
-                        Label(section.title, systemImage: "doc.text.fill")
+                        Label(ContextInterfaceCopy.tab(section.title, language: language), systemImage: "doc.text.fill")
                             .foregroundColor(Color.mimo.success)
                     } else {
-                        Text(section.title)
+                        Text(ContextInterfaceCopy.tab(section.title, language: language))
                     }
                 }
                 }
@@ -288,9 +294,10 @@ package struct CompiledContextSheet: View {
                 RoundedRectangle(cornerRadius: 6)
                     .stroke(Color.mimo.border.opacity(0.55), lineWidth: 1)
             )
+            }
         }
         .padding(16)
-        .frame(minWidth: 920, minHeight: 540)
+        .frame(minWidth: text.isEmpty ? 420 : 920, minHeight: text.isEmpty ? 120 : 540)
         .background(Color.mimo.background)
     }
 }

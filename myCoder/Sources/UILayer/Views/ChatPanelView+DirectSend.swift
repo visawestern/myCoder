@@ -20,6 +20,7 @@ extension ChatPanelView {
         retryTimeline: TurnTimeline? = nil,
         includeGuide: Bool? = nil
     ) async {
+        let promptLanguage = appState.appLanguage
         let directTimeline = retryTimeline ?? TurnTimeline(queuedSince: queuedSince)
         directTimeline.beginPreparation()
         guard let prepared = await prepareDirectSendTurn(
@@ -205,7 +206,8 @@ extension ChatPanelView {
             },
             fullWindowTokens: fullWindowTokens,
             lspSection: lspSection, attachedFiles: files,
-            priorAttachedFiles: prepared.priorAttachedFiles, focusFiles: prepared.focusFiles
+            priorAttachedFiles: prepared.priorAttachedFiles, focusFiles: prepared.focusFiles,
+            language: promptLanguage
         )
         let ordered: PointMaterialPreparation.Result?
         if prepared.collectionMode != .normal {
@@ -264,16 +266,16 @@ extension ChatPanelView {
             guides = enriched.guides
         default:
             guides = []
-            modelText = TurnDelivery.withSystem(sysPrompt, modelText: preparation.modelText)
+            modelText = TurnDelivery.withSystem(sysPrompt, modelText: preparation.modelText, language: promptLanguage)
         }
         // Когда пакета нет, `contextParts` пуст — тогда в `MessageRowView`
-        // срабатывает `contextSummaryButton` с честной причиной, а не
+        // единственная кнопка контекста показывает причину, а не
         // запасной фолбэк-часть (которая навсегда прятала причину).
         guard stillOwnsPointSelection(prepared) else {
             appState.endContextCompilation(sessionID: sendSessionID)
             return
         }
-        let contextParts = SendContextPreparationLogic.contextParts(preparation)
+        let contextParts = SendContextPreparationLogic.contextParts(preparation, enrichedText: guides.isEmpty ? nil : modelText)
         // Сообщение уже показано заранее; теперь прикрепляем результат
         // сборки контекста к нему.
         if let appendedUserMessageID {
@@ -356,7 +358,7 @@ extension ChatPanelView {
             // 2026-12-13: readers read the project, writers keep files and commands.
             await runPerRoleTurn(RoutedToolTurnInput(
                 assistantID: assistantID, sendSessionID: sendSessionID,
-                request: TurnDelivery.withSystem(sysPrompt, modelText: preparation.modelText),
+                request: TurnDelivery.withSystem(sysPrompt, modelText: preparation.modelText, language: promptLanguage),
                 modelText: preparation.modelText, files: files, images: images,
                 preparation: preparation, instruction: instruction, agentMode: agentMode,
                 isProjectlessTurn: prepared.capturedProjectRoot.isEmpty

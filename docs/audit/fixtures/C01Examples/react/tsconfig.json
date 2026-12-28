@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "target": "ES2022",
+    "module": "CommonJS",
+    "jsx": "react-jsx",
+    "outDir": "./dist",
+    "noEmitOnError": true
+  },
+  "files": ["List.tsx"]
+}

@@ -273,9 +273,9 @@ package enum TurnDelivery {
     /// - Output: текст с системным блоком впереди или без него.
     /// - What: пустую system не добавляет.
     /// - Dependencies: нет.
-    package static func withSystem(_ system: String, modelText: String) -> String {
+    package static func withSystem(_ system: String, modelText: String, language: AppLanguage = .russian) -> String {
         guard !system.isEmpty else { return modelText }
-        return "## Системная инструкция\n\(system)\n\n\(modelText)"
+        return CompiledContextPack.join(system: system, text: modelText, language: language)
     }
 
     private typealias NamedBlock = HarnessPromptQuality.NamedBlock

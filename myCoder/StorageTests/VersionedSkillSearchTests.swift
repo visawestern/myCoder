@@ -23,6 +23,10 @@ struct VersionedSkillSearchTests {
             tag: "architecture", stack: "SwiftUI", versionLabel: "1.0", limit: 200))
         #expect(query.terms == ["swift", "or", "café"])
         #expect(query.matchExpression == "\"swift\" AND \"or\" AND \"café\"")
+        let prefix = try #require(VersionedSkillSearchQuery(text: "swift \"OR\" caf*", matchLastPrefix: true))
+        #expect(prefix.matchExpression == "\"swift\" AND \"or\" AND \"caf\"*")
+        #expect(prefix != VersionedSkillSearchQuery(text: "swift or caf"))
+        #expect(VersionedSkillSearchQuery(text: "Go", matchLastPrefix: true)?.matchExpression == "\"go\"")
         #expect(query.limit == VersionedSkillCatalogLimits.maxSearchResults)
         #expect(VersionedSkillSearchQuery(text: " * \" ") == nil)
         #expect(VersionedSkillSearchQuery(text: "safe\0bad") == nil)
@@ -32,6 +36,27 @@ struct VersionedSkillSearchTests {
         let b = try #require(VersionedSkillSearchQuery(text: "", tag: "e\u{301}"))
         #expect(a != b)
         #expect(VersionedSkillSearchQuery(text: " \t\n").map(\.terms) == [])
+    }
+
+    @Test("Filter latest recorded observation by exact edition before applying the page limit")
+    func latestObservation() throws {
+        let f = try fixture()
+        for id in 1...4 {
+            try insertEdition(f, id: Int64(id), guide: "test-\(id)", name: "Swift", summary: "Guide",
+                              stack: ["Swift"], tags: [])
+        }
+        for (id, result) in [(1, "passed"), (1, "failed"), (2, "inconclusive"), (4, "passed")] {
+            try insertVerification(f, editionID: Int64(id), outcome: result, kind: "check-" + result)
+        }
+        let expected: [VersionedSkillSearchQuery.Evidence: String] = [
+            .passed: "test-4", .failed: "test-1", .inconclusive: "test-2", .missing: "test-3"
+        ]
+        for (status, guide) in expected {
+            let query = try #require(VersionedSkillSearchQuery(text: "Swift", stack: "Swift", evidence: status, limit: 1))
+            let page = try #require(try f.db.searchVersionedSkills(query, expectedGeneration: f.generation))
+            #expect(page.hits.map(\.guideID) == [guide])
+            #expect(!page.hasMore)
+        }
     }
 
     @Test("BM25 weights descriptive metadata; exact filters precede the bounded page")

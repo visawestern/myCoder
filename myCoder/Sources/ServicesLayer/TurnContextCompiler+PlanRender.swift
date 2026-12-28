@@ -36,21 +36,22 @@ extension TurnContextCompiler {
     /// - Output: String
     /// - What: One visible line: which model planned the turn, and what it added. The fallback case names the reason, so a degraded turn is never presented as a planned one.
     /// - Dependencies: `LocalQueryPlanResult`
-    package static func planTraceText(_ result: LocalQueryPlanResult) -> String {
+    package static func planTraceText(_ result: LocalQueryPlanResult, language: AppLanguage = .russian) -> String {
+        let ru = language == .russian
         switch result.status {
         case .local(let model):
-            guard let plan = result.plan else { return "источник: \(model)" }
-            var parts: [String] = [
-                "источник: \(model)",
-                "намерение: \(plan.intent.rawValue)"
-            ]
-            if !plan.files.isEmpty { parts.append("файлы: \(plan.files.joined(separator: ", "))") }
-            if !plan.symbols.isEmpty { parts.append("символы: \(plan.symbols.joined(separator: ", "))") }
-            if !plan.terms.isEmpty { parts.append("термины: \(plan.terms.joined(separator: ", "))") }
-            if !plan.memoryTags.isEmpty { parts.append("теги памяти: \(plan.memoryTags.joined(separator: ", "))") }
+            let source = (ru ? "источник: " : "source: ") + model
+            guard let plan = result.plan else { return source }
+            var parts = [source, (ru ? "намерение: " : "intent: ") + plan.intent.rawValue]
+            for (label, values) in [(ru ? "файлы" : "files", plan.files), (ru ? "символы" : "symbols", plan.symbols),
+                                    (ru ? "термины" : "terms", plan.terms), (ru ? "теги памяти" : "memory tags", plan.memoryTags)]
+                where !values.isEmpty {
+                parts.append(label + ": " + values.joined(separator: ", "))
+            }
             return parts.joined(separator: "; ")
         case .fallback(let reason):
-            return "детерминированный план (локальный планировщик: \(reason))"
+            return ru ? "детерминированный план (локальный планировщик: \(reason))"
+                : "Deterministic plan (local planner: \(reason))"
         }
     }
 
@@ -65,7 +66,9 @@ extension TurnContextCompiler {
     /// - What: строки «- …» до следующего заголовка «## ».
     /// - Dependencies: `acceptanceSectionTitle`.
     package static func acceptanceCriteria(inAudit audit: String) -> [String] {
-        guard let start = audit.range(of: "## \(acceptanceSectionTitle)\n") else { return [] }
+        let english = ContextPromptLabels.title(acceptanceSectionTitle, language: .english)
+        guard let start = [acceptanceSectionTitle, english].compactMap({ audit.range(of: "## \($0)\n") })
+            .min(by: { $0.lowerBound < $1.lowerBound }) else { return [] }
         var criteria: [String] = []
         for line in audit[start.upperBound...].components(separatedBy: "\n") {
             if line.hasPrefix("## ") { break }
@@ -89,30 +92,34 @@ extension TurnContextCompiler {
     package static func render(sections: [ContextSection],
                        unknowns: [String],
                        dropped: [DroppedSource],
-                       detailedDrop: Bool = true) -> String {
+                       detailedDrop: Bool = true,
+                       language: AppLanguage = .russian) -> String {
+        let ru = language == .russian
+        let title: (String) -> String = { ContextPromptLabels.title($0, language: language) }
         var parts: [String] = []
         var historyBody: String?
         // Контракт контекста для удалённой модели (оркестрация, 2026-12-15):
         // без него она не знала, что блоки кода — свежее чтение хоста с
         // реальными номерами строк, и по привычке перечитывала те же файлы.
         if sections.contains(where: { ContextDeduplication.filePath(in: $0) != nil || $0.title == AttachedFilePromptLogic.sectionTitle }) {
-            parts.append("## Как читать этот контекст\n" + contextContract)
+            parts.append("## " + title("Как читать этот контекст") + "\n" + (ru ? contextContract : ContextPromptLabels.contract))
         }
         // Все секции, кроме «История чата» и «Запрос», идут в исходном
         // порядке; история переносится ближе к концу — сразу перед
         // «Запрос» (директива 2026-11-14).
         for section in sections where section.title != "Запрос" && section.title != "История чата" {
-            parts.append("## \(section.title)\n\(section.body)")
+            parts.append("## \(title(section.title))\n\(section.body)")
         }
         if !unknowns.isEmpty {
-            parts.append("## Пробелы\n" + unknowns.map { "- \($0)" }.joined(separator: "\n"))
+            parts.append("## \(title("Пробелы"))\n" + unknowns.map { "- \($0)" }.joined(separator: "\n"))
         }
         if !dropped.isEmpty {
             if detailedDrop {
-                parts.append("## Не вошло\n" + dropped.map { "- \($0.path) — \($0.reason)" }
+                parts.append("## \(title("Не вошло"))\n" + dropped.map { "- \($0.path) — \($0.reason)" }
                     .joined(separator: "\n"))
             } else {
-                parts.append("## Не вошло\n- \(dropped.count) источников (полный список в манифесте)")
+                let description = ru ? "источников (полный список в манифесте)" : "sources (full list in manifest)"
+                parts.append("## \(title("Не вошло"))\n- \(dropped.count) \(description)")
             }
         }
         if let history = sections.first(where: { $0.title == "История чата" }),
@@ -120,10 +127,10 @@ extension TurnContextCompiler {
             historyBody = history.body
         }
         if let historyBody {
-            parts.append("## История чата\n\(historyBody)")
+            parts.append("## \(title("История чата"))\n\(historyBody)")
         }
         for section in sections where section.title == "Запрос" {
-            parts.append("## \(section.title)\n\(section.body)")
+            parts.append("## \(title(section.title))\n\(section.body)")
         }
         return parts.joined(separator: "\n\n")
     }

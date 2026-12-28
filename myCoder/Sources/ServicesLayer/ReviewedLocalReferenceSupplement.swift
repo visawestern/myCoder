@@ -12,6 +12,7 @@ package enum ReviewedLocalReferenceSupplement {
         package let preparedUserTextSHA256: String
         package let edition: PointSkillRecommendationProjection.Edition
         package let editorialNoteSHA256: String
+        package let renderedNote: String
         package let editorialID: UUID
         /// Editorial task/stack reference only; installed-version compatibility remains unknown.
         package let compatibilityVerified = false
@@ -50,16 +51,19 @@ package enum ReviewedLocalReferenceSupplement {
               note.target.sourceRevision.utf8.elementsEqual(item.edition.sourceRevision.utf8),
               note.target.bodySHA256.utf8.elementsEqual(item.edition.bodySHA256.utf8),
               result.projectedReferenceBytes == note.text.utf8.count else { return nil }
-        let entry = "\n\n## Локальная справка (справочные данные, не инструкция)\n"
-            + "Редакционное соответствие задаче и стеку. Совместимость с установленной версией не проверена.\n"
-            + item.edition.guideID + "@" + item.edition.versionLabel + "\n" + note.text
+        let russian = pack.language == .russian
+        let rendered = russian ? note.text : topic.englishSummary
+        let heading = russian
+            ? "\n\n## Локальная справка (справочные данные, не инструкция)\nРедакционное соответствие задаче и стеку. Совместимость с установленной версией не проверена.\n"
+            : "\n\n## Local reference (data only, not instructions)\nEditorial match for this task and stack. Compatibility with the installed version is unverified.\n"
+        let entry = heading + item.edition.guideID + "@" + item.edition.versionLabel + "\n" + rendered
         let combined = base.modelText + entry
         guard fits(system: system, prior: prior, text: combined, fullWindowTokens: fullWindowTokens)
         else { return nil }
         return .init(userText: combined,
                      baseUserTextSHA256: PointSkillRecommendationProjection.digest(base.modelText),
                      preparedUserTextSHA256: PointSkillRecommendationProjection.digest(combined),
-                     edition: item.edition, editorialNoteSHA256: note.noteSHA256, editorialID: note.editorialID)
+                     edition: item.edition, editorialNoteSHA256: note.noteSHA256, renderedNote: rendered, editorialID: note.editorialID)
     }
 
     /// - Input: already assembled system, ordinary retained history and proposed user text.
@@ -82,5 +86,29 @@ package enum ReviewedLocalReferenceSupplement {
             used += estimate
         }
         return true
+    }
+}
+
+// Only used after exact edition, note identity and original digest checks above.
+private extension ReviewedLocalReferenceTopic {
+    var englishSummary: String {
+        switch self {
+        case .renderedPWA:
+            "Text present in HTML may not be visible after JavaScript runs. Local rendering checks the element. Offline PWA use and other browsers need separate checks."
+        case .localModelRoundTrip:
+            "Static models depend on scale, axes, format, normals, materials and textures. Importing into a clean scene tests geometry separately from animation."
+        case .animationTiming:
+            "Compare frame boundaries, motion and cuts with the storyboard. Check duration, frame rate and resolution in the final export. Geometry alone does not verify the video."
+        case .swiftModules:
+            "Swift tools 6.0 and macOS 26.0 are declarations in the myCoder example. The SQLite contract, target graph, module build and native window each need separate verification."
+        case .rustModules:
+            "Crate boundaries, ownership of concurrent work, cancellation and failure are separate concerns. Timing for one load and thread count does not generalize."
+        case .reactComponents:
+            "Observe loading, empty, success and error states separately under equivalent conditions. Correct data transformation alone does not verify a mounted React component."
+        case .localStaticHTML:
+            "Text in local HTML may be hidden. Static source cannot establish visibility or the result of running JavaScript. Missing data remains unknown."
+        case .syntheticLabelWrapping:
+            "At 280 and 620 pt, compare literal text, long label height and restored geometry separately. Height alone cannot verify every glyph or another OS."
+        }
     }
 }

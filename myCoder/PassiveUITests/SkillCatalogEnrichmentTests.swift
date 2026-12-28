@@ -3,10 +3,28 @@ import Foundation
 import Testing
 import MyCoderCore
 import MyCoderStorage
-import MyCoderUI
+@testable import MyCoderUI
 
 @Suite("Skill reference coverage and edition-specific compatibility")
 struct SkillCatalogEnrichmentTests {
+    @Test("Each shipped example has one dated check for its exact source and edition")
+    func boundChecks() throws {
+        let bundle = AgentResourceCatalog.catalogBundle
+        let doc = try #require(SkillCatalogReferenceBundleLogic.read(bundle))
+        let source = try #require(bundle.url(forResource: "agent_resource_catalog", withExtension: "json"))
+        let inventory = SkillCatalogManualInventory(skills: doc.skills, manualReferences: doc.manualReferences,
+                                                   skillGuides: doc.skillGuides, checks: doc.checks)
+        let cards = inventory.page(for: .init()).cards
+        #expect(doc.checks.count == 61)
+        #expect(cards.count == 61)
+        #expect(cards.allSatisfy { $0.localCheck != nil })
+        #expect(doc.checks.filter { $0.sourceSHA256 != nil }.count == 52)
+        #expect(doc.checks.allSatisfy { !$0.scope.isEmpty && !$0.evidence.isEmpty && !$0.result.isEmpty })
+        let absent = SkillCatalogManualInventory(skills: doc.skills, skillGuides: doc.skillGuides)
+        #expect(absent.page(for: .init()).cards.allSatisfy { $0.localCheck == nil })
+        #expect(SkillCatalogLocalCheck.read(beside: source, catalog: Data("changed".utf8)).isEmpty)
+    }
+
     @Test("Each shipped skill has its own attached guide. Exact IDs, versions and sources survive the join")
     func bundledGuideCoverage() throws {
         let doc = try #require(SkillCatalogReferenceBundleLogic.read(AgentResourceCatalog.catalogBundle))

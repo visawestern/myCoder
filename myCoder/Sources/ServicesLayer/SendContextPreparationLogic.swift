@@ -79,7 +79,8 @@ package enum SendContextPreparationLogic {
                         lspSection: ContextSection? = nil,
                         attachedFiles: [FileInfo] = [],
                         priorAttachedFiles: [FileInfo] = [],
-                        focusFiles: [String] = []) -> SendContextPreparation {
+                        focusFiles: [String] = [],
+                        language: AppLanguage = .russian) -> SendContextPreparation {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         // Приложенные файлы читаются локально и идут в промпт целиком на
         // любом маршруте (даже без пака): file-part до OpenAI-compatible
@@ -89,8 +90,8 @@ package enum SendContextPreparationLogic {
         // правок), а не устаревший снимок в истории.
         let attached = AttachedFilePromptLogic.read(files: attachedFiles,
                                                     priorFiles: priorAttachedFiles,
-                                                    projectRoot: projectPath)
-        let attachedText = AttachedFilePromptLogic.applying(attached.section, to: message)
+                                                    projectRoot: projectPath, language: language)
+        let attachedText = AttachedFilePromptLogic.applying(attached.section, to: message, language: language)
         guard isEnabled, !trimmed.isEmpty else {
             return SendContextPreparation(modelText: attached.isEmpty ? message : attachedText,
                                           pack: nil,
@@ -102,7 +103,7 @@ package enum SendContextPreparationLogic {
         // to collect on its first message, and the model must not receive a
         // fabricated pack (user directive 2026-11-13).
         if projectPath.isEmpty, priorTurns.isEmpty, let ledger, !ledger.isEmpty {
-            let pack = PointMaterialPreparation.standalone(message: trimmed, ledger: ledger, systemPrompt: systemPrompt)
+            let pack = PointMaterialPreparation.standalone(message: trimmed, ledger: ledger, systemPrompt: systemPrompt, language: language)
             let merged = attached.isEmpty ? pack : AttachedFilePromptLogic.applied(attached, to: pack)
             return SendContextPreparation(modelText: merged.text, pack: merged,
                                           warning: combinedWarning(attached.warning, extraWarning),
@@ -119,7 +120,7 @@ package enum SendContextPreparationLogic {
         // Warning here fired on every message in "Без проекта" even though
         // nothing was wrong — the send is complete without project evidence.
         guard !projectPath.isEmpty else {
-            if let pack = TurnContextCompiler.compileChatHistory(message: message, turns: priorTurns, systemPrompt: systemPrompt) {
+            if let pack = TurnContextCompiler.compileChatHistory(message: message, turns: priorTurns, systemPrompt: systemPrompt, language: language) {
                 let merged = attached.isEmpty ? pack : AttachedFilePromptLogic.applied(attached, to: pack)
                 return SendContextPreparation(modelText: merged.text, pack: merged,
                                               warning: combinedWarning(attached.warning, extraWarning),
@@ -162,7 +163,7 @@ package enum SendContextPreparationLogic {
             runningBackgroundTasks: runningBackgroundTasks,
             lspSection: lspSection,
             focusFiles: ContextFocusFiles.boardPaths(focusFiles, board: board, projectRoot: projectPath),
-            onStage: onStage
+            language: language, onStage: onStage
         )
         let pack = attached.isEmpty ? compiled : AttachedFilePromptLogic.applied(attached, to: compiled)
         // Keep the task history, project rules, model fallback and known gaps
@@ -225,9 +226,15 @@ package enum SendContextPreparationLogic {
     /// - Output: [MessagePartContent]
     /// - What: The chat part that carries the pack behind the "Контекст" button. Empty when no pack was built, so a plain message stays a plain message. The audit text (system instruction + context + request) is stored, not the wire text, so the viewer shows the whole payload the model saw.
     /// - Dependencies: `SendContextPreparation`, `MessagePartContent`
-    package static func contextParts(_ preparation: SendContextPreparation) -> [MessagePartContent] {
-        guard let pack = preparation.pack, !pack.auditText.isEmpty else { return [] }
-        return [.compiledContext(pack.auditText)]
+    package static func contextParts(_ preparation: SendContextPreparation, enrichedText: String? = nil) -> [MessagePartContent] {
+        guard let pack = preparation.pack else { return [] }
+        if let enrichedText, !enrichedText.isEmpty {
+            let system = pack.systemPrompt ?? ""
+            let audit = system.isEmpty ? enrichedText
+                : CompiledContextPack.join(system: system, text: enrichedText, language: pack.language)
+            return [.compiledContext(audit)]
+        }
+        return pack.auditText.isEmpty ? [] : [.compiledContext(pack.auditText)]
     }
 
     /// Same as `prepare`, off the main thread: ranking and reading files are
@@ -260,7 +267,8 @@ package enum SendContextPreparationLogic {
                             lspSection: ContextSection? = nil,
                             attachedFiles: [FileInfo] = [],
                             priorAttachedFiles: [FileInfo] = [],
-                            focusFiles: [String] = []) async -> SendContextPreparation {
+                            focusFiles: [String] = [],
+                            language: AppLanguage = .russian) async -> SendContextPreparation {
         await Task.detached(priority: .userInitiated) {
             prepare(
                 message: message,
@@ -286,7 +294,7 @@ package enum SendContextPreparationLogic {
                 lspSection: lspSection,
                 attachedFiles: attachedFiles,
                 priorAttachedFiles: priorAttachedFiles,
-                focusFiles: focusFiles
+                focusFiles: focusFiles, language: language
             )
         }.value
     }

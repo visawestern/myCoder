@@ -1,5 +1,6 @@
 /// Localized request inspector copy independent of the language of stored data.
 package enum PointCopy: CaseIterable {
+    case latestCheck, anyCheck, checkPassed, checkFailed, inconclusiveCheck, noCheck
     case requestCard
     case input
     case notes
@@ -91,6 +92,18 @@ package enum PointCopy: CaseIterable {
 
     private var strings: [String] {
         switch self {
+        case .latestCheck:
+            ["Last recorded check", "Последняя запись проверки", "Última comprobación", "Dernier contrôle", "Letzte Prüfung", "最近检查", "直近の確認", "마지막 확인", "Última verificação", "آخر فحص"]
+        case .anyCheck:
+            ["All", "Все", "Todas", "Tous", "Alle", "全部", "すべて", "모두", "Todas", "الكل"]
+        case .checkPassed:
+            ["Passed", "Пройдена", "Superada", "Réussi", "Bestanden", "通过", "合格", "통과", "Aprovada", "ناجح"]
+        case .checkFailed:
+            ["Failed", "Не пройдена", "Fallida", "Échec", "Fehlgeschlagen", "失败", "不合格", "실패", "Falhou", "فشل"]
+        case .inconclusiveCheck:
+            ["Inconclusive", "Нет однозначного результата", "No concluyente", "Non concluant", "Unklar", "无定论", "判定不能", "불확실", "Inconclusiva", "غير حاسم"]
+        case .noCheck:
+            ["No checks recorded", "Проверок нет", "Sin registros", "Aucun contrôle", "Keine Prüfung", "无检查记录", "記録なし", "기록 없음", "Sem registros", "لا توجد فحوص"]
         case .requestCard:
             ["Request context", "Контекст запроса", "Contexto de solicitud", "Contexte de la demande", "Anfragekontext", "请求上下文", "リクエストの内容", "요청 컨텍스트", "Contexto do pedido", "سياق الطلب"]
         case .input:

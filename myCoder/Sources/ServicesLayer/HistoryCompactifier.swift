@@ -21,23 +21,25 @@ package enum HistoryCompactifier {
     /// - Output: String
     /// - What: The compacted history section body. Empty when there is nothing to compact (no user/assistant turns).
     /// - Dependencies: `ChatHistoryBuilder`, `Turn`
-    package static func compact(_ turns: [ChatHistoryBuilder.Turn]) -> String {
+    package static func compact(_ turns: [ChatHistoryBuilder.Turn], language: AppLanguage = .russian) -> String {
+        let ru = language == .russian
         let cleaned = turns.filter { $0.role == "user" || $0.role == "assistant" }
         guard !cleaned.isEmpty else { return "" }
 
         var lines: [String] = []
-        let header = "История чата (сжатая, по версии чата; \(cleaned.count) ход\(plural(cleaned.count))):"
+        let header = ru ? "История чата (сжатая, по версии чата; \(cleaned.count) ход\(plural(cleaned.count))):"
+            : "Chat history summary (\(cleaned.count) turns):"
         lines.append(header)
 
         for (index, turn) in cleaned.enumerated() {
-            let role = turn.role == "user" ? "Пользователь" : "Ассистент"
+            let role = ru ? (turn.role == "user" ? "Пользователь" : "Ассистент") : turn.role.capitalized
             lines.append("\(index + 1). [\(role)]")
             let theses = theses(in: turn.content, role: turn.role)
             if theses.isEmpty {
-                lines.append("   - (без разборчивых тезисов)")
+                lines.append(ru ? "   - (без разборчивых тезисов)" : "   - (no readable points)")
             } else {
                 for thesis in theses {
-                    lines.append("   - \(thesis.render())")
+                    lines.append("   - \(thesis.render(language: language))")
                 }
             }
         }
@@ -58,7 +60,8 @@ package enum HistoryCompactifier {
     package static func recentExchanges(
         _ turns: [ChatHistoryBuilder.Turn],
         count: Int = 2,
-        maxChars: Int = 600
+        maxChars: Int = 600,
+        language: AppLanguage = .russian
     ) -> String {
         let cleaned = turns.filter { $0.role == "user" || $0.role == "assistant" }
         guard !cleaned.isEmpty else { return "" }
@@ -96,7 +99,7 @@ package enum HistoryCompactifier {
         }
         guard !pairs.isEmpty else { return "" }
         return pairs.reversed()
-            .map { "Вопрос: «\($0.q)»\nОтвет: \($0.a)" }
+            .map { language == .russian ? "Вопрос: «\($0.q)»\nОтвет: \($0.a)" : "Question: \($0.q)\nAnswer: \($0.a)" }
             .joined(separator: "\n\n")
     }
 
@@ -118,7 +121,15 @@ package enum HistoryCompactifier {
         /// - Output: String
         /// - What: One rendered thesis line: `[статус][ключевость] текст`.
         /// - Dependencies: нет
-        package func render() -> String {
+        package func render(language: AppLanguage = .russian) -> String {
+            if language != .russian {
+                let label = switch status {
+                case .done: "done"
+                case .notDone: "not done"
+                case .open: "open question"
+                }
+                return "[\(label)] \(isKey ? "[key] " : "")\(text)"
+            }
             let keyTag = isKey ? "[ключ.] " : ""
             return "[\(status.rawValue)] \(keyTag)\(text)"
         }

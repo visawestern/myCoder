@@ -169,7 +169,7 @@ package enum TurnEvidence {
     package static func graph(projectPath: String,
                       query: String,
                       records: [FileIndexRecord],
-                      focusTerms: [String] = []) throws -> ContextSection {
+                      focusTerms: [String] = [], language: AppLanguage = .russian) throws -> ContextSection {
         let records = PointContextIndexLogic.reconciled(records, projectPath: projectPath)
         guard !records.isEmpty else { return ContextSection(title: ContextSection.codeGraphTitle, body: "") }
         var hits = try CodeIndexService.search(
@@ -193,9 +193,10 @@ package enum TurnEvidence {
             // файлы индекса вместо честного, но бесполезного «граф пуст».
             let files = graphFallbackFiles(query: query, records: records)
             guard !files.isEmpty else {
-                return ContextSection(title: ContextSection.codeGraphTitle, body: "нет символов, подходящих под запрос")
+                return ContextSection(title: ContextSection.codeGraphTitle, body: language == .russian ? "нет символов, подходящих под запрос" : "No matching symbols.")
             }
-            var lines = ["Символы по запросу не найдены в графе; файлы индекса, совпадающие с запросом:"]
+            var lines = [language == .russian ? "Символы по запросу не найдены в графе; файлы индекса, совпадающие с запросом:"
+                : "No matching graph symbols. Matching indexed files:"]
             lines.append(contentsOf: files.map { "- file \($0.path)" })
             return ContextSection(title: ContextSection.codeGraphTitle, body: lines.joined(separator: "\n"))
         }

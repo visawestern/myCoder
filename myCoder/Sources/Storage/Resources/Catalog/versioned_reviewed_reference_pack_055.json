@@ -1,0 +1,1790 @@
+{
+  "format": "mycoder-reviewed-reference-pack-v1",
+  "packID": "reviewed-reference-pack-055",
+  "approvalState": "independently-reviewed",
+  "scope": "Инертные справки по локальным примерам, независимо проверенные в рамках C01.",
+  "logicalGuideCount": 28,
+  "editionCount": 28,
+  "editions": [
+    {
+      "guideID": "reviewed-own-windows-verdict",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L1",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:070bd244d3af198c593f79a7c7700e7d1eb26e981be779143872dd4121e3ede9",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "Windows · Разобрать предупреждение о трояне в учебном журнале Defender",
+      "summary": "Сопоставить идентификатор обнаружения и последующее действие, чтобы понять, остался ли открытый вопрос.",
+      "category": "Защитная проверка",
+      "tags": [
+        "windows-verdict",
+        "Защитная проверка"
+      ],
+      "stack": [
+        "Windows"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Windows · Разобрать предупреждение о трояне в учебном журнале Defender\n\nСопоставить идентификатор обнаружения и последующее действие, чтобы понять, остался ли открытый вопрос.\n\n## Решение\n\nСгруппируйте вымышленные строки Protection History по идентификатору, затем отсортируйте по времени. Запишите решение отдельно от названия угрозы. Состояние Quarantined означает блокировку и карантин, удаление требует отдельного подтверждения.\n\n## Граница применимости\n\nНе разрешайте файл для эксперимента. История одного обнаружения не устанавливает, запускался ли объект до блокировки.\n\n## Контрольный пример\n\nВ 08:00 у W17 запрошено решение, в 08:02 W17 в карантине, в 08:03 удалён W18. Для W17 ожидаются карантин и неизвестное удаление. Вопрос о запуске остаётся открытым.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · windows-verdict\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L1\n\nДополнительный источник · https://support.microsoft.com/en-us/windows/security/windows-security/protection-history-in-the-windows-security-app\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "070bd244d3af198c593f79a7c7700e7d1eb26e981be779143872dd4121e3ede9"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L1",
+        "sourceAnchorStartLine": 1,
+        "sourceAnchorEndLineExclusive": 2,
+        "sourceAnchorOriginalLabel": "windows-verdict",
+        "sourceAnchorSectionSHA256": "b8c76b4c11c8e3d8bcdac8b1d1f728650e7713734a6dbfd9795e8bb656a8eb20",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Статус Defender Quarantined означает блокировку и карантин. Удаление W18 в 08:03 не подтверждает последующее удаление W17 или предшествующий запуск.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 1,
+          "sourceCandidateSHA256": "a1a76bfd701a4c9365a92fecf300802623ce7eceefc398868b6b54dc5b89cecc"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-apple-block",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L2",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:c6ea921c9bb8d301c8c9cecff4de4aaf8babafc97269b6ead63a09f230d02006",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "macOS · Проверить происхождение сообщения XProtect",
+      "summary": "Отличить блокировку известного вредоносного файла от ошибки запуска на Mac.",
+      "category": "Защитная проверка",
+      "tags": [
+        "apple-block",
+        "Защитная проверка"
+      ],
+      "stack": [
+        "macOS"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# macOS · Проверить происхождение сообщения XProtect\n\nОтличить блокировку известного вредоносного файла от ошибки запуска на Mac.\n\n## Решение\n\nСверьте имя учебного приложения, время и вид события в предоставленном отчёте. Для сообщения XProtect о вредоносном содержимом зафиксируйте блокировку и отдельно отметьте свидетельство перемещения в корзину. Если доступен лишь текст о сбое открытия, запросите точное уведомление у владельца.\n\n## Граница применимости\n\nНе восстанавливайте и не запускайте файл. Блокировка конкретной копии не доказывает отсутствие других изменений на компьютере.\n\n## Контрольный пример\n\nВ отчёте для Paint-A есть XProtect и перемещение в корзину, для Paint-B только «не удалось открыть». Учитывается одно обнаружение. Для B причина неизвестна.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · apple-block\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L2\n\nДополнительный источник · https://support.apple.com/guide/security/protecting-against-malware-sec469d47bd8/web\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "c6ea921c9bb8d301c8c9cecff4de4aaf8babafc97269b6ead63a09f230d02006"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L2",
+        "sourceAnchorStartLine": 2,
+        "sourceAnchorEndLineExclusive": 3,
+        "sourceAnchorOriginalLabel": "apple-block",
+        "sourceAnchorSectionSHA256": "f2a974f99c65c107b3f55481fe019adbd71920fac212b76e37acf9b4525eae6a",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Явный отчёт о XProtect и корзине позволяет учесть Paint-A. Обычной ошибки открытия Paint-B недостаточно для второго обнаружения.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 2,
+          "sourceCandidateSHA256": "a23f6a6afbaf2cc77692a6244efb98095abcd68d066045656dd81b7f1f6efc93"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-linux-package-lineage",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L3",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:e3967bfbf7dfa8881a7f4f86e35c39dae4da7143c7795f2f8f50955b5ce34e2f",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "Ubuntu Linux · Выбрать доверенную версию пакета после подмены",
+      "summary": "Установить, какой пакет допустить в изолированный образ восстановления Ubuntu.",
+      "category": "Защитная проверка",
+      "tags": [
+        "linux-package-lineage",
+        "Защитная проверка"
+      ],
+      "stack": [
+        "Ubuntu Linux"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Ubuntu Linux · Выбрать доверенную версию пакета после подмены\n\nУстановить, какой пакет допустить в изолированный образ восстановления Ubuntu.\n\n## Решение\n\nСопоставьте выпуск ОС, архитектуру, имя и версию из проверенного архива с записью владельца и применимым Ubuntu Security Notice. При подозрении на подмену исключите локальную копию из источников восстановления. Запросите у администратора чистый образ и подтверждение происхождения заменённого пакета.\n\n## Граница применимости\n\nНомер версии сам по себе не доказывает подлинность. Запись USN описывает обновления, а факт подмены подтверждается отдельно.\n\n## Контрольный пример\n\nВ карточке для выпуска A требуется пакет P версии 4 из доверенного архива. Зеркало предлагает P версии 4 неизвестного происхождения, архив для A даёт 4, для B даёт 5. Для A подходит только второй вариант.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · linux-package-lineage\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L3\n\nДополнительный источник · https://documentation.ubuntu.com/security/security-updates/\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "e3967bfbf7dfa8881a7f4f86e35c39dae4da7143c7795f2f8f50955b5ce34e2f"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L3",
+        "sourceAnchorStartLine": 3,
+        "sourceAnchorEndLineExclusive": 4,
+        "sourceAnchorOriginalLabel": "linux-package-lineage",
+        "sourceAnchorSectionSHA256": "02f2c590ccd72456009bf02c2370b8be7952e2643b81ad148529d383c72bec14",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Только второй вариант одновременно соответствует выпуску A, версии 4 и доверенному источнику. Роль USN ограничена сведениями об обновлении.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 3,
+          "sourceCandidateSHA256": "c1d4a4fa73fc4ce716ec0a6025dbcd834e7ffb49db9e2bcaeacbe04b9f451d66"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-web-release-hold",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L4",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:2de0083b3b71fdc05fb5368de69006a315ae182a4d3335b26dd67b80b5dfa258",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "Web · Отделить несогласованную замену веб-ресурса от заявленного обновления",
+      "summary": "Решить, можно ли возвращать учебный релиз в выдачу после тревоги о скрытой правке.",
+      "category": "Защитная проверка",
+      "tags": [
+        "web-release-hold",
+        "Защитная проверка"
+      ],
+      "stack": [
+        "Web"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Web · Отделить несогласованную замену веб-ресурса от заявленного обновления\n\nРешить, можно ли возвращать учебный релиз в выдачу после тревоги о скрытой правке.\n\n## Решение\n\nСравните предоставленный перечень публикации с утверждённым манифестом сборки. Для каждого расхождения найдите заявку и ответственного. При необъяснимой замене передайте владельцу запрос на изоляцию версии и сохранение журнала публикации. Возвращайте в план только проверенную сборку из доверенного хранилища.\n\n## Граница применимости\n\nСмена отпечатка не доказывает наличие бэкдора. До решения ответственного не перезаписывайте исходный экземпляр и журналы.\n\n## Контрольный пример\n\nВ R8 для main.js зафиксирован отпечаток B вместо A, у стиля D вместо C. Одобрена только смена стиля. Ожидается одно необъяснимое изменение, выдача R8 отложена.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · web-release-hold\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L4\n\nДополнительный источник · https://csrc.nist.gov/pubs/sp/800/61/r3/final\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "2de0083b3b71fdc05fb5368de69006a315ae182a4d3335b26dd67b80b5dfa258"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L4",
+        "sourceAnchorStartLine": 4,
+        "sourceAnchorEndLineExclusive": 5,
+        "sourceAnchorOriginalLabel": "web-release-hold",
+        "sourceAnchorSectionSHA256": "71d9838b7c510771990dc842e57f918ed6e724b1de22ccc54b40f1f41b2eb431",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. После вычитания одобренного изменения стиля остаётся одно расхождение main.js. Основания отложить R8 есть, диагноза о причине нет.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 4,
+          "sourceCandidateSHA256": "444827ffa730cb4e133838a5a87af8485e6eb15e270bc2e5d3f2c86b209b8ee7"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-virus-link",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L5",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:304a22ebe094b11bf7a64c026d2aadf8e628c125046973d6d98a26e463efa3c6",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "Учебный журнал · Разделить повторные сигналы антивируса и затронутые устройства",
+      "summary": "Оценить охват уже подтверждённого обнаружения вируса на синтетических данных.",
+      "category": "Защитная проверка",
+      "tags": [
+        "virus-link",
+        "Защитная проверка"
+      ],
+      "stack": [
+        "Учебный журнал"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Учебный журнал · Разделить повторные сигналы антивируса и затронутые устройства\n\nОценить охват уже подтверждённого обнаружения вируса на синтетических данных.\n\n## Решение\n\nСвяжите каждую запись защитного продукта с инвентарным номером устройства и отпечатком файла из отчёта. Сохраните все исходные события, отдельно посчитайте уникальные пары и сгруппируйте их по владельцу изоляции. Выделите сообщения с отсутствующим номером для уточнения.\n\n## Граница применимости\n\nСовпадение строки имени файла без отпечатка недостаточно для объединения. Число устройств с обнаружением не равно числу заражений.\n\n## Контрольный пример\n\nДля сигналов (A,X), (A,X), (B,X), (?,X) получается четыре события, две установленные пары и один неизвестный владелец. Назначаются две проверки карантина.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · virus-link\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L5\n\nДополнительный источник · https://csrc.nist.gov/pubs/sp/800/61/r3/final\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "304a22ebe094b11bf7a64c026d2aadf8e628c125046973d6d98a26e463efa3c6"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L5",
+        "sourceAnchorStartLine": 5,
+        "sourceAnchorEndLineExclusive": 6,
+        "sourceAnchorOriginalLabel": "virus-link",
+        "sourceAnchorSectionSHA256": "ed5d0a3470826a1ed88e17786aed6627b40790f304905bbf4f408dc402fcce93",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Четыре исходных сообщения дают две установленные пары, повтор A,X сохранён. Событие без номера устройства требует отдельного уточнения.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 5,
+          "sourceCandidateSHA256": "9dc7989641941b9c3b79367ad48ed2c5b8b4c2a1c17c89fbf21f94ef24464f35"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-binary-review",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L6",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:4e794f5f2b1b45cd1586dc57051be3b123ab70a86b08995f97a428b56bb6d847",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "Реестр сборок · Проверить разрешённый отчёт о происхождении бинарного файла",
+      "summary": "Разобрать противоречие между именем поставщика и данными инвентаризации без запуска образца.",
+      "category": "Защитная проверка",
+      "tags": [
+        "binary-review",
+        "Защитная проверка"
+      ],
+      "stack": [
+        "Реестр сборок"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Реестр сборок · Проверить разрешённый отчёт о происхождении бинарного файла\n\nРазобрать противоречие между именем поставщика и данными инвентаризации без запуска образца.\n\n## Решение\n\nСопоставьте предоставленные отпечатки утверждённого артефакта и установленной копии одной сборки и архитектуры. Отдельно запишите результат штатной проверки подписи от владельца. Если происхождение расходится с реестром, ограничьте использование копии по процедуре организации и передайте отчёт на проверку.\n\n## Граница применимости\n\nВалидная подпись сама по себе не удостоверяет согласование релиза. Разные архитектуры могут иметь разные отпечатки.\n\n## Контрольный пример\n\nДля A arm64 согласован отпечаток T, в отчёте указан U и действительная подпись. Отпечаток U есть только у A x64. Вердикт для arm64 остаётся открытым.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · binary-review\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L6\n\nДополнительный источник · https://csrc.nist.gov/pubs/sp/800/61/r3/final\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "4e794f5f2b1b45cd1586dc57051be3b123ab70a86b08995f97a428b56bb6d847"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L6",
+        "sourceAnchorStartLine": 6,
+        "sourceAnchorEndLineExclusive": 7,
+        "sourceAnchorOriginalLabel": "binary-review",
+        "sourceAnchorSectionSHA256": "61d864fb95606859a1eade9ff878af9a1f2ddbd05f3e6ae6e2789a4cda85680e",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Сравнение по сборке и архитектуре не подменяет T зарегистрированным для x64 отпечатком U. Происхождение arm64 остаётся неподтверждённым.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 6,
+          "sourceCandidateSHA256": "bf61eb8e862fa75813792a02f7424f80ae769816e16f9193929ea32b416a74b3"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-web-log-privacy",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L7",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:7890260bf134ea83a32161470f85353de7cb1f4d577d52cf98b38b47008bbd6e",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "Web · Подготовить безопасную выписку о подозрительном административном действии",
+      "summary": "Отделить данные для расследования от лишних секретов при передаче учебного отчёта.",
+      "category": "Защитная проверка",
+      "tags": [
+        "web-log-privacy",
+        "Защитная проверка"
+      ],
+      "stack": [
+        "Web"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Web · Подготовить безопасную выписку о подозрительном административном действии\n\nОтделить данные для расследования от лишних секретов при передаче учебного отчёта.\n\n## Решение\n\nОставьте время UTC, условный номер действия, псевдоним субъекта, тип операции и исход. Вместо копии полного запроса дайте идентификатор защищённого первоисточника. Сверьте поля выписки по разрешённому списку, сохраняя оригинал в закрытом хранилище владельца.\n\n## Граница применимости\n\nНе вставляйте значения сессий, ключей, заголовков авторизации и содержимое пользовательских форм даже при сообщении об ошибке.\n\n## Контрольный пример\n\nИз восьми полей пять требуются, ещё три помечены Cookie, Authorization и Form. В отчёте пять разрешённых полей плюс ссылка по номеру источника. Содержимого исключённых полей нет.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · web-log-privacy\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L7\n\nДополнительный источник · https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "7890260bf134ea83a32161470f85353de7cb1f4d577d52cf98b38b47008bbd6e"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L7",
+        "sourceAnchorStartLine": 7,
+        "sourceAnchorEndLineExclusive": 8,
+        "sourceAnchorOriginalLabel": "web-log-privacy",
+        "sourceAnchorSectionSHA256": "bc4eefdef9ccda5112609d5018d98d323f64755a56f132a6559f99d4a073926a",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Проверена выписка по разрешённым полям. Из восьми остаются пять, ссылка добавляется отдельно, три чувствительных поля не попадают в результат.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 7,
+          "sourceCandidateSHA256": "c63f82d047f94e2e65f5db67bbbda9f16cc674c18467d99c404413fba471433d"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-post-restore-gap",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L8",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:5791c875b5b0a06121eb9e49024b9fb49a3721e39302aa5fd17538c70a2e12f4",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "Журнал мониторинга · Не пропустить разрыв наблюдения после восстановления",
+      "summary": "Проверить достаточность контроля при отсутствии повторных предупреждений.",
+      "category": "Защитная проверка",
+      "tags": [
+        "post-restore-gap",
+        "Защитная проверка"
+      ],
+      "stack": [
+        "Журнал мониторинга"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Журнал мониторинга · Не пропустить разрыв наблюдения после восстановления\n\nПроверить достаточность контроля при отсутствии повторных предупреждений.\n\n## Решение\n\nЗадайте интервал и ожидаемые отметки работоспособности датчика до просмотра отчёта. Разложите события по этим интервалам, отметьте пропуски и потребуйте повторную проверку после восстановления телеметрии. Сопоставляйте предупреждения с состоянием источника.\n\n## Граница применимости\n\nНоль сигналов при отключённом наблюдении не доказывает устранение причины.\n\n## Контрольный пример\n\nВ окне [10:00, 10:30) ожидается одна отметка на пятиминутку. Получены 10:00, 10:05, 10:20, 10:25. Покрыты 4 из 6 интервалов, отсутствуют два подряд. Контроль остаётся незавершённым.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · post-restore-gap\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L8\n\nДополнительный источник · https://csrc.nist.gov/pubs/sp/800/61/r3/final\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "5791c875b5b0a06121eb9e49024b9fb49a3721e39302aa5fd17538c70a2e12f4"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L8",
+        "sourceAnchorStartLine": 8,
+        "sourceAnchorEndLineExclusive": 9,
+        "sourceAnchorOriginalLabel": "post-restore-gap",
+        "sourceAnchorSectionSHA256": "457b207b303119539dbc2ecd531a8a972b709e20ef6d38d194fa0b17fabfbe65",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Для полуоткрытого получасового окна отсутствуют интервалы с 10:10 и 10:15, покрыты четыре из шести. Обоснован вывод о недостаточности наблюдения.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 8,
+          "sourceCandidateSHA256": "9ed23a9c8791304dc76812691ad3e6163579d3e149a7f6a3a036c032659d3ee5"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-sql-shape",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L9",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:2e0b254a2a7a184fb5af4a6a2c7ded3ea5638074ecf29cf4680af451943541bf",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "SQL · Проверить разделение шаблона и значений для необязательных фильтров",
+      "summary": "Зафиксировать контракт собственного адаптера поиска без соединения с сервером.",
+      "category": "Защитная проверка",
+      "tags": [
+        "sql-shape",
+        "Защитная проверка"
+      ],
+      "stack": [
+        "SQL"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# SQL · Проверить разделение шаблона и значений для необязательных фильтров\n\nЗафиксировать контракт собственного адаптера поиска без соединения с сервером.\n\n## Решение\n\nЗапишите в тестовом двойнике текст шаблона и вектор параметров раздельно. Сначала сгруппируйте вызовы по набору активных фильтров. Внутри каждой группы изменяйте обычные значения и сравнивайте неизменность шаблона, число параметров и порядок привязки.\n\n## Граница применимости\n\nПри выключении фильтра структура может законно меняться. Проверка двойника не заменяет сверку привязки в драйвере.\n\n## Контрольный пример\n\nДля города Лима и города Осло при включённой цене ожидается единый шаблон с двумя местами и два разных вектора. Без цены ожидается вторая форма с одним местом. Всего две формы для трёх вызовов.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · sql-shape\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L9\n\nДополнительный источник · https://cheatsheetseries.owasp.org/cheatsheets/Query_Parameterization_Cheat_Sheet.html\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "2e0b254a2a7a184fb5af4a6a2c7ded3ea5638074ecf29cf4680af451943541bf"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L9",
+        "sourceAnchorStartLine": 9,
+        "sourceAnchorEndLineExclusive": 10,
+        "sourceAnchorOriginalLabel": "sql-shape",
+        "sourceAnchorSectionSHA256": "00f0f56c9746c33ff437745d26a340d4340d087c148520f8a26fd082d3ee567e",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Два города и отключение цены дали в локальном адаптере две формы на три вызова. Длина каждого вектора совпала с количеством мест.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 9,
+          "sourceCandidateSHA256": "2452aff90569e3e579fd1bd73d1300e14209903b44bbf3b9ee4ac26e366e522e"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-delegate-contract",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L10",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:328ff8f007bf775d64ea045897a0575ce2a74e9cfebde68f41a0f8dc91ae9552",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "Планирование · Передать разработку импорта и представления двум исполнителям",
+      "summary": "Развести границы двух изменений до начала параллельной работы.",
+      "category": "Проектирование и приёмка",
+      "tags": [
+        "delegate-contract",
+        "Проектирование и приёмка",
+        "делегирование"
+      ],
+      "stack": [
+        "Планирование"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Планирование · Передать разработку импорта и представления двум исполнителям\n\nРазвести границы двух изменений до начала параллельной работы.\n\n## Решение\n\nСначала согласуйте общий пример входа и результата, включая пустое значение и ошибку. Один исполнитель отвечает за преобразование, другой за отображение. Назначьте третью проверку на стыке, указав, какие артефакты нужны обоим и кто вправе менять контракт.\n\n## Граница применимости\n\nНезависимая реализация возможна лишь при фиксированном контракте. Если меняется семантика пустого значения, пересмотрите обе проверки.\n\n## Контрольный пример\n\nВ фикстуре пустая цена означает отсутствие данных. Импорт отдаёт nil, представление показывает тире. Если на стыке появляется 0, интеграция отклонена даже при двух успешных модульных проверках.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · delegate-contract\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L10\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "328ff8f007bf775d64ea045897a0575ce2a74e9cfebde68f41a0f8dc91ae9552"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L10",
+        "sourceAnchorStartLine": 10,
+        "sourceAnchorEndLineExclusive": 11,
+        "sourceAnchorOriginalLabel": "delegate-contract",
+        "sourceAnchorSectionSHA256": "ed31eec370b3ac648d11e555e7a079de734401224797c5deb9563921c3986e31",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Проверка общего примера различает пропуск и числовой ноль. Представление даёт тире для отсутствующего значения и «0» для числа.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 10,
+          "sourceCandidateSHA256": "4b3fb1b2d591586b73eb04c133ff4a0c11c69163f3bb22b00ebbddb8828f66ff"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-dependency-handoff",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L11",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:90c83fc9e9190dee23620792d32235bd5d23b01eb3ba033098c76c6b302d239f",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "Планирование · Перепланировать передачу результата при задержке исполнителя",
+      "summary": "Рассчитать новую дату готовности с учётом зависимости и общей проверки.",
+      "category": "Проектирование и приёмка",
+      "tags": [
+        "dependency-handoff",
+        "Проектирование и приёмка",
+        "делегирование"
+      ],
+      "stack": [
+        "Планирование"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Планирование · Перепланировать передачу результата при задержке исполнителя\n\nРассчитать новую дату готовности с учётом зависимости и общей проверки.\n\n## Решение\n\nОтметьте обязательные входы каждого этапа и выберите наиболее поздний момент их готовности. От него отсчитайте длительность совместной проверки. Для опоздавшего входа отдельно назовите ответственного и точное условие готовности.\n\n## Граница применимости\n\nОценка предполагает свободного проверяющего и одну часовую зону. При очереди к ресурсу нужна дополнительная задержка.\n\n## Контрольный пример\n\nМакет готов в 11:00, данные ожидались в 10:30, проверка занимает 40 минут. Данные задержали на 50 минут до 11:20. Итог сдвигается с 11:40 до 12:00 на 20 минут.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · dependency-handoff\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L11\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "90c83fc9e9190dee23620792d32235bd5d23b01eb3ba033098c76c6b302d239f"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L11",
+        "sourceAnchorStartLine": 11,
+        "sourceAnchorEndLineExclusive": 12,
+        "sourceAnchorOriginalLabel": "dependency-handoff",
+        "sourceAnchorSectionSHA256": "bdb30b72a7c01a13b028b01ffff30852362daa039ffd67517b1efd0e513a7ccf",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Задержка на 50 минут поглощает 30 минут запаса. Время окончания общей проверки переносится с 11:40 на 12:00.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 11,
+          "sourceCandidateSHA256": "c4413310510c3e3a9fff328f9dfd8024baf16b9542d01c1c86f27fef72337409"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-review-owner",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L12",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:00f5983d42912851740bdea0621006ba3c83eea258a6839ab9add36e24d46450",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "Планирование · Передать независимую приёмку после смены автора",
+      "summary": "Сохранить проверяемую связь между редакцией, исполнителем и наблюдением при передаче задачи.",
+      "category": "Проектирование и приёмка",
+      "tags": [
+        "review-owner",
+        "Проектирование и приёмка",
+        "делегирование"
+      ],
+      "stack": [
+        "Планирование"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Планирование · Передать независимую приёмку после смены автора\n\nСохранить проверяемую связь между редакцией, исполнителем и наблюдением при передаче задачи.\n\n## Решение\n\nПередайте номер редакции, условия воспроизведения и ожидаемый видимый результат. Сопоставьте автора изменения с наблюдателем и привяжите вывод к точной редакции. При замене исполнителя сохранившаяся старая проверка остаётся в истории предыдущего результата.\n\n## Граница применимости\n\nУтверждение автора об успехе не заменяет независимое наблюдение. Непроверенная часть остаётся открытой.\n\n## Контрольный пример\n\nАвтор A подготовил R1, B проверил подписи R1. После смены исполнителя C выпустил R2. Требование по R1 имеет основание B, у R2 до повторной проверки основания нет.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · review-owner\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L12\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "00f5983d42912851740bdea0621006ba3c83eea258a6839ab9add36e24d46450"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L12",
+        "sourceAnchorStartLine": 12,
+        "sourceAnchorEndLineExclusive": 13,
+        "sourceAnchorOriginalLabel": "review-owner",
+        "sourceAnchorSectionSHA256": "7fd36966dd2cd4d7fb253c1690eb94edf712b1d2b3935c7d7fb9f27c936a4bee",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Наблюдение B привязано к R1 автора A. Переход к R2 автора C не переносит на новую редакцию прежнее свидетельство.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 12,
+          "sourceCandidateSHA256": "77a7e97210b018460cdea9cd129c97c734172936455139f586f4c5b22f6690aa"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-tdd-clock",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L13",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:c427d9d242d8b3d9ed6c10c9f3b2e87059b5135c7a6b136fa807d20836cb86d0",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "TDD · Спроектировать тест границы срока без ожидания по часам",
+      "summary": "Исключить случайные задержки из проверки перехода состояния на границе времени.",
+      "category": "Проектирование и приёмка",
+      "tags": [
+        "tdd-clock",
+        "Проектирование и приёмка"
+      ],
+      "stack": [
+        "TDD"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# TDD · Спроектировать тест границы срока без ожидания по часам\n\nИсключить случайные задержки из проверки перехода состояния на границе времени.\n\n## Решение\n\nСформулируйте правило истечения, подставьте управляемые часы и сначала убедитесь, что тест ловит неверный строгий знак. Реализуйте переход, затем повторите три измерения с тем же началом и проверьте отсутствие чтения системного времени.\n\n## Граница применимости\n\nДля этого примера время монотонно и измерено в целых миллисекундах. Изменение часового пояса проверяется отдельно.\n\n## Контрольный пример\n\nЗначение действительно при t меньше 500. При t равном 499, 500, 501 ожидаются да, нет, нет. Вариант с разрешённым равенством ошибается в средней точке.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · tdd-clock\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L13\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "c427d9d242d8b3d9ed6c10c9f3b2e87059b5135c7a6b136fa807d20836cb86d0"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L13",
+        "sourceAnchorStartLine": 13,
+        "sourceAnchorEndLineExclusive": 14,
+        "sourceAnchorOriginalLabel": "tdd-clock",
+        "sourceAnchorSectionSHA256": "12e8d4080b9ffc8783208da00207b3196eb6cf31c1056b01c3fa5e12898d18a3",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. На 499, 500 и 501 результат действительности равен да, нет, нет. Ошибочное строгое истечение t > 500 вместо t ≥ 500 меняет только средний результат.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 13,
+          "sourceCandidateSHA256": "a60dd964143fbdf4f49464d61224b41327bf3b70021eb861247c0ab8cfa78265"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-oop-substitute",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L14",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:88b1841c8b3c436df8940808de276d2aba94395b2d364a463b9de9f77d074a98",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "ООП · Сверить взаимозаменяемость двух реализаций очереди",
+      "summary": "Выявить различие в обещанном поведении при замене хранилища.",
+      "category": "Проектирование и приёмка",
+      "tags": [
+        "oop-substitute",
+        "Проектирование и приёмка"
+      ],
+      "stack": [
+        "ООП"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# ООП · Сверить взаимозаменяемость двух реализаций очереди\n\nВыявить различие в обещанном поведении при замене хранилища.\n\n## Решение\n\nЗапишите наблюдаемый контракт извлечения и поведения пустой очереди. Выполните одну последовательность на памяти и на локальном хранилище, сравните результаты по шагам. Внутреннюю структуру и способ выделения памяти исключите из сравнения.\n\n## Граница применимости\n\nТест последовательного контракта не показывает безопасность одновременного доступа.\n\n## Контрольный пример\n\nПосле добавления A, B, A четыре извлечения должны дать A, B, A, пусто. Реализация, удаляющая дубли, ошибается на третьем извлечении.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · oop-substitute\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L14\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "88b1841c8b3c436df8940808de276d2aba94395b2d364a463b9de9f77d074a98"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L14",
+        "sourceAnchorStartLine": 14,
+        "sourceAnchorEndLineExclusive": 15,
+        "sourceAnchorOriginalLabel": "oop-substitute",
+        "sourceAnchorSectionSHA256": "c2d9c2733f1a9226d8188ff8242dbc25545d6cd104fff68d94457af9f3b58bc1",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Очереди в памяти и SQLite дали A, B, A и пустой результат. Утрата повтора A проявляется ровно на третьем извлечении.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 14,
+          "sourceCandidateSHA256": "4f1fd32b240da204a8f27139f1978a2dd203638705c0d5b7681a5a14a4313720"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-composition-boundary",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L15",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:dd0182f5d25b9f196d94b8e166f757984cacb9de4957a9e52158cf5cfcc845ab",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "Архитектура · Разделить правила округления и формат вывода",
+      "summary": "Определить, какие изменения должны затрагивать расчёт и какие касаются только представления.",
+      "category": "Проектирование и приёмка",
+      "tags": [
+        "composition-boundary",
+        "Проектирование и приёмка"
+      ],
+      "stack": [
+        "Архитектура"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Архитектура · Разделить правила округления и формат вывода\n\nОпределить, какие изменения должны затрагивать расчёт и какие касаются только представления.\n\n## Решение\n\nВыделите правило округления в операцию над числом и передайте форматтеру готовый результат. Проверьте матрицу из двух правил и двух локалей. При смене локали числовой результат до форматирования должен оставаться прежним.\n\n## Граница применимости\n\nЗадайте точный тип и правило округления. Двоичное представление дроби может изменить граничный пример.\n\n## Контрольный пример\n\nДля точного десятичного 2.25 округление до десятых к чётному даёт 2.2, а при половине вверх даёт 2.3. Замена точки запятой меняет только строку.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · composition-boundary\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L15\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "dd0182f5d25b9f196d94b8e166f757984cacb9de4957a9e52158cf5cfcc845ab"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L15",
+        "sourceAnchorStartLine": 15,
+        "sourceAnchorEndLineExclusive": 16,
+        "sourceAnchorOriginalLabel": "composition-boundary",
+        "sourceAnchorSectionSHA256": "a286ff5f8b15de31db257412c0d4bb21a5df7d3b807f0e8e61115faf7f332e19",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Decimal подтвердил 2.2 и 2.3 для двух правил на точной половине. Замена десятичного разделителя затронула только строку.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 15,
+          "sourceCandidateSHA256": "a43a597fe76b530483923fceb42a554dddb9feb0f93ef95f952a599d5978d112"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-swift-panel-sections",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L16",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:ee7af86f340b71700985c2ae6d387e7b5a08bb3357ff9d1c539dbd4314964c02",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "Swift · Составить навигацию по методам панели с помощью MARK",
+      "summary": "Сделать так, чтобы при разборе ошибки коллега находил место обработки нажатия по заголовкам секций.",
+      "category": "Стиль кода и комментарии",
+      "tags": [
+        "swift-panel-sections",
+        "Стиль кода и комментарии",
+        "локальный стандарт команды"
+      ],
+      "stack": [
+        "Swift"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Swift · Составить навигацию по методам панели с помощью MARK\n\nСделать так, чтобы при разборе ошибки коллега находил место обработки нажатия по заголовкам секций.\n\n## Решение\n\nВ команде одну секцию отводят на каждый этап работы панели. Выпишите заголовки и имена методов в порядке файла. Замените повторяющиеся «// MARK: Helpers» названиями этапов и проверьте, что заголовок стоит перед первым методом своей группы.\n\n## Граница применимости\n\nДля такой правки достаточно менять комментарии. Перестановка свойств с инициализаторами выходит за рамки задачи.\n\n## Контрольный пример\n\nДля последовательности makeView(), render(item:), didTapSave() поставьте перед методами соответственно «// MARK: Сборка», «// MARK: Отображение» и «// MARK: Действия». В секции действий должен остаться ровно didTapSave().\n\n## Основание\n\nvisawestern/myCoder · 1.0 · swift-panel-sections\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L16\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "ee7af86f340b71700985c2ae6d387e7b5a08bb3357ff9d1c539dbd4314964c02"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L16",
+        "sourceAnchorStartLine": 16,
+        "sourceAnchorEndLineExclusive": 17,
+        "sourceAnchorOriginalLabel": "swift-panel-sections",
+        "sourceAnchorSectionSHA256": "0d9251f0429f4d082f77f2efa84d97c2d3e10af985c9855c2255c31ad06fec23",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Проверены три секции MARK в порядке файла. Только didTapSave находится под «Действия», исходник проходит swiftc -typecheck.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 16,
+          "sourceCandidateSHA256": "44ad76e4b47eaf32a78e211ea1663e13c600447551efdd533cafee12f86f1fe1"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-js-fallback-retirement",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L17",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:789c82d3a4d608baf053a9a9953eabcaf3b9d89e6de8f657b9b3fae9dffa513b",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "JavaScript · Указать проверяемое условие удаления временной ветки",
+      "summary": "Помочь следующему автору решить, когда можно убрать поддержку старого поля карточки.",
+      "category": "Стиль кода и комментарии",
+      "tags": [
+        "js-fallback-retirement",
+        "Стиль кода и комментарии",
+        "локальный стандарт команды"
+      ],
+      "stack": [
+        "JavaScript"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# JavaScript · Указать проверяемое условие удаления временной ветки\n\nПомочь следующему автору решить, когда можно убрать поддержку старого поля карточки.\n\n## Решение\n\nВ этом проекте рядом с временной веткой пишут номер задачи и наблюдаемое условие удаления. У выражения card.title ?? card.caption замените «// TODO убрать позже» на «// TODO(UI-48) Убрать caption, когда у всех сохранённых карточек title задан строкой». Проверьте условие на текущем наборе записей.\n\n## Граница применимости\n\nПустая строка здесь допустима. Проверка истинности title ошибочно посчитает такую карточку старой.\n\n## Контрольный пример\n\nДля карточек {title: \"\"} и {caption: \"Луг\"} на экране получаются пустая подпись и «Луг». Условие удаления нарушает только вторая запись. После переноса «Луг» в её title обе проходят проверку.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · js-fallback-retirement\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L17\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "789c82d3a4d608baf053a9a9953eabcaf3b9d89e6de8f657b9b3fae9dffa513b"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L17",
+        "sourceAnchorStartLine": 17,
+        "sourceAnchorEndLineExclusive": 18,
+        "sourceAnchorOriginalLabel": "js-fallback-retirement",
+        "sourceAnchorSectionSHA256": "a2fb88ca5ffd4b58038612c3fbd8b2f769112b8560a805ec771a0dac9acd4f2e",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Пустая строка остаётся видимой как пустая подпись, вторую запись выявляет проверка типа title. После переноса поля обе записи проходят.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 17,
+          "sourceCandidateSHA256": "d76fa8da25cfaa67ffc664ce42ad470aec90f7daa9a61655180dcb4282a6b990"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-ts-duration-labels",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L18",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:0960836971edaf9137f509e824687bb7b93824e6b33733b9c74f40d6c60ac036",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "TypeScript · Сохранить единицы времени в именах при смене масштаба",
+      "summary": "Найти место преобразования длительности, даже когда обе стороны описаны типом number.",
+      "category": "Стиль кода и комментарии",
+      "tags": [
+        "ts-duration-labels",
+        "Стиль кода и комментарии",
+        "локальный стандарт команды"
+      ],
+      "stack": [
+        "TypeScript"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# TypeScript · Сохранить единицы времени в именах при смене масштаба\n\nНайти место преобразования длительности, даже когда обе стороны описаны типом number.\n\n## Решение\n\nДля учебного редактора команда выбрала суффиксы Ms и Seconds. Дайте каждому масштабу своё имя и оставьте преобразование на одной строке. В функции показа замените «const t = value / 1000» на «const previewSeconds = clipMs / 1000» и передайте результат в поле длительности в секундах.\n\n## Граница применимости\n\nСуффикс сам по себе не проверяет масштаб. Сохраните имена внешних полей формата и проверьте численный результат на входе в представление.\n\n## Контрольный пример\n\nДля clipMs = 1250 ожидается previewSeconds = 1.25. Исходное поле остаётся равным 1250. Значение 0.00125 на входе в представление выдаёт второе деление.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · ts-duration-labels\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L18\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "0960836971edaf9137f509e824687bb7b93824e6b33733b9c74f40d6c60ac036"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L18",
+        "sourceAnchorStartLine": 18,
+        "sourceAnchorEndLineExclusive": 19,
+        "sourceAnchorOriginalLabel": "ts-duration-labels",
+        "sourceAnchorSectionSHA256": "94234cd51384fd5afe60dd1ff17d74b41cc70a130a5f01496060fab1f72d9f22",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Для clipMs = 1250 получено 1.25 секунды при неизменном источнике. Второе деление воспроизводит ошибочные 0.00125.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 18,
+          "sourceCandidateSHA256": "09340f4640f5e5a1b5a250d8da05a1d440c60e9cae0a87528f624a918054dc7c"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-kotlin-lambda-roles",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L19",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:c94d14fa23242fe74e9e0d2a9c961a40806769f6afba8ce57dd8f35cc293f03a",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "Kotlin · Дать разные имена параметрам вложенных лямбд",
+      "summary": "Показать, из какой коллекции берётся каждая часть подписи строки.",
+      "category": "Стиль кода и комментарии",
+      "tags": [
+        "kotlin-lambda-roles",
+        "Стиль кода и комментарии",
+        "локальный стандарт команды"
+      ],
+      "stack": [
+        "Kotlin"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Kotlin · Дать разные имена параметрам вложенных лямбд\n\nПоказать, из какой коллекции берётся каждая часть подписи строки.\n\n## Решение\n\nПри вложенных обходах в этом проекте называют и внешний, и внутренний элемент. В конструкции «albums.flatMap { album -> album.songs.map { song -> album.title + \"/\" + song.title } }» проследите оба обращения к title. Проверьте пример с двумя альбомами, где название одной песни совпадает.\n\n## Граница применимости\n\nЕсли обе подписи совпадают в пробных данных, подмена внешнего значения внутренним останется незаметной. Подберите разные названия альбомов и песен.\n\n## Контрольный пример\n\nАльбом «Утро» содержит «Луч» и «Ветер», альбом «День» содержит «Луч». Нужны три строки по порядку «Утро/Луч», «Утро/Ветер», «День/Луч». Строка «Луч/Луч» укажет на смешение ролей.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · kotlin-lambda-roles\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L19\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "c94d14fa23242fe74e9e0d2a9c961a40806769f6afba8ce57dd8f35cc293f03a"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L19",
+        "sourceAnchorStartLine": 19,
+        "sourceAnchorEndLineExclusive": 20,
+        "sourceAnchorOriginalLabel": "kotlin-lambda-roles",
+        "sourceAnchorSectionSHA256": "a06b9942fea31cbfaa7575de402cc6b9cdaa221f33d5ecb1b20dde9fad1e5a14",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Выполнение flatMap с названными параметрами даёт три подписи в порядке альбомов, две песни «Луч» имеют разных владельцев.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 19,
+          "sourceCandidateSHA256": "8f46e22da5404b3abd1dc16e35bddbec6283b7b9122458392eeaf77b25b7460a"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-java-positive-condition",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L20",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:fc3f09e200166ac86ad13b3d51bbbf8fe416d4ff741620fa87160d8b72c1d4d0",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "Java · Упростить условие с двойным отрицанием в редакторе",
+      "summary": "Проверить, что после переименования внутреннего признака кнопка остаётся доступна тем же документам.",
+      "category": "Стиль кода и комментарии",
+      "tags": [
+        "java-positive-condition",
+        "Стиль кода и комментарии",
+        "локальный стандарт команды"
+      ],
+      "stack": [
+        "Java"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Java · Упростить условие с двойным отрицанием в редакторе\n\nПроверить, что после переименования внутреннего признака кнопка остаётся доступна тем же документам.\n\n## Решение\n\nКоманда описывает разрешённое состояние положительным именем. В учебном методе замените признак notEditable, равный истине для заблокированного или архивного документа, на положительный признак canEdit, требующий снятия обоих ограничений. Для доступности кнопки используйте canEdit вместо !notEditable и сверьте все комбинации.\n\n## Граница применимости\n\nПри снятии отрицания со всего выражения меняется и связка условий. Простое переименование переменной оставит противоположный смысл.\n\n## Контрольный пример\n\nИспользуйте «boolean canEdit = !locked && !archived». Для пар (locked, archived) в порядке (false,false), (false,true), (true,false), (true,true) ожидается true, false, false, false. Кнопка активна только в первом случае.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · java-positive-condition\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L20\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "fc3f09e200166ac86ad13b3d51bbbf8fe416d4ff741620fa87160d8b72c1d4d0"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L20",
+        "sourceAnchorStartLine": 20,
+        "sourceAnchorEndLineExclusive": 21,
+        "sourceAnchorOriginalLabel": "java-positive-condition",
+        "sourceAnchorSectionSHA256": "e479e1b17ede6e7cd9d8b5c8a676d88b7c67ff4f782e65468f35e8ffb69a4e5f",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Все четыре комбинации флагов проверены в Java. Положительное условие разрешает редактирование только при двух false.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 20,
+          "sourceCandidateSHA256": "64827f70dc006d4a02c633b04800e3469085018aaac7cef32131c470951a3e45"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-python-mutation-note",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L21",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:aa4163d9bbf9e024df07c226a2ab339af1a7efd50012d1c82b96d58477aeb239",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "Python · Зафиксировать в описании функции, что изменится у вызывающего кода",
+      "summary": "Предупредить автора отчёта о появлении новой строки в общем списке.",
+      "category": "Стиль кода и комментарии",
+      "tags": [
+        "python-mutation-note",
+        "Стиль кода и комментарии",
+        "локальный стандарт команды"
+      ],
+      "stack": [
+        "Python"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Python · Зафиксировать в описании функции, что изменится у вызывающего кода\n\nПредупредить автора отчёта о появлении новой строки в общем списке.\n\n## Решение\n\nПо соглашению команды в первой строке описания операции над коллекцией указывают, какая коллекция изменяется и что возвращается. Для функции add_footer(rows), выполняющей rows.append(\"Итого\") без явного возврата, замените «Обработка итога» на «Добавляет строку “Итого” в переданный список и возвращает None». Проверьте поведение через вторую ссылку на список.\n\n## Граница применимости\n\nРавенство содержимого двух независимых списков не доказывает изменение исходного объекта. Создайте вторую ссылку до вызова.\n\n## Контрольный пример\n\nПоследовательно выполните «rows = [\"Чай\"]», «mirror = rows» и «result = add_footer(rows)». Ожидаются mirror == [\"Чай\", \"Итого\"], mirror is rows и result is None. Присваивание rows = add_footer(rows) потеряло бы список в переменной rows.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · python-mutation-note\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L21\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "aa4163d9bbf9e024df07c226a2ab339af1a7efd50012d1c82b96d58477aeb239"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L21",
+        "sourceAnchorStartLine": 21,
+        "sourceAnchorEndLineExclusive": 22,
+        "sourceAnchorOriginalLabel": "python-mutation-note",
+        "sourceAnchorSectionSHA256": "92d6fae5f87a438eab6a5c927cdf377b0afb0365ecd363ecf55c08f94b665f55",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Вызов add_footer меняет список и сохраняет идентичность mirror и rows. Фактическое возвращаемое значение равно None.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 21,
+          "sourceCandidateSHA256": "b69cb719c28f89e6c48dea3d6eaefbe53cd0487de3fe6022c426771913f8330d"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-rust-regression-whitespace",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L22",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:50f163df05970c3f2a14c8cfe954a8954ce8e3df8ac05f824c46adadf4409883",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "Rust · Сохранить смысл невидимых символов в фикстуре регрессии",
+      "summary": "Сделать очевидным, почему первая колонка учебной строки должна оставаться пустой.",
+      "category": "Стиль кода и комментарии",
+      "tags": [
+        "rust-regression-whitespace",
+        "Стиль кода и комментарии",
+        "локальный стандарт команды"
+      ],
+      "stack": [
+        "Rust"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Rust · Сохранить смысл невидимых символов в фикстуре регрессии\n\nСделать очевидным, почему первая колонка учебной строки должна оставаться пустой.\n\n## Решение\n\nВ тестах импортёра команда обозначает табуляцию явной последовательностью символов и рядом записывает нарушавшееся правило. Для строки «let row = \"\\tМаяк\\t7\"» оставьте комментарий «// У первой записи отсутствует код. Начальная табуляция сохраняет столбец кода». Проверьте результат row.split('\\t') без предварительного удаления пробелов.\n\n## Граница применимости\n\nОбратная косая черта и буква t в сырой строке r\"\\t\" не заменяют символ табуляции. Пример предполагает простой формат без кавычек и экранирования полей.\n\n## Контрольный пример\n\nОжидается три поля [\"\", \"Маяк\", \"7\"]. Сравните с вариантом row.trim().split('\\t'), где остаётся два поля [\"Маяк\", \"7\"]. Этот контрпример объясняет, почему первый разделитель нужен в тесте.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · rust-regression-whitespace\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L22\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "50f163df05970c3f2a14c8cfe954a8954ce8e3df8ac05f824c46adadf4409883"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L22",
+        "sourceAnchorStartLine": 22,
+        "sourceAnchorEndLineExclusive": 23,
+        "sourceAnchorOriginalLabel": "rust-regression-whitespace",
+        "sourceAnchorSectionSHA256": "eacc0ded374632610e62d15a52f831ec4292b7958628b61cd2c44af3f25e86aa",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. В Rust split сохраняет пустой первый столбец. Применение trim даёт два поля, сырой литерал не равен табуляции.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 22,
+          "sourceCandidateSHA256": "93bcd8a7f242402bde2fc9488453c9caeac3eca7520b1ebc6fc5f96c54bf51db"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-cpp-closing-guards",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L23",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:fe997cfbd282eff5b387150fc23084e5a01087fd6332b9eee91b19c9313afad1",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "C++ · Подписать закрывающие директивы вложенных условий сборки",
+      "summary": "Позволить проверить границу функции печати без поиска парных директив по всему файлу.",
+      "category": "Стиль кода и комментарии",
+      "tags": [
+        "cpp-closing-guards",
+        "Стиль кода и комментарии",
+        "локальный стандарт команды"
+      ],
+      "stack": [
+        "C++"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# C++ · Подписать закрывающие директивы вложенных условий сборки\n\nПозволить проверить границу функции печати без поиска парных директив по всему файлу.\n\n## Решение\n\nВ модуле отчётов после каждого вложенного #endif команда указывает открывающее условие. При чтении сверху вниз ведите список ещё открытых #ifdef. У очередного #endif сверяйте подпись с последним элементом списка и вычёркивайте его.\n\n## Граница применимости\n\nКомментарий не меняет границу компиляции. Если функция оказалась в чужой ветке, одной правки подписи недостаточно.\n\n## Контрольный пример\n\nПусть строки идут в порядке #ifdef REPORT, #ifdef COLOR, drawSwatch(), #endif, printTotal(), #endif. Ожидаются «#endif // COLOR» и затем «#endif // REPORT». Если задан только REPORT, остаётся вызов printTotal().\n\n## Основание\n\nvisawestern/myCoder · 1.0 · cpp-closing-guards\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L23\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "fe997cfbd282eff5b387150fc23084e5a01087fd6332b9eee91b19c9313afad1"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L23",
+        "sourceAnchorStartLine": 23,
+        "sourceAnchorEndLineExclusive": 24,
+        "sourceAnchorOriginalLabel": "cpp-closing-guards",
+        "sourceAnchorSectionSHA256": "0e114d65758584f78c9189e2d7e32fc76044f700ee78178b1efdcc58f1b17950",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Вложенные условия закрыты в обратном порядке. С одним REPORT препроцессор оставляет только printTotal().",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 23,
+          "sourceCandidateSHA256": "5ce8e9fa4297877ab6bcddafd4b702a391b418babd3b0c40278730498f3ba40b"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-go-zero-value-contract",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L24",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:5ff479d8b9702f094366db39b49be5e35725873b8f7645df91b3f5137ad14f41",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "Go · Уточнить в комментарии к типу поведение до первого добавления",
+      "summary": "Дать читателю понять, требуется ли отдельная инициализация счётчика страниц.",
+      "category": "Стиль кода и комментарии",
+      "tags": [
+        "go-zero-value-contract",
+        "Стиль кода и комментарии",
+        "локальный стандарт команды"
+      ],
+      "stack": [
+        "Go"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Go · Уточнить в комментарии к типу поведение до первого добавления\n\nДать читателю понять, требуется ли отдельная инициализация счётчика страниц.\n\n## Решение\n\nВ локальном пакете у накопителя описывают наблюдаемое поведение нулевого значения. Для «type PageCount struct { n int }» с методами Add и Total проверьте работу переменной «var c PageCount». Запишите над типом «// PageCount считает страницы. Нулевое значение готово к работе и даёт итог 0».\n\n## Граница применимости\n\nНе переносите обещание на другие типы пакета без отдельного примера. Здесь Add увеличивает поле через указатель на счётчик.\n\n## Контрольный пример\n\nДо первого добавления c.Total() даёт 0. После c.Add(3) и c.Add(2) ожидается 5. Вторая отдельно объявленная переменная var other PageCount по-прежнему даёт 0.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · go-zero-value-contract\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L24\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "5ff479d8b9702f094366db39b49be5e35725873b8f7645df91b3f5137ad14f41"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L24",
+        "sourceAnchorStartLine": 24,
+        "sourceAnchorEndLineExclusive": 25,
+        "sourceAnchorOriginalLabel": "go-zero-value-contract",
+        "sourceAnchorSectionSHA256": "c849e6e6258ddd64683ca18cc754dcf35d81e57602cec5e4b8dc07e29a382ae2",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Оба счётчика независимо стартуют с нуля. После Add(3) и Add(2) получены 5 у первого и 0 у второго.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 24,
+          "sourceCandidateSHA256": "5eb40b909fbc267f0687b4b43fac25518c28526373a3e6d5514858a41f947af7"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-sql-group-key-note",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L25",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:8797dcbce4681b7d8bef6762caf9db37bc0e4c4990e59e22666adb8a7b2b6166",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "SQL · Описать в комментарии, что представляет одна строка отчёта",
+      "summary": "Предотвратить случайное объединение двух одноимённых филиалов при редактировании запроса.",
+      "category": "Стиль кода и комментарии",
+      "tags": [
+        "sql-group-key-note",
+        "Стиль кода и комментарии",
+        "локальный стандарт команды"
+      ],
+      "stack": [
+        "SQL"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# SQL · Описать в комментарии, что представляет одна строка отчёта\n\nПредотвратить случайное объединение двух одноимённых филиалов при редактировании запроса.\n\n## Решение\n\nВ отчётах команды перед запросом указывают ключ результирующей строки. Добавьте «-- Одна строка на филиал branch_id за весь период» к запросу «SELECT branch_id, SUM(units) AS total FROM sales GROUP BY branch_id». Проверьте обещание на двух филиалах с одинаковой вывеской.\n\n## Граница применимости\n\nПорядок строк без сортировки не входит в проверку. Регион или вывеска могут повторяться у разных филиалов.\n\n## Контрольный пример\n\nВ продажах есть (7, «Сад», 2), (7, «Сад», 3), (9, «Сад», 4) в порядке branch_id, name, units. Нужны пары (7,5) и (9,4). Группировка по name ошибочно дала бы одну строку с суммой 9.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · sql-group-key-note\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L25\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "8797dcbce4681b7d8bef6762caf9db37bc0e4c4990e59e22666adb8a7b2b6166"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L25",
+        "sourceAnchorStartLine": 25,
+        "sourceAnchorEndLineExclusive": 26,
+        "sourceAnchorOriginalLabel": "sql-group-key-note",
+        "sourceAnchorSectionSHA256": "73ea8d1cd0c92b0be98623b3eac4a7689c97dab4533c86e0aff7b7534a9171de",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. В SQLite по branch_id получены (7,5) и (9,4) без учёта порядка. По name обе строки сливаются в «Сад» с итогом 9.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 25,
+          "sourceCandidateSHA256": "e3ebf9d3e6aa1f87434923a6b4783825c086c35b9f5e26d3f2038536892d75fa"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-dart-menu-copy",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L26",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:7ec788aa1c75ee6afb04f9028bb2e72c4610ee8e7814d5729f51596d863589cd",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "Dart · Отделить внутренние имена действий от подписей меню",
+      "summary": "Проверить, что переименование действия в коде не изменит надпись на кнопке.",
+      "category": "Стиль кода и комментарии",
+      "tags": [
+        "dart-menu-copy",
+        "Стиль кода и комментарии",
+        "локальный стандарт команды"
+      ],
+      "stack": [
+        "Dart"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# Dart · Отделить внутренние имена действий от подписей меню\n\nПроверить, что переименование действия в коде не изменит надпись на кнопке.\n\n## Решение\n\nВ команде для «enum DraftAction { keep, discard }» подписи берут из явно заданной таблицы перевода. Замените вывод action.name обращением к таблице текущего языка по значению перечисления. Сверьте набор ключей каждой таблицы с DraftAction.values и проверьте непустые подписи.\n\n## Граница применимости\n\nПолная таблица на одном языке ничего не говорит о второй локали. Если подписи нет, тест должен назвать пару из языка и действия.\n\n## Контрольный пример\n\nПри выборе DraftAction.keep нужны «Сохранить» для ru и «Keep» для en, при discard нужны «Отменить» и «Discard». Удалите только английскую подпись discard из учебной копии. Проверка должна сообщить об одном пропуске en/discard.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · dart-menu-copy\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L26\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "7ec788aa1c75ee6afb04f9028bb2e72c4610ee8e7814d5729f51596d863589cd"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L26",
+        "sourceAnchorStartLine": 26,
+        "sourceAnchorEndLineExclusive": 27,
+        "sourceAnchorOriginalLabel": "dart-menu-copy",
+        "sourceAnchorSectionSHA256": "e345111eaff9b6118c35986b612441768aaf1a76db6346fe2b13ef9d2b743d35",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Перебор DraftAction.values в двух таблицах после точечного удаления называет только en/discard. Остальные подписи сохранены.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 26,
+          "sourceCandidateSHA256": "65d5ca058e949c2b37d3c38a025e7817d288c5ac5a0380cbcb8f896661f3930b"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-html-inline-word-gap",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L27",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:8608c42146262e1db0687332678ff0fe430eefbf32cc0bea6b3651529c246c5f",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "HTML · Сохранить пробел между словами при добавлении редакторской пометки",
+      "summary": "Предотвратить склейку слов, когда редактор оставляет комментарий внутри подписи.",
+      "category": "Стиль кода и комментарии",
+      "tags": [
+        "html-inline-word-gap",
+        "Стиль кода и комментарии",
+        "локальный стандарт команды"
+      ],
+      "stack": [
+        "HTML"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# HTML · Сохранить пробел между словами при добавлении редакторской пометки\n\nПредотвратить склейку слов, когда редактор оставляет комментарий внутри подписи.\n\n## Решение\n\nВ учебном шаблоне команды разделитель между словами входит в текст перед комментарием. Замените «<p>Новый<!-- сверить термин --><em>проект</em></p>» на «<p>Новый <!-- сверить термин --><em>проект</em></p>». Проверьте текст абзаца с пометкой и после её удаления.\n\n## Граница применимости\n\nУдаляйте только узел комментария. Очистка пробелов у каждого текстового узла по отдельности уничтожит и нужный разделитель.\n\n## Контрольный пример\n\nДо правки textContent абзаца равен «Новыйпроект». После правки оба варианта дают «Новый проект» с одним обычным пробелом, а внутри em остаётся только «проект».\n\n## Основание\n\nvisawestern/myCoder · 1.0 · html-inline-word-gap\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L27\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "8608c42146262e1db0687332678ff0fe430eefbf32cc0bea6b3651529c246c5f"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L27",
+        "sourceAnchorStartLine": 27,
+        "sourceAnchorEndLineExclusive": 28,
+        "sourceAnchorOriginalLabel": "html-inline-word-gap",
+        "sourceAnchorSectionSHA256": "3b017839c02b5916f49fdb2b6d61074be497f000f0dd2f1dc7687ca5ce330660",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Обход текстовых узлов DOM подтвердил склейку без пробела и один пробел с правкой до и после удаления комментария. В em остаётся «проект».",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 27,
+          "sourceCandidateSHA256": "dfab0970efdc1bc311273fe795d0ba56536de11a63bfdfdbc5f3c3eae07d5693"
+        }
+      }
+    },
+    {
+      "guideID": "reviewed-own-css-column-gap-rationale",
+      "versionLabel": "reviewed-reference-2026-12-28.1",
+      "sourceOrigin": "github:visawestern/myCoder",
+      "sourceLocator": "docs/audit/fixtures/C01PracticeCases.jsonl#L28",
+      "sourceRevision": "git-blob:5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3;editorial-body-sha256:d7d792ff5d4a6ca9db7cc898f92df2e10cd8c71dc55e45cd5c52d35ad8fef6ec",
+      "licenseID": "MIT",
+      "licenseNotice": "MIT License\n\nCopyright (c) 2026 myCoder contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+      "authorDeclared": "OpenAI Codex",
+      "name": "CSS · Объяснить коэффициент в расчёте ширины карточки",
+      "summary": "Помочь автору следующего макета пересчитать ширину, если изменится число колонок.",
+      "category": "Стиль кода и комментарии",
+      "tags": [
+        "css-column-gap-rationale",
+        "Стиль кода и комментарии",
+        "локальный стандарт команды"
+      ],
+      "stack": [
+        "CSS"
+      ],
+      "declaredRequirements": [
+        "visawestern/myCoder · 1.0",
+        "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует."
+      ],
+      "content": {
+        "kind": "reviewedBody",
+        "markdownUTF8": "# CSS · Объяснить коэффициент в расчёте ширины карточки\n\nПомочь автору следующего макета пересчитать ширину, если изменится число колонок.\n\n## Решение\n\nДля ряда из трёх одинаковых карточек оставьте перед «width: calc((100% - 2 * var(--gap)) / 3)» пометку «/* Между тремя карточками два промежутка. При смене числа карточек обновить оба коэффициента. */». В этом компоненте один и тот же --gap задаёт расстояние между соседями и участвует в расчёте.\n\n## Граница применимости\n\nПример предполагает отсутствие наружных отступов и дополнительных рамок. Измеряйте внутреннюю ширину ряда и отключите растягивание карточек на время проверки.\n\n## Контрольный пример\n\nУ ряда шириной 630 пикселей и --gap: 15px на карточку приходится 200 пикселей. Для четырёх колонок с тем же промежутком вычтите три промежутка и разделите остаток на четыре. Получится 146.25 пикселя.\n\n## Основание\n\nvisawestern/myCoder · 1.0 · css-column-gap-rationale\nhttps://github.com/visawestern/myCoder/blob/e6683b0ecd8318cf99c2476aad8474e04759475c/docs/audit/fixtures/C01PracticeCases.jsonl#L28\n\nРедакция OpenAI Codex от 2026-12-28. Сверка примера относится к указанной задаче. Для иной версии проверьте её документацию и повторите пример в своей среде.\n",
+        "expectedSHA256": "d7d792ff5d4a6ca9db7cc898f92df2e10cd8c71dc55e45cd5c52d35ad8fef6ec"
+      },
+      "head": "ifAbsentOnInsert",
+      "provenance": {
+        "sourceRepo": "visawestern/myCoder",
+        "commit": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "path": "docs/audit/fixtures/C01PracticeCases.jsonl",
+        "sourceBlob": "5440eaf9980b6c2b347f5f2a4e323aa0c2f055b3",
+        "sourceSHA256": "3997cdefd4a12f33117a7a06c7c2e762fd6c50dcf4cdd848df97c447b748d15d",
+        "sourceAnchor": "L28",
+        "sourceAnchorStartLine": 28,
+        "sourceAnchorEndLineExclusive": 29,
+        "sourceAnchorOriginalLabel": "css-column-gap-rationale",
+        "sourceAnchorSectionSHA256": "3c02df109c2ae3d15d18f6b6c4b42f9765075ec1cc392ce017b230ba5285a46e",
+        "licensePath": "LICENSE",
+        "licenseBlob": "da4951cd48602ab00a1367612276e100e91046a2",
+        "licenseSHA256": "1d5e91bf16824586608f525624346b605583791fc3ab67e21dc70a7e9e6529f0",
+        "upstreamAuthorDeclared": null,
+        "upstreamVersionDeclared": "1.0",
+        "upstreamReleaseRef": "e6683b0ecd8318cf99c2476aad8474e04759475c",
+        "upstreamVersionScope": "Собственные учебные задачи myCoder под лицензией MIT. Ссылки на документацию приведены отдельно.",
+        "localEditor": "OpenAI Codex",
+        "editorialReviewedDate": "2026-12-28",
+        "scope": "Сценарий на вымышленных данных. Подтверждение совместимости со всей средой отсутствует.",
+        "runtimeVerification": null,
+        "editorialState": "independently-reviewed",
+        "independentReview": {
+          "status": "accepted",
+          "dateUTC": "2026-12-28",
+          "method": "Независимое сопоставление примера и ожидаемого результата. Пересчёт с 2 и 3 промежутками дал 200 и 146.25 пикселя соответственно. Обратная сумма в обоих случаях равна 630.",
+          "sourceCandidateManifestBlob": "5f2c17de21d0791d93975fd5ea12d4120f632d44",
+          "sourceCandidateManifestSHA256": "474aa64e6f4bd82d44445f16b961bf0e1706d814bcc092c78328a9415d4bea78",
+          "sourceCandidateIndex": 28,
+          "sourceCandidateSHA256": "72889e65f1fb9cd34e2899392c740ed911d30bfbebb96b6a4bc8689856d2752e"
+        }
+      }
+    }
+  ]
+}

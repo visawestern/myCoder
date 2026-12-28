@@ -50,8 +50,8 @@ extension MessageRow {
             EmptyView()
         case .routeInfo:
             EmptyView()
-        case .compiledContext(let text):
-            compiledContextButton(text)
+        case .compiledContext:
+            EmptyView() // Presented by the single context control in the footer.
         case .orchestratorNote(let text):
             if !text.isEmpty {
                 OrchestratorNoteView(text: text, spoilerID: spoilerID, spoilers: environment?.spoilers)
@@ -67,37 +67,13 @@ extension MessageRow {
         }
     }
 
-    /// Кнопка «Контекст» для собранного пакета (часть `.compiledContext`).
-    ///
-    /// Вход: `text` — содержимое пакета.
-    /// Выход: капсула, открывающая `CompiledContextSheet`.
-    /// Зависимости: `showCompiledContext`, `AppLocalizationKey`.
-    @ViewBuilder
-    /// - Input: `text` — String
-    /// - Output: some View
-    /// - What: Кнопка «Контекст» для собранного пакета (часть `.compiledContext`).
-    /// - Dependencies: `View`, `Button`, `HStack`, `Image`, `Text`, `AppLocalizationKey.locShowCompiledContext`
-    package func compiledContextButton(_ text: String) -> some View {
-        Button {
-            // Пакет мог не читаться при первой загрузке — просим у хранилища.
-            requestPartsHydration()
-            showCompiledContext = true
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "doc.text.magnifyingglass")
-                Text(L.t(AppLocalizationKey.locShowCompiledContext))
-            }
-            .interfaceFont(size: 11, weight: .medium)
-            .foregroundColor(Color.mimo.brand)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Color.mimo.brand.opacity(0.12))
-            .clipShape(Capsule())
-        }
-        .buttonStyle(HandCursorButtonStyle())
-        .help(text.isEmpty
-            ? L.t(AppLocalizationKey.locShowCompiledContext)
-            : String(text.prefix(300)))
+    /// - Input: the current row and its lazy part reader.
+    /// - Output: a sheet bound to this row's saved context.
+    /// - What: open old messages and summaries even without a request receipt.
+    /// - Dependencies: MessagePartsHydrationAction.
+    func openSavedContext() {
+        requestPartsHydration()
+        showCompiledContext = true
     }
 
     /// - Input: нет.
@@ -108,37 +84,6 @@ extension MessageRow {
     @MainActor
     package func requestPartsHydration() {
         partsHydration?.run(message.id)
-    }
-
-    /// Честная кнопка «Контекст», когда пакет не собран: показывает причину
-    /// (первый промпт, чат без проекта, нет соответствий, ошибка) вместо
-    /// пустого окна (user complaint 2026-10-30).
-    ///
-    /// Вход: `summary` — текст причины.
-    /// Выход: капсула с тултипом причины.
-    /// Зависимости: `showCompiledContext`, `AppLocalizationKey`.
-    @ViewBuilder
-    /// - Input: `summary` — String
-    /// - Output: some View
-    /// - What: Честная кнопка «Контекст», когда пакет не собран: показывает причину (первый промпт, чат без проекта, нет соответствий, ошибка) вместо пустого окна (user complaint 2026-10-30).
-    /// - Dependencies: `View`, `Button`, `HStack`, `Image`, `Text`, `AppLocalizationKey.locShowCompiledContext`
-    package func contextSummaryButton(_ summary: String) -> some View {
-        Button {
-            showCompiledContext = true
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "doc.text.magnifyingglass")
-                Text(L.t(AppLocalizationKey.locShowCompiledContext))
-            }
-            .interfaceFont(size: 11, weight: .medium)
-            .foregroundColor(Color.mimo.textSecondary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Color.mimo.subtleFill)
-            .clipShape(Capsule())
-        }
-        .buttonStyle(HandCursorButtonStyle())
-        .help(summary)
     }
 
     /// Специальная карточка для plan-тула с вопросами: `PlanQuestionCardView`

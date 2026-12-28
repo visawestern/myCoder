@@ -52,6 +52,7 @@ package struct SkillCatalogReferenceDocument: Decodable, Equatable {
     package let referenceHistory: SkillCatalogReferenceHistoryInput
     package let manualReferences: SkillCatalogManualReferencesInput
     package let skillGuides: SkillCatalogGuideSupplement?
+    package var checks: [SkillCatalogLocalCheck] = []
     package var skills: [CatalogSkillItem] { catalog.skills }
     package var updatedAt: String { catalog.updatedAt }
 

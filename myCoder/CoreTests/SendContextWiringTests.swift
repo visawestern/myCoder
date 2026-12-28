@@ -71,7 +71,7 @@ struct SendContextWiringTests {
     func noPackShowsHonestReasonInsteadOfFallback() throws {
         let source = try RepoRoot.chatPanelSourceText
         // Части берутся напрямую из реального пакета (пусто, когда пакета нет).
-        #expect(source.contains("let contextParts = SendContextPreparationLogic.contextParts(preparation)"))
+        #expect(source.contains("let contextParts = SendContextPreparationLogic.contextParts(preparation, enrichedText: guides.isEmpty ? nil : modelText)"))
         // Безусловная подстановка .compiledContext при пустом пакете должна
         // отсутствовать — иначе contextSummaryButton никогда не срабатывает.
         #expect(!source.contains("[.compiledContext(TurnDelivery.withSystem(sysPrompt"))

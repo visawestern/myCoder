@@ -91,6 +91,7 @@ package struct SkillCatalogReferenceCard: Equatable, Identifiable {
     /// Present only for an authored manual-only edition, never a catalog skill.
     package let manualReference: SkillCatalogManualReferenceMetadata?
     package let catalogGuide: SkillCatalogManualReferenceMetadata?
+    package var localCheck: SkillCatalogLocalCheck? = nil
     package var guide: SkillCatalogManualReferenceMetadata? { manualReference ?? catalogGuide }
 
     package init(id: String, name: String, description: String, category: String?,
@@ -221,7 +222,7 @@ package struct SkillCatalogManualInventory {
     package init(skills: [CatalogSkillItem], updatedAt: String? = nil,
                  referenceHistory: SkillCatalogReferenceHistoryInput = .unrecorded,
                  manualReferences: SkillCatalogManualReferencesInput = .unrecorded,
-                 skillGuides: SkillCatalogGuideSupplement? = nil) {
+                 skillGuides: SkillCatalogGuideSupplement? = nil, checks: [SkillCatalogLocalCheck] = []) {
         let notes = SkillCatalogGuideIndex(skillGuides)
         let history = SkillCatalogReferenceHistoryIndex(referenceHistory)
         var counts: [String: Int] = [:]
@@ -242,9 +243,15 @@ package struct SkillCatalogManualInventory {
             )
         }
         let manual = SkillCatalogManualReferenceProjection(manualReferences, catalogIDs: Set(counts.keys))
-        let combined = cards + manual.cards
+        let byGuide = Dictionary(grouping: checks, by: \.id)
+        let combined = (cards + manual.cards).map { card in
+            guard let id = card.guide?.guideID, let candidates = byGuide[id] else { return card }
+            var annotated = card
+            annotated.localCheck = candidates.first { $0.matches(card) }
+            return annotated
+        }
         validCards = combined
-        manualEditionsByGuide = SkillCatalogManualEditionComparison.groups(manual.cards)
+        manualEditionsByGuide = SkillCatalogManualEditionComparison.groups(Array(combined.dropFirst(cards.count)))
         catalogEntryCount = cards.count
         manualReferenceCount = manual.cards.count
         manualReferencesUnavailable = manual.unavailable
@@ -364,7 +371,10 @@ package enum SkillCatalogReferenceBundleLogic {
         guard root.isFileURL, resolved.isFileURL,
               resolved.path.hasPrefix(rootPath) else { return nil }
         do {
-            return try SkillCatalogReferenceDocument.decode(Data(contentsOf: resolved))
+            let data = try Data(contentsOf: resolved)
+            var document = try SkillCatalogReferenceDocument.decode(data)
+            document.checks = SkillCatalogLocalCheck.read(beside: resolved, catalog: data)
+            return document
         } catch {
             // The calling reference view displays an explicit unavailable state.
             // Do not log paths or return a fabricated empty catalog.
