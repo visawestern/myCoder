@@ -335,7 +335,7 @@ trap finish_package EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-echo "━━━ Assembling $APP_BUNDLE…"
+echo "━━━ Assembling ${APP_BUNDLE}…"
 mkdir -p "$NEXT_BUNDLE/Contents/MacOS" "$NEXT_BUNDLE/Contents/Resources"
 
 cp "$UNIVERSAL_BIN" "$NEXT_BUNDLE/Contents/MacOS/$APP_NAME"
