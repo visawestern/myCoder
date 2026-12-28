@@ -12,6 +12,22 @@ struct PassiveRecordedFileJournalTests {
     private let sessionB = "chat-B"
     private let time: Int64 = 1_704_067_200
 
+    @Test("Registered system alias sees its own writer namespace until the sibling root is registered")
+    func registeredAlias() throws {
+        let f = try makeFixture()
+        let root = "/private/tmp/alias-journal"
+        let writer = "/tmp/alias-journal"
+        let chat = "journal-alias"
+        try f.db.insertProject(id: root, name: "Registered", path: root)
+        try f.db.insertSession(id: chat, projectId: root, title: "Synthetic", directory: root)
+        try createJournal(f.connection, root: writer)
+        try insert(f.connection, root: writer, session: chat, action: "edit_file", path: root + "/hint.swift", at: time)
+        let selected = try #require(scope(chat, root))
+        #expect(try f.db.readPassiveRecordedFileJournal(scope: selected, expectedGeneration: f.generation)?.rows.count == 1)
+        try f.db.insertProject(id: writer, name: "Separate", path: writer)
+        #expect(try f.db.readPassiveRecordedFileJournal(scope: selected, expectedGeneration: f.generation) == nil)
+    }
+
     @Test("Only actual same-project/session recorded operations and owned message associations appear")
     func exactScopeAndMetadata() throws {
         let fixture = try makeFixture()

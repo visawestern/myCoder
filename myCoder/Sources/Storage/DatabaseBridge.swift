@@ -40,9 +40,9 @@ package final class DatabaseBridge: ObservableObject, Sendable {
     /// - What: program DB only, sub-agent children filtered out
     /// - Dependencies: DatabaseManager.getSessionsByProject, chatSession
     package func loadSessions(projectId: String) -> [ChatSession] {
-        let normalizedProjectPath = ChatSession.normalizedPath(projectId)
-        guard !normalizedProjectPath.isEmpty else { return [] }
         do {
+            let normalizedProjectPath = try db.registeredChatRoot(projectId)
+            guard !normalizedProjectPath.isEmpty else { return [] }
             let records = try db.getSessionsByProject(
                 projectId: normalizedProjectPath,
                 includeArchived: false
@@ -91,7 +91,7 @@ package final class DatabaseBridge: ObservableObject, Sendable {
         do {
             try db.insertSession(
                 id: child.id,
-                projectId: isStandalone ? ChatSession.standaloneProjectKey : ChatSession.normalizedPath(projectKey),
+                projectId: isStandalone ? ChatSession.standaloneProjectKey : try db.registeredChatRoot(projectKey),
                 title: child.title,
                 directory: child.directory,
                 parentSessionId: parentSessionID,
@@ -252,15 +252,18 @@ package final class DatabaseBridge: ObservableObject, Sendable {
         providerId: String? = nil
     ) {
         let isStandalone = projectId == ChatSession.standaloneProjectKey
-        let owner = isStandalone
-            ? ChatSession.standaloneProjectKey
-            : ChatSession.normalizedPath(projectId)
         do {
+            let owner = isStandalone ? ChatSession.standaloneProjectKey : try db.registeredChatRoot(projectId)
+            var root = directory
+            if DatabaseManager.systemAlias(of: directory)?.utf8.elementsEqual(owner.utf8) == true,
+               try db.registeredChatRoot(directory).utf8.elementsEqual(owner.utf8) {
+                root = owner
+            }
             try db.insertSession(
                 id: id,
                 projectId: owner,
                 title: title,
-                directory: directory,
+                directory: root,
                 branch: branch,
                 agentMode: agentMode,
                 modelId: modelId,
@@ -393,14 +396,14 @@ package final class DatabaseBridge: ObservableObject, Sendable {
     /// - Input: id чата, проект, рабочий каталог, необязательные имя и сохранённый владелец.
     /// - Output: результат привязки или nil при отказе.
     /// - What: нормализует пути и логирует ошибки базы, не объявляя успех.
-    /// - Dependencies: ChatSession.normalizedPath, DatabaseManager.bindSessionToProject, AppLog.
+    /// - Dependencies: DatabaseManager.registeredChatRoot, DatabaseManager.bindSessionToProject, AppLog.
     private func persistProjectBinding(sessionId id: String, projectId: String, directory: String,
                                        name: String?, expectedStoredProjectID: String? = nil) -> DatabaseManager.SessionProjectBinding? {
         do {
             return try db.bindSessionToProject(
                 sessionId: id,
-                projectId: ChatSession.normalizedPath(projectId),
-                directory: ChatSession.normalizedPath(directory),
+                projectId: db.registeredChatRoot(projectId),
+                directory: db.registeredChatRoot(directory),
                 projectNameIfMissing: name,
                 expectedStoredProjectID: expectedStoredProjectID
             )

@@ -14,9 +14,9 @@ extension DatabaseManager {
               !assistantID.isEmpty, assistantID.utf8.count <= 1_024, !assistantID.utf8.contains(0),
               !assistantID.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
         else { return nil }
-        let table = ProjectTableNamespace.tableName(projectID: scope.projectRoot, base: "undo_stack")
         var result: PassiveRecordedFileJournal?
         try connection.transaction(.deferred) {
+            let table = try Self.pointTable(connection, root: scope.projectRoot, base: "undo_stack")
             guard try Self.journalOwnerExists(connection: connection, scope: scope, table: table),
                   let source = try Self.requestJournalSource(connection, scope: scope, id: assistantID) else { return }
             result = try Self.requestJournalRows(connection, scope: scope, table: table,

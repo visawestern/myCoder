@@ -160,9 +160,9 @@ extension DatabaseManager {
         scope: PassiveRecordedFileJournalScope, expectedGeneration: DatabaseStartupReadReceipt
     ) throws -> PassiveRecordedFileJournal? {
         guard let connection = db, preparedReceipt(for: connection) == expectedGeneration else { return nil }
-        let table = ProjectTableNamespace.tableName(projectID: scope.projectRoot, base: "undo_stack")
         var result: PassiveRecordedFileJournal?
         try connection.transaction(.deferred) {
+            let table = try Self.pointTable(connection, root: scope.projectRoot, base: "undo_stack")
             guard try Self.journalOwnerExists(connection: connection, scope: scope, table: table) else { return }
             let raw = try Self.journalMetadata(connection: connection, scope: scope, table: table)
             let candidates = raw.prefix(50).compactMap { Self.journalCandidate($0, root: scope.projectRoot) }

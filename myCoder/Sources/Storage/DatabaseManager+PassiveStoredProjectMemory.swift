@@ -47,9 +47,9 @@ extension DatabaseManager {
         search: PassiveStoredMemorySearchQuery? = nil
     ) throws -> PassiveStoredProjectMemory? {
         guard let connection = db, preparedReceipt(for: connection) == expectedGeneration else { return nil }
-        let table = ProjectTableNamespace.tableName(projectID: scope.projectRoot, base: "memory_chunks")
         var result: PassiveStoredProjectMemory?
         try connection.transaction(.deferred) {
+            let table = try Self.pointTable(connection, root: scope.projectRoot, base: "memory_chunks")
             guard try Self.storedMemoryOwnerExists(connection: connection, scope: scope, table: table) else { return }
             let raw = try Self.storedMemoryRows(connection: connection, scope: scope, table: table, search: search)
             let rows = raw.prefix(50).compactMap { Self.storedMemoryProjection($0, search: search) }

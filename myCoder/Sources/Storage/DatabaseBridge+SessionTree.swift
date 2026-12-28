@@ -34,7 +34,7 @@ extension DatabaseBridge {
     /// - What: reads the project rows once and propagates a row-read error to its caller.
     /// - Dependencies: DatabaseManager.getSessionsByProject, sessionTree.
     package func readProjectSessionTreeThrowing(projectId: String) throws -> SessionTreeSnapshot? {
-        let normalizedProjectPath = ChatSession.normalizedPath(projectId)
+        let normalizedProjectPath = try db.registeredChatRoot(projectId)
         guard !normalizedProjectPath.isEmpty else { return nil }
         let records = try db.getSessionsByProject(
             projectId: normalizedProjectPath,

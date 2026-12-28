@@ -326,6 +326,7 @@ package final class DatabaseManager: @unchecked Sendable {
             ("migrations", runMigrationsIfNeeded(on:)),
             ("schema columns", ensureLatestSchemaColumns(on:)),
             ("indexes", createIndexes(on:)),
+            ("session root aliases", repairSystemChatRoots(on:)),
             ("search index", createFTS5Index(on:)),
         ]
         var allStepsSucceeded = true
