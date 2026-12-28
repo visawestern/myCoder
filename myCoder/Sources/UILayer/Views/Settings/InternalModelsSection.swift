@@ -14,6 +14,7 @@ package struct InternalModelsSection: View {
     @State private var expandedGroups: Set<String> = []
     @State private var expandedFamilies: Set<String> = []
     @State private var isAddPopoverOpen = false
+    @Environment(\.interfaceFontScale) private var fontScale
 
     private var customProviders: [CustomProvider] {
         appState.customProviders.filter { $0.type.supportsDirectAPI }
@@ -131,10 +132,12 @@ package struct InternalModelsSection: View {
                     .foregroundColor(Color.mimo.textMuted)
                     .padding(12)
             } else {
+                let choices = unselectedRefs
+                let providers = providerIDs
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(providerIDs, id: \.self) { providerID in
-                            let models = unselectedRefs
+                    LazyVStack(alignment: .leading, spacing: InternalModelListLayout.spacing) {
+                        ForEach(providers, id: \.self) { providerID in
+                            let models = choices
                                 .filter { $0.providerID == providerID }
                                 .map(\.modelID)
                             let groups = ModelGroupingLogic.groupedModels(models)
@@ -164,9 +167,11 @@ package struct InternalModelsSection: View {
                             }
                         }
                     }
-                    .padding(8)
+                    .lineLimit(1)
+                    .padding(InternalModelListLayout.inset)
                 }
-                .frame(maxHeight: 360)
+                .frame(height: InternalModelListLayout.height(models: choices.count, providers: providers.count, scale: fontScale))
+                .accessibilityIdentifier("settings.internalModelChoices")
             }
         }
         .frame(width: 380)
@@ -464,5 +469,25 @@ extension InternalModelsSection {
     ) -> [ModelDropdownItem] {
         guard expandedGroups.contains(providerKey(providerID)) else { return [] }
         return items
+    }
+}
+
+
+/// Reserve the viewport before SwiftUI measures the initially collapsed tree.
+/// The menu stays still when a provider, group or family expands.
+package enum InternalModelListLayout {
+    package static let inset: CGFloat = 8
+    package static let spacing: CGFloat = 2
+
+    /// - Input: unassigned models, provider count and current interface scale.
+    /// - Output: a stable scroll viewport including both insets and row gaps.
+    /// - What: allow four full single-line rows even with long localized headers.
+    /// - Dependencies: largest picker font (11 pt) and largest vertical insets (5 pt).
+    package static func height(models: Int, providers: Int, scale: CGFloat) -> CGFloat {
+        let line = ceil(InterfaceTypography.scaled(11, scale: scale) * 1.6)
+        let row = line + 10
+        let rows = CGFloat(max(4, models + providers + 1))
+        let minimum = 2 * inset + 4 * row + 3 * spacing
+        return min(max(360, minimum), 2 * inset + rows * row + (rows - 1) * spacing)
     }
 }
