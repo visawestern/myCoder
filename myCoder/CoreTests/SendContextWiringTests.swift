@@ -44,7 +44,8 @@ struct SendContextWiringTests {
     func sendPassesMemories() throws {
         let source = try RepoRoot.chatPanelSourceText
         #expect(source.contains("DirectSendMemoryPreparation.collect("))
-        #expect(source.contains("projectMemories = memory.chunks"))
+        #expect(source.contains("projectMemories = PointMaterialPreparation.relevant(memory.chunks, to: text)"))
+        #expect(source.contains("generation: recordingOwner?.visit.generation"))
         #expect(source.contains("memories: projectMemories"))
         #expect(source.contains("case .remember(let fact)"))
         #expect(source.contains("rememberProjectFact"))

@@ -536,7 +536,12 @@ package final class DatabaseBridge: ObservableObject, Sendable {
                 // Stale rows are cleared first: a message is re-saved on every
                 // update and a removed part must not linger next to the fresh set.
                 try db.deleteMessageParts(messageId: message.id)
-                try db.recordPointTaskMessage(message, sessionID: sessionId)
+                do {
+                    try db.recordPointTaskMessage(message, sessionID: sessionId)
+                } catch {
+                    // A failed auxiliary receipt must not roll back the user's chat.
+                    AppLog.reportFailure("Save point context observation", error: error)
+                }
                 for (index, part) in message.parts.enumerated() {
                     try saveMessagePart(part, messageId: message.id, sequenceOrder: index, insert: db.insertMessagePart)
                 }

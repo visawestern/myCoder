@@ -349,7 +349,7 @@ struct NativePointRequestSheetReadTests {
             #expect(timeline.dated.compactMap(\.attempt?.outcome) == (request.preparations == nil ? [] : [.failed, .response]))
             if request.preparations != nil {
                 let files = try #require(receipt.details.files)
-                #expect(files.scope == owner.scope && files.generation == owner.generation)
+                #expect(files.scope == owner.scope.files && files.generation == owner.generation)
                 #expect(files.rows.map(\.displayPath) == [request.label + "-undated.md", request.label + "-edit.swift"])
                 #expect(files.rows.allSatisfy { $0.messageID == request.snapshot.assistantID
                     && $0.sourceRole == .assistant && $0.operation == .edit && $0.change != nil })

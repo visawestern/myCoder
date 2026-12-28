@@ -39,6 +39,7 @@ package struct SendContextPreparation: Equatable, Sendable {
     /// Why the pack is (not) here. `noEvidence` and `projectless` are normal,
     /// so neither produces a warning banner.
     package let status: SendContextStatus
+    package var onlyCurrentRequest = false
 
     package init(modelText: String, pack: CompiledContextPack? = nil, warning: String? = nil, status: SendContextStatus) {
         self.modelText = modelText
@@ -100,6 +101,13 @@ package enum SendContextPreparationLogic {
         // Plan mode is NOT an exception: a chat without a project has nothing
         // to collect on its first message, and the model must not receive a
         // fabricated pack (user directive 2026-11-13).
+        if projectPath.isEmpty, priorTurns.isEmpty, let ledger, !ledger.isEmpty {
+            let pack = PointMaterialPreparation.standalone(message: trimmed, ledger: ledger, systemPrompt: systemPrompt)
+            let merged = attached.isEmpty ? pack : AttachedFilePromptLogic.applied(attached, to: pack)
+            return SendContextPreparation(modelText: merged.text, pack: merged,
+                                          warning: combinedWarning(attached.warning, extraWarning),
+                                          status: .chatContext)
+        }
         guard !projectPath.isEmpty || !priorTurns.isEmpty else {
             return SendContextPreparation(modelText: attached.isEmpty ? message : attachedText,
                                           pack: nil,
@@ -203,7 +211,7 @@ package enum SendContextPreparationLogic {
     /// - Dependencies: `SendContextPreparation`, `TaskLedgerPolicy.replacesRawHistory`
     package static func replacesRawHistory(_ preparation: SendContextPreparation,
                                    priorTurnCount: Int) -> Bool {
-        TaskLedgerPolicy.replacesRawHistory(
+        preparation.onlyCurrentRequest || TaskLedgerPolicy.replacesRawHistory(
             summary: preparation.pack?.ledgerSummary,
             priorTurnCount: priorTurnCount
         )

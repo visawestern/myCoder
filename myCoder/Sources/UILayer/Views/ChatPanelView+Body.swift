@@ -61,6 +61,8 @@ extension ChatPanelView {
 
             ChatHistorySaveWarning(isVisible: messageStore.hasUnsavedHistoryChanges)
 
+            pointGuideControls
+
             BottomInputBar(
                 messageText: $messageText,
                 onSend: sendMessage,
@@ -80,6 +82,9 @@ extension ChatPanelView {
                 onForceSendQueued: forceSendQueued,
                 onEditQueued: editQueuedMessage
             )
+            .task(id: appState.effectiveContextMode != .normal && appState.selectedWorkspace != nil) {
+                await warmPointLibrary()
+            }
         })
     }
     /// - Input: снимок фида и прокси прокрутки.

@@ -17,7 +17,8 @@ extension ChatPanelView {
         existingUserMessageID: String? = nil,
         sessionID explicitSessionID: String? = nil,
         queuedSince: TurnTimeline.QueueStart? = nil,
-        retryTimeline: TurnTimeline? = nil
+        retryTimeline: TurnTimeline? = nil,
+        includeGuide: Bool? = nil
     ) async {
         let directTimeline = retryTimeline ?? TurnTimeline(queuedSince: queuedSince)
         directTimeline.beginPreparation()
@@ -64,7 +65,7 @@ extension ChatPanelView {
             sendSessionID: sendSessionID, turnSessionID: turnSessionID,
             agentMode: agentMode, priorTurnsForContext: priorTurnsForContext,
             text: text, focusFiles: prepared.focusFiles,
-            recordingOwner: prepared.collectionRecordingOwner
+            capturedMode: prepared.collectionMode, recordingOwner: prepared.collectionRecordingOwner
         )
         if await abandonCancelledTurnIfNeeded(sendSessionID: sendSessionID) {
             if prepared.capturedRoute.primary != nil {
@@ -164,11 +165,11 @@ extension ChatPanelView {
             await lsp.diagnosticsSummary(path: path, projectRoot: root)
         }
         let lspSection = LSPPointContextLogic.section(facts: lspFacts)
-        let preparation = await SendContextPreparationLogic.prepareAsync(
+        let compiled = await SendContextPreparationLogic.prepareAsync(
             message: text,
             records: pointContextRecords,
             projectPath: pointContextProjectRoot,
-            isEnabled: appState.isPointContextEnabled,
+            isEnabled: prepared.collectionMode != .normal,
             memories: projectMemories,
             ledger: taskLedger,
             extraWarning: contextWarning,
@@ -206,6 +207,13 @@ extension ChatPanelView {
             lspSection: lspSection, attachedFiles: files,
             priorAttachedFiles: prepared.priorAttachedFiles, focusFiles: prepared.focusFiles
         )
+        let ordered: PointMaterialPreparation.Result?
+        if prepared.collectionMode != .normal {
+            ordered = await PointMaterialPreparation.prepare(compiled, previous: previousPointMaterials(prepared))
+        } else {
+            ordered = nil
+        }
+        let preparation = ordered?.preparation ?? compiled
         if StreamDiagnostics.isEnabled {
             StreamDiagnostics.log(
                 "[CTX] status=\(preparation.status) pack=\(preparation.pack.map { "\($0.text.utf8.count)B" } ?? "nil") modelText_bytes=\(preparation.modelText.utf8.count)",
@@ -227,7 +235,7 @@ extension ChatPanelView {
             let finalizedLog = appState.completeContextAssembly(ContextAssemblyLogLogic.Facts(
                 preparation: preparation,
                 projectRoot: pointContextProjectRoot,
-                contextEnabled: appState.isPointContextEnabled,
+                contextEnabled: prepared.collectionMode != .normal,
                 plannerEnabled: appState.isLocalQueryPlannerEnabled,
                 impact: impactReport,
                 impactTimedOut: impactTimedOut,
@@ -246,21 +254,32 @@ extension ChatPanelView {
             return
         }
         let modelText: String
+        let guides: [PointRequestSnapshot.Guide]
         switch route {
         case .openAICompatible:
-            modelText = preparation.modelText
+            let enriched = preparePointGuide(prepared, prompt: text, base: preparation,
+                observation: directContext.recordedCollection, system: sysPrompt, limit: fullWindowTokens,
+                include: files.isEmpty && images.isEmpty && retryPlan == nil ? includeGuide : nil)
+            modelText = enriched.text
+            guides = enriched.guides
         default:
+            guides = []
             modelText = TurnDelivery.withSystem(sysPrompt, modelText: preparation.modelText)
         }
         // Когда пакета нет, `contextParts` пуст — тогда в `MessageRowView`
         // срабатывает `contextSummaryButton` с честной причиной, а не
         // запасной фолбэк-часть (которая навсегда прятала причину).
+        guard stillOwnsPointSelection(prepared) else {
+            appState.endContextCompilation(sessionID: sendSessionID)
+            return
+        }
         let contextParts = SendContextPreparationLogic.contextParts(preparation)
         // Сообщение уже показано заранее; теперь прикрепляем результат
         // сборки контекста к нему.
         if let appendedUserMessageID {
             await MainActor.run {
-                self.messageStore.update(id: appendedUserMessageID) { message in
+                self.messageStore.update(id: appendedUserMessageID, in: sendSessionID) { message in
+                    guard stillOwnsPointSelection(prepared) else { return }
                     message.parts = MessagePartsBuilder.displayParts(text: text, images: images) + contextParts
                     message.contextSummary = SendContextPreparationLogic.summary(preparation)
                     message.sendInfo = earlySendInfo
@@ -271,6 +290,17 @@ extension ChatPanelView {
                        owner.visit == contextCollectionRecordingVisit(sessionID: sendSessionID,
                                                                       projectRoot: capturedProjectRoot) {
                         message.sendInfo?.recordedContextCollection = observation
+                        if let ordered, let sendSessionID {
+                            message.sendInfo?.pointRequest = PointRequestSnapshot(
+                                requestID: messageID, userID: appendedUserMessageID, assistantID: assistantID,
+                                mode: prepared.collectionMode, recordedAt: observation.observedAt,
+                                sessionID: sendSessionID, projectRoot: capturedProjectRoot, prompt: message.content,
+                                materials: ordered.materials, sources: preparation.pack?.ledgerSummary == nil
+                                    ? [] : directContext.pointSources,
+                                omitted: preparation.pack?.manifest.dropped.count ?? 0,
+                                references: PointMaterialPreparation.references(pack: preparation.pack,
+                                    candidates: projectMemories, goal: taskLedger?.goal), guides: guides)
+                        }
                     }
                 }
             }
@@ -288,7 +318,7 @@ extension ChatPanelView {
         }
         let parts = MessagePartsBuilder.build(text: modelText, files: files, images: images)
         guard let turn = await MainActor.run(body: { () -> TurnPhaseCenter.Turn? in
-            guard !Task.isCancelled else { return nil }
+            guard !Task.isCancelled, stillOwnsPointSelection(prepared) else { return nil }
             let center = appState.environment.turnPhases
             // Keep the row for a busy retry, but invalidate all callbacks
             // registered by the failed attempt before resuming it.

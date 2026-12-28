@@ -20,15 +20,18 @@ package enum DirectSendMemoryPreparation {
         projectPath: String,
         sessionID: String?,
         database: DatabaseBridge,
+        excludingUserID: String? = nil,
+        generation: DatabaseStartupReadReceipt? = nil,
         visibleMessages: () -> [Message]
     ) async -> Outcome {
         let home = database.projectHomeDirectory
-        var chunks: [ProjectMemoryChunk]
+        var chunks: [ProjectMemoryChunk] = []
         do {
-            chunks = try await Task.detached(priority: .utility) {
-                guard !projectPath.isEmpty else { return [ProjectMemoryChunk]() }
-                let manager = try ProjectDatabaseManager.manager(forProjectPath: projectPath, homeDirectory: home)
-                return try manager.makeMemoryStore().all()
+            try await Task.detached(priority: .utility) {
+                guard !projectPath.isEmpty, let sessionID,
+                      database.sessionDirectory(forSessionID: sessionID)?.utf8.elementsEqual(projectPath.utf8) == true
+                else { throw DatabaseError.invalidData }
+                _ = try ProjectDatabaseManager.manager(forProjectPath: projectPath, homeDirectory: home)
             }.value
         } catch {
             let reason = L.t(AppLocalizationKey.locMemoryLoadFailed)
@@ -47,17 +50,31 @@ package enum DirectSendMemoryPreparation {
             let feed = ProjectMemoryExtraction.sourceMessages(from: visibleMessages())
             let history = WindowChatHistory(database: database)
             do {
-                let added = try await Task.detached(priority: .utility) {
+                let result = try await Task.detached(priority: .utility) {
+                    let allowed: Set<Data>?
+                    if let generation {
+                        guard let excludingUserID, let scope = PassiveRecordedFileJournalScope(sessionID: sessionID,
+                            projectRoot: projectPath, workspaceRoot: projectPath),
+                            let ids = try database.db.earlierPointMemoryIDs(scope: scope, generation: generation,
+                                userID: excludingUserID) else { throw DatabaseError.invalidData }
+                        allowed = ids
+                    } else {
+                        allowed = nil
+                    }
                     let tail = ProjectMemoryExtraction.sourceMessages(
                         from: history.tail(sessionID: sessionID, take: 200))
-                    let tailIDs = Set(tail.map(\.id))
-                    let combined = tail + feed.filter { !tailIDs.contains($0.id) }
+                    let tailIDs = Set(tail.map { Data($0.id.utf8) })
+                    let combined = tail + feed.filter { !tailIDs.contains(Data($0.id.utf8)) }
+                    let sources = combined.filter { row in
+                        excludingUserID?.utf8.elementsEqual(row.id.utf8) != true
+                            && (allowed?.contains(Data(row.id.utf8)) ?? true)
+                    }
+                    if let generation, generation != database.db.startupReadReceipt { throw DatabaseError.invalidData }
                     let manager = try ProjectDatabaseManager.manager(forProjectPath: projectPath, homeDirectory: home)
-                    return try manager.makeMemoryStore().mineAndPersist(
-                        sourceMessages: combined, projectPath: projectPath)
+                    return try manager.makeMemoryStore().collectChatMemory(sources, project: projectPath, session: sessionID)
                 }.value
-                minedCount = added.count
-                chunks.append(contentsOf: added)
+                chunks = result.0
+                minedCount = result.1
             } catch {
                 warning = L.t(AppLocalizationKey.locMemoryFailed)
             }
@@ -66,7 +83,7 @@ package enum DirectSendMemoryPreparation {
         return Outcome(
             chunks: chunks, warning: warning,
             journalResult: ContextActionText.memoryResult(
-                failed: false, failureReason: "", chunks: chunks.count, mined: minedCount),
-            journalStatus: .done)
+                failed: warning != nil, failureReason: warning ?? "", chunks: chunks.count, mined: minedCount),
+            journalStatus: warning == nil ? .done : .warning)
     }
 }

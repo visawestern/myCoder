@@ -22,6 +22,7 @@ package struct DirectSendPreparationResult {
     package var sendSessionID: String?
     package var appendedUserMessageID: String?
     package var earlySendInfo: MessageSendInfo
+    package var collectionMode: ContextMode = .normal
     package var collectionRecordingOwner: ContextCollectionRecordingOwner? = nil
     /// Файлы, приложенные в прошлых сообщениях чата: перечитываются с диска
     /// каждый ход (модель видит текущую версию, а не снимок в истории).
@@ -68,6 +69,7 @@ extension ChatPanelView {
         existingUserMessageID: String?,
         explicitSessionID: String?
     ) async -> DirectSendPreparationResult? {
+        let collectionMode = appState.effectiveContextMode
         let capturedProviderID = appState.selectedProviderID
         let capturedModelID = appState.effectiveSelectedModel()
         if let error = SendReadinessLogic.connectionValidationError(
@@ -168,16 +170,13 @@ extension ChatPanelView {
         // the history would be built from messages that are about to be
         // replaced by a summary.
         await awaitModelSwitchCompactionIfNeeded()
-        // Auto-compact BEFORE any history is assembled for this turn (plan:
-        // 90% of the model window). A failed summary is reported in-chat by
-        // compactConversation and the send proceeds with the full history.
-        await autoCompactIfNeeded(route: route, sessionID: turnSessionID)
-        // Prior turns for context rules (user directive 2026-10-30): the FIRST
-        // prompt of a chat collects no context; later prompts use the studied
-        // data AND the chat history; project-less chats use the history as
-        // their context. Computed BEFORE the user message is appended so the
-        // current message never leaks into its own context.
+        // Only ordinary dialogue reuses transcript and previously attached files.
+        // Point requests operate on the current selection without compacting the visible history.
+        if collectionMode == .normal {
+            await autoCompactIfNeeded(route: route, sessionID: turnSessionID)
+        }
         let priorWork = await MainActor.run { () -> (attached: [FileInfo], focus: [String]) in
+            guard collectionMode == .normal else { return ([], []) }
             let msgs = messageStore.messages(in: turnSessionID)
             return (
                 AttachedFilePromptLogic.priorFiles(in: msgs.filter { $0.role == .user }.map { (files: $0.files, parts: $0.parts) }),
@@ -185,6 +184,7 @@ extension ChatPanelView {
             )
         }
         let priorTurnsForContext = await MainActor.run { () -> [ChatHistoryBuilder.Turn] in
+            guard collectionMode == .normal else { return [] }
             let msgs = messageStore.messages(in: turnSessionID)
             // C1: сводка сжатия идёт модели как реплика, а не отбрасывается.
             var history = ConversationCompactionLogic.historyForModel(msgs)
@@ -272,7 +272,14 @@ extension ChatPanelView {
                appState.selectedSession?.id == nil || appState.selectedSession?.id == sendSessionID {
                 appState.selectedSession = preparedSession
             }
-            collectionRecordingOwner = contextCollectionRecordingOwner(messageID: appendedUserMessageID,
+            let originalID = retryPlan.flatMap { retry in
+                messageStore.messages(in: sendSessionID).last { row in
+                    guard let capture = row.sendInfo?.pointRequest, let sendSessionID else { return false }
+                    return capture.requestID == retry.messageID && capture.assistantID == retry.assistantMessageID
+                        && capture.belongs(to: sendSessionID, projectRoot: capturedProjectRoot, userID: row.id, prompt: row.content)
+                }?.id
+            }
+            collectionRecordingOwner = contextCollectionRecordingOwner(messageID: appendedUserMessageID ?? originalID,
                 sessionID: sendSessionID, projectRoot: capturedProjectRoot)
         }
         var result = DirectSendPreparationResult(
@@ -294,6 +301,7 @@ extension ChatPanelView {
             appendedUserMessageID: appendedUserMessageID,
             earlySendInfo: earlySendInfo
         )
+        result.collectionMode = collectionMode
         result.collectionRecordingOwner = collectionRecordingOwner
         result.priorAttachedFiles = priorWork.attached
         result.focusFiles = priorWork.focus

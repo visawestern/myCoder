@@ -22,7 +22,8 @@ extension ChatPanelView {
         qualityGateDepth: Int = 0,
         goalVerifyDepth: Int = 0,
         queuedSince: TurnTimeline.QueueStart? = nil,
-        retryTimeline: TurnTimeline? = nil
+        retryTimeline: TurnTimeline? = nil,
+        includeGuide: Bool? = nil
     ) async {
         guard !Task.isCancelled else { return }
         let gateSessionID = explicitSessionID ?? retryPlan?.sessionID ?? appState.selectedSession?.id
@@ -44,7 +45,8 @@ extension ChatPanelView {
                 existingUserMessageID: existingUserMessageID,
                 sessionID: explicitSessionID,
                 queuedSince: queuedSince,
-                retryTimeline: retryTimeline
+                retryTimeline: retryTimeline,
+                includeGuide: includeGuide
             )
         }
         // Цель в оркестраторе создаётся только по явному запросу в задаче

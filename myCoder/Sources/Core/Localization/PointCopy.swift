@@ -52,6 +52,20 @@ package enum PointCopy: CaseIterable {
     case rules
     case data
     case recheck
+    case goal
+    case queryPlan
+    case questions
+    case terminals
+    case criteria
+    case readings
+    case diagnostics
+    case useGuide
+    case relatedGuides
+    case excludedGuide
+    case includedGuide
+    case matchingGuide
+    case localOnly
+    case stackUnknown
 
     package var text: String { localized(LocalizationRuntime.currentLanguage) }
 
@@ -179,6 +193,34 @@ package enum PointCopy: CaseIterable {
             ["Project rules", "Правила проекта", "Reglas del proyecto", "Règles du projet", "Projektregeln", "项目规则", "プロジェクトルール", "프로젝트 규칙", "Regras do projeto", "قواعد المشروع"]
         case .data:
             ["Details", "Сведения", "Detalles", "Détails", "Details", "详情", "詳細", "세부 정보", "Detalhes", "تفاصيل"]
+        case .goal:
+            ["Current goal", "Текущая цель", "Objetivo actual", "Objectif actuel", "Aktuelles Ziel", "当前目标", "現在の目標", "현재 목표", "Objetivo atual", "الهدف الحالي"]
+        case .queryPlan:
+            ["Query plan", "План запроса", "Plan de consulta", "Plan de requête", "Abfrageplan", "查询计划", "クエリ計画", "쿼리 계획", "Plano de consulta", "خطة الاستعلام"]
+        case .questions:
+            ["Planner questions", "Вопросы внутренней модели", "Preguntas del planificador", "Questions du planificateur", "Fragen des Planers", "规划器问题", "プランナーの質問", "계획 도구 질문", "Perguntas do planeador", "أسئلة المخطط"]
+        case .terminals:
+            ["Background terminals", "Фоновые терминалы", "Terminales en segundo plano", "Terminaux en arrière-plan", "Hintergrundterminals", "后台终端", "バックグラウンド端末", "백그라운드 터미널", "Terminais em segundo plano", "الطرفيات الخلفية"]
+        case .criteria:
+            ["Acceptance criteria", "Критерии приёмки", "Criterios de aceptación", "Critères d’acceptation", "Abnahmekriterien", "验收标准", "受け入れ基準", "인수 기준", "Critérios de aceitação", "معايير القبول"]
+        case .readings:
+            ["File reads", "Чтение файлов", "Lectura de archivos", "Lecture de fichiers", "Gelesene Dateien", "文件读取", "ファイル読み取り", "파일 읽기", "Leitura de ficheiros", "قراءة الملفات"]
+        case .useGuide:
+            ["Use local guide", "Включить справку", "Usar guía local", "Utiliser le guide local", "Lokale Hilfe nutzen", "使用本地指南", "ローカルガイドを使用", "로컬 가이드 사용", "Usar guia local", "استخدام الدليل المحلي"]
+        case .relatedGuides:
+            ["Related guides", "Подходящие руководства", "Guías relacionadas", "Guides associés", "Passende Anleitungen", "相关指南", "関連ガイド", "관련 가이드", "Guias relacionados", "أدلة ذات صلة"]
+        case .excludedGuide:
+            ["Excluded by user", "Исключено пользователем", "Excluida por el usuario", "Exclu par l’utilisateur", "Vom Nutzer ausgeschlossen", "用户已排除", "ユーザーが除外", "사용자가 제외함", "Excluído pelo utilizador", "استبعده المستخدم"]
+        case .includedGuide:
+            ["Editorial note included", "Редакционная заметка включена", "Nota editorial incluida", "Note éditoriale incluse", "Redaktioneller Hinweis enthalten", "已包含编辑说明", "編集メモを含む", "편집 메모 포함", "Nota editorial incluída", "تم تضمين الملاحظة التحريرية"]
+        case .matchingGuide:
+            ["Task and stack match", "Совпали задача и стек", "Coinciden tarea y tecnología", "Tâche et pile correspondantes", "Aufgabe und Stack stimmen überein", "任务和技术栈匹配", "タスクと技術が一致", "작업 및 기술 일치", "Tarefa e tecnologia correspondem", "تطابق المهمة والتقنية"]
+        case .localOnly:
+            ["Local suggestion only", "Только локальная подсказка", "Solo sugerencia local", "Suggestion locale uniquement", "Nur lokaler Vorschlag", "仅本地建议", "ローカル候補のみ", "로컬 제안만", "Apenas sugestão local", "اقتراح محلي فقط"]
+        case .stackUnknown:
+            ["Compatibility unverified", "Совместимость не проверена", "Compatibilidad sin verificar", "Compatibilité non vérifiée", "Kompatibilität ungeprüft", "兼容性未验证", "互換性未確認", "호환성 미확인", "Compatibilidade por verificar", "لم يتم التحقق من التوافق"]
+        case .diagnostics:
+            ["LSP diagnostics", "Диагностика LSP", "Diagnósticos LSP", "Diagnostics LSP", "LSP-Diagnose", "LSP 诊断", "LSP 診断", "LSP 진단", "Diagnóstico LSP", "تشخيص LSP"]
         case .recheck:
             ["Check again", "Проверить снова", "Comprobar de nuevo", "Revérifier", "Erneut prüfen", "重新检查", "再確認", "다시 확인", "Verificar novamente", "إعادة الفحص"]
         }
@@ -214,8 +256,16 @@ package enum PointCopy: CaseIterable {
         case "Приложенные файлы": attachment.localized(language)
         case "Инструкции задачи": instructions.localized(language)
         case "Правила проекта": rules.localized(language)
+        case "План запроса": queryPlan.localized(language)
+        case "Вопросы внутренней модели": questions.localized(language)
+        case "Фоновые терминалы": terminals.localized(language)
+        case "Критерии приёмки": criteria.localized(language)
+        case "Чтение файлов": readings.localized(language)
+        case "Диагностика LSP (источник: языковой сервер)": diagnostics.localized(language)
         case ContextSection.codeGraphTitle: graph.localized(language)
         case ContextSection.impactTitle: dependencies.localized(language)
+        case let file where file.hasSuffix(" — зависимость"):
+            String(file.dropLast(" — зависимость".count)) + " · " + dependencies.localized(language)
         default: name
         }
     }

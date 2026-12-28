@@ -10,13 +10,15 @@ import MyCoderStorage
 /// existing behavior; no text outside the exact current request is read here.
 package enum ReviewedLocalReferenceTopic: Sendable {
     case syntheticLabelWrapping, localStaticHTML, localModelRoundTrip
+    case renderedPWA, animationTiming, swiftModules, rustModules, reactComponents
 
     /// - Input: exact visible current human request and task mode.
     /// - Output: an explicitly recognized supported local reference topic or nil.
-    /// - What: refuses paraphrases, appended directives, hidden instructions and ordinary mode.
-    /// - Dependencies: finite, editorially reviewed exact task phrases.
+    /// - What: recognize approved cases and bounded stack plus task combinations.
+    /// - Dependencies: reviewed task phrases and literal local topic matching.
     package static func match(_ prompt: String, mode: ContextMode) -> Self? {
         guard mode == .pointContext || mode == .orchestrator else { return nil }
+        guard prompt.utf8.count <= 1_024 else { return nil }
         switch Data(prompt.utf8) {
         case Data("Check the wrapping of two synthetic ordinary labels.".utf8),
              Data("Проверь перенос двух синтетических текстовых меток SwiftUI.".utf8):
@@ -27,7 +29,7 @@ package enum ReviewedLocalReferenceTopic: Sendable {
         case Data("Review the local 3D model export and reimport checklist.".utf8),
              Data("Проверь чеклист локального экспорта и повторного импорта 3D-модели.".utf8):
             return .localModelRoundTrip
-        default: return nil
+        default: return infer(from: prompt)
         }
     }
 
@@ -43,6 +45,16 @@ package enum ReviewedLocalReferenceTopic: Sendable {
             .init(text: "html", tag: "static-content", stack: "static-html", limit: 5)
         case .localModelRoundTrip:
             .init(text: "3d", tag: "geometry-verification", stack: "gltf", limit: 5)
+        case .renderedPWA:
+            .init(text: "pwa", tag: "dynamic-content", stack: "pwa", limit: 5)
+        case .animationTiming:
+            .init(text: "animation", tag: "timing-verification", stack: "animation", limit: 5)
+        case .swiftModules:
+            .init(text: "swift", tag: "module-testing", stack: "swift", limit: 5)
+        case .rustModules:
+            .init(text: "rust", tag: "module-testing", stack: "rust", limit: 5)
+        case .reactComponents:
+            .init(text: "react", tag: "component-testing", stack: "react", limit: 5)
         }
     }
 
@@ -51,28 +63,48 @@ package enum ReviewedLocalReferenceTopic: Sendable {
     /// - What: a newly imported or changed edition cannot inherit the match.
     /// - Dependencies: pinned guide ID, source identity, version and body digest.
     package func matchesEdition(_ edition: PointSkillRecommendationProjection.Edition) -> Bool {
-        let expected: (String, String, String)
+        let expected: (String, String, String, String)
         switch self {
-        case .syntheticLabelWrapping:
-            expected = ("manual-swiftui-macos-line-wrapping",
-                "sha256:4e4387ca98910b3f8f65792af54232cdda3e787b387266f64b58b684d6c55c2c",
-                "afbbcf367b5edcb4ca7d819d5b6409e2a9e6417bc5d8ac6890b106a94bffc622")
-        case .localStaticHTML:
-            expected = ("manual-static-html-source-reading",
-                "sha256:b88c8d200f3135235ebbc02a147e4da3ab27729ac8647423e024f72748a91944",
-                "c8da3529dd76305b02fa0979396ad9ee7d00a1b7a78364bec20c5c8814388a77")
+        case .renderedPWA:
+            expected = ("manual-pwa-render-planning", "1.0",
+                        "sha256:4692bdc007641b894553e04a0241e91bc2584b28c27b5cb46b6b71d27925db50",
+                        "50785a7b99a7a2c074354f451bc23c5602b4d3a40cc411c7c2caaacb0a6ae8ad")
         case .localModelRoundTrip:
-            expected = ("manual-3d-model-workflow",
-                "sha256:268be0bd5f974315f9c53aa387b07973819b8c872c9e4f88ffe85e031fef084f",
-                "0ac1f13c9dbe6d43571c17f27792563b7c49d7a374413aafa9f5f5acf48c03e5")
+            expected = ("manual-3d-model-workflow", "1.0",
+                        "sha256:268be0bd5f974315f9c53aa387b07973819b8c872c9e4f88ffe85e031fef084f",
+                        "0ac1f13c9dbe6d43571c17f27792563b7c49d7a374413aafa9f5f5acf48c03e5")
+        case .animationTiming:
+            expected = ("manual-3d-video-workflow", "1.0",
+                        "sha256:3772b8477b1ae9b519dc2689117beed6cb9733f20a070dbce40dd699e5969611",
+                        "c6e9245699636a3a2182e79077742a625d3bbdf9886a708606b5da8840a5d167")
+        case .rustModules:
+            expected = ("manual-rust-architecture-planning", "1.0",
+                        "sha256:30acebfb985886f6d46157f41841b5b2712947b473223424d1fe0f80a93b57fc",
+                        "73f09512e8ef74ab551dbb1cb5f7a4637b059146c68af138048bc80224c2b7fc")
+        case .reactComponents:
+            expected = ("manual-react-architecture-planning", "1.0",
+                        "sha256:812fb7cceb475be0528bdc81cfeef66f4ed4a57a77db7746db2eb21d9580c767",
+                        "31c48ea51686632bdfd01e292a7fedb9f12fa59e2a19064ae8d51ad9a5c35e22")
+        case .localStaticHTML:
+            expected = ("manual-static-html-source-reading", "1.0",
+                        "sha256:b88c8d200f3135235ebbc02a147e4da3ab27729ac8647423e024f72748a91944",
+                        "c8da3529dd76305b02fa0979396ad9ee7d00a1b7a78364bec20c5c8814388a77")
+        case .swiftModules:
+            expected = ("manual-swift-architecture-planning", "1.1",
+                        "sha256:7305a03c3ba979ec1df544b4a09fd9cfccceb6f2941462fbe757e132700b827c",
+                        "1374fb3fef356f0d0502f867961b4a5b5871172243e43d8a3bc1863cf5ffc331")
+        case .syntheticLabelWrapping:
+            expected = ("manual-swiftui-macos-line-wrapping", "1.0",
+                        "sha256:4e4387ca98910b3f8f65792af54232cdda3e787b387266f64b58b684d6c55c2c",
+                        "afbbcf367b5edcb4ca7d819d5b6409e2a9e6417bc5d8ac6890b106a94bffc622")
         }
         let locator = "myCoder/Sources/Storage/Resources/Catalog/agent_resource_catalog.json#manualReferences[id=\(expected.0)]"
         return edition.guideID.utf8.elementsEqual(expected.0.utf8)
-            && edition.versionLabel.utf8.elementsEqual("1.0".utf8)
+            && edition.versionLabel.utf8.elementsEqual(expected.1.utf8)
             && edition.sourceOrigin.utf8.elementsEqual("github:visawestern/myCoder".utf8)
             && edition.sourceLocator.utf8.elementsEqual(locator.utf8)
-            && edition.sourceRevision.utf8.elementsEqual(expected.1.utf8)
-            && edition.bodySHA256.utf8.elementsEqual(expected.2.utf8)
+            && edition.sourceRevision.utf8.elementsEqual(expected.2.utf8)
+            && edition.bodySHA256.utf8.elementsEqual(expected.3.utf8)
     }
     /// - Input: one exact current editorial note receipt on the pinned own edition.
     /// - Output: true only for the separately reviewed initial seed note bytes.
@@ -82,15 +114,30 @@ package enum ReviewedLocalReferenceTopic: Sendable {
     package func matchesApprovedReferenceNote(_ note: VersionedSkillReferenceNoteRead) -> Bool {
         let expected: (String, String)
         switch self {
-        case .syntheticLabelWrapping:
-            expected = ("C1119FF6-A3AA-5D62-8B76-0C725DB48791",
-                        "5d5567d9edb1386f367269c759227bafd93566eb22124b8f5db9afd26710bae0")
-        case .localStaticHTML:
-            expected = ("B992BCAD-4625-5CFC-8A37-7BA4D5D76961",
-                        "cba1c59c7701d36ecfa0d4e800f8029b506382161a0b0fcb3f9df6d4fff81f68")
+        case .renderedPWA:
+            expected = ("F74FAAA2-730B-5B23-875C-F9FA3486B47F",
+                        "971d042bf79256a19f52ec127d78837051e438f0d05b788f98193f982c75debb")
         case .localModelRoundTrip:
             expected = ("A1F8F7B5-F900-5401-8374-DD2CFF3088C3",
                         "3dbeea37574d171b7fccf0f0ce8b4f6f293b9a4bee277554c7c28c501266a1e9")
+        case .animationTiming:
+            expected = ("7C1C4BF3-75CA-5152-87AE-0C36DD5F65CA",
+                        "161ce3a26bb65a1b9a0ccb729bf218788313c09e94f63fa70fbe716d70f7ba29")
+        case .rustModules:
+            expected = ("BB1D4EEF-B2A6-5B0C-825E-5860F064ABD8",
+                        "be9ddd0582aabe930fdd823a6b88a77f64b45f0cdfa24c7e54295c66a222aa1c")
+        case .reactComponents:
+            expected = ("D79390B6-0EE5-544F-8D98-40720BF99796",
+                        "5e9ce944181d21f92ac2c2ec981954afc3cf692c9c2156298e8859e9dac06c61")
+        case .localStaticHTML:
+            expected = ("B992BCAD-4625-5CFC-8A37-7BA4D5D76961",
+                        "cba1c59c7701d36ecfa0d4e800f8029b506382161a0b0fcb3f9df6d4fff81f68")
+        case .swiftModules:
+            expected = ("018DEDCE-6CD3-5A6C-8B08-7757EC007C2F",
+                        "0e1d1f5105f876e326432756b383f82f451dda197093c04891344521313e3376")
+        case .syntheticLabelWrapping:
+            expected = ("C1119FF6-A3AA-5D62-8B76-0C725DB48791",
+                        "5d5567d9edb1386f367269c759227bafd93566eb22124b8f5db9afd26710bae0")
         }
         let source = "myCoder/Sources/Storage/Resources/Catalog/versioned_manual_skill_reference_seed.json#editorialID=" + expected.0
         return note.noteID > 0 && note.editorialID.uuidString.utf8.elementsEqual(expected.0.utf8)
@@ -117,7 +164,8 @@ package enum ReviewedLocalReferenceLookup {
     /// - Dependencies: local SQLite search, editorial reference heads and current owner.
     package static func lookup(prompt: String, captured: PointSkillRecommendationProjection.Owner,
         database: DatabaseManager, current: () -> PointSkillRecommendationProjection.Owner?,
-        exclusions: PointSkillRecommendationProjection.Exclusions? = nil)
+        exclusions: PointSkillRecommendationProjection.Exclusions? = nil,
+        readNote: Bool = true)
         throws -> PointSkillRecommendationProjection.Result? {
         guard captured.matchesPrompt(prompt),
               let topic = ReviewedLocalReferenceTopic.match(prompt, mode: captured.mode),
@@ -139,6 +187,7 @@ package enum ReviewedLocalReferenceLookup {
             searchCatalogRevision: page.catalogRevision, candidates: candidates)
         guard let shortlist = Projection.project(captured: captured, current: current(), scored: scored,
                                                   reviewedNotes: [], exclusions: exclusions) else { return nil }
+        guard readNote else { return shortlist }
         var notes: [VersionedSkillReferenceNoteRead] = []
         for item in shortlist.recommendations {
             guard notes.count < Projection.maximumReferenceNotes else { break }

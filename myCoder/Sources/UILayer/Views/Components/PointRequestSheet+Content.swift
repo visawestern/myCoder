@@ -18,7 +18,11 @@ extension PointRequestSheet {
             Divider()
             Text(PointCopy.current.localized(language)).fontWeight(.semibold)
             let verified = details?.verifiedSources ?? []
-            if verified.isEmpty { Text(PointCopy.unknown.localized(language)).foregroundStyle(.secondary) }
+            if verified.isEmpty && details?.references.isEmpty != false {
+                Text(PointCopy.unknown.localized(language)).foregroundStyle(.secondary)
+            }
+            memoryReferences
+            guideReferences
             ForEach(verified) { source in eventLine(source) }
             if verified.count < snapshot.sources.count {
                 Text(verbatim: PointCopy.omitted.localized(language) + " · " + String(snapshot.sources.count - verified.count))
@@ -144,6 +148,7 @@ extension PointRequestSheet {
         return VStack(alignment: .leading, spacing: 14) {
             Text(PointCopy.verification.localized(language)).font(.headline)
             if let response = history.first(where: { $0.kind == .statement }) { eventLine(response) }
+            if snapshot.mode == .orchestrator { guideReferences }
             if rows.isEmpty { Text(PointCopy.unverified.localized(language)).foregroundStyle(.secondary) }
             ForEach(rows) { row in
                 Divider()

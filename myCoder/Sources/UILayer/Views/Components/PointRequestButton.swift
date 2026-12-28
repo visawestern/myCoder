@@ -39,7 +39,7 @@ struct PointRequestButton: View {
 
 struct PointInspectorOwner: Identifiable, Equatable, Sendable {
     let id: UUID
-    let scope: PassiveRecordedFileJournalScope
+    let scope: PointTaskScope
     let generation: DatabaseStartupReadReceipt
     let visit: WorkspaceSceneBackendVisit
     let selection: UUID
@@ -51,11 +51,11 @@ struct PointInspectorOwner: Identifiable, Equatable, Sendable {
     init?(app: AppState, scene: UUID?, session: String?, snapshot: PointRequestSnapshot, message: Message) {
         guard let scene, let session, let selected = app.selectedSession,
               session.utf8.elementsEqual(selected.id.utf8),
-              let scope = PassiveRecordedFileJournalScope(sessionID: session,
+              let scope = PointTaskScope(sessionID: session,
                 projectRoot: selected.directory, workspaceRoot: app.selectedWorkspace?.path),
               let generation = app.databaseBridge.db.startupReadReceipt,
               message.role == .user, message.sendInfo?.pointRequest == snapshot,
-              snapshot.belongs(to: session, projectRoot: scope.projectRoot,
+              snapshot.belongs(to: session, projectRoot: scope.capturedRoot,
                                                        userID: message.id, prompt: message.content) else { return nil }
         id = scene
         self.scope = scope
@@ -74,7 +74,7 @@ struct PointInspectorOwner: Identifiable, Equatable, Sendable {
     func isCurrent(_ app: AppState, scene: UUID?) -> Bool {
         id == scene && visit == app.workspaceSceneBackendVisit && selection == app.presentation.projectlessBindingSelectionGeneration
             && generation == app.databaseBridge.db.startupReadReceipt && bridge == ObjectIdentifier(app.databaseBridge)
-            && scope == PassiveRecordedFileJournalScope(sessionID: app.selectedSession?.id,
+            && scope == PointTaskScope(sessionID: app.selectedSession?.id,
                 projectRoot: app.selectedSession?.directory, workspaceRoot: app.selectedWorkspace?.path)
     }
 
@@ -87,7 +87,7 @@ struct PointInspectorOwner: Identifiable, Equatable, Sendable {
             && snapshot.userID.utf8.elementsEqual(presented.userID.utf8)
             && snapshot.assistantID.utf8.elementsEqual(presented.assistantID.utf8)
             && message.role == .user && message.sendInfo?.pointRequest == presented
-            && presented.belongs(to: scope.sessionID, projectRoot: scope.projectRoot,
+            && presented.belongs(to: scope.sessionID, projectRoot: scope.capturedRoot,
                                  userID: message.id, prompt: message.content)
     }
 }

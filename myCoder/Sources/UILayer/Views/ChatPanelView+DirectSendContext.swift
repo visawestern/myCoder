@@ -13,6 +13,7 @@ package struct DirectSendContextCollection {
     package var preparedBoard: ContextBoard?
     package var impactReport: ImpactReport?
     package var impactTimedOut = false
+    package var pointSources: [PointTaskEvent] = []
     package var recordedCollection: RecordedContextCollectionFact?
 }
 
@@ -33,6 +34,7 @@ extension ChatPanelView {
         priorTurnsForContext: [ChatHistoryBuilder.Turn],
         text: String,
         focusFiles: [String] = [],
+        capturedMode: ContextMode? = nil,
         recordingOwner: ContextCollectionRecordingOwner? = nil
     ) async -> DirectSendContextCollection {
         let pointContextProjectRoot = projectRoot
@@ -48,7 +50,8 @@ extension ChatPanelView {
         let contextCollectionStartedAt = Date()
         // This is precisely the existing isPointContextEnabled getter at its
         // decision point. Saving its value never changes the predicate.
-        let observedMode = appState.effectiveContextMode
+        let observedMode = capturedMode ?? appState.effectiveContextMode
+        var pointSources: [PointTaskEvent] = []
         let enterPointCollection = ContextModeLogic.collectsPointContext(observedMode)
             && hasProjectForContext && needsContextPrep
         let recordedCollection: RecordedContextCollectionFact?
@@ -58,6 +61,16 @@ extension ChatPanelView {
                                        observedAt: contextCollectionStartedAt)
         } else {
             recordedCollection = nil
+        }
+        if observedMode != .normal, !hasProjectForContext, needsContextPrep,
+           let owner = recordingOwner, let session = sendSessionID {
+            do {
+                pointSources = try await activePointSources(owner: owner, session: session, root: "")
+                taskLedger = PointMaterialPreparation.ledger(session: session, root: "",
+                    goal: appState.sessionGoal(forSession: session), sources: pointSources)
+            } catch {
+                contextWarning = L.t(AppLocalizationKey.locLedgerFailed)
+            }
         }
         if enterPointCollection {
             await MainActor.run { appState.beginContextCompilation(sessionID: sendSessionID) }
@@ -104,11 +117,17 @@ extension ChatPanelView {
             }
             let memory = await DirectSendMemoryPreparation.collect(
                 projectPath: pointContextProjectRoot,
-                sessionID: turnSessionID,
+                sessionID: recordingOwner == nil ? nil : sendSessionID,
                 database: appState.databaseBridge,
-                visibleMessages: { messageStore.messages(in: turnSessionID) }
+                excludingUserID: recordingOwner.flatMap { String(data: $0.messageID, encoding: .utf8) },
+                generation: recordingOwner?.visit.generation,
+                visibleMessages: {
+                    guard let recordingOwner, recordingOwner.visit == contextCollectionRecordingVisit(
+                        sessionID: sendSessionID, projectRoot: pointContextProjectRoot) else { return [] }
+                    return messageStore.messages(in: sendSessionID)
+                }
             )
-            projectMemories = memory.chunks
+            projectMemories = PointMaterialPreparation.relevant(memory.chunks, to: text)
             contextWarning = memory.warning
             await MainActor.run {
                 appState.finishContextAction(
@@ -119,11 +138,8 @@ extension ChatPanelView {
                 )
             }
 
-            // The ledger is append-only: it merges the persisted state with the
-            // messages still visible, so a pruned feed cannot forget an earlier
-            // constraint. Session ids are assigned before the first append, so
-            // a brand-new session simply has no ledger yet.
-            let ledgerSessionID = turnSessionID ?? ""
+            // The current ledger projects scoped, explicitly retained task facts.
+            let ledgerSessionID = sendSessionID ?? ""
             if !ledgerSessionID.isEmpty {
                 await MainActor.run {
                     appState.startContextAction(
@@ -136,39 +152,19 @@ extension ChatPanelView {
                         sessionID: sendSessionID
                     )
                 }
-                var persisted: TaskLedger?
-                do {
-                    persisted = try await Task.detached(priority: .utility) {
-                        try TaskLedgerStore.load(
-                            projectPath: pointContextProjectRoot,
-                            sessionID: ledgerSessionID
-                        )
-                    }.value
-                } catch {
-                    contextWarning = [contextWarning, L.t(AppLocalizationKey.locLedgerFailed)]
-                        .compactMap { $0 }.joined(separator: "\n")
-                }
-
-                let ledger = TaskLedgerExtraction.build(
-                    sessionID: ledgerSessionID,
-                    projectPath: pointContextProjectRoot,
-                    goal: appState.sessionGoal(forSession: ledgerSessionID),
-                    messages: messageStore.messages(in: turnSessionID),
-                    memories: projectMemories,
-                    previous: persisted
-                )
-                taskLedger = ledger.isEmpty ? persisted : ledger
-
-                if let taskLedger {
+                if let owner = recordingOwner, owner.visit == contextCollectionRecordingVisit(
+                    sessionID: sendSessionID, projectRoot: pointContextProjectRoot) {
                     do {
-                        try await Task.detached(priority: .utility) {
-                            try TaskLedgerStore.save(taskLedger)
-                        }.value
+                        pointSources = try await activePointSources(owner: owner, session: ledgerSessionID,
+                                                                    root: pointContextProjectRoot)
                     } catch {
                         contextWarning = [contextWarning, L.t(AppLocalizationKey.locLedgerFailed)]
                             .compactMap { $0 }.joined(separator: "\n")
                     }
                 }
+                taskLedger = PointMaterialPreparation.ledger(
+                    session: ledgerSessionID, root: pointContextProjectRoot,
+                    goal: appState.sessionGoal(forSession: ledgerSessionID), sources: pointSources)
                 // F5 (owner 2026-12-12, «все пункты панели шагов»): на первом
                 // ходе чата состояния задачи ещё нет — это норма, а не сбой;
                 // жёлтый шаг пугал на каждом новом чате.
@@ -190,7 +186,7 @@ extension ChatPanelView {
         // any failure is reported as a fallback instead of blocking the send.
         var localPlan: LocalQueryPlanResult?
         var preparedBoard: ContextBoard?
-        if appState.isPointContextEnabled, appState.isLocalQueryPlannerEnabled,
+        if ContextModeLogic.usesInternalPlanner(observedMode),
            hasProjectForContext, needsContextPrep {
             // Board building extracts symbols/imports/tokens from every indexed
             // file — heavy CPU on the main actor froze the UI for seconds at
@@ -260,7 +256,7 @@ extension ChatPanelView {
         // work over the code graph — the internal model only widens the plan.
         var impactReport: ImpactReport?
         var impactTimedOut = false
-        if appState.isPointContextEnabled, hasProjectForContext, needsContextPrep {
+        if enterPointCollection {
             await MainActor.run {
                 appState.setContextStage(
                     ContextStageLogLogic.line(for: .impact),
@@ -331,6 +327,7 @@ extension ChatPanelView {
             preparedBoard: preparedBoard,
             impactReport: impactReport,
             impactTimedOut: impactTimedOut,
+            pointSources: pointSources,
             recordedCollection: recordedCollection
         )
     }

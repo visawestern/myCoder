@@ -31,6 +31,8 @@ extension ChatPanelView {
         let phases = appState.environment.turnPhases
         guard turn.assistantID == assistantID, turn.sessionID == sendSessionID,
               phases.isActive(turn), !Task.isCancelled else { return }
+        let usageRecorder = preparation.onlyCurrentRequest
+            ? DirectAttemptUsageRecorder(turn: turn, store: messageStore) : nil
         let rotationPresentation = appState.environment.directRotationPresentation
         rotationPresentation.capture(providerID: primary.providerID, modelID: primary.model, turn: turn, phases: phases)
         defer { rotationPresentation.release(turn: turn) }
@@ -38,6 +40,7 @@ extension ChatPanelView {
             if Task.isCancelled {
                 let buffer = currentAssistantTurn == turn ? streamingText : ""
                 _ = commitOpenAIDirectReply(for: turn, terminal: .cancelled) { row in
+                    usageRecorder?.commit(into: &row, sessionID: turn.sessionID)
                     MessageResponseMergeLogic.finalizeStoppedResponse(
                         &row, streamingText: buffer, placeholder: L.t(AppLocalizationKey.locGenerationStopped))
                 }
@@ -48,6 +51,7 @@ extension ChatPanelView {
         // `dropLast(2)` was wrong: a warning notice inserted before the
         // assistant placeholder cut a real answer out of history (audit P1).
         let prior = await MainActor.run { () -> [ChatHistoryBuilder.Turn] in
+            guard !preparation.onlyCurrentRequest else { return [] }
             let msgs = messageStore.messages(in: sendSessionID)
             let modelHistory = ConversationCompactionLogic.historyForModel(msgs)
             let history = DirectHistorySelectionLogic.priorTurns(from: modelHistory)
@@ -136,6 +140,7 @@ extension ChatPanelView {
             onProviderHealth: { report in
                 appState.environment.providerHealth.record(report)
             },
+            usageRecorder: usageRecorder,
             retryNow: retryNowSignal,
             consoleSessionID: sendSessionID,
             console: appState.environment.console,
@@ -208,6 +213,7 @@ extension ChatPanelView {
                 let committed = self.commitOpenAIDirectReply(for: turn, terminal: finishesTurn ? .finished : nil) { msg in
                     msg.content = ToolProtocolStripping.visibleText(from: engineState.finalText)
                     msg.usage = engineState.finalUsage
+                    usageRecorder?.commit(into: &msg, sessionID: turn.sessionID)
                     msg.rawResponses = engineState.allRawEvents.isEmpty ? nil : engineState.allRawEvents
                     msg.parts = self.mergedDisplayParts(existing: msg.parts, into: AssistantTurnPartsLogic.directTimelineParts(
                         timeline: engineState.timelineParts, answer: engineState.finalText))
@@ -250,6 +256,7 @@ extension ChatPanelView {
                     }
                     let buffer = self.currentAssistantTurn == turn ? self.streamingText : ""
                     _ = self.commitOpenAIDirectReply(for: turn, terminal: .cancelled) { msg in
+                        usageRecorder?.commit(into: &msg, sessionID: turn.sessionID)
                         let parts = self.mergedDisplayParts(existing: msg.parts, into: engineState.timelineParts)
                         MessageResponseMergeLogic.finalizeStoppedResponse(
                             &msg, streamingText: buffer, finalText: engineState.finalText,
@@ -257,6 +264,7 @@ extension ChatPanelView {
                     }
                 } else {
                     _ = self.commitOpenAIDirectReply(for: turn, terminal: closesTurn ? terminal : nil) { msg in
+                        usageRecorder?.commit(into: &msg, sessionID: turn.sessionID)
                         msg.content = "Local model error: \(error.localizedDescription)"
                         msg.isFinished = true
                         msg.setStreaming(false)

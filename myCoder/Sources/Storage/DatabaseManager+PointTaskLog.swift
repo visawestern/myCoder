@@ -37,7 +37,8 @@ extension DatabaseManager {
         if message.role == .user, let capture = message.sendInfo?.pointRequest {
             guard let root = try db.scalar("SELECT directory FROM sessions WHERE id=? AND project_id=directory",
                                            sessionID) as? String,
-                  capture.belongs(to: sessionID, projectRoot: root, userID: message.id, prompt: message.content)
+                  capture.belongs(to: sessionID, projectRoot: root == ChatSession.standaloneProjectKey ? "" : root,
+                                  userID: message.id, prompt: message.content)
             else { return }
             let event = PointTaskEvent(requestID: capture.requestID, sourceID: message.id, kind: .request,
                                        detail: message.content, occurredAt: capture.recordedAt)
@@ -80,7 +81,7 @@ extension DatabaseManager {
     /// - Output: recent observations in event order. Missing scope yields nil.
     /// - What: excludes other tasks before ordering or limiting without reading transcript text.
     /// - Dependencies: current generation and binary SQLite keys.
-    package func pointEvents(scope: PassiveRecordedFileJournalScope, generation: DatabaseStartupReadReceipt,
+    package func pointEvents(scope: some PointTaskReadingScope, generation: DatabaseStartupReadReceipt,
                              requestID: String? = nil) throws -> [PointTaskEvent]? {
         guard let db, preparedReceipt(for: db) == generation, try Self.hasPointOwner(db, scope) else { return nil }
         var args: [Binding?] = [scope.sessionID, scope.projectRoot]
@@ -100,7 +101,7 @@ extension DatabaseManager {
     /// - What: reject damaged or imported foreign pairs before the ranking cap;
     ///   no change to the task log reader used for active context preparation.
     /// - Dependencies: binary SQLite keys and the existing typed event decoder.
-    func passivePointEvents(_ db: Connection, scope: PassiveRecordedFileJournalScope,
+    func passivePointEvents(_ db: Connection, scope: some PointTaskReadingScope,
                             generation: DatabaseStartupReadReceipt,
                             snapshot: PointRequestSnapshot) throws -> [PointTaskEvent]? {
         guard preparedReceipt(for: db) == generation,
@@ -130,7 +131,7 @@ extension DatabaseManager {
     /// - Output: the existing validated event with matching stored source, or nil.
     /// - What: source labels never acquire an owner from a neighboring or malformed row.
     /// - Dependencies: strict UTF-8 projection and the shared immutable event decoder.
-    private static func decodePassivePointEvent(_ row: [Binding?], userID: String,
+    static func decodePassivePointEvent(_ row: [Binding?], userID: String,
                                                 assistantID: String) -> PointTaskEvent? {
         guard row.count == 4, let id = strictPointTaskText(row[1]),
               let kind = strictPointTaskText(row[2]), let request = strictPointTaskText(row[3]),
@@ -149,7 +150,7 @@ extension DatabaseManager {
     /// - What: an embedded snapshot is not proof of a foreign event; no active
     ///   context ranking, selection or task state changes are performed.
     /// - Dependencies: exact saved event, original request pair and strict decoder.
-    func passivePointVerifiedSources(_ db: Connection, scope: PassiveRecordedFileJournalScope,
+    func passivePointVerifiedSources(_ db: Connection, scope: some PointTaskReadingScope,
                                      generation: DatabaseStartupReadReceipt,
                                      captured: [PointTaskEvent]) throws -> [PointTaskEvent]? {
         guard preparedReceipt(for: db) == generation, captured.count <= 12 else { return nil }
@@ -174,7 +175,7 @@ extension DatabaseManager {
     /// - Output: actual row with matching original request pair, or nil.
     /// - What: no neighbor substitution or reconstructed responsibility.
     /// - Dependencies: binary SQLite identity, original typed event decoder.
-    private static func sameScopePointSource(_ db: Connection, scope: PassiveRecordedFileJournalScope,
+    private static func sameScopePointSource(_ db: Connection, scope: some PointTaskReadingScope,
                                              source: PointTaskEvent) throws -> PointTaskEvent? {
         let query = try db.prepare("""
             SELECT e.payload, CAST(e.event_id AS BLOB), CAST(e.kind AS BLOB), CAST(e.request_id AS BLOB),
@@ -209,7 +210,7 @@ extension DatabaseManager {
     /// - What: checks the reference in the same transaction as the append.
     /// - Dependencies: the selected project and the database generation displayed in the sheet.
     @discardableResult
-    package func addPointNote(scope: PassiveRecordedFileJournalScope, generation: DatabaseStartupReadReceipt,
+    package func addPointNote(scope: some PointTaskReadingScope, generation: DatabaseStartupReadReceipt,
                               requestID: String, kind: PointTaskEvent.Kind, detail: String,
                               reference: UUID? = nil) throws -> PointTaskEvent {
         guard let db, preparedReceipt(for: db) == generation, ![.request, .statement, .interrupted].contains(kind)
@@ -250,7 +251,7 @@ extension DatabaseManager {
     /// - Output: scoped evidence or a validation result.
     /// - What: Validate both the project and directory of the exact selected chat.
     /// - Dependencies: SQLite and PointTaskEvent.
-    private static func hasPointOwner(_ db: Connection, _ scope: PassiveRecordedFileJournalScope) throws -> Bool {
+    private static func hasPointOwner(_ db: Connection, _ scope: some PointTaskReadingScope) throws -> Bool {
         try db.scalar("SELECT 1 FROM sessions WHERE id=? AND project_id=? AND directory=?",
                       scope.sessionID, scope.projectRoot, scope.projectRoot) as? Int64 == 1
     }

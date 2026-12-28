@@ -8,7 +8,7 @@ extension DatabaseManager {
     /// - What: an edit or replacement of the same user ID cannot keep the old
     ///   request card alive on ID equality alone.
     /// - Dependencies: exact SQLite keys and the persisted typed snapshot.
-    func hasCurrentPointTaskOwner(_ db: Connection, scope: PassiveRecordedFileJournalScope,
+    func hasCurrentPointTaskOwner(_ db: Connection, scope: some PointTaskReadingScope,
                                   snapshot: PointRequestSnapshot) throws -> Bool {
         // SQLite.swift binds text through C strings. Do not let a NUL suffix
         // alias an otherwise valid request or message ID.
@@ -36,7 +36,7 @@ extension DatabaseManager {
               let saved = MessageMetadataCodec.decode(metadata).sendInfo?.pointRequest,
               Self.samePointTaskSnapshot(saved, snapshot), saved.requestID.utf8.elementsEqual(snapshot.requestID.utf8),
               saved.assistantID.utf8.elementsEqual(snapshot.assistantID.utf8),
-              saved.belongs(to: scope.sessionID, projectRoot: scope.projectRoot,
+              saved.belongs(to: scope.sessionID, projectRoot: scope.files?.projectRoot ?? "",
                             userID: snapshot.userID, prompt: prompt),
               let eventID = Self.strictPointTaskText(row[2]), !eventID.utf8.contains(0), let payload = row[3] as? Blob,
               payload.bytes.count <= 16_384 else { return false }
@@ -61,7 +61,7 @@ extension DatabaseManager {
     /// - What: ambiguous response linkage cannot lend usage or file records to
     ///   two requests. It does not erase either request's own observed notes.
     /// - Dependencies: exact binary request, user, assistant and session keys.
-    func hasUnambiguousPointTaskAssistant(_ db: Connection, scope: PassiveRecordedFileJournalScope,
+    func hasUnambiguousPointTaskAssistant(_ db: Connection, scope: some PointTaskReadingScope,
                                          snapshot: PointRequestSnapshot) throws -> Bool {
         guard ![scope.sessionID, snapshot.assistantID].contains(where: { $0.utf8.contains(0) }) else { return false }
         let query = try db.prepare("""
@@ -90,7 +90,9 @@ extension DatabaseManager {
     /// - Dependencies: deterministic sorted-key Codable serialization.
     private static func samePointTaskSnapshot(_ saved: PointRequestSnapshot, _ caller: PointRequestSnapshot) -> Bool {
         guard saved.materials.count <= 96, caller.materials.count <= 96,
-              saved.sources.count <= 12, caller.sources.count <= 12 else { return false }
+              saved.sources.count <= 12, caller.sources.count <= 12,
+              (saved.references?.count ?? 0) <= 6, (caller.references?.count ?? 0) <= 6,
+              (saved.guides?.count ?? 0) <= 5, (caller.guides?.count ?? 0) <= 5 else { return false }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         do {

@@ -65,4 +65,48 @@ extension ChatPanelView {
         guard rows.count == 1, let message = rows.first, message.role == .user else { return nil }
         return .init(visit: visit, messageID: Data(messageID.utf8), messageTimestamp: message.timestamp)
     }
+
+    /// - Input: selection captured at request start.
+    /// - Output: false if point-context preparation returned to a stale scene.
+    /// - What: compare the visit as well as project and chat IDs, even on A → B → A.
+    /// - Dependencies: owner recorded when the user message was appended.
+    func stillOwnsPointSelection(_ prepared: DirectSendPreparationResult) -> Bool {
+        guard prepared.collectionMode != .normal, let owner = prepared.collectionRecordingOwner else { return true }
+        return owner.visit == contextCollectionRecordingVisit(
+            sessionID: prepared.sendSessionID, projectRoot: prepared.capturedProjectRoot)
+    }
+
+    /// - Input: the sender's already-admitted project, chat and window visit.
+    /// - Output: retained task observations or no facts after a context switch.
+    /// - What: reject queued or returned work for a different owner, including A → B → A.
+    /// - Dependencies: prepared database and workspace selection.
+    func activePointSources(owner: ContextCollectionRecordingOwner, session: String,
+                            root: String) async throws -> [PointTaskEvent] {
+        let visit = owner.visit
+        guard let userID = String(data: owner.messageID, encoding: .utf8),
+              let scope = PointTaskScope(sessionID: session, projectRoot: root.isEmpty ? ChatSession.standaloneProjectKey : root,
+                                         workspaceRoot: root.isEmpty ? nil : root),
+              visit == contextCollectionRecordingVisit(sessionID: session, projectRoot: root) else { return [] }
+        let database = appState.databaseBridge.db
+        let events = try await Task.detached(priority: .userInitiated) {
+            try database.pointRequestSources(scope: scope, generation: visit.generation, userID: userID)
+        }.value
+        guard visit == contextCollectionRecordingVisit(sessionID: session, projectRoot: root) else { return [] }
+        return events
+    }
+
+    /// - Input: prepared request, with the effective mode captured before any asynchronous work.
+    /// - Output: exact previous references within this chat, never a copy of older file bodies.
+    /// - What: compare only the current owner's snapshots.
+    /// - Dependencies: validated message, session and project identity.
+    func previousPointMaterials(_ prepared: DirectSendPreparationResult) -> [PointRequestSnapshot.Material] {
+        guard let session = prepared.sendSessionID else { return [] }
+        for row in messageStore.messages(in: session).reversed() where row.role == .user {
+            guard let snapshot = row.sendInfo?.pointRequest, snapshot.requestID != prepared.messageID,
+                  snapshot.belongs(to: session, projectRoot: prepared.capturedProjectRoot,
+                                   userID: row.id, prompt: row.content) else { continue }
+            return snapshot.materials
+        }
+        return []
+    }
 }

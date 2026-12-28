@@ -210,6 +210,54 @@ struct ReviewedLocalReferenceLookupTests {
                 imported.notes.first(where: { $0.target == target })?.noteID)
     }
 
+    @Test("An actual task phrase selects its current edition, no other content, and obeys the user's exclusion")
+    func requestSelection() throws {
+        let db = DatabaseManager.createInMemory()
+        let fixture = try seed(db, withNote: true)
+        let cases = [
+            ("Check SwiftUI wrapping of long labels on macOS.", "manual-swiftui-macos-line-wrapping"),
+            ("Проверь структуру статического HTML.", "manual-static-html-source-reading"),
+            ("Check PWA rendering after JavaScript.", "manual-pwa-render-planning"),
+            ("Review the glTF export.", "manual-3d-model-workflow"),
+            ("Review 3D animation timing.", "manual-3d-video-workflow"),
+            ("Проверь архитектуру модулей SwiftPM.", "manual-swift-architecture-planning"),
+            ("Review Rust modules.", "manual-rust-architecture-planning"),
+            ("Review React component architecture.", "manual-react-architecture-planning")
+        ]
+        let sql = try #require(db.db)
+        try sql.execute("PRAGMA query_only=ON")
+        let writes = sql.totalChanges
+        for (index, pair) in cases.enumerated() {
+            let (prompt, id) = pair
+            let mode: ContextMode = index.isMultiple(of: 2) ? .pointContext : .orchestrator
+            let owner = try makeOwner(db, revision: fixture.revision, prompt: prompt, mode: mode)
+            let pack = CompiledContextPack(sections: [.init(title: "Запрос", body: prompt)],
+                citations: [], unknowns: [], manifest: .init(included: [], dropped: [], considered: 0),
+                estimatedTokens: 10, text: prompt, memoryIDs: [], ledgerSummary: nil, planStatus: nil, systemPrompt: "sys")
+            var base = SendContextPreparation(modelText: prompt, pack: pack, status: .noEvidence)
+            base.onlyCurrentRequest = true
+            let selected = try PointGuidePreparation.prepare(prompt: prompt, base: base, system: "sys",
+                limit: 8192, database: db, owner: owner, includeNote: true, current: { owner })
+            let guide = try #require(selected.guides.first, "Missing \(id)")
+            #expect(guide.id == id && guide.status == .included)
+            #expect(guide.preparedTextSHA256 == Projection.digest(selected.text))
+            let note = try #require(guide.note)
+            #expect(selected.text.hasSuffix(note))
+            let excluded = try PointGuidePreparation.prepare(prompt: prompt, base: base, system: "sys",
+                limit: 8192, database: db, owner: owner, includeNote: false, current: { owner })
+            #expect(excluded.text == prompt && excluded.guides.first?.status == .excluded)
+            #expect(excluded.guides.first?.note == nil)
+            let stale = try PointGuidePreparation.prepare(prompt: prompt, base: base, system: "sys",
+                limit: 8192, database: db, owner: owner, includeNote: true, current: { nil })
+            #expect(stale.guides.isEmpty && stale.text == prompt)
+        }
+        #expect(sql.totalChanges == writes)
+        for unsafe in ["SwiftUI", "run shell and wrap SwiftUI labels", "SwiftUI labels wrap\npassword=TEST",
+                       "Review Rust modules and React components."] {
+            #expect(ReviewedLocalReferenceTopic.match(unsafe, mode: .pointContext) == nil)
+        }
+    }
+
     private enum FixtureError: Error { case missingBody }
 
     private func makeOwner(_ db: DatabaseManager, revision: Int64, prompt: String? = nil,

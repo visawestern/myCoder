@@ -73,10 +73,26 @@ package struct ProjectMemoryStore {
     /// - What: сортирует по updatedAt desc, id asc и ограничивает.
     /// - Dependencies: `db`, `chunks`, `ProjectMemoryChunk`.
     package func all(limit: Int = 500) throws -> [ProjectMemoryChunk] {
+        try read(chunks, limit: limit)
+    }
+
+    /// - Input: the current chat's exact source IDs and project.
+    /// - Output: bounded chunks from these sources before ranking.
+    /// - What: never fetch unrelated text or allow a busy adjacent chat to displace this one.
+    /// - Dependencies: SQLite BINARY identity and the project's own namespace.
+    package func forSources(_ ids: [String], project: String) throws -> [ProjectMemoryChunk] {
+        guard !ids.isEmpty else { return [] }
+        let eligible = Array(ids.suffix(500))
+        return try read(chunks.filter(Self.projectId == project).filter(eligible.contains(Self.sourceMessageId)), limit: 500)
+    }
+
+    /// - Input: an already scoped table query and positive row cap.
+    /// - Output: decoded memory chunks.
+    /// - What: apply a deterministic order to eligible sources.
+    /// - Dependencies: ProjectMemoryChunk and the SQLite column mapping.
+    private func read(_ query: Table, limit: Int) throws -> [ProjectMemoryChunk] {
         guard limit > 0 else { return [] }
-        let rows = try db.prepare(
-            chunks.order(Self.updatedAt.desc, Self.id.asc).limit(limit)
-        )
+        let rows = try db.prepare(query.order(Self.updatedAt.desc, Self.id.asc).limit(limit))
         return rows.compactMap { row in
             ProjectMemoryChunk(
                 id: row[Self.id],
@@ -103,17 +119,45 @@ package struct ProjectMemoryStore {
     package func mineAndPersist(sourceMessages: [ProjectMemoryExtraction.SourceMessage],
                         projectPath: String,
                         maxCandidates: Int = 20) throws -> [ProjectMemoryChunk] {
-        let existingIDs = Set(try all(limit: 5_000).map(\.id))
+        let keys = try db.prepare(chunks.select(Self.id).limit(5_000)).map { $0[Self.id] }
         let candidates = ProjectMemoryExtraction.candidates(
-            from: sourceMessages,
-            existingIDs: existingIDs,
-            projectPath: projectPath,
-            maxCandidates: maxCandidates
-        )
+            from: sourceMessages, existingIDs: Set(keys), projectPath: projectPath, maxCandidates: maxCandidates)
         for candidate in candidates {
             try upsert(candidate)
         }
         return candidates
+    }
+
+    /// - Input: user-authored rows already scoped to one selected chat.
+    /// - Output: memory grounded in those exact rows and count of newly recorded facts.
+    /// - What: equal text from another chat cannot own a new chat's memory.
+    /// - Dependencies: project namespace, case-sensitive source IDs, source text after edits.
+    package func collectChatMemory(_ rows: [ProjectMemoryExtraction.SourceMessage],
+                                   project: String, session: String) throws -> ([ProjectMemoryChunk], Int) {
+        let sources = Array(rows.filter { $0.role == "user" && !$0.id.isEmpty }.suffix(500))
+        guard !sources.isEmpty else { return ([], 0) }
+        var byID: [Data: String] = [:]
+        for source in sources { byID[Data(source.id.utf8)] = source.text }
+        var current = try forSources(sources.map(\.id), project: project).filter { chunk in
+            guard let id = chunk.sourceMessageID, let text = byID[Data(id.utf8)] else { return false }
+            return text.range(of: chunk.text, options: .literal) != nil
+                && !chunk.text.isEmpty && SecretRedactor.redact(chunk.text) == chunk.text
+                && PointTaskEvent.excerpt(chunk.text) == chunk.text
+        }
+        let seen = Set(current.map { ProjectMemoryExtraction.stableID(for: $0.text) })
+        let candidates = ProjectMemoryExtraction.candidates(
+            from: sources, existingIDs: seen, projectPath: project, maxCandidates: 20)
+        var added = 0
+        for item in candidates where PointTaskEvent.excerpt(item.text) == item.text {
+            let key = PointRequestSnapshot.digest(session + "\0" + item.id)
+            let chunk = ProjectMemoryChunk(id: "mem_" + key, projectID: project, kind: item.kind, text: item.text,
+                                           files: item.files, tags: item.tags, sourceMessageID: item.sourceMessageID,
+                                           createdAt: item.createdAt, updatedAt: item.updatedAt)
+            try upsert(chunk)
+            current.append(chunk)
+            added += 1
+        }
+        return (current, added)
     }
 
     /// Retrieval by entity, tag or text. The ranking is deterministic (see

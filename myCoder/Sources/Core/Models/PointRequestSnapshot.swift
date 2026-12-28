@@ -22,6 +22,51 @@ package struct PointRequestSnapshot: Hashable, Codable, Sendable {
         }
     }
 
+    package struct Reference: Hashable, Codable, Sendable {
+        package enum Kind: String, Codable, Sendable { case memory, goal }
+        package let kind: Kind
+        package let label: String
+        package let source: String?
+        package let date: Date?
+
+        package init(kind: Kind, detail: String, source: String? = nil, date: Date? = nil) {
+            self.kind = kind
+            self.label = PointTaskEvent.excerpt(detail)
+            self.source = source.map(PointTaskEvent.excerpt)
+            self.date = date
+        }
+    }
+
+    /// A request-time receipt. Only a separately approved, bounded editorial note
+    /// may have text here. Imported guide bodies are never copied into a prompt.
+    package struct Guide: Hashable, Codable, Sendable {
+        package enum Status: String, Codable, Sendable { case included, excluded, metadata }
+        package let id: String
+        package let version: String
+        package let title: String
+        package let source: String
+        package let revision: String
+        package let status: Status
+        package let note: String?
+        package let noteSHA256: String?
+        package let preparedTextSHA256: String?
+
+        package init(id: String, version: String, title: String, source: String, revision: String,
+                     status: Status, note: String? = nil, noteSHA256: String? = nil, preparedTextSHA256: String? = nil) {
+            self.id = id
+            self.version = version
+            self.title = PointTaskEvent.excerpt(title)
+            self.source = source
+            self.revision = revision
+            self.status = status
+            self.note = status == .included ? note : nil
+            self.noteSHA256 = status == .included ? noteSHA256 : nil
+            self.preparedTextSHA256 = status == .included ? preparedTextSHA256 : nil
+        }
+    }
+
+    package let guides: [Guide]?
+    package let references: [Reference]?
     package let requestID: String
     package let userID: String
     package let assistantID: String
@@ -35,7 +80,10 @@ package struct PointRequestSnapshot: Hashable, Codable, Sendable {
 
     package init(requestID: String, userID: String, assistantID: String, mode: ContextMode, recordedAt: Date,
                  sessionID: String, projectRoot: String, prompt: String,
-                 materials: [Material], sources: [PointTaskEvent], omitted: Int) {
+                 materials: [Material], sources: [PointTaskEvent], omitted: Int,
+                 references: [Reference] = [], guides: [Guide] = []) {
+        self.guides = guides.isEmpty ? nil : Array(guides.prefix(5))
+        self.references = references.isEmpty ? nil : Array(references.prefix(6))
         self.requestID = requestID
         self.userID = userID
         self.assistantID = assistantID

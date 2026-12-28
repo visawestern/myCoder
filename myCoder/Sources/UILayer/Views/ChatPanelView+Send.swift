@@ -227,6 +227,8 @@ extension ChatPanelView {
         }
         
         let text = messageText
+        let includeGuide = pointGuideDraft.map { pointGuideExclusion != $0 }
+        pointGuideExclusion = nil
         let files = attachmentStore.attachedFiles
         let images = attachmentStore.attachedImages
         messageText = ""
@@ -275,7 +277,8 @@ extension ChatPanelView {
                 text: text,
                 files: files,
                 images: images,
-                sessionID: targetSessionID
+                sessionID: targetSessionID,
+                includeGuide: includeGuide
             )
             await environment.workspaceActivity.release(targetSessionID, token: reservation)
         }
