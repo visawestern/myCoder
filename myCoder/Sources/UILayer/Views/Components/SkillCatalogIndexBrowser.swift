@@ -2,11 +2,22 @@ import Foundation
 import Observation
 import MyCoderStorage
 
+/// One exact displayed preview, invalidated even if the same edition is reopened.
+struct ManualGuideBrowserPreview: Equatable, Sendable {
+    let id: UUID
+    let pageRevision: UUID
+    let historyRevision: UUID
+    let page: VersionedSkillSearchPage
+    let body: VersionedSkillEditionBody
+}
+
 /// Only one metadata page, one history page and at most two explicitly
 /// disclosed immutable bodies are kept. All late replies are owner rejected.
 @MainActor @Observable
 final class SkillCatalogIndexBrowser {
     private let database: DatabaseManager
+    private let manualChooser: Bool
+    private var retiredManualChooser = false
     private(set) var draft = SkillCatalogSearchDraft()
     private(set) var pageRevision = UUID()
     private(set) var historyRevision = UUID()
@@ -34,7 +45,21 @@ final class SkillCatalogIndexBrowser {
     @ObservationIgnored private var historyTask: Task<Void, Never>?
     @ObservationIgnored private var bodyTask: Task<Void, Never>?
 
-    init(database: DatabaseManager) { self.database = database }
+    /// - Input: exact database and whether this is a read-only composer chooser.
+    /// - Output: an independent browser with its visible shelf initially selected.
+    /// - What: manual choosers cannot mutate shelf preferences or enter hidden selection.
+    /// - Dependencies: existing bounded local browser and exact SQLite manager.
+    init(database: DatabaseManager, manualChooser: Bool = false) {
+        self.database = database
+        self.manualChooser = manualChooser
+    }
+
+    var manualPreview: ManualGuideBrowserPreview? {
+        guard manualChooser, !retiredManualChooser, !shelfUpdating, let page, page.query.shelfVisibility == .visible,
+              bodyStatus == .ready, bodies.count == 1, let body = bodies.first else { return nil }
+        return .init(id: bodyRevision, pageRevision: pageRevision, historyRevision: historyRevision,
+                     page: page, body: body)
+    }
 
     var page: VersionedSkillSearchPage? {
         guard let storedPage, storedPage.generation == database.startupReadReceipt,
@@ -79,7 +104,7 @@ final class SkillCatalogIndexBrowser {
     /// - What: erases prior page/preview authority on every changed selection.
     /// - Dependencies: SwiftUI input binding.
     func edit(_ keyPath: WritableKeyPath<SkillCatalogSearchDraft, String>, to value: String) {
-        guard !shelfUpdating, !draft[keyPath: keyPath].utf8.elementsEqual(value.utf8) else { return }
+        guard !retiredManualChooser, !shelfUpdating, !draft[keyPath: keyPath].utf8.elementsEqual(value.utf8) else { return }
         draft[keyPath: keyPath] = value
         cancelPage()
     }
@@ -89,7 +114,7 @@ final class SkillCatalogIndexBrowser {
     /// - What: cancel pending reads before the next manual search.
     /// - Dependencies: catalog draft and page lifetime.
     func selectEvidence(_ evidence: VersionedSkillSearchQuery.Evidence) {
-        guard !shelfUpdating, draft.evidence != evidence else { return }
+        guard !retiredManualChooser, !shelfUpdating, draft.evidence != evidence else { return }
         draft.evidence = evidence
         cancelPage()
     }
@@ -99,7 +124,7 @@ final class SkillCatalogIndexBrowser {
     /// - What: never affects the operational registry or task ranking.
     /// - Dependencies: exact browse query and cancellation of old receipts.
     func selectShelf(_ visibility: VersionedSkillSearchQuery.ShelfVisibility) {
-        guard !shelfUpdating, visibility != .all, draft.shelfVisibility != visibility else { return }
+        guard !manualChooser, !shelfUpdating, visibility != .all, draft.shelfVisibility != visibility else { return }
         draft.shelfVisibility = visibility
         search()
     }
@@ -109,7 +134,7 @@ final class SkillCatalogIndexBrowser {
     /// - What: invalidates old controls immediately; the storage transaction checks its exact snapshot.
     /// - Dependencies: currently rendered revision, detached local storage and view lifetime.
     func setShelfHidden(_ hidden: Bool, editionID: Int64, presented: UUID) {
-        guard !shelfUpdating, presented == pageRevision, let page,
+        guard !manualChooser, !shelfUpdating, presented == pageRevision, let page,
               page.query.shelfVisibility == (hidden ? .visible : .hidden),
               let hit = page.hits.first(where: { $0.editionID == editionID }) else { return }
         cancelPage()
@@ -138,6 +163,7 @@ final class SkillCatalogIndexBrowser {
     /// - What: user-initiated browsing only; no body preload or external request.
     /// - Dependencies: VersionedSkillSearchQuery.
     func search() {
+        guard !retiredManualChooser else { return }
         if shelfUpdating {
             reloadAfterShelfWrite = true
             pageStatus = .loading
@@ -158,7 +184,7 @@ final class SkillCatalogIndexBrowser {
     /// - What: never repeats stale buttons or tries to reconstruct an opaque cursor.
     /// - Dependencies: VersionedSkillSearchCursor and the current read receipt.
     func navigatePage(forward: Bool, presented: UUID) {
-        guard presented == pageRevision, let page else { return }
+        guard !retiredManualChooser, presented == pageRevision, let page else { return }
         let target: VersionedSkillSearchCursor?
         if forward {
             guard let next = page.nextCursor else { return }
@@ -176,7 +202,7 @@ final class SkillCatalogIndexBrowser {
     /// - What: never loads a body just because historical metadata is disclosed.
     /// - Dependencies: DatabaseManager.listVersionedSkillEditions.
     func toggleHistory(_ id: Int64, presented: UUID) {
-        guard presented == pageRevision, let found = page?.hits.first(where: { $0.editionID == id }) else { return }
+        guard !retiredManualChooser, presented == pageRevision, let found = page?.hits.first(where: { $0.editionID == id }) else { return }
         if historyGuideID?.utf8.elementsEqual(found.guideID.utf8) == true {
             cancelHistory()
             return
@@ -191,7 +217,7 @@ final class SkillCatalogIndexBrowser {
     /// - What: clears previously selected comparisons and open bodies before page changes.
     /// - Dependencies: immutable descending edition ID cursor.
     func navigateHistory(forward: Bool, presented: UUID) {
-        guard presented == historyRevision, let history else { return }
+        guard !retiredManualChooser, presented == historyRevision, let history else { return }
         let target: VersionedSkillEditionCursor?
         if forward {
             guard let next = history.nextCursor else { return }
@@ -209,7 +235,7 @@ final class SkillCatalogIndexBrowser {
     /// - What: does not turn a current-head filter into a historical search.
     /// - Dependencies: current guide and history revision.
     func editHistoryVersion(to value: String) {
-        guard historyGuideID != nil, !historyVersionDraft.utf8.elementsEqual(value.utf8) else { return }
+        guard !retiredManualChooser, historyGuideID != nil, !historyVersionDraft.utf8.elementsEqual(value.utf8) else { return }
         historyTask?.cancel()
         historyTask = nil
         historyRevision = UUID()
@@ -228,7 +254,7 @@ final class SkillCatalogIndexBrowser {
     /// - What: reads metadata only and refuses a stale catalog revision.
     /// - Dependencies: the indexed one-guide/version reader.
     func searchHistoryVersion() {
-        guard let guideID = historyGuideID else { return }
+        guard !retiredManualChooser, let guideID = historyGuideID else { return }
         if historyVersionDraft.isEmpty {
             previousHistoryCursors = []
             loadHistory(guideID: guideID, before: nil)
@@ -242,7 +268,7 @@ final class SkillCatalogIndexBrowser {
     /// - What: accepts only a current metadata row that declares its actual digest.
     /// - Dependencies: DatabaseManager.readVersionedSkillEditionBody.
     func togglePreview(_ id: Int64, inHistory: Bool, presented: UUID) {
-        guard let hit = hit(id, inHistory: inHistory, presented: presented), hit.bodySHA256 != nil else { return }
+        guard !retiredManualChooser, let hit = hit(id, inHistory: inHistory, presented: presented), hit.bodySHA256 != nil else { return }
         if previewIDs == [id] && previewInHistory == inHistory {
             cancelBody()
             return
@@ -255,7 +281,7 @@ final class SkillCatalogIndexBrowser {
     /// - What: selecting a reference has no body retrieval or model effect.
     /// - Dependencies: exact history page and integer edition identity.
     func toggleComparison(_ id: Int64, presented: UUID) {
-        guard hit(id, inHistory: true, presented: presented)?.bodySHA256 != nil else { return }
+        guard !manualChooser, hit(id, inHistory: true, presented: presented)?.bodySHA256 != nil else { return }
         cancelBody()
         if let index = comparisonIDs.firstIndex(of: id) { comparisonIDs.remove(at: index) }
         else if comparisonIDs.count < 2 { comparisonIDs.append(id) }
@@ -266,7 +292,7 @@ final class SkillCatalogIndexBrowser {
     /// - What: never loads all editions or treats the comparison as an execution request.
     /// - Dependencies: the same exact body reader as individual disclosure.
     func compare(presented: UUID) {
-        guard presented == historyRevision, comparisonIDs.count == 2 else { return }
+        guard !manualChooser, presented == historyRevision, comparisonIDs.count == 2 else { return }
         let hits = comparisonIDs.compactMap { hit($0, inHistory: true, presented: presented) }
         guard hits.count == 2, hits.allSatisfy({ $0.bodySHA256 != nil }) else { return }
         loadBodies(hits, listRevision: presented, inHistory: true)
@@ -277,6 +303,7 @@ final class SkillCatalogIndexBrowser {
     /// - What: cancels local reads; late delivery cannot reanimate the old visit.
     /// - Dependencies: explicit revisions and task cancellation.
     func close() {
+        if manualChooser { retiredManualChooser = true }
         reloadAfterShelfWrite = false
         shelfWriteFailed = false
         cancelPage()

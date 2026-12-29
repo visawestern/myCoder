@@ -50,6 +50,7 @@ extension ChatPanelView {
         // Centered-композер пустого чата живёт вне ScrollView-ветки, где
         // стоят onChange/loadDraft: без этих модификаторов черновик НОВОГО
         // чата не сохранялся и не восстанавливался вообще.
+        .safeAreaInset(edge: .bottom, spacing: 0) { manualGuideChooserEntry }
         .onAppear {
             attachmentStore.onChange = { saveDraftImmediately() }
             installComposerInputObserver()

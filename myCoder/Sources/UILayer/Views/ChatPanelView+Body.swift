@@ -62,6 +62,7 @@ extension ChatPanelView {
             ChatHistorySaveWarning(isVisible: messageStore.hasUnsavedHistoryChanges)
 
             pointGuideControls
+            manualGuideChooserEntry
 
             BottomInputBar(
                 messageText: $messageText,
