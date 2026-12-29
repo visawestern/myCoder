@@ -2,6 +2,7 @@ import Testing
 import AppKit
 import SwiftUI
 @testable import myCoder
+import MyCoderUI
 
 @MainActor
 @Suite("Chat Panel Layout", .enabled(if: ManualTestGate.isEnabled))
@@ -59,13 +60,9 @@ struct ChatPanelLayoutTests {
         #expect(accent != Color.clear, "акцент определен")
     }
 
-    @Test("Bundled Mi logo asset is available")
+    @Test("Bundled myCoder logo decodes in the chat panel")
     func bundledLogoAsset() {
-        // Logo should load from the SPM resource bundle at runtime
-        #expect(MiMoLogoLoader.resourceName == "myCoderMark")
-        // In test environment bundle resources may not be available;
-        // verify the loader resolves a bundle (not nil) and resourceName is correct.
-        #expect(!MiMoLogoLoader.resourceBundle.bundlePath.isEmpty)
+        #expect(MiMoLogoLoader.image?.isValid == true)
     }
 
     @Test("ClipboardProvider reads NSImage pasteboard constructor")
