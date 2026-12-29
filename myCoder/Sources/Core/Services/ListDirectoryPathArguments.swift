@@ -11,11 +11,19 @@ package enum ListDirectoryPathArguments {
         "target", "dir", "directory", "folder", "location",
     ]
 
+    /// - Input: Optional model tool name.
+    /// - Output: Whether its canonical name is list_dir.
+    /// - What: Recognizes local listing aliases without granting execution.
+    /// - Dependencies: WebToolProtocolEmulator.canonicalToolName, WebEmulatedTool.
     package static func isListDirectory(_ name: String?) -> Bool {
         guard let name else { return false }
         return WebToolProtocolEmulator.canonicalToolName(name) == WebEmulatedTool.listDir.rawValue
     }
 
+    /// - Input: Original argument key.
+    /// - Output: Whether the local directory path schema recognizes the key.
+    /// - What: Normalizes key spelling only, never the path value.
+    /// - Dependencies: aliases.
     package static func isPathAlias(_ key: String) -> Bool {
         aliases.contains(key.lowercased().replacingOccurrences(of: "-", with: "_"))
     }
@@ -81,12 +89,20 @@ package enum ListDirectoryPathArguments {
         return String(scalars)
     }
 
+    /// - Input: One path argument key.
+    /// - Output: Lowercase key with dash spelling normalized.
+    /// - What: Provides exact duplicate-key identity before path value projection.
+    /// - Dependencies: String.
     private static func normalizedPathKey(_ key: String) -> String {
         key.lowercased().replacingOccurrences(of: "-", with: "_")
     }
 
     /// Keep a refusal marker before a dictionary can overwrite a repeated path
     /// occurrence. Distinct aliases may still agree byte-for-byte.
+    /// - Input: One occurrence, original key, destination arguments and strict-listing flag.
+    /// - Output: Destination dictionary updated in place, or refusal marker.
+    /// - What: Detects repeated normalized path keys before an overwrite; leaves other dialect behavior intact.
+    /// - Dependencies: isPathAlias, normalizedPathKey.
     package static func record(_ value: String, for key: String, in args: inout [String: String],
                                strictPath: Bool) {
         if strictPath, isPathAlias(key),
@@ -99,12 +115,24 @@ package enum ListDirectoryPathArguments {
 
     /// Strict key/value dialect only for list_dir. A quote must terminate, and
     /// unparsed material cannot silently turn an explicit path into omission.
+    /// - Input: Literal key/value text with optional informal quoted syntax.
+    /// - Output: Parsed argument strings or explicit refusal marker.
+    /// - What: Requires complete pairs and closing quote delimiters, preserving path bytes.
+    /// - Dependencies: String indices, record.
     package static func strictPairs(_ text: String, allowInformalQuotes: Bool = false) -> [String: String] {
         var args: [String: String] = [:]
         var cursor = text.startIndex
+        /// - Input: Captured source text and cursor.
+        /// - Output: Cursor advanced over whitespace.
+        /// - What: Consumes syntax spacing between pairs only.
+        /// - Dependencies: String.Index, Character.isWhitespace.
         func skipWhitespace() {
             while cursor < text.endIndex, text[cursor].isWhitespace { cursor = text.index(after: cursor) }
         }
+        /// - Input: A candidate argument-key character.
+        /// - Output: Whether it belongs to the accepted ASCII key grammar.
+        /// - What: Restricts pair scanning to existing key-name syntax.
+        /// - Dependencies: Character.
         func keyCharacter(_ char: Character) -> Bool {
             char.isASCII && (char.isLetter || char.isNumber || char == "_" || char == "." || char == "-")
         }
@@ -158,6 +186,10 @@ package enum ListDirectoryPathArguments {
     /// Detect normalized same-key occurrences in a raw JSON object *before*
     /// JSONDecoder's dictionary contract loses them. Escaped key spelling is
     /// decoded, string values and separate object scopes are not treated as keys.
+    /// - Input: Raw JSON source and optional enclosing argument-envelope check.
+    /// - Output: True for repeated normalized path keys or competing enabled envelopes.
+    /// - What: Scans decoded key names inside their own object before dictionary projection.
+    /// - Dependencies: UTF-8 byte scan, JSONDecoder, normalizedPathKey.
     package static func hasRepeatedPathKey(inJSON source: String,
                                            includingArgumentEnvelope: Bool = false) -> Bool {
         let bytes = Array(source.utf8)
@@ -165,8 +197,12 @@ package enum ListDirectoryPathArguments {
         var i = 0
         while i < bytes.count {
             switch bytes[i] {
-            case 123: frames.append((true, [])); i += 1
-            case 91: frames.append((false, [])); i += 1
+            case 123:
+                frames.append((true, []))
+                i += 1
+            case 91:
+                frames.append((false, []))
+                i += 1
             case 125, 93:
                 if !frames.isEmpty { frames.removeLast() }
                 i += 1
@@ -175,7 +211,10 @@ package enum ListDirectoryPathArguments {
                 i += 1
                 while i < bytes.count {
                     if bytes[i] == 92 { i += 2 }
-                    else if bytes[i] == 34 { i += 1; break }
+                    else if bytes[i] == 34 {
+                        i += 1
+                        break
+                    }
                     else { i += 1 }
                 }
                 guard i <= bytes.count, i > start, bytes[i - 1] == 34 else { return false }
@@ -201,6 +240,10 @@ package enum ListDirectoryPathArguments {
 
     /// A verified decoded JSON batch also needs per-element original spelling:
     /// return exactly one raw source value per top-level array element.
+    /// - Input: Raw decoded JSON batch source.
+    /// - Output: Original source spelling per top-level element, or nil.
+    /// - What: Tracks depth and quoted strings to keep duplicate checking scoped to each call.
+    /// - Dependencies: UTF-8 byte scan.
     package static func rawBatchElements(_ source: String) -> [String]? {
         let bytes = Array(source.utf8)
         let whitespace: Set<UInt8> = [9, 10, 13, 32]
@@ -214,7 +257,10 @@ package enum ListDirectoryPathArguments {
         while i < bytes.count {
             let b = bytes[i]
             if inString {
-                if b == 92 { i += 2; continue }
+                if b == 92 {
+                    i += 2
+                    continue
+                }
                 if b == 34 { inString = false }
             } else if b == 34 { inString = true }
             else if b == 123 || b == 91 { depth += 1 }
@@ -232,6 +278,10 @@ package enum ListDirectoryPathArguments {
         return nil
     }
 
+    /// - Input: Original optional JSON call source and tool name.
+    /// - Output: Whether the local list_dir call must be refused.
+    /// - What: Rejects missing original source or repeated path/envelope keys only for local listings.
+    /// - Dependencies: isListDirectory, normalizeJSONSpacing, hasRepeatedPathKey.
     package static func refusesRawJSON(_ source: String?, toolName: String?) -> Bool {
         guard isListDirectory(toolName) else { return false }
         guard let source else { return true }

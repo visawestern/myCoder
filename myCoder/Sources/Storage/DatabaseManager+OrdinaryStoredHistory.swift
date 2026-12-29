@@ -53,6 +53,10 @@ package enum OrdinaryStoredHistoryReadError: Error, Equatable {
 extension DatabaseBridge {
     /// Reads complete persisted history for a captured exact owner, returning
     /// failure rather than a plausible empty or truncated result if SQL fails.
+    /// - Input: Exact saved owner, storage generation and schema cookie.
+    /// - Output: Complete ordered rows and tool parts, or explicit failure.
+    /// - What: Forward a full stored chat read without using the lazy presentation feed.
+    /// - Dependencies: DatabaseManager.readOrdinaryStoredHistory.
     package func readOrdinaryStoredHistory(
         owner: OrdinaryStoredHistoryOwner, expectedStorage: LocalCommandStorageStamp
     ) throws -> OrdinaryStoredHistorySnapshot {
@@ -64,6 +68,10 @@ extension DatabaseManager {
     /// Two indexed history SELECTs in a deferred snapshot: message rows once,
     /// then full parts joined to that exact session. No cap, lite hydration,
     /// global tool-call lookup, body duplication, N+1, repair or deletion.
+    /// - Input: Exact saved chat identity and prepared storage stamp.
+    /// - Output: Coherent ordered message/part snapshot or a thrown failure.
+    /// - What: Read both indexed raw history projections inside one SQLite snapshot.
+    /// - Dependencies: OrdinaryStoredHistorySQL, requireOrdinaryStorage.
     package func readOrdinaryStoredHistory(
         owner: OrdinaryStoredHistoryOwner, expectedStorage: LocalCommandStorageStamp
     ) throws -> OrdinaryStoredHistorySnapshot {
@@ -85,6 +93,10 @@ extension DatabaseManager {
 
     /// A startup receipt rejects a replaced connection; the cookie also
     /// rejects a same-handle schema reset. No ownership or visit inference.
+    /// - Input: Expected prepared connection receipt/cookie and actual connection.
+    /// - Output: Void or storageChanged.
+    /// - What: Reject a disconnected, replaced or re-schematized handle.
+    /// - Dependencies: preparedReceipt, SQLite schema_version.
     private func requireOrdinaryStorage(
         _ expected: LocalCommandStorageStamp, on connection: Connection
     ) throws {
@@ -97,6 +109,10 @@ extension DatabaseManager {
 }
 
 private enum OrdinaryStoredHistorySQL {
+    /// - Input: Exact expected session/project/directory and SQLite connection.
+    /// - Output: Void on byte-exact owner match; otherwise throws.
+    /// - What: Verify the saved row's ownership without aliases or selection inference.
+    /// - Dependencies: SQLite statement, requiredText.
     static func requireOwner(_ owner: OrdinaryStoredHistoryOwner, on connection: Connection) throws {
         let query = try connection.prepare("""
             SELECT CAST(id AS BLOB), CAST(project_id AS BLOB), CAST(directory AS BLOB)
@@ -112,6 +128,10 @@ private enum OrdinaryStoredHistorySQL {
               try query.failableNext() == nil else { throw OrdinaryStoredHistoryReadError.invalidRecord }
     }
 
+    /// - Input: Exact saved owner and opened SQLite connection.
+    /// - Output: Chronologically ordered records with full ordered parts.
+    /// - What: Join full part payloads by exact parent row, never by global call ID.
+    /// - Dependencies: messageSQL, partSQL, decodePart.
     static func readEntries(_ owner: OrdinaryStoredHistoryOwner,
                             on connection: Connection) throws -> [OrdinaryStoredHistoryEntry] {
         var entries: [OrdinaryStoredHistoryEntry] = []
@@ -169,6 +189,10 @@ private enum OrdinaryStoredHistorySQL {
         ORDER BY m.created_at, m.rowid, p.sequence_order, p.rowid
         """
 
+    /// - Input: One raw SQLite message row and exact owner.
+    /// - Output: Validated typed message entry or explicit malformed-row error.
+    /// - What: Decode exact text and null values with stable date/rowid ordering.
+    /// - Dependencies: MessageRecord, identifier, optionalText.
     private static func message(_ row: [Binding?], owner: OrdinaryStoredHistoryOwner)
         throws -> OrdinaryStoredHistoryEntry {
         guard row.count == 15, row[14] as? Int64 == 1,
@@ -190,6 +214,10 @@ private enum OrdinaryStoredHistorySQL {
         return .init(record: record, createdAtSeconds: time, rowID: rowID)
     }
 
+    /// - Input: One raw joined SQLite part row.
+    /// - Output: Exact parent rowid and typed part, or an error.
+    /// - What: Preserve nil versus empty tool results and byte-exact identifiers.
+    /// - Dependencies: MessagePartRecord, identifier, optionalText.
     private static func decodePart(_ row: [Binding?]) throws -> (Int64, MessagePartRecord) {
         guard row.count == 11, row[10] as? Int64 == 1,
               let parent = row[0] as? Int64, let sequence = row[9] as? Int64 else {
@@ -201,17 +229,29 @@ private enum OrdinaryStoredHistorySQL {
             toolCallId: try optionalText(row[8]), sequenceOrder: Int(sequence)))
     }
 
+    /// - Input: Optional SQLite binding expected to contain nonnull UTF-8 bytes.
+    /// - Output: Exact decoded string or invalidRecord.
+    /// - What: Reject malformed/non-BLOB data and non-roundtripping UTF-8.
+    /// - Dependencies: SQLite.Blob, Foundation UTF-8.
     private static func requiredText(_ value: Binding?) throws -> String {
         guard let raw = value as? Blob, let text = String(bytes: raw.bytes, encoding: .utf8),
               text.utf8.elementsEqual(raw.bytes) else { throw OrdinaryStoredHistoryReadError.invalidRecord }
         return text
     }
 
+    /// - Input: Optional raw SQLite text binding.
+    /// - Output: Nil for SQL NULL or exact nonnull UTF-8.
+    /// - What: Distinguish an absent payload from a recorded empty string.
+    /// - Dependencies: requiredText.
     private static func optionalText(_ value: Binding?) throws -> String? {
         guard let value else { return nil }
         return try requiredText(value)
     }
 
+    /// - Input: Raw identifier binding from a saved message or part.
+    /// - Output: Nonempty, NUL-free exact UTF-8 identifier, or error.
+    /// - What: Disallow ambiguous/invalid row identities without normalizing Unicode.
+    /// - Dependencies: requiredText.
     private static func identifier(_ value: Binding?) throws -> String {
         let text = try requiredText(value)
         guard !text.isEmpty, !text.utf8.contains(0) else { throw OrdinaryStoredHistoryReadError.invalidRecord }

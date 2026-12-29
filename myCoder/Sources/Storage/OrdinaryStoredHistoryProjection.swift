@@ -58,6 +58,10 @@ package enum OrdinaryStoredHistoryProjection {
     /// No exact H02 ledger is admitted until a typed durable storage receipt
     /// exists. A caller-supplied Turn, even with matching IDs, is not proof.
     /// No live SQL, feed, provider, compaction, action, file or mutation.
+    /// - Input: Full persisted snapshot, exact owner and current-user boundary.
+    /// - Output: Prior ordered history plus the current human and excluded presentation-only kinds.
+    /// - What: Project complete saved history without inventing tool results or duplicating the current human.
+    /// - Dependencies: validate, endOfPrior, historical.
     package static func prepare(
         snapshot: OrdinaryStoredHistorySnapshot, owner: OrdinaryStoredHistoryOwner,
         expectedStorage: LocalCommandStorageStamp, currentUser: OrdinaryWireHistory.CurrentUser,
@@ -79,6 +83,10 @@ package enum OrdinaryStoredHistoryProjection {
         return .init(prior: prior, currentUser: currentUser, displayOnlyParts: displayOnly)
     }
 
+    /// - Input: Saved chronological entries and captured exact chat owner.
+    /// - Output: Void if identity/order/parts are valid; otherwise throws.
+    /// - What: Reject duplicate, foreign or out-of-order persisted rows and parts.
+    /// - Dependencies: validID, equalBytes.
     private static func validate(_ entries: [OrdinaryStoredHistoryEntry], owner: OrdinaryStoredHistoryOwner) throws {
         var seenRows = Set<Data>()
         var seenParts = Set<Data>()
@@ -104,6 +112,10 @@ package enum OrdinaryStoredHistoryProjection {
         }
     }
 
+    /// - Input: Ordered saved rows, exact current human and explicit send boundary.
+    /// - Output: Index of the first row belonging to the current turn.
+    /// - What: Admit only a known append, latest user or initial assistant shell; reject ambiguous retry rows.
+    /// - Dependencies: equalBytes, interruption, ExpectedNotice.
     private static func endOfPrior(_ entries: [OrdinaryStoredHistoryEntry], current: Wire.CurrentUser,
                                    boundary: Boundary) throws -> Int {
         let index = entries.firstIndex { equalBytes($0.record.id, current.rowID) }
@@ -152,6 +164,10 @@ package enum OrdinaryStoredHistoryProjection {
     private static let displayOnly = Set(["reasoning", "step_start", "step_finish", "route_info",
                                           "compiled_context", "orchestrator_note", "context_assembly"])
 
+    /// - Input: One exact saved entry and presentation-only exclusion accumulator.
+    /// - Output: Typed historical row with its recorded chronology.
+    /// - What: Project human/assistant/system data without reinstating renderer metadata as authority.
+    /// - Dependencies: userPieces, assistantPieces, systemPieces.
     private static func historical(_ entry: OrdinaryStoredHistoryEntry,
                                    displayOnly excluded: inout [DisplayOnlyPart]) throws -> Wire.HistoricalRow {
         let record = entry.record
@@ -186,6 +202,10 @@ package enum OrdinaryStoredHistoryProjection {
     /// One historical human message, not a sequence of fabricated user turns.
     /// Text body is authoritative local human input; conflicting display
     /// text is preserved as inert evidence, never as a second human request.
+    /// - Input: Saved human record and ordered dialogue-bearing parts.
+    /// - Output: One authored human content item plus explicit unresolved display notes.
+    /// - What: Keep the original body/attachment order and never fabricate an extra human message.
+    /// - Dependencies: imagePart, equalBytes, Wire.Content.
     private static func userPieces(record: MessageRecord, parts: [MessagePartRecord]) throws -> [Wire.HistoricalPiece] {
         var structured = [Wire.Part]()
         var notes = [Wire.HistoricalPiece]()
@@ -216,12 +236,17 @@ package enum OrdinaryStoredHistoryProjection {
             structured.insert(.text(record.content), at: 0)
         }
         let hasAttachment = structured.contains { part in
-            if case .text = part { return false }; return true
+            if case .text = part { return false }
+            return true
         }
         let body = Wire.Content(record.content, parts: hasAttachment ? structured : nil)
         return [.content(body)] + notes
     }
 
+    /// - Input: Saved assistant record and ordered dialogue-bearing parts.
+    /// - Output: Typed content, tool observations and unresolved body evidence.
+    /// - What: Retain actual saved tool arguments/result nulls without inventing native rounds.
+    /// - Dependencies: Wire.HistoricalTool, preserveUnplacedBody.
     private static func assistantPieces(record: MessageRecord,
                                         parts: [MessagePartRecord]) throws -> [Wire.HistoricalPiece] {
         var pieces = [Wire.HistoricalPiece]()
@@ -250,6 +275,10 @@ package enum OrdinaryStoredHistoryProjection {
         return pieces
     }
 
+    /// - Input: Saved system record and its dialogue-bearing parts.
+    /// - Output: Historical data pieces, not new harness instructions.
+    /// - What: Preserve old system content and unknown text without promoting its authority.
+    /// - Dependencies: preserveUnplacedBody, Wire.HistoricalPiece.
     private static func systemPieces(record: MessageRecord,
                                      parts: [MessagePartRecord]) throws -> [Wire.HistoricalPiece] {
         var pieces = [Wire.HistoricalPiece]()
@@ -269,6 +298,10 @@ package enum OrdinaryStoredHistoryProjection {
         return pieces
     }
 
+    /// - Input: Saved body, extracted exact text parts and mutable piece list.
+    /// - Output: Adds unresolved body evidence only when it is not already represented.
+    /// - What: Keep unmatched legacy body content without introducing a duplicate provider reply.
+    /// - Dependencies: equalBytes, Wire.StoredNote.
     private static func preserveUnplacedBody(_ body: String, textParts: [String],
                                               pieces: inout [Wire.HistoricalPiece]) {
         if pieces.isEmpty {
@@ -288,6 +321,10 @@ package enum OrdinaryStoredHistoryProjection {
         pieces.append(.storedNote(.init(kind: .unplacedRowBody, text: body)))
     }
 
+    /// - Input: Optional exact saved MIME/base64 image string.
+    /// - Output: Validated typed image part or nil.
+    /// - What: Reconstruct only a recognized, valid stored image without fetching files.
+    /// - Dependencies: Data(base64Encoded:), MessagePartsBuilder.dataURL.
     private static func imagePart(_ content: String?) -> Wire.Part? {
         guard let content, let delimiter = content.firstIndex(of: "|") else { return nil }
         let mime = String(content[..<delimiter])
@@ -301,6 +338,10 @@ package enum OrdinaryStoredHistoryProjection {
 
     private struct Marker: Decodable { let wasInterrupted: Bool? }
 
+    /// - Input: Saved metadata attached to the assistant record.
+    /// - Output: True only for the explicit stored interruption marker.
+    /// - What: Read typed interruption without guessing from prose or status captions.
+    /// - Dependencies: JSONDecoder, Marker.
     private static func interruption(_ record: MessageRecord) -> Bool {
         // A positive typed persisted marker is all that is known. Do not
         // reuse lossy display conversion or log unparseable metadata.
@@ -309,10 +350,18 @@ package enum OrdinaryStoredHistoryProjection {
         return marker.wasInterrupted == true
     }
 
+    /// - Input: Candidate persisted ID text.
+    /// - Output: Whether it is nonempty and NUL-free.
+    /// - What: Reject malformed identities before using them as row keys.
+    /// - Dependencies: String.utf8.
     private static func validID(_ string: String) -> Bool {
         !string.isEmpty && !string.utf8.contains(0)
     }
 
+    /// - Input: Two captured identifier/content strings.
+    /// - Output: True only for exact matching UTF-8 byte sequences.
+    /// - What: Avoid Swift canonical-equivalence merging of distinct stored values.
+    /// - Dependencies: String.utf8.elementsEqual.
     private static func equalBytes(_ a: String, _ b: String) -> Bool {
         a.utf8.elementsEqual(b.utf8)
     }

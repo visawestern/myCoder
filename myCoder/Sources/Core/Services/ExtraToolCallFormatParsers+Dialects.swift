@@ -412,6 +412,10 @@ extension ExtraToolCallFormatParsers {
 
     /// Gemma path values must carry both real string delimiters. A bare
     /// scalar or compound value must not become a filesystem path.
+    /// - Input: Gemma character tokens and the current mutable scanner index.
+    /// - Output: The exact literal between both string delimiters, or nil.
+    /// - What: Consumes only a complete typed string; preserves path whitespace and bytes.
+    /// - Dependencies: parseGemmaWhitespace, gemmaHasPrefix.
     private static func parseGemmaLiteralPath(_ tokens: [Character], _ index: inout Int) -> String? {
         parseGemmaWhitespace(tokens, &index)
         guard gemmaHasPrefix(tokens, index, "<|\"|>") else { return nil }
