@@ -192,30 +192,23 @@ package struct StorageSettingsView: View {
                 Text(L.t(AppLocalizationKey.locStorageImportWarning))
             }
             .alert(
-                L.t(AppLocalizationKey.locAlertDeleteProject),
-                isPresented: Binding(
-                    get: { deletionPresentation.map { projectDeletionAdmission.isCurrent($0) } ?? false },
-                    set: { presented in
-                        if !presented, let deletionPresentation {
-                            projectDeletionAdmission.resolve(deletionPresentation, decision: .dismiss)
-                        }
-                    }
+                ProjectDeletionAlertControls.title(language: appState.appLanguage),
+                isPresented: ProjectDeletionAlertControls.isPresented(
+                    deletionPresentation, admission: $projectDeletionAdmission
                 ),
                 presenting: deletionPresentation
             ) { presentation in
-                Button(L.t(AppLocalizationKey.locNo), role: .cancel) {
-                    projectDeletionAdmission.resolve(presentation, decision: .no)
-                }
-                Button(L.t(AppLocalizationKey.locYes), role: .destructive) {
-                    // Only the outstanding alert's own Yes may dispatch storage.
-                    if let target = projectDeletionAdmission.resolve(presentation, decision: .yes) {
-                        deleteProject(target)
-                    }
-                }
+                let controls = ProjectDeletionAlertControls(
+                    presentation: presentation, language: appState.appLanguage,
+                    admission: $projectDeletionAdmission, onConfirmed: deleteProject
+                )
+                controls.noButton()
+                controls.yesButton()
             } message: { presentation in
-                Text(verbatim: ProjectDeleteConfirmation.deletionDescription(
-                    projectPath: presentation.target.path, language: appState.appLanguage
-                ))
+                ProjectDeletionAlertControls(
+                    presentation: presentation, language: appState.appLanguage,
+                    admission: $projectDeletionAdmission, onConfirmed: deleteProject
+                ).messageText
             }
             .alert(
                 appConfigurationNotice?.title ?? "",

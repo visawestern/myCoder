@@ -143,7 +143,7 @@ extension StorageSettingsView {
             }
             .disabled(deletionInProgress)
             .buttonStyle(HandCursorButtonStyle())
-            .help(L.t(AppLocalizationKey.locDeleteRecord))
+            .help(ProjectDeletionAlertControls.title(language: appState.appLanguage))
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
         .background(Color.mimo.surface)
@@ -207,7 +207,7 @@ extension StorageSettingsView {
             }
             .disabled(deletionInProgress)
             .buttonStyle(HandCursorButtonStyle())
-            .help(L.t(AppLocalizationKey.locDeleteProjectHelp2))
+            .help(ProjectDeletionAlertControls.title(language: appState.appLanguage))
 
             Button(action: {
                 if appState.vacuumProject(path: entry.path) { refreshStats() }
