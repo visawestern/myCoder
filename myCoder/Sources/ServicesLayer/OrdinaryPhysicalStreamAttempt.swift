@@ -32,7 +32,10 @@ package final class OrdinaryPhysicalStreamAttempt {
     private let permit: OrdinaryCompactionPostPermit?
     nonisolated let diagnosticDispatchReason: OrdinaryAttemptDiagnostics.DispatchReason?
     private var claimed = false
+    private var invalidated = false
     private var failure: OrdinaryDirectCompactionHook.FailureCapture?
+    private var actualStatus: Int?
+    private(set) var verifiedResponse: OrdinaryCompactionPhysicalEvidence.Response?
 
     init(source: OrdinaryCompactionRecovery.Scope, expectedBody: Data, endpoint: Data,
          permit: OrdinaryCompactionPostPermit? = nil,
@@ -57,10 +60,76 @@ package final class OrdinaryPhysicalStreamAttempt {
     /// - Dependencies: exact immutable request and optional recovery permit.
     func claim(actualBody: Data, url: URL?) throws {
         try Task.checkCancellation()
-        guard !claimed, actualBody == expectedBody,
-              let url, Data(url.absoluteString.utf8) == endpoint else { throw OrdinaryCompactionInterrupted() }
-        if let permit { try permit.claim(actualBody: actualBody) }
+        guard !claimed, !invalidated else { throw OrdinaryCompactionInterrupted() }
+        guard actualBody == expectedBody, let url, Data(url.absoluteString.utf8) == endpoint else {
+            invalidated = true
+            permit?.revoke()
+            throw OrdinaryCompactionInterrupted()
+        }
+        if let permit {
+            do { try permit.claim(actualBody: actualBody) }
+            catch {
+                invalidated = true
+                throw error
+            }
+        }
         claimed = true
+    }
+
+    /// - Input: actual response status from the claimed physical transport.
+    /// - Output: one factual status observation.
+    /// - What: unclaimed or invalidated requests cannot manufacture a response.
+    /// - Dependencies: physical one-POST claim.
+    func observeHTTPStatus(_ status: Int) {
+        guard claimed, !invalidated, actualStatus == nil, (100...599).contains(status) else { return }
+        actualStatus = status
+    }
+
+    /// - Input: fully read direct completion body and actual decoded result.
+    /// - Output: one paired verified response only if the strict raw validator passes.
+    /// - What: reject malformed/unconfirmed data, before any durable acceptance.
+    /// - Dependencies: actual HTTP status and OrdinaryCompactionTerminalVerifier.
+    func observeCompletedResponse(raw body: Data, result: DirectChatResult) {
+        guard permit != nil, let status = actualStatus, result.reportedProviderError == nil,
+              result.wireEvidence == .cleanTerminal else { return }
+        let terminal = OrdinaryCompactionTerminalVerifier.verifyCompletion(body: body, status: status,
+            finishReason: result.finishReason, text: result.content, nativeCalls: result.toolCalls,
+            nativeProgress: result.nativeToolProgressObserved)
+        attach(terminal)
+    }
+
+    /// - Input: actual completed read, raw stream payloads (or plain JSON fallback) and result.
+    /// - Output: matched verified terminal independent of visible text.
+    /// - What: reject reconnect/EOF/error/malformed/incomplete-native evidence;
+    ///   native-only complete call is accepted even with empty visible text.
+    /// - Dependencies: raw accumulator evidence before presentation normalization.
+    func observeCompletedStream(result: DirectChatResult, plain: String?, complete: Bool) {
+        guard permit != nil, complete, let status = actualStatus,
+              result.reportedProviderError == nil, result.wireEvidence == .cleanTerminal else { return }
+        if let plain {
+            observeCompletedResponse(raw: Data(plain.utf8), result: result)
+            return
+        }
+        let terminal = OrdinaryCompactionTerminalVerifier.verifySSE(payloads: result.rawEvents, status: status,
+            finishReason: result.finishReason, text: result.content, nativeCalls: result.toolCalls,
+            nativeProgress: result.nativeToolProgressObserved)
+        attach(terminal)
+    }
+
+    /// - Input: raw parser's strict terminal receipt.
+    /// - Output: paired physical response only for the same existing claimed permit.
+    /// - What: never manufacture a response from a preclaim or unproved result.
+    /// - Dependencies: permit, verified raw terminal.
+    private func attach(_ terminal: OrdinaryCompactionVerifiedTerminal?) {
+        guard claimed, !invalidated, failure == nil, verifiedResponse == nil,
+              let terminal, let permit else { return }
+        do {
+            try permit.confirmVerifiedResponse(terminal)
+            verifiedResponse = permit.physicalResponse
+        } catch {
+            // The actual response is not reclassified as success on stale admission.
+            invalidated = true
+        }
     }
 
     /// - Input: complete physical non-2xx HTTP response, before Retry-After is appended.
@@ -70,7 +139,8 @@ package final class OrdinaryPhysicalStreamAttempt {
     /// - Dependencies: exact source body and classifier.
     @discardableResult
     func observeHTTPFailure(status: Int, rawBody: Data) -> Classifier.Receipt? {
-        guard claimed, failure == nil, !(200..<300).contains(status) else { return nil }
+        guard claimed, !invalidated, actualStatus == status, failure == nil,
+              !(200..<300).contains(status) else { return nil }
         let body: Classifier.Body = rawBody.count <= 65_536 ? .complete(rawBody) : .incomplete
         let observation = Classifier.Observation.httpResponse(.init(
             owner: source.owner, api: .openAICompatibleChatCompletions, status: status, body: body,

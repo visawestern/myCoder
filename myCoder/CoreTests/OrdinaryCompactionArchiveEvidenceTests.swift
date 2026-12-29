@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import CryptoKit
 @testable import MyCoderCore
 
 @Suite("Ordinary compaction archive source interval")
@@ -56,6 +57,39 @@ struct OrdinaryCompactionArchiveEvidenceTests {
         return try #require(E.validate(prepared, source: source, request: request, endpoint: endpoint))
     }
 
+    @Test("Only the exact tool-free producer command and fixed summary instruction bind durable evidence")
+    func exactSummaryCommandShape() throws {
+        let source = try record().source
+        let (original, _) = try body()
+        let messages = try #require(JSONValue.parsedIfJSON(original)?["messages"]?.arrayValue)
+        let count = source.groups.reduce(0) { $0 + $1.count }
+        let raw = try JSONValue.array(Array(messages.dropFirst(source.leadingCount).prefix(count))).encoded()
+        let sourceText = try #require(String(data: raw, encoding: .utf8))
+        let validMessages: [JSONValue] = [msg("system", E.summarySystemInstruction), msg("user", sourceText)]
+        let canonical: [String: JSONValue] = [
+            "model": "model", "messages": .array(validMessages), "stream": false, "max_tokens": 256
+        ]
+        #expect(E.matchesSummaryCommand(try JSONValue.object(canonical).encoded(), source: source))
+        let forbidden: [(String, JSONValue)] = [
+            ("functions", [["name": "synthetic"]]), ("function_call", "auto"),
+            ("system", "new instructions"), ("unknown", true), ("tools", []),
+            ("tool_choice", "none"), ("max_completion_tokens", 256)
+        ]
+        for (key, value) in forbidden {
+            var changed = canonical
+            changed[key] = value
+            #expect(!E.matchesSummaryCommand(try JSONValue.object(changed).encoded(), source: source))
+        }
+        var wrongInstruction = canonical
+        wrongInstruction["messages"] = .array([msg("system", E.summarySystemInstruction + " "),
+                                                 msg("user", sourceText)])
+        #expect(!E.matchesSummaryCommand(try JSONValue.object(wrongInstruction).encoded(), source: source))
+        var alternateLimit = canonical
+        alternateLimit.removeValue(forKey: "max_tokens")
+        alternateLimit["max_completion_tokens"] = 256
+        #expect(!E.matchesSummaryCommand(try JSONValue.object(alternateLimit).encoded(), source: source))
+    }
+
     @Test("Codable round trip on a new epoch keeps all current harness, newly appended raw history and tools")
     func reopen() throws {
         let original = try record()
@@ -105,5 +139,23 @@ struct OrdinaryCompactionArchiveEvidenceTests {
         let damaged = try JSONDecoder().decode(E.Replacement.self, from: JSONValue.object(encoded).encoded())
         let good = try body()
         #expect(E.reapply(damaged, owner: owner(routeChanged: true), endpoint: endpoint, dialect: .native, body: good.0, layout: good.1) == nil)
+    }
+
+    @Test("Canonical host frame summary digest must equal the actual physical summary text")
+    func retainedFrameSummaryDigest() throws {
+        let record = try record()
+        let expected = Data(SHA256.hash(data: Data("Old work completed; exact source interval.".utf8)))
+        #expect(E.verifiedFrameSummaryDigest(frame: record.frame) == expected)
+        let original = try #require(JSONValue.parsedIfJSON(record.frame)?.objectValue)
+        let text = try #require(original["content"]?.stringValue)
+        var modified = original
+        modified["content"] = .string(text.replacingOccurrences(of: "Old work completed", with: "Forged work completed"))
+        let actual = try JSONValue.object(modified).encoded()
+        #expect(E.verifiedFrameSummaryDigest(frame: actual) != nil)
+        #expect(E.verifiedFrameSummaryDigest(frame: actual) != expected)
+        modified["role"] = .string("user")
+        #expect(E.verifiedFrameSummaryDigest(frame: try JSONValue.object(modified).encoded()) == nil)
+        let noncanonical = record.frame + Data(" ".utf8)
+        #expect(E.verifiedFrameSummaryDigest(frame: noncanonical) == nil)
     }
 }

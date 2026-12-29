@@ -94,9 +94,17 @@ struct OrdinaryDirectCompactionHookTests {
             return true
         }
 
+        private static func verifiedFixtureTerminal(_ text: String) throws -> OrdinaryCompactionVerifiedTerminal {
+            let body = try JSONValue.object(["choices": [["message": ["role":"assistant","content":.string(text)],
+                                                            "finish_reason":"stop"]]]).encoded()
+            return try #require(OrdinaryCompactionTerminalVerifier.verifyCompletion(body: body, status: 200,
+                finishReason: "stop", text: text, nativeCalls: [], nativeProgress: false))
+        }
+
         func summarize(_ command: Summary.Command, _ permit: OrdinaryCompactionPostPermit) throws -> Summary.Reply {
             try permit.claim(actualBody: command.expectedBody)
             summaryPosts.append(command.expectedBody)
+            try permit.confirmVerifiedResponse(Self.verifiedFixtureTerminal("Past result confirmed."))
             return .init(source: command.source, commandID: command.commandID,
                          postedBody: command.expectedBody, completion: .stopped("Past result confirmed."))
         }
@@ -104,6 +112,7 @@ struct OrdinaryDirectCompactionHookTests {
         func retry(_ command: Recovery.RetryCommand, _ permit: OrdinaryCompactionPostPermit) throws -> Recovery.RetryReply {
             try permit.claim(actualBody: command.expectedBody)
             retryPosts.append(command.expectedBody)
+            try permit.confirmVerifiedResponse(Self.verifiedFixtureTerminal("Synthetic successor"))
             return .init(successor: command.successor, postedBody: command.expectedBody, status: .accepted)
         }
     }

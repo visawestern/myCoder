@@ -485,6 +485,13 @@ package enum DirectChatStreamer {
                     onNotice?(L.t("The provider reported a stream error. The answer may be incomplete."))
                 }
             }
+            // The original physical part retains terminal evidence before
+            // display/repair attribution drops tool-only responses.
+            if let ordinaryPhysical {
+                await ordinaryPhysical.observeCompletedStream(result: part,
+                    plain: box.ordinaryDiagnosticEvidence.plain,
+                    complete: readCompletedNormally && !box.reconnectRequested && terminal)
+            }
             return DirectChatResult(
                 content: combinedContent,
                 reasoning: combinedReasoning.isEmpty ? nil : combinedReasoning,

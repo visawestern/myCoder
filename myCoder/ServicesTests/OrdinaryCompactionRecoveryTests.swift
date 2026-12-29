@@ -109,6 +109,13 @@ struct OrdinaryCompactionRecoveryTests {
             return true
         }
 
+        private static func verifiedFixtureTerminal(_ text: String) throws -> OrdinaryCompactionVerifiedTerminal {
+            let body = try JSONValue.object(["choices": [["message": ["role":"assistant","content":.string(text)],
+                                                            "finish_reason":"stop"]]]).encoded()
+            return try #require(OrdinaryCompactionTerminalVerifier.verifyCompletion(body: body, status: 200,
+                finishReason: "stop", text: text, nativeCalls: [], nativeProgress: false))
+        }
+
         func summary(_ command: Summary.Command, permit: OrdinaryCompactionPostPermit) async throws -> Summary.Reply {
             summaryCommands.append(command)
             savedSummaryPermit = permit
@@ -138,6 +145,11 @@ struct OrdinaryCompactionRecoveryTests {
             case .tooBig: completion = .stopped(String(repeating: "x", count: 2049))
             default: completion = .stopped("Confirmed read result; continue without repeating the read.")
             }
+            if permit.wasClaimed, case .stopped(let text) = completion,
+               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                // This fixture uses the real strict verifier on synthetic response bytes.
+                try permit.confirmVerifiedResponse(Self.verifiedFixtureTerminal(text))
+            }
             let body = summaryBehavior == .wrongReceipt ? Data("wrong".utf8) : command.expectedBody
             return .init(source: command.source, commandID: command.commandID,
                          postedBody: body, completion: completion)
@@ -166,6 +178,9 @@ struct OrdinaryCompactionRecoveryTests {
             case .cancelled: status = .cancelled
             default: status = .accepted
             }
+            if permit.wasClaimed, status == .accepted {
+                try permit.confirmVerifiedResponse(Self.verifiedFixtureTerminal("Synthetic accepted successor"))
+            }
             let body = retryBehavior == .wrongReceipt ? Data("wrong".utf8) : command.expectedBody
             return .init(successor: command.successor, postedBody: body, status: status)
         }
@@ -176,12 +191,12 @@ struct OrdinaryCompactionRecoveryTests {
     }
 
     private func run(_ fixture: Fixture, _ harness: Harness, budget: Recovery.AttemptBudget,
-                     limits: Summary.Limits? = nil) async -> Recovery.Outcome {
+                     limits: Summary.Limits? = nil, journal: Recovery.JournalHooks? = nil) async -> Recovery.Outcome {
         await Recovery.run(request: fixture.request, source: fixture.source, budget: budget,
             summaryLimits: limits ?? summaries, currentScope: { harness.current },
             advance: { from, to in harness.advance(from, to) },
             summarize: { command, permit in try await harness.summary(command, permit: permit) },
-            retry: { command, permit in try await harness.retry(command, permit: permit) })
+            retry: { command, permit in try await harness.retry(command, permit: permit) }, journal: journal)
     }
 
     @Test("Actual request builder yields one no-tool host summary and one smaller successor with the raw suffix")
@@ -207,6 +222,9 @@ struct OrdinaryCompactionRecoveryTests {
         #expect(body["model"] == .string("fixture-model"))
         let messages = try #require(body["messages"]?.arrayValue)
         #expect(messages.count == 2 && messages.first?["role"] == .string("system"))
+        let object = try #require(body.objectValue)
+        #expect(Set(object.keys) == Set(["model", "messages", "stream", "max_tokens"]))
+        #expect(messages.first?["content"] == .string(OrdinaryCompactionArchiveEvidence.summarySystemInstruction))
         let dataPrompt = try #require(messages.last?["content"]?.stringValue)
         #expect(Data(dataPrompt.utf8) == fixture.exactPrefix)
         #expect(!dataPrompt.contains("latest raw question") && !dataPrompt.contains("live human request"))
@@ -230,6 +248,38 @@ struct OrdinaryCompactionRecoveryTests {
         let retryPermit = try #require(harness.savedRetryPermit)
         #expect(throws: OrdinaryCompactionPostPermit.PermitFailure.revoked) { try summaryPermit.authorize() }
         #expect(throws: OrdinaryCompactionPostPermit.PermitFailure.revoked) { try retryPermit.authorize() }
+    }
+
+    @Test("Journal reserve precedes all actual summary posts; accept failure never redispatches")
+    func journalFences() async throws {
+        let f = try fixture()
+        let denied = Harness(f)
+        let deniedHooks = Recovery.JournalHooks(reserve: { _, _, _ in
+            #expect(denied.summaryPosts.isEmpty)
+            throw FixtureError.failed
+        }, accept: { _, _ in Issue.record("Denied reservation cannot accept") })
+        let refused = await run(f, denied, budget: .init(source: f.source), journal: deniedHooks)
+        #expect(refused == .held(.journalReservationFailed))
+        #expect(denied.summaryPosts.isEmpty && denied.retryPosts.isEmpty)
+
+        let accepted = Harness(f)
+        let hooks = Recovery.JournalHooks(reserve: { request, scope, command in
+            #expect(request == f.request && scope == f.source)
+            #expect(command.source == f.source && accepted.summaryPosts.isEmpty)
+        }, accept: { receipt, prepared in
+            #expect(accepted.summaryPosts.count == 1 && accepted.retryPosts.count == 1)
+            #expect(receipt.physicalAcceptance.summary.commandID == accepted.summaryCommands.first?.commandID)
+            #expect(receipt.physicalAcceptance.successor.commandID == prepared.newOwner.requestID)
+            #expect(receipt.physicalAcceptance.successor.bodyDigest == OrdinaryCompactionPhysicalEvidence.digest(prepared.encodedBody))
+            // A failed exact SQL commit does not change the actual physical result.
+            throw FixtureError.failed
+        })
+        let outcome = await run(f, accepted, budget: .init(source: f.source), journal: hooks)
+        guard case .successorAccepted(let receipt) = outcome else {
+            Issue.record("Actual accepted successor was incorrectly turned into retry failure"); return
+        }
+        #expect(receipt.archiveStatus == .unconfirmed)
+        #expect(accepted.summaryPosts.count == 1 && accepted.retryPosts.count == 1)
     }
 
     @Test("Unknown preflight, point and orchestrator modes make no new requests")

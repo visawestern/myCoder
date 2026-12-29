@@ -597,4 +597,23 @@ struct OrdinaryActualCompactionTransportTests {
         #expect(!result.noProgress)
         #expect(result.display == long + added)
     }
+    @Test func compactSuccessorToolOnlyRealSSEIsPhysicallyAccepted() async throws {
+        let native = #"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call-real","type":"function","function":{"name":"read_file","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}"# + "\n\ndata: [DONE]\n\n"
+        let run = try await perform([.init(400, Self.contextError), .init(200, native)], nativeTools: true)
+        #expect(run.error == nil)
+        #expect(run.results.first?.toolCalls.first?.id == "call-real")
+        #expect(run.results.first?.content == "")
+        #expect(run.summaryBodies.count == 1 && run.streamBodies.count == 2)
+    }
+
+    @Test func malformedCompactSuccessorCannotAcceptOrTriggerAnotherSummary() async throws {
+        let malformed = Self.cleanSSE.replacingOccurrences(of: "data: [DONE]", with: "data: not-json\n\ndata: [DONE]")
+        let partialNative = #"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call-real","function":{"name":"read_file","arguments":"{}"}},{"index":1,"id":"incomplete","function":{"arguments":"{"}}]},"finish_reason":"tool_calls"}]}"# + "\n\ndata: [DONE]\n\n"
+        for raw in [malformed, partialNative] {
+            let run = try await perform([.init(400, Self.contextError), .init(200, raw)], nativeTools: true)
+            #expect(run.error is OrdinaryCompactionInterrupted)
+            #expect(run.error.map(RequestRetryPolicy.isRetryable) == false)
+            #expect(run.summaryBodies.count == 1 && run.streamBodies.count == 2)
+        }
+    }
 }

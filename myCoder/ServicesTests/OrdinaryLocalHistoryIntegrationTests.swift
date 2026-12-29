@@ -13,7 +13,7 @@ import MyCoderTestSupport
 @MainActor
 @Suite("Ordinary end-to-end local read chronology and wire")
 struct OrdinaryLocalHistoryIntegrationTests {
-    enum Step: Sendable { case response(String), hold }
+    enum Step: Sendable { case response(String), rejected(Int, String), hold }
     private struct Script: Sendable { var remaining: [Step]; var bodies: [Data] = [] }
 
     final class Wire: URLProtocol {
@@ -62,6 +62,14 @@ struct OrdinaryLocalHistoryIntegrationTests {
                 client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                 client?.urlProtocol(self, didLoad: Data(sse.utf8))
                 client?.urlProtocolDidFinishLoading(self)
+            case .rejected(let status, let body)?:
+                guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
+                    headerFields: ["Content-Type": "application/json"]) else {
+                    client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse)); return
+                }
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: Data(body.utf8))
+                client?.urlProtocolDidFinishLoading(self)
             case nil:
                 client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
             }
@@ -71,8 +79,29 @@ struct OrdinaryLocalHistoryIntegrationTests {
 
     final class NoFallback: DirectChatTransport, Sendable {
         let attempts = Mutex<Int>(0)
+        let bodies = Mutex<[Data]>([])
+        let urls = Mutex<[String]>([])
+        private let summaryReply: Data?
+        private let holdSummary: Bool
+
+        init(summaryReply: Data? = nil, holdSummary: Bool = false) {
+            self.summaryReply = summaryReply
+            self.holdSummary = holdSummary
+        }
+
         func post(url: String, headers: [String: String], body: Data) async -> (Int, Data)? {
-            attempts.withLock { $0 += 1 }; return (500, Data())
+            attempts.withLock { $0 += 1 }
+            bodies.withLock { $0.append(body) }
+            urls.withLock { $0.append(url) }
+            if holdSummary {
+                // Cancellation-aware physical completion transport fixture. The
+                // upper bound prevents a hung test if the Stop path regresses.
+                do { try await Task.sleep(for: .seconds(15)) }
+                catch { return nil }
+                return nil
+            }
+            if let summaryReply { return (200, summaryReply) }
+            return (500, Data())
         }
         func get(url: String, headers: [String: String]) async -> (Int, Data)? {
             attempts.withLock { $0 += 1 }; return nil
@@ -147,7 +176,7 @@ struct OrdinaryLocalHistoryIntegrationTests {
         var phases: TurnPhaseCenter
         let defaults = TestDefaults("oag09-synthetic-no-user-settings")
 
-        init(isProjectless: Bool = false, seedPairs: Int = 65, allowNextStep: Bool = false) throws {
+        init(isProjectless: Bool = false, seedPairs: Int = 65, allowNextStep: Bool = false, seedReplyRepeat: Int = 1) throws {
             let base = URL(fileURLWithPath: "/private/tmp").appendingPathComponent(
                 "mycoder-oag09-" + UUID().uuidString, isDirectory: true)
             let project = base.appendingPathComponent("project", isDirectory: true)
@@ -176,7 +205,9 @@ struct OrdinaryLocalHistoryIntegrationTests {
                     try db.insertMessage(id: "old-u-\(i)", sessionId: owner.sessionID, role: "user",
                                          content: "old-q-\(i)", isFinished: true)
                     try db.insertMessage(id: "old-a-\(i)", sessionId: owner.sessionID, role: "assistant",
-                                         content: "old-r-\(i)", isFinished: true)
+                                         content: seedReplyRepeat == 1 ? "old-r-\(i)" :
+                                            String(repeating: "old-r-\(i) verified chronological result. ", count: seedReplyRepeat),
+                                         isFinished: true)
                 }
                 store.currentSessionID = "fixture-b"
                 store.append(.init(id: "foreign", role: .user, content: "FOREIGN_CHAT_NEVER_ON_WIRE",
@@ -231,8 +262,12 @@ struct OrdinaryLocalHistoryIntegrationTests {
                                              includeOrdinaryWireLedger: true)
         }
 
-        func makeTransport(prepared: PreparedOrdinaryDirectHistory, steps: [Step]) -> (String, URLSession, ActualTransport, NoFallback) {
-            let host = UUID().uuidString.lowercased() + ".oag09.mycoder.test"
+        func makeTransport(prepared: PreparedOrdinaryDirectHistory, steps: [Step],
+                           archiveEnabled: Bool = false, hostOverride: String? = nil, summaryReply: Data? = nil,
+                           capacity: OrdinaryEstimatedCompactionFallback.Capacity = .providerAdvertised(tokens: 1_000_000),
+                           holdSummary: Bool = false, recoveryDenied: Bool = false)
+            -> (String, URLSession, ActualTransport, NoFallback) {
+            let host = hostOverride ?? UUID().uuidString.lowercased() + ".oag09.mycoder.test"
             Wire.setup(host, steps)
             let config = URLSessionConfiguration.ephemeral
             config.protocolClasses = [Wire.self]
@@ -248,10 +283,14 @@ struct OrdinaryLocalHistoryIntegrationTests {
             }
             let ordinary = OrdinaryDirectCompactionSession(chatID: Data(owner.sessionID.utf8),
                 turnID: prepared.binding.turn.ordinaryWireAttemptID, visitID: UUID(),
-                layout: { validator.layout(for: $0) }, authorizeRecovery: { _ in try authorization() },
+                layout: { validator.layout(for: $0) }, authorizeRecovery: { _ in
+                    try authorization()
+                    if recoveryDenied { throw DirectRouteInvalidated() }
+                },
                 quotaProviders: [], quotaDefaults: defaults,
-                capacityEvidence: { _ in .providerAdvertised(tokens: 1_000_000) })
-            let fallback = NoFallback()
+                capacityEvidence: { _ in capacity },
+                archive: archiveEnabled ? OrdinaryCompactionArchiveSessionBinding(prepared: prepared) : nil)
+            let fallback = NoFallback(summaryReply: summaryReply, holdSummary: holdSummary)
             return (host, session, ActualTransport(endpoint: "http://" + host + "/v1", wire: session,
                 ordinary: ordinary, authorize: authorization, fallback: fallback), fallback)
         }

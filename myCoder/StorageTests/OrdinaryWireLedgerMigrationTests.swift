@@ -15,14 +15,14 @@ struct OrdinaryWireLedgerMigrationTests {
     func fresh() throws {
         let db = DatabaseManager.createInMemory()
         let sql = try #require(db.db)
-        #expect(try sql.scalar("SELECT MAX(version) FROM schema_version") as? Int64 == 15)
+        #expect(try sql.scalar("SELECT MAX(version) FROM schema_version") as? Int64 == Int64(DatabaseManager.schemaVersion))
         try OrdinaryWireLedgerSchema.verify(on: sql)
         #expect(try sql.scalar("SELECT COUNT(*) FROM ordinary_wire_ledger") as? Int64 == 0)
         #expect(try sql.scalar("SELECT COUNT(*) FROM ordinary_wire_write_permit") as? Int64 == 0)
         #expect(db.startupReadReceipt != nil)
     }
 
-    @Test("A real private v14 file migrates additively to v15, preserving raw rows and pre-v15 backup")
+    @Test("A real private v14 file migrates additively through v15 to current, preserving raw rows and pre-v15 backup")
     func migrateV14() throws {
         let scratch = try TestDatabaseScratch.directory("ordinary-wire-v14")
         defer { TestDatabaseScratch.cleanup(scratch) }
@@ -36,6 +36,7 @@ struct OrdinaryWireLedgerMigrationTests {
             let sql = try #require(db.db)
             // Isolated fixture only: reproduce old v14's exact absence of the
             // new schema rather than touching any ordinary application file.
+            try OrdinaryCompactionArchiveSchema.dropForExplicitReset(on: sql)
             try OrdinaryWireLedgerSchema.dropForExplicitReset(on: sql)
             try sql.run("DELETE FROM schema_version WHERE version>14")
             try sql.run("INSERT OR IGNORE INTO schema_version(version,migrated_at) VALUES(14,1704067200)")
@@ -48,7 +49,7 @@ struct OrdinaryWireLedgerMigrationTests {
         #expect(receipt != oldReceipt)
         do {
             let sql = try #require(db.db)
-            #expect(try sql.scalar("SELECT MAX(version) FROM schema_version") as? Int64 == 15)
+            #expect(try sql.scalar("SELECT MAX(version) FROM schema_version") as? Int64 == Int64(DatabaseManager.schemaVersion))
             try OrdinaryWireLedgerSchema.verify(on: sql)
             #expect(try sql.scalar("SELECT COUNT(*) FROM ordinary_wire_ledger") as? Int64 == 0)
             #expect(try snapshot(sql) == before)
@@ -76,6 +77,7 @@ struct OrdinaryWireLedgerMigrationTests {
         let before: [[Cell]]
         do {
             let sql = try #require(db.db)
+            try OrdinaryCompactionArchiveSchema.dropForExplicitReset(on: sql)
             try OrdinaryWireLedgerSchema.dropForExplicitReset(on: sql)
             try sql.run("DELETE FROM schema_version WHERE version>14")
             try sql.run("INSERT OR IGNORE INTO schema_version(version,migrated_at) VALUES(14,1704067200)")
@@ -102,7 +104,7 @@ struct OrdinaryWireLedgerMigrationTests {
         db.reopenAfterReset()
         let sql = try #require(db.db)
         #expect(db.startupReadReceipt != nil)
-        #expect(try sql.scalar("SELECT MAX(version) FROM schema_version") as? Int64 == 15)
+        #expect(try sql.scalar("SELECT MAX(version) FROM schema_version") as? Int64 == Int64(DatabaseManager.schemaVersion))
         try OrdinaryWireLedgerSchema.verify(on: sql)
         #expect(try snapshot(sql) == before)
         let backup = try Connection(backupURL.path, readonly: true)
@@ -124,6 +126,7 @@ struct OrdinaryWireLedgerMigrationTests {
         let before: [[Cell]]
         do {
             let sql = try #require(db.db)
+            try OrdinaryCompactionArchiveSchema.dropForExplicitReset(on: sql)
             try OrdinaryWireLedgerSchema.dropForExplicitReset(on: sql)
             try sql.run("DELETE FROM schema_version WHERE version>14")
             try sql.run("INSERT OR IGNORE INTO schema_version(version,migrated_at) VALUES(14,1704067200)")
@@ -135,6 +138,9 @@ struct OrdinaryWireLedgerMigrationTests {
             let other = DatabaseManager(preparingAt: otherURL)
             defer { other.disconnectForReset() }
             let sql = try #require(other.db)
+            try OrdinaryCompactionArchiveSchema.dropForExplicitReset(on: sql)
+            try sql.run("DELETE FROM schema_version WHERE version>15")
+            try sql.run("INSERT OR IGNORE INTO schema_version(version,migrated_at) VALUES(15,1704067200)")
             #expect(try sql.scalar("SELECT MAX(version) FROM schema_version") as? Int64 == 15)
             #expect(try MigrationBackupWriter.write(from: sql, at: otherURL, to: backupURL) == .published)
         } else {
@@ -160,7 +166,7 @@ struct OrdinaryWireLedgerMigrationTests {
         let receipt = try #require(db.startupReadReceipt)
         do {
             let sql = try #require(db.db)
-            #expect(try sql.scalar("SELECT MAX(version) FROM schema_version") as? Int64 == 15)
+            #expect(try sql.scalar("SELECT MAX(version) FROM schema_version") as? Int64 == Int64(DatabaseManager.schemaVersion))
             try OrdinaryWireLedgerSchema.verify(on: sql)
             #expect(try snapshot(sql) == before)
         }
@@ -186,13 +192,17 @@ struct OrdinaryWireLedgerMigrationTests {
         do {
             let sql = try #require(db.db)
             before = try snapshot(sql)
+            try OrdinaryCompactionArchiveSchema.dropForExplicitReset(on: sql)
             try OrdinaryWireLedgerSchema.dropForExplicitReset(on: sql)
+            try sql.run("DELETE FROM schema_version WHERE version>15")
+            try sql.run("INSERT OR IGNORE INTO schema_version(version,migrated_at) VALUES(15,1704067200)")
         }
         db.disconnectForReset()
         db.reopenAfterReset()
         #expect(db.startupReadReceipt == nil)
         let sql = try #require(db.db)
         #expect(try sql.scalar("SELECT MAX(version) FROM schema_version") as? Int64 == 15)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM sqlite_schema WHERE name GLOB 'ordinary_compaction_*'") as? Int64 == 0)
         #expect(try sql.scalar("SELECT COUNT(*) FROM sqlite_schema WHERE name GLOB 'ordinary_wire_*'") as? Int64 == 0)
         #expect(try snapshot(sql) == before)
     }

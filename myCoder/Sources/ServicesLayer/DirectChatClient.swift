@@ -52,23 +52,7 @@ package enum DirectChatClient {
     /// - What: роль, содержимое, нативные вызовы ассистента и id вызова для роли `tool`.
     /// - Dependencies: `DirectChatMessage.serializedContent`, `NativeToolCall`.
     private static func messageJSON(_ message: DirectChatMessage) -> JSONValue {
-        var entry: [String: JSONValue] = [
-            "role": .string(message.role),
-            "content": message.serializedContent(),
-        ]
-        if let calls = message.toolCalls, !calls.isEmpty {
-            entry["tool_calls"] = .array(calls.map { call in
-                [
-                    "id": .string(call.id),
-                    "type": "function",
-                    "function": ["name": .string(call.name), "arguments": .string(call.arguments)],
-                ]
-            })
-        }
-        if let toolCallID = message.toolCallID {
-            entry["tool_call_id"] = .string(toolCallID)
-        }
-        return .object(entry)
+        message.openAIWireJSON()
     }
 
     /// Extract assistant text from an OpenAI-compatible response body.
@@ -340,6 +324,7 @@ package enum DirectChatClient {
         if requestFacts != nil {
             diagnosticResponse = DirectAttemptDiagnosticTelemetry.completion(status: status, data: respData)
         }
+        await ordinaryPhysical?.observeHTTPStatus(status)
         guard (200..<300).contains(status) else {
             if let overflow = await ordinaryPhysical?.observeHTTPFailure(status: status, rawBody: respData) {
                 diagnosticResponse?.failure = .contextOverflow(overflow)
@@ -352,6 +337,7 @@ package enum DirectChatClient {
         guard let result = parseResponse(respData, contextBytes: contextBytes) else {
             throw failure(forUnparsedBody: respData)
         }
+        await ordinaryPhysical?.observeCompletedResponse(raw: respData, result: result)
         // Record real token usage (prompt + completion) into the gate.
         if let gate = quotaGate, let usage = result.usage {
             await gate.recordUsage(

@@ -22,6 +22,7 @@ package final class OrdinaryDirectCompactionSession {
     private let quotaProviders: [CustomProvider]
     private let quotaDefaults: UserDefaults
     private let capacityEvidence: CapacityEvidence?
+    private let archive: OrdinaryCompactionArchiveSessionBinding?
     private var completionOnly = Set<RouteKey>()
 
     private enum Dialect: Equatable { case stream, completion }
@@ -37,6 +38,7 @@ package final class OrdinaryDirectCompactionSession {
     }
     private var retained: Retained?
     private var running = false
+    private var archiveGrowthConsumed = false
 
     private struct Retained {
         let targetProvider: Data
@@ -47,6 +49,7 @@ package final class OrdinaryDirectCompactionSession {
         let rawPrefix: Data
         let replacement: DirectChatMessage
         let groupIDs: [Data]
+        let previousArchive: OrdinaryCompactionArchiveEvidence.Replacement?
     }
 
     /// - Input: H05 owner-fenced full-history proof, per-turn identities,
@@ -58,7 +61,7 @@ package final class OrdinaryDirectCompactionSession {
     package init(chatID: Data, turnID: UUID, visitID: UUID,
                  layout: @escaping Layout, authorizeRecovery: @escaping RecoveryAuthorization,
                  quotaProviders: [CustomProvider], quotaDefaults: UserDefaults,
-                 capacityEvidence: CapacityEvidence? = nil) {
+                 capacityEvidence: CapacityEvidence? = nil, archive: OrdinaryCompactionArchiveSessionBinding? = nil) {
         self.chatID = chatID
         self.turnID = turnID
         self.visitID = visitID
@@ -67,6 +70,7 @@ package final class OrdinaryDirectCompactionSession {
         self.quotaProviders = quotaProviders
         self.quotaDefaults = quotaDefaults
         self.capacityEvidence = capacityEvidence
+        self.archive = archive
     }
 
     /// - Input: actual engine request and chosen physical direct target.
@@ -103,7 +107,8 @@ package final class OrdinaryDirectCompactionSession {
             // Only explicit method/implementation rejection permits one same
             // full-message completion. A native/tool or input-error 400 is
             // not proof that an SSE dialect is unsupported.
-            let result = try await sendLogicalRound(dialect: .completion, projection: prepared, target: target,
+            let completionProjection = try applyRetained(to: request.messages, layout: originalLayout, target: target)
+            let result = try await sendLogicalRound(dialect: .completion, projection: completionProjection, target: target,
                 endpoint: endpoint, logicalID: logicalID, routeEpoch: routeEpoch, preflight: false,
                 dispatchReason: .completionFallback, request: request, attempt: attempt, continuation: continuation)
             completionOnly.insert(key)
@@ -120,22 +125,27 @@ package final class OrdinaryDirectCompactionSession {
                                   endpoint: Data, logicalID: UUID, routeEpoch: UUID, preflight: Bool,
                                   dispatchReason: OrdinaryAttemptDiagnostics.DispatchReason?, request: TurnRequest, attempt: DirectTransportAttempt,
                                   continuation: DirectTransportAttempt.Sink) async throws -> DirectChatResult {
-        let messages = projection.messages
-        let body = try canonical(messages, attempt: attempt, tools: request.tools, dialect: dialect)
         let owner = Recovery.Owner(chatID: chatID, turnID: turnID, requestID: UUID(), attemptID: UUID(),
             routeEpochID: routeEpoch, providerID: Data(target.providerID.utf8), modelID: Data(target.model.utf8))
+        let capacity = capacityEvidence?(target) ?? OrdinaryDirectCompactionBudget.explicitCapacity(
+            target: target, defaults: quotaDefaults)
+        var current = projection
+        if preflight, retained == nil, let archive {
+            current = try await archivedProjection(archive, raw: projection, owner: owner, target: target,
+                endpoint: endpoint, capacity: capacity, dialect: dialect, request: request, attempt: attempt)
+        }
+        let messages = current.messages
+        let body = try canonical(messages, attempt: attempt, tools: request.tools, dialect: dialect)
         let source = Recovery.Scope(mode: .normal, routeKind: .directOpenAICompatible, owner: owner,
             visitID: visitID, logicalRequestID: logicalID, historyRevision: body)
-        let evidence = OrdinaryDirectCompactionBudget.evidence(owner: owner, body: body,
-            capacity: capacityEvidence?(target) ?? OrdinaryDirectCompactionBudget.explicitCapacity(
-                target: target, defaults: quotaDefaults))
+        let evidence = OrdinaryDirectCompactionBudget.evidence(owner: owner, body: body, capacity: capacity)
         if preflight, retained == nil {
-            let policy = Policy.Request(owner: owner, encodedBody: body, layout: projection.layout,
+            let policy = Policy.Request(owner: owner, encodedBody: body, layout: current.layout,
                 limits: Self.policyLimits, budget: evidence, trigger: .preflight)
             if case .compact = Policy.decide(policy, currentOwner: owner) {
                 // The current route has a known conservative planning budget.
                 // No initial ordinary POST or generic trim precedes this summary.
-                return try await recover(source: source, sourceMessages: messages, layout: projection.layout,
+                return try await recover(source: source, sourceMessages: messages, layout: current.layout,
                     invocation: .beforePost, evidence: evidence, dialect: dialect, target: target, endpoint: endpoint,
                     request: request, attempt: attempt, continuation: continuation)
             }
@@ -156,9 +166,25 @@ package final class OrdinaryDirectCompactionSession {
             }
             if let failure = physical.capturedFailure,
                OrdinaryContextOverflowClassifier.classify(failure.observation, currentOwner: owner) != nil {
-                // An already compacted turn never attempts another hidden summary.
-                guard retained == nil else { throw OrdinaryCompactionInterrupted() }
-                return try await recover(source: source, sourceMessages: messages, layout: projection.layout,
+                // An archive accepted by a previous user turn can grow once,
+                // but a summary already made in THIS turn cannot grow again.
+                if let retained {
+                    guard let archived = retained.previousArchive, let archive, !archiveGrowthConsumed,
+                          retained.targetProvider == owner.providerID, retained.targetModel == owner.modelID,
+                          retained.endpoint == Data(target.baseURL.utf8),
+                          let rawLayout = layoutForRaw(request.messages) else { throw OrdinaryCompactionInterrupted() }
+                    let rawBody = try canonical(request.messages, attempt: attempt, tools: request.tools, dialect: dialect)
+                    guard let proposal = OrdinaryArchivedOverflowProposal.prepare(rejected: source, failure: failure,
+                        archive: archived, rawBody: rawBody, rawLayout: rawLayout, capacity: capacity,
+                        limits: Self.policyLimits, endpoint: endpoint, dialect: archive.wireDialect)
+                    else { throw OrdinaryCompactionInterrupted() }
+                    archiveGrowthConsumed = true
+                    return try await recover(source: proposal.proposed, sourceMessages: request.messages,
+                        layout: rawLayout, invocation: .beforePost, evidence: proposal.fresh.request.budget,
+                        dialect: dialect, target: target, endpoint: endpoint, request: request, attempt: attempt,
+                        continuation: continuation, archiveProposal: proposal)
+                }
+                return try await recover(source: source, sourceMessages: messages, layout: current.layout,
                     invocation: .failedPost(failure), evidence: evidence, dialect: dialect, target: target,
                     endpoint: endpoint, request: request, attempt: attempt, continuation: continuation)
             }
@@ -218,6 +244,48 @@ package final class OrdinaryDirectCompactionSession {
             parameters: attempt.parameters, stream: dialect == .stream, tools: tools).encoded()
     }
 
+    /// - Input: Bound ordinary H05 turn, exact raw canonical projection, route and capacity.
+    /// - Output: Verified old archive frame or raw projection for independent fresh growth.
+    /// - What: Keep all old raw bytes, validate current scope before and after storage, no fake input rejection.
+    /// - Dependencies: Archive binding, pure archived growth planner, exact transport encoder.
+    private func archivedProjection(_ archive: OrdinaryCompactionArchiveSessionBinding, raw: Projection,
+                                    owner: Recovery.Owner, target: RotationTarget, endpoint: Data,
+                                    capacity: Policy.Capacity, dialect: Dialect, request: TurnRequest,
+                                    attempt: DirectTransportAttempt) async throws -> Projection {
+        // Owner-bound raw sends may continue in a background chat. The
+        // stricter visible-visit recovery fence is required for actual archive
+        // substitution/growth, not merely an empty read-only journal lookup.
+        try attempt.authorizeDispatch?()
+        let body = try canonical(raw.messages, attempt: attempt, tools: request.tools, dialect: dialect)
+        let record = try await archive.reapply(physicalOwner: owner, endpoint: endpoint, body: body, layout: raw.layout)
+        try Task.checkCancellation()
+        try attempt.authorizeDispatch?()
+        guard let record else { return raw }
+        try authorizeRecovery(target)
+        let rawRequest = Policy.Request(owner: owner, encodedBody: body, layout: raw.layout,
+            limits: Self.policyLimits, budget: OrdinaryDirectCompactionBudget.evidence(owner: owner, body: body, capacity: capacity))
+        let reusedEvidence = OrdinaryDirectCompactionBudget.evidence(owner: owner, body: record.encodedBody, capacity: capacity)
+        let planner = OrdinaryArchivedCompactionGrowthPlanner.decide(
+            .init(raw: rawRequest, archive: record.replacement, archiveOwner: owner, archiveBody: record.encodedBody,
+                  archiveBudget: reusedEvidence, endpoint: endpoint, dialect: archive.wireDialect, invocation: .beforePost),
+            currentOwner: owner)
+        switch planner {
+        case .useRawPolicy, .fresh: return raw
+        case .cancelled: throw CancellationError()
+        case .hold: throw OrdinaryCompactionInterrupted()
+        case .reuse(let choice):
+            let selected = try projectReplacement(expectedBody: choice.body, original: raw.messages,
+                leading: raw.layout.leadingMessageCount, attempt: attempt, tools: request.tools, dialect: dialect)
+            let groupIDs = record.replacement.source.groups.map(\.id)
+            let prefix = try wireMessages(Array(raw.messages.prefix(selected.rawPrefixCount)))
+            retained = .init(targetProvider: owner.providerID, targetModel: owner.modelID,
+                endpoint: Data(target.baseURL.utf8), leading: raw.layout.leadingMessageCount,
+                rawPrefixCount: selected.rawPrefixCount, rawPrefix: prefix, replacement: selected.replacement,
+                groupIDs: groupIDs, previousArchive: record.replacement)
+            return .init(messages: selected.messages, layout: choice.layout)
+        }
+    }
+
     /// - Input: exact original message objects.
     /// - Output: canonical messages array independent of route envelope.
     /// - What: compare native calls/parts/results, not text-only equality.
@@ -257,11 +325,17 @@ package final class OrdinaryDirectCompactionSession {
                          invocation: OrdinaryDirectCompactionHook.Invocation, evidence: Policy.BudgetEvidence,
                          dialect: Dialect, target: RotationTarget,
                          endpoint: Data, request: TurnRequest, attempt: DirectTransportAttempt,
-                         continuation: DirectTransportAttempt.Sink) async throws -> DirectChatResult {
-        let fence = ScopeFence(source: source, target: target, authorize: {
+                         continuation: DirectTransportAttempt.Sink,
+                         archiveProposal: OrdinaryArchivedOverflowProposal? = nil) async throws -> DirectChatResult {
+        let fence = ScopeFence(source: archiveProposal?.rejected ?? source, target: target, authorize: {
             try attempt.authorizeDispatch?()
             try self.authorizeRecovery(target)
         })
+        if let proposal = archiveProposal {
+            guard invocation == .beforePost, source == proposal.proposed,
+                  layout == proposal.fresh.request.layout, evidence == proposal.fresh.request.budget,
+                  fence.advance(proposal.rejected, proposal.proposed) else { throw OrdinaryCompactionInterrupted() }
+        }
         let capture = OrdinaryCompactionLegacyGate.Capture(mode: .normal, routeKind: .directOpenAICompatible,
             perRoleRouting: false, sessionID: chatID, providerID: source.owner.providerID,
             modelID: source.owner.modelID, endpoint: Data(target.baseURL.utf8),
@@ -269,6 +343,7 @@ package final class OrdinaryDirectCompactionSession {
         let admission = OrdinaryCompactionLegacyGate.Admission(captured: capture, current: capture,
             path: .fullHistoryWithBoundedRecovery(capture))
         let output = SuccessorOutput()
+        let journal = archive?.journal(endpoint: endpoint)
         let budget = Recovery.AttemptBudget(source: source)
         let summaryReason: OrdinaryAttemptDiagnostics.DispatchReason
         switch invocation {
@@ -282,32 +357,39 @@ package final class OrdinaryDirectCompactionSession {
             summaryLimits: .init(maximumEncodedRequestBytes: 524_288, maxOutputTokens: 2_048,
                 maximumReturnedTextBytes: 12_288), currentScope: { fence.current() },
             advance: { fence.advance($0, $1) }, summarize: { command, permit in
-                try await self.sendSummary(command: command, permit: permit, target: target,
+                try await self.sendSummary(command: command, permit: permit, target: target, endpoint: endpoint,
                     attempt: attempt, dispatchReason: summaryReason)
             }, retry: { command, permit in
-                let successor = try self.successorMessages(command: command, original: sourceMessages,
+                guard archiveProposal?.permits(command) != false else { throw OrdinaryCompactionInterrupted() }
+                let successor = try self.projectReplacement(expectedBody: command.expectedBody, original: sourceMessages,
                     leading: layout.leadingMessageCount, attempt: attempt, tools: request.tools, dialect: dialect)
                 let physical = OrdinaryPhysicalStreamAttempt(source: command.successor, expectedBody: command.expectedBody,
                     endpoint: endpoint, permit: permit, diagnosticDispatchReason: .ordinaryCompactionSuccessor)
                 let result = try await self.sendPhysical(dialect: dialect, request: request, messages: successor.messages, attempt: attempt,
                     physical: physical, continuation: continuation)
-                guard physical.wasClaimed, result.reportedProviderError == nil else {
+                guard physical.wasClaimed, physical.verifiedResponse != nil, result.reportedProviderError == nil else {
                     return .init(successor: command.successor, postedBody: command.expectedBody, status: .failed)
                 }
                 output.result = result
                 output.replacement = successor.replacement
                 output.rawPrefixCount = successor.rawPrefixCount
                 return .init(successor: command.successor, postedBody: command.expectedBody, status: .accepted)
-            })
+            }, journal: journal?.hooks)
+        if case .recovery(.successorAccepted) = outcome {
+            // Physical success is already accepted; unconfirmed persistence stays consumed.
+        } else { await journal?.abandonIfReserved() }
         switch outcome {
         case .recovery(.successorAccepted(let receipt)):
             guard let result = output.result, let replacement = output.replacement,
                   let count = output.rawPrefixCount else { throw OrdinaryCompactionInterrupted() }
+            if receipt.archiveStatus == .unconfirmed, attempt.diagnostics.isEnabled() {
+                attempt.diagnostics.log("Ordinary compaction archive checkpoint unconfirmed; physical successor accepted once.")
+            }
             let prefix = try wireMessages(Array(sourceMessages.prefix(count)))
             retained = .init(targetProvider: source.owner.providerID, targetModel: source.owner.modelID,
                 endpoint: Data(target.baseURL.utf8), leading: layout.leadingMessageCount,
                 rawPrefixCount: count, rawPrefix: prefix, replacement: replacement,
-                groupIDs: receipt.compactedGroupIDs)
+                groupIDs: receipt.compactedGroupIDs, previousArchive: nil)
             return result
         case .cancelled, .recovery(.cancelled): throw CancellationError()
         default: throw OrdinaryCompactionInterrupted()
@@ -320,8 +402,10 @@ package final class OrdinaryDirectCompactionSession {
     ///   summary never emits ordinary chat/tool events.
     /// - Dependencies: DirectChatClient.send and OrdinaryCompactionPostPermit.
     private func sendSummary(command: OrdinaryCompactionSummary.Command, permit: OrdinaryCompactionPostPermit,
-                             target: RotationTarget, attempt: DirectTransportAttempt,
+                             target: RotationTarget, endpoint: Data, attempt: DirectTransportAttempt,
                              dispatchReason: OrdinaryAttemptDiagnostics.DispatchReason) async throws -> OrdinaryCompactionSummary.Reply {
+        let physical = OrdinaryPhysicalStreamAttempt(source: command.source, expectedBody: command.expectedBody,
+            endpoint: endpoint, permit: permit, diagnosticDispatchReason: dispatchReason)
         let result = try await DirectChatClient.send(baseURL: target.baseURL, apiKey: target.apiKey,
             providerID: target.providerID, model: command.model, messages: command.messages,
             parameters: command.parameters, tools: nil, transport: attempt.fallbackTransport,
@@ -331,7 +415,8 @@ package final class OrdinaryDirectCompactionSession {
                 try attempt.authorizeDispatch?()
             },
             usageRecorder: attempt.usageRecorder, diagnostics: attempt.diagnostics,
-            diagnosticDispatchReason: dispatchReason, ordinaryPostPermit: permit)
+            diagnosticDispatchReason: dispatchReason, ordinaryPhysical: physical)
+        guard physical.wasClaimed, physical.verifiedResponse != nil else { throw OrdinaryCompactionInterrupted() }
         return .fromDirectResult(result, command: command, postedBody: command.expectedBody)
     }
 
@@ -346,9 +431,9 @@ package final class OrdinaryDirectCompactionSession {
     /// - What: do not roundtrip native calls/attachments through a lossy parser.
     ///   Re-encode actual objects; require exact byte equality before networking.
     /// - Dependencies: canonical requestBody encoder.
-    private func successorMessages(command: Recovery.RetryCommand, original: [DirectChatMessage], leading: Int,
+    private func projectReplacement(expectedBody: Data, original: [DirectChatMessage], leading: Int,
                                    attempt: DirectTransportAttempt, tools: [ToolSchema]?, dialect: Dialect) throws -> SuccessorProjection {
-        guard let obj = JSONValue.parsedIfJSON(command.expectedBody),
+        guard let obj = JSONValue.parsedIfJSON(expectedBody),
               let array = obj["messages"]?.arrayValue, array.count <= original.count,
               leading >= 0, leading < array.count, let content = array[leading]["content"]?.stringValue,
               array[leading]["role"]?.stringValue == "assistant" else { throw OrdinaryCompactionInterrupted() }
@@ -357,7 +442,7 @@ package final class OrdinaryDirectCompactionSession {
         guard removed > 0, end <= original.count else { throw OrdinaryCompactionInterrupted() }
         let replacement = DirectChatMessage(role: "assistant", content: content)
         let result = Array(original.prefix(leading)) + [replacement] + Array(original.dropFirst(end))
-        guard try canonical(result, attempt: attempt, tools: tools, dialect: dialect) == command.expectedBody
+        guard try canonical(result, attempt: attempt, tools: tools, dialect: dialect) == expectedBody
         else { throw OrdinaryCompactionInterrupted() }
         return .init(messages: result, replacement: replacement, rawPrefixCount: end)
     }

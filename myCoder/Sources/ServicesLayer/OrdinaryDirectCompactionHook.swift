@@ -85,7 +85,8 @@ package enum OrdinaryDirectCompactionHook {
     package static func handle(
         _ input: Input, attemptBudget: Recovery.AttemptBudget, summaryLimits: OrdinaryCompactionSummary.Limits,
         currentScope: @escaping Recovery.CurrentScope, advance: Recovery.Advance,
-        summarize: @escaping Recovery.SummaryDispatch, retry: Recovery.RetryDispatch
+        summarize: @escaping Recovery.SummaryDispatch, retry: Recovery.RetryDispatch,
+        journal: Recovery.JournalHooks? = nil
     ) async -> Outcome {
         switch OrdinaryCompactionLegacyGate.disposition(input.admission) {
         case .legacyHandling: return .legacyHandling
@@ -114,6 +115,6 @@ package enum OrdinaryDirectCompactionHook {
             limits: input.limits, budget: input.budget, trigger: trigger, compactionsUsed: input.compactionsUsed)
         return .recovery(await Recovery.run(request: request, source: input.source, budget: attemptBudget,
             summaryLimits: summaryLimits, currentScope: currentScope, advance: advance,
-            summarize: summarize, retry: retry))
+            summarize: summarize, retry: retry, journal: journal))
     }
 }

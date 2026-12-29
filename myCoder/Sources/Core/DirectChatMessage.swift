@@ -53,6 +53,30 @@ package struct DirectChatMessage: Equatable, Sendable {
         return .string(content)
     }
 
+    /// - Input: this exact logical message, including raw native calls and attachments.
+    /// - Output: the canonical OpenAI-compatible message value.
+    /// - What: shared actual POST and durable chronology encoding, no independent reconstruction.
+    /// - Dependencies: serializedContent, NativeToolCall, JSONValue.
+    package func openAIWireJSON() -> JSONValue {
+        var entry: [String: JSONValue] = [
+            "role": .string(role),
+            "content": serializedContent(),
+        ]
+        if let calls = toolCalls, !calls.isEmpty {
+            entry["tool_calls"] = .array(calls.map { call in
+                [
+                    "id": .string(call.id),
+                    "type": "function",
+                    "function": ["name": .string(call.name), "arguments": .string(call.arguments)],
+                ]
+            })
+        }
+        if let toolCallID = self.toolCallID {
+            entry["tool_call_id"] = .string(toolCallID)
+        }
+        return .object(entry)
+    }
+
     /// Build the OpenAI-compatible image parts for a clipboard image
     /// (reuses the data-URL convention; same contract as the ACP path).
     /// - Input: `image` — ClipboardImage

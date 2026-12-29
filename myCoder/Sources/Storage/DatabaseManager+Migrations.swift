@@ -49,6 +49,7 @@ extension DatabaseManager {
             // A new wire schema may be introduced only in an authorized fresh
             // bootstrap or numbered migration, after its backup succeeds.
             try OrdinaryWireLedgerSchema.ensure(on: db)
+            try OrdinaryCompactionArchiveSchema.ensure(on: db)
             try db.run("INSERT OR IGNORE INTO schema_version (version, migrated_at) VALUES (?, ?)",
                       Self.schemaVersion, Int64(Date().timeIntervalSince1970))
             return
@@ -153,9 +154,9 @@ extension DatabaseManager {
         try PersonalSkillNoteSchema.ensure(on: db)
         // v14: separate reversible shelf visibility, no reviewed data mutation.
         try VersionedSkillShelfSchema.ensure(on: db)
-        // v15 is deliberately not repaired here: startup also invokes this
+        // v15/v16 are deliberately not repaired here: startup also invokes this
         // step after a failed migration. Only a successful migration may
-        // install its namespace; a stamped v15 must already verify exactly.
+        // install either namespace; stamped schemas must already verify exactly.
     }
 
     /// - Input: migration label and the same connection that will change the schema.
@@ -171,6 +172,16 @@ extension DatabaseManager {
             outcome = try MigrationBackupWriter.write(from: db, at: source, to: backup)
         } catch {
             throw DatabaseError.migrationBackupFailed(path: backup.path, reason: error.localizedDescription)
+        }
+        if label == "v16", outcome == .alreadyPresent {
+            // A consumed v16 backup name is neither a verified source nor
+            // authority to install an archive around a damaged v15 ledger.
+            let deadline = DispatchTime.now().uptimeNanoseconds + MigrationBackupWriter.workBudget
+            guard MigrationBackupValidation.canReuseOrdinaryV15Predecessor(backup, deadline: deadline)
+            else {
+                throw DatabaseError.migrationBackupFailed(path: backup.path,
+                    reason: "Existing pre-v16 backup is not a verified standalone v15 snapshot")
+            }
         }
         if label == "v15", outcome == .alreadyPresent {
             // Preservation of an existing name is not backup verification.
@@ -269,6 +280,12 @@ extension DatabaseManager {
             // Backup precedes introducing the new exact-attempt schema.
             try backupDatabaseBeforeMigrationIfPossible(label: "v15", on: db)
             try OrdinaryWireLedgerSchema.ensure(on: db)
+        case 16:
+            // Do not install the archive around missing or weakened v15
+            // owner fences, even when an old version stamp says v15.
+            try OrdinaryWireLedgerSchema.verify(on: db)
+            try backupDatabaseBeforeMigrationIfPossible(label: "v16", on: db)
+            try OrdinaryCompactionArchiveSchema.ensure(on: db)
         default:
             break
         }
@@ -308,6 +325,7 @@ extension DatabaseManager {
         try db.execute("DROP TABLE IF EXISTS session_routes")
         try db.execute("DROP TABLE IF EXISTS undo_stack")
         try db.execute("DROP TABLE IF EXISTS file_changes")
+        try OrdinaryCompactionArchiveSchema.dropForExplicitReset(on: db)
         try OrdinaryWireLedgerSchema.dropForExplicitReset(on: db)
         try db.execute("DROP TABLE IF EXISTS tool_calls")
         try db.execute("DROP TABLE IF EXISTS message_parts")

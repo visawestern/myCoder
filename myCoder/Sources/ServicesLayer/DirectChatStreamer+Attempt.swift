@@ -147,6 +147,7 @@ extension DirectChatStreamer {
                 throw DirectChatError.transport("No response from \(input.request.url?.absoluteString ?? "")")
             }
             observedStatus = http.statusCode
+            await input.ordinaryPhysical?.observeHTTPStatus(http.statusCode)
             box.markResponded(task: bytes.task)
             guard (200..<300).contains(http.statusCode) else {
                 var errorData = Data()

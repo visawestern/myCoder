@@ -124,6 +124,26 @@ package enum OrdinaryCompactionRecovery {
     /// Candidate for a separate owner-scoped metadata checkpoint only after
     /// an accepted POST. Never use it to overwrite original database history.
     /// The summary is inert historical data, not a human reply or grant.
+    package enum ArchiveStatus: Equatable, Sendable {
+        case notRequested, committed, unconfirmed
+    }
+
+    /// The active host holds the exact reservation between callbacks.
+    /// A failed reserve stops before summary; a failed accept must not cause
+    /// re-dispatch of an already physically accepted successor.
+    package struct JournalHooks: Sendable {
+        package let reserve: @MainActor @Sendable (Policy.Request, Scope, OrdinaryCompactionSummary.Command) async throws -> Void
+        package let accept: @MainActor @Sendable (Receipt, Policy.Prepared) async throws -> Void
+
+        package init(
+            reserve: @escaping @MainActor @Sendable (Policy.Request, Scope, OrdinaryCompactionSummary.Command) async throws -> Void,
+            accept: @escaping @MainActor @Sendable (Receipt, Policy.Prepared) async throws -> Void
+        ) {
+            self.reserve = reserve
+            self.accept = accept
+        }
+    }
+
     package struct Receipt: Equatable, Sendable {
         package let source: Scope
         package let successor: Scope
@@ -132,6 +152,19 @@ package enum OrdinaryCompactionRecovery {
         package let summaryText: String
         package let beforeWireBytes: Int
         package let afterWireBytes: Int
+        package let physicalAcceptance: OrdinaryCompactionPhysicalEvidence.Accepted
+        package let archiveStatus: ArchiveStatus
+
+        /// - Input: observed outcome of the separate durable checkpoint.
+        /// - Output: the same accepted physical receipt with factual archive status.
+        /// - What: never turn a completed physical POST into retry permission.
+        /// - Dependencies: Receipt, ArchiveStatus.
+        func withArchiveStatus(_ status: ArchiveStatus) -> Self {
+            .init(source: source, successor: successor, compactedGroupIDs: compactedGroupIDs,
+                  preservedGroupIDs: preservedGroupIDs, summaryText: summaryText,
+                  beforeWireBytes: beforeWireBytes, afterWireBytes: afterWireBytes,
+                  physicalAcceptance: physicalAcceptance, archiveStatus: status)
+        }
     }
 
     package enum HoldReason: Equatable, Sendable {
@@ -139,6 +172,7 @@ package enum OrdinaryCompactionRecovery {
         case policy(Policy.HoldReason)
         case summaryRequestOutsideBounds
         case compactionAlreadyAttempted
+        case journalReservationFailed
         case summaryFailed
         case summaryReceiptMismatch
         case summaryIncomplete
@@ -162,6 +196,13 @@ package enum OrdinaryCompactionRecovery {
         let command: RetryCommand
         let plan: Policy.Plan
         let summary: String
+        let prepared: Policy.Prepared
+        let summaryResponse: OrdinaryCompactionPhysicalEvidence.Response
+    }
+
+    private struct SummaryObserved {
+        let text: String
+        let response: OrdinaryCompactionPhysicalEvidence.Response
     }
 
     /// - Input: exact ordinary request/fence, shared one-attempt budget,
@@ -174,7 +215,8 @@ package enum OrdinaryCompactionRecovery {
         request: Policy.Request, source: Scope, budget: AttemptBudget,
         summaryLimits: OrdinaryCompactionSummary.Limits,
         currentScope: @escaping CurrentScope, advance: Advance,
-        summarize: @escaping SummaryDispatch, retry: RetryDispatch
+        summarize: @escaping SummaryDispatch, retry: RetryDispatch,
+        journal: JournalHooks? = nil
     ) async -> Outcome {
         guard source.mode == .normal, source.routeKind == .directOpenAICompatible else { return .notApplicable }
         guard !Task.isCancelled, !request.isCancelled else { return .cancelled }
@@ -191,8 +233,13 @@ package enum OrdinaryCompactionRecovery {
         guard let summaryCommand = OrdinaryCompactionSummary.command(source: source, plan: plan, limits: summaryLimits)
         else { return .held(.summaryRequestOutsideBounds) }
         guard budget.claim(source) else { return .held(.compactionAlreadyAttempted) }
+        if let journal {
+            do { try await journal.reserve(request, source, summaryCommand) }
+            catch { return Task.isCancelled ? .cancelled : .held(.journalReservationFailed) }
+        }
+        guard !Task.isCancelled, currentScope() == source else { return .held(.ownerChanged) }
         let summaryResult = await performSummary(summaryCommand, currentScope: currentScope, dispatch: summarize)
-        let summary: String
+        let summary: SummaryObserved
         switch summaryResult {
         case .success(let text): summary = text
         case .failure(let outcome): return outcome
@@ -205,7 +252,16 @@ package enum OrdinaryCompactionRecovery {
         case .success(let value): candidate = value
         case .failure(let outcome): return outcome
         }
-        return await performSuccessor(candidate, currentScope: currentScope, advance: advance, dispatch: retry)
+        let outcome = await performSuccessor(candidate, currentScope: currentScope, advance: advance, dispatch: retry)
+        guard let journal, case .successorAccepted(let receipt) = outcome else { return outcome }
+        do {
+            try await journal.accept(receipt, candidate.prepared)
+            return .successorAccepted(receipt.withArchiveStatus(.committed))
+        } catch {
+            // The provider already accepted this physical successor. A
+            // missing durable checkpoint is explicit, never another POST.
+            return .successorAccepted(receipt.withArchiveStatus(.unconfirmed))
+        }
     }
 
     private enum Step<Value> {
@@ -221,9 +277,9 @@ package enum OrdinaryCompactionRecovery {
     private static func performSummary(
         _ command: OrdinaryCompactionSummary.Command, currentScope: @escaping CurrentScope,
         dispatch: @escaping SummaryDispatch
-    ) async -> Step<String> {
+    ) async -> Step<SummaryObserved> {
         let permit = OrdinaryCompactionPostPermit(scope: command.source, expectedBody: command.expectedBody,
-                                                  currentScope: currentScope)
+            currentScope: currentScope, kind: .summary, commandID: command.commandID)
         defer { permit.revoke() }
         let summarizer = ConversationSummarizer(transport: { prompt in
             try await OrdinaryCompactionSummary.consume(prompt, command: command, permit: permit, dispatch: dispatch)
@@ -234,8 +290,9 @@ package enum OrdinaryCompactionRecovery {
             // Do NOT call summarize(messages:maxTokens:): it clips older rows.
             let raw = try await summarizer.ordinaryHostSummary(dataPrompt: command.dataPrompt)
             try permit.authorize()
-            guard permit.wasClaimed else { return .failure(.held(.summaryReceiptMismatch)) }
-            return .success(raw)
+            guard permit.wasClaimed, let response = permit.physicalResponse
+            else { return .failure(.held(.summaryReceiptMismatch)) }
+            return .success(.init(text: raw, response: response))
         } catch is CancellationError {
             return .failure(.cancelled)
         } catch {
@@ -259,8 +316,8 @@ package enum OrdinaryCompactionRecovery {
     /// - What: request no new tools/settings; verify strictly smaller wire
     ///   without claiming measured token fit or any physical send.
     /// - Dependencies: Policy and same-lineage Owner.
-    private static func prepareCandidate(source: Scope, plan: Policy.Plan, summary: String) -> Step<Candidate> {
-        guard let body = Policy.replacementBody(for: plan, summaryText: summary) else {
+    private static func prepareCandidate(source: Scope, plan: Policy.Plan, summary: SummaryObserved) -> Step<Candidate> {
+        guard let body = Policy.replacementBody(for: plan, summaryText: summary.text) else {
             return .failure(.held(.policy(.invalidOrOversizedSummary)))
         }
         let old = source.owner
@@ -268,7 +325,7 @@ package enum OrdinaryCompactionRecovery {
                          routeEpochID: old.routeEpochID, providerID: old.providerID, modelID: old.modelID)
         let destination = source.advancing(to: next)
         let prepared = Policy.Prepared(sourceOwner: old, newOwner: next, compactedGroupIDs: plan.compactedGroupIDs,
-            preservedGroupIDs: plan.preservedGroupIDs, summaryText: summary, encodedBody: body, compactionsUsed: 1)
+            preservedGroupIDs: plan.preservedGroupIDs, summaryText: summary.text, encodedBody: body, compactionsUsed: 1)
         // Candidate validation against the proposed identity is not admission.
         // The live CAS and physical post permit must still succeed below.
         let verdict = Policy.validatePrepared(prepared, against: plan, currentOwner: next)
@@ -278,7 +335,8 @@ package enum OrdinaryCompactionRecovery {
         case .retryWithUnverifiedTokenFit(let before, let after):
             let command = RetryCommand(source: source, successor: destination, expectedBody: body,
                                        beforeWireBytes: before, afterWireBytes: after)
-            return .success(Candidate(command: command, plan: plan, summary: summary))
+            return .success(Candidate(command: command, plan: plan, summary: summary.text,
+                                      prepared: prepared, summaryResponse: summary.response))
         }
     }
 
@@ -295,7 +353,7 @@ package enum OrdinaryCompactionRecovery {
         guard advance(command.source, command.successor), currentScope() == command.successor
         else { return .held(.successorNotAdmitted) }
         let permit = OrdinaryCompactionPostPermit(scope: command.successor, expectedBody: command.expectedBody,
-                                                  currentScope: currentScope)
+            currentScope: currentScope, kind: .successor, commandID: command.successor.owner.requestID)
         defer { permit.revoke() }
         do {
             try permit.authorize()
@@ -308,10 +366,14 @@ package enum OrdinaryCompactionRecovery {
             case .rejected: return .held(.successorRejected)
             case .failed: return .held(.successorFailed)
             case .accepted:
+                guard let successorResponse = permit.physicalResponse,
+                      let physical = OrdinaryCompactionPhysicalEvidence.acceptedAfterVerifiedResponses(
+                          summary: candidate.summaryResponse, successor: successorResponse, summaryText: candidate.summary)
+                else { return .held(.retryReceiptMismatch) }
                 return .successorAccepted(.init(source: command.source, successor: command.successor,
                     compactedGroupIDs: candidate.plan.compactedGroupIDs, preservedGroupIDs: candidate.plan.preservedGroupIDs,
                     summaryText: candidate.summary, beforeWireBytes: command.beforeWireBytes,
-                    afterWireBytes: command.afterWireBytes))
+                    afterWireBytes: command.afterWireBytes, physicalAcceptance: physical, archiveStatus: .notRequested))
             }
         } catch is CancellationError {
             return .cancelled
@@ -322,63 +384,4 @@ package enum OrdinaryCompactionRecovery {
             return .held(.successorFailed)
         }
     }
-}
-
-/// An exact one-POST admission capability supplied only to the host transport
-/// adapter. It is not a file-tool permission, provider request or receipt.
-@MainActor
-package final class OrdinaryCompactionPostPermit {
-    package enum PermitFailure: Error, Equatable {
-        case revoked
-        case staleOwner
-        case changedBody
-        case alreadyClaimed
-    }
-
-    private let scope: OrdinaryCompactionRecovery.Scope
-    private let expectedBody: Data
-    private let currentScope: OrdinaryCompactionRecovery.CurrentScope
-    private var revoked = false
-    package private(set) var wasClaimed = false
-
-    init(scope: OrdinaryCompactionRecovery.Scope, expectedBody: Data,
-         currentScope: @escaping OrdinaryCompactionRecovery.CurrentScope) {
-        self.scope = scope
-        self.expectedBody = expectedBody
-        self.currentScope = currentScope
-    }
-
-    /// - Input: none; consult exact live host scope and task cancellation.
-    /// - Output: admission check only (repeatable during quota waits), or a throw.
-    /// - What: revoke on stale scope; this is not a physical post claim.
-    /// - Dependencies: MainActor scope and Task cancellation.
-    package func authorize() throws {
-        try Task.checkCancellation()
-        guard !revoked else { throw PermitFailure.revoked }
-        guard currentScope() == scope else {
-            revoked = true
-            throw PermitFailure.staleOwner
-        }
-    }
-
-    /// - Input: actual encoded body about to be physically posted.
-    /// - Output: a one-time claim, or throw without posting.
-    /// - What: validate after all waits and routing; any mismatched body revokes.
-    ///   Call immediately before the actual transport network invocation.
-    /// - Dependencies: exact bytes, authorize and MainActor serialized state.
-    package func claim(actualBody: Data) throws {
-        try authorize()
-        guard !wasClaimed else { throw PermitFailure.alreadyClaimed }
-        guard actualBody == expectedBody else {
-            revoked = true
-            throw PermitFailure.changedBody
-        }
-        wasClaimed = true
-    }
-
-    /// - Input: none.
-    /// - Output: no further authorization or claim.
-    /// - What: revoke after completion/failure/cancellation so a late callback cannot post.
-    /// - Dependencies: MainActor state.
-    func revoke() { revoked = true }
 }

@@ -87,18 +87,33 @@ extension DatabaseManager {
             throw OrdinaryStoredHistoryReadError.storageChanged
         }
 
-        var entries: [OrdinaryStoredHistoryEntry] = []
+        var snapshot: OrdinaryStoredHistorySnapshot?
+        try connection.transaction(.deferred) {
+            snapshot = try readOrdinaryStoredHistoryInTransaction(connection, owner: owner,
+                expectedStorage: expectedStorage, includeOrdinaryWireLedger: includeOrdinaryWireLedger)
+        }
+        try requireOrdinaryStorage(expectedStorage, on: connection)
+        guard let snapshot else { throw OrdinaryStoredHistoryReadError.invalidRecord }
+        return snapshot
+    }
+
+    /// - Input: Existing exact SQLite transaction, saved owner and prepared stamp.
+    /// - Output: Complete owner-scoped raw rows and optional typed ledger evidence.
+    /// - What: Reuse one coherent SQL snapshot inside archive reservation CAS without nested transactions.
+    /// - Dependencies: OrdinaryStoredHistorySQL, readOrdinaryWireEvidence, requireOrdinaryStorage.
+    func readOrdinaryStoredHistoryInTransaction(
+        _ connection: Connection, owner: OrdinaryStoredHistoryOwner,
+        expectedStorage: LocalCommandStorageStamp, includeOrdinaryWireLedger: Bool
+    ) throws -> OrdinaryStoredHistorySnapshot {
+        try requireOrdinaryStorage(expectedStorage, on: connection)
+        try OrdinaryStoredHistorySQL.requireOwner(owner, on: connection)
+        let entries = try OrdinaryStoredHistorySQL.readEntries(owner, on: connection)
         var evidence: [OrdinaryRecordedWireLedger] = []
         var rejected: [OrdinaryRejectedWireLedger] = []
-        try connection.transaction(.deferred) {
-            try requireOrdinaryStorage(expectedStorage, on: connection)
-            try OrdinaryStoredHistorySQL.requireOwner(owner, on: connection)
-            entries = try OrdinaryStoredHistorySQL.readEntries(owner, on: connection)
-            if includeOrdinaryWireLedger {
-                let read = try readOrdinaryWireEvidence(connection, owner: owner, entries: entries)
-                evidence = read.valid
-                rejected = read.rejected
-            }
+        if includeOrdinaryWireLedger {
+            let read = try readOrdinaryWireEvidence(connection, owner: owner, entries: entries)
+            evidence = read.valid
+            rejected = read.rejected
         }
         try requireOrdinaryStorage(expectedStorage, on: connection)
         return .init(owner: owner, storage: expectedStorage, entries: entries,

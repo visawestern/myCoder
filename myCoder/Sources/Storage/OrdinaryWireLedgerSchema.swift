@@ -149,6 +149,24 @@ enum OrdinaryWireLedgerSchema {
             """))
     }
 
+    /// - Input: Exact immutable v15 DDL literals.
+    /// - Output: A scalar read-only SQL query: 1 only for the exact v15 wire schema and empty permit.
+    /// - What: Reuse the authoritative definitions when validating a pre-v16 backup on its no-follow C connection.
+    /// - Dependencies: expectedDefinitions and SQLite BINARY comparison; no untrusted input.
+    static func verifiedBackupSchemaSQL() throws -> String {
+        let statements = try expectedDefinitions()
+        let literal: (String) -> String = { "'" + $0.replacingOccurrences(of: "'", with: "''") + "'" }
+        let clauses = zip(objects, statements).map { object, sql in
+            "(name=\(literal(object.name)) COLLATE BINARY AND type=\(literal(object.type)) COLLATE BINARY"
+                + " AND tbl_name=\(literal(object.owner)) COLLATE BINARY AND sql=\(literal(sql)) COLLATE BINARY)"
+        }.joined(separator: " OR ")
+        return """
+            SELECT CASE WHEN (SELECT COUNT(*) FROM main.sqlite_schema WHERE name GLOB 'ordinary_wire_*')=\(objects.count)
+              AND (SELECT COUNT(*) FROM main.sqlite_schema WHERE \(clauses))=\(objects.count)
+              AND NOT EXISTS(SELECT 1 FROM main.ordinary_wire_write_permit LIMIT 1) THEN 1 ELSE 0 END
+            """
+    }
+
     /// - Input: SQLite connection.
     /// - Output: Fixed exact schema metadata rows.
     /// - What: Inspect only the nine supported table/index/trigger names.

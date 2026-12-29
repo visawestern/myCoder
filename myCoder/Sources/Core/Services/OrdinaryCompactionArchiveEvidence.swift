@@ -161,6 +161,17 @@ package enum OrdinaryCompactionArchiveEvidence {
         return value
     }
 
+    /// - Input: Actual canonical retained assistant history frame.
+    /// - Output: SHA256 of the exact normalized summary text, or nil.
+    /// - What: Storage revalidation binds the retained text to its previously verified physical response.
+    /// - Dependencies: verifiedFrame, fixed host label, JSONValue and SHA256.
+    package static func verifiedFrameSummaryDigest(frame: Data) -> Data? {
+        guard let value = verifiedFrame(frame), let text = value["content"]?.stringValue,
+              let raw = JSONValue.parsedIfJSON(Data(text.dropFirst(label.count).utf8)),
+              let summary = raw["summary"]?.stringValue else { return nil }
+        return digest(Data(summary.utf8))
+    }
+
     /// - Input: opaque source or frame bytes.
     /// - Output: SHA256 identity bytes.
     /// - What: hash evidence without retaining the source content as metadata.
