@@ -205,18 +205,18 @@ extension ChatPanelView {
         }
         let transport = summaryTransport(for: route, sessionID: chat)
         let budget = ConversationCompactionLogic.summaryTranscriptTokenBudget(contextWindowTokens: selectedContextLimit)
-        let prompt = ConversationCompactionLogic.summaryPrompt(messages: history, maxTokens: budget)
         isCompacting = true
         Task { @MainActor in
             defer { isCompacting = false }
-            do {
-                let text = try await transport(prompt).trimmingCharacters(in: .whitespacesAndNewlines)
-                guard presentsCommandResult(for: owner) else { return }
-                guard !text.isEmpty else { throw ConversationSummarizerError.emptySummary }
-                messageStore.append(Message(role: .assistant, content: text, isFinished: true), to: chat)
-            } catch {
-                guard presentsCommandResult(for: owner) else { return }
-                appState.shellActionNotice = SecretRedactor.redact(error.localizedDescription)
+            let outcome = await ConversationCommandExecution.summarize(
+                history: history, maxTokens: budget, transport: transport,
+                ownerIsCurrent: { self.presentsCommandResult(for: owner) },
+                append: { self.messageStore.append($0, to: chat) })
+            guard presentsCommandResult(for: owner) else { return }
+            switch outcome {
+            case .summarized, .cancelled: break
+            case .emptyHistory: appState.shellActionNotice = CommandActionCopy.empty.text(ru)
+            case .failed(let message): appState.shellActionNotice = message
             }
         }
     }

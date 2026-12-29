@@ -13,11 +13,8 @@ extension ChatPanelView {
     /// - What: Routes that send the local feed as history can be compacted; server- managed routes (mimo serve, opencode serve, web, ACP) keep their own history, so replacing it locally would be a lie. Per-role routing (M1) always composes each node's input from the LOCAL feed, so it compacts.
     /// - Dependencies: `SendRoute`
     package func supportsLocalHistoryCompaction(_ route: SendRoute) -> Bool {
-        if appState.modelRoutingConfiguration.mode == .perRole { return true }
-        switch route {
-        case .openAICompatible: return true
-        default: return false
-        }
+        ConversationCommandExecution.supportsLocalHistory(
+            route: route, perRole: appState.modelRoutingConfiguration.mode == .perRole)
     }
 
     /// Context window of the selected model: the provider metadata when it
@@ -117,55 +114,16 @@ extension ChatPanelView {
         isCompacting = true
         defer { isCompacting = false }
 
-        let beforeTokens = ContextBudgetLogic.usedTokens(messages: history)
-        let summarizer = ConversationSummarizer(transport: summaryTransport(for: route, sessionID: targetSessionID))
-        do {
-            // The summary request goes to the model that will continue the
-            // chat, so the transcript must fit into ITS window. The budget
-            // scales with that window: a 1M-token model must see the whole
-            // chat instead of the newest 48k characters (owner report
-            // 2026-12-03).
-            let transcriptBudget = ConversationCompactionLogic.summaryTranscriptTokenBudget(
-                contextWindowTokens: selectedContextLimit
-            )
-            let selection = ConversationCompactionLogic.transcriptSelection(
-                messages: history,
-                maxTokens: transcriptBudget
-            )
-            let summary = try await summarizer.summarize(
-                messages: history,
-                maxTokens: transcriptBudget
-            )
-            // The user may have stopped the compaction while the summary was
-            // being produced: nothing may be appended then.
-            try Task.checkCancellation()
-            let summaryMessage = ConversationCompactionLogic.summaryMessage(summary: summary)
-            let afterTokens = ContextUsageLogic.estimateTokens(summary)
-            let coverage = selection.omittedCount == 0
-                ? "\(selection.includedCount) messages summarized"
-                : "\(selection.includedCount) of \(history.count) messages summarized "
-                    + "(\(selection.omittedCount) older messages were outside the summarizer budget)"
-            let note = Message(
-                role: .assistant,
-                content: "Context compacted (\(reason)): \(coverage), ~\(ContextUsageLogic.formatTokens(beforeTokens)) → ~\(ContextUsageLogic.formatTokens(afterTokens)) tokens. The full chat stays visible; the model now continues from the summary.",
-                isFinished: true
-            )
-            // The two writes share a single owner gate and this non-suspending main-actor turn.
-            guard manualOwnerIsCurrent?() != false else { return .cancelled }
-            messageStore.append(summaryMessage, to: targetSessionID)
-            messageStore.append(note, to: targetSessionID)
-            return .compacted(
-                summaryMessageID: summaryMessage.id,
-                noticeMessageID: note.id,
-                beforeTokens: beforeTokens,
-                afterTokens: afterTokens
-            )
-        } catch is CancellationError {
-            // The history is untouched: the summary was never appended.
-            return .cancelled
-        } catch {
-            return .failed(error.localizedDescription)
-        }
+        let transport = summaryTransport(for: route, sessionID: targetSessionID)
+        // The summary goes to the model that continues this chat. Scale to
+        // ITS token window so a 1M-token model is not limited to 48k characters.
+        let transcriptBudget = ConversationCompactionLogic.summaryTranscriptTokenBudget(
+            contextWindowTokens: selectedContextLimit
+        )
+        return await ConversationCommandExecution.compact(
+            history: history, reason: reason, maxTokens: transcriptBudget, transport: transport,
+            ownerIsCurrent: { manualOwnerIsCurrent?() != false },
+            append: { self.messageStore.append($0, to: targetSessionID) })
     }
 
     /// Manual compaction (`/compact`): the outcome is reported in the chat.
