@@ -13,6 +13,11 @@ struct DatabaseStartupReadReceiptTests {
         let manager = DatabaseManager(preparingAt: scratch.appendingPathComponent("fixture.sqlite"))
         try DatabaseStartupReadVerification.verify(try #require(manager.db), schemaVersion: DatabaseManager.schemaVersion)
         let first = try #require(manager.startupReadReceipt)
+        let firstVisit = first.guidanceVisitIdentity
+        let reread = try #require(manager.startupReadReceipt)
+        #expect(reread == first)
+        #expect(reread.guidanceVisitIdentity == firstVisit)
+        #expect(firstVisit.uuidString == first.ordinaryWriterEpoch)
 
         // Publishing even the same handle through the fixture hook is not proof.
         manager.db = manager.db
@@ -23,7 +28,12 @@ struct DatabaseStartupReadReceiptTests {
         manager.reopenAfterReset()
         let second = try #require(manager.startupReadReceipt)
         #expect(second != first)
+        #expect(second.guidanceVisitIdentity != firstVisit)
+        #expect(second.guidanceVisitIdentity.uuidString == second.ordinaryWriterEpoch)
+        #expect(manager.startupReadReceipt?.guidanceVisitIdentity == second.guidanceVisitIdentity)
+        #expect(first.guidanceVisitIdentity == firstVisit)
         manager.disconnectForReset()
+        #expect(manager.startupReadReceipt == nil)
     }
 
     @Test("An open file can read messages but cannot attest a partially prepared schema")

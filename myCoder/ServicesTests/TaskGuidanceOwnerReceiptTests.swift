@@ -240,6 +240,77 @@ struct TaskGuidanceOwnerReceiptTests {
         #expect(successor.ordinaryWireAttemptID != bound.attemptID)
     }
 
+    @Test("Actual bounded latest-human observation is the same provisional receipt as the raw snapshot",
+          arguments: [false, true])
+    func boundedAuthoredEquivalent(standalone: Bool) async throws {
+        let f = try Fixture(standalone: standalone)
+        let scope = try f.scope()
+        try f.db.insertMessage(id: "older-human", sessionId: f.stored.sessionID, role: "user", content: "Older")
+        try f.db.insertMessage(id: "older-answer", sessionId: f.stored.sessionID, role: "assistant", content: "Answer")
+        try f.appendUser()
+        let sync = try f.db.readTaskGuidanceLatestHuman(owner: f.stored, expectedStorage: f.stamp,
+            userID: f.userID, rawAuthoredText: f.prompt)
+        let observed = try await f.bridge.prepareTaskGuidanceLatestHuman(owner: f.stored, expectedStorage: f.stamp,
+            userID: f.userID, rawAuthoredText: f.prompt)
+        let full = try f.snapshot()
+        try #require(full.entries.count == 3)
+        #expect(!observed.record.isFinished && observed.parts.count == 1)
+        #expect(observed.rowID == sync.rowID && observed.createdAtSeconds == sync.createdAtSeconds)
+        for origin in [Gate.Origin.human, .queuedHuman] {
+            let pending = try #require(Gate.capture(scope: scope, origin: origin, userID: f.userID, prompt: f.prompt))
+            let oldStyle = try #require(Gate.observePersistedHuman(pending, scope: scope, snapshot: full))
+            let localStyle = try #require(Gate.observePersistedHuman(pending, scope: scope, observation: observed))
+            #expect(localStyle == oldStyle)
+            #expect(Gate.observePersistedHuman(pending, scope: scope, observation: sync) == localStyle)
+        }
+        #expect(f.phases.turn(for: f.stored.sessionID) == nil)
+    }
+
+    @Test("Bounded authored receipt refuses changed scope, genuine foreign rows, edits and replaced display identity")
+    func boundedAuthoredAttribution() throws {
+        let f = try Fixture()
+        let scope = try f.scope()
+        let pending = try #require(Gate.capture(scope: scope, origin: .human, userID: f.userID, prompt: f.prompt))
+        try f.appendUser()
+        let first = try f.db.readTaskGuidanceLatestHuman(owner: f.stored, expectedStorage: f.stamp,
+            userID: f.userID, rawAuthoredText: f.prompt)
+        let original = try #require(Gate.observePersistedHuman(pending, scope: scope, observation: first))
+        let changedVisit = try f.scope(backendChat: f.backendChat + 2)
+        #expect(Gate.observePersistedHuman(pending, scope: changedVisit, observation: first) == nil)
+        let foreign = try Fixture()
+        try foreign.appendUser()
+        let foreignRow = try foreign.db.readTaskGuidanceLatestHuman(owner: foreign.stored, expectedStorage: foreign.stamp,
+            userID: foreign.userID, rawAuthoredText: foreign.prompt)
+        #expect(foreignRow.owner == first.owner && foreignRow.storage != first.storage)
+        #expect(Gate.observePersistedHuman(pending, scope: scope, observation: foreignRow) == nil)
+        let sql = try #require(f.db.db)
+        let edited = "Implement a Swift API é"
+        try sql.run("UPDATE messages SET content=? WHERE id=?", edited, f.userID)
+        try sql.run("UPDATE message_parts SET content=? WHERE message_id=?", edited, f.userID)
+        let editedRow = try f.db.readTaskGuidanceLatestHuman(owner: f.stored, expectedStorage: f.stamp,
+            userID: f.userID, rawAuthoredText: edited)
+        #expect(Gate.observePersistedHuman(pending, scope: scope, observation: editedRow) == nil)
+        try sql.run("UPDATE messages SET content=? WHERE id=?", f.prompt, f.userID)
+        try f.db.deleteMessageParts(messageId: f.userID)
+        try f.db.insertMessagePart(id: "replacement-bounded-display", messageId: f.userID,
+            type: "text", content: f.prompt, sequenceOrder: 0)
+        let replacement = try f.db.readTaskGuidanceLatestHuman(owner: f.stored, expectedStorage: f.stamp,
+            userID: f.userID, rawAuthoredText: f.prompt)
+        let replacementReceipt = try #require(Gate.observePersistedHuman(pending, scope: scope, observation: replacement))
+        #expect(replacement.rowID == first.rowID && replacementReceipt != original)
+        // Only a later independently admitted live shell may bind the
+        // actual provisional observation; its old text part is not revived.
+        let turn = f.phases.begin(sessionID: f.stored.sessionID, assistantID: f.assistantID)
+        try f.appendShell()
+        #expect(throws: OrdinaryStoredHistoryReadError.invalidRecord) {
+            _ = try f.db.readTaskGuidanceLatestHuman(owner: f.stored, expectedStorage: f.stamp,
+                userID: f.userID, rawAuthoredText: f.prompt)
+        }
+        let afterShell = try f.snapshot()
+        #expect(Gate.bind(original, scope: scope, snapshot: afterShell, turn: turn, phases: f.phases) == nil)
+        #expect(Gate.bind(replacementReceipt, scope: scope, snapshot: afterShell, turn: turn, phases: f.phases) != nil)
+    }
+
     @Test("Assistant/system attribution and edited raw human or trailing replacement cannot bind or retain")
     func rawRowAttribution() throws {
         let f = try Fixture()

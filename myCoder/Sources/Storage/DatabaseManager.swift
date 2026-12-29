@@ -10,6 +10,10 @@ package struct DatabaseStartupReadReceipt: Equatable, Sendable {
     fileprivate init() { generation = UUID() }
 
     var ordinaryWriterEpoch: String { generation.uuidString }
+
+    /// Opaque exact prepared-connection visit for guidance ownership comparisons.
+    /// It neither creates a new generation nor authorizes any database operation.
+    package var guidanceVisitIdentity: UUID { generation }
 }
 
 /// Централизованный менеджер SQLite базы данных для MiMo

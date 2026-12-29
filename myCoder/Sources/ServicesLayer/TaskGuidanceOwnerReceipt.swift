@@ -217,8 +217,12 @@ package enum TaskGuidanceOwnerReceipt {
         let createdAtSeconds: Int64
 
         init(entry: OrdinaryStoredHistoryEntry) {
-            rowID = entry.rowID
-            createdAtSeconds = entry.createdAtSeconds
+            self.init(rowID: entry.rowID, createdAtSeconds: entry.createdAtSeconds)
+        }
+
+        init(rowID: Int64, createdAtSeconds: Int64) {
+            self.rowID = rowID
+            self.createdAtSeconds = createdAtSeconds
         }
     }
 
@@ -251,6 +255,30 @@ package enum TaskGuidanceOwnerReceipt {
               let human = latestOwnedHuman(pending, snapshot: snapshot),
               human.row == RowIdentity(entry: last) else { return nil }
         return .init(pending: pending, row: human)
+    }
+
+    /// - Input: same pending capture, actual scoped latest-human Storage observation.
+    /// - Output: the same provisional authored receipt as a compatible full snapshot, or nil.
+    /// - What: use the bounded one-human read, never manufacture a full-history snapshot,
+    ///   a turn nonce, permission or a new human identity. The host rechecks freshness.
+    /// - Dependencies: TaskGuidanceStoredHumanObservation, exact prompt digest and display part.
+    package static func observePersistedHuman(_ pending: Pending, scope current: Scope,
+                                              observation: TaskGuidanceStoredHumanObservation) -> AuthoredObservation? {
+        let record = observation.record
+        guard pending.scope == current,
+              observation.owner == current.storedOwner, observation.storage == current.storage,
+              observation.rowID > 0, record.role == "user",
+              Data(record.sessionId.utf8) == current.owner.sessionID,
+              Data(record.id.utf8) == pending.human.rowID,
+              digest(record.content) == pending.human.promptSHA256,
+              record.reasoning == nil, record.modelId == nil, record.providerId == nil,
+              record.promptTokens == nil, record.completionTokens == nil, record.costUsd == nil,
+              !MessageMetadataCodec.decode(record.metadata).wasInterrupted,
+              exactTextDisplay(record: record, parts: observation.parts, allowEmpty: false),
+              let part = observation.parts.first else { return nil }
+        let identity = AuthoredRowIdentity(row: .init(rowID: observation.rowID,
+            createdAtSeconds: observation.createdAtSeconds), textPartID: Data(part.id.utf8))
+        return .init(pending: pending, row: identity)
     }
 
     /// - Input: unchanged provisional authored row, actual stored human/shell and already-admitted host turn.
@@ -286,7 +314,8 @@ package enum TaskGuidanceOwnerReceipt {
         guard snapshot.owner == pending.scope.storedOwner,
               snapshot.storage == pending.scope.storage,
               let row = snapshot.entries.last(where: { $0.record.role == "user" }),
-              row.record.reasoning?.isEmpty != false, exactTextDisplay(row),
+              row.record.reasoning?.isEmpty != false,
+              exactTextDisplay(record: row.record, parts: row.parts, allowEmpty: true),
               row.record.promptTokens == nil, row.record.completionTokens == nil, row.record.costUsd == nil,
               !MessageMetadataCodec.decode(row.record.metadata).wasInterrupted,
               Data(row.record.sessionId.utf8) == pending.scope.owner.sessionID,
@@ -296,17 +325,18 @@ package enum TaskGuidanceOwnerReceipt {
         return .init(row: .init(entry: row), textPartID: row.parts.first.map { Data($0.id.utf8) })
     }
 
-    /// - Input: raw authored row and its persisted display parts.
-    /// - Output: no part or the one exact duplicate display text, never unknown material.
+    /// - Input: raw authored row, its persisted display parts and legacy empty-part allowance.
+    /// - Output: optional legacy empty part or the exact duplicate text display, never unknown material.
     /// - What: genuine early user rows may have isFinished=false; that UI flag is not
-    ///   authorship. This matches the actual text-only MessagePartsBuilder shape.
+    ///   authorship. The actual bounded reader requires the one text-only builder part.
     /// - Dependencies: MessagePartsBuilder, DatabaseBridge part representation.
-    private static func exactTextDisplay(_ row: OrdinaryStoredHistoryEntry) -> Bool {
-        if row.parts.isEmpty { return true }
-        guard row.parts.count == 1, let part = row.parts.first,
-              part.messageId.utf8.elementsEqual(row.record.id.utf8),
+    private static func exactTextDisplay(record: MessageRecord, parts: [MessagePartRecord],
+                                         allowEmpty: Bool) -> Bool {
+        if parts.isEmpty { return allowEmpty }
+        guard parts.count == 1, let part = parts.first,
+              part.messageId.utf8.elementsEqual(record.id.utf8),
               part.type == "text", part.sequenceOrder == 0, let text = part.content,
-              text.utf8.elementsEqual(row.record.content.utf8),
+              text.utf8.elementsEqual(record.content.utf8),
               part.toolName == nil, part.toolArgs == nil, part.toolResult == nil, part.toolCallId == nil
         else { return false }
         return true
