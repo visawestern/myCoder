@@ -52,9 +52,11 @@ package struct ZeroInsetTextField: NSViewRepresentable {
 
     /// - Input: NSView и контекст.
     /// - Output: нет.
-    /// - What: синхронизирует onSubmit и обновляет поле/текст-вью, применяя фокус.
+    /// - What: обновляет текущий binding и onSubmit перед синхронизацией поля и фокуса.
     /// - Dependencies: `syncSingleLineField`, `syncTextView`, `applyFocusIfRequested`.
     package func updateNSView(_ nsView: NSView, context: Context) {
+        // A retained native editor must use its latest visit/hydration binding.
+        context.coordinator.text = $text
         context.coordinator.onSubmit = onSubmit
 
         if multiline, let scrollView = nsView as? NSScrollView,

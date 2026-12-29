@@ -22,6 +22,10 @@ extension ChatPanelView {
     /// - Dependencies: `ChatDraftWriter`, `ChatDraftPayload`, the current session.
     package func loadDraft(for sessionID: String?) {
         parkQueuedEditIfLeaving(for: sessionID)
+        // A same-chat refresh also retires the preceding editor binding.
+        if WorkspaceSceneSelectionScope.sameBytes(draftComposerSessionID, sessionID) {
+            draftEditorEpoch = UUID()
+        }
         assignDraftComposer(to: sessionID)
         guard let sessionID, !sessionID.isEmpty else {
             pendingDraftHydration = nil
@@ -114,8 +118,8 @@ extension ChatPanelView {
 
     /// - Input: the actual mounted text editor and its exact scene/feed visit.
     /// - Output: normal text binding; a genuine current text edit establishes a new local baseline.
-    /// - What: delayed callbacks, programmatic restoration and generic save notifications
-    ///   cannot unlock unresolved hydration; ordinary typing is not blocked.
+    /// - What: delayed editor callbacks cannot replace a newer read or an old storage stamp.
+    ///   Ordinary resolved typing avoids ownership work; unprepared storage remains command-denied.
     /// - Dependencies: commandPresentationOwner and the native composer text binding.
     var draftTextEditingBinding: Binding<String> {
         let chat = messageStore.currentSessionID
@@ -123,19 +127,43 @@ extension ChatPanelView {
         let feedVisit = messageStore.partsHydrationVisitID
         let bridge = ObjectIdentifier(appState.databaseBridge)
         let attachment = workspacePanelVisibility?.livePresentationID
+        let epoch = draftEditorEpoch
+        let hydration = unresolvedDraftHydration
         return Binding(get: { messageText }, set: { text in
-            if unresolvedDraftHydration != nil {
-                guard WorkspaceSceneSelectionScope.sameBytes(chat, messageStore.currentSessionID),
-                      WorkspaceSceneSelectionScope.sameBytes(chat, draftComposerSessionID),
-                      appState.workspaceSceneBackendVisit == visit,
-                      messageStore.partsHydrationVisitID == feedVisit,
-                      ObjectIdentifier(appState.databaseBridge) == bridge,
-                      workspacePanelVisibility?.livePresentationID == attachment else { return }
+            // The read epoch survives successful hydration. An old native
+            // closure must not regain authority when the pending read clears.
+            guard draftEditorEpoch == epoch, !isRestoringDraft,
+                  WorkspaceSceneSelectionScope.sameBytes(chat, messageStore.currentSessionID),
+                  appState.workspaceSceneBackendVisit == visit,
+                  messageStore.partsHydrationVisitID == feedVisit,
+                  ObjectIdentifier(appState.databaseBridge) == bridge,
+                  workspacePanelVisibility?.livePresentationID == attachment else { return }
+            guard let unresolved = unresolvedDraftHydration else {
+                messageText = text
+                return
             }
-            let changed = !WorkspaceSceneSelectionScope.sameBytes(messageText, text)
+            // A preselected ordinary chat may mount before its draft owner
+            // has been initialized. Preserve its existing resolved typing;
+            // only unresolved hydration needs the exact draft-owner match.
+            guard hydration == unresolved,
+                  WorkspaceSceneSelectionScope.sameBytes(chat, draftComposerSessionID),
+                  !WorkspaceSceneSelectionScope.sameBytes(messageText, text) else { return }
+            // Without a prepared receipt the editor can still retain its own
+            // local input, but cannot reopen external command admission.
+            guard let storage = unresolved.storage else {
+                messageText = text
+                return
+            }
+            // Only changed input during unresolved hydration performs this
+            // check. Reuse the current owner stamp where available, without
+            // querying SQLite during view construction or resolved typing.
+            let owner = commandPresentationOwner()
+            let currentStorage = owner?.storage ?? appState.databaseBridge.db
+                .localCommandStorageStamp(expectedGeneration: storage.generation)
+            guard currentStorage == storage else { return }
             messageText = text
-            guard changed, !isRestoringDraft, unresolvedDraftHydration != nil,
-                  let owner = commandPresentationOwner(),
+            guard draftEditorEpoch == epoch, unresolvedDraftHydration == unresolved,
+                  let owner, owner.storage == storage,
                   WorkspaceSceneSelectionScope.sameBytes(chat, owner.scope.chatID),
                   WorkspaceSceneSelectionScope.sameBytes(chat, draftComposerSessionID),
                   owner.backendVisit == visit, owner.feedVisitID == feedVisit,
@@ -152,6 +180,7 @@ extension ChatPanelView {
     /// - Dependencies: the composers' draft owner, text and attachments.
     private func assignDraftComposer(to sessionID: String?) {
         guard !WorkspaceSceneSelectionScope.sameBytes(draftComposerSessionID, sessionID) else { return }
+        draftEditorEpoch = UUID()
         isRestoringDraft = true
         draftComposerSessionID = sessionID
         hydratedDraft = ChatDraftWriter.Snapshot()

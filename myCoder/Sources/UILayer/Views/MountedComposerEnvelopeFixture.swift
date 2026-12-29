@@ -12,6 +12,7 @@ package enum MountedComposerEnvelopeFixture {
     package struct Receipt {
         package let denied: [String: Bool]
         package let completedTaskAllowed: Bool
+        package let initialResolvedTypingAllowed: Bool
         package let before: MountedLocalComposerFixture.Draft
         package let afterRejected: MountedLocalComposerFixture.Draft
         package let afterAccepted: MountedLocalComposerFixture.Draft
@@ -21,6 +22,7 @@ package enum MountedComposerEnvelopeFixture {
     package struct PendingHydration {
         package let deniedWhileReading: Bool
         package let staleCompletionPreserved: Bool
+        package let staleSameVisitEditorDenied: Bool
         package let expectedFileNames: [String]
         package let expectedImagePayloads: [String]
         package let finish: @MainActor () async -> HydrationResult?
@@ -30,9 +32,12 @@ package enum MountedComposerEnvelopeFixture {
         package let restored: MountedLocalComposerFixture.Draft
         package let afterInsertion: MountedLocalComposerFixture.Draft
         package let staleReadDenied: Bool
+        package let staleResolvedEditorDenied: Bool
         package let failedReadDenied: Bool
         package let attachmentsOnlyRetained: Bool
         package let explicitEditorUnlocked: Bool
+        package let resolvedEditorTypingRetained: Bool
+        package let staleStorageEditorDenied: Bool
     }
 
     /// - Input: the caller's matching installed synthetic composer and exact in-memory owner.
@@ -61,6 +66,21 @@ package enum MountedComposerEnvelopeFixture {
         let before = MountedLocalComposerFixture.Draft(panel: panel)
         let valid = envelope(owner)
         let note = notification(valid, environment: state.environment)
+        // A preselected normal panel can mount with its feed already set,
+        // before the draft owner is assigned. Ordinary text input must still
+        // work, but external command admission remains owner-denied.
+        panel.draftComposerSessionID = nil
+        let initialBinding = panel.draftTextEditingBinding
+        initialBinding.wrappedValue = "Initial resolved synthetic editor input"
+        let initiallyEdited = MountedLocalComposerFixture.Draft(panel: panel)
+        let initialResolvedTypingAllowed = panel.draftComposerSessionID == nil
+            && panel.pendingDraftHydration == nil && panel.unresolvedDraftHydration == nil
+            && initiallyEdited.text == "Initial resolved synthetic editor input"
+            && initiallyEdited.fileIDs == before.fileIDs && initiallyEdited.fileNames == before.fileNames
+            && initiallyEdited.imageIDs == before.imageIDs && initiallyEdited.imagePayloads == before.imagePayloads
+            && panel.verifiedComposerCommandRequest(from: note) == nil
+        panel.draftComposerSessionID = sessionID
+        panel.messageText = before.text
         guard var denied = foreignDenials(panel, owner: owner, state: state, bridge: bridge,
                                          defaults: defaults, namespace: namespace),
               let busy = busyDenials(panel, note: note, state: state, sessionID: sessionID, before: before),
@@ -84,7 +104,7 @@ package enum MountedComposerEnvelopeFixture {
         let afterAccepted = MountedLocalComposerFixture.Draft(panel: panel)
         guard let hydration = beginHydration(panel, note: currentNote, bridge: bridge, sessionID: sessionID) else { return nil }
         return Receipt(denied: denied, completedTaskAllowed: completedTaskAllowed,
-                       before: before, afterRejected: afterRejected,
+                       initialResolvedTypingAllowed: initialResolvedTypingAllowed, before: before, afterRejected: afterRejected,
                        afterAccepted: afterAccepted, pendingHydration: hydration)
     }
 
@@ -108,13 +128,21 @@ package enum MountedComposerEnvelopeFixture {
         panel.draftComposerSessionID = nil
         panel.loadDraft(for: sessionID)
         guard let first = panel.pendingDraftHydration else { return nil }
+        let firstBinding = panel.draftTextEditingBinding
         let placeholder = MountedLocalComposerFixture.Draft(panel: panel)
         let envelopeDenied = panel.verifiedComposerCommandRequest(from: note) == nil
         panel.receiveCommand(.draft("/explain "))
         let denied = envelopeDenied && placeholder.text.isEmpty && placeholder.fileIDs.isEmpty
             && placeholder.imageIDs.isEmpty && MountedLocalComposerFixture.Draft(panel: panel) == placeholder
         panel.loadDraft(for: sessionID)
-        guard let successor = panel.pendingDraftHydration, successor != first else { return nil }
+        guard let successor = panel.pendingDraftHydration, successor != first,
+              successor.backendVisit == first.backendVisit, successor.feedVisit == first.feedVisit,
+              successor.bridgeIdentity == first.bridgeIdentity, successor.storage == first.storage else { return nil }
+        firstBinding.wrappedValue = "Retired same-visit editor cannot replace the successor draft read"
+        let sameVisitEditorDenied = panel.pendingDraftHydration == successor
+            && panel.unresolvedDraftHydration == successor
+            && MountedLocalComposerFixture.Draft(panel: panel) == placeholder
+            && panel.verifiedComposerCommandRequest(from: note) == nil
         panel.finishDraftHydration(first)
         let stalePreserved = panel.pendingDraftHydration == successor
             && panel.verifiedComposerCommandRequest(from: note) == nil
@@ -132,18 +160,24 @@ package enum MountedComposerEnvelopeFixture {
                                                       title: "Other synthetic hydration", directory: "")
         panel.appState.selectedSession = original
         return PendingHydration(deniedWhileReading: denied, staleCompletionPreserved: stalePreserved,
-            expectedFileNames: prior.fileNames, expectedImagePayloads: prior.imagePayloads, finish: {
+            staleSameVisitEditorDenied: sameVisitEditorDenied, expectedFileNames: prior.fileNames, expectedImagePayloads: prior.imagePayloads, finish: {
                 guard await waitForRead(panel), panel.unresolvedDraftHydration == staleRead,
                       let owner = panel.commandPresentationOwner() else { return nil }
                 let freshNote = notification(envelope(owner), environment: panel.appState.environment)
                 previousBinding.wrappedValue = "Retired editor cannot replace the current placeholder"
                 let staleDenied = panel.verifiedComposerCommandRequest(from: freshNote) == nil
                     && panel.messageText.isEmpty && panel.unresolvedDraftHydration == staleRead
+                // This binding is from the same current native/feed/storage
+                // owner, but belongs to the earlier read's editor epoch.
+                let retiredResolvedBinding = panel.draftTextEditingBinding
                 panel.loadDraft(for: sessionID)
                 guard await waitForRead(panel), panel.unresolvedDraftHydration == nil,
-                      panel.messageText == persisted,
+                      panel.messageText == persisted, panel.commandPresentationOwner() == owner,
                       let request = panel.verifiedComposerCommandRequest(from: freshNote), request.insertsDraft else { return nil }
                 let restored = MountedLocalComposerFixture.Draft(panel: panel)
+                retiredResolvedBinding.wrappedValue = "Retired same-visit editor cannot overwrite restored input"
+                let staleResolvedDenied = MountedLocalComposerFixture.Draft(panel: panel) == restored
+                    && panel.pendingDraftHydration == nil && panel.unresolvedDraftHydration == nil
                 panel.receiveCommand(request)
                 let afterInsertion = MountedLocalComposerFixture.Draft(panel: panel)
 
@@ -161,10 +195,48 @@ package enum MountedComposerEnvelopeFixture {
                     && panel.verifiedComposerCommandRequest(from: freshNote) != nil
                     && panel.messageText == "Explicit synthetic editor input"
                     && panel.attachmentStore.attachedFiles.map(\.id) == edited.fileIDs
+                // The same current editor keeps working normally after it
+                // establishes the draft baseline.
+                binding.wrappedValue = "Further resolved synthetic editor input"
+                let resolvedTyping = panel.unresolvedDraftHydration == nil
+                    && panel.pendingDraftHydration == nil
+                    && panel.messageText == "Further resolved synthetic editor input"
+                    && panel.attachmentStore.attachedFiles.map(\.id) == edited.fileIDs
+                    && panel.attachmentStore.attachedImages.map(\.id) == edited.imageIDs
+                guard let staleStorageEditorDenied = await verifyStorageEpoch(panel, bridge: bridge,
+                    sessionID: sessionID) else { return nil }
                 return HydrationResult(restored: restored, afterInsertion: afterInsertion,
-                    staleReadDenied: staleDenied, failedReadDenied: failedDenied,
-                    attachmentsOnlyRetained: attachmentsOnlyRetained, explicitEditorUnlocked: unlocked)
+                    staleReadDenied: staleDenied, staleResolvedEditorDenied: staleResolvedDenied,
+                    failedReadDenied: failedDenied, attachmentsOnlyRetained: attachmentsOnlyRetained, explicitEditorUnlocked: unlocked,
+                    resolvedEditorTypingRetained: resolvedTyping, staleStorageEditorDenied: staleStorageEditorDenied)
             })
+    }
+
+    /// - Input: exact previously admitted synthetic panel and its in-memory DB only.
+    /// - Output: whether an old editor cannot alter a successor storage generation's visible draft.
+    /// - What: reset the synthetic same-handle schema at the end of the fixture, then deny the old
+    ///   binding even though the chat/feed/bridge identity did not change; let the read settle.
+    /// - Dependencies: DatabaseManager.reset, exact schema stamp and draftTextEditingBinding.
+    private static func verifyStorageEpoch(_ panel: ChatPanelView, bridge: DatabaseBridge,
+                                           sessionID: String) async -> Bool? {
+        guard bridge.db.isInMemory, bridge.db.dbPath == ":memory:",
+              panel.appState.databaseBridge === bridge, panel.messageStore.messages.isEmpty else { return nil }
+        do {
+            guard try bridge.db.getMessagesBySession(sessionId: sessionID).isEmpty else { return nil }
+        } catch { return nil }
+        panel.loadDraft(for: sessionID)
+        guard let read = panel.pendingDraftHydration, let beforeStorage = read.storage else { return nil }
+        let preResetBinding = panel.draftTextEditingBinding
+        let before = MountedLocalComposerFixture.Draft(panel: panel)
+        do { try bridge.db.reset() } catch { return nil }
+        guard let afterStorage = bridge.db.localCommandStorageStamp(expectedGeneration: beforeStorage.generation),
+              afterStorage != beforeStorage else { return nil }
+        preResetBinding.wrappedValue = "Retired storage editor cannot replace the synthetic draft"
+        let denied = panel.pendingDraftHydration == read && panel.unresolvedDraftHydration == read
+            && MountedLocalComposerFixture.Draft(panel: panel) == before
+        guard await waitForRead(panel) else { return nil }
+        return denied && panel.unresolvedDraftHydration == read
+            && MountedLocalComposerFixture.Draft(panel: panel) == before
     }
 
     /// - Input: exact previously admitted synthetic panel.

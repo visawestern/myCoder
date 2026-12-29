@@ -132,6 +132,8 @@ package struct ChatPanelView: View {
     /// обратно (иначе черновик прошлого чата уехал бы в новый).
     @State package var isRestoringDraft = false
     @State package var draftComposerSessionID: String?
+    // Retain the editor/read identity after completion without retaining draft data.
+    @State var draftEditorEpoch = UUID()
     // A pending asynchronous read is not the synchronous restoration flag.
     @State var pendingDraftHydration: DraftHydrationReceipt?
     @State var unresolvedDraftHydration: DraftHydrationReceipt?

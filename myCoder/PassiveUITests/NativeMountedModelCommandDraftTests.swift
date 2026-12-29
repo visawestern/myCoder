@@ -164,6 +164,7 @@ struct NativeMountedModelCommandDraftTests {
             "foreign-bridge", "foreign-storage", "foreign-environment", "compiling", "local-reservation",
             "unrelated-reservation-does-not-block", "sibling-reservation", "stale-draft", "stale-feed", "backend-ABA", "non-key-callback"])
         #expect(envelope.completedTaskAllowed)
+        #expect(envelope.initialResolvedTypingAllowed)
         #expect(envelope.denied.values.allSatisfy { $0 })
         #expect(envelope.before.text == "Retained synthetic envelope draft")
         #expect(envelope.afterRejected == envelope.before)
@@ -174,10 +175,12 @@ struct NativeMountedModelCommandDraftTests {
             && envelope.afterAccepted.imagePayloads == envelope.before.imagePayloads)
         let hydration = envelope.pendingHydration
         #expect(hydration.deniedWhileReading && hydration.staleCompletionPreserved)
+        #expect(hydration.staleSameVisitEditorDenied)
         let completedHydration = await hydration.finish()
         let restored = try #require(completedHydration)
-        #expect(restored.staleReadDenied && restored.failedReadDenied)
+        #expect(restored.staleReadDenied && restored.staleResolvedEditorDenied && restored.failedReadDenied)
         #expect(restored.attachmentsOnlyRetained && restored.explicitEditorUnlocked)
+        #expect(restored.resolvedEditorTypingRetained && restored.staleStorageEditorDenied)
         #expect(restored.restored.text == "Existing saved synthetic draft")
         #expect(restored.restored.fileNames == hydration.expectedFileNames
             && restored.restored.imagePayloads == hydration.expectedImagePayloads)
@@ -189,6 +192,52 @@ struct NativeMountedModelCommandDraftTests {
         #expect(!state.serverConnected && !state.isLoading && !state.isCompilingContext
             && state.pendingGitAction == nil && state.gitRepositoryPath == nil
             && NSApp.keyWindow === previousKey)
+    }
+
+    /// A retained native editor must publish through the newly presented
+    /// binding, not its creation-time hydration/scene callback.
+    @Test("Retained ZeroInset editor adopts its fresh binding without a key window")
+    func nativeEditorRefreshesBinding() async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        let previousKey = NSApp.keyWindow
+        @MainActor final class Sink {
+            var value = "Synthetic initial editor"
+            var binding: Binding<String> { Binding(get: { self.value }, set: { self.value = $0 }) }
+        }
+        let old = Sink()
+        let fresh = Sink()
+        let host = NSHostingView(rootView: ZeroInsetTextField(text: old.binding,
+            placeholder: "Initial synthetic placeholder", multiline: true))
+        host.frame = NSRect(x: 0, y: 0, width: 360, height: 80)
+        host.layoutSubtreeIfNeeded()
+        _ = host.fittingSize
+        host.layoutSubtreeIfNeeded()
+        func editors(in view: NSView) -> [ZeroInsetTextView] {
+            ((view as? ZeroInsetTextView).map { [$0] } ?? [])
+                + view.subviews.flatMap { editors(in: $0) }
+        }
+        let firstEditors = editors(in: host)
+        try #require(firstEditors.count == 1)
+        let editor = try #require(firstEditors.first)
+        let coordinator = try #require(editor.delegate as? ZeroInsetTextField.Coordinator)
+        #expect(editor.placeholderString == "Initial synthetic placeholder")
+        host.rootView = ZeroInsetTextField(text: fresh.binding,
+            placeholder: "Current synthetic placeholder", multiline: true)
+        for _ in 0..<120 {
+            host.layoutSubtreeIfNeeded()
+            if editor.placeholderString == "Current synthetic placeholder" { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let currentEditors = editors(in: host)
+        try #require(currentEditors.count == 1 && currentEditors.first === editor
+            && editor.delegate === coordinator && editor.placeholderString == "Current synthetic placeholder")
+        try #require(host.window == nil && editor.window == nil && NSApp.keyWindow === previousKey)
+        editor.string = "Fresh synthetic editor input"
+        coordinator.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
+        #expect(old.value == "Synthetic initial editor")
+        #expect(fresh.value == "Fresh synthetic editor input")
+        #expect(host.window == nil && NSApp.keyWindow === previousKey)
     }
 }
 #endif
