@@ -50,6 +50,7 @@ extension EnvironmentValues {
 private struct ComposerChip: ViewModifier {
     @Environment(\.composerChipWidth) private var width
     @Environment(\.interfaceFontScale) private var scale
+    let appearance: PassiveRenderAppearance?
 
     /// - Input: the label and toolbar dimensions from the environment.
     /// - Output: the whole bordered button label.
@@ -64,8 +65,8 @@ private struct ComposerChip: ViewModifier {
             .fixedSize(horizontal: true, vertical: true)
             .padding(.horizontal, inset)
             .frame(minWidth: min(width, 30 * scale), minHeight: 24 * scale)
-            .background(outline.fill(Color.mimo.brand.opacity(0.05)))
-            .overlay(outline.strokeBorder(Color.mimo.textSecondary.opacity(0.45), lineWidth: 1)
+            .background(outline.fill((appearance?.color(\.brand) ?? Color.mimo.brand).opacity(0.05)))
+            .overlay(outline.strokeBorder((appearance?.color(\.textSecondary) ?? Color.mimo.textSecondary).opacity(0.45), lineWidth: 1)
                 .allowsHitTesting(false))
             .contentShape(outline)
     }
@@ -76,7 +77,7 @@ extension View {
     /// - Output: a bounded chip with a shared baseline and visible outline.
     /// - What: apply the toolbar's individual width budget without clipping the border.
     /// - Dependencies: ComposerChip.
-    func composerChip() -> some View {
-        modifier(ComposerChip())
+    func composerChip(appearance: PassiveRenderAppearance? = nil) -> some View {
+        modifier(ComposerChip(appearance: appearance))
     }
 }

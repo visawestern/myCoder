@@ -8,6 +8,19 @@ package struct ModelPickerDropdown: View {
     /// Модели внутренних запросов приложения (`@Observable`).
     private var internalStore: InternalModelStore { appState.environment.internalModels }
     @State var presentation = ModelDropdownPresentationState()
+    let fixture: ModelPickerMountedFixture?
+
+    package init() { fixture = nil }
+
+    /// Test-only: mount the real picker content inline, without a popover or app state.
+    init(fixture: ModelPickerMountedFixture) {
+        precondition(TestRunDetector.isRunningTests)
+        self.fixture = fixture
+    }
+
+    private var providerID: String { fixture?.providerID ?? appState.selectedProviderID }
+    private var selectedModel: String { fixture?.selectedModel ?? appState.selectedModel }
+    private var activeLanguage: AppLanguage { fixture?.appearance.language ?? appState.appLanguage }
 
     private struct RevealInput: Equatable {
         let providerID: String
@@ -23,15 +36,15 @@ package struct ModelPickerDropdown: View {
         }
     }
 
-    private var search: String { presentation.query(for: appState.selectedProviderID) }
+    private var search: String { presentation.query(for: providerID) }
     private var matching: [String] { ModelDropdownPresentationState.matching(models, query: search) }
-    private var currentModel: String { appState.effectiveSelectedModel() }
+    private var currentModel: String { fixture?.selectedModel ?? appState.effectiveSelectedModel() }
     private var revealInput: RevealInput {
-        RevealInput(providerID: appState.selectedProviderID, selected: currentModel, models: models)
+        RevealInput(providerID: providerID, selected: currentModel, models: models)
     }
 
     private var models: [String] {
-        appState.modelsForSelectedProvider
+        fixture?.models ?? appState.modelsForSelectedProvider
     }
 
     private var groups: [(prefix: String?, models: [String])] {
@@ -44,7 +57,7 @@ package struct ModelPickerDropdown: View {
     private var dropdownItems: [ModelDropdownItem] {
         ModelDropdownItemsLogic.items(
             groups: groups,
-            providerID: appState.selectedProviderID,
+            providerID: providerID,
             expandedGroups: presentation.expandedGroups,
             expandedFamilies: presentation.expandedFamilies
         )
@@ -52,22 +65,36 @@ package struct ModelPickerDropdown: View {
 
     private var displayName: String? {
         ModelSelectionPresentationLogic.displayModel(
-            selectedModel: appState.selectedModel,
-            effectiveModel: appState.effectiveSelectedModel()
+            selectedModel: selectedModel,
+            effectiveModel: currentModel
         )
     }
 
     private var selectedInternalRef: InternalModelRef? {
-        let model = appState.effectiveSelectedModel()
-        guard !appState.selectedProviderID.isEmpty, !model.isEmpty else { return nil }
-        return InternalModelRef(providerID: appState.selectedProviderID, modelID: model)
+        let model = currentModel
+        guard !providerID.isEmpty, !model.isEmpty else { return nil }
+        return InternalModelRef(providerID: providerID, modelID: model)
     }
 
     private var selectedIsInternal: Bool {
-        selectedInternalRef.map(internalStore.contains) ?? false
+        guard fixture == nil else { return false }
+        return selectedInternalRef.map(internalStore.contains) ?? false
     }
 
     package var body: some View {
+        if fixture != nil {
+            VStack(alignment: .leading, spacing: 0) {
+                pickerButton
+                if presentation.isPresented { dropdownContent }
+            }
+            .coordinateSpace(name: ModelPickerMountedFixture.coordinateSpace)
+        } else {
+            pickerButton
+                .popover(isPresented: $presentation.isPresented, arrowEdge: .bottom) { dropdownContent }
+        }
+    }
+
+    private var pickerButton: some View {
         Button {
             presentation.isPresented.toggle()
             revealSelection(revealInput)
@@ -76,26 +103,24 @@ package struct ModelPickerDropdown: View {
                 if selectedIsInternal {
                     Image(systemName: "brain.head.profile")
                         .interfaceFont(size: 9, weight: .semibold)
-                        .foregroundColor(Color.mimo.brand)
-                        .help(L.t(AppLocalizationKey.locInternalModelBadge))
+                        .foregroundColor(ink(\.brand, Color.mimo.brand))
+                        .help(caption(.locInternalModelBadge))
                 }
-                Text(ComposerSelectorLabelLogic.truncateModel(displayName ?? L.t(AppLocalizationKey.locModelPlaceholder)))
+                Text(ComposerSelectorLabelLogic.truncateModel(displayName ?? caption(.locModelPlaceholder)))
                     .interfaceFont(size: 11)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Image(systemName: "chevron.down")
                     .interfaceFont(size: 8, weight: .semibold)
             }
-            .foregroundColor(displayName == nil ? Color.mimo.textMuted : Color.mimo.textSecondary)
-            .composerChip()
+            .foregroundColor(displayName == nil ? ink(\.textMuted, Color.mimo.textMuted) : ink(\.textSecondary, Color.mimo.textSecondary))
+            .composerChip(appearance: fixture?.appearance)
         }
-        .buttonStyle(HandCursorButtonStyle())
+        .modifier(ModelPickerFixtureButton(
+            fixture: fixture, control: .chip(presentation.actionRevision)))
         .accessibilityIdentifier("composerModelChip")
-        .accessibilityLabel(displayName ?? L.t(AppLocalizationKey.locModelPlaceholder))
-        .help(displayName ?? L.t(AppLocalizationKey.locModelPlaceholder))
-        .popover(isPresented: $presentation.isPresented, arrowEdge: .bottom) {
-            dropdownContent
-        }
+        .accessibilityLabel(displayName ?? caption(.locModelPlaceholder))
+        .help(displayName ?? caption(.locModelPlaceholder))
     }
 
     /// - Input: Current provider, selection and inventory.
@@ -107,32 +132,36 @@ package struct ModelPickerDropdown: View {
     }
 
     private var searchBar: some View {
-        let providerID = appState.selectedProviderID
+        let capturedProvider = providerID
         let query = Binding(
-            get: { presentation.query(for: providerID) },
+            get: { presentation.query(for: capturedProvider) },
             set: { value in
                 guard presentation.isPresented,
-                      appState.selectedProviderID.utf8.elementsEqual(providerID.utf8) else { return }
-                presentation.setQuery(value, providerID: providerID, selected: currentModel, models: models)
+                      providerID.utf8.elementsEqual(capturedProvider.utf8) else { return }
+                presentation.setQuery(value, providerID: capturedProvider, selected: currentModel, models: models)
             }
         )
         return HStack(spacing: 7) {
-            Image(systemName: "magnifyingglass").foregroundColor(Color.mimo.textMuted)
-            TextField(L.t(.locFilterModels), text: query)
+            Image(systemName: "magnifyingglass").foregroundColor(ink(\.textMuted, Color.mimo.textMuted))
+            TextField(caption(.locFilterModels), text: query)
                 .textFieldStyle(.plain)
                 .accessibilityIdentifier("composerModelSearch")
+                .modifier(ModelPickerFixtureQuery(fixture: fixture, providerID: capturedProvider,
+                    label: caption(.locFilterModels), binding: query))
             if !search.isEmpty {
                 Button { query.wrappedValue = "" } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain)
-                    .help(L.t(.locClear))
-                    .accessibilityLabel(L.t(.locClear))
+                    .modifier(ModelPickerFixtureButton(fixture: fixture,
+                        control: .clear(presentation.actionRevision), plain: true))
+                    .help(caption(.locClear))
+                    .accessibilityLabel(caption(.locClear))
             }
         }
         .interfaceFont(size: 12)
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(Color.mimo.subtleFill, in: RoundedRectangle(cornerRadius: 8))
+        .background(ink(\.subtleFill, Color.mimo.subtleFill), in: RoundedRectangle(cornerRadius: 8))
         .padding(8)
+        .modifier(ModelPickerFixtureGeometry(fixture: fixture, region: .search(presentation.actionRevision)))
     }
 
     private var modelList: some View {
@@ -145,7 +174,8 @@ package struct ModelPickerDropdown: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if matching.isEmpty {
-                        Text(L.t(.locNoModelsMatchFilter)).padding(12)
+                        Text(caption(.locNoModelsMatchFilter)).padding(12)
+                            .onAppear { fixture?.empty(caption(.locNoModelsMatchFilter)) }
                     }
                     ForEach(rows) { item in
                         switch item {
@@ -163,6 +193,7 @@ package struct ModelPickerDropdown: View {
                 .padding(8)
             }
             .frame(maxHeight: 320)
+            .modifier(ModelPickerFixtureGeometry(fixture: fixture, region: .viewport(disclosure.actionRevision)))
             .task(id: revision) {
                 await Task.yield()
                 guard !Task.isCancelled, presentation.isPresented,
@@ -180,15 +211,15 @@ package struct ModelPickerDropdown: View {
 
     private var dropdownContent: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if appState.selectedProviderID.isEmpty {
-                Text(L.t(AppLocalizationKey.locSelectProviderFirst))
+            if providerID.isEmpty {
+                Text(caption(.locSelectProviderFirst))
                     .interfaceFont(size: 11)
-                    .foregroundColor(Color.mimo.textMuted)
+                    .foregroundColor(ink(\.textMuted, Color.mimo.textMuted))
                     .padding(12)
             } else if models.isEmpty {
-                Text(L.t(AppLocalizationKey.locModelsForThisProvider))
+                Text(caption(.locModelsForThisProvider))
                     .interfaceFont(size: 11)
-                    .foregroundColor(Color.mimo.textMuted)
+                    .foregroundColor(ink(\.textMuted, Color.mimo.textMuted))
                     .padding(12)
             } else {
                 searchBar
@@ -197,17 +228,19 @@ package struct ModelPickerDropdown: View {
                 Divider()
                 Button {
                     presentation.isPresented = false
-                    appState.showSettings = true
-                    appState.settingsTab = .providers
+                    if fixture == nil {
+                        appState.showSettings = true
+                        appState.settingsTab = .providers
+                    }
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "slider.horizontal.3")
                             .interfaceFont(size: 10)
-                        Text(L.t(AppLocalizationKey.locManageModels))
+                        Text(caption(.locManageModels))
                             .interfaceFont(size: 11)
                         Spacer()
                     }
-                    .foregroundColor(Color.mimo.brand)
+                    .foregroundColor(ink(\.brand, Color.mimo.brand))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .contentShape(Rectangle())
@@ -216,7 +249,7 @@ package struct ModelPickerDropdown: View {
             }
         }
         .frame(width: 430)
-        .background(Color.mimo.background)
+        .background(ink(\.background, Color.mimo.background))
         .onChange(of: revealInput) { _, input in revealSelection(input) }
     }
 
@@ -230,25 +263,25 @@ package struct ModelPickerDropdown: View {
         return HStack(alignment: .top, spacing: 2) {
             Button {
                 guard revealInput == input, let receipt, presentation.permitsRowAction(receipt,
-                    providerID: appState.selectedProviderID, rows: dropdownItems) else { return }
-                appState.selectModel(modelID)
+                    providerID: providerID, rows: dropdownItems) else { return }
+                if let fixture { fixture.select(modelID) } else { appState.selectModel(modelID) }
                 presentation.isPresented = false
             } label: {
                 HStack(alignment: .top, spacing: 7) {
                     Image(systemName: meta.isSelected ? "checkmark.circle.fill" : "circle")
                         .interfaceFont(size: 10)
-                        .foregroundColor(meta.isSelected ? Color.mimo.brand : Color.mimo.textMuted.opacity(0.6))
+                        .foregroundColor(meta.isSelected ? ink(\.brand, Color.mimo.brand) : ink(\.textMuted, Color.mimo.textMuted).opacity(0.6))
                         .frame(width: 12)
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 5) {
                             ModelPickerRowName(
                                 name: ModelGroupingLogic.splitModelID(modelID).name,
                                 isSelected: meta.isSelected,
-                                foreground: meta.isSelected ? Color.mimo.brand : Color.mimo.textPrimary)
+                                foreground: meta.isSelected ? ink(\.brand, Color.mimo.brand) : ink(\.textPrimary, Color.mimo.textPrimary))
                             // Здоровье провайдера рядом с моделью (книга, п. 7.3).
                             ProviderHealthDot(
-                                providerID: appState.selectedProviderID,
-                                fallbackConnected: nil, language: appState.appLanguage, size: 6)
+                                providerID: providerID,
+                                fallbackConnected: nil, language: activeLanguage, size: 6)
                         }
                         if meta.isInternal || !meta.badges.isEmpty || meta.context != nil {
                             HStack(spacing: 4) {
@@ -261,10 +294,10 @@ package struct ModelPickerDropdown: View {
                                 if let context = meta.context {
                                     Text(ModelCapabilityLogic.contextLabel(for: context))
                                         .interfaceFont(size: 8, weight: .medium, design: .monospaced)
-                                        .foregroundColor(Color.mimo.textMuted)
+                                        .foregroundColor(ink(\.textMuted, Color.mimo.textMuted))
                                         .padding(.horizontal, 3)
                                         .padding(.vertical, 1)
-                                        .background(Color.mimo.textMuted.opacity(0.12))
+                                        .background(ink(\.textMuted, Color.mimo.textMuted).opacity(0.12))
                                         .clipShape(RoundedRectangle(cornerRadius: 3))
                                         .help(L.t("Context window: %@", ModelCapabilityLogic.contextLabel(for: context)))
                                 }
@@ -276,11 +309,12 @@ package struct ModelPickerDropdown: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(HandCursorButtonStyle())
+            .modifier(ModelPickerFixtureButton(fixture: fixture,
+                control: .select(presentation.actionRevision, input.providerID, modelID)))
 
             Button {
-                guard revealInput == input, let receipt, presentation.permitsRowAction(receipt,
-                    providerID: appState.selectedProviderID, rows: dropdownItems),
+                guard fixture == nil, revealInput == input, let receipt, presentation.permitsRowAction(receipt,
+                    providerID: providerID, rows: dropdownItems),
                     let current = buildRowMetadata(for: [modelID])[modelID],
                     current.canBeInternal, current.isInternal == meta.isInternal else { return }
                 if meta.isInternal {
@@ -291,9 +325,9 @@ package struct ModelPickerDropdown: View {
             } label: {
                 Image(systemName: "brain.head.profile")
                     .interfaceFont(size: 10, weight: .medium)
-                    .foregroundColor(meta.isInternal ? Color.mimo.brand : Color.mimo.textMuted.opacity(0.55))
+                    .foregroundColor(meta.isInternal ? ink(\.brand, Color.mimo.brand) : ink(\.textMuted, Color.mimo.textMuted).opacity(0.55))
                     .frame(width: 20, height: 20)
-                    .background(meta.isInternal ? Color.mimo.brand.opacity(0.12) : Color.clear)
+                    .background(meta.isInternal ? ink(\.brand, Color.mimo.brand).opacity(0.12) : Color.clear)
                     .clipShape(RoundedRectangle(cornerRadius: 4))
                     .contentShape(Rectangle())
             }
@@ -303,8 +337,10 @@ package struct ModelPickerDropdown: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 5)
-        .background(meta.isSelected ? Color.mimo.brand.opacity(0.08) : Color.clear)
+        .background(meta.isSelected ? ink(\.brand, Color.mimo.brand).opacity(0.08) : Color.clear)
         .clipShape(RoundedRectangle(cornerRadius: 6))
+        .modifier(ModelPickerFixtureGeometry(fixture: fixture,
+            region: .row(presentation.actionRevision, input.providerID, modelID)))
     }
 
     /// Everything a model row needs, computed once per dropdown open instead of
@@ -318,7 +354,12 @@ package struct ModelPickerDropdown: View {
     /// - What: делегирует `ModelPickerRowMetadataBuilder`.
     /// - Dependencies: `ModelPickerRowMetadataBuilder`, `appState`.
     private func buildRowMetadata(for modelIDs: [String]) -> [String: ModelPickerRowMetadata] {
-        ModelPickerRowMetadataBuilder.build(
+        if let fixture {
+            return ModelPickerRowMetadataBuilder.build(modelIDs: modelIDs, providerID: fixture.providerID,
+                selectedModel: fixture.selectedModel, effectiveModel: fixture.selectedModel,
+                serverProviders: [], isInternal: { _ in false }, canBeInternalForProvider: false)
+        }
+        return ModelPickerRowMetadataBuilder.build(
             modelIDs: modelIDs,
             providerID: appState.selectedProviderID,
             selectedModel: appState.selectedModel,
@@ -344,15 +385,15 @@ package struct ModelPickerDropdown: View {
         HStack(spacing: 2) {
             Image(systemName: "brain.head.profile")
                 .interfaceFont(size: 7, weight: .bold)
-            Text(L.t(AppLocalizationKey.locInternalModelBadge))
+            Text(caption(.locInternalModelBadge))
                 .interfaceFont(size: 8, weight: .bold)
         }
-        .foregroundColor(Color.mimo.brand)
+        .foregroundColor(ink(\.brand, Color.mimo.brand))
         .padding(.horizontal, 4)
         .padding(.vertical, 1)
-        .background(Color.mimo.brand.opacity(0.12))
+        .background(ink(\.brand, Color.mimo.brand).opacity(0.12))
         .clipShape(RoundedRectangle(cornerRadius: 3))
-        .help(L.t(AppLocalizationKey.locInternalModelBadgeHelp))
+        .help(caption(.locInternalModelBadgeHelp))
     }
 
     /// - Input: флаги внутренней модели и возможности.
@@ -360,10 +401,8 @@ package struct ModelPickerDropdown: View {
     /// - What: при недоступности объясняет, иначе даёт текст пометки/снятия.
     /// - Dependencies: `L.t`, `AppLocalizationKey`.
     private func internalToggleHelp(isInternal: Bool, canBeInternal: Bool) -> String {
-        if !canBeInternal { return L.t(AppLocalizationKey.locInternalModelUnavailable) }
-        return L.t(isInternal
-            ? AppLocalizationKey.locUnmarkAsInternalModel
-            : AppLocalizationKey.locMarkAsInternalModel)
+        if !canBeInternal { return caption(.locInternalModelUnavailable) }
+        return caption(isInternal ? .locUnmarkAsInternalModel : .locMarkAsInternalModel)
     }
 
     /// - Input: бейдж возможности.
@@ -373,10 +412,10 @@ package struct ModelPickerDropdown: View {
     private func badgeView(_ badge: ModelCapabilityBadge) -> some View {
         Image(systemName: badge.systemImage)
             .interfaceFont(size: 8, weight: .medium)
-            .foregroundColor(Color.mimo.textMuted)
+            .foregroundColor(ink(\.textMuted, Color.mimo.textMuted))
             .padding(.horizontal, 3)
             .padding(.vertical, 1)
-            .background(Color.mimo.textMuted.opacity(0.12))
+            .background(ink(\.textMuted, Color.mimo.textMuted).opacity(0.12))
             .clipShape(RoundedRectangle(cornerRadius: 3))
             .help(badge.label)
     }
