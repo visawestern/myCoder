@@ -74,7 +74,7 @@ extension ChatPanelView {
         retryPlan: SessionBusyRetryLogic.RetryPlan?,
         existingUserMessageID: String?,
         explicitSessionID: String?, capturedPredecessor: OrdinaryStoredHistoryScope? = nil,
-        queuedAdmission: (@MainActor () -> Bool)? = nil
+        queuedAdmission: QueuedDirectUserAdmission? = nil
     ) async -> DirectSendPreparationResult? {
         let collectionMode = appState.effectiveContextMode
         let capturedRoutingMode = appState.modelRoutingConfiguration.mode
@@ -300,32 +300,40 @@ extension ChatPanelView {
         )
         var appendedUserMessageID: String?
         var collectionRecordingOwner: ContextCollectionRecordingOwner?
-        var queueWithdrew = false
+        var queueAdmissionRejected = false
         let appended = await MainActor.run { () -> Bool in
             guard !Task.isCancelled,
                   isSettledOrdinaryPredecessorCurrent(predecessorScope, sessionID: sendSessionID) else { return false }
-            // Exact queue handoff is consumed only in the final pre-append actor
-            // segment, after all prior physical/owner checks. A withdrawn or
-            // still-held item creates neither a second user row nor a POST.
-            guard queuedAdmission?() != false else {
-                queueWithdrew = true
-                return false
+            // Queued intake commits the exact new saved-chat human row before
+            // acknowledgement. Force-send's existing row was committed by the
+            // same admission path earlier; never append it again.
+            let appendAction = SendUserMessageAppendLogic.action(
+                hasRetryPlan: retryPlan != nil, existingUserMessageID: existingUserMessageID)
+            if let queuedAdmission {
+                guard appendAction == .appendNew, let predecessorScope,
+                      queuedAdmission(earlyUserMessage, predecessorScope) else {
+                    queueAdmissionRejected = true
+                    return false
+                }
+                appendedUserMessageID = earlyUserMessage.id
+            } else {
+                // Keep the ordinary composer/retry's existing visible-feed
+                // selection order; queued intake alone defers it until commit.
+                if messageStore.currentSessionID == nil, let sendSessionID {
+                    messageStore.currentSessionID = sendSessionID
+                }
+                switch appendAction {
+                case .appendNew:
+                    messageStore.append(earlyUserMessage, to: sendSessionID)
+                    appendedUserMessageID = earlyUserMessage.id
+                case .updateExisting:
+                    appendedUserMessageID = existingUserMessageID
+                case .skip:
+                    break
+                }
             }
             if messageStore.currentSessionID == nil, let sendSessionID {
                 messageStore.currentSessionID = sendSessionID
-            }
-            switch SendUserMessageAppendLogic.action(
-                hasRetryPlan: retryPlan != nil,
-                existingUserMessageID: existingUserMessageID
-            ) {
-            case .appendNew:
-                messageStore.append(earlyUserMessage, to: sendSessionID)
-                appendedUserMessageID = earlyUserMessage.id
-            case .updateExisting:
-                // Force-send уже показал пузырь; контекст прикрепим позже.
-                appendedUserMessageID = existingUserMessageID
-            case .skip:
-                break
             }
             if let earlyPreparedSessionID,
                let preparedSession = appState.sessions.first(where: { $0.id == earlyPreparedSessionID }),
@@ -344,7 +352,7 @@ extension ChatPanelView {
             return true
         }
         guard appended else {
-            if !queueWithdrew, !Task.isCancelled { reportHeldOrdinaryPredecessor(OrdinarySuccessorAdmission.Hold.unresolved) }
+            if !queueAdmissionRejected, !Task.isCancelled { reportHeldOrdinaryPredecessor(OrdinarySuccessorAdmission.Hold.unresolved) }
             return nil
         }
         var handoff: ProjectContinuationHandoff?

@@ -373,11 +373,21 @@ extension ChatPanelView {
     /// - What: Interrupt the current turn and send this queued message immediately. Remaining queued messages stay visible and resume after the forced send.
     /// - Dependencies: `QueuedMessage`, `SubagentChatAccessLogic.canCompose`, `AppLocalizationKey.locSubagentChatReadOnly`, `ForcedSendOrderingLogic.run`, `ForcedSendOrderingLogic.abort`
     package func forceSendQueued(_ queued: QueuedMessage) {
-        guard SubagentChatAccessLogic.canCompose(appState.selectedSession) else {
+        guard let target = queued.savedChatID,
+              let session = appState.sessions.first(where: { $0.id.utf8.elementsEqual(target.utf8) }) else {
+            appState.shellActionNotice = OrdinaryHistoryFailureCopy.queuedOwnerUnavailable(appState.appLanguage)
+            appState.shellActionNoticeTone = .warning
+            return
+        }
+        guard SubagentChatAccessLogic.canCompose(session) else {
             appState.shellActionNotice = L.t(AppLocalizationKey.locSubagentChatReadOnly)
             return
         }
-        let target = queued.sessionID ?? messageStore.currentSessionID ?? appState.selectedSession?.id
+        guard let shouldInterrupt = forceQueuedInterruptionAdmission(target: target) else {
+            appState.shellActionNotice = OrdinaryHistoryFailureCopy.queuedOwnerUnavailable(appState.appLanguage)
+            appState.shellActionNoticeTone = .warning
+            return
+        }
         let predecessor: OrdinaryStoredHistoryScope?
         do { predecessor = try captureSettledOrdinaryPredecessor(sessionID: target) }
         catch {
@@ -389,8 +399,8 @@ extension ChatPanelView {
             let requested = pending.remove(at: index)
             pending.insert(requested, at: 0)
             messageQueue.pendingMessages = pending
-            if (error as? OrdinarySuccessorAdmission.Hold) == .settling,
-               let turn = currentAssistantTurn, turn.sessionID?.utf8.elementsEqual((target ?? "").utf8) == true,
+            if shouldInterrupt, (error as? OrdinarySuccessorAdmission.Hold) == .settling,
+               let turn = currentAssistantTurn, turn.sessionID?.utf8.elementsEqual(target.utf8) == true,
                appState.environment.turnPhases.isActive(turn),
                !appState.environment.turnPhases.isOrdinaryTerminalReserved(turn) {
                 stopGeneration(cancelQueued: false)
@@ -402,11 +412,11 @@ extension ChatPanelView {
         // or creating a competing successor in this same chat.
         if let turn = currentAssistantTurn,
            appState.environment.turnPhases.isOrdinaryTerminalReserved(turn) { return }
-        let previousTask = currentTask
+        let previousTask = shouldInterrupt ? currentTask : nil
         let activity = appState.environment.workspaceActivity
         guard let reservation = activity.reserve(target, for: appState.environment.turnPhases) else { return }
         guard let claim = messageQueue.reserveForcedProcessing(id: queued.id,
-            stop: { stopGeneration(cancelQueued: false) }) else {
+            stop: { if shouldInterrupt { stopGeneration(cancelQueued: false) } }) else {
                 activity.release(target, token: reservation)
                 return
             }
@@ -446,8 +456,10 @@ extension ChatPanelView {
     package func appendOptimisticUserMessage(_ queued: QueuedMessage, target: String?,
         predecessor: OrdinaryStoredHistoryScope?, claim: MessageQueue.ProcessingClaim
     ) async -> (id: String, sessionID: String?, scope: OrdinaryStoredHistoryScope?)? {
-        guard !Task.isCancelled, isSettledOrdinaryPredecessorCurrent(predecessor, sessionID: target) else { return nil }
-        let sessionID = await prepareSessionBeforeAppending(route: currentRoute(), title: queued.text, sessionID: target)
+        guard !Task.isCancelled, let savedTarget = queued.savedChatID,
+              target?.utf8.elementsEqual(savedTarget.utf8) == true,
+              isSettledOrdinaryPredecessorCurrent(predecessor, sessionID: savedTarget) else { return nil }
+        let sessionID = await prepareSessionBeforeAppending(route: currentRoute(), title: queued.text, sessionID: savedTarget)
         guard sessionID != nil else { return nil }
         let scope: OrdinaryStoredHistoryScope?
         do {
@@ -457,16 +469,15 @@ extension ChatPanelView {
             reportHeldOrdinaryPredecessor(error)
             return nil
         }
-        guard !Task.isCancelled, isSettledOrdinaryPredecessorCurrent(scope, sessionID: sessionID),
-              messageQueue.acknowledgeProcessing(claim) else { return nil }
-        appState.environment.expectedTasks.settleQueuedDirective(queued, as: .done)
+        guard !Task.isCancelled, let scope, isSettledOrdinaryPredecessorCurrent(scope, sessionID: sessionID)
+        else { return nil }
         let message = Message(
             role: .user,
             content: queued.text,
             files: queued.files.isEmpty ? nil : queued.files,
             parts: MessagePartsBuilder.displayParts(text: queued.text, images: queued.images)
         )
-        messageStore.append(message, to: sessionID)
+        guard admitCommittedQueuedHuman(message, item: queued, claim: claim, scope: scope) else { return nil }
         if messageStore.currentSessionID == nil, let sessionID {
             messageStore.currentSessionID = sessionID
         }

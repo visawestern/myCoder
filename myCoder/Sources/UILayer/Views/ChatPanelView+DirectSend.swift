@@ -18,7 +18,7 @@ extension ChatPanelView {
         queuedSince: TurnTimeline.QueueStart? = nil,
         retryTimeline: TurnTimeline? = nil,
         includeGuide: Bool? = nil, capturedPredecessor: OrdinaryStoredHistoryScope? = nil,
-        queuedAdmission: (@MainActor () -> Bool)? = nil
+        queuedAdmission: QueuedDirectUserAdmission? = nil
     ) async {
         let promptLanguage = appState.appLanguage
         let directTimeline = retryTimeline ?? TurnTimeline(queuedSince: queuedSince)

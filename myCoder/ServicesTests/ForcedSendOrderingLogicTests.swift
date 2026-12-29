@@ -95,6 +95,17 @@ struct ForcedSendOrderingLogicTests {
         #expect(turn.finished)
     }
 
+    @Test("Force can interrupt only the original saved owner; idle may start without stopping another chat")
+    func exactSavedOwnerAdmission() {
+        #expect(!ForcedSendOrderingLogic.canInterruptSavedChat(target: "B", observedOwners: ["A"], hasActiveWork: true))
+        #expect(!ForcedSendOrderingLogic.canInterruptSavedChat(target: "B", observedOwners: ["B", "A"], hasActiveWork: true))
+        #expect(!ForcedSendOrderingLogic.canInterruptSavedChat(target: "B", observedOwners: [], hasActiveWork: true))
+        #expect(!ForcedSendOrderingLogic.canInterruptSavedChat(target: "B", observedOwners: [""], hasActiveWork: true))
+        #expect(!ForcedSendOrderingLogic.canInterruptSavedChat(target: "é", observedOwners: ["e\u{301}"], hasActiveWork: true))
+        #expect(ForcedSendOrderingLogic.canInterruptSavedChat(target: "B", observedOwners: ["B", "B"], hasActiveWork: true))
+        #expect(ForcedSendOrderingLogic.canInterruptSavedChat(target: "B", observedOwners: [], hasActiveWork: false))
+    }
+
     @Test("abort без задачи — no-op")
     func abortNilTaskIsNoOp() async {
         await ForcedSendOrderingLogic.abort(nil)

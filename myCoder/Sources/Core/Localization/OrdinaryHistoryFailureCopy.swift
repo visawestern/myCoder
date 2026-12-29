@@ -108,4 +108,56 @@ package enum OrdinaryHistoryFailureCopy {
         }
     }
 
+
+    /// - Input: selected UI language and whether the human row committed without ACK.
+    /// - Output: localized hold notice, no success or provider claim.
+    /// - What: explain why queued input was not dispatched and must not be repeated blindly.
+    /// - Dependencies: AppLanguage.
+    package static func queuedAppendHeld(_ language: AppLanguage, committed: Bool) -> String {
+        if committed {
+            return switch language {
+            case .english: "The queued message was saved, but its acknowledgement was lost. No model request was sent. Do not resend it automatically."
+            case .russian: "Сообщение из очереди сохранено, но подтверждение обработки потеряно. Запрос модели не отправлен. Не отправляйте его автоматически повторно."
+            case .spanish: "El mensaje en cola se guardó, pero se perdió su confirmación. No se envió ninguna solicitud al modelo. No lo reenvíes automáticamente."
+            case .french: "Le message en attente a été enregistré, mais sa confirmation a été perdue. Aucune requête n’a été envoyée au modèle. Ne le renvoyez pas automatiquement."
+            case .german: "Die Nachricht in der Warteschlange wurde gespeichert, aber ihre Bestätigung ging verloren. Es wurde keine Modellanfrage gesendet. Senden Sie sie nicht automatisch erneut."
+            case .chineseSimplified: "排队的消息已保存，但确认丢失。未向模型发送请求。请勿自动重发。"
+            case .japanese: "キューのメッセージは保存されましたが、確認が失われました。モデルには送信していません。自動再送しないでください。"
+            case .korean: "대기 중인 메시지는 저장됐지만 확인이 손실되었습니다. 모델에 요청을 보내지 않았습니다. 자동으로 다시 보내지 마세요."
+            case .portuguese: "A mensagem na fila foi salva, mas sua confirmação foi perdida. Nenhuma solicitação foi enviada ao modelo. Não a reenvie automaticamente."
+            case .arabic: "تم حفظ الرسالة في قائمة الانتظار، لكن تأكيدها فُقد. لم يُرسل أي طلب إلى النموذج. لا تُعد إرسالها تلقائيًا."
+            }
+        }
+        return switch language {
+        case .english: "The queued message could not be saved. It remains in the queue, and no model request was sent."
+        case .russian: "Не удалось сохранить сообщение из очереди. Оно осталось в очереди, запрос модели не отправлен."
+        case .spanish: "No se pudo guardar el mensaje en cola. Sigue en la cola y no se envió ninguna solicitud al modelo."
+        case .french: "Le message en attente n’a pas pu être enregistré. Il reste en attente et aucune requête n’a été envoyée au modèle."
+        case .german: "Die Nachricht konnte nicht gespeichert werden. Sie bleibt in der Warteschlange; es wurde keine Modellanfrage gesendet."
+        case .chineseSimplified: "无法保存排队的消息。消息仍在队列中，未向模型发送请求。"
+        case .japanese: "キューのメッセージを保存できませんでした。キューに残っており、モデルには送信していません。"
+        case .korean: "대기 중인 메시지를 저장하지 못했습니다. 대기열에 남아 있으며 모델에는 요청을 보내지 않았습니다."
+        case .portuguese: "Não foi possível salvar a mensagem. Ela permanece na fila, e nenhuma solicitação foi enviada ao modelo."
+        case .arabic: "تعذّر حفظ الرسالة. لا تزال في قائمة الانتظار، ولم يُرسل أي طلب إلى النموذج."
+        }
+    }
+
+    /// - Input: selected UI language.
+    /// - Output: explicit held saved-queue owner warning.
+    /// - What: retain unsaved or unavailable queued input, never retarget it silently.
+    /// - Dependencies: AppLanguage.
+    package static func queuedOwnerUnavailable(_ language: AppLanguage) -> String {
+        switch language {
+        case .english: "The original saved chat for this queued message is unavailable. The message was not sent. Edit it to send a new request."
+        case .russian: "Исходный сохранённый чат сообщения из очереди недоступен. Сообщение не отправлено. Отредактируйте его для нового запроса."
+        case .spanish: "El chat guardado original de este mensaje en cola no está disponible. El mensaje no se envió. Edítalo para enviar una nueva solicitud."
+        case .french: "Le chat enregistré d’origine de ce message en attente est indisponible. Le message n’a pas été envoyé. Modifiez-le pour envoyer une nouvelle requête."
+        case .german: "Der ursprüngliche gespeicherte Chat dieser Warteschlangennachricht ist nicht verfügbar. Die Nachricht wurde nicht gesendet. Bearbeiten Sie sie für eine neue Anfrage."
+        case .chineseSimplified: "这条排队消息的原始已保存对话不可用。消息未发送。请编辑后提交新请求。"
+        case .japanese: "キューのメッセージが属する元の保存済みチャットは利用できません。メッセージは送信されていません。編集して新しいリクエストを送信してください。"
+        case .korean: "대기 중인 메시지의 원래 저장된 채팅을 사용할 수 없습니다. 메시지는 전송되지 않았습니다. 편집해서 새 요청을 보내세요."
+        case .portuguese: "O chat salvo original desta mensagem na fila não está disponível. A mensagem não foi enviada. Edite-a para enviar uma nova solicitação."
+        case .arabic: "المحادثة الأصلية المحفوظة لهذه الرسالة في قائمة الانتظار غير متاحة. لم تُرسل الرسالة. حرّرها لإرسال طلب جديد."
+        }
+    }
 }

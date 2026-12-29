@@ -44,6 +44,16 @@ package final class WorkspaceChatActivity {
         pending.values.contains { $0.values.contains { $0.phases === owner } }
     }
 
+    /// - Input: the window's own phase center before a force-send.
+    /// - Output: exact saved-chat keys with live reservations owned by that center.
+    /// - What: identify preparation work even before its first generation phase begins.
+    /// - Dependencies: pending reservation tokens and weak peer owners.
+    package func reservedSessionIDs(for owner: TurnPhaseCenter) -> [String] {
+        pending.compactMap { key, tokens in
+            tokens.values.contains { $0.phases === owner } ? key : nil
+        }
+    }
+
     /// - Input: exact selected chat and this window's existing phase center.
     /// - Output: true only for a still-held reservation in that chat by this owner.
     /// - What: deny local draft changes during preparation without blocking unrelated chats.

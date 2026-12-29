@@ -105,15 +105,19 @@ extension ChatPanelView {
             appState.environment.expectedTasks.settleQueuedDirective(queued, as: .cancelled)
         }
         messageQueue.setOnProcess(mayProcess: { queued in
-            let target = queued.sessionID ?? messageStore.currentSessionID ?? appState.selectedSession?.id
+            // This path only admits originally owned saved chats. An unsaved
+            // queued draft is not authority to send into the current selection.
+            guard let target = queued.savedChatID else { return false }
             let activity = appState.environment.workspaceActivity
             return !activity.hasReservation(target, for: appState.environment.turnPhases)
                 && admitSettledOrdinaryPredecessor(sessionID: target, report: false)
         }, waitsForAdmission: true) { queued in
             guard let claim = messageQueue.processingClaim(for: queued.id) else { return }
-            let targetID = queued.sessionID ?? messageStore.currentSessionID ?? appState.selectedSession?.id
-            let target = targetID.flatMap { id in appState.sessions.first { $0.id.utf8.elementsEqual(id.utf8) } }
-                ?? appState.selectedSession
+            guard let targetID = queued.savedChatID,
+                  let target = appState.sessions.first(where: { $0.id.utf8.elementsEqual(targetID.utf8) }) else {
+                messageQueue.finishProcessing(claim)
+                return
+            }
             guard SubagentChatAccessLogic.canCompose(target) else {
                 appState.shellActionNotice = L.t(AppLocalizationKey.locSubagentChatReadOnly)
                 messageQueue.finishProcessing(claim)
@@ -137,14 +141,8 @@ extension ChatPanelView {
             self.currentTask = Task {
                 await self.sendDirectly(text: queued.text, files: queued.files, images: queued.images,
                     agentModeOverride: queued.type.toAgentMode, sessionID: targetID,
-                    queuedSince: queued.queuedSince, queuedAdmission: {
-                        guard messageQueue.acknowledgeProcessing(claim) else { return false }
-                        if let taskID = queued.expectedTaskID, let taskSessionID = queued.sessionID {
-                            appState.environment.expectedTasks.update(id: taskID, sessionID: taskSessionID) { stored in
-                                _ = ExpectedTaskStatusLogic.transition(&stored, to: .done)
-                            }
-                        }
-                        return true
+                    queuedSince: queued.queuedSince, queuedAdmission: { message, scope in
+                        admitCommittedQueuedHuman(message, item: queued, claim: claim, scope: scope)
                     }, capturedPredecessor: predecessor, predecessorWasCaptured: true)
                 activity.release(targetID, token: reservation)
                 if messageQueue.finishProcessingAfterReservationRelease(claim), !appState.isLoading,

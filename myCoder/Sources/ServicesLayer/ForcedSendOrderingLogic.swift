@@ -20,6 +20,16 @@ package enum ForcedSendOrderingLogic {
     /// Bounded wait for the aborted turn to unwind.
     package static let abortGrace: Duration = .seconds(5)
 
+    /// - Input: saved target, exact actively observed owners, and whether any work is active.
+    /// - Output: whether force-send may replace the same owner's work (or start while idle).
+    /// - What: never reinterpret an unknown or foreign active owner as the selected target.
+    /// - Dependencies: UTF-8 identity.
+    package static func canInterruptSavedChat(target: String, observedOwners: [String], hasActiveWork: Bool) -> Bool {
+        !target.isEmpty && !target.utf8.contains(0)
+            && observedOwners.allSatisfy { $0.utf8.elementsEqual(target.utf8) }
+            && (!hasActiveWork || !observedOwners.isEmpty)
+    }
+
     /// Runs the sequence in the only correct order and returns the bubble id.
     /// Stays on the main actor: every step touches view/app state.
     /// Every step is injected so the order is testable without a live view.

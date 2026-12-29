@@ -3,6 +3,9 @@ import MyCoderCore
 import MyCoderStorage
 import MyCoderServices
 
+/// Actual commit-and-ack callback for the final queued user append segment.
+package typealias QueuedDirectUserAdmission = @MainActor (Message, OrdinaryStoredHistoryScope) -> Bool
+
 extension DirectSendPreparationResult {
     /// - Input: captured normal mode and the actual current host notice, if any.
     /// - Output: exact ordinary admission request only for the direct caller.
@@ -17,6 +20,47 @@ extension DirectSendPreparationResult {
 
 
 extension ChatPanelView {
+    /// - Input: exact originally saved force-send target.
+    /// - Output: nil when work belongs elsewhere or its Stop owner is unknown; otherwise whether Stop is needed.
+    /// - What: guard the global Stop/abort path before reservation, including preparation before a phase.
+    /// - Dependencies: exact phase/reservation/context owners, visible headless Stop precedence.
+    @MainActor func forceQueuedInterruptionAdmission(target: String) -> Bool? {
+        let environment = appState.environment
+        let phases = environment.turnPhases
+        guard phases.phase(for: nil)?.isActive != true else { return nil }
+        let activeTurn = currentAssistantTurn.flatMap { phases.isActive($0) ? $0 : nil }
+        var owners = Array(phases.activeSessionIDs) + Array(appState.contextCompilingSessionIDs)
+            + environment.workspaceActivity.reservedSessionIDs(for: phases)
+        if let activeTurn { owners.append(activeTurn.sessionID ?? "") }
+        let visible = messageStore.currentSessionID ?? appState.selectedSession?.id
+        if let visible, environment.headlessTurns.isRunning(visible) { owners.append(visible) }
+        let hasActiveWork = !owners.isEmpty || phases.hasActiveTurn || appState.isLoading || appState.isCompilingContext
+        if hasActiveWork, activeTurn == nil, currentAssistantMessageID != nil { return nil }
+        // Without a bound active turn Stop falls back to the visible chat.
+        if hasActiveWork, activeTurn == nil, visible?.utf8.elementsEqual(target.utf8) != true { return nil }
+        guard ForcedSendOrderingLogic.canInterruptSavedChat(target: target, observedOwners: owners,
+            hasActiveWork: hasActiveWork) else { return nil }
+        return hasActiveWork
+    }
+
+    /// - Input: Exact queued item, claim, prepared new human row and captured saved-chat scope.
+    /// - Output: True only after that same row has committed and the claim was acknowledged.
+    /// - What: Both automatic and force-send use the same durable intake; failure retains
+    ///   the pending item and never starts a model request.
+    /// - Dependencies: MessageQueue.appendCommittedQueuedUser and localized failure copy.
+    @MainActor func admitCommittedQueuedHuman(_ message: Message, item: QueuedMessage,
+        claim: MessageQueue.ProcessingClaim, scope: OrdinaryStoredHistoryScope) -> Bool {
+        let outcome = messageQueue.appendCommittedQueuedUser(message, item: item, claim: claim,
+            scope: scope, history: messageStore, expectedTasks: appState.environment.expectedTasks)
+        if outcome == .committedAndAcknowledged { return true }
+        if outcome == .committedWithoutAcknowledgement || messageQueue.canAcknowledgeProcessing(claim) {
+            appState.shellActionNotice = OrdinaryHistoryFailureCopy.queuedAppendHeld(appState.appLanguage,
+                committed: outcome == .committedWithoutAcknowledgement)
+            appState.shellActionNoticeTone = .warning
+        }
+        return false
+    }
+
     /// - Input: Exact chat to which the successor would belong.
     /// - Output: Coherent stored scope, or nil for an unsaved new chat.
     /// - What: Check local and sibling writers plus durable unknown state before consuming work.

@@ -12,6 +12,11 @@ package struct QueuedMessage: Identifiable {
     /// Chat the message was queued in. A queued send must land in that chat
     /// even if the user opened another one before it started.
     package let sessionID: String?
+    /// Saved-chat admission never guesses a current selection for an unsaved item.
+    package var savedChatID: String? {
+        guard let sessionID, !sessionID.isEmpty, !sessionID.utf8.contains(0) else { return nil }
+        return sessionID
+    }
     /// При переносе того же сообщения в очередь отметка не сбрасывается.
     package let queuedSince: TurnTimeline.QueueStart
     /// Ожидаемая задача, породившая эту отправку (inline-директива
@@ -62,6 +67,9 @@ package class MessageQueue: ObservableObject {
     }
     private var activeProcessingClaim: ProcessingClaim?
     private var processingAcknowledged = false
+    // The human row exists, but its in-memory queue acknowledgement was lost.
+    // Never automatically send the same item again; explicit removal is allowed.
+    private var committedWithoutAcknowledgementIDs: Set<UUID> = []
     private var forcedProcessingClaim: ProcessingClaim?
     /// P1 (ревью 2026-12-13): сообщение ушло из очереди БЕЗ отправки
     /// (крестик на карточке, Stop). Владелец закрывает по нему ожидаемую
@@ -95,12 +103,58 @@ package class MessageQueue: ObservableObject {
         return activeProcessingClaim
     }
 
+    /// - Input: Exact existing processing nonce, without consuming it.
+    /// - Output: Whether this same pending item can still be acknowledged.
+    /// - What: Check before the atomic SQLite insert; no removal, task status or POST.
+    /// - Dependencies: activeProcessingClaim, pendingMessages.
+    package func canAcknowledgeProcessing(_ claim: ProcessingClaim) -> Bool {
+        activeProcessingClaim == claim && !processingAcknowledged
+            && !committedWithoutAcknowledgementIDs.contains(claim.itemID)
+            && pendingMessages.contains { $0.id == claim.itemID }
+    }
+
+    /// - Input: Exact saved queue item and its actual new human row/scope.
+    /// - Output: Distinct storage and acknowledgement outcomes; no model send.
+    /// - What: Consume only after the owner-bound row commits; never publish or write it twice.
+    /// - Dependencies: MessageStore.appendQueuedUserAfterCommit and ExpectedTaskStore.
+    @MainActor package func appendCommittedQueuedUser(_ message: Message, item: QueuedMessage,
+        claim: ProcessingClaim, scope: OrdinaryStoredHistoryScope, history: MessageStore,
+        expectedTasks: ExpectedTaskStore) -> QueuedUserAppendOutcome {
+        guard item.id == claim.itemID, message.content.utf8.elementsEqual(item.text.utf8),
+              let savedChatID = item.savedChatID, savedChatID.utf8.elementsEqual(scope.owner.sessionID.utf8)
+        else { return .notCommitted }
+        if let taskID = item.expectedTaskID {
+            guard let task = expectedTasks.task(id: taskID),
+                  task.sessionID.utf8.elementsEqual(scope.owner.sessionID.utf8),
+                  task.text.utf8.elementsEqual(item.text.utf8), task.status == .queuedInline
+            else { return .notCommitted }
+        }
+        let outcome = history.appendQueuedUserAfterCommit(message, scope: scope,
+            isClaimCurrent: { canAcknowledgeProcessing(claim) }, acknowledge: {
+                guard acknowledgeProcessing(claim) else { return false }
+                expectedTasks.settleQueuedDirective(item, as: .done)
+                return true
+            })
+        holdCommittedWithoutAcknowledgement(claim, outcome: outcome)
+        return outcome
+    }
+
+    /// - Input: Exact item nonce and the persistence outcome returned by MessageStore.
+    /// - Output: None; only the already-committed pending item is retained and denied.
+    /// - What: A lost acknowledgement may not trigger automatic or forced duplicate append.
+    /// - Dependencies: pendingMessages, committedWithoutAcknowledgementIDs.
+    package func holdCommittedWithoutAcknowledgement(_ claim: ProcessingClaim, outcome: QueuedUserAppendOutcome) {
+        guard outcome == .committedWithoutAcknowledgement,
+              pendingMessages.contains(where: { $0.id == claim.itemID }) else { return }
+        committedWithoutAcknowledgementIDs.insert(claim.itemID)
+    }
+
     /// - Input: Identity of the exact reserved queue item after send admission.
     /// - Output: True once, only while that item still exists and owns the processing claim.
     /// - What: Remove neither draft nor expected-task intake before actual admission.
     /// - Dependencies: pendingMessages, processingID.
     package func acknowledgeProcessing(_ claim: ProcessingClaim) -> Bool {
-        guard activeProcessingClaim == claim, !processingAcknowledged,
+        guard canAcknowledgeProcessing(claim),
               let index = pendingMessages.firstIndex(where: { $0.id == claim.itemID }) else { return false }
         processingAcknowledged = true
         pendingMessages.remove(at: index)
@@ -166,7 +220,8 @@ package class MessageQueue: ObservableObject {
     ///   item once the old reservation drains; the caller must recheck its captured owner and queue admission.
     /// - Dependencies: finishProcessing, exact pending identity.
     package func finishProcessingAfterReservationRelease(_ claim: ProcessingClaim) -> Bool {
-        finishProcessing(claim) || !pendingMessages.contains(where: { $0.id == claim.itemID })
+        finishProcessing(claim) || committedWithoutAcknowledgementIDs.contains(claim.itemID)
+            || !pendingMessages.contains(where: { $0.id == claim.itemID })
     }
 
     /// - Input: automatic text, preparation state, mode, plausible owners and the immediate-send callback.
@@ -198,7 +253,9 @@ package class MessageQueue: ObservableObject {
     /// - Dependencies: `onProcess`, `pendingMessages`, `isPaused`.
     package func processNext() {
         guard !isPaused, activeProcessingClaim == nil, let handler = onProcess,
-              let index = pendingMessages.firstIndex(where: { mayProcess?($0) != false }) else { return }
+              let index = pendingMessages.firstIndex(where: {
+                  !committedWithoutAcknowledgementIDs.contains($0.id) && mayProcess?($0) != false
+              }) else { return }
         let next = pendingMessages[index]
         if waitsForAdmission {
             activeProcessingClaim = .init(itemID: next.id)
@@ -246,6 +303,7 @@ package class MessageQueue: ObservableObject {
     package func remove(id: UUID) -> QueuedMessage? {
         guard let index = pendingMessages.firstIndex(where: { $0.id == id }) else { return nil }
         _ = revokeUnacknowledgedProcessing(for: id)
+        committedWithoutAcknowledgementIDs.remove(id)
         return pendingMessages.remove(at: index)
     }
     
@@ -280,6 +338,7 @@ package class MessageQueue: ObservableObject {
     package func cancelAll() {
         let removed = pendingMessages
         if let claim = activeProcessingClaim { _ = revokeUnacknowledgedProcessing(for: claim.itemID) }
+        committedWithoutAcknowledgementIDs.removeAll()
         pendingMessages.removeAll()
         removed.forEach { onDiscard?($0) }
     }
@@ -315,7 +374,8 @@ extension MessageQueue {
     ///   cannot interfere with the new forced claim, even if it finishes after Stop.
     /// - Dependencies: activeProcessingClaim, pendingMessages, pause.
     @MainActor package func reserveForcedProcessing(id: UUID, stop: () -> Void) -> ProcessingClaim? {
-        guard (activeProcessingClaim == nil || processingAcknowledged), pendingMessages.contains(where: { $0.id == id })
+        guard !committedWithoutAcknowledgementIDs.contains(id),
+              (activeProcessingClaim == nil || processingAcknowledged), pendingMessages.contains(where: { $0.id == id })
         else { return nil }
         let claim = ProcessingClaim(itemID: id)
         activeProcessingClaim = claim
@@ -332,7 +392,8 @@ extension MessageQueue {
     /// - Dependencies: ExpectedTaskStore, remove and pause.
     @MainActor
     package func beginForcedSend(id: UUID, store: ExpectedTaskStore, stop: () -> Void) -> Bool {
-        guard (activeProcessingClaim == nil || processingAcknowledged), pendingMessages.contains(where: { $0.id == id }) else { return false }
+        guard !committedWithoutAcknowledgementIDs.contains(id),
+              (activeProcessingClaim == nil || processingAcknowledged), pendingMessages.contains(where: { $0.id == id }) else { return false }
         pause()
         guard let queued = remove(id: id) else { return false }
         store.settleQueuedDirective(queued, as: .done)

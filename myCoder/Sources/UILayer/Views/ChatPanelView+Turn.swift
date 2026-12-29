@@ -25,7 +25,7 @@ extension ChatPanelView {
         queuedSince: TurnTimeline.QueueStart? = nil,
         retryTimeline: TurnTimeline? = nil,
         includeGuide: Bool? = nil,
-        queuedAdmission: (@MainActor () -> Bool)? = nil,
+        queuedAdmission: QueuedDirectUserAdmission? = nil,
         capturedPredecessor: OrdinaryStoredHistoryScope? = nil, predecessorWasCaptured: Bool = false
     ) async {
         guard !Task.isCancelled else { return }
@@ -58,10 +58,10 @@ extension ChatPanelView {
             NoStopOrderStore.setOrdered(sessionID: gateSessionID ?? "")
         }
         var queuedWasAdmitted = queuedAdmission == nil
-        let markQueuedAdmission: (@MainActor () -> Bool)?
+        let markQueuedAdmission: QueuedDirectUserAdmission?
         if let queuedAdmission {
-            markQueuedAdmission = {
-                guard queuedAdmission() else { return false }
+            markQueuedAdmission = { message, scope in
+                guard queuedAdmission(message, scope) else { return false }
                 queuedWasAdmitted = true
                 return true
             }
