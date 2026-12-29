@@ -2,18 +2,21 @@ import Foundation
 import SQLite
 
 extension DatabaseManager {
-    /// - Input: bounded local lexical query and the exact prepared generation.
+    /// - Input: bounded local lexical query, exact prepared generation and optional captured shelf.
     /// - Output: current-head metadata shortlist (including empty result), or nil
     ///   for unavailable/stale/damaged catalog evidence.
     /// - What: passive ranked OR, verified per-topic match evidence and exact
-    ///   declared filters before top-K; no body, history, model or tool lookup.
-    /// - Dependencies: FTS5, catalog revision and existing metadata projection.
+    ///   declared filters and visible shelf before top-K; no body, history, model or tool lookup.
+    /// - Dependencies: FTS5, catalog/shelf revisions and existing metadata projection.
     package func searchVersionedSkillsForTask(_ query: VersionedSkillTaskRelevanceQuery,
-        expectedGeneration: DatabaseStartupReadReceipt) throws -> VersionedSkillTaskRelevancePage? {
+        expectedGeneration: DatabaseStartupReadReceipt,
+        expectedShelf: VersionedSkillShelfSnapshot? = nil) throws -> VersionedSkillTaskRelevancePage? {
         guard let db, preparedReceipt(for: db) == expectedGeneration else { return nil }
         var result: VersionedSkillTaskRelevancePage?
         try db.transaction(.deferred) {
-            guard let revision = try VersionedSkillSearchSQL.revision(db) else { return }
+            guard let revision = try VersionedSkillSearchSQL.revision(db),
+                  let shelf = try VersionedSkillShelfSchema.read(on: db),
+                  expectedShelf.map({ $0 == shelf }) ?? true else { return }
             let matches: [VersionedSkillTaskRelevanceMatch]
             if let statement = Self.versionedSkillTaskRelevanceStatement(query: query) {
                 let raw = try SQLiteSafeQuery.rows(db.prepare(statement.sql, statement.bindings))
@@ -25,9 +28,30 @@ extension DatabaseManager {
                 matches = []
             }
             result = .init(query: query, generation: expectedGeneration, catalogRevision: revision,
-                matches: Array(matches.prefix(query.limit)), hasMore: matches.count > query.limit)
+                shelfSnapshot: shelf, matches: Array(matches.prefix(query.limit)), hasMore: matches.count > query.limit)
         }
         return preparedReceipt(for: db) == expectedGeneration ? result : nil
+    }
+
+    /// - Input: a previously returned task metadata page for this prepared database.
+    /// - Output: true only for its current exact catalog/shelf snapshot and visible returned IDs.
+    /// - What: hide/restore, revision change or database reset revokes an old receipt; no body read or authority.
+    /// - Dependencies: prepared generation, one read transaction and binary shelf identities.
+    package func isVersionedSkillTaskRelevanceCurrent(_ page: VersionedSkillTaskRelevancePage) throws -> Bool {
+        guard let db, preparedReceipt(for: db) == page.generation else { return false }
+        var current = false
+        try db.transaction(.deferred) {
+            guard try VersionedSkillSearchSQL.revision(db) == page.catalogRevision,
+                  try VersionedSkillShelfSchema.read(on: db) == page.shelfSnapshot else { return }
+            for hit in page.hits {
+                guard try db.scalar("""
+                    SELECT 1 FROM main.versioned_skill_shelf_hidden
+                    WHERE guide_id=? COLLATE BINARY LIMIT 1
+                    """, hit.guideID) == nil else { return }
+            }
+            current = true
+        }
+        return current && preparedReceipt(for: db) == page.generation
     }
 
     /// - Input: fixed projection plus exact SQLite FTS topic bitset/count.
@@ -73,6 +97,10 @@ extension DatabaseManager {
         }
         var conditions = ["versioned_skill_search MATCH ?"] + VersionedSkillSearchSQL.metadataConditions
         conditions.append("e.body_sha256 IS NOT NULL")
+        conditions.append("""
+            NOT EXISTS (SELECT 1 FROM main.versioned_skill_shelf_hidden s
+                        WHERE s.guide_id=e.guide_id COLLATE BINARY)
+            """)
         args.append(match)
         if let tag = query.tag {
             conditions.append(VersionedSkillSearchSQL.exactTagPredicate(isStack: false))

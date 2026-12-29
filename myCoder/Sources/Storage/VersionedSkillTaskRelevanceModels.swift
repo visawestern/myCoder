@@ -186,6 +186,9 @@ package struct VersionedSkillTaskRelevancePage: Equatable, Sendable {
     package let query: VersionedSkillTaskRelevanceQuery
     package let generation: DatabaseStartupReadReceipt
     package let catalogRevision: Int64
+    /// Exact non-reusable shelf epoch and revision from the same read transaction.
+    /// A later consumer still has to revalidate this receipt before publication.
+    package let shelfSnapshot: VersionedSkillShelfSnapshot
     package let matches: [VersionedSkillTaskRelevanceMatch]
     /// Existing exact immutable metadata projection; evidence remains associated
     /// with its corresponding edition in matches.

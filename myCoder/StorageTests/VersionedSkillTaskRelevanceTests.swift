@@ -56,6 +56,8 @@ struct VersionedSkillTaskRelevanceTests {
         ]
         let queries = [swift, rust, flutter]
         try withoutBodiesOrHistory(f.sql) {
+            let identity = try catalogIdentity(f.sql)
+            #expect(identity.guideIDs.count == f.guideCount && identity.heads.count == f.guideCount && f.guideCount >= 2_051)
             for (query, expectedGuide) in zip(queries, expected) {
                 let page = try #require(try f.db.searchVersionedSkillsForTask(query, expectedGeneration: f.generation))
                 #expect(page.hits.count <= 4)
@@ -74,10 +76,13 @@ struct VersionedSkillTaskRelevanceTests {
                     versionLabel: hit.versionLabel, expectedGeneration: f.generation))
                 #expect(exact.edition.editionID == hit.editionID && exact.edition.bodySHA256 == hit.bodySHA256)
                 #expect(exact.catalogRevision == page.catalogRevision && page.generation == f.generation)
+                #expect(try f.db.isVersionedSkillTaskRelevanceCurrent(page))
                 let repeated = try #require(try f.db.searchVersionedSkillsForTask(query, expectedGeneration: f.generation))
                 #expect(repeated == page)
                 print("Task relevance (real \(f.guideCount)): ranked evidence=\(page.matches.map { match in (match.edition.guideID, match.matchedTopics.map(\.token)) })")
             }
+            try checkRealShelfRoundTrip(f, query: swift)
+            #expect(try catalogIdentity(f.sql) == identity)
         }
         #expect(try f.sql.scalar("PRAGMA query_only") as? Int64 == 1)
     }
@@ -170,6 +175,77 @@ struct VersionedSkillTaskRelevanceTests {
         }
     }
 
+    /// - Input: isolated approved-corpus metadata after fixture import.
+    /// - Output: exact sorted IDs, edition/head identities and source/version/body-digest bytes.
+    /// - What: compare every identity before and after task reads and shelf hide/restore, not merely counts.
+    /// - Dependencies: SQLite HEX of BLOB fields, no body or license text.
+    private struct CatalogIdentity: Equatable {
+        let guideIDs: [[String]]
+        let heads: [[String]]
+        let editions: [[String]]
+    }
+
+    private func catalogIdentity(_ sql: Connection) throws -> CatalogIdentity {
+        let guideIDs = try SQLiteSafeQuery.rows(sql.prepare("""
+            SELECT hex(CAST(guide_id AS BLOB)) FROM versioned_skill_guide ORDER BY guide_id COLLATE BINARY
+            """))
+        let heads = try SQLiteSafeQuery.rows(sql.prepare("""
+            SELECT hex(CAST(guide_id AS BLOB)), CAST(edition_id AS TEXT)
+            FROM versioned_skill_head ORDER BY guide_id COLLATE BINARY
+            """))
+        let editions = try SQLiteSafeQuery.rows(sql.prepare("""
+            SELECT CAST(edition_id AS TEXT), hex(CAST(guide_id AS BLOB)), hex(CAST(version_label AS BLOB)),
+              hex(CAST(source_origin AS BLOB)), hex(CAST(source_locator AS BLOB)),
+              hex(CAST(source_revision AS BLOB)), COALESCE(body_sha256,'')
+            FROM versioned_skill_edition ORDER BY edition_id
+            """))
+        func exact(_ rows: [[Binding?]]) throws -> [[String]] {
+            try rows.map { row in try row.map { try #require($0 as? String) } }
+        }
+        return .init(guideIDs: try exact(guideIDs), heads: try exact(heads), editions: try exact(editions))
+    }
+
+    /// An actual approved-corpus shelf preference round trip, on the same throwaway DB only.
+    private func checkRealShelfRoundTrip(_ f: Fixture, query: VersionedSkillTaskRelevanceQuery) throws {
+        let before = try #require(try f.db.searchVersionedSkillsForTask(query, expectedGeneration: f.generation))
+        let top = try #require(before.hits.first)
+        let visible = try exactShelfPage(f, hit: top, visibility: .visible)
+        try setSyntheticShelf(f, hit: top, page: visible, hidden: true)
+        let after = try #require(try f.db.searchVersionedSkillsForTask(query, expectedGeneration: f.generation))
+        #expect(!after.hits.contains { $0.editionID == top.editionID })
+        #expect(after.catalogRevision == before.catalogRevision && after.shelfSnapshot != before.shelfSnapshot)
+        #expect(try f.db.isVersionedSkillTaskRelevanceCurrent(before) == false)
+        let hidden = try exactShelfPage(f, hit: top, visibility: .hidden)
+        try setSyntheticShelf(f, hit: top, page: hidden, hidden: false)
+        let restored = try #require(try f.db.searchVersionedSkillsForTask(query, expectedGeneration: f.generation))
+        #expect(restored.matches == before.matches && restored.catalogRevision == before.catalogRevision)
+        #expect(restored.shelfSnapshot != before.shelfSnapshot && restored.shelfSnapshot != after.shelfSnapshot)
+        #expect(try f.db.isVersionedSkillTaskRelevanceCurrent(before) == false)
+        #expect(try f.db.isVersionedSkillTaskRelevanceCurrent(restored))
+    }
+
+    private func exactShelfPage(_ f: Fixture, hit: VersionedSkillSearchHit,
+                                visibility: VersionedSkillSearchQuery.ShelfVisibility) throws -> VersionedSkillSearchPage {
+        let query = try #require(VersionedSkillSearchQuery(text: "", category: hit.category,
+            versionLabel: hit.versionLabel, shelfVisibility: visibility, limit: 128))
+        var cursor: VersionedSkillSearchCursor?
+        for _ in 0...f.guideCount {
+            let page = try #require(try f.db.searchVersionedSkills(query, cursor: cursor, expectedGeneration: f.generation))
+            if page.hits.contains(where: { $0.editionID == hit.editionID }) { return page }
+            guard let next = page.nextCursor else { break }
+            cursor = next
+        }
+        throw VersionedSkillShelfError.staleSelection
+    }
+
+    private func setSyntheticShelf(_ f: Fixture, hit: VersionedSkillSearchHit,
+                                   page: VersionedSkillSearchPage, hidden: Bool) throws {
+        let exact = try #require(page.hits.first { $0.editionID == hit.editionID })
+        try f.sql.execute("PRAGMA query_only=OFF")
+        defer { try? f.sql.execute("PRAGMA query_only=ON") } // isolated test-only restoration.
+        try f.db.setVersionedSkillHiddenInShelf(hidden, selected: exact, page: page)
+    }
+
     /// - Input: no real user database; exact current compiled approved bundle inventory.
     /// - Output: isolated query-only catalog with all current approved heads and exact counts.
     /// - What: import actual independently reviewed sources only into :memory:.
@@ -204,6 +280,11 @@ struct VersionedSkillTaskRelevanceTests {
     /// - Dependencies: SQLite3 authorizer and current isolated connection.
     private func withoutBodiesOrHistory<T>(_ sql: Connection, _ read: () throws -> T) throws -> T {
         let status = sqlite3_set_authorizer(sql.handle, { _, operation, rawTable, rawColumn, _, _ in
+            if operation == SQLITE_INSERT || operation == SQLITE_UPDATE || operation == SQLITE_DELETE {
+                guard let rawTable else { return SQLITE_DENY }
+                let table = String(cString: rawTable)
+                return ["versioned_skill_shelf_state", "versioned_skill_shelf_hidden"].contains(table) ? SQLITE_OK : SQLITE_DENY
+            }
             guard operation == SQLITE_READ, let rawTable else { return SQLITE_OK }
             let table = String(cString: rawTable)
             if table == "versioned_skill_body", let rawColumn, String(cString: rawColumn) == "markdown_utf8" {
@@ -212,7 +293,8 @@ struct VersionedSkillTaskRelevanceTests {
             if table == "versioned_skill_edition", let rawColumn, String(cString: rawColumn) == "license_notice" {
                 return SQLITE_DENY
             }
-            if ["messages", "message_parts", "sessions", "projects", "versioned_skill_verification"].contains(table) {
+            if ["messages", "message_parts", "sessions", "projects", "versioned_skill_verification",
+                "versioned_skill_reference_note", "versioned_skill_reference_head", "personal_skill_note"].contains(table) {
                 return SQLITE_DENY
             }
             return SQLITE_OK
