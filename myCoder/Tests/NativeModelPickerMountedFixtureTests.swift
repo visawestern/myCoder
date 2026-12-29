@@ -91,6 +91,41 @@ struct NativeModelPickerMountedFixtureTests {
         #expect(host.window.alphaValue == 0 && !host.window.isKeyWindow && !host.window.isMainWindow)
     }
 
+    @Test("At least four complete real model rows are visible at 85, 100 and 115 percent",
+          .enabled(if: ProcessInfo.processInfo.environment["MYCODER_NATIVE_MODEL_PICKER"] == "1"
+                     && ProcessInfo.processInfo.environment["MIMO_TEST_MODE"] == "1"),
+          arguments: [CGFloat(0.85), 1.0, 1.15])
+    func fourVisibleRows(scale: CGFloat) async throws {
+        try #require(TestRunDetector.isRunningTests)
+        let capture = Capture()
+        let provider = "synthetic-layout-provider"
+        let models = (0..<32).map { "vendor/gpt-4-\(String(format: "%02d", $0))" }
+        let selected = models[16]
+        let fixture = ModelPickerMountedFixture(appearance: .init(theme: .dark, language: .english),
+            providerID: provider, selectedModel: selected, models: models,
+            control: { key, config in
+                capture.buttons[key] = config
+                if case let .chip(revision) = key { capture.revision = max(capture.revision ?? 0, revision) }
+            },
+            query: { owner, label, binding in capture.queries[owner] = (label, binding) },
+            frame: { region, bounds in capture.frames[region] = bounds },
+            empty: { capture.emptyLabel = $0 })
+        let host = try Mount(ModelPickerDropdown(fixture: fixture)
+            .environment(\.interfaceFontScale, scale)
+            .frame(width: 470, height: 500, alignment: .topLeading))
+        defer { host.close() }
+        try await activate(host, capture: capture) { .chip($0) }
+        try await wait("four complete actual model rows at scale \(scale)", host,
+                       details: { capture.diagnostic(providerID: provider, modelID: selected) }) {
+            capture.visible(providerID: provider, modelID: selected)
+                && capture.fullyVisibleModelIDs(providerID: provider).count >= 4
+        }
+        let fullyVisible = capture.fullyVisibleModelIDs(providerID: provider)
+        #expect(fullyVisible.count >= 4)
+        #expect(fullyVisible.allSatisfy { models.contains($0) })
+        #expect(host.window.alphaValue == 0 && !host.window.isKeyWindow && !host.window.isMainWindow)
+    }
+
     @MainActor private final class Capture {
         var buttons: [ModelPickerFixtureControl: PrimitiveButtonStyleConfiguration] = [:]
         var queries: [String: (String, Binding<String>)] = [:]
@@ -104,6 +139,22 @@ struct NativeModelPickerMountedFixtureTests {
             return viewport.intersection(row).height >= min(row.height, 12)
         }
 
+        /// Counts only distinct, wholly visible model rows in the actual scroll viewport.
+        /// Group/family headers and pre-mounted offscreen rows are excluded.
+        func fullyVisibleModelIDs(providerID: String) -> Set<String> {
+            guard let revision, let viewport = frames[.viewport(revision)], !viewport.isEmpty else { return [] }
+            return Set(frames.compactMap { region, row -> String? in
+                guard case let .row(rowRevision, provider, modelID) = region,
+                      rowRevision == revision, provider.utf8.elementsEqual(providerID.utf8),
+                      !row.isEmpty else { return nil }
+                let intersection = viewport.intersection(row)
+                // Allow at most one point for native layout rounding; do not count clipped rows.
+                guard !intersection.isNull, intersection.height + 1 >= row.height,
+                      intersection.width + 1 >= row.width else { return nil }
+                return modelID
+            })
+        }
+
         func diagnostic(providerID: String, modelID: String) -> String {
             let query = queries[providerID]?.1.wrappedValue
             let visibleRevision = revision
@@ -114,7 +165,7 @@ struct NativeModelPickerMountedFixtureTests {
                 guard case let .row(rowRevision, provider, _) = region else { return false }
                 return rowRevision == visibleRevision && provider == providerID
             }.count
-            return "queryCaptured=\(query != nil), queryEmpty=\(query?.isEmpty == true), queryVisits=\(queryVisits[providerID, default: 0]), revision=\(visibleRevision.map(String.init) ?? "nil"), viewportHeight=\(viewport?.height ?? 0), targetHeight=\(target?.height ?? 0), intersectionHeight=\(intersection ?? 0), mountedRows=\(rowCount)"
+            return "queryCaptured=\(query != nil), queryEmpty=\(query?.isEmpty == true), queryVisits=\(queryVisits[providerID, default: 0]), revision=\(visibleRevision.map(String.init) ?? "nil"), viewportHeight=\(viewport?.height ?? 0), targetHeight=\(target?.height ?? 0), intersectionHeight=\(intersection ?? 0), mountedRows=\(rowCount), fullyVisibleRows=\(fullyVisibleModelIDs(providerID: providerID).count)"
         }
     }
 
