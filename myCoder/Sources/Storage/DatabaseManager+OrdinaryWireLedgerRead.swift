@@ -161,14 +161,16 @@ extension DatabaseManager {
                   user.record.role == "user", assistant.record.role == "assistant",
                   user.rowID == evidence.userRowID, assistant.rowID == evidence.assistantRowID
             else {
-                rejected.append(.init(assistantID: t.owner.assistantID, attemptID: t.owner.attemptID))
+                rejected.append(.init(assistantID: t.owner.assistantID, attemptID: t.owner.attemptID,
+                                      state: t.state, isCurrent: evidence.isCurrent))
                 continue
             }
             let key = Data(user.record.id.utf8)
             let hash = digests[key] ?? OrdinaryWireLedgerCodec.authoredHash(body: user.record.content, parts: user.parts)
             digests[key] = hash
             guard hash == evidence.authoredHash else {
-                rejected.append(.init(assistantID: t.owner.assistantID, attemptID: t.owner.attemptID))
+                rejected.append(.init(assistantID: t.owner.assistantID, attemptID: t.owner.attemptID,
+                                      state: t.state, isCurrent: evidence.isCurrent))
                 continue
             }
             result.append(evidence)

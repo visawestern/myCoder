@@ -105,6 +105,41 @@ extension DatabaseManager {
                      recordedTurns: evidence, rejectedRecordedTurns: rejected, includesOrdinaryWireLedger: includeOrdinaryWireLedger)
     }
 
+    // A safety hold reads only the durable SQL header, never the captured
+    // wire JSON, old tool output, attachments or messages. Even stale authored
+    // or directory evidence for this exact session must not hide an in-flight
+    // current attempt. The ordinary full-history path separately validates payloads.
+    static let unsettledOrdinaryWireHeaderSQL = """
+        SELECT 1 FROM main.ordinary_wire_ledger INDEXED BY ordinary_wire_session
+        WHERE session_id=? COLLATE BINARY AND (
+            typeof(is_current)<>'integer' OR is_current NOT IN (0,1)
+            OR (is_current=1 AND (typeof(state)<>'text'
+                OR state NOT IN ('inFlight','completed','interrupted','failed')
+                OR state='inFlight' COLLATE BINARY))
+        ) LIMIT 1
+        """
+
+    /// - Input: exact saved chat owner and prepared storage stamp.
+    /// - Output: true when a current ordinary ledger header is unresolved/invalid; explicit failure on stale owner/storage.
+    /// - What: one indexed same-session metadata read, no payload or history projection, no mutation or repair.
+    /// - Dependencies: lifecycleLock, requireOrdinaryStorage, OrdinaryStoredHistorySQL.requireOwner.
+    package func hasUnsettledOrdinaryWireAttempt(owner: OrdinaryStoredHistoryOwner,
+                                                expectedStorage: LocalCommandStorageStamp) throws -> Bool {
+        guard owner.isValid else { throw OrdinaryStoredHistoryReadError.invalidOwner }
+        return try lifecycleLock.withLock {
+            guard let connection = db else { throw DatabaseError.notInitialized }
+            try requireOrdinaryStorage(expectedStorage, on: connection)
+            var held = false
+            try connection.transaction(.deferred) {
+                try requireOrdinaryStorage(expectedStorage, on: connection)
+                try OrdinaryStoredHistorySQL.requireOwner(owner, on: connection)
+                held = try connection.scalar(Self.unsettledOrdinaryWireHeaderSQL, owner.sessionID) != nil
+            }
+            try requireOrdinaryStorage(expectedStorage, on: connection)
+            return held
+        }
+    }
+
     /// A startup receipt rejects a replaced connection; the cookie also
     /// rejects a same-handle schema reset. No ownership or visit inference.
     /// - Input: Expected prepared connection receipt/cookie and actual connection.

@@ -15,6 +15,10 @@ package struct OrdinaryWireLedgerToken: Sendable {
 package struct OrdinaryRejectedWireLedger: Sendable {
     package let assistantID: String
     package let attemptID: UUID
+    /// The rejected row's decoded state is not replay authority. A current
+    /// in-flight rejection still denotes unresolved prior execution.
+    package let state: OrdinaryWireHistory.TurnState
+    package let isCurrent: Bool
 }
 
 package struct OrdinaryRecordedWireLedger: Sendable {
@@ -107,6 +111,13 @@ extension DatabaseManager {
                     guard revision == 0, turn.state == .inFlight, turn.events.count == 1
                     else { throw OrdinaryWireLedgerError.invalidRevision }
                     try verifyOrdinaryWireClaimSuffix(connection, owner: owner, proof: authoredProof)
+                    // The caller's earlier read is not the atomic admission.
+                    // No initial claim (including a retry) may race a prior
+                    // unresolved current attempt in this exact chat. Reuse
+                    // the header-only guard inside this immediate transaction;
+                    // never reenter the locked read wrapper here.
+                    guard try connection.scalar(Self.unsettledOrdinaryWireHeaderSQL, owner.sessionID) == nil
+                    else { throw OrdinaryWireLedgerError.staleAttempt }
                     if let old {
                         guard let retryProof, retryProof.matchesAuthored(authoredProof),
                               retryProof.priorAttemptID == old.turn.owner.attemptID,

@@ -123,21 +123,97 @@ struct OrdinaryWireLedgerTests {
         }
     }
 
-    @Test("Edited original authored source invalidates the old ledger instead of replaying stale data")
-    func changedAuthoredInput() throws {
+    @Test("Initial claim cannot bypass another current unsettled attempt in the same chat")
+    func oneCurrentInFlightPerChat() throws {
+        let f = try Fixture()
+        let old = f.wireOwner()
+        _ = try f.checkpoint(old, previous: nil, revision: 0, state: .inFlight, events: [f.user])
+
+        // A direct storage caller can supply a valid newest human/shell proof.
+        // Deliberately bypass any UI/sender admission guard.
+        func fresh(_ scope: OrdinaryStoredHistoryOwner, suffix: String) throws
+            -> (turn: Wire.Turn, proof: OrdinaryWireAuthoredProof) {
+            let user = "fresh-human-" + suffix
+            let assistant = "fresh-assistant-" + suffix
+            try f.database.insertMessage(id: user, sessionId: scope.sessionID, role: "user", content: "Fresh")
+            try f.database.insertMessage(id: assistant, sessionId: scope.sessionID, role: "assistant", content: "", isFinished: false)
+            let snapshot = try f.database.readOrdinaryStoredHistory(owner: scope, expectedStorage: f.storage)
+            let current = Wire.CurrentUser(sessionID: scope.sessionID, rowID: user, content: .init("Prepared fresh"))
+            let prepared = try OrdinaryStoredHistoryProjection.prepare(snapshot: snapshot, owner: scope,
+                expectedStorage: f.storage, currentUser: current,
+                boundary: .persistedCurrentTurn(rawAuthoredText: "Fresh", assistantID: assistant,
+                    assistantPlaceholderBody: "", knownNotices: []))
+            let proof = try #require(prepared.currentAuthoredProof)
+            let identity = Wire.Owner(sessionID: scope.sessionID, userID: user, assistantID: assistant, attemptID: UUID())
+            let event = Wire.StampedEvent(ordinal: 0, event: .user(current.content))
+            return (.init(owner: identity, state: .inFlight, events: [event]), proof)
+        }
+
+        let next = try fresh(f.owner, suffix: "a")
+        #expect(throws: OrdinaryWireLedgerError.staleAttempt) {
+            _ = try f.database.checkpointOrdinaryWireHistory(previousRevision: nil, revision: 0,
+                turn: next.turn, owner: f.owner, expectedStorage: f.storage, authoredProof: next.proof)
+        }
+        #expect(try f.sql.scalar("SELECT COUNT(*) FROM ordinary_wire_ledger") as? Int64 == 1)
+
+        let other = OrdinaryStoredHistoryOwner(sessionID: "other-chat",
+            storedProjectID: f.owner.storedProjectID, storedDirectory: f.owner.storedDirectory)
+        let independent = try fresh(other, suffix: "b")
+        _ = try f.database.checkpointOrdinaryWireHistory(previousRevision: nil, revision: 0,
+            turn: independent.turn, owner: other, expectedStorage: f.storage, authoredProof: independent.proof)
+        #expect(try f.sql.scalar("SELECT COUNT(*) FROM ordinary_wire_ledger WHERE state='inFlight'") as? Int64 == 2)
+
+        // The earlier admitted turn may finish its exact CAS even with a
+        // later shell already stored. After that terminal receipt the new
+        // same-chat claim can proceed; the other chat remains independent.
+        _ = try f.checkpoint(old, previous: 0, revision: 1, state: .interrupted, events: [f.user])
+        _ = try f.database.checkpointOrdinaryWireHistory(previousRevision: nil, revision: 0,
+            turn: next.turn, owner: f.owner, expectedStorage: f.storage, authoredProof: next.proof)
+        #expect(try f.sql.scalar("SELECT COUNT(*) FROM ordinary_wire_ledger WHERE session_id=? AND state='inFlight'",
+                                 f.owner.sessionID) as? Int64 == 1)
+        #expect(try f.sql.scalar("SELECT COUNT(*) FROM ordinary_wire_ledger WHERE state='inFlight'") as? Int64 == 2)
+        #expect(try f.sql.scalar("SELECT COUNT(*) FROM ordinary_wire_ledger") as? Int64 == 3)
+    }
+
+    @Test("Edited authored history exposes exact rejected state without replay authority", arguments: [false, true])
+    func changedAuthoredInput(terminal: Bool) throws {
         let f = try Fixture()
         let owner = f.wireOwner()
         _ = try f.checkpoint(owner, previous: nil, revision: 0, state: .inFlight, events: [f.user])
-        try f.database.insertMessage(id: "human", sessionId: f.owner.sessionID, role: "user", content: "Edited")
-        #expect(throws: OrdinaryWireLedgerError.invalidOwner) {
-            _ = try f.checkpoint(owner, previous: 0, revision: 1, state: .interrupted, events: [f.user])
+        if terminal {
+            let final = Wire.StampedEvent(ordinal: 1, event: .assistant(.init("Historical response")))
+            _ = try f.checkpoint(owner, previous: 0, revision: 1, state: .inFlight, events: [f.user, final])
+            _ = try f.checkpoint(owner, previous: 1, revision: 2, state: .completed, events: [f.user, final])
+            #expect(f.bridge.saveOrdinaryWireMessage(.init(id: "assistant", role: .assistant, content: "Historical response",
+                isFinished: true), owner: f.owner, attemptID: owner.attemptID, expectedStorage: f.storage, bodyRevision: 0))
         }
-        let rejected = try f.database.readOrdinaryStoredHistory(owner: f.owner, expectedStorage: f.storage,
+        try f.database.insertMessage(id: "human", sessionId: f.owner.sessionID, role: "user", content: "Edited")
+        if !terminal {
+            #expect(throws: OrdinaryWireLedgerError.invalidOwner) {
+                _ = try f.checkpoint(owner, previous: 0, revision: 1, state: .interrupted, events: [f.user])
+            }
+        }
+        let snapshot = try f.database.readOrdinaryStoredHistory(owner: f.owner, expectedStorage: f.storage,
                                                                  includeOrdinaryWireLedger: true)
-        #expect(rejected.recordedTurns.isEmpty && rejected.rejectedRecordedTurns.count == 1)
-        // Raw history remains readable, no unproven ledger returned.
-        #expect(try f.database.readOrdinaryStoredHistory(owner: f.owner, expectedStorage: f.storage)
-            .entries.first?.record.content == "Edited")
+        #expect(snapshot.recordedTurns.isEmpty && snapshot.rejectedRecordedTurns.count == 1)
+        let rejected = try #require(snapshot.rejectedRecordedTurns.first)
+        #expect(rejected.isCurrent && rejected.attemptID == owner.attemptID && rejected.assistantID == "assistant")
+        #expect(rejected.state == (terminal ? .completed : .inFlight))
+        #expect(snapshot.entries.first?.record.content == "Edited")
+        // The stored rejection isn't a replay; even legitimate edited terminal
+        // history stays visible as raw rows and an explicit unavailable note.
+        let next = try OrdinaryStoredHistoryProjection.prepare(snapshot: snapshot, owner: f.owner,
+            expectedStorage: f.storage, currentUser: .init(sessionID: f.owner.sessionID, rowID: "next",
+                content: .init("Continue")), boundary: .beforeUserAppend)
+        #expect(next.prior.count == 2 && next.rejectedRecordedAttempts.count == 1)
+        guard let item = next.prior.last, case .historical(let raw) = item else {
+            Issue.record("Rejected typed evidence must not replace its historical row")
+            return
+        }
+        #expect(raw.pieces.contains(where: {
+            if case .storedNote(let note) = $0 { return note.kind == .unavailableWireAttempt }
+            return false
+        }))
     }
 
     @Test("Private file reopen recovers a confirmed abandoned epoch and preserves pending result evidence")
