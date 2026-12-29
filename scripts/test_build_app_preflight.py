@@ -15,8 +15,11 @@ MOCK_SWIFT = """#!/bin/bash
 printf '%s\\t' "$@" >> "$SWIFT_TRACE"
 printf '\\n' >> "$SWIFT_TRACE"
 case "$1" in
-    run) exit "$MOCK_LINT_STATUS" ;;
+    run)
+        [ -z "${MYCODER_INCREMENTAL_RELEASE:-}" ] || exit 97
+        exit "$MOCK_LINT_STATUS" ;;
     build)
+        [ "${MYCODER_INCREMENTAL_RELEASE:-}" = 1 ] || exit 98
         [ "$MOCK_BUILD_STATUS" -eq 0 ] || exit "$MOCK_BUILD_STATUS"
         scratch=".build"
         triple=""
@@ -149,6 +152,7 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
                 "OPEN_TRIPWIRE": str(open_tripwire), "CREDENTIAL_TRIPWIRE": str(credential_tripwire),
                 "CODESIGN_IDENTITY": "Fixture identity",
                 "MYCODER_DISABLE_SPM_SANDBOX": "0", "MYCODER_VERIFY_BUILD": "0",
+                "MYCODER_INCREMENTAL_RELEASE": "stale",
                 "MOCK_ARCH_OVERRIDE": "0" if arch_probe is None else "1",
                 "MOCK_ARCH_OUTPUT": "" if arch_probe is None else arch_probe[0],
                 "MOCK_ARCH_STATUS": "0" if arch_probe is None else str(arch_probe[1]),
@@ -219,7 +223,7 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
         command = [
             "build", "-c", "release", "--product", "myCoder", "--triple", triple,
             "--jobs", "7", "-Xswiftc", "-no-whole-module-optimization", "-Xswiftc", opt,
-            "-Xswiftc", "-incremental", "-Xswiftc", "-enable-batch-mode",
+            "-Xswiftc", "-disable-batch-mode", "-Xswiftc", "-num-threads", "-Xswiftc", "0",
         ]
         if scratch is not None:
             command.extend(["--scratch-path", str(scratch)])
@@ -244,6 +248,9 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
         self.assertEqual(calls[0], self.expected_lint("8"))
         self.assertEqual(calls[1][calls[1].index("--jobs") + 1], "8")
         self.assertIn("-O", calls[1])
+        self.assertNotIn("-incremental", calls[1])
+        self.assertIn("-disable-batch-mode", calls[1])
+        self.assertEqual(calls[1][calls[1].index("-num-threads") + 1:], ["-Xswiftc", "0"])
         self.assertFalse(result.opened)
         self.assertFalse(result.read_credentials)
 

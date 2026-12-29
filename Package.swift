@@ -2,6 +2,13 @@
 import PackageDescription
 
 let swift6OptInSettings: [SwiftSetting] = [.swiftLanguageMode(.v6)]
+// Incremental objects belong to the app's no-WMO Release script only.
+// Keep the compile flag off vendor, test, linter and ordinary package invocations;
+// passing it globally also sends it to the link driver.
+let incrementalAppReleaseSettings: [SwiftSetting] =
+    Context.environment["MYCODER_INCREMENTAL_RELEASE"] == "1"
+        ? [.unsafeFlags(["-incremental"], .when(configuration: .release))]
+        : []
 
 let package = Package(
     name: "myCoder",
@@ -28,7 +35,7 @@ let package = Package(
         .target(
             name: "MyCoderCore",
             path: "myCoder/Sources/Core",
-            swiftSettings: swift6OptInSettings
+            swiftSettings: swift6OptInSettings + incrementalAppReleaseSettings
         ),
         // Модуль 2 (раунд модулизации, план Клода): SQLite-слой —
         // единственная зависимость от SQLite в пакете.
@@ -42,7 +49,7 @@ let package = Package(
             resources: [
                 .process("Resources")
             ],
-            swiftSettings: swift6OptInSettings
+            swiftSettings: swift6OptInSettings + incrementalAppReleaseSettings
         ),
         // Нижний модуль Services: консоль генерации, файловые логи чатов
         // и аудит хранилища. Не зависит от остального Services.
@@ -56,7 +63,7 @@ let package = Package(
             // Книга улучшений, п. 4.1: строгая проверка конкурентности
             // включается по модулям, начиная с самого маленького (Swift 6
             // language mode недоступен при manifest 5.9).
-            swiftSettings: swift6OptInSettings
+            swiftSettings: swift6OptInSettings + incrementalAppReleaseSettings
         ),
         // Фоновые задачи, concurrency-примитивы, защита shell-команд и
         // базовые примитивы инструментов. Не зависит от остального Services.
@@ -69,7 +76,7 @@ let package = Package(
             path: "myCoder/Sources/ServicesExecution",
             // Книга улучшений, п. 4.1: строгая проверка конкурентности
             // включается по модулям.
-            swiftSettings: swift6OptInSettings
+            swiftSettings: swift6OptInSettings + incrementalAppReleaseSettings
         ),
         // Модуль 3 (раунд модулизации, план Клода): сеть, инструменты,
         // оркестратор, браузерный движок. Папка ServicesLayer — чтобы не
@@ -82,7 +89,8 @@ let package = Package(
                 .byName(name: "MyCoderServicesExecution"),
                 .byName(name: "MyCoderServicesLogging")
             ],
-            path: "myCoder/Sources/ServicesLayer"
+            path: "myCoder/Sources/ServicesLayer",
+            swiftSettings: incrementalAppReleaseSettings
         ),
         // Модуль 4 (раунд модулизации, план Клода): UI-слой — Views,
         // Theme, AppState-склейка и API-мост. Папка UILayer — чтобы не
@@ -96,7 +104,8 @@ let package = Package(
                 .byName(name: "MyCoderServicesExecution"),
                 .byName(name: "MyCoderServicesLogging")
             ],
-            path: "myCoder/Sources/UILayer"
+            path: "myCoder/Sources/UILayer",
+            swiftSettings: incrementalAppReleaseSettings
         ),
         .executableTarget(
             name: "myCoder",
@@ -109,7 +118,7 @@ let package = Package(
                 .byName(name: "MyCoderUI")
             ],
             path: "myCoder/Sources/AppEntry",
-            swiftSettings: swift6OptInSettings
+            swiftSettings: swift6OptInSettings + incrementalAppReleaseSettings
         ),
         .executableTarget(
             name: "MyCoderLint",

@@ -13,7 +13,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
-unset MYCODER_SCOPED_TEST_TARGET
+unset MYCODER_SCOPED_TEST_TARGET MYCODER_INCREMENTAL_RELEASE
 
 APP_NAME="myCoder"
 APP_BUNDLE="myCoder.app"
@@ -220,10 +220,13 @@ build_release_for() {
     echo "━━━ Building $triple ..."
     # A stable SwiftPM build directory per architecture keeps the dependency
     # graph intact. Always let SwiftPM validate changed inputs and importers.
-    if ! swift build -c release --product "$APP_NAME" --triple "$triple" \
+    # The manifest applies -incremental only to app target compilation.
+    # SwiftPM's --jobs controls parallel work; disable multi-primary batches
+    # and backend threading to avoid conflicting batch-mode thread flags.
+    if ! MYCODER_INCREMENTAL_RELEASE=1 swift build -c release --product "$APP_NAME" --triple "$triple" \
         --jobs "$CORES" $DISABLE_SPM_SANDBOX \
         -Xswiftc -no-whole-module-optimization -Xswiftc "$OPT_FLAG" \
-        -Xswiftc -incremental -Xswiftc -enable-batch-mode "$@"; then
+        -Xswiftc -disable-batch-mode -Xswiftc -num-threads -Xswiftc 0 "$@"; then
         echo ""
         echo "━━━ ❌ BUILD FAILED for $triple. Full compiler output is above (not truncated)."
         echo "━━━    Fix the errors and re-run ./build-app.sh"

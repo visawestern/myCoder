@@ -90,6 +90,7 @@ class ReleaseBuildTests(unittest.TestCase):
         self.env = dict(PATH=f"{tools}:/usr/bin:/bin", CODESIGN_IDENTITY="Test identity",
                         HOME=str(self.root), TMPDIR=str(self.root),
                         MYCODER_BUILD_JOBS="3", MYCODER_SCOPED_TEST_TARGET="MyCoderCoreTests",
+                        MYCODER_INCREMENTAL_RELEASE="stale",
                         PYTHON=sys.executable, OPEN_TRIPWIRE=str(self.open_tripwire),
                         CREDENTIAL_TRIPWIRE=str(self.credential_tripwire),
                         CLEANUP_TRACE=str(self.cleanup_trace), CLEANUP_SENTINEL=str(self.cleanup_sentinel))
@@ -118,8 +119,12 @@ else:
             test -z "${MYCODER_SCOPED_TEST_TARGET:-}"
             echo "record swift $*"
             case "$1" in
-                run) exit 0 ;;
-                build) exit "${BUILD_RESULT:-0}" ;;
+                run)
+                    test -z "${MYCODER_INCREMENTAL_RELEASE:-}"
+                    exit 0 ;;
+                build)
+                    test "${MYCODER_INCREMENTAL_RELEASE:-}" = 1
+                    exit "${BUILD_RESULT:-0}" ;;
                 *) exit 77 ;;
             esac
         """)
@@ -221,7 +226,8 @@ else:
         self.assertIn("record test", second)
         self.assertIn("record swift build -c release --product myCoder", second)
         self.assertIn("--jobs 3", second)
-        self.assertIn("-Xswiftc -incremental", second)
+        self.assertNotIn("-Xswiftc -incremental", second)
+        self.assertIn("-Xswiftc -disable-batch-mode -Xswiftc -num-threads -Xswiftc 0", second)
         self.assertNotIn("record codesign --force", second)
         self.assertEqual(binary.stat().st_mtime, 10)
 
