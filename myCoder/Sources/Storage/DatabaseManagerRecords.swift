@@ -105,7 +105,7 @@ package struct SessionRecord {
     }
 }
 
-package struct MessageRecord {
+package struct MessageRecord: Sendable {
     package let id: String
     package let sessionId: String
     package let role: String
@@ -139,7 +139,7 @@ package struct MessageRecord {
     }
 }
 
-package struct MessagePartRecord {
+package struct MessagePartRecord: Sendable {
     package let id: String
     package let messageId: String
     package let type: String
