@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>myCoder · Проверка релиза</title>
+<style>
+:root{color-scheme:dark;background:#0b1119;color:#e0ebf4;font:16px/1.5 system-ui}body{max-width:870px;margin:5vh auto;padding:0 20px 10vh}h1{font-size:clamp(26px,4vw,40px);margin:0}header{display:flex;justify-content:space-between;gap:20px;align-items:center}strong,a{color:#73e1dc}strong{font-size:26px}progress{width:100%;accent-color:#73e1dc}summary{cursor:pointer;font-weight:600}details{background:#151e29;border:1px solid #273545;border-radius:12px;padding:16px;margin:.7em 0}p{color:#b7c6da}small{color:#edc577}details[data-commit] small{color:#73e1dc}summary:before{content:"☐  ";color:#99a7bb}details[data-commit] summary:before{content:"✓  ";color:#73e1dc}details:target{border-color:#73e1dc}
+</style>
+<header><h1>myCoder · Проверка релиза</h1><strong>1/8</strong></header>
+<progress max="8" value="1"></progress>
+<p>Замечания к версии 2.119.30 · 29 декабря 2026. Каждый пункт закрывается после локальных тестов и проверки в приложении. <a href="myCoder-next-improvement-book.html">Предыдущая книга</a></p>
+<h2>Профиль и интерфейс</h2>
+<details id="R01" data-commit="71984c99"><summary>R01 · Бирюзовый логотип после чистой сборки</summary>
+<p>Загрузить myCoderMark из ресурсов MyCoderStorage. Проверить PNG в перенесённом пакете, оттенок и стартовый экран после перезапуска.</p>
+<small>4 теста прошли. В подписанной сборке на Mac виден бирюзовый знак. <a href="https://github.com/visawestern/myCoder/commit/71984c99">71984c99</a></small></details>
+<details id="R02"><summary>R02 · Удаление проекта без ввода имени</summary>
+<p>Показать путь и последствия. Оставить только «Да» и «Нет». Проверить отмену, удаление тестовой записи и сохранность файлов на диске.</p><small>В проверке</small></details>
+<details id="R03"><summary>R03 · Повтор запроса в пределах 70% ширины чата</summary>
+<p>Проверить длинную ошибку HTTP 429 на узкой и широкой панели. Кнопка со стрелкой и подсказкой прерывает ожидание ровно один раз.</p><small>В проверке</small></details>
+<h2>Настройки и данные</h2>
+<details id="R04"><summary>R04 · Сразу открывать MCP-серверы</summary>
+<p>Показать экран до проверки зависимостей. Выполнить каждую проверку один раз вне главного потока. Проверить смену вкладок и поиск без повторного запуска процессов.</p><small>В проверке</small></details>
+<details id="R05"><summary>R05 · Открывать локальную библиотеку навыков</summary>
+<p>Показывать более 2 000 уникальных навыков без витрины установщиков MCP. Загружать страницу и выбранный текст отдельно. Проверить поиск, переходы между страницами и выбор для чата.</p><small>Открыто</small></details>
+<details id="R06"><summary>R06 · Добавление, правка и удаление навыков</summary>
+<p>После R05 проверить создание, изменение и удаление личного и встроенного материала, поиск после перезапуска и отсутствие удалённых записей в подборе.</p><small>Открыто</small></details>
+<h2>Команды</h2>
+<details id="R07"><summary>R07 · Локальные команды и Git</summary>
+<p>Проверить /plan, /context, /remember, /todo, /test, /verify, /review, /commit и /pr из настроек и чата. Тесты требуют разрешения. Просмотр изменений ничего не публикует.</p><small>Открыто</small></details>
+<details id="R08"><summary>R08 · Команды с моделью и шаблоны</summary>
+<p>Проверить /summarize, /compact, /explain, /fix, /refactor, /document и /debug с аргументами и без них, включённые пользовательские команды и сохранение черновика. Поведение /goal оставить прежним.</p><small>Открыто</small></details>
+<script>
+const rows=[...document.querySelectorAll("details")],n=rows.filter(x=>x.dataset.commit).length;
+document.querySelector("strong").textContent=n+"/"+rows.length;
+document.querySelector("progress").value=n;
+function reveal(){const item=document.getElementById(location.hash.slice(1));if(item)item.open=true}
+onhashchange=reveal;reveal()
+</script></html>
