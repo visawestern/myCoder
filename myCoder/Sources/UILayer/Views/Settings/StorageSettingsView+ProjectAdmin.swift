@@ -137,8 +137,7 @@ extension StorageSettingsView {
                 .interfaceFont(size: 11).buttonStyle(HandCursorButtonStyle()).foregroundColor(Color.mimo.brand)
                 .help(L.t(AppLocalizationKey.locFindNewPath2))
             Button(action: {
-                deleteConfirmName = ""
-                pendingDeleteEntry = entry
+                requestProjectDeletion(entry)
             }) {
                 Image(systemName: "trash").interfaceFont(size: 11).foregroundColor(Color.mimo.error)
             }
@@ -202,8 +201,7 @@ extension StorageSettingsView {
                     .help(L.t(AppLocalizationKey.locArchive))
             }
             Button(action: {
-                deleteConfirmName = ""
-                pendingDeleteEntry = entry
+                requestProjectDeletion(entry)
             }) {
                 Image(systemName: "trash").interfaceFont(size: 11).foregroundColor(Color.mimo.error)
             }
@@ -375,11 +373,27 @@ extension StorageSettingsView {
         appState.refreshProjectRegistry()
     }
 
-    /// - Input: `entry`.
-    /// - Output: нет.
-    /// - What: запускает асинхронное удаление проекта с прогрессом.
-    /// - Dependencies: `deletionInProgress`, `deletionProgress`, `executeProjectDeletion`.
-    package func deleteProject(_ entry: ProjectRegistryEntry) {
+    /// - Input: Entry displayed in the project list.
+    /// - Output: Alert with immutable registry and connection identity.
+    /// - What: Capture stable ownership before displaying Yes/No, with no storage writes.
+    /// - Dependencies: ProjectNamespaceTransfer, appState.databaseBridge.
+    package func requestProjectDeletion(_ entry: ProjectRegistryEntry) {
+        guard !deletionInProgress, projectDeletionAdmission.pending == nil else { return }
+        let bridge = appState.databaseBridge
+        do {
+            try projectDeletionAdmission.request(
+                entry, database: bridge.db, homeDirectory: bridge.projectHomeDirectory
+            )
+        } catch {
+            deletionNotice = ProjectDeletionOutcomeLogic.notice(.failed(error.localizedDescription))
+        }
+    }
+
+    /// - Input: Target captured by the confirmation dialog, before it was shown.
+    /// - Output: Async storage operation and progress.
+    /// - What: Execute only the approved target; do not derive a newer target after Yes.
+    /// - Dependencies: ProjectDeletionExecutor, ProjectDeletionProgress.
+    package func deleteProject(_ target: ProjectNamespaceTransfer.DeletionTarget) {
         guard !deletionInProgress else { return }
         deletionInProgress = true
         deletionProgress = 0
@@ -388,16 +402,12 @@ extension StorageSettingsView {
         let cancellation = ProjectDeletionCancellation()
         let progress = ProjectDeletionProgress()
         deletionCancellation = cancellation
-        let projectPath = entry.path
-        let projectID = entry.id
-        let homeDirectory = home
-        let registry = projectRegistry
+        let database = appState.databaseBridge.db
 
         deletionTask = Task { @MainActor in
             let worker = Task.detached(priority: .utility) {
                 Self.executeProjectDeletion(
-                    projectPath: projectPath,
-                    homeDirectory: homeDirectory,
+                    target: target, database: database,
                     cancellation: cancellation,
                     progress: progress
                 )
@@ -414,72 +424,36 @@ extension StorageSettingsView {
             if Task.isCancelled { cancellation.cancel() }
             let outcome = await worker.value
             self.publishDeletionProgress(progress.snapshot)
-            self.finishProjectDeletion(
-                projectID: projectID,
-                projectPath: projectPath,
-                outcome: outcome,
-                registry: registry
-            )
+            self.finishProjectDeletion(target: target, outcome: outcome, database: database)
         }
     }
 
-    /// - Input: путь, home, отмена, прогресс.
-    /// - Output: итог удаления проекта.
-    /// - What: запускает executor и публикует прогресс.
-    /// - Dependencies: `ProjectDeletionExecutor`, `ProjectDeletionCancellation`, `ProjectDeletionProgress`.
+    /// - Input: Captured project and database, cancellation and progress.
+    /// - Output: Result of the backup and exact project removal.
+    /// - What: Delegate storage changes to the confirmed project executor.
+    /// - Dependencies: ProjectDeletionExecutor, ProjectDeletionProgress.
     nonisolated private static func executeProjectDeletion(
-        projectPath: String,
-        homeDirectory: URL,
-        cancellation: ProjectDeletionCancellation,
-        progress: ProjectDeletionProgress
+        target: ProjectNamespaceTransfer.DeletionTarget, database: DatabaseManager,
+        cancellation: ProjectDeletionCancellation, progress: ProjectDeletionProgress
     ) -> ProjectDeletionOutcomeLogic.Outcome {
         defer { progress.finish() }
-        // Директива 2026-11-14: данные проекта — в единой глобальной базе,
-        // а не в per-project файле.
-        let databaseExists = ProjectDatabaseManager.hasExistingDatabase(
-            projectPath: projectPath,
-            homeDirectory: homeDirectory
+        let outcome = ProjectDeletionExecutor.execute(
+            target: target, database: database,
+            shouldCancel: { cancellation.isCancelled },
+            onProgress: { done, total in progress.update(completed: done, total: total) }
         )
-        do {
-            let backupURL = try ProjectAutoBackupLogic.createBackup(
-                projectPath: projectPath,
-                homeDirectory: homeDirectory
-            )
-            let preservedURL: URL? = backupURL == nil
-                ? nil
-                : try ProjectAutoBackupLogic.preserveForDeletion(
-                    projectPath: projectPath,
-                    homeDirectory: homeDirectory
-                )
-            guard ProjectDeletionBackupPolicy.canProceed(
-                databaseExists: databaseExists,
-                backupCreated: backupURL != nil,
-                backupPreserved: preservedURL != nil
-            ) else {
-                return .failed("A recovery backup could not be created and preserved.")
-            }
-
-            try? StorageAuditLog.append(
-                action: "project.delete",
-                detail: "path=\(projectPath)",
-                homeDirectory: homeDirectory
-            )
-            return ProjectDeletionExecutor.execute(
-                projectPath: projectPath,
-                shouldCancel: { cancellation.isCancelled },
-                onProgress: { completed, total in
-                    progress.update(completed: completed, total: total)
-                }
-            )
-        } catch {
-            return .failed(error.localizedDescription)
+        if outcome == .completed {
+            // Audit logging is best-effort after the storage transaction commits.
+            try? StorageAuditLog.append(action: "project.delete", detail: "path=\(target.path)",
+                                       homeDirectory: target.homeDirectory)
         }
+        return outcome
     }
 
-    /// - Input: `snapshot`.
-    /// - Output: нет.
-    /// - What: обновляет долю, подпись и детали прогресса удаления.
-    /// - Dependencies: `deletionProgress`, `ProjectDeletionProgress.Snapshot`.
+    /// - Input: Current deletion progress.
+    /// - Output: The settings progress bar and label.
+    /// - What: Display bounded progress for the selected project.
+    /// - Dependencies: ProjectDeletionProgress.Snapshot.
     package func publishDeletionProgress(_ snapshot: ProjectDeletionProgress.Snapshot) {
         let fraction = snapshot.total > 0
             ? min(1, max(0, Double(snapshot.completed) / Double(snapshot.total)))
@@ -490,46 +464,50 @@ extension StorageSettingsView {
             : "Preparing deletion…"
     }
 
-    /// - Input: id, путь, итог удаления, реестр исходного окна.
-    /// - Output: нет.
-    /// - What: сбрасывает прогресс, обновляет реестр и показывает уведомление.
-    /// - Dependencies: `ProjectDeletionOutcomeLogic`, `WindowProjectRegistry`.
+    /// - Input: Exact original target, completed outcome and original app database.
+    /// - Output: Refreshed state for the owning window, without rewriting the registry.
+    /// - What: Show the result of deletion and clear old navigation only in its original scope.
+    /// - Dependencies: ProjectDeletionOutcomeLogic, appState.databaseBridge.
     package func finishProjectDeletion(
-        projectID: String,
-        projectPath: String,
+        target: ProjectNamespaceTransfer.DeletionTarget,
         outcome: ProjectDeletionOutcomeLogic.Outcome,
-        registry: WindowProjectRegistry
+        database: DatabaseManager
     ) {
         deletionInProgress = false
         deletionCancellation = nil
         deletionTask = nil
-        guard ProjectDeletionOutcomeLogic.shouldRemoveRegistryEntry(outcome) else {
+        guard appState.databaseBridge.db === database else { return }
+        guard outcome == .completed else {
             deletionNotice = ProjectDeletionOutcomeLogic.notice(outcome)
             return
         }
 
-        let before = registry.entries()
-        let updated = ProjectRegistryLogic.remove(id: projectID, in: before)
-        do {
-            try registry.replace(updated)
-        } catch {
-            deletionNotice = ProjectDeletionOutcomeLogic.notice(
-                .failed("Project data was deleted, but the project row could not be removed: \(error.localizedDescription)")
-            )
-            return
-        }
         loadProjectEntries()
+        guard confirmedRegistrationStillAbsent(target, database: database) else { return }
         appState.refreshProjectRegistry()
-
-        let selectedPath = appState.selectedWorkspace.map { workspace in
-            URL(fileURLWithPath: workspace.path).standardizedFileURL.path
-        }
-        let deletedPath = URL(fileURLWithPath: projectPath).standardizedFileURL.path
-        if selectedPath == deletedPath {
+        if let selectedPath = appState.selectedWorkspace?.path,
+           selectedPath.utf8.elementsEqual(target.path.utf8),
+           confirmedRegistrationStillAbsent(target, database: database) {
             appState.clearNavigationHistory()
             appState.selectedWorkspace = nil
         }
         refreshStats()
+    }
+
+    /// - Input: Removed confirmation target and the database captured at execution.
+    /// - Output: True only if the original registration is currently absent in the same generation.
+    /// - What: Deny stale completion even when reading the current registry fails.
+    /// - Dependencies: ProjectNamespaceTransfer.
+    private func confirmedRegistrationStillAbsent(
+        _ target: ProjectNamespaceTransfer.DeletionTarget, database: DatabaseManager
+    ) -> Bool {
+        guard appState.databaseBridge.db === database else { return false }
+        do {
+            return try ProjectNamespaceTransfer.isDeletedRegistrationStillAbsent(target, database: database)
+        } catch {
+            AppLog.append("Project removal presentation could not be refreshed: \(error)")
+            return false
+        }
     }
 
     /// - Input: нет.

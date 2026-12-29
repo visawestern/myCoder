@@ -302,9 +302,9 @@ struct ProjectNamespaceTransferHardeningTests {
 
     @Test("likePattern экранирует % и _ префикса, суффикс остаётся wildcard'ом")
     func likePatternEscapesWildcards() {
-        #expect(ProjectNamespaceTransfer.likePattern(forPrefix: "ns_ab") == "ns\\_ab_%")
-        #expect(ProjectNamespaceTransfer.likePattern(forPrefix: "a%b\\c") == "a\\%b\\\\c_%")
-        #expect(ProjectNamespaceTransfer.likePattern(forPrefix: "plain") == "plain_%")
+        #expect(ProjectNamespaceTransfer.likePattern(forPrefix: "ns_ab") == "ns\\_ab\\_%")
+        #expect(ProjectNamespaceTransfer.likePattern(forPrefix: "a%b\\c") == "a\\%b\\\\c\\_%")
+        #expect(ProjectNamespaceTransfer.likePattern(forPrefix: "plain") == "plain\\_%")
     }
 
     @Test("quotedIdentifier оборачивает и удваивает внутренние кавычки")

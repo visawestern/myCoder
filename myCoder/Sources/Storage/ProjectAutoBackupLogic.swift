@@ -155,6 +155,27 @@ package enum ProjectAutoBackupLogic {
         return dest
     }
 
+    /// - Input: The exact backup just created for the confirmed project, the project path and app home.
+    /// - Output: Preserved backup outside the project folder.
+    /// - What: Copy that backup only, without choosing by timestamp or pruning unrelated backups.
+    /// - Dependencies: FileManager, backupDirectory, deletedBackupsDirectory.
+    package static func preserveCreatedBackup(
+        _ backup: URL, projectPath: String, homeDirectory: URL
+    ) throws -> URL {
+        let expected = backupDirectory(projectPath: projectPath, homeDirectory: homeDirectory).standardizedFileURL
+        let info = try backup.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard backup.deletingLastPathComponent().standardizedFileURL == expected,
+              info.isRegularFile == true, info.isSymbolicLink == false, (info.fileSize ?? 0) > 0 else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let folder = deletedBackupsDirectory(homeDirectory: homeDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let name = URL(fileURLWithPath: projectPath).lastPathComponent
+        let destination = folder.appendingPathComponent("\(name)-\(UUID().uuidString).db")
+        try FileManager.default.copyItem(at: backup, to: destination)
+        return destination
+    }
+
     /// The global deleted-backups directory (created on demand).
     /// - Input: `homeDirectory` — URL
     /// - Output: URL

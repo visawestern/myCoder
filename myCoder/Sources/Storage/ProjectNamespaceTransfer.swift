@@ -46,7 +46,7 @@ package enum ProjectNamespaceTransfer {
             ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 ELSE 2 END, name
             """, pattern, pattern)
         var result: [(type: String, name: String, tblName: String, sql: String)] = []
-        for row in rows {
+        for row in try SQLiteSafeQuery.rows(rows) {
             guard let type = row[0] as? String,
                   let name = row[1] as? String,
                   let tblName = row[2] as? String,
@@ -58,49 +58,6 @@ package enum ProjectNamespaceTransfer {
         let ftsSuffixes = ["_data", "_idx", "_content", "_docsize", "_config"]
         let ftsAuxiliary = Set(ftsTables.flatMap { base in ftsSuffixes.map { base + $0 } })
         return result.filter { !($0.type == "table" && ftsAuxiliary.contains($0.name)) }
-    }
-
-    /// Экспорт namespace проекта в отдельный SQLite-файл.
-    ///
-    /// Вход: менеджер проекта (единая база), URL назначения.
-    /// Выход: нет (dest создаётся/перезаписывается атомарно: временный файл
-    /// переименовывается только после полной успешной копии — F-R5-5).
-    /// Зависимости: `namespaceObjects`, SQLite.
-    /// - Input: `manager` — ProjectDatabaseManager, `destinationURL` — URL
-    /// - Output: нет
-    /// - What: Экспорт namespace проекта в отдельный SQLite-файл.
-    /// - Dependencies: `ProjectDatabaseManager`, `FileManager.default`, `ObjCBool`, `ProjectNamespaceTransfer`, `NSLocalizedDescriptionKey`, `Connection`
-    package static func export(manager: ProjectDatabaseManager, to destinationURL: URL) throws {
-        try FileManager.default.createDirectory(
-            at: destinationURL.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-        var isDirectory: ObjCBool = false
-        if FileManager.default.fileExists(atPath: destinationURL.path, isDirectory: &isDirectory),
-           isDirectory.boolValue {
-            throw NSError(
-                domain: "ProjectNamespaceTransfer", code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "backup destination is a directory: \(destinationURL.path)"])
-        }
-        // Атомарно: пишем во временный файл рядом; частичный файл никогда не
-        // становится назначением (раньше он оставался самым свежим бэкапом
-        // и restoreLatestBackup выбирал именно его).
-        let tempURL = destinationURL.appendingPathExtension("tmp-\(UUID().uuidString)")
-        // Временный файл с новым UUID заранее не существует; после переноса его
-        // уже нет, а оставшийся после ошибки удаляется — сбой удаления виден в логе.
-        defer {
-            if FileManager.default.fileExists(atPath: tempURL.path) {
-                AppLog.attempt("Delete temporary backup \(tempURL.lastPathComponent)") {
-                    try FileManager.default.removeItem(at: tempURL)
-                }
-            }
-        }
-        do {
-            let dest = try Connection(tempURL.path)
-            try copySnapshot(from: manager.databaseFileURL, prefix: manager.tablePrefix, to: dest)
-            // Закрываем SQLite до публикации файла.
-        }
-        try publishBackup(tempURL, destinationURL)
     }
 
     /// - Input: the staging file and final file in the same directory.
@@ -126,6 +83,7 @@ package enum ProjectNamespaceTransfer {
             // Чтение sqlite_master закрепляет снимок source для всех SELECT,
             // даже когда другое соединение продолжает писать в WAL.
             let objects = try namespaceObjects(dest, prefix: prefix, schema: "source")
+                .filter { $0.tblName.hasPrefix(prefix + "_") }
             let tables = objects.filter { $0.type == "table" }
             let tableNames = Set(tables.map(\.name))
             guard tableNames.contains("\(prefix)_sessions"), tableNames.contains("\(prefix)_messages") else {
@@ -259,34 +217,6 @@ package enum ProjectNamespaceTransfer {
         return try SQLiteSafeQuery.rows(db.prepare(sql)).compactMap { $0[1] as? String }
     }
 
-    /// Удалить все таблицы/индексы/триггеры namespace проекта.
-    ///
-    /// Вход: менеджер проекта.
-    /// Выход: нет.
-    /// Зависимости: `namespaceObjects`, SQLite.
-    /// - Input: `manager` — ProjectDatabaseManager
-    /// - Output: нет
-    /// - What: Удалить все таблицы/индексы/триггеры namespace проекта.
-    /// - Dependencies: `ProjectDatabaseManager`, `DROP`, `TRIGGER`, `IF`, `EXISTS`, `INDEX`
-    package static func dropNamespace(_ manager: ProjectDatabaseManager) throws {
-        let objects = try namespaceObjects(manager.db, prefix: manager.tablePrefix)
-        // Сначала триггеры и индексы (чтобы DROP TABLE не спотыкался о
-        // зависимости), затем таблицы.
-        for object in objects.reversed() where object.type != "table" {
-            if object.type == "trigger" {
-                try manager.db.execute("DROP TRIGGER IF EXISTS \(object.name)")
-            } else if object.type == "index" {
-                try manager.db.execute("DROP INDEX IF EXISTS \(object.name)")
-            }
-        }
-        for object in objects where object.type == "table" {
-            try manager.db.execute("DROP TABLE IF EXISTS \(object.name)")
-        }
-        // Кэш DDL чеклиста/снимков/индекса/кодграфа считал таблицы созданными:
-        // без сброса запись в них падала «no such table» до перезапуска.
-        ProjectSideTableSchema.resetCaches()
-    }
-
     /// Оценочный размер данных проекта в единой базе (байты).
     ///
     /// Сначала пробуем точный `dbstat` (сумма размеров страниц таблиц
@@ -331,7 +261,7 @@ package enum ProjectNamespaceTransfer {
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "%", with: "\\%")
             .replacingOccurrences(of: "_", with: "\\_")
-        return "\(escaped)_%"
+        return "\(escaped)\\_%"
     }
 
     /// - Input: имя таблицы/схемы из БД.

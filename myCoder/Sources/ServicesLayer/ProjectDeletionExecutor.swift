@@ -70,121 +70,30 @@ package final class ProjectDeletionProgress: Sendable {
 }
 
 package enum ProjectDeletionExecutor {
-    @discardableResult
-    /// - Input: путь и fileManager.
-    /// - Output: true, если удаление завершилось.
-    /// - What: запускает execute и проверяет итог.
-    /// - Dependencies: `execute`.
-    package static func deleteProjectData(
-        projectPath: String,
-        fileManager: FileManager = .default
-    ) -> Bool {
-        if case .completed = execute(projectPath: projectPath, fileManager: fileManager) {
-            return true
-        }
-        return false
-    }
-
-    /// - Input: путь, fileManager, проверка отмены, колбэк прогресса.
-    /// - Output: итог удаления.
-    /// - What: удаляет данные проекта с прогрессом и отменой.
-    /// - Dependencies: `removeContents`, `ProjectDeletionOutcomeLogic`.
+    /// - Input: Target captured before confirmation, its original app database, cancellation and progress.
+    /// - Output: Completion, cancellation before commit, or a recoverable failure.
+    /// - What: Preserve a locked snapshot and remove only the confirmed registry row and its project data.
+    /// - Dependencies: ProjectNamespaceTransfer, ProjectDatabaseManager.
     package static func execute(
-        projectPath: String,
-        fileManager: FileManager = .default,
+        target: ProjectNamespaceTransfer.DeletionTarget,
+        database: DatabaseManager,
         shouldCancel: () -> Bool = { false },
         onProgress: (Int, Int) -> Void = { _, _ in }
     ) -> ProjectDeletionOutcomeLogic.Outcome {
-        guard ProjectDeletionLogic.canDeleteProjectData(at: projectPath) else {
-            return .failed("The project path is empty or unsafe.")
-        }
-        // Только явное удаление данных проекта (этот экран) может убрать
-        // старую служебную папку от прежних версий; приложение её больше
-        // не создаёт нигде.
-        let root = URL(fileURLWithPath: projectPath)
-            .appendingPathComponent(".mycoder", isDirectory: true)
-            .standardizedFileURL
-        let projectRoot = URL(fileURLWithPath: projectPath).standardizedFileURL.path
-        guard root.path.hasPrefix(projectRoot + "/") else {
-            return .failed("The project data path is outside the selected project.")
-        }
-        // Директива владельца 2026-12-13: данные проекта живут только в
-        // namespace основной базы. Удаляем namespace; если у старого проекта
-        // ещё осталась папка `.mycoder`, убираем и её (новых не создаём).
-        let homeDirectory = ProjectDatabaseManager.defaultHomeDirectory
-        if ProjectDatabaseManager.hasExistingDatabase(projectPath: projectPath, homeDirectory: homeDirectory) {
-            ProjectDatabaseManager.evictProject(projectPath: projectPath, homeDirectory: homeDirectory)
-            guard let manager = try? ProjectDatabaseManager.manager(forProjectPath: projectPath,
-                                                                   homeDirectory: homeDirectory),
-                  (try? ProjectNamespaceTransfer.dropNamespace(manager)) != nil else {
-                return .failed("The project namespace could not be removed from the global database.")
-            }
-            ProjectFileIndexStore.invalidate(projectPath: projectPath)
-        }
-        return removeContents(
-            of: root,
-            fileManager: fileManager,
-            shouldCancel: shouldCancel,
-            onProgress: onProgress
-        )
-    }
-
-    /// - Input: корень, fileManager, отмена, прогресс.
-    /// - Output: итог удаления содержимого.
-    /// - What: обходит и удаляет файлы, считая прогресс и проверяя отмену.
-    /// - Dependencies: `FileManager`, `ProjectDeletionOutcomeLogic`.
-    private static func removeContents(
-        of root: URL,
-        fileManager: FileManager,
-        shouldCancel: () -> Bool,
-        onProgress: (Int, Int) -> Void
-    ) -> ProjectDeletionOutcomeLogic.Outcome {
-        guard fileManager.fileExists(atPath: root.path) else { return .completed }
-        guard let enumerator = fileManager.enumerator(
-            at: root,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: []
-        ) else {
-            return .failed("The project data directory could not be enumerated.")
-        }
-
-        var urls: [URL] = []
-        for case let url as URL in enumerator {
-            urls.append(url)
-        }
-        let filesFirst = urls.sorted { lhs, rhs in
-            lhs.pathComponents.count > rhs.pathComponents.count
-        }
-        let total = filesFirst.count
-        var completed = 0
-        onProgress(completed, total)
-
-        for chunk in ProjectDeletionLogic.chunks(for: filesFirst) {
-            if shouldCancel() {
-                return .cancelled(completed: completed, total: total)
-            }
-            for url in chunk {
-                if shouldCancel() {
-                    return .cancelled(completed: completed, total: total)
-                }
-                do {
-                    try fileManager.removeItem(at: url)
-                    completed += 1
-                    onProgress(completed, total)
-                } catch {
-                    return .failed("Could not remove \(url.lastPathComponent): \(error.localizedDescription)")
-                }
-            }
-        }
-
+        onProgress(0, 1)
         do {
-            try fileManager.removeItem(at: root)
+            guard !shouldCancel() else { throw CancellationError() }
+            try ProjectNamespaceTransfer.removeConfirmedProject(target, database: database, shouldCancel: shouldCancel)
+            if target.hasNamespace {
+                ProjectDatabaseManager.evictProject(projectPath: target.backupPath, homeDirectory: target.homeDirectory)
+                ProjectFileIndexStore.invalidate(projectPath: target.backupPath)
+            }
+            onProgress(1, 1)
+            return .completed
+        } catch is CancellationError {
+            return .cancelled(completed: 0, total: 1)
         } catch {
-            return .failed("Could not remove the project data directory: \(error.localizedDescription)")
+            return .failed(error.localizedDescription)
         }
-        guard !fileManager.fileExists(atPath: root.path) else {
-            return .failed("The project data directory still exists after deletion.")
-        }
-        return .completed
     }
 }

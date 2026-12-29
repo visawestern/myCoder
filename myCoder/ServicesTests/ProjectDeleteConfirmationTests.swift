@@ -1,40 +1,29 @@
 import Testing
 import Foundation
-@testable import MyCoderCore
-@testable import MyCoderStorage
-@testable import MyCoderServices
+import MyCoderCore
+import MyCoderServices
 
-/// Confirmation gate for destructive project deletion (plan Раздел 8 п.24/п.54:
-/// "требование ввода названия проекта для подтверждения деструктивной операции",
-/// GitHub "type repo name to delete" pattern).
-@MainActor
-@Suite("Project deletion confirmation gate (plan Раздел 8 п.24/п.54)")
+@Suite("Project deletion scope")
 struct ProjectDeleteConfirmationTests {
-
-    @Test func exactNameConfirms() {
-        #expect(ProjectDeleteConfirmation.isConfirmed(projectName: "my-app", typed: "my-app"))
+    @Test(arguments: AppLanguage.allCases)
+    func identifiesExactProject(_ language: AppLanguage) {
+        let path = "/Users/test/second/MyApp"
+        let text = ProjectDeleteConfirmation.deletionDescription(projectPath: path, language: language)
+        #expect(text.hasPrefix(path + "\n\n"))
+        #expect(text.contains("myCoder"))
+        if language == .russian { #expect(text.contains("Сохранённые чаты и все файлы проекта на диске останутся")) }
+        if language == .english { #expect(text.contains("Saved chats and all project files on disk will be kept")) }
     }
 
-    @Test func emptyOrMismatchRejects() {
-        #expect(!ProjectDeleteConfirmation.isConfirmed(projectName: "my-app", typed: ""))
-        #expect(!ProjectDeleteConfirmation.isConfirmed(projectName: "my-app", typed: "my-ap"))
-        #expect(!ProjectDeleteConfirmation.isConfirmed(projectName: "my-app", typed: "myapp"))
-    }
-
-    @Test func caseSensitiveLikeGitHub() {
-        #expect(!ProjectDeleteConfirmation.isConfirmed(projectName: "MyApp", typed: "myapp"))
-    }
-
-    @Test func trimmingIsAppliedToTypedInputOnly() {
-        // Leading/trailing whitespace from the field must not bypass the gate.
-        #expect(ProjectDeleteConfirmation.isConfirmed(projectName: "my-app", typed: " my-app "))
-    }
-
-    @Test func deletePathScopeIsDataOnly() {
-        // Директива владельца 2026-12-13: служебной папки в проекте нет;
-        // удаление чистит только namespace в основной базе.
-        let text = ProjectDeleteConfirmation.deletionDescription(projectPath: "/Users/test/Projects/MyApp")
-        #expect(text.contains("mycoder.db"))
-        #expect(!text.contains("MyApp/.mycoder"), "в тексте не должно быть служебной папки проекта")
+    @Test("No stale, duplicate or same-name alternate path can satisfy confirmation")
+    func exactCurrentTarget() {
+        let entry = ProjectRegistryEntry(path: "/fixture/first/MyApp")
+        let neighbor = ProjectRegistryEntry(path: "/fixture/second/MyApp")
+        var relinked = entry
+        relinked.path = neighbor.path
+        #expect(ProjectDeleteConfirmation.isCurrentTarget(entry, in: [entry, neighbor]))
+        #expect(!ProjectDeleteConfirmation.isCurrentTarget(entry, in: [neighbor]))
+        #expect(!ProjectDeleteConfirmation.isCurrentTarget(entry, in: [relinked]))
+        #expect(!ProjectDeleteConfirmation.isCurrentTarget(entry, in: [entry, relinked]))
     }
 }

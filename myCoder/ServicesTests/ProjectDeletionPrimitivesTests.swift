@@ -35,18 +35,13 @@ struct ProjectDeletionPrimitivesTests {
         #expect(s.completed == 3 && s.total == 10)
     }
 
-    @Test("execute: пустой/небезопасный путь → failed без удаления")
+    @Test("Capture: empty or unavailable target rejects without deletion")
     func executeUnsafePath() {
-        let outcome = ProjectDeletionExecutor.execute(projectPath: "  ")
-        guard case .failed(let message) = outcome else {
-            Issue.record("expected .failed")
-            return
+        #expect(throws: (any Error).self) {
+            try ProjectNamespaceTransfer.captureDeletionTarget(
+                id: " ", path: "  ", database: .createInMemory(), homeDirectory: .temporaryDirectory
+            )
         }
-        #expect(message.contains("unsafe"))
     }
 
-    @Test("deleteProjectData: невалидный путь → false")
-    func deleteInvalidPath() {
-        #expect(!ProjectDeletionExecutor.deleteProjectData(projectPath: ""))
-    }
 }

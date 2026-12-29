@@ -15,10 +15,7 @@ package struct StorageSettingsView: View {
     @State package var archiveDays: Double = 7
     @State package var deleteDays: Double = 30
     @State package var projectEntries: [ProjectRegistryEntry] = []
-    // Delete-project guard (plan Раздел 8 п.24/п.54): destructive action requires
-    // typing the project name — GitHub "type repo name to delete" pattern.
-    @State package var pendingDeleteEntry: ProjectRegistryEntry?
-    @State package var deleteConfirmName = ""
+    @State package var projectDeletionAdmission = ProjectDeletionAdmission()
     // Quota status (plan Раздел 8 п.50): informative warning when the sum of all
     // per-project DBs crosses the threshold — never blocks, always suggests.
     @State package var quota = ProjectStorageAdmin.StorageQuotaStatus(
@@ -37,6 +34,7 @@ package struct StorageSettingsView: View {
     @State package var migrationBackups: [MigrationBackup] = []
     
     package var body: some View {
+        let deletionPresentation = projectDeletionAdmission.pending
         VStack(alignment: .leading, spacing: 24) {
             Text(L.t(AppLocalizationKey.locStorageDatabase))
                 .interfaceFont(size: 24, weight: .bold)
@@ -196,23 +194,27 @@ package struct StorageSettingsView: View {
             .alert(
                 L.t(AppLocalizationKey.locAlertDeleteProject),
                 isPresented: Binding(
-                    get: { pendingDeleteEntry != nil },
-                    set: { if !$0 { pendingDeleteEntry = nil } }
-                )
-            ) {
-                TextField(L.t(AppLocalizationKey.locTypeToConfirm).replacingOccurrences(of: "{0}", with: pendingDeleteEntry?.name ?? ""), text: $deleteConfirmName)
-                Button(L.t(AppLocalizationKey.locCancel), role: .cancel) { pendingDeleteEntry = nil }
-                Button(L.t(AppLocalizationKey.locDelete), role: .destructive) {
-                    if let entry = pendingDeleteEntry { deleteProject(entry) }
-                    pendingDeleteEntry = nil
+                    get: { deletionPresentation.map { projectDeletionAdmission.isCurrent($0) } ?? false },
+                    set: { presented in
+                        if !presented, let deletionPresentation {
+                            projectDeletionAdmission.resolve(deletionPresentation, decision: .dismiss)
+                        }
+                    }
+                ),
+                presenting: deletionPresentation
+            ) { presentation in
+                Button(L.t(AppLocalizationKey.locNo), role: .cancel) {
+                    projectDeletionAdmission.resolve(presentation, decision: .no)
                 }
-                .disabled(!ProjectDeleteConfirmation.isConfirmed(
-                    projectName: pendingDeleteEntry?.name ?? "",
-                    typed: deleteConfirmName
-                ))
-            } message: {
-                Text(ProjectDeleteConfirmation.deletionDescription(
-                    projectPath: pendingDeleteEntry?.path ?? ""
+                Button(L.t(AppLocalizationKey.locYes), role: .destructive) {
+                    // Only the outstanding alert's own Yes may dispatch storage.
+                    if let target = projectDeletionAdmission.resolve(presentation, decision: .yes) {
+                        deleteProject(target)
+                    }
+                }
+            } message: { presentation in
+                Text(verbatim: ProjectDeleteConfirmation.deletionDescription(
+                    projectPath: presentation.target.path, language: appState.appLanguage
                 ))
             }
             .alert(
