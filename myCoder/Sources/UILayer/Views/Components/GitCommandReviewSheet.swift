@@ -5,53 +5,25 @@ import MyCoderServices
 struct GitCommandReviewSheet: View {
     @EnvironmentObject private var appState: AppState
     let path: String
+    let requestID: UUID?
     @Binding var isPresented: Bool
     let isCurrent: @MainActor () -> Bool
-    @State private var diff: String?
-    @State private var failed = false
     private var ru: Bool { appState.appLanguage == .russian }
     private var stillOwnsReview: Bool {
-        isCurrent() && WorkspaceSceneSelectionScope.sameBytes(path, appState.selectedWorkspace?.path)
+        guard let requestID, appState.pendingGitPresentation?.id == requestID else { return false }
+        return isCurrent() && WorkspaceSceneSelectionScope.sameBytes(path, appState.selectedWorkspace?.path)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(CommandActionCopy.review.text(ru)).font(.headline)
-            Text(verbatim: path).foregroundStyle(.secondary)
-            ScrollView {
-                if let diff {
-                    Text(verbatim: diff).font(.system(.caption, design: .monospaced))
-                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                } else { ProgressView() }
-            }
-            HStack {
-                Button(L.t(.locClose)) { isPresented = false }
-                Spacer()
-                Button(CommandActionCopy.askReview.text(ru)) {
-                    guard !failed, let diff, stillOwnsReview else { return }
-                    appState.prepareCommandDraft("Review the following Git changes. Identify regressions with file and line references. Do not edit or publish anything.\n\n" + diff)
-                    isPresented = false
-                }
-                .disabled(failed || diff == nil || !stillOwnsReview)
-            }
-        }
-        .padding(20)
-        .frame(width: 650, height: 480)
-        .task(id: path) {
-            guard stillOwnsReview else { return }
-            let directory = path
-            do {
-                let text = try await Task.detached(priority: .userInitiated) {
-                    try Self.preview(directory)
-                }.value
-                guard !Task.isCancelled, stillOwnsReview else { return }
-                diff = text
-            } catch {
-                guard !Task.isCancelled, stillOwnsReview else { return }
-                failed = true
-                diff = SecretRedactor.redact(error.localizedDescription)
-            }
-        }
+        GitReviewPreviewSurface(path: path, requestID: requestID, title: CommandActionCopy.review.text(ru),
+            closeTitle: L.t(.locClose), askTitle: CommandActionCopy.askReview.text(ru),
+            isCurrent: { stillOwnsReview }, close: { isPresented = false },
+            prepareDraft: { draft in
+                guard stillOwnsReview else { return }
+                appState.prepareCommandDraft(draft)
+                isPresented = false
+            },
+            load: { directory in try Self.preview(directory) })
     }
 
     /// - Input: Active workspace.
@@ -59,16 +31,26 @@ struct GitCommandReviewSheet: View {
     /// - What: Show tracked changes and names of untracked files without reading their bodies.
     /// - Dependencies: GitRepository, SecretRedactor.
     nonisolated static func preview(_ path: String) throws -> String {
-        let root = try GitRepository.repositoryRoot(for: path)
+        try readOnlyPreview(path, resolve: { try GitRepository.repositoryRoot(for: $0) },
+            read: { arguments, root in try GitRepository.run(arguments, in: root) })
+    }
+
+    /// - Input: workspace, repository resolver and read-only command result reader.
+    /// - Output: the existing bounded review display.
+    /// - What: same fixed Git arguments; tests record these calls with synthetic strings.
+    /// - Dependencies: SecretRedactor, explicit results rather than live Git in tests.
+    nonisolated static func readOnlyPreview(_ path: String, resolve: (String) throws -> String,
+                                            read: ([String], String) throws -> String) throws -> String {
+        let root = try resolve(path)
         let readOnly = ["--no-optional-locks"]
-        let status = try GitRepository.run(readOnly + ["status", "--porcelain", "--untracked-files=normal"], in: root)
+        let status = try read(readOnly + ["status", "--porcelain", "--untracked-files=normal"], root)
         let flags = ["--no-ext-diff", "--no-textconv", "--no-color", "--"]
         let changes: String
         if status.isEmpty {
-            changes = try GitRepository.run(readOnly + ["show", "--format=short"] + flags, in: root)
+            changes = try read(readOnly + ["show", "--format=short"] + flags, root)
         } else {
-            let staged = try GitRepository.run(readOnly + ["diff", "--cached"] + flags, in: root)
-            let working = try GitRepository.run(readOnly + ["diff"] + flags, in: root)
+            let staged = try read(readOnly + ["diff", "--cached"] + flags, root)
+            let working = try read(readOnly + ["diff"] + flags, root)
             changes = [status, staged, working].joined(separator: "\n\n")
         }
         let safe = SecretRedactor.redact(changes)

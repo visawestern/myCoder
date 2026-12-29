@@ -59,32 +59,31 @@ extension ChatPanelView {
         let proposal = await Task.detached(priority: .userInitiated) {
             ProjectCommandChecks.prepare(directory: root, arguments: arguments, verify: verify)
         }.value
-        let checks: ProjectCommandChecks
-        switch proposal {
-        case .noRunner:
-            return CommandActionCopy.noRunner.text(ru)
-        case .invalidSelector:
-            return CommandActionCopy.invalid.text(ru)
-        case .ready(let ready): checks = ready
+        let outcome = await ProjectCheckApprovalFlow.run(preparation: proposal,
+            ownerIsCurrent: { ownsProjectChecks(chat: chat, root: root, owner: owner) },
+            confirm: { checks in
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = CommandActionCopy.approve.text(ru)
+                alert.informativeText = ProjectCheckApprovalFlow.confirmationText(for: checks)
+                alert.addButton(withTitle: L.t(.locCancel))
+                alert.addButton(withTitle: CommandActionCopy.run.text(ru))
+                return await SheetModalSupport.alert(alert, timeoutSeconds: 180) == .alertSecondButtonReturn
+            }, progress: { checks in
+                let progress = checks.commands.joined(separator: "\n")
+                messageStore.append(Message(role: .assistant, content: L.t(.locRunning) + "\n" + progress,
+                                            isFinished: true), to: chat)
+            }, execute: { checks in
+                await Task.detached(priority: .userInitiated) {
+                    checks.execute(approved: true)
+                }.value
+            })
+        switch outcome {
+        case .noRunner: return CommandActionCopy.noRunner.text(ru)
+        case .invalidSelector: return CommandActionCopy.invalid.text(ru)
+        case .cancelled: return CommandActionCopy.cancelled.text(ru)
+        case .completed(let output): return output
         }
-        let cancelled = CommandActionCopy.cancelled.text(ru)
-        guard ownsProjectChecks(chat: chat, root: root, owner: owner) else { return cancelled }
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = CommandActionCopy.approve.text(ru)
-        alert.informativeText = ([checks.directory] + checks.commands).joined(separator: "\n\n")
-        alert.addButton(withTitle: L.t(.locCancel))
-        alert.addButton(withTitle: CommandActionCopy.run.text(ru))
-        guard await SheetModalSupport.alert(alert, timeoutSeconds: 180) == .alertSecondButtonReturn,
-              ownsProjectChecks(chat: chat, root: root, owner: owner) else { return cancelled }
-        let progress = checks.commands.joined(separator: "\n")
-        messageStore.append(Message(role: .assistant, content: L.t(.locRunning) + "\n" + progress,
-                                    isFinished: true), to: chat)
-        guard ownsProjectChecks(chat: chat, root: root, owner: owner) else { return cancelled }
-        let output = await Task.detached(priority: .userInitiated) {
-            checks.execute(approved: true)
-        }.value
-        return output ?? cancelled
     }
 
     /// - Input: the original chat, workspace root and exact mounted presentation.

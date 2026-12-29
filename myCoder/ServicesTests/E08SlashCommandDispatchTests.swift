@@ -80,6 +80,39 @@ struct E08SlashCommandDispatchTests {
         #expect(!effects.contains(where: { if case .injectInstruction = $0 { return true }; return false }))
     }
 
+    @Test("Parsed /commit and /pr select exactly one explicit confirmation route, never a model instruction")
+    func parsedGitConfirmationRoutes() {
+        let executor = SlashCommandExecutor(hasGitRepo: true)
+        let cases: [(String, Bool, GitUIAction)] = [
+            ("/commit", false, .openCommitComposer), ("/commit", true, .openCommitComposer),
+            ("/pr", false, .openPublishWizard), ("/pr", true, .createPullRequest)
+        ]
+        for (invocation, hasRemote, expected) in cases {
+            let actual = SlashCommandDispatcher.effects(for: executor.execute(invocation), context: context(hasRemote: hasRemote))
+            let dialogs = actual.compactMap { effect -> GitUIAction? in
+                if case .openGitAction(let action) = effect { return action }
+                return nil
+            }
+            #expect(dialogs == [expected])
+            #expect(actual.contains(.clearInput))
+            #expect(!actual.contains(where: { if case .injectInstruction = $0 { return true }; return false }))
+        }
+    }
+
+    @Test("No real Git root refuses a confirmation route even when the caller passes a parsed Git action or a remote flag")
+    func noGitRootDeniesDispatch() {
+        let unavailable = SlashCommandExecutor(hasGitRepo: false)
+        let available = SlashCommandExecutor(hasGitRepo: true)
+        for name in ["commit", "pr", "review"] {
+            let invocation = "/" + name
+            #expect(unavailable.execute(invocation) == .gitRequiredError(command: name))
+            for hasRemote in [false, true] {
+                let noGitContext = context(hasGitRepo: false, hasRemote: hasRemote)
+                #expect(SlashCommandDispatcher.effects(for: available.execute(invocation), context: noGitContext) == [.clearInput])
+            }
+        }
+    }
+
     // MARK: /review (п.13)
 
     @Test("/review opens the review dialog")

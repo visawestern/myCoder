@@ -22,6 +22,55 @@ struct GitDialogOwnershipTests {
         #expect(!binding.matches(root: binding.root, workspacePath: workspace, backendVisit: returned))
     }
 
+    @Test("Opening a commit, PR or publish confirmation is not submission; cancel and stale requests cannot submit")
+    func explicitConfirmationReceipt() throws {
+        let database = DatabaseManager.createInMemory()
+        let generation = try #require(database.startupReadReceipt)
+        let storage = try #require(database.localCommandStorageStamp(expectedGeneration: generation))
+        let scope = WorkspaceSceneSelectionScope(projectID: "project", projectPath: "/synthetic",
+                                                 chatID: "chat", chatDirectory: "/synthetic")
+        let visit = WorkspaceSceneBackendVisit(projectOwnershipEpoch: UUID(), chatOwnershipEpoch: 1)
+        let owner = GitDialogOwner(scope: scope, backendVisit: visit, repositoryVisit: UUID(),
+                                   bridgeIdentity: ObjectIdentifier(database), storage: storage)
+        for action in [GitUIAction.openCommitComposer, .createPullRequest, .openPublishWizard] {
+            let initial = PendingGitPresentation(action: action, owner: owner)
+            let receipt = GitDialogConfirmationReceipt(action: action, requestID: initial.id)
+            var pending: PendingGitPresentation? = initial
+            var submitted = 0
+            var dismissed = 0
+            // Present the routed sheet without an operation or confirmation.
+            #expect(receipt.matches(pending: pending, sceneIsCurrent: true))
+            #expect(submitted == 0 && dismissed == 0)
+            // Cancel (the same binding path as sheet dismissal) and attempt its retired callback.
+            let didDismiss = receipt.dismiss(pending: pending, sceneIsCurrent: true) {
+                pending = nil
+                dismissed += 1
+            }
+            #expect(didDismiss && pending == nil && dismissed == 1)
+            let cancelledSubmit = receipt.confirm(pending: pending, sceneIsCurrent: true) { submitted += 1 }
+            #expect(!cancelledSubmit && submitted == 0)
+            // A new request for the same action and owner has its own presentation nonce.
+            let replacement = PendingGitPresentation(action: action, owner: owner)
+            pending = replacement
+            let oldDismiss = receipt.dismiss(pending: pending, sceneIsCurrent: true) { pending = nil }
+            let oldSubmit = receipt.confirm(pending: pending, sceneIsCurrent: true) { submitted += 1 }
+            #expect(!oldDismiss && !oldSubmit && pending?.id == replacement.id && submitted == 0)
+            let current = GitDialogConfirmationReceipt(action: action, requestID: replacement.id)
+            let staleScene = current.confirm(pending: pending, sceneIsCurrent: false) { submitted += 1 }
+            let unavailable = GitDialogConfirmationReceipt(action: action, requestID: nil)
+            let nilReceipt = unavailable.confirm(pending: pending, sceneIsCurrent: true) { submitted += 1 }
+            let wrong = GitDialogConfirmationReceipt(action: .openReviewDialog, requestID: replacement.id)
+            let wrongAction = wrong.confirm(pending: pending, sceneIsCurrent: true) { submitted += 1 }
+            #expect(!staleScene && !nilReceipt && !wrongAction && submitted == 0)
+            // Only the current explicit button reaches a fake callback; no Git/CLI is injected.
+            let accepted = current.confirm(pending: pending, sceneIsCurrent: true) { submitted += 1 }
+            #expect(accepted && submitted == 1)
+            let acknowledged = current.dismiss(pending: pending, sceneIsCurrent: true) { pending = nil }
+            let duplicate = current.confirm(pending: pending, sceneIsCurrent: true) { submitted += 1 }
+            #expect(acknowledged && !duplicate && pending == nil && submitted == 1)
+        }
+    }
+
     @Test("An identical branch after a move back is not the original repository visit")
     func gitBranchRoundTripRotatesOwner() throws {
         let git = GitPanelState()

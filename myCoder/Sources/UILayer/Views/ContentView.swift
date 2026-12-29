@@ -362,30 +362,50 @@ package struct GitActionSheet: View {
         )
     }
 
+    private var confirmationReceipt: GitDialogConfirmationReceipt {
+        .init(action: action, requestID: requestID)
+    }
+
     private var dismissBinding: Binding<Bool> {
         Binding(
             get: { hasOwnPendingRequest },
-            set: { if !$0, hasOwnPendingRequest { appState.pendingGitAction = nil } }
+            set: { presented in
+                guard !presented else { return }
+                confirmationReceipt.dismiss(pending: appState.pendingGitPresentation, sceneIsCurrent: isCurrent()) {
+                    appState.pendingGitAction = nil
+                }
+            }
         )
     }
 
     private var hasOwnPendingRequest: Bool {
-        guard isCurrent(), let pending = appState.pendingGitPresentation else { return false }
-        return requestID == nil ? pending.action == action : pending.id == requestID
+        confirmationReceipt.matches(pending: appState.pendingGitPresentation, sceneIsCurrent: isCurrent())
+    }
+
+    /// - Input: existing positive button callback, not sheet creation or dismissal.
+    /// - Output: invoke the callback only for the current presentation nonce.
+    /// - What: existing asynchronous action still re-checks the exact scene and bound repository.
+    /// - Dependencies: GitDialogConfirmationReceipt.
+    private func confirmCurrent(_ submit: () -> Void) {
+        confirmationReceipt.confirm(pending: appState.pendingGitPresentation,
+                                    sceneIsCurrent: isCurrent(), submit: submit)
     }
 
     package var body: some View {
         switch action {
         case .openCommitComposer:
             CommitDialogView(language: language, autoSummary: autoSummary, isPresented: dismissBinding) { message in
-                guard hasOwnPendingRequest else { return }
-                Task {
-                    guard isCurrent(), appState.hasBoundGitRepository else { return }
-                    await appState.commitGitChanges(message: message)
+                confirmCurrent {
+                    Task {
+                        guard isCurrent(), appState.hasBoundGitRepository else { return }
+                        await appState.commitGitChanges(message: message)
+                    }
                 }
             }
         case .openReviewDialog:
-            GitCommandReviewSheet(path: appState.selectedWorkspace?.path ?? "", isPresented: dismissBinding,
+            GitCommandReviewSheet(path: appState.selectedWorkspace?.path ?? "",
+                                  requestID: requestID ?? appState.pendingGitPresentation?.id,
+                                  isPresented: dismissBinding,
                                   isCurrent: { isCurrent() && hasOwnPendingRequest })
         case .openPublishWizard:
             GitHubPublishWizardView(
@@ -394,10 +414,11 @@ package struct GitActionSheet: View {
                 isPresented: dismissBinding,
                 isCurrent: { hasOwnPendingRequest && appState.hasBoundGitRepository }
             ) { ghPath, repoName, isPublic in
-                guard hasOwnPendingRequest else { return }
-                Task {
-                    guard isCurrent(), appState.hasBoundGitRepository else { return }
-                    await appState.publishWorkspaceToGitHub(ghPath: ghPath, repoName: repoName, isPublic: isPublic)
+                confirmCurrent {
+                    Task {
+                        guard isCurrent(), appState.hasBoundGitRepository else { return }
+                        await appState.publishWorkspaceToGitHub(ghPath: ghPath, repoName: repoName, isPublic: isPublic)
+                    }
                 }
             }
         case .createPullRequest:
@@ -406,10 +427,11 @@ package struct GitActionSheet: View {
                 workspacePath: appState.selectedWorkspace?.path ?? "",
                 isPresented: dismissBinding
             ) { title, body in
-                guard hasOwnPendingRequest else { return }
-                Task {
-                    guard isCurrent(), appState.hasBoundGitRepository else { return }
-                    await appState.createGitHubPullRequest(title: title, body: body)
+                confirmCurrent {
+                    Task {
+                        guard isCurrent(), appState.hasBoundGitRepository else { return }
+                        await appState.createGitHubPullRequest(title: title, body: body)
+                    }
                 }
             }
         }

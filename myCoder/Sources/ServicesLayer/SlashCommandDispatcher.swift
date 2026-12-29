@@ -72,12 +72,14 @@ package enum SlashCommandDispatcher {
                 .clearInput,
             ]
         case .openCommitComposer: // п.15 — open the existing commit composer
+            guard context.hasGitRepo else { return [.clearInput] }
             return [
                 .openGitAction(.openCommitComposer),
                 .appendAssistantMessage("Opening the commit composer with the pending diff…"),
                 .clearInput,
             ]
         case .createPullRequest: // п.16 — PR dialog, or publish wizard if no remote
+            guard context.hasGitRepo else { return [.clearInput] }
             if context.hasRemote {
                 return [
                     .openGitAction(.createPullRequest),
@@ -91,6 +93,7 @@ package enum SlashCommandDispatcher {
                 .clearInput,
             ]
         case .requestReview: // п.13 — review the pending diff
+            guard context.hasGitRepo else { return [.clearInput] }
             return [
                 .openGitAction(.openReviewDialog),
                 .appendAssistantMessage("Requesting review of the pending changes…"),
