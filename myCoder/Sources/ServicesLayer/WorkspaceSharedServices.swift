@@ -10,13 +10,17 @@ package final class WorkspaceSharedServices {
     package let activity = WorkspaceChatActivity()
     // Passive local library initialization is shared by sibling windows only.
     package let skillLibraryProvisioner = VersionedManualSkillSeedProvisioner()
-    let drafts = ChatDraftWriter()
+    let drafts: ChatDraftWriter
     let promptArchive = PromptArchiveService()
     let lsp = LSPManager()
     let mcp = LiveMCPRuntime()
     let codeGraph = CodeGraphAutoUpdater()
 
-    package init() {}
+    /// Explicitly bind workspace draft I/O to its database; the default keeps the
+    /// ordinary process service lazy and preserves its existing shared-manager behavior.
+    package init(database: DatabaseManager? = nil) {
+        drafts = ChatDraftWriter(database: database)
+    }
 }
 
 /// Work is executed by exactly one window per chat. Sibling windows can

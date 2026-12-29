@@ -41,17 +41,28 @@ package final class ChatDraftWriter: Sendable {
     }
 
     private let queue: DispatchQueue
-    private let database: @Sendable () -> DatabaseManager
+    // An injected manager is captured once, not evaluated on a later GCD work item.
+    // The default remains lazy so constructing unused process services does not open SQLite.
+    private let explicitDatabase: DatabaseManager?
+    private var database: DatabaseManager { explicitDatabase ?? .shared }
     private let sessions = Mutex<[String: SessionState]>([:])
 
     /// - Input: the owning database and a serial writer queue.
     /// - Output: independent write state for that database.
     /// - What: SQLite calls run only on the writer queue; the mutex protects only draft state.
     /// - Dependencies: `DatabaseManager`, `DispatchQueue`.
-    package init(database: @autoclosure @escaping @Sendable () -> DatabaseManager = .shared,
+    package init(database: DatabaseManager? = nil,
                  queue: DispatchQueue = DispatchQueue(label: "com.mycoder.chat-draft-writer", qos: .utility)) {
-        self.database = database
+        explicitDatabase = database
         self.queue = queue
+    }
+
+    /// - Input: the expected injected database manager instance.
+    /// - Output: true only for exactly that explicit manager.
+    /// - What: identity check without resolving the process default or touching SQLite.
+    /// - Dependencies: immutable explicitDatabase.
+    package func hasExplicitDatabaseOwner(_ expected: DatabaseManager) -> Bool {
+        explicitDatabase === expected
     }
 
     /// - Input: chat, raw composer input, and an optional failure status observer.
@@ -121,7 +132,7 @@ package final class ChatDraftWriter: Sendable {
         if let pending = observed.pending { return pending.snapshot }
         let snapshot: Snapshot
         do {
-            let row = try database().getSessionDraft(sessionId: sessionID)
+            let row = try database.getSessionDraft(sessionId: sessionID)
             snapshot = Snapshot(text: row.text, attachmentsJSON: row.attachmentsJSON)
         } catch {
             AppLog.reportFailure("Read composer draft", error: Self.safeDatabaseFailure(error))
@@ -189,7 +200,7 @@ package final class ChatDraftWriter: Sendable {
                          failureSink: (@Sendable (String) -> Void)?) -> Result<Snapshot, Error> {
         let failure: PersistenceFailure?
         do {
-            let updated = try database().setSessionDraft(
+            let updated = try database.setSessionDraft(
                 sessionId: sessionID, text: snapshot.text, attachmentsJSON: snapshot.attachmentsJSON)
             failure = updated ? nil : .sessionMissing
         } catch {

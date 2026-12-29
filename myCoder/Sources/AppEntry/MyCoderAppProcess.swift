@@ -31,7 +31,7 @@ final class MyCoderAppProcess: ObservableObject {
     private let defaults: UserDefaults
     private let console: ChatConsole
     private let preferences: AppPreferencesState
-    private let workspaceServices = WorkspaceSharedServices()
+    private let workspaceServices: WorkspaceSharedServices
     private var theme: AppThemeController?
     private var workspaces: [Workspace] = []
     private var launched = false
@@ -42,6 +42,7 @@ final class MyCoderAppProcess: ObservableObject {
         self.defaults = defaults
         preferences = AppPreferencesState(defaults: defaults)
         self.databaseBridge = databaseBridge
+        workspaceServices = WorkspaceSharedServices(database: databaseBridge.db)
         providerAccount = AppProviderAccountScope(defaults: defaults)
         console = ChatConsole(store: GenerationLogStore(), fileSink: TestRunDetector.isRunningTests ? nil :
             .appLogs(homeDirectory: FileManager.default.homeDirectoryForCurrentUser))

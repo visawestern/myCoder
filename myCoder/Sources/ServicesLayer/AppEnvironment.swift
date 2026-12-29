@@ -107,8 +107,11 @@ package final class AppEnvironment: Observable {
                  markInterruptedTasks: Bool = false, codeGraph: CodeGraphAutoUpdater? = nil,
                  providerAccount: AppProviderAccountScope? = nil,
                  workspaceServices: WorkspaceSharedServices? = nil) {
-        let workspace = workspaceServices ?? WorkspaceSharedServices()
-        drafts = workspace.drafts
+        let workspace = workspaceServices ?? WorkspaceSharedServices(database: expectedTaskDatabase.db)
+        // A mistakenly supplied workspace must not route draft I/O to another database.
+        // The ordinary process supplies an explicit matching owner and shares one writer.
+        drafts = workspace.drafts.hasExplicitDatabaseOwner(expectedTaskDatabase.db)
+            ? workspace.drafts : ChatDraftWriter(database: expectedTaskDatabase.db)
         promptArchive = workspace.promptArchive
         skillLibraryProvisioner = workspace.skillLibraryProvisioner
         workspaceActivity = workspace.activity
