@@ -69,7 +69,8 @@ struct SlashCommandExecutorTests {
         let custom = SlashCommand(id: "custom.fixture", name: "literal-topic", description: "",
             kind: .custom(path: CommandFileManager.fileURL(name: "literal-topic", homeDirectory: home).path),
             icon: "terminal")
-        let customExecutor = SlashCommandExecutor(hasGitRepo: false, commands: [custom], homeDirectory: home)
+        let customExecutor = SlashCommandExecutor(hasGitRepo: false, commands: [custom], homeDirectory: home,
+                                                  customIsEnabled: { _ in true })
         guard case let .injectInstruction(prompt) = customExecutor.execute("/literal-topic " + literal) else {
             Issue.record("Expected literal template expansion"); return
         }

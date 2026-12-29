@@ -138,6 +138,10 @@ struct GitReviewPreviewSurface: View {
 private struct GitReviewFixtureCaptureStyle: PrimitiveButtonStyle {
     let available: Bool
     let capture: @MainActor (Bool, Configuration) -> Void
+    /// - Input: actual opt-in synthetic Button configuration.
+    /// - Output: unchanged label and a deferred action observation.
+    /// - What: records the existing control without firing it.
+    /// - Dependencies: PrimitiveButtonStyle.Configuration.
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.onAppear { capture(available, configuration) }
     }

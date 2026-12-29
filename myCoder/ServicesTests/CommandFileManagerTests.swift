@@ -276,22 +276,79 @@ struct SlashCommandExecutorCustomTests {
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         try CommandFileManager.create(name: "deploy", description: "", template: "Deploy the app to staging: {{input}}", homeDirectory: home)
 
-        let custom = SlashCommand(id: "custom.1", name: "deploy", description: "", kind: .custom(path: "x"), icon: "terminal")
-        let executor = SlashCommandExecutor(hasGitRepo: false, commands: [custom], homeDirectory: home)
+        let custom = SlashCommand(id: "custom.1", name: "deploy", description: "",
+            kind: .custom(path: CommandFileManager.fileURL(name: "deploy", homeDirectory: home).path), icon: "terminal")
+        let executor = SlashCommandExecutor(hasGitRepo: false, commands: [custom], homeDirectory: home,
+                                             customIsEnabled: { _ in true })
         let action = executor.execute("/deploy production")
         #expect(action == .injectInstruction("Deploy the app to staging: production"))
     }
 
-    @Test func customCommandWithoutTemplateFallsBackToMarker() {
+    @Test func customCommandWithoutTemplateCannotSubmitRawMarker() {
         let home = FileManager.default.temporaryDirectory
             .appendingPathComponent("mimo-exec-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: home) }
         try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
 
-        let custom = SlashCommand(id: "custom.1", name: "missing", description: "", kind: .custom(path: "x"), icon: "terminal")
-        let executor = SlashCommandExecutor(hasGitRepo: false, commands: [custom], homeDirectory: home)
+        let custom = SlashCommand(id: "custom.1", name: "missing", description: "",
+            kind: .custom(path: CommandFileManager.fileURL(name: "missing", homeDirectory: home).path), icon: "terminal")
+        let executor = SlashCommandExecutor(hasGitRepo: false, commands: [custom], homeDirectory: home,
+                                             customIsEnabled: { _ in true })
         let action = executor.execute("/missing arg1")
-        #expect(action == .injectInstruction("/missing arg1"))
+        #expect(action == .unknownCommand(name: "missing", available: []))
+    }
+
+    @Test("Disabled, late-disabled, deleted and mismatched custom entries cannot expand a stale draft")
+    func staleCustomTemplate() throws {
+        let home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mycoder-stale-command-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
+        defer { do { try FileManager.default.removeItem(at: home) } catch { Issue.record(error) } }
+        let name = "fixture-topic"
+        try CommandFileManager.create(name: name, description: "", template: "Topic {{input}}", homeDirectory: home)
+        let path = CommandFileManager.fileURL(name: name, homeDirectory: home).path
+        let entry = CommandEntry(id: path, name: name, path: path)
+        var disabled = entry
+        disabled.isEnabled = false
+        let stale = SlashCommandRegistry.allCommands(custom: [entry])
+        let disabledSnapshot = SlashCommandRegistry.allCommands(custom: [disabled])
+        let exactDraft = "/fixture-topic   first\n\tsecond  "
+        let unavailable = SlashCommandAction.unknownCommand(name: name, available: BuiltInSlashCommand.allCases.map(\.name).sorted())
+        let fromDisabled = SlashCommandExecutor(hasGitRepo: false, commands: disabledSnapshot, homeDirectory: home,
+                                                 customIsEnabled: { _ in Issue.record("Disabled row must not be expanded"); return false })
+        #expect(fromDisabled.execute(exactDraft) == unavailable)
+        let current = SlashCommandExecutor(hasGitRepo: false, commands: stale, homeDirectory: home,
+                                            customIsEnabled: { _ in true })
+        #expect(current.execute(exactDraft) == .injectInstruction("Topic   first\n\tsecond  "))
+        let disabledAtSend = SlashCommandExecutor(hasGitRepo: false, commands: stale, homeDirectory: home,
+                                                   customIsEnabled: { _ in false })
+        #expect(disabledAtSend.execute(exactDraft) == unavailable)
+        var enableChecks = 0
+        let disabledDuringRead = SlashCommandExecutor(hasGitRepo: false, commands: stale, homeDirectory: home,
+            customIsEnabled: { _ in enableChecks += 1; return enableChecks == 1 })
+        #expect(disabledDuringRead.execute(exactDraft) == unavailable)
+        #expect(enableChecks == 2)
+        let mismatched = SlashCommand(id: "custom.wrong", name: name, description: "",
+            kind: .custom(path: home.appendingPathComponent("different.md").path), icon: "terminal")
+        let wrong = SlashCommandExecutor(hasGitRepo: false, commands: [mismatched], homeDirectory: home,
+                                          customIsEnabled: { _ in Issue.record("Wrong path must be rejected first"); return true })
+        #expect(wrong.execute(exactDraft) == .unknownCommand(name: name, available: []))
+        try FileManager.default.removeItem(atPath: path)
+        #expect(current.execute(exactDraft) == unavailable)
+        let unrelated = home.appendingPathComponent("synthetic-other.txt")
+        try Data("unrelated synthetic text".utf8).write(to: unrelated)
+        try FileManager.default.createSymbolicLink(atPath: path, withDestinationPath: unrelated.path)
+        #expect(current.execute(exactDraft) == unavailable)
+        // A command directory alias is also unavailable, even when the target
+        // contains a same-named file. Every path is inside this synthetic home.
+        let commandsDirectory = CommandFileManager.commandsDirectory(homeDirectory: home)
+        try FileManager.default.removeItem(atPath: path)
+        try FileManager.default.removeItem(at: commandsDirectory)
+        let unrelatedDirectory = home.appendingPathComponent("synthetic-other-directory")
+        try FileManager.default.createDirectory(at: unrelatedDirectory, withIntermediateDirectories: false)
+        try Data("unrelated synthetic template".utf8).write(to: unrelatedDirectory.appendingPathComponent(name + ".md"))
+        try FileManager.default.createSymbolicLink(at: commandsDirectory, withDestinationURL: unrelatedDirectory)
+        #expect(current.execute(exactDraft) == unavailable)
     }
 
     @Test func builtInCommandStillResolves() {

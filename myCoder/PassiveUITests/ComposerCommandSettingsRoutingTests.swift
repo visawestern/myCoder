@@ -34,6 +34,27 @@ struct ComposerCommandSettingsRoutingTests {
         #expect(ComposerCommandRequest.settingsAction(forCustom: collision) == nil)
     }
 
+    @Test("A stale custom Settings button is denied before drafting, even at the same name")
+    func currentCustomSettingsAction() {
+        let original = CommandEntry(id: "/synthetic/command.md", name: "command", path: "/synthetic/command.md")
+        let replacement = CommandEntry(id: "/synthetic/other.md", name: "command", path: "/synthetic/other.md")
+        var disabled = original
+        disabled.isEnabled = false
+        var checked: [String] = []
+        let offered = ComposerCommandRequest.refreshedCustomSettingsAction(offered: original,
+            current: [original], isAvailable: { checked.append($0.path); return true })
+        #expect(offered == .draft("/command "))
+        #expect(checked == [original.path])
+        for rows in [[CommandEntry](), [disabled], [replacement]] {
+            let stale = ComposerCommandRequest.refreshedCustomSettingsAction(offered: original,
+                current: rows, isAvailable: { _ in Issue.record("Retired row checked its file"); return true })
+            #expect(stale == nil)
+        }
+        let unavailable = ComposerCommandRequest.refreshedCustomSettingsAction(offered: original,
+            current: [original], isAvailable: { _ in false })
+        #expect(unavailable == nil)
+    }
+
     @MainActor
     @Test("Delayed presentation binds actual admission, exact visit and prepared database connection")
     func presentationOwner() throws {

@@ -43,13 +43,16 @@ package struct SlashCommandExecutor {
     package let hasGitRepo: Bool
     package let commands: [SlashCommand]
     package let homeDirectory: URL
+    private let customIsEnabled: (String) -> Bool
 
     package init(hasGitRepo: Bool,
          commands: [SlashCommand] = SlashCommandRegistry.builtInCommands,
-         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) {
+         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+         customIsEnabled: @escaping (String) -> Bool = { !CommandFileManager.isDisabled($0) }) {
         self.hasGitRepo = hasGitRepo
         self.commands = commands
         self.homeDirectory = homeDirectory
+        self.customIsEnabled = customIsEnabled
     }
 
     /// Interpret a raw input line. Returns `.passthrough` when it isn't a command.
@@ -65,20 +68,23 @@ package struct SlashCommandExecutor {
             return .unknownCommand(name: parsed.name,
                                    available: commands.map { $0.name }.sorted())
         }
-        SlashCommandRegistry.recordUsage(name: command.name)
-
         guard case .builtIn(let builtIn) = command.kind else {
-            // Custom .md command → inject its real template body with the
-            // user's argument substituted (plan Раздел 5 Блок 3; SET-07).
-            let template = CommandFileManager.templateBody(
-                named: command.name,
-                argument: parsed.literalArgument,
-                homeDirectory: homeDirectory
-            )
-            let instruction = template ?? "/\(command.name) \(parsed.argument)"
-                .trimmingCharacters(in: .whitespaces)
-            return .injectInstruction(instruction)
+            // The registry is a snapshot. Explicit Send must still own an
+            // enabled real template; a stale command must never send a raw marker.
+            guard case .custom(let path) = command.kind,
+                  CommandFileManager.isAvailable(name: command.name, path: path,
+                      homeDirectory: homeDirectory, isEnabled: customIsEnabled),
+                  let template = CommandFileManager.templateBody(named: command.name,
+                      argument: parsed.literalArgument, homeDirectory: homeDirectory),
+                  !template.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  CommandFileManager.isAvailable(name: command.name, path: path,
+                      homeDirectory: homeDirectory, isEnabled: customIsEnabled) else {
+                return .unknownCommand(name: parsed.name, available: commands.filter { $0.name != parsed.name }.map(\.name).sorted())
+            }
+            SlashCommandRegistry.recordUsage(name: command.name)
+            return .injectInstruction(template)
         }
+        SlashCommandRegistry.recordUsage(name: command.name)
 
         // Git-required commands fail cleanly without a repo (plan Блок 3 п.35).
         if builtIn.requiresGit && !hasGitRepo {

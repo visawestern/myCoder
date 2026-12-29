@@ -50,6 +50,39 @@ package enum CommandFileManager {
             .appendingPathComponent("\(name).md")
     }
 
+    /// - Input: the app's existing home and command directory.
+    /// - Output: true only when the directory resolves inside that exact app root.
+    /// - What: reject an aliased command directory before reading template contents.
+    /// - Dependencies: MyCoderPaths and URL canonicalization.
+    private static func isOwnedDirectory(homeDirectory: URL) -> Bool {
+        let expected = commandsDirectory(homeDirectory: homeDirectory.resolvingSymlinksInPath()).standardizedFileURL
+        let actual = commandsDirectory(homeDirectory: homeDirectory).resolvingSymlinksInPath().standardizedFileURL
+        return expected.path.utf8.elementsEqual(actual.path.utf8)
+    }
+
+    /// - Input: an existing command filename, path and app home.
+    /// - Output: a regular owned file, without opening its contents.
+    /// - What: reject directory, symlink, alias and noncanonical registry names before reading.
+    /// - Dependencies: isOwnedDirectory and URLResourceValues.
+    private static func isOwnedFile(name: String, path: String, homeDirectory: URL) -> Bool {
+        guard !name.isEmpty, sanitized(name: name).utf8.elementsEqual(name.utf8),
+              isOwnedDirectory(homeDirectory: homeDirectory) else { return false }
+        let file = fileURL(name: name, homeDirectory: homeDirectory)
+        guard file.path.utf8.elementsEqual(path.utf8),
+              let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else { return false } // best-effort: unavailable metadata denies a stale file before any template read.
+        return values.isRegularFile == true && values.isSymbolicLink != true
+    }
+
+    /// - Input: the currently offered command and existing enabled-state source.
+    /// - Output: whether this exact file can still be used, without reading its body.
+    /// - What: let Settings and explicit Send reject disabled/deleted/replaced entries.
+    /// - Dependencies: isOwnedFile and CommandFileManager.isDisabled.
+    package static func isAvailable(name: String, path: String,
+                        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+                        isEnabled: (String) -> Bool = { !CommandFileManager.isDisabled($0) }) -> Bool {
+        isOwnedFile(name: name, path: path, homeDirectory: homeDirectory) && isEnabled(name)
+    }
+
     // MARK: - Read
 
     /// Load commands from `~/.mycoder/commands`, parsing frontmatter for a
@@ -63,7 +96,8 @@ package enum CommandFileManager {
                      fileManager: FileManager = .default,
                      defaults: UserDefaults = .standard) -> [CommandEntry] {
         let dir = commandsDirectory(homeDirectory: homeDirectory)
-        guard let files = try? fileManager.contentsOfDirectory(
+        guard isOwnedDirectory(homeDirectory: homeDirectory),
+              let files = try? fileManager.contentsOfDirectory( // best-effort: an absent or unreadable command directory supplies no commands.
             at: dir,
             includingPropertiesForKeys: nil,
             options: [.skipsHiddenFiles]
@@ -72,12 +106,18 @@ package enum CommandFileManager {
         var results: [CommandEntry] = []
         for file in files where file.pathExtension.lowercased() == "md" {
             let filename = file.deletingPathExtension().lastPathComponent
-            let (name, description) = frontmatter(of: file)
+            let owned = fileURL(name: filename, homeDirectory: homeDirectory)
+            // Directory enumeration on Foundation may spell a temporary home
+            // differently; read and retain only our exact managed file URL.
+            guard owned.lastPathComponent.utf8.elementsEqual(file.lastPathComponent.utf8),
+                  isOwnedFile(name: filename, path: owned.path, homeDirectory: homeDirectory),
+                  let content = OwnedCommandTemplateReader.read(name: filename, homeDirectory: homeDirectory) else { continue }
+            let (name, description) = frontmatter(in: content)
             results.append(CommandEntry(
-                id: file.path,
+                id: owned.path,
                 name: name ?? filename,
                 description: description ?? "",
-                path: file.path,
+                path: owned.path,
                 isEnabled: !isDisabled(filename, defaults: defaults)
             ))
         }
@@ -91,7 +131,7 @@ package enum CommandFileManager {
     /// - What: Frontmatter `description:` and `name:` from a command file's leading `---` block (mirrors the skill frontmatter convention).
     /// - Dependencies: нет
     package static func frontmatter(of url: URL) -> (name: String?, description: String?) {
-        guard let content = try? String(contentsOf: url, encoding: .utf8) else {
+        guard let content = try? String(contentsOf: url, encoding: .utf8) else { // best-effort: an unreadable file has no editor metadata to report.
             return (nil, nil)
         }
         return frontmatter(in: content)
@@ -134,7 +174,7 @@ package enum CommandFileManager {
     /// - What: Body of a command template (frontmatter stripped, trimmed).
     /// - Dependencies: нет
     package static func body(of url: URL) -> String {
-        guard let content = try? String(contentsOf: url, encoding: .utf8) else { return "" }
+        guard let content = try? String(contentsOf: url, encoding: .utf8) else { return "" } // best-effort: an unreadable editor file has no body.
         return body(in: content)
     }
 
@@ -172,8 +212,10 @@ package enum CommandFileManager {
                              homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
                              fileManager: FileManager = .default) -> String? {
         let url = fileURL(name: commandName, homeDirectory: homeDirectory)
-        guard fileManager.fileExists(atPath: url.path) else { return nil }
-        let body = body(of: url)
+        guard isOwnedFile(name: commandName, path: url.path, homeDirectory: homeDirectory),
+              fileManager.fileExists(atPath: url.path),
+              let content = OwnedCommandTemplateReader.read(name: commandName, homeDirectory: homeDirectory) else { return nil }
+        let body = body(in: content)
         guard !body.isEmpty else { return nil }
         let placeholder = #/\{\{(?:input|argument)\}\}/#
         var rendered = ""

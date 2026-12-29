@@ -101,6 +101,15 @@ extension ChatPanelView {
         return appState.prepareLocalSessionForSend(title: title)
     }
 
+    /// - Input: an unavailable slash-command name, not expanded template content.
+    /// - Output: a local notice; draft, attachments and history stay untouched.
+    /// - What: never erase the user's text or submit a raw marker when its command disappears.
+    /// - Dependencies: explicit window language and the existing shell notice.
+    func rejectUnavailableSlashCommand(_ name: String) {
+        appState.shellActionNotice = String(format: AppLocalization.string(.terminalCommandNotFound,
+            language: appState.appLanguage), "/" + name)
+    }
+
     /// - Input: нет.
     /// - Output: нет.
     /// - What: проверяет доступ, валидирует ввод и запускает отправку в выбранный маршрут.
@@ -165,9 +174,8 @@ extension ChatPanelView {
                 messageText = ""
                 messageStore.append(Message(role: .assistant, content: "Command /\(cmd) needs a git repository in this workspace.", isFinished: true))
                 return
-            case .unknownCommand(let name, let available):
-                messageText = ""
-                messageStore.append(Message(role: .assistant, content: "Unknown command /\(name). Available: \(available.map { "/\($0)" }.joined(separator: ", "))", isFinished: true))
+            case .unknownCommand(let name, _):
+                rejectUnavailableSlashCommand(name)
                 return
             case .projectCommand(let command, let arguments):
                 messageText = ""

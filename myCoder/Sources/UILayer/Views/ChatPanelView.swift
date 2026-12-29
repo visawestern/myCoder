@@ -38,6 +38,7 @@ package struct ChatPanelView: View {
     #if DEBUG
     /// Final feed selected for the scroll view, including the very first body.
     package var didPresentFeed: (([String]) -> Void)?
+    package var mountedLocalComposerFixture: MountedLocalComposerFixture?
     #endif
     @EnvironmentObject package var appState: AppState
     @Environment(\.chatExportWindowID) package var chatExportWindowID
@@ -192,6 +193,24 @@ package struct ChatPanelView: View {
     }
 
     package var body: some View {
+        #if DEBUG
+        if let fixture = mountedLocalComposerFixture {
+            // Mount real composer DynamicProperties without constructing the
+            // full feed, model pickers, global input observers or palette.
+            let _ = fixture.capture(self)
+            Color.clear
+                .onAppear { fixture.capture(self) }
+                .onChange(of: workspacePanelVisibility?.livePresentationID) { _, _ in fixture.capture(self) }
+        } else {
+            ordinaryBody
+        }
+        #else
+        ordinaryBody
+        #endif
+    }
+
+    @ViewBuilder
+    private var ordinaryBody: some View {
         // Один снимок фида на проход раскладки: сообщения, пары и паузы.
         // Внутри `ForEach` эти значения обязаны быть готовыми — иначе
         // каждая строка заново пересобирает весь фид (фриз 2026-12-07).

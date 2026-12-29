@@ -1,5 +1,20 @@
 import SwiftUI
 
+extension ComposerCommandRequest {
+    /// - Input: the originally displayed row, fresh row state and live file/enabled check.
+    /// - Output: the existing insertion-only action, or nil for a retired row.
+    /// - What: stale Settings buttons cannot insert disabled, deleted or substituted commands.
+    /// - Dependencies: exact registry identity and the existing draft-only routing.
+    static func refreshedCustomSettingsAction(offered: CommandEntry, current: [CommandEntry],
+                                              isAvailable: (CommandEntry) -> Bool) -> Self? {
+        guard offered.isEnabled, let live = current.first(where: {
+            $0.id.utf8.elementsEqual(offered.id.utf8) && $0.name.utf8.elementsEqual(offered.name.utf8)
+                && $0.path.utf8.elementsEqual(offered.path.utf8)
+        }), let insertion = settingsAction(forCustom: live), isAvailable(live) else { return nil }
+        return insertion
+    }
+}
+
 package struct CommandsSettingsView: View {
     @EnvironmentObject package var appState: AppState
     @State private var searchQuery = ""
@@ -157,8 +172,15 @@ package struct CommandsSettingsView: View {
             Spacer()
             let insertion = ComposerCommandRequest.settingsAction(forCustom: command)
             Button(L.t(AppLocalizationKey.locInsertCommand)) {
-                guard let insertion else { return }
-                appState.requestComposerCommand(insertion)
+                guard let current = ComposerCommandRequest.refreshedCustomSettingsAction(
+                    offered: command, current: commands, isAvailable: {
+                        CommandFileManager.isAvailable(name: $0.name, path: $0.path)
+                    }) else {
+                    appState.shellActionNotice = String(format: AppLocalization.string(.terminalCommandNotFound,
+                        language: appState.appLanguage), "/" + command.name)
+                    return
+                }
+                appState.requestComposerCommand(current)
             }
             .disabled(insertion == nil)
             Button(command.isEnabled ? L.t(AppLocalizationKey.locDisable) : L.t(AppLocalizationKey.locEnable)) {
