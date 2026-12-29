@@ -6,6 +6,8 @@ extension OrdinaryWireHistory {
         case native(batch: NativeBatch, unreportedCallIDs: [String])
         case text(TextBatch)
         case legacyTool(observation: HistoricalTool, originalWireUnavailable: Bool)
+        case legacySystemContent(Content)
+        case legacyStoredNote(role: HistoricalRole, note: StoredNote)
         case turnState(TurnState)
         case legacyInterrupted
     }
@@ -119,8 +121,16 @@ extension OrdinaryWireHistory {
         for piece in row.pieces {
             switch piece {
             case .content(let content):
-                let origin: Provenance = row.role == .user ? .human : .historical
-                out.append(.init(message: content.message(row.role.rawValue), provenance: origin))
+                if row.role == .system {
+                    // Old persisted system/summary text cannot gain new
+                    // system-message authority or cut out previous history.
+                    out.append(try archive(.legacySystemContent(content), provenance: .historical))
+                } else {
+                    let origin: Provenance = row.role == .user ? .human : .historical
+                    out.append(.init(message: content.message(row.role.rawValue), provenance: origin))
+                }
+            case .storedNote(let note):
+                out.append(try archive(.legacyStoredNote(role: row.role, note: note), provenance: .historical))
             case .tool(let observation):
                 guard row.role == .assistant else { throw ProjectionError.invalidHistoricalRole }
                 out.append(try archive(.legacyTool(observation: observation, originalWireUnavailable: true),

@@ -114,14 +114,14 @@ package enum OrdinaryWireHistory {
     }
 
     package struct HistoricalTool: Codable, Sendable {
-        package let name: String
+        package let name: String?
         /// Only a recorded identifier, not evidence of an original native round.
         package let recordedID: String?
         package let recordedArguments: String?
         package let recordedResult: String?
         package let resultKind: ResultKind?
 
-        package init(name: String, recordedID: String?, recordedArguments: String?, recordedResult: String?,
+        package init(name: String?, recordedID: String?, recordedArguments: String?, recordedResult: String?,
                      resultKind: ResultKind? = nil) {
             self.name = name
             self.recordedID = recordedID
@@ -192,12 +192,30 @@ package enum OrdinaryWireHistory {
     }
 
     package enum HistoricalRole: String, Codable, Sendable {
-        case user, assistant
+        case user, assistant, system
+    }
+
+    /// Evidence of a persisted but not wire-authenticated historical row
+    /// or presentation part. It is never a human or system instruction.
+    package struct StoredNote: Codable, Sendable {
+        package enum Kind: String, Codable, Sendable {
+            case unfinishedRow, unknownText, unknownImage, displayTextMismatch
+            case assistantStoredImage, unplacedRowBody
+        }
+
+        package let kind: Kind
+        package let text: String?
+
+        package init(kind: Kind, text: String?) {
+            self.kind = kind
+            self.text = text
+        }
     }
 
     package enum HistoricalPiece: Codable, Sendable {
         case content(Content)
         case tool(HistoricalTool)
+        case storedNote(StoredNote)
     }
 
     /// Legacy presentation data, in known storage order. The caller chooses
