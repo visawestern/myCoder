@@ -79,8 +79,15 @@ enum OrdinaryWireLedgerCodec {
                           result.kind != .unresolved || result.wireText == nil
                     else { throw OrdinaryWireLedgerError.invalidLedger }
                     if let physical = result.physicalRead {
-                        guard result.kind == .observed, let call = callsByID[key],
+                        guard result.kind == .observed, result.physicalReadFailure == nil,
+                              let call = callsByID[key],
                               physical.matches(call: call.nativeCall, returnedText: result.wireText)
+                        else { throw OrdinaryWireLedgerError.invalidLedger }
+                    }
+                    if let failure = result.physicalReadFailure {
+                        guard result.kind == .observed, result.physicalRead == nil,
+                              let call = callsByID[key],
+                              failure.matches(call: call.nativeCall, returnedText: result.wireText)
                         else { throw OrdinaryWireLedgerError.invalidLedger }
                     }
                 }
@@ -108,9 +115,18 @@ enum OrdinaryWireLedgerCodec {
                 }) else { throw OrdinaryWireLedgerError.invalidLedger }
                 for observation in batch.observations {
                     if let physical = observation.physicalRead {
-                        guard observation.resultKind == .observed, let name = observation.name,
-                              let id = observation.recordedID, let args = observation.recordedArguments,
+                        guard observation.resultKind == .observed, observation.physicalReadFailure == nil,
+                              let name = observation.name, let id = observation.recordedID,
+                              let args = observation.recordedArguments,
                               physical.matches(call: .init(id: id, name: name, arguments: args,
+                                  argumentSource: .emulated), returnedText: observation.recordedResult)
+                        else { throw OrdinaryWireLedgerError.invalidLedger }
+                    }
+                    if let failure = observation.physicalReadFailure {
+                        guard observation.resultKind == .observed, observation.physicalRead == nil,
+                              let name = observation.name, let id = observation.recordedID,
+                              let args = observation.recordedArguments,
+                              failure.matches(call: .init(id: id, name: name, arguments: args,
                                   argumentSource: .emulated), returnedText: observation.recordedResult)
                         else { throw OrdinaryWireLedgerError.invalidLedger }
                     }

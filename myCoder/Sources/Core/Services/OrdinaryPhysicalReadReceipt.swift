@@ -50,7 +50,7 @@ package struct OrdinaryPhysicalReadReceipt: Equatable, Codable, Sendable {
     /// - Output: Deterministic SHA-256 of encoded key bytes, or nil.
     /// - What: Use sorted private key encoding to retain byte-exact source identity.
     /// - Dependencies: JSONEncoder, CryptoKit SHA256.
-    private static func keyDigest(_ key: Policy.ReadKey) -> Data? {
+    static func keyDigest(_ key: OrdinaryRepeatReadPolicy<UUID, UUID>.ReadKey) -> Data? {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let value = KeyBytes(tool: key.tool.rawValue, path: key.path, offset: key.offset, limit: key.limit)

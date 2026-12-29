@@ -26,8 +26,8 @@ extension OrdinaryWireHistory.TextBatch {
 }
 
 extension OrdinaryWireHistory.Turn {
-    /// Host-only physical receipt metadata stays in H05, never in a
-    /// provider prompt even when a superseded attempt becomes an archive.
+    /// Host-only physical success/failure receipt metadata stays in H05,
+    /// never in a provider prompt, including superseded attempt archives.
     /// - Input: A saved ordinary-wire turn.
     /// - Output: Historical projection with physical proof metadata omitted.
     /// - What: Retain actual ordered events but strip host-only proof from provider-facing archives.

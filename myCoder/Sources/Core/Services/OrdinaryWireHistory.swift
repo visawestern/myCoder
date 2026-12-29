@@ -90,15 +90,19 @@ package enum OrdinaryWireHistory {
         package let kind: ResultKind
         /// nil means no wire result was observed; "" is a known empty result.
         package let wireText: String?
-        /// Host-only physical I/O proof, never part of a provider message.
+        /// Host-only successful physical I/O proof, never part of a provider message.
         package let physicalRead: OrdinaryPhysicalReadReceipt?
+        /// Host-only actual failed local read; never a success, freshness or retry permission.
+        package let physicalReadFailure: OrdinaryPhysicalReadFailureReceipt?
 
         package init(callID: String, kind: ResultKind, wireText: String?,
-                     physicalRead: OrdinaryPhysicalReadReceipt? = nil) {
+                     physicalRead: OrdinaryPhysicalReadReceipt? = nil,
+                     physicalReadFailure: OrdinaryPhysicalReadFailureReceipt? = nil) {
             self.callID = callID
             self.kind = kind
             self.wireText = wireText
             self.physicalRead = physicalRead
+            self.physicalReadFailure = physicalReadFailure
         }
     }
 
@@ -125,15 +129,18 @@ package enum OrdinaryWireHistory {
         package let recordedResult: String?
         package let resultKind: ResultKind?
         package let physicalRead: OrdinaryPhysicalReadReceipt?
+        package let physicalReadFailure: OrdinaryPhysicalReadFailureReceipt?
 
         package init(name: String?, recordedID: String?, recordedArguments: String?, recordedResult: String?,
-                     resultKind: ResultKind? = nil, physicalRead: OrdinaryPhysicalReadReceipt? = nil) {
+                     resultKind: ResultKind? = nil, physicalRead: OrdinaryPhysicalReadReceipt? = nil,
+                     physicalReadFailure: OrdinaryPhysicalReadFailureReceipt? = nil) {
             self.name = name
             self.recordedID = recordedID
             self.recordedArguments = recordedArguments
             self.recordedResult = recordedResult
             self.resultKind = resultKind
             self.physicalRead = physicalRead
+            self.physicalReadFailure = physicalReadFailure
         }
     }
 
