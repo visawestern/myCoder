@@ -12,15 +12,26 @@ package enum ToolArgumentJSON {
     /// - Output: аргументы строками; значения null отброшены.
     /// - What: одно приведение для нативных вызовов и текстовых диалектов.
     /// - Dependencies: `JSONValue.argumentText`.
-    package static func strings(from object: [String: JSONValue]) -> [String: String] {
-        object.compactMapValues(\.argumentText)
+    package static func strings(from object: [String: JSONValue], toolName: String? = nil) -> [String: String] {
+        if ListDirectoryPathArguments.isListDirectory(toolName) {
+            return ListDirectoryPathArguments.project(object)
+        }
+        return object.compactMapValues(\.argumentText)
     }
 
     /// - Input: текст JSON.
     /// - Output: аргументы строками или nil, если текст — не JSON-объект.
     /// - What: незакрытый или битый JSON — не аргументы, а повод искать дальше.
     /// - Dependencies: `JSONValue.parsedIfJSON`, `strings(from:)`.
-    package static func strings(fromJSON text: String) -> [String: String]? {
-        JSONValue.parsedIfJSON(Data(text.utf8))?.objectValue.map(strings(from:))
+    package static func strings(fromJSON text: String, toolName: String? = nil) -> [String: String]? {
+        let strict = ListDirectoryPathArguments.isListDirectory(toolName)
+        let source = strict ? ListDirectoryPathArguments.normalizeJSONSpacing(text) : text
+        if strict, ListDirectoryPathArguments.hasRepeatedPathKey(inJSON: source) {
+            return [ListDirectoryPathArguments.invalidMarker: "1"]
+        }
+        let obj = JSONValue.parsedIfJSON(Data(source.utf8))?.objectValue
+        if let obj { return strings(from: obj, toolName: toolName) }
+        return ListDirectoryPathArguments.isListDirectory(toolName)
+            ? [ListDirectoryPathArguments.invalidMarker: "1"] : nil
     }
 }

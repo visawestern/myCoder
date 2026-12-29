@@ -122,6 +122,7 @@ extension WebToolProtocolEmulator {
     /// - Dependencies: `WebEmulatedTool`
     package static func normalizedArguments(for tool: WebEmulatedTool,
                                     from args: [String: String]) -> [String: String] {
+        if tool == .listDir { return ListDirectoryPathArguments.normalized(args) }
         // Canonical key -> accepted spellings (canonical first).
         let table: [String: [String]]
         switch tool {
@@ -263,13 +264,24 @@ extension WebToolProtocolEmulator {
         // Audit 2026-09-08 (Qwen live): reasoning models emit NBSP (\\u{00A0})
         // instead of plain spaces inside the JSON body and can break the
         // fence into 'tool\\n1\\n{...}' — normalize both away before parsing.
+        // Preserve literal NBSP/Unicode in local directory arguments before
+        // the legacy tolerance pass changes JSON whitespace.
+        let literal = ListDirectoryPathArguments.normalizeJSONSpacing(jsonString)
         let normalized = jsonString
             .replacingOccurrences(of: "\u{00A0}", with: " ")
-        if let call = decodeSingleCall(normalized) {
-            return call
+        if let call = decodeSingleCall(literal),
+           ListDirectoryPathArguments.isListDirectory(call.name) ||
+            literal.utf8.elementsEqual(normalized.utf8) { return call }
+        if let repairedLiteral = repairedJSONObject(literal),
+           let call = decodeSingleCall(repairedLiteral),
+           ListDirectoryPathArguments.isListDirectory(call.name) { return call }
+        let fallback = decodeSingleCall(normalized)
+            ?? repairedJSONObject(normalized).flatMap { decodeSingleCall($0) }
+        if let fallback, ListDirectoryPathArguments.isListDirectory(fallback.name) {
+            // The legacy global NBSP pass is never authority for a literal path.
+            return .init(name: fallback.name, arguments: [ListDirectoryPathArguments.invalidMarker: "1"])
         }
-        guard let repaired = repairedJSONObject(normalized) else { return nil }
-        return decodeSingleCall(repaired)
+        return fallback
     }
 
     /// - Input: `jsonString` — JSON одного вызова.
@@ -284,6 +296,9 @@ extension WebToolProtocolEmulator {
         // {"type":"function","function":{"name":…,"arguments":"{…}"}}.
         let obj = QwenCallShapeLogic.unwrapped(rawObject)
         guard let name = obj["name"]?.stringValue else { return nil }
+        if ListDirectoryPathArguments.refusesRawJSON(jsonString, toolName: name) {
+            return .init(name: name, arguments: [ListDirectoryPathArguments.invalidMarker: "1"])
+        }
         var args: [String: String] = [:]
         // Cohere/Phi-грамматики называют аргументы "parameters" — тот же
         // слот, что args/arguments у остальных диалектов. Без него обрезанный
@@ -291,13 +306,17 @@ extension WebToolProtocolEmulator {
         // конформность 2026-12-08: phi cut=63).
         switch obj["args"] ?? obj["arguments"] ?? obj["parameters"] {
         case .object(let object)?:
-            args = ToolArgumentJSON.strings(from: object)
+            args = ToolArgumentJSON.strings(from: object, toolName: name)
         case .string(let text)?:
             // Llama 3.1 / OpenAI verbose: arguments приходят JSON-СТРОКОЙ —
             // {"name": "grep", "arguments": "{\"pattern\": \"x\"}"}.
-            args = ToolArgumentJSON.strings(fromJSON: text) ?? [:]
-        default:
+            args = ToolArgumentJSON.strings(fromJSON: text, toolName: name) ?? [:]
+        case nil:
             break
+        default:
+            if ListDirectoryPathArguments.isListDirectory(name) {
+                args = [ListDirectoryPathArguments.invalidMarker: "1"]
+            }
         }
         return WebToolCall(name: name, arguments: args)
     }

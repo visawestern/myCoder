@@ -203,8 +203,19 @@ extension WebToolProtocolEmulator {
     /// - Dependencies: `WebToolCall`.
     package static func deduplicated(_ calls: [WebToolCall]) -> [WebToolCall] {
         var seen = Set<String>()
+        var seenDirectory = Set<Data>()
         var unique: [WebToolCall] = []
         for call in calls {
+            if ListDirectoryPathArguments.isListDirectory(call.name),
+               ListDirectoryPathArguments.violation(call.arguments) == nil {
+                let args = ListDirectoryPathArguments.normalized(call.arguments)
+                if let key = try? JSONSerialization.data(withJSONObject: args, options: [.sortedKeys]) {
+                    if seenDirectory.insert(key).inserted { unique.append(call) }
+                } else {
+                    unique.append(call)
+                }
+                continue
+            }
             let argsKey = call.arguments.keys.sorted()
                 .map { "\($0)=\(call.arguments[$0] ?? "")" }
                 .joined(separator: "&")
@@ -411,8 +422,11 @@ extension WebToolProtocolEmulator {
                 let body = pairsBody as NSString
                 for pm in pairRegex.matches(in: pairsBody, range: NSRange(location: 0, length: body.length)) where pm.numberOfRanges >= 3 {
                     if let k = substring(in: pm, at: 1, of: body),
-                       let v = substring(in: pm, at: 2, of: body) {
-                        args[k.trimmingCharacters(in: .whitespacesAndNewlines)] = v
+                       let v = substring(in: pm, at: 2, of: body,
+                                         allowEmpty: ListDirectoryPathArguments.isListDirectory(canonical)) {
+                        ListDirectoryPathArguments.record(v,
+                            for: k.trimmingCharacters(in: .whitespacesAndNewlines), in: &args,
+                            strictPath: ListDirectoryPathArguments.isListDirectory(canonical))
                     }
                 }
             }
@@ -438,30 +452,14 @@ extension WebToolProtocolEmulator {
             let name = scanner.substring(with: match.range(at: 1))
             guard let canonical = canonicalToolName(name) else { continue }
             let body = scanner.substring(with: match.range(at: 2))
-            calls.append(WebToolCall(name: canonical, arguments: parseShortTagArgs(body)))
+            let strictPath = ListDirectoryPathArguments.isListDirectory(canonical)
+            var args = parseShortTagArgs(body, preserveEmptyValues: strictPath)
+            if strictPath, args.isEmpty, !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                args = [ListDirectoryPathArguments.invalidMarker: "1"]
+            }
+            calls.append(WebToolCall(name: canonical, arguments: args))
         }
         return calls
-    }
-
-    /// Parse `k=v` pairs: `path=.`, `path="my dir"`, `limit=5`.
-    /// - Input: `text` — String
-    /// - Output: [String: String]
-    /// - What: Parse `k=v` pairs: `path=.`, `path="my dir"`, `limit=5`.
-    /// - Dependencies: `Za`, `NSRegularExpression`
-    package static func parseShortTagArgs(_ text: String) -> [String: String] {
-        var args: [String: String] = [:]
-        let scanner = text as NSString
-        let pattern = "([A-Za-z_][A-Za-z0-9_.-]*)\\s*=\\s*(\"([^\"]*)\"|'([^']*)'|(\\S+))"
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return args }
-        for m in regex.matches(in: text, range: NSRange(location: 0, length: scanner.length)) where m.numberOfRanges >= 6 {
-            guard let key = substring(in: m, at: 1, of: scanner) else { continue }
-            let value = substring(in: m, at: 3, of: scanner)
-                ?? substring(in: m, at: 4, of: scanner)
-                ?? substring(in: m, at: 5, of: scanner)
-                ?? ""
-            args[key.trimmingCharacters(in: .whitespacesAndNewlines)] = value
-        }
-        return args
     }
 
     /// Parse `[tool call: NAME with key value / key="value" ...]`.
@@ -488,7 +486,12 @@ extension WebToolProtocolEmulator {
             if withPrefix.hasPrefix("with ") {
                 argsText = String(withPrefix.dropFirst(5))
             }
-            calls.append(WebToolCall(name: name, arguments: parseInformalArgs(argsText)))
+            let strictPath = ListDirectoryPathArguments.isListDirectory(name)
+            var args = parseInformalArgs(argsText, preserveEmptyValues: strictPath)
+            if strictPath, args.isEmpty, !argsText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                args = [ListDirectoryPathArguments.invalidMarker: "1"]
+            }
+            calls.append(WebToolCall(name: name, arguments: args))
         }
         return calls
     }
@@ -500,7 +503,8 @@ extension WebToolProtocolEmulator {
     /// - Output: [String: String]
     /// - What: Parse `path "."` / `path="."` / `path='.'` / `path=.` / `pattern "x"` into [String: String]. Bare `key value` (space-separated, unquoted) stays unsupported — too ambiguous with paths containing spaces.
     /// - Dependencies: `Za`, `NSRegularExpression`
-    package static func parseInformalArgs(_ text: String) -> [String: String] {
+    package static func parseInformalArgs(_ text: String, preserveEmptyValues: Bool = false) -> [String: String] {
+        if preserveEmptyValues { return ListDirectoryPathArguments.strictPairs(text, allowInformalQuotes: true) }
         var args: [String: String] = [:]
         let scanner = text as NSString
         // k="v" OR k "v" OR k='v' OR k=v. Alternation groups: the branch
@@ -514,13 +518,13 @@ extension WebToolProtocolEmulator {
         let matches = regex.matches(in: text, range: NSRange(location: 0, length: scanner.length))
         for m in matches where m.numberOfRanges >= 9 {
             if let key = substring(in: m, at: 1, of: scanner),
-               let value = substring(in: m, at: 2, of: scanner) {
+               let value = substring(in: m, at: 2, of: scanner, allowEmpty: preserveEmptyValues) {
                 args[key] = value
             } else if let key = substring(in: m, at: 3, of: scanner),
-                      let value = substring(in: m, at: 4, of: scanner) {
+                      let value = substring(in: m, at: 4, of: scanner, allowEmpty: preserveEmptyValues) {
                 args[key] = value
             } else if let key = substring(in: m, at: 5, of: scanner),
-                      let value = substring(in: m, at: 6, of: scanner) {
+                      let value = substring(in: m, at: 6, of: scanner, allowEmpty: preserveEmptyValues) {
                 args[key] = value
             } else if let key = substring(in: m, at: 7, of: scanner),
                       let value = substring(in: m, at: 8, of: scanner) {
@@ -537,9 +541,9 @@ extension WebToolProtocolEmulator {
     /// - What: Safe group extraction: returns nil for NSNotFound so the alternation branches of an NSRegularExpression never crash `substring(with:)`.
     /// - Dependencies: `NSTextCheckingResult`, `NSNotFound`
     package static func substring(in match: NSTextCheckingResult, at index: Int,
-                                  of scanner: NSString) -> String? {
+                                  of scanner: NSString, allowEmpty: Bool = false) -> String? {
         let range = match.range(at: index)
-        guard range.location != NSNotFound, range.length > 0 else { return nil }
+        guard range.location != NSNotFound, allowEmpty || range.length > 0 else { return nil }
         return scanner.substring(with: range)
     }
 

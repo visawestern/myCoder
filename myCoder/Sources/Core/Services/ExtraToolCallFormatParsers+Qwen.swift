@@ -37,7 +37,7 @@ extension ExtraToolCallFormatParsers {
                   let jsonRange = balancedJSONRange(in: text, from: matchRange.upperBound) else {
                 continue
             }
-            let arguments = QwenCallShapeLogic.argumentStrings(fromJSON: String(text[jsonRange]))
+            let arguments = QwenCallShapeLogic.argumentStrings(fromJSON: String(text[jsonRange]), toolName: canonical)
             calls.append(WebToolCall(name: canonical, arguments: arguments))
         }
         return calls
@@ -69,8 +69,8 @@ package enum QwenCallShapeLogic {
     ///   пустой при нечитаемом JSON.
     /// - What: `JSONSerialization` + `jsonScalarString`.
     /// - Dependencies: `ToolArgumentJSON.strings(fromJSON:)`.
-    package static func argumentStrings(fromJSON json: String) -> [String: String] {
-        ToolArgumentJSON.strings(fromJSON: json) ?? [:]
+    package static func argumentStrings(fromJSON json: String, toolName: String? = nil) -> [String: String] {
+        ToolArgumentJSON.strings(fromJSON: json, toolName: toolName) ?? [:]
     }
 }
 
@@ -126,7 +126,9 @@ extension ExtraToolCallFormatParsers {
                   let canonical = WebToolProtocolEmulator.canonicalToolName(first.key) else { continue }
             var arguments: [String: String] = [:]
             for pair in pairs.dropFirst() {
-                arguments[pair.key] = pair.value
+                let strictPath = ListDirectoryPathArguments.isListDirectory(canonical)
+                ListDirectoryPathArguments.record(strictPath && ListDirectoryPathArguments.isPathAlias(pair.key)
+                    ? pair.rawValue : pair.value, for: pair.key, in: &arguments, strictPath: strictPath)
             }
             calls.append(WebToolCall(name: canonical, arguments: arguments))
         }
@@ -137,11 +139,11 @@ extension ExtraToolCallFormatParsers {
     /// - Output: пары (имя, значение) параметров.
     /// - What: режет параметры по следующим тегам.
     /// - Dependencies: нет
-    private static func qwenParameterPairs(in body: String) -> [(key: String, value: String)] {
+    private static func qwenParameterPairs(in body: String) -> [(key: String, value: String, rawValue: String)] {
         guard let regex = try? NSRegularExpression(
             pattern: "<parameter=\\s*([A-Za-z_][A-Za-z0-9_.-]*)\\s*>([\\s\\S]*?)(?:</parameter\\s*>|(?=<parameter=)|</tool_call\\s*>|\\z)") else { return [] }
         let scanner = body as NSString
-        var pairs: [(key: String, value: String)] = []
+        var pairs: [(key: String, value: String, rawValue: String)] = []
         for match in regex.matches(in: body, range: NSRange(location: 0, length: scanner.length))
         where match.numberOfRanges >= 3 {
             let key = scanner.substring(with: match.range(at: 1))
@@ -150,7 +152,7 @@ extension ExtraToolCallFormatParsers {
             let value = newlineTrimmed.contains("\n")
                 ? newlineTrimmed
                 : newlineTrimmed.trimmingCharacters(in: .whitespaces)
-            pairs.append((key: key, value: value))
+            pairs.append((key: key, value: value, rawValue: rawValue))
         }
         return pairs
     }

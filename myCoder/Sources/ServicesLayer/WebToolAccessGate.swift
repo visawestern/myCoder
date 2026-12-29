@@ -81,6 +81,9 @@ package enum WebToolAccessGate {
         // empty lookup would vacantly pass isReadOnlyCommand (""/allow) —
         // letting a mutating command through without approval.
         let args = WebToolProtocolEmulator.normalizedArguments(for: tool, from: call.arguments)
+        if tool == .listDir, let violation = ListDirectoryPathArguments.violation(args) {
+            return .blocked(reason: violation)
+        }
 
         // Виртуальная plan-папка (plan://) живёт только в памяти чата и не
         // касается диска: одобрение не нужно ни на каком уровне доступа.

@@ -200,8 +200,16 @@ extension WebToolProtocolEmulator {
                 searchStart = normalized.index(after: openRange.lowerBound)
                 continue
             }
-            if let call = parseSingleCall(object) {
-                calls.append(call)
+            // NBSP normalization has equal UTF-16 length. Decode the source
+            // slice so directory path data isn't changed by the scan.
+            let sourceRange = NSRange(openRange.lowerBound..<next, in: normalized)
+            let source = (text as NSString).substring(with: sourceRange)
+            if let literal = parseSingleCall(source),
+               ListDirectoryPathArguments.isListDirectory(literal.name) {
+                calls.append(literal)
+            } else if let call = parseSingleCall(object) {
+                calls.append(ListDirectoryPathArguments.isListDirectory(call.name)
+                    ? .init(name: call.name, arguments: [ListDirectoryPathArguments.invalidMarker: "1"]) : call)
             }
             searchStart = next
         }

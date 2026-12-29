@@ -96,6 +96,8 @@ package enum WebToolSchemaValidator {
             return "missing required argument '\(key)' for \(tool.rawValue)"
         }
         switch tool {
+        case .listDir:
+            return ListDirectoryPathArguments.violation(arguments)
         case .readSymbol:
             return readSymbolViolation(arguments)
         case .lsp:

@@ -136,7 +136,7 @@ package enum ExtraToolCallFormatParsers {
                   let canonical = WebToolProtocolEmulator.canonicalToolName(rawName) else {
                 continue
             }
-            calls.append(WebToolCall(name: canonical, arguments: parseChildParameterBodies(in: body)))
+            calls.append(WebToolCall(name: canonical, arguments: parseChildParameterBodies(in: body, strictPath: ListDirectoryPathArguments.isListDirectory(canonical))))
         }
         return calls
     }
@@ -162,7 +162,7 @@ package enum ExtraToolCallFormatParsers {
                   let inputBody = inputElementBody(in: body) else {
                 continue
             }
-            calls.append(WebToolCall(name: canonical, arguments: decodeInputBody(inputBody)))
+            calls.append(WebToolCall(name: canonical, arguments: decodeInputBody(inputBody, toolName: canonical)))
         }
         return calls
     }
@@ -191,10 +191,10 @@ package enum ExtraToolCallFormatParsers {
             // Аргументы могут быть атрибутом: args="{json}" / arguments="{json}".
             if let jsonString = attributeValue(named: "arguments", in: openTag)
                 ?? attributeValue(named: "args", in: openTag) {
-                arguments = decodeJSONObjectString(jsonString)
+                arguments = decodeJSONObjectString(jsonString, toolName: canonical)
             }
             if arguments.isEmpty {
-                arguments = parseChildParameterBodies(in: body)
+                arguments = parseChildParameterBodies(in: body, strictPath: ListDirectoryPathArguments.isListDirectory(canonical))
             }
             calls.append(WebToolCall(name: canonical, arguments: arguments))
         }
@@ -208,7 +208,7 @@ package enum ExtraToolCallFormatParsers {
     /// - Output: [String: String]
     /// - What: Вложенные `<param name="k">v</param>` / `<parameter name="k">v</parameter>`.
     /// - Dependencies: `NSRegularExpression`, `DSMLToolCallParser.decodeHTMLEntities`
-    private static func parseChildParameterBodies(in body: String) -> [String: String] {
+    private static func parseChildParameterBodies(in body: String, strictPath: Bool) -> [String: String] {
         guard let regex = try? NSRegularExpression(
             pattern: "<(?:antml:)?(?:param|parameter)\\s+([^>]*)>([\\s\\S]*?)</(?:antml:)?(?:param|parameter)\\s*>",
             options: [.dotMatchesLineSeparators]) else { return [:] }
@@ -219,7 +219,8 @@ package enum ExtraToolCallFormatParsers {
             let openTag = scanner.substring(with: match.range(at: 1))
             let value = scanner.substring(with: match.range(at: 2))
             guard let key = attributeValue(named: "name", in: openTag) else { continue }
-            args[key] = DSMLToolCallParser.decodeHTMLEntities(value)
+            ListDirectoryPathArguments.record(DSMLToolCallParser.decodeHTMLEntities(value),
+                                              for: key, in: &args, strictPath: strictPath)
         }
         return args
     }
@@ -244,13 +245,18 @@ package enum ExtraToolCallFormatParsers {
     /// - Output: [String: String]
     /// - What: `<input>` может быть JSON-объектом аргументов либо `key=value` парами.
     /// - Dependencies: `JSONSerialization.jsonObject`, `NSNumber`, `CFGetTypeID`, `CFBooleanGetTypeID`, `NSRegularExpression`, `Za`
-    private static func decodeInputBody(_ input: String) -> [String: String] {
+    private static func decodeInputBody(_ input: String, toolName: String) -> [String: String] {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.hasPrefix("{") {
-            let json = decodeJSONObjectString(trimmed)
-            if !json.isEmpty { return json }
+            let json = decodeJSONObjectString(trimmed, toolName: toolName)
+            if ListDirectoryPathArguments.isListDirectory(toolName) || !json.isEmpty { return json }
         }
-        return parseKVPairs(trimmed)
+        let strictPath = ListDirectoryPathArguments.isListDirectory(toolName)
+        let values = parseKVPairs(trimmed, preserveEmptyValues: strictPath)
+        if strictPath, values.isEmpty, !trimmed.isEmpty, trimmed != "{}" {
+            return [ListDirectoryPathArguments.invalidMarker: "1"]
+        }
+        return values
     }
 
     /// Распарсить JSON-объект `{"k": "v", ...}` в [String: String].
@@ -258,8 +264,8 @@ package enum ExtraToolCallFormatParsers {
     /// - Output: [String: String]
     /// - What: Распарсить JSON-объект `{"k": "v", ...}` в [String: String].
     /// - Dependencies: `ToolArgumentJSON.strings(fromJSON:)`
-    package static func decodeJSONObjectString(_ json: String) -> [String: String] {
-        ToolArgumentJSON.strings(fromJSON: json) ?? [:]
+    package static func decodeJSONObjectString(_ json: String, toolName: String? = nil) -> [String: String] {
+        ToolArgumentJSON.strings(fromJSON: json, toolName: toolName) ?? [:]
     }
 
     /// `key=value` пары (значения могут быть в кавычках).
@@ -267,7 +273,8 @@ package enum ExtraToolCallFormatParsers {
     /// - Output: [String: String]
     /// - What: `key=value` пары (значения могут быть в кавычках).
     /// - Dependencies: `NSRegularExpression`, `Za`, `NSNotFound`
-    package static func parseKVPairs(_ text: String) -> [String: String] {
+    package static func parseKVPairs(_ text: String, preserveEmptyValues: Bool = false) -> [String: String] {
+        if preserveEmptyValues { return ListDirectoryPathArguments.strictPairs(text) }
         guard let regex = try? NSRegularExpression(
             pattern: "([A-Za-z_][A-Za-z0-9_.-]*)\\s*=\\s*(\"([^\"]*)\"|'([^']*)'|(\\S+))") else {
             return [:]
@@ -279,8 +286,8 @@ package enum ExtraToolCallFormatParsers {
             guard let key = match.range(at: 1).location != NSNotFound
                 ? scanner.substring(with: match.range(at: 1))
                 : nil else { continue }
-            let value = substring(at: 3, in: match, of: scanner)
-                ?? substring(at: 4, in: match, of: scanner)
+            let value = substring(at: 3, in: match, of: scanner, allowEmpty: preserveEmptyValues)
+                ?? substring(at: 4, in: match, of: scanner, allowEmpty: preserveEmptyValues)
                 ?? substring(at: 5, in: match, of: scanner)
                 ?? ""
             args[key] = value
@@ -293,9 +300,9 @@ package enum ExtraToolCallFormatParsers {
     /// - What: безопасно извлекает группу регулярки.
     /// - Dependencies: `NSTextCheckingResult`.
     private static func substring(at index: Int, in match: NSTextCheckingResult,
-                                  of scanner: NSString) -> String? {
+                                  of scanner: NSString, allowEmpty: Bool = false) -> String? {
         let range = match.range(at: index)
-        guard range.location != NSNotFound, range.length > 0 else { return nil }
+        guard range.location != NSNotFound, allowEmpty || range.length > 0 else { return nil }
         return scanner.substring(with: range)
     }
 
@@ -346,7 +353,7 @@ package enum ExtraToolCallFormatParsers {
             }
             let rest = scanner.substring(from: match.range(at: 0).location + match.range(at: 0).length)
             guard let json = immediateJSONObject(in: rest) else { continue }
-            calls.append(WebToolCall(name: canonical, arguments: decodeJSONObjectString(json)))
+            calls.append(WebToolCall(name: canonical, arguments: decodeJSONObjectString(json, toolName: canonical)))
         }
         return calls
     }

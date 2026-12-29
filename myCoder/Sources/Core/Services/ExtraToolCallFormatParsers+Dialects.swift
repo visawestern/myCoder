@@ -27,7 +27,7 @@ extension ExtraToolCallFormatParsers {
             let rawName = scanner.substring(with: match.range(at: 1))
             guard let canonical = WebToolProtocolEmulator.canonicalToolName(rawName) else { continue }
             let body = scanner.substring(with: match.range(at: 2))
-            calls.append(WebToolCall(name: canonical, arguments: decodeHermesArgsBody(body)))
+            calls.append(WebToolCall(name: canonical, arguments: decodeHermesArgsBody(body, toolName: canonical)))
         }
         return calls
     }
@@ -38,16 +38,21 @@ extension ExtraToolCallFormatParsers {
     /// - Output: словарь аргументов (пустой при нечитаемом теле).
     /// - What: пробует JSON, затем tagged-пары, затем `k=v`.
     /// - Dependencies: `decodeJSONObjectString`, `parseKVPairs`.
-    private static func decodeHermesArgsBody(_ body: String) -> [String: String] {
+    private static func decodeHermesArgsBody(_ body: String, toolName: String) -> [String: String] {
         let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.hasPrefix("{") {
-            let json = decodeJSONObjectString(trimmed)
-            if !json.isEmpty { return json }
+            let json = decodeJSONObjectString(trimmed, toolName: toolName)
+            if ListDirectoryPathArguments.isListDirectory(toolName) || !json.isEmpty { return json }
         }
         if trimmed.contains("<arg_key>") {
-            return parseArgKeyPairs(in: trimmed)
+            return parseArgKeyPairs(in: trimmed, strictPath: ListDirectoryPathArguments.isListDirectory(toolName))
         }
-        return parseKVPairs(trimmed)
+        let strictPath = ListDirectoryPathArguments.isListDirectory(toolName)
+        let parsed = parseKVPairs(trimmed, preserveEmptyValues: strictPath)
+        if strictPath, parsed.isEmpty, !trimmed.isEmpty {
+            return [ListDirectoryPathArguments.invalidMarker: "1"]
+        }
+        return parsed
     }
 
     /// Пары `<arg_key>k</arg_key><arg_value>v</arg_value>`.
@@ -56,7 +61,7 @@ extension ExtraToolCallFormatParsers {
     /// - Output: словарь аргументов.
     /// - What: регулярный поиск пар с обрезкой ключей.
     /// - Dependencies: нет.
-    private static func parseArgKeyPairs(in body: String) -> [String: String] {
+    private static func parseArgKeyPairs(in body: String, strictPath: Bool) -> [String: String] {
         guard let regex = try? NSRegularExpression(
             pattern: "<arg_key>([\\s\\S]*?)</arg_key>\\s*<arg_value>([\\s\\S]*?)</arg_value>") else { return [:] }
         let scanner = body as NSString
@@ -66,7 +71,8 @@ extension ExtraToolCallFormatParsers {
             let key = scanner.substring(with: match.range(at: 1))
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             if !key.isEmpty {
-                args[key] = scanner.substring(with: match.range(at: 2))
+                ListDirectoryPathArguments.record(scanner.substring(with: match.range(at: 2)),
+                                                  for: key, in: &args, strictPath: strictPath)
             }
         }
         return args
@@ -101,7 +107,7 @@ extension ExtraToolCallFormatParsers {
                 let body = scanner.substring(with: match.range(at: 2))
                 let closed = match.range(at: 3).length > 0
                 guard closed || GLMParameterLogic.allParametersClosed(in: body) else { continue }
-                calls.append(WebToolCall(name: canonical, arguments: parseGLMParameters(in: body, closed: closed)))
+                calls.append(WebToolCall(name: canonical, arguments: parseGLMParameters(in: body, closed: closed, strictPath: ListDirectoryPathArguments.isListDirectory(canonical))))
             }
         }
         if let regex = try? NSRegularExpression(
@@ -111,7 +117,7 @@ extension ExtraToolCallFormatParsers {
                 let rawName = scanner.substring(with: match.range(at: 1))
                 guard let canonical = WebToolProtocolEmulator.canonicalToolName(rawName) else { continue }
                 let body = scanner.substring(with: match.range(at: 2))
-                calls.append(WebToolCall(name: canonical, arguments: parseGLMParameters(in: body)))
+                calls.append(WebToolCall(name: canonical, arguments: parseGLMParameters(in: body, strictPath: ListDirectoryPathArguments.isListDirectory(canonical))))
             }
         }
         return calls
@@ -124,7 +130,7 @@ extension ExtraToolCallFormatParsers {
     /// - Output: словарь аргументов.
     /// - What: регулярный поиск параметров с обрезкой значений.
     /// - Dependencies: нет.
-    private static func parseGLMParameters(in body: String, closed: Bool = true) -> [String: String] {
+    private static func parseGLMParameters(in body: String, closed: Bool = true, strictPath: Bool) -> [String: String] {
         // Значение без `</parameter>` заканчивается на следующем параметре;
         // последнее — на конце тела, только если сам блок был закрыт.
         let tail = closed ? "|\\z" : ""
@@ -141,7 +147,8 @@ extension ExtraToolCallFormatParsers {
             let value = newlineTrimmed.contains("\n")
                 ? newlineTrimmed
                 : newlineTrimmed.trimmingCharacters(in: .whitespaces)
-            args[key] = value
+            ListDirectoryPathArguments.record(strictPath && ListDirectoryPathArguments.isPathAlias(key) ? rawValue : value,
+                                              for: key, in: &args, strictPath: strictPath)
         }
         return args
     }
@@ -167,9 +174,12 @@ extension ExtraToolCallFormatParsers {
                       let jsonText = balancedJSONValue(in: text, from: open),
                       let parsed = JSONValue.parsedIfJSON(Data(jsonText.utf8)) else { continue }
                 let offset = text.distance(from: text.startIndex, to: markerRange.lowerBound)
-                let objects = parsed.objectValue.map { [$0] } ?? (parsed.arrayValue ?? []).compactMap(\.objectValue)
-                for object in objects {
-                    if let call = decodeCallObject(object) { indexed.append((offset, call)) }
+                let values = parsed.objectValue != nil ? [parsed] : (parsed.arrayValue ?? [])
+                let originals = ListDirectoryPathArguments.rawBatchElements(jsonText)
+                for (index, value) in values.enumerated() {
+                    guard let object = value.objectValue else { continue }
+                    let raw = originals.flatMap { $0.count == values.count ? $0[index] : nil }
+                    if let call = decodeCallObject(object, rawJSON: raw) { indexed.append((offset, call)) }
                 }
             }
         }
@@ -232,14 +242,21 @@ extension ExtraToolCallFormatParsers {
     /// - Output: вызов или `nil` для неизвестного инструмента.
     /// - What: канонизирует имя и приводит значения аргументов к строкам.
     /// - Dependencies: `canonicalToolName`, `decodeJSONObjectString`.
-    private static func decodeCallObject(_ dict: [String: JSONValue]) -> WebToolCall? {
+    private static func decodeCallObject(_ dict: [String: JSONValue], rawJSON: String?) -> WebToolCall? {
         guard let rawName = dict["name"]?.stringValue,
               let canonical = WebToolProtocolEmulator.canonicalToolName(rawName) else { return nil }
+        if ListDirectoryPathArguments.refusesRawJSON(rawJSON, toolName: canonical) {
+            return .init(name: canonical, arguments: [ListDirectoryPathArguments.invalidMarker: "1"])
+        }
         var arguments: [String: String] = [:]
         switch dict["arguments"] ?? dict["args"] {
-        case .object(let object)?: arguments = ToolArgumentJSON.strings(from: object)
-        case .string(let text)?: arguments = decodeJSONObjectString(text)
-        default: break
+        case .object(let object)?: arguments = ToolArgumentJSON.strings(from: object, toolName: canonical)
+        case .string(let text)?: arguments = decodeJSONObjectString(text, toolName: canonical)
+        case nil: break
+        default:
+            if ListDirectoryPathArguments.isListDirectory(canonical) {
+                arguments = [ListDirectoryPathArguments.invalidMarker: "1"]
+            }
         }
         return WebToolCall(name: canonical, arguments: arguments)
     }
@@ -271,7 +288,7 @@ extension ExtraToolCallFormatParsers {
             let regionLimit = region.range(of: "tool▁call▁begin")?.lowerBound ?? region.endIndex
             guard let openBrace = region[..<regionLimit].firstIndex(of: "{"),
                   let jsonText = balancedJSONValue(in: text, from: openBrace) else { continue }
-            calls.append(WebToolCall(name: canonical, arguments: decodeJSONObjectString(jsonText)))
+            calls.append(WebToolCall(name: canonical, arguments: decodeJSONObjectString(jsonText, toolName: canonical)))
         }
         return calls
     }
@@ -303,11 +320,11 @@ extension ExtraToolCallFormatParsers {
             let body = scanner.substring(with: match.range(at: 2))
             guard let rawName = attributeValue(named: "name", in: openTag),
                   let canonical = WebToolProtocolEmulator.canonicalToolName(rawName) else { continue }
-            var arguments = decodeHermesArgsBody(body)
+            var arguments = decodeHermesArgsBody(body, toolName: canonical)
             if arguments.isEmpty,
                let jsonString = attributeValue(named: "arguments", in: openTag)
                 ?? attributeValue(named: "args", in: openTag) {
-                arguments = decodeJSONObjectString(jsonString)
+                arguments = decodeJSONObjectString(jsonString, toolName: canonical)
             }
             calls.append(WebToolCall(name: canonical, arguments: arguments))
         }
@@ -342,7 +359,10 @@ extension ExtraToolCallFormatParsers {
             parseGemmaWhitespace(tokens, &index)
             guard index < tokens.count, tokens[index] == "{" else { continue }
             index += 1
-            let arguments = parseGemmaObject(tokens, &index, depth: 0)
+            let strictPath = ListDirectoryPathArguments.isListDirectory(canonical)
+            var arguments = parseGemmaObject(tokens, &index, depth: 0, strictPath: strictPath)
+            parseGemmaWhitespace(tokens, &index)
+            if strictPath, index != tokens.count { arguments[ListDirectoryPathArguments.invalidMarker] = "1" }
             calls.append(WebToolCall(name: canonical, arguments: arguments))
         }
         return calls
@@ -354,29 +374,54 @@ extension ExtraToolCallFormatParsers {
     /// - Output: словарь аргументов объекта.
     /// - What: цикл пар с вложенными значениями через `parseGemmaValue`.
     /// - Dependencies: `parseGemmaValue`, `parseGemmaIdentifier`.
-    private static func parseGemmaObject(_ tokens: [Character], _ index: inout Int, depth: Int) -> [String: String] {
+    private static func parseGemmaObject(_ tokens: [Character], _ index: inout Int, depth: Int,
+                                         strictPath: Bool = false) -> [String: String] {
         var args: [String: String] = [:]
+        var closed = false
         while index < tokens.count {
             parseGemmaWhitespace(tokens, &index)
             guard index < tokens.count else { break }
             if tokens[index] == "}" {
                 index += 1
+                closed = true
                 break
             }
             let key = parseGemmaIdentifier(tokens, &index)
             parseGemmaWhitespace(tokens, &index)
             guard index < tokens.count, tokens[index] == ":" else { break }
             index += 1
-            let value = parseGemmaValue(tokens, &index, depth: depth + 1)
-            if !key.isEmpty {
-                args[key] = value
+            if strictPath, ListDirectoryPathArguments.isPathAlias(key) {
+                if let value = parseGemmaLiteralPath(tokens, &index) {
+                    ListDirectoryPathArguments.record(value, for: key, in: &args, strictPath: true)
+                } else {
+                    args[ListDirectoryPathArguments.invalidMarker] = "1"
+                    break
+                }
+            } else {
+                let value = parseGemmaValue(tokens, &index, depth: depth + 1)
+                if !key.isEmpty { args[key] = value }
             }
             parseGemmaWhitespace(tokens, &index)
             if index < tokens.count, tokens[index] == "," {
                 index += 1
             }
         }
+        if strictPath, !closed { args[ListDirectoryPathArguments.invalidMarker] = "1" }
         return args
+    }
+
+    /// Gemma path values must carry both real string delimiters. A bare
+    /// scalar or compound value must not become a filesystem path.
+    private static func parseGemmaLiteralPath(_ tokens: [Character], _ index: inout Int) -> String? {
+        parseGemmaWhitespace(tokens, &index)
+        guard gemmaHasPrefix(tokens, index, "<|\"|>") else { return nil }
+        index += 5
+        let start = index
+        while index < tokens.count, !gemmaHasPrefix(tokens, index, "<|\"|>") { index += 1 }
+        guard index < tokens.count else { return nil }
+        let result = String(tokens[start..<index])
+        index += 5
+        return result
     }
 
     /// Одно значение Gemma: строка `<|"|>`, объект, массив или голый токен.

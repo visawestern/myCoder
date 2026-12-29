@@ -58,6 +58,9 @@ struct NormalNativeListDirectoryAdmissionTests {
         #"{"path":null}"#, #"{"path":true}"#, #"{"path":7}"#, #"{"path":[]}"#, #"{"path":{}}"#,
         #"{"path":""}"#, #"{"path":"fixture\u0000tail"}"#, #"{"folder":null}"#,
         #"{"FILE-PATH":false}"#, #"{"path":"fixture","directory":false}"#,
+        #"{"path":null,"path":"valid"}"#, #"{"path":"valid","path":null}"#,
+        #"{"path":"e\u0301","path":"é"}"#, #"{"path":"same","path":"same"}"#,
+        #"{"path":"a","p\u0061th":"b"}"#, #"{"path":"a","PATH":"a"}"#,
     ])
     func refusesInvalidTypedPath(arguments: String) async throws {
         let invalid = NativeToolCall(id: "invalid", name: "LS", arguments: arguments)
@@ -102,14 +105,14 @@ struct NormalNativeListDirectoryAdmissionTests {
         #expect(requests.count == 2)
     }
 
-    @Test("The local path admission does not reinterpret native MCP, shell or legacy text arguments")
+    @Test("Local path admission applies to emulated list_dir, not native MCP or shell")
     func unrelatedProtocolsAreUnchanged() {
         let arguments = #"{"path":null}"#
         #expect(!IncompleteToolCallLogic.hasInvalidArguments(
             NativeToolCall(name: "mcp__fixture__list_dir", arguments: arguments)))
         #expect(!IncompleteToolCallLogic.hasInvalidArguments(
             NativeToolCall(name: "run_command", arguments: arguments)))
-        #expect(!IncompleteToolCallLogic.hasInvalidArguments(
+        #expect(IncompleteToolCallLogic.hasInvalidArguments(
             NativeToolCall(name: "list_dir", arguments: #"{"path":""}"#, argumentSource: .emulated)))
     }
 

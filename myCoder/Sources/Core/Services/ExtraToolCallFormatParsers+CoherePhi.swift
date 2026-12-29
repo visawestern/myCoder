@@ -34,11 +34,15 @@ extension ExtraToolCallFormatParsers {
         case .object(let single)?: objects = [.object(single)]
         default: return []
         }
-        return objects.compactMap { object in
+        let originals = ListDirectoryPathArguments.rawBatchElements(trimmed)
+        return objects.enumerated().compactMap { index, object in
             guard let name = object["tool_name"]?.stringValue ?? object["name"]?.stringValue,
                   !name.isEmpty else { return nil }
             let rawArgs = object["parameters"] ?? object["arguments"]
-            return WebToolCall(name: name, arguments: cohereArguments(rawArgs))
+            let raw = originals.flatMap { $0.count == objects.count ? $0[index] : nil }
+            let arguments = ListDirectoryPathArguments.refusesRawJSON(raw, toolName: name)
+                ? [ListDirectoryPathArguments.invalidMarker: "1"] : cohereArguments(rawArgs, toolName: name)
+            return WebToolCall(name: name, arguments: arguments)
         }
     }
 
@@ -46,11 +50,14 @@ extension ExtraToolCallFormatParsers {
     /// - Output: `[String: String]` аргументов.
     /// - What: объект скаляризуется как в остальных диалектах; строка пробуется как вложенный JSON.
     /// - Dependencies: `ToolArgumentJSON`.
-    package static func cohereArguments(_ raw: JSONValue?) -> [String: String] {
+    package static func cohereArguments(_ raw: JSONValue?, toolName: String? = nil) -> [String: String] {
         switch raw {
-        case .object(let object)?: return ToolArgumentJSON.strings(from: object)
-        case .string(let text)?: return ToolArgumentJSON.strings(fromJSON: text) ?? [:]
-        default: return [:]
+        case .object(let object)?: return ToolArgumentJSON.strings(from: object, toolName: toolName)
+        case .string(let text)?: return ToolArgumentJSON.strings(fromJSON: text, toolName: toolName) ?? [:]
+        case nil: return [:]
+        default:
+            return ListDirectoryPathArguments.isListDirectory(toolName)
+                ? [ListDirectoryPathArguments.invalidMarker: "1"] : [:]
         }
     }
 
@@ -68,10 +75,14 @@ extension ExtraToolCallFormatParsers {
             let jsonText = "[" + inner + "]"
             guard let array = JSONValue.parsedIfJSON(Data(jsonText.utf8))?.arrayValue,
                   array.allSatisfy({ $0.objectValue != nil }) else { continue }
-            for object in array {
+            let originals = ListDirectoryPathArguments.rawBatchElements(jsonText)
+            for (index, object) in array.enumerated() {
                 guard let name = object["name"]?.stringValue, !name.isEmpty else { continue }
                 let rawArgs = object["arguments"] ?? object["parameters"]
-                calls.append(WebToolCall(name: name, arguments: cohereArguments(rawArgs)))
+                let raw = originals.flatMap { $0.count == array.count ? $0[index] : nil }
+                let arguments = ListDirectoryPathArguments.refusesRawJSON(raw, toolName: name)
+                    ? [ListDirectoryPathArguments.invalidMarker: "1"] : cohereArguments(rawArgs, toolName: name)
+                calls.append(WebToolCall(name: name, arguments: arguments))
             }
         }
         return calls

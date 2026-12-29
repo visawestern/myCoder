@@ -28,7 +28,7 @@ extension ExtraToolCallFormatParsers {
             cursor = endMarker.upperBound
             let name = kimiToolName(rawName)
             guard !name.isEmpty,
-                  let args = kimiArguments(jsonText) else { continue }
+                  let args = kimiArguments(jsonText, toolName: name) else { continue }
             calls.append(WebToolCall(name: name, arguments: args))
         }
         return calls
@@ -53,8 +53,8 @@ extension ExtraToolCallFormatParsers {
     /// - Output: `[String: String]` аргументы, nil при битом JSON.
     /// - What: декодирует JSON-объект тем же скаляризатором, что и остальные диалекты.
     /// - Dependencies: `WebToolProtocolEmulator.jsonScalarString`.
-    package static func kimiArguments(_ jsonText: String) -> [String: String]? {
-        ToolArgumentJSON.strings(fromJSON: jsonText.trimmingCharacters(in: .whitespacesAndNewlines))
+    package static func kimiArguments(_ jsonText: String, toolName: String? = nil) -> [String: String]? {
+        ToolArgumentJSON.strings(fromJSON: jsonText.trimmingCharacters(in: .whitespacesAndNewlines), toolName: toolName)
     }
 
     /// - Input: сырой ответ модели.

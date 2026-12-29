@@ -17,31 +17,25 @@ enum IncompleteToolCallLogic {
             let arguments = try JSONDecoder().decode(Arguments.self, from: Data(call.arguments.utf8))
             return arguments.__mycoder_truncated != nil
                 || (TransportToolCalls.usesNativeMCPArguments(call) && call.structuredArguments() == nil)
-                || hasInvalidNativeListDirectoryPath(call)
+                || hasInvalidListDirectoryPath(call)
         } catch {
             return true
         }
     }
 
-    /// - Input: a native call, still carrying JSON values before string projection.
+    /// - Input: a local call, still carrying JSON values before string projection.
     /// - Output: true if an explicitly supplied local list_dir path is not usable.
     /// - What: an omitted path may use the existing root default. An explicit
     ///   malformed value may not become omission or a different string. Use the
     ///   same argument-name normalization to recognize every accepted spelling;
     ///   only inspect values, preserving literal spelling and UTF-8 bytes.
     /// - Dependencies: NativeToolCall, WebToolProtocolEmulator.
-    private static func hasInvalidNativeListDirectoryPath(_ call: NativeToolCall) -> Bool {
-        guard call.argumentSource == .native,
-              WebToolProtocolEmulator.canonicalToolName(call.name) == WebEmulatedTool.listDir.rawValue
-        else { return false }
-        guard let arguments = call.structuredArguments() else { return true }
-        for (key, value) in arguments {
-            guard WebToolProtocolEmulator.normalizedArguments(for: .listDir, from: [key: key])["path"] != nil
-            else { continue }
-            guard case .string(let path) = value, !path.isEmpty, !path.utf8.contains(0)
-            else { return true }
-        }
-        return false
+    private static func hasInvalidListDirectoryPath(_ call: NativeToolCall) -> Bool {
+        guard ListDirectoryPathArguments.isListDirectory(call.name) else { return false }
+        guard !ListDirectoryPathArguments.hasRepeatedPathKey(inJSON: call.arguments),
+              let arguments = call.structuredArguments() else { return true }
+        let projected = ListDirectoryPathArguments.project(arguments)
+        return ListDirectoryPathArguments.violation(projected) != nil
     }
 
     /// - Input: текст до толерантного разбора и достраивания скобок.

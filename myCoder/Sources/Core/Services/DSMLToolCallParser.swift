@@ -27,7 +27,7 @@ package enum DSMLToolCallParser {
         // Полнойшириная вертикальная черта (U+FF5C) → обычная |, чтобы
         // один паттерн покрывал все варианты скобок.
         let normalized = text.replacingOccurrences(of: "\u{FF5C}", with: "|")
-        return parseInvokeBodies(in: normalized)
+        return parseInvokeBodies(in: normalized, original: text)
     }
 
     /// Найти все тела `<|DSML| invoke …>…</|DSML| invoke>`.
@@ -35,7 +35,7 @@ package enum DSMLToolCallParser {
     /// - Output: [WebToolCall]
     /// - What: Найти все тела `<|DSML| invoke …>…</|DSML| invoke>`.
     /// - Dependencies: `WebToolCall`, `NSRegularExpression`, `DSML`, `WebToolProtocolEmulator.canonicalToolName`
-    private static func parseInvokeBodies(in text: String) -> [WebToolCall] {
+    private static func parseInvokeBodies(in text: String, original: String) -> [WebToolCall] {
         guard let regex = try? NSRegularExpression(
             pattern: "<\\|?DSML\\|?\\s+invoke\\s+([^>]*)>(.*?)</\\|?DSML\\|?\\s+invoke\\s*>",
             options: [.dotMatchesLineSeparators]) else { return [] }
@@ -49,7 +49,10 @@ package enum DSMLToolCallParser {
                   let canonical = WebToolProtocolEmulator.canonicalToolName(rawName) else {
                 continue
             }
-            calls.append(WebToolCall(name: canonical, arguments: parseParameterBodies(in: body)))
+            let strictPath = ListDirectoryPathArguments.isListDirectory(canonical)
+            let source = strictPath ? (original as NSString).substring(with: match.range(at: 2)) : body
+            calls.append(WebToolCall(name: canonical, arguments:
+                parseParameterBodies(in: source, strictPath: strictPath)))
         }
         return calls
     }
@@ -59,9 +62,9 @@ package enum DSMLToolCallParser {
     /// - Output: [String: String]
     /// - What: Извлечь параметры `<|DSML| parameter name="k" …>v</|DSML| parameter>`.
     /// - Dependencies: `NSRegularExpression`, `DSML`
-    private static func parseParameterBodies(in body: String) -> [String: String] {
+    private static func parseParameterBodies(in body: String, strictPath: Bool) -> [String: String] {
         guard let regex = try? NSRegularExpression(
-            pattern: "<\\|?DSML\\|?\\s+parameter\\s+([^>]*)>([\\s\\S]*?)</\\|?DSML\\|?\\s+parameter\\s*>",
+            pattern: "<[|｜]?DSML[|｜]?\\s+parameter\\s+([^>]*)>([\\s\\S]*?)</[|｜]?DSML[|｜]?\\s+parameter\\s*>",
             options: [.dotMatchesLineSeparators]) else { return [:] }
         let scanner = body as NSString
         var args: [String: String] = [:]
@@ -70,7 +73,13 @@ package enum DSMLToolCallParser {
             let openTag = scanner.substring(with: match.range(at: 1))
             let value = scanner.substring(with: match.range(at: 2))
             guard let key = attributeValue(named: "name", in: openTag) else { continue }
-            args[key] = decodeHTMLEntities(value)
+            if strictPath, ListDirectoryPathArguments.isPathAlias(key),
+               let stringType = attributeValue(named: "string", in: openTag), stringType != "true" {
+                args[ListDirectoryPathArguments.invalidMarker] = "1"
+            } else {
+                ListDirectoryPathArguments.record(decodeHTMLEntities(value), for: key, in: &args,
+                                                  strictPath: strictPath)
+            }
         }
         return args
     }

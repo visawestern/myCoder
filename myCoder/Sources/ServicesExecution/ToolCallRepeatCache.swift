@@ -14,7 +14,9 @@ package struct ToolCallRepeatCache {
 
     package init() {}
 
-    private var entries: [String: String] = [:]
+    // Swift String equality is canonically Unicode-equivalent. A physical
+    // read result must be keyed by its exact serialized argument bytes.
+    private var entries: [Data: String] = [:]
 
     /// A single host-observed local listing error; provider text cannot create it.
     package enum ReadEvidence: Equatable, Sendable {
@@ -217,7 +219,7 @@ package struct ToolCallRepeatCache {
     package func cachedResult(for call: WebToolCall) -> String? {
         guard let tool = Self.canonicalTool(call),
               !Self.uncacheableTools.contains(tool) else { return nil }
-        return entries[Self.key(for: call)]
+        return entries[Data(Self.key(for: call).utf8)]
     }
 
     /// - Input: executed call and its result text.
@@ -232,7 +234,7 @@ package struct ToolCallRepeatCache {
             entries.removeAll()
         }
         guard !Self.uncacheableTools.contains(tool), !Self.isErrorResult(result) else { return }
-        entries[Self.key(for: call)] = result
+        entries[Data(Self.key(for: call).utf8)] = result
     }
 
     /// - Input: tool result text.

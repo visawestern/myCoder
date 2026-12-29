@@ -19,6 +19,11 @@ extension ProjectWebToolExecutor {
     /// - Dependencies: `dispatchTool`, `UntrustedToolOutput`,
     ///   `TurnUntrustedSources`, `ChatConsoleLog`.
     func run(_ call: WebToolCall) async -> String {
+        // The final physical boundary also covers direct positive approval.
+        if ListDirectoryPathArguments.isListDirectory(call.name),
+           let violation = ListDirectoryPathArguments.violation(call.arguments) {
+            return violation
+        }
         let result = await dispatchTool(call)
         guard let source = untrustedSource(for: call) else {
             return result
