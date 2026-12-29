@@ -1,6 +1,22 @@
 import Foundation
 import MyCoderCore
 
+/// Byte-exact authored source and final prepared user wire identity captured
+/// with the actual initial assistant shell. Only a Storage snapshot projector
+/// can create this proof; it is not an action permission.
+package struct OrdinaryWireAuthoredProof: Sendable {
+    let owner: OrdinaryStoredHistoryOwner
+    let storage: LocalCommandStorageStamp
+    let userID: String
+    let assistantID: String
+    let userRowID: Int64
+    let assistantRowID: Int64
+    let authoredHash: Data
+    let preparedUserHash: Data
+    let placeholderBody: String
+    let knownNotices: [OrdinaryStoredHistoryProjection.ExpectedNotice]
+}
+
 /// Convert an owner-checked persisted snapshot into ordinary chronological
 /// dialogue. Never treats old rendered cards as exact provider-native events.
 package enum OrdinaryStoredHistoryProjection {
@@ -38,6 +54,8 @@ package enum OrdinaryStoredHistoryProjection {
         /// Actual renderer-only data was intentionally not projected as new
         /// historical dialogue or authority. No stored record was deleted.
         package let displayOnlyParts: [DisplayOnlyPart]
+        package let currentAuthoredProof: OrdinaryWireAuthoredProof?
+        package let rejectedRecordedAttempts: [OrdinaryRejectedWireLedger]
     }
 
     package enum Failure: Error, Equatable {
@@ -55,8 +73,8 @@ package enum OrdinaryStoredHistoryProjection {
 
     private typealias Wire = OrdinaryWireHistory
 
-    /// No exact H02 ledger is admitted until a typed durable storage receipt
-    /// exists. A caller-supplied Turn, even with matching IDs, is not proof.
+    /// Only durable same-snapshot typed storage evidence may admit wire replay.
+    /// A caller-supplied Turn, even with matching IDs, is not proof.
     /// No live SQL, feed, provider, compaction, action, file or mutation.
     /// - Input: Full persisted snapshot, exact owner and current-user boundary.
     /// - Output: Prior ordered history plus the current human and excluded presentation-only kinds.
@@ -74,13 +92,89 @@ package enum OrdinaryStoredHistoryProjection {
         try validate(snapshot.entries, owner: owner)
         let priorEnd = try endOfPrior(snapshot.entries, current: currentUser, boundary: boundary)
         let entries = snapshot.entries.prefix(priorEnd)
-        // Never trust an arbitrary or stale per-attempt ledger over the
-        // durable message/part snapshot. This inactive candidate only
-        // provides historical fallback; typed persisted admission follows.
+        // External raw turns are never proof. Only verified in-snapshot SQL
+        // evidence is eligible for native replay. A current-row ledger means
+        // this is not a fresh turn; explicit current-attempt recovery is needed.
         guard recordedTurns.isEmpty else { throw Failure.inconsistentRecordedTurn }
+        let owned = Dictionary(grouping: snapshot.recordedTurns) { Data($0.turn.owner.assistantID.utf8) }
+        let rejected = Dictionary(grouping: snapshot.rejectedRecordedTurns) { Data($0.assistantID.utf8) }
+        let proof: OrdinaryWireAuthoredProof?
+        if case .persistedCurrentTurn(_, let assistantID, let placeholderBody, let knownNotices) = boundary {
+            let user = snapshot.entries[priorEnd], assistant = snapshot.entries[snapshot.entries.count - 1]
+            guard owned[Data(assistantID.utf8)] == nil, rejected[Data(assistantID.utf8)] == nil
+            else { throw Failure.inconsistentRecordedTurn }
+            // A fresh persisted human row cannot already contain saved execution.
+            guard user.parts.allSatisfy({ ["text", "image", "compiled_context", "context_assembly", "route_info"].contains($0.type) })
+            else { throw Failure.unsupportedPart }
+            proof = .init(owner: owner, storage: expectedStorage, userID: user.record.id,
+                assistantID: assistantID, userRowID: user.rowID, assistantRowID: assistant.rowID,
+                authoredHash: OrdinaryWireLedgerCodec.authoredHash(body: user.record.content, parts: user.parts),
+                preparedUserHash: try OrdinaryWireLedgerCodec.preparedUserHash(currentUser.content),
+                placeholderBody: placeholderBody, knownNotices: knownNotices)
+        } else { proof = nil }
+
         var displayOnly = [DisplayOnlyPart]()
-        let prior = try entries.map { Wire.Item.historical(try historical($0, displayOnly: &displayOnly)) }
-        return .init(prior: prior, currentUser: currentUser, displayOnlyParts: displayOnly)
+        var prior = [Wire.Item]()
+        var i = entries.startIndex
+        while i < entries.endIndex {
+            let row = entries[i]
+            let next = entries.index(after: i)
+            // Exact replay replaces only an adjacent complete pair with one
+            // unambiguous authenticated terminal attempt. Intervening system
+            // notices remain visible as historical data, not dropped.
+            if row.record.role == "user", next < entries.endIndex {
+                let assistant = entries[next]
+                let key = Data(assistant.record.id.utf8)
+                if assistant.record.role == "assistant", let captures = owned[key],
+                   captures.count == 1, let ledger = captures.first, ledger.isCurrent,
+                   rejected[key] == nil, assistant.record.isFinished, !interruption(assistant.record),
+                   equalBytes(ledger.turn.owner.userID, row.record.id),
+                   ledger.userRowID == row.rowID, ledger.assistantRowID == assistant.rowID,
+                   OrdinaryWireStoredReplay.canReplace(assistant: assistant, ledger: ledger) {
+                    for source in [row, assistant] {
+                        for part in source.parts where Self.displayOnly.contains(part.type) {
+                            displayOnly.append(.init(rowID: source.record.id, recordID: part.id, kind: part.type))
+                        }
+                    }
+                    prior.append(.recorded(ledger.turn))
+                    i = entries.index(after: next)
+                    continue
+                }
+            }
+            let historical = try historical(row, displayOnly: &displayOnly)
+            let key = Data(row.record.id.utf8)
+            var pieces = historical.pieces
+            // Superseded, pending, or non-adjacent recorded turns cannot
+            // recreate native history. Keep all raw rows and explicitly
+            // archive the captured evidence, including unknown outcomes.
+            for ledger in owned[key] ?? [] {
+                let note = ArchivedLedger(turn: ledger.turn.providerArchiveView(), isCurrent: ledger.isCurrent,
+                    revision: ledger.revision, bodyRevision: ledger.bodyRevision,
+                    retiredBody: ledger.retiredPresentation?.body,
+                    retiredDialogueParts: ledger.retiredPresentation?.parts.filter { !Self.displayOnly.contains($0.kind) })
+                let encoded = try OrdinaryWireLedgerCodec.encode(note)
+                pieces.append(.storedNote(.init(kind: .archivedWireAttempt,
+                                               text: String(decoding: encoded, as: UTF8.self))))
+            }
+            if rejected[key] != nil {
+                pieces.append(.storedNote(.init(kind: .unavailableWireAttempt, text: nil)))
+            }
+            prior.append(.historical(.init(sessionID: historical.sessionID, rowID: historical.rowID,
+                role: historical.role, pieces: pieces, wasInterrupted: historical.wasInterrupted)))
+            i = next
+        }
+        return .init(prior: prior, currentUser: currentUser, displayOnlyParts: displayOnly,
+                     currentAuthoredProof: proof, rejectedRecordedAttempts: snapshot.rejectedRecordedTurns)
+
+    }
+
+    private struct ArchivedLedger: Encodable {
+        let turn: Wire.Turn
+        let isCurrent: Bool
+        let revision: Int
+        let bodyRevision: Int
+        let retiredBody: String?
+        let retiredDialogueParts: [OrdinaryRetiredWirePresentation.Part]?
     }
 
     /// - Input: Saved chronological entries and captured exact chat owner.
@@ -346,7 +440,7 @@ package enum OrdinaryStoredHistoryProjection {
         // A positive typed persisted marker is all that is known. Do not
         // reuse lossy display conversion or log unparseable metadata.
         guard let metadata = record.metadata,
-            let marker = try? JSONDecoder().decode(Marker.self, from: Data(metadata.utf8)) else { return false }
+            let marker = try? JSONDecoder().decode(Marker.self, from: Data(metadata.utf8)) else { return false } // best-effort: unparseable historical metadata cannot establish interruption
         return marker.wasInterrupted == true
     }
 

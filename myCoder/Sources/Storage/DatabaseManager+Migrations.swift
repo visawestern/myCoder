@@ -1,4 +1,5 @@
 import Foundation
+import Dispatch
 import SQLite
 import MyCoderCore
 
@@ -45,6 +46,9 @@ extension DatabaseManager {
             // databases (1..<latest) take the sequential chain below.
             try backupDatabaseBeforeMigrationIfPossible(label: "v9", on: db)
             try ensureLatestSchemaColumns(on: db)
+            // A new wire schema may be introduced only in an authorized fresh
+            // bootstrap or numbered migration, after its backup succeeds.
+            try OrdinaryWireLedgerSchema.ensure(on: db)
             try db.run("INSERT OR IGNORE INTO schema_version (version, migrated_at) VALUES (?, ?)",
                       Self.schemaVersion, Int64(Date().timeIntervalSince1970))
             return
@@ -149,6 +153,9 @@ extension DatabaseManager {
         try PersonalSkillNoteSchema.ensure(on: db)
         // v14: separate reversible shelf visibility, no reviewed data mutation.
         try VersionedSkillShelfSchema.ensure(on: db)
+        // v15 is deliberately not repaired here: startup also invokes this
+        // step after a failed migration. Only a successful migration may
+        // install its namespace; a stamped v15 must already verify exactly.
     }
 
     /// - Input: migration label and the same connection that will change the schema.
@@ -159,10 +166,21 @@ extension DatabaseManager {
         guard !isInMemory, !dbPath.isEmpty, dbPath != ":memory:" else { return }
         let source = URL(fileURLWithPath: dbPath)
         let backup = source.appendingPathExtension("pre-\(label)-backup")
+        let outcome: MigrationBackupWriter.Outcome
         do {
-            try MigrationBackupWriter.write(from: db, at: source, to: backup)
+            outcome = try MigrationBackupWriter.write(from: db, at: source, to: backup)
         } catch {
             throw DatabaseError.migrationBackupFailed(path: backup.path, reason: error.localizedDescription)
+        }
+        if label == "v15", outcome == .alreadyPresent {
+            // Preservation of an existing name is not backup verification.
+            // Reuse only a structurally verified pre-wire SQLite snapshot.
+            let deadline = DispatchTime.now().uptimeNanoseconds + MigrationBackupWriter.workBudget
+            guard MigrationBackupValidation.canReuseOrdinaryV14Predecessor(backup, deadline: deadline)
+            else {
+                throw DatabaseError.migrationBackupFailed(path: backup.path,
+                    reason: "Existing pre-v15 backup is not a verified standalone v14 snapshot")
+            }
         }
     }
 
@@ -247,6 +265,10 @@ extension DatabaseManager {
         case 14:
             try backupDatabaseBeforeMigrationIfPossible(label: "v14", on: db)
             try VersionedSkillShelfSchema.ensure(on: db)
+        case 15:
+            // Backup precedes introducing the new exact-attempt schema.
+            try backupDatabaseBeforeMigrationIfPossible(label: "v15", on: db)
+            try OrdinaryWireLedgerSchema.ensure(on: db)
         default:
             break
         }
@@ -286,6 +308,7 @@ extension DatabaseManager {
         try db.execute("DROP TABLE IF EXISTS session_routes")
         try db.execute("DROP TABLE IF EXISTS undo_stack")
         try db.execute("DROP TABLE IF EXISTS file_changes")
+        try OrdinaryWireLedgerSchema.dropForExplicitReset(on: db)
         try db.execute("DROP TABLE IF EXISTS tool_calls")
         try db.execute("DROP TABLE IF EXISTS message_parts")
         try db.execute("DROP TABLE IF EXISTS messages")

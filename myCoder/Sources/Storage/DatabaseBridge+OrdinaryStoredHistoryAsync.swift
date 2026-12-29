@@ -31,7 +31,8 @@ extension DatabaseBridge {
                         }
                         do {
                             let value = try manager.readOrdinaryStoredHistory(owner: owner,
-                                                                             expectedStorage: expectedStorage)
+                                                                             expectedStorage: expectedStorage,
+                                                                             includeOrdinaryWireLedger: true)
                             continuation.resume(returning: value)
                         } catch {
                             continuation.resume(throwing: error)

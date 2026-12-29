@@ -321,6 +321,13 @@ extension DatabaseManager {
     package func deleteMessage(id: String) throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         try db.transaction {
+            // Explicit parent deletion authorizes removing only that parent
+            // ledger before the dependent parts; no generic write permit.
+            try db.run("""
+                DELETE FROM ordinary_wire_ledger
+                WHERE assistant_id=? COLLATE BINARY AND assistant_rowid IN
+                  (SELECT rowid FROM messages WHERE id=? COLLATE BINARY AND role='assistant')
+                """, id, id)
             try db.run(messageParts.filter(partMessageId == id).delete())
             try db.run(messages.filter(messageId == id).delete())
         }

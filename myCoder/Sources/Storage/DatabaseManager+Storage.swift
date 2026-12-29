@@ -155,6 +155,12 @@ extension DatabaseManager {
             db.prepareRowIterator(messages.filter(messageSessionId == id).select(messageId))
         ).map { $0[messageId] }
         if !messageIDs.isEmpty {
+            // Same explicit chat deletion transaction; no authority extends
+            // to other sessions or to later generic snapshot updates.
+            try db.run("""
+                DELETE FROM ordinary_wire_ledger WHERE session_id=? COLLATE BINARY
+                  AND assistant_rowid IN (SELECT rowid FROM messages WHERE session_id=? COLLATE BINARY)
+                """, id, id)
             let callIDs = try SQLiteSafeQuery.rows(
                 db.prepareRowIterator(toolCalls.filter(messageIDs.contains(toolCallMessageId)).select(toolCallId))
             ).map { $0[toolCallId] }

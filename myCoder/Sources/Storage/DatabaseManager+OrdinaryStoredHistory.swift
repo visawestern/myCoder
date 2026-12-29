@@ -41,6 +41,9 @@ package struct OrdinaryStoredHistorySnapshot: Sendable {
     package let owner: OrdinaryStoredHistoryOwner
     package let storage: LocalCommandStorageStamp
     package let entries: [OrdinaryStoredHistoryEntry]
+    package let recordedTurns: [OrdinaryRecordedWireLedger]
+    package let rejectedRecordedTurns: [OrdinaryRejectedWireLedger]
+    package let includesOrdinaryWireLedger: Bool
 }
 
 package enum OrdinaryStoredHistoryReadError: Error, Equatable {
@@ -58,9 +61,11 @@ extension DatabaseBridge {
     /// - What: Forward a full stored chat read without using the lazy presentation feed.
     /// - Dependencies: DatabaseManager.readOrdinaryStoredHistory.
     package func readOrdinaryStoredHistory(
-        owner: OrdinaryStoredHistoryOwner, expectedStorage: LocalCommandStorageStamp
+        owner: OrdinaryStoredHistoryOwner, expectedStorage: LocalCommandStorageStamp,
+        includeOrdinaryWireLedger: Bool = false
     ) throws -> OrdinaryStoredHistorySnapshot {
-        try db.readOrdinaryStoredHistory(owner: owner, expectedStorage: expectedStorage)
+        try db.readOrdinaryStoredHistory(owner: owner, expectedStorage: expectedStorage,
+                                         includeOrdinaryWireLedger: includeOrdinaryWireLedger)
     }
 }
 
@@ -73,7 +78,8 @@ extension DatabaseManager {
     /// - What: Read both indexed raw history projections inside one SQLite snapshot.
     /// - Dependencies: OrdinaryStoredHistorySQL, requireOrdinaryStorage.
     package func readOrdinaryStoredHistory(
-        owner: OrdinaryStoredHistoryOwner, expectedStorage: LocalCommandStorageStamp
+        owner: OrdinaryStoredHistoryOwner, expectedStorage: LocalCommandStorageStamp,
+        includeOrdinaryWireLedger: Bool = false
     ) throws -> OrdinaryStoredHistorySnapshot {
         guard owner.isValid else { throw OrdinaryStoredHistoryReadError.invalidOwner }
         guard let connection = db else { throw DatabaseError.notInitialized }
@@ -82,13 +88,21 @@ extension DatabaseManager {
         }
 
         var entries: [OrdinaryStoredHistoryEntry] = []
+        var evidence: [OrdinaryRecordedWireLedger] = []
+        var rejected: [OrdinaryRejectedWireLedger] = []
         try connection.transaction(.deferred) {
             try requireOrdinaryStorage(expectedStorage, on: connection)
             try OrdinaryStoredHistorySQL.requireOwner(owner, on: connection)
             entries = try OrdinaryStoredHistorySQL.readEntries(owner, on: connection)
+            if includeOrdinaryWireLedger {
+                let read = try readOrdinaryWireEvidence(connection, owner: owner, entries: entries)
+                evidence = read.valid
+                rejected = read.rejected
+            }
         }
         try requireOrdinaryStorage(expectedStorage, on: connection)
-        return .init(owner: owner, storage: expectedStorage, entries: entries)
+        return .init(owner: owner, storage: expectedStorage, entries: entries,
+                     recordedTurns: evidence, rejectedRecordedTurns: rejected, includesOrdinaryWireLedger: includeOrdinaryWireLedger)
     }
 
     /// A startup receipt rejects a replaced connection; the cookie also

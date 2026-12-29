@@ -69,7 +69,7 @@ extension OrdinaryWireHistory {
                     out.append(.init(message: batch.assistant.message("assistant"), provenance: .provider))
                     out.append(.init(message: Content(feedback).message("user"), provenance: .hostEmulation))
                 } else {
-                    out.append(try archive(.text(batch), provenance: .historical))
+                    out.append(try archive(.text(batch.providerArchiveView), provenance: .historical))
                 }
             case .host(let note):
                 out.append(try projectHost(note))
@@ -100,7 +100,7 @@ extension OrdinaryWireHistory {
               batch.results.allSatisfy({ $0.kind != .unresolved && $0.wireText != nil })
         else {
             let unreported = batch.calls.filter { !finished.contains(Data($0.id.utf8)) }.map(\.id)
-            out.append(try archive(.native(batch: batch, unreportedCallIDs: unreported), provenance: .historical))
+            out.append(try archive(.native(batch: batch.providerArchiveView, unreportedCallIDs: unreported), provenance: .historical))
             return
         }
 
@@ -133,7 +133,7 @@ extension OrdinaryWireHistory {
                 out.append(try archive(.legacyStoredNote(role: row.role, note: note), provenance: .historical))
             case .tool(let observation):
                 guard row.role == .assistant else { throw ProjectionError.invalidHistoricalRole }
-                out.append(try archive(.legacyTool(observation: observation, originalWireUnavailable: true),
+                out.append(try archive(.legacyTool(observation: observation.providerArchiveView, originalWireUnavailable: true),
                                        provenance: .historical))
             }
         }

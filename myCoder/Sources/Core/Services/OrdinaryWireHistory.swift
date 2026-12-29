@@ -90,11 +90,15 @@ package enum OrdinaryWireHistory {
         package let kind: ResultKind
         /// nil means no wire result was observed; "" is a known empty result.
         package let wireText: String?
+        /// Host-only physical I/O proof, never part of a provider message.
+        package let physicalRead: OrdinaryPhysicalReadReceipt?
 
-        package init(callID: String, kind: ResultKind, wireText: String?) {
+        package init(callID: String, kind: ResultKind, wireText: String?,
+                     physicalRead: OrdinaryPhysicalReadReceipt? = nil) {
             self.callID = callID
             self.kind = kind
             self.wireText = wireText
+            self.physicalRead = physicalRead
         }
     }
 
@@ -120,14 +124,16 @@ package enum OrdinaryWireHistory {
         package let recordedArguments: String?
         package let recordedResult: String?
         package let resultKind: ResultKind?
+        package let physicalRead: OrdinaryPhysicalReadReceipt?
 
         package init(name: String?, recordedID: String?, recordedArguments: String?, recordedResult: String?,
-                     resultKind: ResultKind? = nil) {
+                     resultKind: ResultKind? = nil, physicalRead: OrdinaryPhysicalReadReceipt? = nil) {
             self.name = name
             self.recordedID = recordedID
             self.recordedArguments = recordedArguments
             self.recordedResult = recordedResult
             self.resultKind = resultKind
+            self.physicalRead = physicalRead
         }
     }
 
@@ -145,7 +151,7 @@ package enum OrdinaryWireHistory {
     }
 
     package enum HostKind: String, Codable, Sendable {
-        case validationFeedback, backgroundResult, compaction
+        case validationFeedback, backgroundResult, compaction, outputContinuation
     }
 
     package struct HostNote: Codable, Sendable {
@@ -200,7 +206,7 @@ package enum OrdinaryWireHistory {
     package struct StoredNote: Codable, Sendable {
         package enum Kind: String, Codable, Sendable {
             case unfinishedRow, unknownText, unknownImage, displayTextMismatch
-            case assistantStoredImage, unplacedRowBody
+            case assistantStoredImage, unplacedRowBody, archivedWireAttempt, unavailableWireAttempt
         }
 
         package let kind: Kind
@@ -307,25 +313,8 @@ package enum OrdinaryWireHistory {
     package static func project(
         _ prior: [Item], currentUser: CurrentUser, systemPrompt: String?, dialect: Dialect
     ) throws -> [Entry] {
-        let session = try byteKey(currentUser.sessionID)
-        var rows: Set<Data> = [try byteKey(currentUser.rowID)]
-        var out: [Entry] = []
-        if let systemPrompt, !systemPrompt.isEmpty {
-            out.append(.init(message: Content(systemPrompt).message("system"), provenance: .harness))
-        }
-        for item in prior {
-            switch item {
-            case .recorded(let turn):
-                try admit(turn.owner.sessionID, rows: [turn.owner.userID, turn.owner.assistantID],
-                          session: session, seen: &rows)
-                try projectTurn(turn, dialect: dialect, into: &out)
-            case .historical(let row):
-                try admit(row.sessionID, rows: [row.rowID], session: session, seen: &rows)
-                try projectHistorical(row, into: &out)
-            }
-        }
-        out.append(.init(message: currentUser.content.message("user"), provenance: .human))
-        return out
+        try projectWithLayout(prior, currentUser: currentUser, systemPrompt: systemPrompt,
+                              dialect: dialect).entries
     }
 
     /// - Input: trusted typed host note, not ordinary provider text.

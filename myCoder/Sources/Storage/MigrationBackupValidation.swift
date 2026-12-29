@@ -71,16 +71,25 @@ package enum MigrationBackupValidation {
         verifyStandalone(url, deadline: deadline, maximumBytes: nil)
     }
 
-    /// - Input: candidate URL, monotonic deadline and optional verification size limit.
+    /// - Input: an already-existing canonical backup for the numbered v15 migration and cooperative deadline.
+    /// - Output: structural verification of a standalone, stamped v14 SQLite snapshot with no wire namespace.
+    /// - What: refuse corrupt, linked or incompatible existing destinations without modifying them.
+    /// - Dependencies: verifyStandalone and the exact pre-wire schema markers.
+    static func canReuseOrdinaryV14Predecessor(_ url: URL, deadline: UInt64) -> Bool {
+        verifyStandalone(url, deadline: deadline, maximumBytes: nil, requireOrdinaryV14: true)
+    }
+
+    /// - Input: candidate URL, monotonic deadline, optional size limit and v14 predecessor requirement.
     /// - Output: true if a complete structural check succeeds on the original file.
     /// - What: checks rollback mode, absence of sidecars and a read-only SQLite connection.
     /// - Dependencies: regularStamp, hasNoSidecars, verifySQLite.
-    private static func verifyStandalone(_ url: URL, deadline: UInt64, maximumBytes: UInt64?) -> Bool {
+    private static func verifyStandalone(_ url: URL, deadline: UInt64, maximumBytes: UInt64?,
+                                         requireOrdinaryV14: Bool = false) -> Bool {
         guard DispatchTime.now().uptimeNanoseconds < deadline,
               isCanonicalFilePath(url), let before = regularStamp(url),
               before.bytes >= 100, maximumBytes.map({ before.bytes <= $0 }) ?? true,
               hasNoSidecars(url), readJournalHeader(url, expecting: before),
-              verifySQLite(url, deadline: deadline) else { return false }
+              verifySQLite(url, deadline: deadline, requireOrdinaryV14: requireOrdinaryV14) else { return false }
         return isCanonicalFilePath(url) && regularStamp(url) == before && hasNoSidecars(url)
             && DispatchTime.now().uptimeNanoseconds < deadline
     }
@@ -166,11 +175,11 @@ package enum MigrationBackupValidation {
         return path
     }
 
-    /// - Input: checked rollback-mode database URL and monotonic deadline.
+    /// - Input: checked rollback-mode database URL, monotonic deadline and optional v14 predecessor requirement.
     /// - Output: true only for a quick-check-clean database with the known pre-v7/v8/v9 chat tables.
     /// - What: uses a no-follow read-only connection; never checkpoints, repairs or migrates.
     /// - Dependencies: SQLite C API, DispatchTime, readScalar.
-    private static func verifySQLite(_ url: URL, deadline: UInt64) -> Bool {
+    private static func verifySQLite(_ url: URL, deadline: UInt64, requireOrdinaryV14: Bool) -> Bool {
         #if canImport(SQLite3) || canImport(SQLiteSwiftCSQLite)
         guard DispatchTime.now().uptimeNanoseconds < deadline else { return false }
         var db: OpaquePointer?
@@ -189,6 +198,11 @@ package enum MigrationBackupValidation {
             defer { sqlite3_progress_handler(db, 0, nil, nil) }
             guard sqlite3_exec(db, "PRAGMA temp_store = MEMORY", nil, nil, nil) == SQLITE_OK,
                   hasLegacyChatSchema(db) else { return false }
+            if requireOrdinaryV14 {
+                guard readScalar(db, "SELECT COALESCE(MAX(version),0) FROM schema_version") == "14",
+                      readScalar(db, "SELECT COUNT(*) FROM main.sqlite_schema WHERE name GLOB 'ordinary_wire_*'") == "0"
+                else { return false }
+            }
             return readScalar(db, "PRAGMA quick_check(1)") == "ok"
         }
         #else
