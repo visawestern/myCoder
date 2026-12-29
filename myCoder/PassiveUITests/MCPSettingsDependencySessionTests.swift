@@ -71,7 +71,87 @@ struct MCPSettingsDependencySessionTests {
         #expect(oldCalls == [["node"]])
         #expect(newCalls == [["node"], ["node"]])
     }
+    @Test("A throwing dependency batch publishes no availability and a later retry can recover")
+    func throwingBatchNeverPublishesResults() async {
+        let session = MCPSettingsDependencySession()
+        let home = URL(fileURLWithPath: "/fixture/mcp-home")
+        let failedProbe = DependencyBatchProbe()
+        let retryProbe = DependencyBatchProbe()
+        await failedProbe.release()
+        await retryProbe.release()
+
+        let failed = await session.results(home: home, requirements: ["node", "node"]) { names in
+            _ = await failedProbe.run(names)
+            throw ExpectedDependencyFailure.failed
+        }
+        let failedCalls = await failedProbe.calls
+        #expect(failed == nil)
+        #expect(failedCalls == [["node"]])
+
+        let recovered = await session.results(home: home, requirements: ["node"]) {
+            await retryProbe.run($0)
+        }
+        let cached = await session.results(home: home, requirements: ["node"]) {
+            await retryProbe.run($0)
+        }
+        let retryCalls = await retryProbe.calls
+        #expect(recovered?["node"]?.isSatisfied == true)
+        #expect(cached == recovered)
+        #expect(retryCalls == [["node"]])
+    }
+
+    @Test("Two health sessions with identical home and requirements never share dependency results")
+    func independentHealthSessionsKeepTheirOwnResults() async {
+        let firstWindow = MCPHealthSession()
+        let secondWindow = MCPHealthSession()
+        let first = firstWindow.dependencies
+        let second = secondWindow.dependencies
+        #expect(first !== second)
+        let home = URL(fileURLWithPath: "/fixture/mcp-home")
+        let firstProbe = DependencyBatchProbe()
+        let secondProbe = DependencyBatchProbe()
+        await secondProbe.release()
+
+        let firstTask = Task {
+            await first.results(home: home, requirements: ["node"]) {
+                await firstProbe.run($0)
+            }
+        }
+        await firstProbe.waitForStart()
+        var secondEntered = false
+        let secondTask = Task {
+            secondEntered = true
+            return await second.results(home: home, requirements: ["node"]) { names in
+                let results = await secondProbe.run(names)
+                return results.mapValues {
+                    AgentDependencyResolver.CheckResult(requirement: $0.requirement, kind: $0.kind,
+                                                        isSatisfied: false, detail: "Synthetic unavailable")
+                }
+            }
+        }
+        while !secondEntered { await Task.yield() }
+        // Release the pending fixture regardless of the other result so a
+        // mistakenly shared in-flight batch cannot deadlock this test.
+        await firstProbe.release()
+        let firstResults = await firstTask.value
+        let secondResults = await secondTask.value
+        #expect(firstResults?["node"]?.isSatisfied == true)
+        #expect(secondResults?["node"]?.isSatisfied == false)
+        #expect(secondResults?["node"]?.detail == "Synthetic unavailable")
+
+        first.invalidate()
+        let secondCached = await second.results(home: home, requirements: ["node"]) {
+            await secondProbe.run($0)
+        }
+        let firstCalls = await firstProbe.calls
+        let secondCalls = await secondProbe.calls
+        #expect(secondCached == secondResults)
+        #expect(firstCalls == [["node"]])
+        #expect(secondCalls == [["node"]])
+    }
 }
+
+private enum ExpectedDependencyFailure: Error { case failed }
 
 /// A cancellable caller can disappear while this fake batch is suspended.
 /// The fake deliberately completes even after cancellation to test stale publication.
