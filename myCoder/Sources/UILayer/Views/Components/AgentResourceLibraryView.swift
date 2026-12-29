@@ -9,6 +9,11 @@ package struct AgentResourceLibraryView: View {
     package let mode: AgentResourceLibraryMode
     package let searchQuery: String
     package var onInstalled: () -> Void
+    package var mcpSnapshot: MCPSettingsSnapshot? = nil
+    package var mcpDependencies: MCPSettingsDependencySession? = nil
+    package var mcpFixture: MCPSettingsFixture? = nil
+
+    @State private var checks: [String: AgentDependencyResolver.CheckResult] = [:]
 
     @State private var catalog: AgentResourceCatalogDocument?
     @State private var installingIDs: Set<String> = []
@@ -19,35 +24,66 @@ package struct AgentResourceLibraryView: View {
     @State private var uninstallCandidate: LibraryItem?
 
     private let installer = AgentResourceInstaller()
+    private var palette: SkillCatalogReferencePalette { mcpFixture?.palette ?? .current }
+    private var warningColor: Color { mcpFixture == nil ? Color.mimo.warning : .orange }
+    private var errorColor: Color { mcpFixture == nil ? Color.mimo.error : .red }
+    private var subtleColor: Color { mcpFixture == nil ? Color.mimo.subtleFill : .gray.opacity(0.15) }
+
+    /// - Input: a catalog or control localization key.
+    /// - Output: the actual runtime language or the fixture's explicit language.
+    /// - What: preserve every production label without reading fixture-external preferences.
+    /// - Dependencies: localization and immutable fixture language.
+    private func localized(_ key: AppLocalizationKey) -> String {
+        if let mcpFixture { return AppLocalization.string(key, language: mcpFixture.language) }
+        return L.t(key)
+    }
+
+    /// - Input: an existing English catalog status with a registered translation.
+    /// - Output: the current locale or the fixture's explicitly supplied language.
+    /// - What: keeps the empty-result status local without changing any catalog data.
+    /// - Dependencies: existing runtime and explicit-language localization.
+    private func localized(_ english: String) -> String {
+        if let mcpFixture { return AppLocalization.string(forEnglish: english, language: mcpFixture.language) }
+        return L.t(english)
+    }
 
     package var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(L.t(AppLocalizationKey.locLibrary))
+            Text(localized(AppLocalizationKey.locLibrary))
                 .interfaceFont(size: 12, weight: .semibold)
-                .foregroundColor(Color.mimo.textMuted)
+                .foregroundColor(palette.textMuted)
 
             if let loadError {
                 libraryMessage(loadError, tone: .warning)
             } else if catalog == nil {
-                ProgressView()
-                    .controlSize(.small)
-            } else if visibleItems.isEmpty {
-                libraryMessage("No library items match your search.", tone: .muted)
+                let progress = ProgressView().controlSize(.small)
+                if let mcpFixture {
+                    mcpFixture.observed(progress, stage: .catalogLoading)
+                } else { progress }
             } else {
-                ForEach(visibleItems, id: \.id) { item in
-                    libraryCard(item)
+                let items = visibleItems
+                if items.isEmpty {
+                    libraryMessage(localized("No library items match your search."), tone: .muted)
+                } else {
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        ForEach(items, id: \.id) { item in
+                            if let mcpFixture {
+                                mcpFixture.observed(libraryCard(item), stage: .card(item.id))
+                            } else { libraryCard(item) }
+                        }
+                    }
                 }
             }
         }
-        .onAppear(perform: loadCatalog)
+        .task(id: mode) { await loadCatalog() }
         .alert(item: $uninstallCandidate) { item in
             Alert(
                 title: Text(SkillUninstallPolicy.confirmationTitle(for: item.name)),
                 message: Text(SkillUninstallPolicy.confirmationMessage(for: item.name)),
-                primaryButton: .destructive(Text(L.t(AppLocalizationKey.locUninstall))) {
+                primaryButton: .destructive(Text(localized(AppLocalizationKey.locUninstall))) {
                     Task { await uninstall(item) }
                 },
-                secondaryButton: .cancel(Text(L.t(AppLocalizationKey.locCancel)))
+                secondaryButton: .cancel(Text(localized(AppLocalizationKey.locCancel)))
             )
         }
     }
@@ -55,9 +91,9 @@ package struct AgentResourceLibraryView: View {
     private var visibleItems: [LibraryItem] {
         _ = installedRevision
         guard let catalog else { return [] }
-        let home = FileManager.default.homeDirectoryForCurrentUser
         switch mode {
         case .skills:
+            let home = FileManager.default.homeDirectoryForCurrentUser
             return AgentResourceLibraryLogic.filterSkills(catalog.skills, query: searchQuery).map { skill in
                 LibraryItem(
                     id: skill.id,
@@ -85,16 +121,9 @@ package struct AgentResourceLibraryView: View {
                     name: server.name,
                     description: server.description,
                     category: server.category,
-                    isInstalled: AgentResourceLibraryLogic.isMCPInstalled(id: server.id, homeDirectory: home),
-                    updateAvailable: MCPRegistryManager.updateAvailable(
-                        for: server.id,
-                        catalogVersion: server.version ?? "",
-                        homeDirectory: home
-                    ),
-                    relatedHint: dependencyHint(
-                        for: AgentDependencyResolver.resolve(server: server, homeDirectory: home),
-                        mcpHint: nil
-                    )
+                    isInstalled: mcpSnapshot?.installed.contains(server.id) ?? false,
+                    updateAvailable: mcpSnapshot?.updateAvailable(for: server) ?? false,
+                    relatedHint: dependencyHint(for: server.requirementIDs.compactMap { checks[$0] }, mcpHint: nil)
                 )
             }
         }
@@ -110,13 +139,13 @@ package struct AgentResourceLibraryView: View {
         guard !results.isEmpty else { return mcpHint }
         let missing = results.filter { !$0.isSatisfied }
         let parts = results.map(\.detail)
-        var line = "\(L.t(AppLocalizationKey.locRequires)): \(parts.joined(separator: "; "))"
+        var line = "\(localized(AppLocalizationKey.locRequires)): \(parts.joined(separator: "; "))"
         if let mcpHint = mcpHint {
             line += " · \(mcpHint)"
         }
         line += missing.isEmpty
-            ? " · \(L.t(AppLocalizationKey.locDependenciesSatisfied))"
-            : " · \(L.t(AppLocalizationKey.locDependenciesMissing))"
+            ? " · \(localized(AppLocalizationKey.locDependenciesSatisfied))"
+            : " · \(localized(AppLocalizationKey.locDependenciesMissing))"
         return line
     }
 
@@ -131,50 +160,53 @@ package struct AgentResourceLibraryView: View {
                 HStack(spacing: 8) {
                     Text(item.name)
                         .interfaceFont(size: 13, weight: .semibold)
-                        .foregroundColor(Color.mimo.textPrimary)
+                        .foregroundColor(palette.textPrimary)
                     Text(item.category)
                         .interfaceFont(size: 10, weight: .medium)
-                        .foregroundColor(Color.mimo.textSecondary)
+                        .foregroundColor(palette.textSecondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color.mimo.subtleFill)
+                        .background(subtleColor)
                         .clipShape(Capsule())
                     if item.updateAvailable {
-                        Text(L.t(AppLocalizationKey.locUpdateAvailable))
+                        Text(localized(AppLocalizationKey.locUpdateAvailable))
                             .interfaceFont(size: 10, weight: .semibold)
-                            .foregroundColor(Color.mimo.warning)
+                            .foregroundColor(warningColor)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(Color.mimo.warning.opacity(0.12))
+                            .background(warningColor.opacity(0.12))
                             .clipShape(Capsule())
                     }
                 }
                 Text(item.description)
                     .interfaceFont(size: 12)
-                    .foregroundColor(Color.mimo.textSecondary)
+                    .foregroundColor(palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let relatedHint = item.relatedHint {
-                    Text(relatedHint)
+                    let hint = Text(relatedHint)
                         .interfaceFont(size: 11)
-                        .foregroundColor(Color.mimo.textMuted)
+                        .foregroundColor(palette.textMuted)
+                    if let mcpFixture {
+                        mcpFixture.observed(hint, stage: .dependency(item.id))
+                    } else { hint }
                 }
                 if let note = installNotes[item.id] {
-                    Text("\(L.t(AppLocalizationKey.locNote)): \(note)")
+                    Text("\(localized(AppLocalizationKey.locNote)): \(note)")
                         .interfaceFont(size: 11)
-                        .foregroundColor(Color.mimo.textMuted)
+                        .foregroundColor(palette.textMuted)
                 }
                 if let error = installErrors[item.id] {
                     Text(error)
                         .interfaceFont(size: 11)
-                        .foregroundColor(Color.mimo.error)
+                        .foregroundColor(errorColor)
                 }
             }
             Spacer(minLength: 8)
-            installButton(for: item)
+            installButton(for: item).disabled(mcpFixture != nil)
         }
         .padding(12)
-        .background(Color.mimo.surface)
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.mimo.border, lineWidth: 1))
+        .background(palette.surface)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.border, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
@@ -190,26 +222,26 @@ package struct AgentResourceLibraryView: View {
                     .controlSize(.small)
                     .frame(width: 72)
             } else if item.updateAvailable {
-                Button(L.t(AppLocalizationKey.locUpdate)) {
+                Button(localized(AppLocalizationKey.locUpdate)) {
                     Task { await update(item) }
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
-                .tint(Color.mimo.warning)
+                .tint(warningColor)
             } else {
-                Button(L.t(AppLocalizationKey.locUninstall)) {
+                Button(localized(AppLocalizationKey.locUninstall)) {
                     uninstallCandidate = item
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .tint(Color.mimo.error)
+                .tint(errorColor)
             }
         } else if installingIDs.contains(item.id) {
             ProgressView()
                 .controlSize(.small)
                 .frame(width: 72)
         } else {
-            Button(L.t(AppLocalizationKey.locInstall)) {
+            Button(localized(AppLocalizationKey.locInstall)) {
                 Task { await install(item) }
             }
             .buttonStyle(.borderedProminent)
@@ -225,23 +257,45 @@ package struct AgentResourceLibraryView: View {
     private func libraryMessage(_ text: String, tone: LibraryMessageTone) -> some View {
         Text(text)
             .interfaceFont(size: 12)
-            .foregroundColor(tone.color)
+            .foregroundColor(mcpFixture == nil ? tone.color : palette.textMuted)
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.mimo.surface)
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.mimo.border, lineWidth: 1))
+            .background(palette.surface)
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.border, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
     /// - Input: нет.
     /// - Output: нет.
     /// - What: грузит встроенный каталог и запоминает ошибку.
-    /// - Dependencies: `AgentResourceCatalog.loadBundled`.
-    private func loadCatalog() {
+    /// - Dependencies: `MCPSettingsSnapshot`, `AgentDependencyResolver`.
+    private func loadCatalog() async {
         do {
-            catalog = try AgentResourceCatalog.loadBundled()
+            let document: AgentResourceCatalogDocument
+            if let mcpFixture { document = try await mcpFixture.loadCatalog() }
+            else { document = try await MCPSettingsSnapshot.catalog() }
+            guard !Task.isCancelled else { return }
+            catalog = document
             loadError = nil
+            guard mode == .mcpServers, let mcpDependencies else { return }
+            // Publish cards first. The window owns checks, not the tab or search.
+            let required = document.mcpServers.flatMap(\.requirementIDs)
+            let results: MCPSettingsDependencySession.Results?
+            if let mcpFixture {
+                results = await mcpDependencies.results(home: mcpFixture.home, requirements: required,
+                                                        resolve: mcpFixture.resolve)
+            } else {
+                let home = FileManager.default.homeDirectoryForCurrentUser
+                results = await mcpDependencies.results(home: home, requirements: required) { requirements in
+                    try await MCPSettingsSnapshot.checks(requirements) {
+                        AgentDependencyResolver.resolve(requirement: $0, homeDirectory: home)
+                    }
+                }
+            }
+            guard !Task.isCancelled, let results else { return }
+            checks = results
         } catch {
+            guard !Task.isCancelled else { return }
             loadError = error.localizedDescription
         }
     }
@@ -252,7 +306,7 @@ package struct AgentResourceLibraryView: View {
     /// - What: ставит ресурс с маркерами и собирает ошибку/примечание.
     /// - Dependencies: `catalog`, `installingIDs`, `installErrors`, `installNotes`.
     private func install(_ item: LibraryItem) async {
-        guard let catalog else { return }
+        guard mcpFixture == nil, let catalog else { return }
         installingIDs.insert(item.id)
         installErrors[item.id] = nil
         installNotes[item.id] = nil
@@ -287,7 +341,7 @@ package struct AgentResourceLibraryView: View {
     /// - What: ставит маркер установки, ставит ресурс и собирает ошибку.
     /// - Dependencies: `catalog`, `installingIDs`, `installErrors`, `AgentResourceInstaller`.
     private func update(_ item: LibraryItem) async {
-        guard let catalog else { return }
+        guard mcpFixture == nil, let catalog else { return }
         installingIDs.insert(item.id)
         installErrors[item.id] = nil
         defer { installingIDs.remove(item.id) }
@@ -314,7 +368,7 @@ package struct AgentResourceLibraryView: View {
     /// - What: ставит маркер, удаляет ресурс и собирает ошибку.
     /// - Dependencies: `catalog`, `installingIDs`, `installErrors`, `AgentResourceInstaller`.
     private func uninstall(_ item: LibraryItem) async {
-        guard let catalog else { return }
+        guard mcpFixture == nil, let catalog else { return }
         installingIDs.insert(item.id)
         installErrors[item.id] = nil
         defer { installingIDs.remove(item.id) }

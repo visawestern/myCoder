@@ -7,7 +7,7 @@ package final class MCPHealthSession {
     private var cache: [String: MCPHealthStatus] = [:]
     private var inFlight: Set<String> = []
     private let maxConcurrent = 3
-    private var running = 0
+    package let dependencies = MCPSettingsDependencySession()
 
     package init() {}
 
@@ -25,22 +25,28 @@ package final class MCPHealthSession {
 
     /// - Input: id и статус.
     /// - Output: нет.
-    /// - What: кэширует статус, снимает in-flight и уменьшает running.
-    /// - Dependencies: `cache`, `inFlight`, `running`.
+    /// - What: кэширует статус, снимает in-flight.
+    /// - Dependencies: `cache`, `inFlight`.
     package func update(_ id: String, _ status: MCPHealthStatus) {
         cache[id] = status
         inFlight.remove(id)
-        running = max(0, running - 1)
+    }
+
+    /// - Input: ID проверяемого сервера.
+    /// - Output: нет.
+    /// - What: освобождает слот отменённой проверки без записи ошибки в кэш.
+    /// - Dependencies: `inFlight`.
+    package func cancelCheck(_ id: String) {
+        inFlight.remove(id)
     }
 
     /// - Input: `id`.
     /// - Output: true, если проверку можно начать.
     /// - What: не дублирует in-flight и уважает maxConcurrent.
-    /// - Dependencies: `inFlight`, `running`, `maxConcurrent`.
+    /// - Dependencies: `inFlight`, `maxConcurrent`.
     package func beginCheck(_ id: String) -> Bool {
-        guard !inFlight.contains(id), running < maxConcurrent else { return false }
+        guard !inFlight.contains(id), inFlight.count < maxConcurrent else { return false }
         inFlight.insert(id)
-        running += 1
         return true
     }
 }
@@ -48,61 +54,136 @@ package final class MCPHealthSession {
 package struct MCPServersSettingsView: View {
     @EnvironmentObject package var appState: AppState
     @State private var searchQuery = ""
-    @State private var servers: [MCPServerEntry] = []
+    @State private var snapshot: MCPSettingsSnapshot?
+    @State private var revision = 0
+    @State private var dependencyRevision = UUID()
+    private let fixture: MCPSettingsFixture?
 
-    private var filtered: [MCPServerEntry] {
-        AgentResourcesLoader.filterEntries(servers, query: searchQuery) { $0.name }
+    package init() { fixture = nil }
+    init(fixture: MCPSettingsFixture) { self.fixture = fixture }
+
+    private var dependencies: MCPSettingsDependencySession {
+        fixture?.session ?? appState.uiServices.mcpHealth.dependencies
+    }
+
+    private var palette: SkillCatalogReferencePalette { fixture?.palette ?? .current }
+
+    /// - Input: one settings localization key.
+    /// - Output: actual current language or the fixture's explicit language.
+    /// - What: no global appearance or preference lookup from the isolated fixture.
+    /// - Dependencies: existing localization keys and immutable fixture language.
+    private func localized(_ key: AppLocalizationKey) -> String {
+        if let fixture { return AppLocalization.string(key, language: fixture.language) }
+        return L.t(key)
     }
 
     package var body: some View {
+        if let fixture { fixture.observed(content, stage: .shell) } else { content }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 24) {
-            Text(L.t(AppLocalizationKey.locMcpServers))
+            Text(localized(AppLocalizationKey.locMcpServers))
                 .interfaceFont(size: 24, weight: .bold)
-                .foregroundColor(Color.mimo.textPrimary)
+                .foregroundColor(palette.textPrimary)
 
-            Text(L.t(AppLocalizationKey.locBrowseTheLibraryAndInstallMcpServersOneClickCon))
+            Text(localized(AppLocalizationKey.locBrowseTheLibraryAndInstallMcpServersOneClickCon))
                 .interfaceFont(size: 14)
-                .foregroundColor(Color.mimo.textSecondary)
+                .foregroundColor(palette.textSecondary)
 
-            if !appState.supportsToolcallForSelection {
-                Text(L.t(AppLocalizationKey.locToolsUnavailableForTheCurrentModelProvider))
+            if fixture == nil && !appState.supportsToolcallForSelection {
+                Text(localized(AppLocalizationKey.locToolsUnavailableForTheCurrentModelProvider))
                     .interfaceFont(size: 12)
                     .foregroundColor(Color.mimo.warning)
             }
 
-            TextField(L.t(AppLocalizationKey.locSearchMCPServers), text: $searchQuery)
-                .zcodeTextFieldStyle()
+            HStack {
+                let field = TextField(localized(AppLocalizationKey.locSearchMCPServers), text: $searchQuery)
+                if let fixture {
+                    fixture.observed(field.textFieldStyle(.roundedBorder), stage: .search)
+                        .onAppear { fixture.query($searchQuery) }
+                } else { field.zcodeTextFieldStyle() }
+                refreshControl
+            }
 
             // Сначала уже добавленные серверы (как LSP/плагины/команды),
             // затем библиотека для добавления новых (директива 2026-12-01).
-            Text("\(L.t(AppLocalizationKey.locConfigured)) \(filtered.count)")
-                .interfaceFont(size: 12, weight: .semibold)
-                .foregroundColor(Color.mimo.textMuted)
+            if let snapshot {
+                let filtered = AgentResourcesLoader.filterEntries(snapshot.servers, query: searchQuery) { $0.name }
+                Text("\(localized(AppLocalizationKey.locConfigured)) \(filtered.count)")
+                    .interfaceFont(size: 12, weight: .semibold)
+                    .foregroundColor(palette.textMuted)
 
-            if filtered.isEmpty {
-                settingsEmptyState(L.t(AppLocalizationKey.locNoMCPServersConfigured), subtitle: L.t(AppLocalizationKey.locPickServerFromTheLibraryAboveAndTapInstall))
-            } else {
-                ForEach(filtered) { server in
-                    InstalledMCPRow(server: server, onChanged: reloadServers,
-                                    healthSession: appState.uiServices.mcpHealth)
+                if filtered.isEmpty {
+                    let title = localized(.locNoMCPServersConfigured)
+                    let subtitle = localized(.locPickServerFromTheLibraryAboveAndTapInstall)
+                    if fixture != nil {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(verbatim: title).interfaceFont(size: 14).foregroundColor(palette.textMuted)
+                            Text(verbatim: subtitle).interfaceFont(size: 12).foregroundColor(palette.textSecondary)
+                        }
+                        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(palette.surface)
+                    } else { settingsEmptyState(title, subtitle: subtitle) }
+                } else if fixture == nil {
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        ForEach(filtered) { server in
+                            InstalledMCPRow(server: server, onChanged: reloadServers,
+                                            healthSession: appState.uiServices.mcpHealth,
+                                            registryStatus: snapshot.records[server.id])
+                        }
+                    }
                 }
-            }
 
-            AgentResourceLibraryView(
-                mode: .mcpServers,
-                searchQuery: searchQuery,
-                onInstalled: reloadServers
-            )
+                AgentResourceLibraryView(
+                    mode: .mcpServers,
+                    searchQuery: searchQuery,
+                    onInstalled: reloadServers,
+                    mcpSnapshot: snapshot,
+                    mcpDependencies: dependencies,
+                    mcpFixture: fixture
+                )
+                .id(dependencyRevision)
+            } else {
+                let progress = ProgressView().controlSize(.small)
+                if let fixture { fixture.observed(progress, stage: .snapshotLoading) } else { progress }
+            }
         }
-        .onAppear(perform: reloadServers)
+        .task(id: revision) { [revision] in
+            let result: MCPSettingsSnapshot?
+            if let fixture { result = await fixture.loadSnapshot() }
+            else { result = await MCPSettingsSnapshot.load(home: FileManager.default.homeDirectoryForCurrentUser) }
+            guard !Task.isCancelled, self.revision == revision else { return }
+            snapshot = result
+        }
+    }
+
+    private var refreshControl: some View {
+        let button = Button(localized(.locRefreshCatalog)) { refreshCatalog() }.controlSize(.small)
+        return Group {
+            if let fixture {
+                button.buttonStyle(MCPFixtureRefreshStyle(capture: fixture.refresh))
+            } else { button }
+        }
+    }
+
+    /// - Input: an explicit press of the refresh button.
+    /// - Output: new local snapshot and existing dependency check batch.
+    /// - What: search or tab remount do not invalidate checks; explicit refresh does.
+    /// - Dependencies: window-owned dependency session and ordinary view reload.
+    private func refreshCatalog() {
+        dependencies.invalidate()
+        dependencyRevision = UUID()
+        // Keep installed rows mounted; their existing health operations are not restarted.
+        reloadServers()
     }
 
     /// - Input: нет.
     /// - Output: нет.
-    /// - What: перечитывает MCP-серверы из ресурсов.
-    /// - Dependencies: `AgentResourcesLoader.loadMCPServers`.
+    /// - What: отменяет устаревшую загрузку и запрашивает новые данные.
+    /// - Dependencies: `revision`.
     private func reloadServers() {
-        servers = AgentResourcesLoader.loadMCPServers()
+        revision += 1
     }
 }
 
@@ -115,6 +196,7 @@ package struct InstalledMCPRow: View {
     package let onChanged: () -> Void
     /// Кэш проверок окна (`AppUIServices.mcpHealth`).
     package let healthSession: MCPHealthSession
+    package var registryStatus: InstalledMCPRecord? = nil
 
     @State private var showRemoveConfirmation = false
     @State private var healthStatus: MCPHealthStatus = .unknown
@@ -179,7 +261,7 @@ package struct InstalledMCPRow: View {
         } message: {
             Text(L.t(AppLocalizationKey.locAlertDeleteMCPMessage).replacingOccurrences(of: "{0}", with: server.name).replacingOccurrences(of: "{1}", with: configURL.path))
         }
-        .task(id: server.id) {
+        .task(id: server) {
             await refreshHealth()
         }
     }
@@ -190,8 +272,10 @@ package struct InstalledMCPRow: View {
     /// - Input: нет
     /// - Output: нет
     /// - What: Runs a real health probe (HTTP GET or stdio PATH resolution) with session caching and concurrency limiting. Skips if already cached this session or if max concurrent checks are running.
-    /// - Dependencies: `healthSession`, `MCPRegistryManager.load`, `MCPHealthCheckLogic.status`, `MCPHealthChecker`, `MCPHealthStatus`
+    /// - Dependencies: `healthSession`, `registryStatus`, `MCPHealthCheckLogic.status`, `MCPHealthChecker`, `MCPHealthStatus`
     private func refreshHealth() async {
+        healthStatus = .unknown
+        guard server.isEnabled, !Task.isCancelled else { return }
         let session = healthSession
 
         // 1) Use session cache to avoid re-probe on tab switch.
@@ -201,8 +285,6 @@ package struct InstalledMCPRow: View {
         }
 
         // 2) Fall back to registry if recent (<5 min).
-        let registryStatus = MCPRegistryManager.load(homeDirectory: home)
-            .first(where: { $0.id == server.id })
         let mapped = MCPHealthCheckLogic.status(
             isEnabled: server.isEnabled,
             lastCheck: registryStatus?.lastHealthCheck,
@@ -221,15 +303,14 @@ package struct InstalledMCPRow: View {
         }
 
         let checker = MCPHealthChecker()
-        if let fresh = try? await checker.check(server, homeDirectory: home) {
-            let status: MCPHealthStatus = fresh ? .healthy : .unhealthy
-            healthStatus = status
-            session.update(server.id, status)
-            return
+        do {
+            let fresh = try await checker.check(server, homeDirectory: home)
+            try Task.checkCancellation()
+            healthStatus = fresh.map { $0 ? MCPHealthStatus.healthy : .unhealthy } ?? .unknown
+            session.update(server.id, healthStatus)
+        } catch {
+            session.cancelCheck(server.id)
         }
-        healthStatus = .unknown
-        _ = session.beginCheck(server.id)
-        session.update(server.id, .unknown)
     }
 
     /// - Input: `disabled`.

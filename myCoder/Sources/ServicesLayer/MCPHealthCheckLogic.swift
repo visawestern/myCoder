@@ -194,6 +194,7 @@ package struct MCPHealthChecker {
         case .stdio(let command, _):
             healthy = MCPHealthCheckLogic.resolveStdioCommand(command, searchPath: searchPath, fileManager: fileManager) != nil
         }
+        try Task.checkCancellation()
         // Persist the outcome so the Settings UI dot reflects real liveness.
         if (try? MCPRegistryManager.updateHealthCheck(id: entry.id, at: now, homeDirectory: homeDirectory)) ?? false {
             _ = try? MCPRegistryManager.updateHealthStatus(id: entry.id, status: healthy, homeDirectory: homeDirectory)

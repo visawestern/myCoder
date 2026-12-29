@@ -8,7 +8,7 @@ import MyCoderStorage
 package enum AgentDependencyResolver {
 
     /// How a single catalog requirement string should be interpreted.
-    package enum RequirementKind: Equatable {
+    package enum RequirementKind: Equatable, Sendable {
         /// Well-known runtime binary, optionally version-constrained, e.g. "node>=18".
         case runtime(binary: String, constraint: String?)
         /// An MCP server id that should already be configured, e.g. "playwright-mcp".
@@ -16,7 +16,7 @@ package enum AgentDependencyResolver {
     }
 
     /// Result of evaluating one requirement on the current machine.
-    package struct CheckResult: Equatable {
+    package struct CheckResult: Equatable, Sendable {
         package let requirement: String
         package let kind: RequirementKind
         package let isSatisfied: Bool
