@@ -27,15 +27,19 @@ struct SkillCatalogIndexFixture {
 /// stays operationally separate; this view never mounts it or opens files.
 @MainActor
 package struct VersionedSkillLibraryView: View {
-    @State private var browser: SkillCatalogIndexBrowser
-    @State private var provisionTask: Task<Void, Never>?
-    @State private var provisionRevision = UUID()
-    @State private var provisionGeneration: DatabaseStartupReadReceipt?
-    @State private var provisionReport: VersionedManualSkillProvisioningReport?
-    @State private var provisionPending = false
-    @State private var provisionFailed = false
-    private let database: DatabaseManager?
-    private let provisioner: VersionedManualSkillSeedProvisioner?
+    @State var browser: SkillCatalogIndexBrowser
+    @State private var browseAdmission = SkillLibraryWarmBrowsePolicy()
+    @State var provisionTask: Task<Void, Never>?
+    @State private var copyTask: Task<Void, Never>?
+    @State private var copyVisit = UUID()
+    @State private var copyResult: Bool?
+    @State var provisionRevision = UUID()
+    @State var provisionGeneration: DatabaseStartupReadReceipt?
+    @State var provisionReport: VersionedManualSkillProvisioningReport?
+    @State var provisionPending = false
+    @State var provisionFailed = false
+    let database: DatabaseManager?
+    let provisioner: VersionedManualSkillSeedProvisioner?
     private let fixture: SkillCatalogIndexFixture?
 
     package init(database: DatabaseManager, provisioner: VersionedManualSkillSeedProvisioner) {
@@ -53,9 +57,9 @@ package struct VersionedSkillLibraryView: View {
     }
 
     private var language: AppLanguage { fixture?.language ?? LocalizationRuntime.currentLanguage }
-    private var palette: SkillCatalogReferencePalette { fixture?.palette ?? .current }
+    var palette: SkillCatalogReferencePalette { fixture?.palette ?? .current }
     private var labels: SkillCatalogIndexLabels { .localized(language) }
-    private var libraryLabels: VersionedSkillLibraryLabels { .localized(language) }
+    var libraryLabels: VersionedSkillLibraryLabels { .localized(language) }
 
     package var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -74,130 +78,20 @@ package struct VersionedSkillLibraryView: View {
             }
         }
         .onAppear {
+            browseAdmission = SkillLibraryWarmBrowsePolicy()
             browser.search()
-            if database != nil { prepareReviewedLibrary() }
         }
+        .onChange(of: browser.page) { _, page in
+            if database != nil, let page, browseAdmission.shouldProbe(for: page) {
+                prepareReviewedLibrary(automaticPage: page)
+            }
+        }
+        .onChange(of: browser.previewIDs) { _, _ in revokeCopyStatus() }
         .onDisappear {
             browser.close()
             revokeProvisionPresentation()
+            revokeCopyStatus()
         }
-    }
-
-    /// - Input: the approved first opening of the clearly labelled local library.
-    /// - Output: an actual reviewed-seed preparation result for this database generation.
-    /// - What: asynchronous, coalesced local provisioning only; no request-time seed,
-    ///   network, installation or ordinary chat mutation. Browsing remains a read-only path.
-    /// - Dependencies: workspace-owned seed provisioner and prepared generation.
-    private func prepareReviewedLibrary() {
-        guard !provisionPending, let database, let provisioner else { return }
-        revokeProvisionPresentation()
-        guard let generation = database.startupReadReceipt else {
-            provisionFailed = true
-            return
-        }
-        provisionGeneration = generation
-        provisionPending = true
-        let revision = provisionRevision
-        provisionTask = Task {
-            do {
-                let report = try await provisioner.initializeReviewedLibrary(database: database, expectedGeneration: generation)
-                guard !Task.isCancelled, provisionRevision == revision else { return }
-                provisionTask = nil
-                provisionPending = false
-                guard database.startupReadReceipt == generation else {
-                    provisionFailed = true
-                    return
-                }
-                provisionReport = report
-                browser.search() // one fresh, bounded metadata cursor after actual import
-            } catch {
-                guard !Task.isCancelled, provisionRevision == revision else { return }
-                provisionTask = nil
-                provisionPending = false
-                provisionFailed = true
-            }
-        }
-    }
-
-    /// - Input: the reference-library view is leaving or beginning a fresh local status.
-    /// - Output: no late result can display in the old view.
-    /// - What: cancels presentation only; a previously approved atomic seed may finish in its own actor.
-    /// - Dependencies: local presentation revision and existing task.
-    private func revokeProvisionPresentation() {
-        provisionTask?.cancel()
-        provisionTask = nil
-        provisionRevision = UUID()
-        provisionGeneration = nil
-        provisionReport = nil
-        provisionPending = false
-        provisionFailed = false
-    }
-
-    /// - Input: prepared generation and exact recorded provisioning report, if any.
-    /// - Output: committed and expected guide/edition/batch/note counts, loading or explicit failure.
-    /// - What: reports approved bundled preparation only, not installed or total catalog rows;
-    ///   browsing remains available on partial completion or failure.
-    /// - Dependencies: actual reviewed inventory preflight and import receipts.
-    @ViewBuilder private var provisioningStatus: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: libraryLabels.reviewedSeed)
-                .interfaceFont(size: 11)
-                .foregroundColor(palette.textMuted)
-            if provisionPending {
-                HStack {
-                    ProgressView().controlSize(.small)
-                    Text(verbatim: libraryLabels.preparing)
-                }.interfaceFont(size: 11)
-            } else if let report = provisionReport, database?.startupReadReceipt == provisionGeneration {
-                Text(verbatim: report.isComplete ? libraryLabels.ready : libraryLabels.partial)
-                    .interfaceFont(size: 11)
-                Text(verbatim: libraryLabels.guides + ": " + count(report.guideCount, report.expectedGuideCount)
-                     + " · " + libraryLabels.editions + ": " + count(report.editionCount, report.expectedEditionCount))
-                    .interfaceFont(size: 11)
-                Text(verbatim: libraryLabels.batches + ": " + count(report.completedBatchCount, report.expectedBatchCount)
-                     + " · " + libraryLabels.inserted + ": " + String(report.insertedCount)
-                     + " · " + libraryLabels.existing + ": " + String(report.alreadyPresentCount))
-                    .interfaceFont(size: 11)
-                noteProvisioningStatus(report)
-                if report.isComplete && report.reusedOperation {
-                    Text(verbatim: libraryLabels.reused).interfaceFont(size: 11)
-                }
-                if !report.isComplete {
-                    if let failed = report.failedBatchID {
-                        Text(verbatim: libraryLabels.failedBatch + ": " + failed).interfaceFont(size: 11)
-                    }
-                    Button(libraryLabels.retry) { prepareReviewedLibrary() }.controlSize(.small)
-                }
-            } else if provisionFailed || (provisionReport != nil && database?.startupReadReceipt != provisionGeneration) {
-                unavailable(libraryLabels.failed)
-                Button(libraryLabels.retry) { prepareReviewedLibrary() }.controlSize(.small)
-            }
-        }
-    }
-
-    /// - Input: the same generation-bound reviewed library report.
-    /// - Output: a separate note inventory and honest committed, pending or failed note state.
-    /// - What: never adds note counts to logical guides/editions or claims notes were sent.
-    /// - Dependencies: actual note and guide import receipts and localized library labels.
-    @ViewBuilder private func noteProvisioningStatus(_ report: VersionedManualSkillProvisioningReport) -> some View {
-        Text(verbatim: libraryLabels.referenceNotes + ": " + count(report.noteCount, report.expectedNoteCount))
-            .interfaceFont(size: 11)
-        Text(verbatim: libraryLabels.noteInserted + ": " + String(report.noteInsertedCount)
-             + " · " + libraryLabels.noteExisting + ": " + String(report.noteAlreadyPresentCount))
-            .interfaceFont(size: 11)
-        if report.noteFailure != nil {
-            unavailable(libraryLabels.notesFailed)
-        } else if !report.isGuidesComplete && report.noteCount < report.expectedNoteCount {
-            Text(verbatim: libraryLabels.notesPending).interfaceFont(size: 11)
-        }
-    }
-
-    /// - Input: actual processed and expected inventory counts.
-    /// - Output: a literal processed / expected indicator.
-    /// - What: shows progress without inferring full catalog inventory.
-    /// - Dependencies: integer counts in the actual provision report.
-    private func count(_ processed: Int, _ expected: Int) -> String {
-        String(processed) + " / " + String(expected)
     }
 
     /// - Input: manually typed search and exact metadata selectors.
@@ -230,11 +124,19 @@ package struct VersionedSkillLibraryView: View {
     /// - What: routes edits through the browser's stale-receipt revocation.
     /// - Dependencies: browser draft and edit(_:to:).
     private func field(_ label: String, _ key: WritableKeyPath<SkillCatalogSearchDraft, String>) -> some View {
-        TextField(label, text: Binding(
+        styledField(TextField(label, text: Binding(
             get: { browser.draft[keyPath: key] }, set: { browser.edit(key, to: $0) }
-        ))
-        .zcodeTextFieldStyle()
+        )))
         .onSubmit { browser.search() }
+    }
+
+    /// - Input: the actual text field and its existing browser bindings.
+    /// - Output: production style or fixture-only native neutral border.
+    /// - What: a synthetic mount does not consult process-global user theme preferences.
+    /// - Dependencies: existing TextField and explicit offscreen fixture.
+    @ViewBuilder private func styledField<V: View>(_ field: V) -> some View {
+        if fixture == nil { field.zcodeTextFieldStyle() }
+        else { field.textFieldStyle(.roundedBorder) }
     }
 
     /// - Input: one loaded metadata-only current-head page and its read revision.
@@ -330,10 +232,9 @@ package struct VersionedSkillLibraryView: View {
         VStack(alignment: .leading, spacing: 7) {
             Text(verbatim: labels.editions).fontWeight(.semibold)
             HStack {
-                TextField(title(.locSkillCatalogVersion), text: Binding(
+                styledField(TextField(title(.locSkillCatalogVersion), text: Binding(
                     get: { browser.historyVersionDraft }, set: { browser.editHistoryVersion(to: $0) }
-                ))
-                .zcodeTextFieldStyle()
+                )))
                 .onSubmit { browser.searchHistoryVersion() }
                 Button(title(.locSearch)) { browser.searchHistoryVersion() }.controlSize(.small)
             }
@@ -375,10 +276,57 @@ package struct VersionedSkillLibraryView: View {
             ForEach(browser.bodies, id: \.edition.editionID) { receipt in
                 observed(IndexedSkillBodyContent(bodyReceipt: receipt, language: language, palette: palette),
                          edition: receipt.edition.editionID, body: true)
+                if database != nil, browser.bodies.count == 1 {
+                    let labels = PersonalSkillNotesLabels.localized(language)
+                    Button(labels.copy) { savePersonalCopy(receipt) }
+                        .controlSize(.small)
+                        .disabled(copyTask != nil
+                            || PersonalSkillNoteInput(title: receipt.edition.name, text: receipt.markdown) == nil)
+                    if let copyResult {
+                        Text(verbatim: copyResult ? labels.copied : title(.locSkillCatalogReferenceUnavailable))
+                            .interfaceFont(size: 11)
+                    }
+                }
             }
         } else if browser.bodyStatus != .idle {
             unavailable(labels.bodyUnavailable)
         }
+    }
+
+    /// - Input: the user explicitly requests a private copy of the currently disclosed edition.
+    /// - Output: an exact saved copy or a failure in the same preview visit.
+    /// - What: no automatic copying, selection into chat, provider, tool, file, or permission change.
+    /// - Dependencies: current passive browser receipt and the storage-side exact-copy guard.
+    private func savePersonalCopy(_ receipt: VersionedSkillEditionBody) {
+        guard copyTask == nil, let database, browser.bodies.contains(receipt) else { return }
+        let visit = UUID()
+        copyVisit = visit
+        copyResult = nil
+        copyTask = Task {
+            let saved = await Task.detached(priority: .userInitiated) {
+                do {
+                    try database.saveExplicitPersonalSkillCopy(receipt)
+                    return true
+                } catch {
+                    return false
+                }
+            }.value
+            guard !Task.isCancelled, copyVisit == visit else { return }
+            copyTask = nil
+            guard browser.bodies.contains(receipt) else { return }
+            copyResult = saved
+        }
+    }
+
+    /// - Input: closing or changing the explicitly open reference.
+    /// - Output: no result can display under a different edition.
+    /// - What: revokes view state only; an already authorized atomic personal write may finish.
+    /// - Dependencies: visit token and local task handle.
+    private func revokeCopyStatus() {
+        copyVisit = UUID()
+        copyTask?.cancel()
+        copyTask = nil
+        copyResult = nil
     }
 
     /// - Input: availability of bounded adjacent pages and selection callback.
@@ -397,13 +345,13 @@ package struct VersionedSkillLibraryView: View {
     /// - Output: its label for the explicitly selected display language.
     /// - What: preserves recorded content separately from translated interface labels.
     /// - Dependencies: AppLocalization and language.
-    private func title(_ key: AppLocalizationKey) -> String { AppLocalization.string(key, language: language) }
+    func title(_ key: AppLocalizationKey) -> String { AppLocalization.string(key, language: language) }
 
     /// - Input: localized unavailable or failed-read label.
     /// - Output: a passive status line.
     /// - What: tells the user no current verified result is displayed.
     /// - Dependencies: literal label and reference palette.
-    private func unavailable(_ label: String) -> some View {
+    func unavailable(_ label: String) -> some View {
         Text(verbatim: label).interfaceFont(size: 11).foregroundColor(palette.textMuted)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -441,4 +389,20 @@ private struct IndexedSkillPreviewCaptureStyle: PrimitiveButtonStyle {
 private struct IndexedSkillDisplayIdentity: Hashable {
     let edition: Int64
     let revision: UUID
+}
+
+/// First observation in one explicit Skills visit; does not implement any import.
+struct SkillLibraryWarmBrowsePolicy {
+    private var hasObservedPage = false
+
+    /// - Input: a real, completed SQLite metadata page.
+    /// - Output: whether to inspect cheap database metadata before considering preparation.
+    /// - What: populated shelves never replay bundled bodies merely because the app restarted.
+    /// - Dependencies: the exact default browse query and the bounded page state.
+    mutating func shouldProbe(for page: VersionedSkillSearchPage) -> Bool {
+        guard !hasObservedPage else { return false }
+        hasObservedPage = true
+        return page.query == SkillCatalogSearchDraft().query
+            && page.hits.isEmpty && page.nextCursor == nil && !page.hasMore
+    }
 }

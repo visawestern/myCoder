@@ -3,6 +3,7 @@ import Foundation
 import SwiftUI
 import Testing
 import class SQLite.Connection
+import SQLite3
 import MyCoderCore
 import MyCoderStorage
 @testable import MyCoderUI
@@ -127,7 +128,7 @@ struct IndexedSkillReferenceBrowserTests {
         #expect(fixture.sql.totalChanges == changes)
     }
 
-    @Test("Actual offscreen settings reference view lays out a database metadata card and one explicitly disclosed body",
+    @Test("The actual Skills settings default lays out metadata without body reads, then explicitly opens one body",
           .enabled(if: ProcessInfo.processInfo.environment["MYCODER_NATIVE_INDEXED_SKILL_CATALOG"] == "1"
                      && ProcessInfo.processInfo.environment["MIMO_TEST_MODE"] == "1"))
     func mountedReference() async throws {
@@ -137,8 +138,15 @@ struct IndexedSkillReferenceBrowserTests {
         let fixture = try seed()
         let browser = SkillCatalogIndexBrowser(database: fixture.db)
         let capture = PresentationCapture()
+        let status = sqlite3_set_authorizer(fixture.sql.handle, { _, action, table, column, _, _ in
+            if action == SQLITE_READ, let table, let column, String(cString: table) == "versioned_skill_body",
+               String(cString: column) == "markdown_utf8" { return SQLITE_DENY }
+            return SQLITE_OK
+        }, nil)
+        try #require(status == SQLITE_OK)
+        defer { _ = sqlite3_set_authorizer(fixture.sql.handle, nil, nil) }
         let view = ScrollView {
-            VersionedSkillLibraryView(browser: browser,
+            SkillsSettingsView(browser: browser,
                 fixture: .init(language: .english,
                     palette: .init(textPrimary: .black, textSecondary: .gray, textMuted: .gray,
                                    surface: .white, border: .gray),
@@ -160,6 +168,8 @@ struct IndexedSkillReferenceBrowserTests {
                 && capture.actions[.init(id: fixture.newID, revision: browser.pageRevision, history: false)] != nil
         }
         #expect(capture.bodies.isEmpty && browser.bodies.isEmpty)
+        #expect(try fixture.sql.scalar("PRAGMA query_only") as? Int64 == 1)
+        try #require(sqlite3_set_authorizer(fixture.sql.handle, nil, nil) == SQLITE_OK)
         let revision = browser.pageRevision
         let action = try #require(capture.actions[.init(id: fixture.newID, revision: revision, history: false)])
         action.trigger()

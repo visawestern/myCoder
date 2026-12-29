@@ -2,30 +2,54 @@ import SwiftUI
 import MyCoderCore
 
 private enum SkillsLibrarySection: Hashable {
-    case installed, bundledReference, versioned
+    case installed, bundledReference, versioned, personal
 }
 
 package struct SkillsSettingsView: View {
     @EnvironmentObject package var appState: AppState
     @State private var searchQuery = ""
     @State private var skills: [SkillEntry] = []
-    @State private var librarySection = SkillsLibrarySection.installed
+    @State private var librarySection = SkillsLibrarySection.versioned
+    private let libraryFixture: (browser: SkillCatalogIndexBrowser, view: SkillCatalogIndexFixture)?
+
+    package init() { libraryFixture = nil }
+
+    /// - Input: synthetic database browser and native observation.
+    /// - Output: the same default section selection without installed-resource access.
+    /// - What: fixtures substitute only the data source of the chosen local view.
+    /// - Dependencies: existing offscreen indexed browser fixture.
+    init(browser: SkillCatalogIndexBrowser, fixture: SkillCatalogIndexFixture) {
+        precondition(TestRunDetector.isRunningTests)
+        libraryFixture = (browser, fixture)
+    }
 
     private var filtered: [SkillEntry] {
         AgentResourcesLoader.filterSkills(skills, query: searchQuery)
     }
 
+    /// - Input: a fixed Skills header translation key.
+    /// - Output: ordinary localized label or the isolated fixture's explicit language.
+    /// - What: only an offscreen fixture skips global localization preferences.
+    /// - Dependencies: existing translation map and the optional fixture.
+    private func headerLabel(_ key: AppLocalizationKey) -> String {
+        if let fixture = libraryFixture?.view { return AppLocalization.string(key, language: fixture.language) }
+        return L.t(key)
+    }
+
     package var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            Text(L.t(AppLocalizationKey.locSkills))
+            Text(headerLabel(.locSkills))
                 .interfaceFont(size: 24, weight: .bold)
-                .foregroundColor(Color.mimo.textPrimary)
+                .foregroundColor(libraryFixture?.view.palette.textPrimary ?? Color.mimo.textPrimary)
 
-            let libraryLabels = VersionedSkillLibraryLabels.localized(LocalizationRuntime.currentLanguage)
-            Picker(L.t(.locSkills), selection: $librarySection) {
+            let language = libraryFixture?.view.language ?? LocalizationRuntime.currentLanguage
+            let libraryLabels = VersionedSkillLibraryLabels.localized(language)
+            Picker(headerLabel(.locSkills), selection: $librarySection) {
                 Text(verbatim: libraryLabels.installed).tag(SkillsLibrarySection.installed)
-                Text(L.t(.locSkillCatalogReferenceOnly)).tag(SkillsLibrarySection.bundledReference)
+                Text(headerLabel(.locSkillCatalogReferenceOnly)).tag(SkillsLibrarySection.bundledReference)
                 Text(verbatim: libraryLabels.library).tag(SkillsLibrarySection.versioned)
+                Text(verbatim: PersonalSkillNotesLabels.localized(language).title)
+                    .tag(SkillsLibrarySection.personal)
             }
             .pickerStyle(.menu)
             .labelsHidden()
@@ -33,14 +57,21 @@ package struct SkillsSettingsView: View {
             if librarySection == .versioned {
                 // Only this explicitly opened local library provisions the
                 // approved pinned manual seed. It does not use the active registry.
-                VersionedSkillLibraryView(database: appState.databaseBridge.db,
-                                          provisioner: appState.environment.skillLibraryProvisioner)
+                if let libraryFixture {
+                    VersionedSkillLibraryView(browser: libraryFixture.browser, fixture: libraryFixture.view)
+                } else {
+                    VersionedSkillLibraryView(database: appState.databaseBridge.db,
+                                              provisioner: appState.environment.skillLibraryProvisioner)
+                        .id(ObjectIdentifier(appState.databaseBridge.db))
+                }
+            } else if librarySection == .personal {
+                PersonalSkillNotesView(database: appState.databaseBridge.db, language: LocalizationRuntime.currentLanguage)
                     .id(ObjectIdentifier(appState.databaseBridge.db))
             } else if librarySection == .bundledReference {
                 // Original bundled reference source, including all historical
                 // catalogue cards and annotations, unchanged and separately readable.
                 SkillCatalogReferenceView()
-            } else {
+            } else if libraryFixture == nil {
                 VStack(alignment: .leading, spacing: 24) {
                     Text(L.t(AppLocalizationKey.locBrowseTheLibraryAndInstallSkillsOneClickManageL))
                         .interfaceFont(size: 14)
