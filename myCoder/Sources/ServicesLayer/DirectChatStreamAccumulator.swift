@@ -16,6 +16,8 @@ package struct DirectChatStreamAccumulator: Sendable {
     package private(set) var reasoning = ""
     package private(set) var usage: UsageCapture?
     private var usageWire: ProviderUsage?
+    // Last exact report of this physical attempt; never aggregate with quota values.
+    private(set) var ordinaryDiagnosticUsage = OrdinaryAttemptDiagnostics.Usage(promptTokens: nil, completionTokens: nil)
     private var usageModel: String?
     package private(set) var sawDataLine = false
     /// Concatenated non-SSE lines. Some providers ignore `stream: true` and
@@ -96,6 +98,8 @@ package struct DirectChatStreamAccumulator: Sendable {
         var terminalInThisFrame = false
         if let error = chunk.error {
             reportedProviderError = error
+        } else if let report = chunk.usage {
+            ordinaryDiagnosticUsage = report.ordinaryAttemptUsage
         }
         if let choice = chunk.choices.first {
             if let reason = choice.finishReason, !reason.isEmpty {

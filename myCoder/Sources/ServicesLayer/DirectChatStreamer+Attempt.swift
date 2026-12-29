@@ -18,6 +18,8 @@ struct StreamAttemptInput {
     let onDispatchStarted: (@Sendable () -> Void)?
     var usageRecorder: DirectAttemptUsageRecorder?
     var diagnostics: StreamDiagnostics.Sink = .live
+    var diagnosticFacts: OrdinaryAttemptDiagnostics.RequestFacts?
+    var diagnosticDispatchReason: OrdinaryAttemptDiagnostics.DispatchReason?
 }
 
 /// Настройки сторожа тишины одного запроса (книга, п. 1.3): порог карточки,
@@ -118,36 +120,55 @@ extension DirectChatStreamer {
         onUpdate: @escaping @MainActor (DirectChatStreamUpdate) -> Void
     ) async throws {
         try await DirectRequestDispatch.check(input.authorizeDispatch)
+        let attemptID = UUID()
         input.onDispatchStarted?()
         let startedAt = input.usageRecorder.map { _ in Date() }
         var readCompletedNormally = false
+        var observedStatus: Int?
+        var observedFailure: OrdinaryAttemptDiagnostics.Failure?
         defer {
             if let recorder = input.usageRecorder, let startedAt {
-                recorder.finishStream(startedAt: startedAt, box: box, readCompletedNormally: readCompletedNormally)
+                recorder.finishStream(startedAt: startedAt, box: box,
+                                      readCompletedNormally: readCompletedNormally, id: attemptID)
+            }
+            if let facts = input.diagnosticFacts {
+                let receipt = DirectAttemptDiagnosticTelemetry.stream(
+                    box: box, status: observedStatus, failure: observedFailure,
+                    readCompleted: readCompletedNormally, cancelled: Task.isCancelled)
+                DirectAttemptDiagnosticTelemetry.log(receipt, facts: facts, id: attemptID, transport: .stream,
+                    dispatchReason: input.diagnosticDispatchReason, sink: input.diagnostics)
             }
         }
-        let (bytes, response) = try await input.session.bytes(for: input.request)
-        guard let http = response as? HTTPURLResponse else {
-            throw DirectChatError.transport("No response from \(input.request.url?.absoluteString ?? "")")
-        }
-        box.markResponded(task: bytes.task)
-        guard (200..<300).contains(http.statusCode) else {
-            var errorData = Data()
-            for try await byte in bytes {
-                errorData.append(byte)
+        do {
+            let (bytes, response) = try await input.session.bytes(for: input.request)
+            guard let http = response as? HTTPURLResponse else {
+                throw DirectChatError.transport("No response from \(input.request.url?.absoluteString ?? "")")
             }
-            var text = String(data: errorData, encoding: .utf8) ?? ""
-            // Ротация моделей читает, когда кончится лимит (Retry-After и т.п.).
-            let headers = http.allHeaderFields.reduce(into: [String: String]()) { $0["\($1.key)"] = "\($1.value)" }
-            if let reset = ModelRotationLogic.retryAfterHeader(headers) {
-                text += "\n\(ModelRotationLogic.retryAfterMarker) \(reset)]"
+            observedStatus = http.statusCode
+            box.markResponded(task: bytes.task)
+            guard (200..<300).contains(http.statusCode) else {
+                var errorData = Data()
+                for try await byte in bytes {
+                    errorData.append(byte)
+                }
+                var text = String(data: errorData, encoding: .utf8) ?? ""
+                observedFailure = .http(status: http.statusCode, body: text)
+                // Ротация моделей читает, когда кончится лимит (Retry-After и т.п.).
+                let headers = http.allHeaderFields.reduce(into: [String: String]()) { $0["\($1.key)"] = "\($1.value)" }
+                if let reset = ModelRotationLogic.retryAfterHeader(headers) {
+                    text += "\n\(ModelRotationLogic.retryAfterMarker) \(reset)]"
+                }
+                box.recordHTTPFailure(StreamHTTPFailure(status: http.statusCode, body: text,
+                                                         diagnosticFailure: observedFailure))
+                readCompletedNormally = true
+                return
             }
-            box.recordHTTPFailure(StreamHTTPFailure(status: http.statusCode, body: text))
+            try await readStream(bytes: bytes, box: box, input: input, onUpdate: onUpdate)
             readCompletedNormally = true
-            return
+        } catch {
+            observedFailure = DirectAttemptDiagnosticTelemetry.failure(for: error)
+            throw error
         }
-        try await readStream(bytes: bytes, box: box, input: input, onUpdate: onUpdate)
-        readCompletedNormally = true
     }
 
     /// Читает SSE-строки одного сетевого запроса и складывает их в `box`.

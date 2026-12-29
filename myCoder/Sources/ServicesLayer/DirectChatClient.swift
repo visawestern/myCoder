@@ -270,6 +270,8 @@ package enum DirectChatClient {
                     maxWaitSeconds: Int = 60,
                     authorizeDispatch: DirectRequestDispatch.Authorization? = nil,
                     usageRecorder: DirectAttemptUsageRecorder? = nil,
+                    diagnostics: StreamDiagnostics.Sink = .live,
+                    diagnosticDispatchReason: OrdinaryAttemptDiagnostics.DispatchReason? = nil,
                     onDispatchStarted: (@Sendable () -> Void)? = nil) async throws -> DirectChatResult {
         try await DirectRequestDispatch.check(authorizeDispatch)
         let url = DirectRequestDispatch.completionURL(baseURL)
@@ -298,21 +300,38 @@ package enum DirectChatClient {
 
         var headers = ["Content-Type": "application/json"]
         if let key = effectiveKey, !key.isEmpty { headers["Authorization"] = "Bearer \(key)" }
-        let data = try requestBody(model: model, messages: messages, parameters: parameters, tools: tools).encoded()
-        if StreamDiagnostics.isEnabled {
-            StreamDiagnostics.log(StreamDiagnostics.directRequestMetadata(bodyBytes: data.count))
+        let body = requestBody(model: model, messages: messages, parameters: parameters, tools: tools)
+        let data = try body.encoded()
+        let requestFacts: OrdinaryAttemptDiagnostics.RequestFacts?
+        if diagnostics.isEnabled() {
+            requestFacts = .init(body: body, encodedBytes: data.count)
+            diagnostics.log(StreamDiagnostics.directRequestMetadata(bodyBytes: data.count))
+        } else {
+            requestFacts = nil
         }
         try await DirectRequestDispatch.check(authorizeDispatch)
+        let attemptID = UUID()
         onDispatchStarted?()
         let startedAt = usageRecorder.map { _ in Date() }
         var responseBody: String?
+        var diagnosticResponse: DirectAttemptDiagnosticTelemetry.Observation?
         defer {
             if let usageRecorder, let startedAt {
-                usageRecorder.finishCompletion(startedAt: startedAt, responseBody: responseBody)
+                usageRecorder.finishCompletion(startedAt: startedAt, responseBody: responseBody, id: attemptID)
+            }
+            if let facts = requestFacts {
+                // The old completion transport exposes only nil on transport failure, not an error code.
+                let receipt = diagnosticResponse ?? DirectAttemptDiagnosticTelemetry.completion(
+                    status: nil, data: nil, cancelled: Task.isCancelled)
+                DirectAttemptDiagnosticTelemetry.log(receipt, facts: facts, id: attemptID, transport: .completion,
+                    dispatchReason: diagnosticDispatchReason, sink: diagnostics)
             }
         }
         guard let (status, respData) = await transport.post(url: url, headers: headers, body: data) else {
             throw DirectChatError.transport("No response from \(url)")
+        }
+        if requestFacts != nil {
+            diagnosticResponse = DirectAttemptDiagnosticTelemetry.completion(status: status, data: respData)
         }
         guard (200..<300).contains(status) else {
             let text = String(data: respData, encoding: .utf8) ?? ""

@@ -139,7 +139,8 @@ struct DirectTransportAttempt {
                   status == 501 || ModelRotationLogic.classify(error) == .broken else { throw error }
             // Провайдер не умеет SSE: один обычный completion тем же телом.
             continuation.yield(.console("SSE failed HTTP \(status) → completion fallback"))
-            let completion: (Bool) async throws -> DirectChatResult = { [self] textOnly in
+            let completion: (Bool, OrdinaryAttemptDiagnostics.DispatchReason) async throws -> DirectChatResult = {
+                [self] textOnly, dispatchReason in
                 try await DirectChatClient.send(
                     baseURL: baseURL,
                     apiKey: apiKey,
@@ -153,18 +154,18 @@ struct DirectTransportAttempt {
                     onQuotaWait: { message in continuation.yield(.notice(message)) },
                     authorizeDispatch: authorizeDispatch,
                     usageRecorder: usageRecorder,
-                    onDispatchStarted: onDispatchStarted)
+                    diagnosticDispatchReason: dispatchReason, onDispatchStarted: onDispatchStarted)
             }
             var textOnly = rejectedTools.withLock { $0 }
             let fallback: DirectChatResult
             do {
-                fallback = try await completion(textOnly)
+                fallback = try await completion(textOnly, .completionFallback)
             } catch let refusal as DirectChatError {
                 guard !textOnly, request.tools != nil, case .http(400, _) = refusal,
                       ModelRotationLogic.classify(refusal) == .broken else { throw refusal }
                 textOnly = true
                 continuation.yield(.notice(L.t("Provider rejected native tools (HTTP 400): falling back to text tool emulation")))
-                fallback = try await completion(true)
+                fallback = try await completion(true, .nativeToolsFallback)
             }
             try Task.checkCancellation()
             continuation.yield(.text(fallback.content))

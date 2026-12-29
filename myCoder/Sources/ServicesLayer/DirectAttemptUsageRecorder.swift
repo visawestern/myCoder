@@ -48,7 +48,7 @@ package final class DirectAttemptUsageRecorder: Sendable {
     /// - What: never merge usage from reconnects, tool calls or provider switches.
     /// - Dependencies: Mutex, RecordedAPIAttempt.
     func finish(_ kind: RecordedAPIAttempt.Kind, startedAt: Date, outcome: RecordedAPIAttempt.Outcome,
-                reports: [RecordedAPIAttempt.Report], finishedAt: Date = Date()) {
+                reports: [RecordedAPIAttempt.Report], finishedAt: Date = Date(), id: UUID = UUID()) {
         attempts.withLock { entries in
             let previous = entries.last?.ordinal ?? 0
             // Check before addition, including a restored boundary ordinal.
@@ -56,7 +56,7 @@ package final class DirectAttemptUsageRecorder: Sendable {
             let ordinal = previous + 1
             if entries.count == RecordedAPIAttempt.historyLimit { entries.removeFirst() }
             entries.append(.init(ordinal: ordinal, kind: kind, startedAt: startedAt, finishedAt: finishedAt,
-                                 outcome: outcome, reports: reports))
+                                 outcome: outcome, reports: reports, id: id))
         }
     }
 
@@ -80,11 +80,11 @@ package final class DirectAttemptUsageRecorder: Sendable {
     ///   stream ended early. A thrown read cannot certify a terminal response,
     ///   and a provider error frame cannot supply a report.
     /// - Dependencies: StreamAttemptBox and the existing wire parser.
-    func finishStream(startedAt: Date, box: StreamAttemptBox, readCompletedNormally: Bool = true) {
+    func finishStream(startedAt: Date, box: StreamAttemptBox, readCompletedNormally: Bool = true, id: UUID = UUID()) {
         let frames = box.usageFrames
         if readCompletedNormally, !Task.isCancelled, !box.reconnectRequested,
            let body = frames.plain, !body.isEmpty, box.httpFailure == nil {
-            finishCompletion(startedAt: startedAt, responseBody: body)
+            finishCompletion(startedAt: startedAt, responseBody: body, id: id)
             return
         }
         let outcome: RecordedAPIAttempt.Outcome
@@ -100,14 +100,14 @@ package final class DirectAttemptUsageRecorder: Sendable {
             outcome = .interrupted
         }
         let reports = frames.events.compactMap { RecordedAPIAttempt.Report(event: $0.payload, eventNumber: $0.number) }
-        finish(.stream, startedAt: startedAt, outcome: outcome, reports: reports)
+        finish(.stream, startedAt: startedAt, outcome: outcome, reports: reports, id: id)
     }
 
     /// - Input: single non-streamed body or nil on HTTP/transport failure.
     /// - Output: one local observation independent of earlier failed SSE sends.
     /// - What: expose only explicit usage from a successful JSON response.
     /// - Dependencies: ChatCompletionChunk and strict report validation.
-    func finishCompletion(startedAt: Date, responseBody: String?) {
+    func finishCompletion(startedAt: Date, responseBody: String?, id: UUID = UUID()) {
         let outcome: RecordedAPIAttempt.Outcome
         var reports: [RecordedAPIAttempt.Report] = []
         if Task.isCancelled {
@@ -123,6 +123,6 @@ package final class DirectAttemptUsageRecorder: Sendable {
         } else {
             outcome = .failed
         }
-        finish(.completion, startedAt: startedAt, outcome: outcome, reports: reports)
+        finish(.completion, startedAt: startedAt, outcome: outcome, reports: reports, id: id)
     }
 }

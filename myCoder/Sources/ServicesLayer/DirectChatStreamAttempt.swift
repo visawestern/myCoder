@@ -13,6 +13,8 @@ package enum StreamInterruption: Error {
 package struct StreamHTTPFailure: Sendable {
     package let status: Int
     package let body: String
+    /// Safe evidence captured before the Retry-After marker is added to body.
+    var diagnosticFailure: OrdinaryAttemptDiagnostics.Failure? = nil
 }
 
 /// Общее состояние читателя SSE и сторожевых часов тишины одного запроса.
@@ -191,6 +193,17 @@ package final class StreamAttemptBox: Sendable {
             let stream = state.accumulator
             guard stream.sawDataLine else { return (stream.rawText, []) }
             return (nil, stream.usageEventIndexes.map { ($0 + 1, stream.rawEvents[$0]) })
+        }
+    }
+
+    /// - Input: no parameters.
+    /// - Output: last exact usage report and plain JSON only when no SSE was seen.
+    /// - What: supplies physical-attempt telemetry without reusing UsageCapture estimates.
+    /// - Dependencies: Mutex, DirectChatStreamAccumulator.
+    var ordinaryDiagnosticEvidence: (usage: OrdinaryAttemptDiagnostics.Usage, plain: String?) {
+        state.withLock { state in
+            let stream = state.accumulator
+            return (stream.ordinaryDiagnosticUsage, stream.sawDataLine ? nil : stream.rawText)
         }
     }
 

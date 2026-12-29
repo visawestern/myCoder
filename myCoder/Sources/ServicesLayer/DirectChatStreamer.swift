@@ -5,99 +5,6 @@ import MyCoderStorage
 import FoundationNetworking
 #endif
 
-/// Диагностика потока (метаданные SSE, обновления, итерации агента).
-/// Файловые записи Direct о запросах и строках потока не содержат адресов,
-/// заголовков или тел; просмотр сырого ответа в интерфейсе не меняется.
-/// Включается в настройках (General) или переменной окружения
-/// `MYCODER_LOG_SSE=1` для отладки без UI; пишет в
-/// `~/.mycoder/logs/diagnostics/` через общий `LogFile` с ротацией и
-/// маскированием секретов (книга, п. 5.3).
-package enum StreamDiagnostics {
-    /// One per-stream sink; constructing the live default does not read settings.
-    package struct Sink: Sendable {
-        package let isEnabled: @Sendable () -> Bool
-        package let log: @Sendable (String) -> Void
-
-        /// - Input: diagnostic enable and write functions.
-        /// - Output: a sink used only to report stream diagnostics.
-        /// - What: keeps the same live diagnostic path or an isolated test recorder.
-        /// - Dependencies: none.
-        package init(isEnabled: @escaping @Sendable () -> Bool,
-                     log: @escaping @Sendable (String) -> Void) {
-            self.isEnabled = isEnabled
-            self.log = log
-        }
-
-        package static let live = Sink(isEnabled: { StreamDiagnostics.isEnabled },
-                                       log: { StreamDiagnostics.log($0) })
-    }
-    /// Канал диагностики: отдельные файлы для стрима и агентского цикла.
-    package enum Channel: String {
-        case sse
-        case agent
-
-        package var fileName: String { "\(rawValue).log" }
-    }
-
-    /// - Input: дом настроек и окружение процесса (в тестах подменяется).
-    /// - Output: true, если диагностика включена.
-    /// - What: env-переменная главнее; иначе — настройка приложения.
-    /// - Dependencies: `AppSettings.load(from:)`.
-    package static func diagnosticsEnabled(
-        defaults: UserDefaults = .standard,
-        environment: [String: String] = ProcessInfo.processInfo.environment
-    ) -> Bool {
-        if environment["MYCODER_LOG_SSE"] == "1" {
-            return true
-        }
-        return AppSettings.load(from: defaults).diagnosticsEnabled
-    }
-
-    /// Совместимость с прежними call-site: включена ли диагностика сейчас.
-    package static var isEnabled: Bool { diagnosticsEnabled() }
-
-    /// - Input: byte count of the encoded request body.
-    /// - Output: POST method and count, with no URL, headers or body text.
-    /// - What: builds the metadata-only Direct request file trace.
-    /// - Dependencies: none.
-    package static func directRequestMetadata(bodyBytes: Int) -> String {
-        "[REQ] POST bodyBytes=\(bodyBytes)"
-    }
-
-    /// - Input: UTF-8 byte count of one received stream line.
-    /// - Output: SSE line count without response content.
-    /// - What: builds the file trace without changing the line passed to the decoder.
-    /// - Dependencies: none.
-    package static func directStreamLineMetadata(bytes: Int) -> String {
-        "[SSE] lineBytes=\(bytes)"
-    }
-
-    /// - Input: строка, канал, домашняя папка и дом настроек (для тестов).
-    /// - Output: нет.
-    /// - What: дописывает строку через `LogFile`, только когда диагностика
-    ///   включена; ротация и маскирование секретов достаются от `LogFile`.
-    /// - Dependencies: `diagnosticsEnabled`, `diagnosticURL`, `LogFile`.
-    package static func log(_ line: String,
-                            channel: Channel = .sse,
-                            homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
-                            defaults: UserDefaults = .standard,
-                            environment: [String: String] = ProcessInfo.processInfo.environment) {
-        guard diagnosticsEnabled(defaults: defaults, environment: environment) else { return }
-        LogFile.append(line + "\n", to: diagnosticURL(channel: channel, homeDirectory: homeDirectory))
-    }
-
-    /// - Input: канал и домашняя папка.
-    /// - Output: URL файла диагностики.
-    /// - What: `~/.mycoder/logs/diagnostics/<канал>.log`.
-    /// - Dependencies: `MyCoderPaths.appDir`.
-    package static func diagnosticURL(channel: Channel,
-                                      homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
-        MyCoderPaths.appDir(homeDirectory: homeDirectory)
-            .appendingPathComponent("logs/diagnostics", isDirectory: true)
-            .appendingPathComponent(channel.fileName)
-    }
-}
-
 /// One visible slice of a streaming completion.
 package struct DirectChatStreamUpdate: Equatable {
     package let content: String
@@ -245,6 +152,7 @@ package enum DirectChatStreamer {
         var continuationCount = 0
         var reconnectCount = 0
         var continuationFailures = 0
+        var nextDispatchReason: OrdinaryAttemptDiagnostics.DispatchReason?
         // После частичного ответа (продолжение по лимиту или переподключение
         // после обрыва) повторяем только недостающую часть, на месте: иначе
         // внешний повтор начал бы ответ заново. Ошибки квоты и авторизации
@@ -255,7 +163,7 @@ package enum DirectChatStreamer {
         ///   retry с джиттером; повторы бесконечны, прерывает только «Стоп».
         /// - Dependencies: `ModelRotationLogic`, `RequestRetryPolicy`,
         ///   `continuationCount`, `reconnectCount`.
-        func retryContinuation(_ error: Error) async throws {
+        func retryContinuation(_ error: Error, observedFailure: OrdinaryAttemptDiagnostics.Failure) async throws {
             try Task.checkCancellation()
             guard continuationCount > 0 || reconnectCount > 0,
                   ModelRotationLogic.classify(error) == .transient else {
@@ -270,6 +178,7 @@ package enum DirectChatStreamer {
             try await RequestRetryPolicy.wait(notice, retryNow: retryNow, sleep: retrySleep) { tick in
                 await MainActor.run { onNotice?(tick.text) }
             }
+            nextDispatchReason = .retry(observedFailure.cause)
         }
         /// База для продолжений: исходные сообщения или урезанная история.
         var baseMessages = messages
@@ -290,15 +199,16 @@ package enum DirectChatStreamer {
             if let key = effectiveKey, !key.isEmpty {
                 request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
             }
-            request.httpBody = try DirectChatClient.requestBody(
-                model: model,
-                messages: currentMessages,
-                parameters: activeParameters,
-                stream: true,
-                tools: activeTools
-            ).encoded()
+            let body = DirectChatClient.requestBody(
+                model: model, messages: currentMessages, parameters: activeParameters, stream: true, tools: activeTools)
+            let data = try body.encoded()
+            request.httpBody = data
+            let requestFacts: OrdinaryAttemptDiagnostics.RequestFacts?
             if diagnostics.isEnabled() {
-                diagnostics.log(StreamDiagnostics.directRequestMetadata(bodyBytes: request.httpBody?.count ?? 0))
+                requestFacts = .init(body: body, encodedBytes: data.count)
+                diagnostics.log(StreamDiagnostics.directRequestMetadata(bodyBytes: data.count))
+            } else {
+                requestFacts = nil
             }
 
             // Один сетевой запрос (п. 1.3): чтение и сторож тишины идут
@@ -314,11 +224,14 @@ package enum DirectChatStreamer {
                 baseContent: combinedContent, baseReasoning: combinedReasoning,
                 baseUsage: combinedUsage, updateInterval: updateInterval,
                 authorizeDispatch: authorizeDispatch, onDispatchStarted: onDispatchStarted,
-                usageRecorder: usageRecorder, diagnostics: diagnostics)
+                usageRecorder: usageRecorder, diagnostics: diagnostics, diagnosticFacts: requestFacts,
+                diagnosticDispatchReason: nextDispatchReason)
+            nextDispatchReason = nil
             let watch = StreamSilenceWatch(
                 minutes: silenceMinutes, clock: silenceClock, reconnectSignal: reconnectSignal,
                 onSilence: onSilence, onSilenceCard: onSilenceCard, diagnostics: diagnostics)
             let readCompletedNormally: Bool
+            var disconnectCause: OrdinaryAttemptDiagnostics.RetryCause = .unexpectedEOF
             do {
                 try await runWatchedAttempt(input, box: box, watch: watch, onConsole: onConsole, onUpdate: onUpdate)
                 readCompletedNormally = true
@@ -327,13 +240,15 @@ package enum DirectChatStreamer {
                 // политике п. 1.2, а после частичного ответа — на месте.
                 await MainActor.run { onSilence?(nil) }
                 if let proxy { ModelProxyRotation.shared.markFailed(proxy) }
-                try await retryContinuation(error)
+                try await retryContinuation(error, observedFailure: .urlSession(code: error.code.rawValue))
                 continue
             } catch {
                 await MainActor.run { onSilence?(nil) }
                 let interrupted = box.reconnectRequested
                     || (!Task.isCancelled && (error is URLError || error is StreamInterruption))
                 guard interrupted else { throw error }
+                disconnectCause = box.reconnectRequested ? .reconnectRequested
+                    : DirectAttemptDiagnosticTelemetry.failure(for: error).cause
                 readCompletedNormally = false
             }
             await MainActor.run { onSilence?(nil) }
@@ -359,6 +274,7 @@ package enum DirectChatStreamer {
                     baseMessages = TransportToolCalls.textHistory(baseMessages)
                     currentMessages = TransportToolCalls.textHistory(currentMessages)
                     onToolsRejected?()
+                    nextDispatchReason = .nativeToolsFallback
                     let note = L.t("Provider rejected native tools (HTTP 400): falling back to text tool emulation")
                     diagnostics.log("[TOOLS] " + note)
                     await MainActor.run { onNotice?(note) }
@@ -369,6 +285,7 @@ package enum DirectChatStreamer {
                 if oversized {
                     if let reduced = ModelRotationLogic.reducedMaxTokens(activeParameters) {
                         activeParameters = reduced
+                        nextDispatchReason = .outputLimitAdjusted
                         let note = L.t("Request too big for the provider: retrying with max output tokens %@",
                                        String(reduced.maxTokens ?? 0))
                         diagnostics.log("[REQUEST] " + note)
@@ -380,6 +297,7 @@ package enum DirectChatStreamer {
                        let trimmed = ContextOverflowTrimLogic.trim(currentMessages, keepLast: keptNow / 2) {
                         baseMessages = trimmed
                         currentMessages = trimmed
+                        nextDispatchReason = .legacyHistoryTrim
                         let note = L.t("Context is too large: trimmed earlier history and retrying")
                         diagnostics.log("[REQUEST] " + note)
                         await MainActor.run { onNotice?(note) }
@@ -389,12 +307,14 @@ package enum DirectChatStreamer {
                     // нельзя сократить, задаём лимит только для этого запроса.
                     if activeParameters.maxTokens == nil {
                         activeParameters.maxTokens = 4096
+                        nextDispatchReason = .outputLimitAdjusted
                         let note = L.t("Request too big for the provider: retrying with max output tokens %@", "4096")
                         await MainActor.run { onNotice?(note) }
                         continue
                     }
                 }
-                try await retryContinuation(DirectChatError.http(status: failure.status, body: text))
+                try await retryContinuation(DirectChatError.http(status: failure.status, body: text),
+                    observedFailure: failure.diagnosticFailure ?? .http(status: failure.status, body: nil))
                 continue
             }
 
@@ -418,9 +338,11 @@ package enum DirectChatStreamer {
                 // The provider reported an error inside the stream: surface its
                 // text (retryable like a gateway failure) instead of "empty".
                 if let streamError = box.streamError {
-                    try await retryContinuation(DirectChatError.http(status: 503, body: streamError))
+                    try await retryContinuation(DirectChatError.http(status: 503, body: streamError),
+                                                observedFailure: .providerError)
                 } else {
-                    try await retryContinuation(box.sawDataLine ? DirectChatError.emptyResponse : .decode)
+                    try await retryContinuation(box.sawDataLine ? DirectChatError.emptyResponse : .decode,
+                        observedFailure: box.sawDataLine ? .emptyResponse : .decodeFailed)
                 }
                 continue
             }
@@ -472,6 +394,7 @@ package enum DirectChatStreamer {
                     currentMessages = combinedContent.isEmpty ? baseMessages
                         : StreamContinuationLogic.continuationMessages(baseMessages, assistantPartial: combinedContent)
                 }
+                nextDispatchReason = .retry(box.reconnectRequested ? .reconnectRequested : disconnectCause)
                 if box.reconnectRequested {
                     let notice = L.t("Reconnecting to the provider now (requested)")
                     diagnostics.log("[RECONNECT] " + notice)
@@ -525,6 +448,7 @@ package enum DirectChatStreamer {
                 await MainActor.run { onNotice?(notice) }
                 currentMessages = StreamContinuationLogic.continuationMessages(
                     baseMessages, assistantPartial: combinedContent)
+                nextDispatchReason = .reportedOutputLimitTail
                 continue
             }
 

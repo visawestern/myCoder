@@ -51,8 +51,9 @@ package struct RecordedAPIAttempt: Codable, Hashable, Identifiable, Sendable {
     /// - Output: bounded evidence with a new local identity.
     /// - What: retain a short tail without assuming a provider emitted one final total.
     /// - Dependencies: Date, UUID and Report.
-    package init(ordinal: Int, kind: Kind, startedAt: Date, finishedAt: Date, outcome: Outcome, reports: [Report]) {
-        id = UUID()
+    package init(ordinal: Int, kind: Kind, startedAt: Date, finishedAt: Date, outcome: Outcome, reports: [Report],
+                 id: UUID = UUID()) {
+        self.id = id
         self.ordinal = ordinal
         self.kind = kind
         self.startedAt = startedAt

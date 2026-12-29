@@ -202,6 +202,8 @@ package struct ProviderUsage: Equatable, Sendable {
     /// Exact facts from this frame; the optional diagnostic is never filled by
     /// retainingOmitted, or used for quota, retry, routing or billing estimates.
     package let recordedCacheUsage: ProviderCacheUsageEvidence
+    /// Independent exact fields from this event, never retained or estimated for diagnostics.
+    package let ordinaryAttemptUsage: OrdinaryAttemptDiagnostics.Usage
     package var extra: [String: JSONValue]
 
     private static let knownKeys: Set<String> = [
@@ -219,6 +221,7 @@ package struct ProviderUsage: Equatable, Sendable {
         costUSD = object["cost_usd"]?.doubleValue ?? object["cost"]?.doubleValue
         providerID = object["provider_id"]?.stringValue
         recordedCacheUsage = ProviderCacheUsageEvidence(usage: object)
+        ordinaryAttemptUsage = OrdinaryAttemptDiagnostics.Usage(wireUsage: object)
         extra = JSONValue.unknownFields(of: object, known: Self.knownKeys)
     }
 

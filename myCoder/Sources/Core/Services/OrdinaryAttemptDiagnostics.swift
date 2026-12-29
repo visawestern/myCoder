@@ -19,6 +19,9 @@ package enum OrdinaryAttemptDiagnostics {
         case transportOther = "transport_other"
         case emptyResponse = "empty_response"
         case decodeFailed = "decode_failed"
+        case unexpectedEOF = "unexpected_eof"
+        case reconnectRequested = "reconnect_requested"
+        case providerError = "provider_error"
         case other
     }
 
@@ -68,7 +71,35 @@ package enum OrdinaryAttemptDiagnostics {
         package static var emptyResponse: Self { .init(cause: .emptyResponse) }
         package static var decodeFailed: Self { .init(cause: .decodeFailed) }
         package static var cancelled: Self { .init(cause: .cancelled) }
+        package static var unexpectedEOF: Self { .init(cause: .unexpectedEOF) }
+        package static var reconnectRequested: Self { .init(cause: .reconnectRequested) }
+        package static var providerError: Self { .init(cause: .providerError) }
         package static var other: Self { .init(cause: .other) }
+    }
+
+    package enum Transport: String, Sendable { case stream, completion }
+
+    /// Trigger of an actual subsequent dispatch, only assigned by a host
+    /// branch that really proceeds to another request. Unknown outer rotation
+    /// provenance stays absent rather than being guessed from a prior failure.
+    package enum DispatchReason: Sendable, Equatable {
+        case retry(RetryCause)
+        case reportedOutputLimitTail
+        case nativeToolsFallback
+        case completionFallback
+        case outputLimitAdjusted
+        case legacyHistoryTrim
+
+        package var metadataValue: String {
+            switch self {
+            case .retry(let cause): return cause.rawValue
+            case .reportedOutputLimitTail: return "reported_output_limit_tail"
+            case .nativeToolsFallback: return "native_tools_fallback"
+            case .completionFallback: return "completion_fallback"
+            case .outputLimitAdjusted: return "output_limit_adjusted"
+            case .legacyHistoryTrim: return "legacy_history_trim"
+            }
+        }
     }
 
     /// Known provider/model metadata and local planning assumptions must be
@@ -101,6 +132,55 @@ package enum OrdinaryAttemptDiagnostics {
             self.promptTokens = OrdinaryAttemptDiagnostics.nonnegative(promptTokens)
             self.completionTokens = OrdinaryAttemptDiagnostics.nonnegative(completionTokens)
         }
+
+        /// - Input: raw typed usage object from one parsed response event.
+        /// - Output: only exact reported counts, including zero.
+        /// - What: never inherits omitted counts or uses the quota conversion of missing to zero.
+        /// - Dependencies: JSONValue, exactCount.
+        package init(wireUsage: [String: JSONValue]) {
+            self.init(promptTokens: OrdinaryAttemptDiagnostics.exactCount(wireUsage["prompt_tokens"]),
+                      completionTokens: OrdinaryAttemptDiagnostics.exactCount(wireUsage["completion_tokens"]))
+        }
+    }
+
+    /// Safe measurements from the very object serialized for this dispatch
+    /// and its actual encoded byte count. No body or text is retained.
+    package struct RequestFacts: Sendable, Equatable {
+        package let sentMaxOutputTokens: Int?
+        package let wireBodyBytes: Int
+        package let systemInstructionBytes: Int?
+
+        /// - Input: outgoing JSON object and byte count of its already encoded Data.
+        /// - Output: local counts with unknown system bytes for non-text system messages.
+        /// - What: counts exact UTF-8 system content, not prompt-token estimates or provider limits.
+        /// - Dependencies: JSONValue.
+        package init(body: JSONValue, encodedBytes: Int) {
+            if case .number? = body["max_tokens"] {
+                sentMaxOutputTokens = OrdinaryAttemptDiagnostics.positive(
+                    OrdinaryAttemptDiagnostics.exactCount(body["max_tokens"]))
+            } else {
+                sentMaxOutputTokens = nil
+            }
+            wireBodyBytes = encodedBytes
+            guard let messages = body["messages"]?.arrayValue else {
+                systemInstructionBytes = nil
+                return
+            }
+            var bytes = 0
+            for message in messages where message["role"]?.stringValue == "system" {
+                guard let content = message["content"]?.stringValue else {
+                    systemInstructionBytes = nil
+                    return
+                }
+                let (sum, overflow) = bytes.addingReportingOverflow(content.utf8.count)
+                guard !overflow else {
+                    systemInstructionBytes = nil
+                    return
+                }
+                bytes = sum
+            }
+            systemInstructionBytes = bytes
+        }
     }
 
     package struct Snapshot: Sendable {
@@ -108,6 +188,10 @@ package enum OrdinaryAttemptDiagnostics {
         package let providerFinish: StreamFinishDiagnostic?
         package let doneMarkerObserved: Bool
         package let failure: Failure?
+        package let localAttemptID: UUID?
+        package let transport: Transport?
+        package let dispatchReason: DispatchReason?
+        package let observedHTTPStatus: Int?
         /// The actual serialized max_tokens parameter, not the configured estimate.
         package let sentMaxOutputTokens: Int?
         package let contextLimit: Limit?
@@ -121,11 +205,17 @@ package enum OrdinaryAttemptDiagnostics {
                      failure: Failure? = nil, sentMaxOutputTokens: Int? = nil,
                      contextLimit: Limit? = nil, outputLimit: Limit? = nil,
                      usage: Usage = .init(promptTokens: nil, completionTokens: nil),
-                     wireBodyBytes: Int? = nil, systemInstructionBytes: Int? = nil) {
+                     wireBodyBytes: Int? = nil, systemInstructionBytes: Int? = nil,
+                     localAttemptID: UUID? = nil, transport: Transport? = nil,
+                     dispatchReason: DispatchReason? = nil, observedHTTPStatus: Int? = nil) {
             self.terminal = terminal
             providerFinish = StreamFinishDiagnostic(providerValue: providerFinishValue)
             self.doneMarkerObserved = doneMarkerObserved
             self.failure = failure
+            self.localAttemptID = localAttemptID
+            self.transport = transport
+            self.dispatchReason = dispatchReason
+            self.observedHTTPStatus = observedHTTPStatus.flatMap { (100...599).contains($0) ? $0 : nil }
             self.sentMaxOutputTokens = OrdinaryAttemptDiagnostics.positive(sentMaxOutputTokens)
             self.contextLimit = contextLimit
             self.outputLimit = outputLimit
@@ -149,12 +239,15 @@ package enum OrdinaryAttemptDiagnostics {
         /// separate presentation layer; no provider strings or model text.
         package var metadataLine: String {
             [
+                "attempt_id=" + (localAttemptID?.uuidString.lowercased() ?? "not_reported"),
+                "transport=" + (transport?.rawValue ?? "not_reported"),
+                "dispatch_reason=" + (dispatchReason?.metadataValue ?? "not_reported"),
                 "terminal=" + terminal.rawValue,
                 "finish_reason=" + (providerFinish?.rawValue ?? "not_reported"),
                 "done_marker=" + (doneMarkerObserved ? "observed" : "not_observed"),
                 "output_limit_reported=" + (outputLimitReported ? "yes" : "no"),
                 "retry_reason=" + (failure?.cause.rawValue ?? "not_reported"),
-                "http_status=" + OrdinaryAttemptDiagnostics.number(failure?.httpStatus),
+                "http_status=" + OrdinaryAttemptDiagnostics.number(observedHTTPStatus ?? failure?.httpStatus),
                 "sent_max_output_tokens=" + OrdinaryAttemptDiagnostics.number(sentMaxOutputTokens),
                 "context_limit=" + OrdinaryAttemptDiagnostics.limit(contextLimit),
                 "output_limit=" + OrdinaryAttemptDiagnostics.limit(outputLimit),
@@ -167,6 +260,18 @@ package enum OrdinaryAttemptDiagnostics {
     }
 
     private static let maximumExactInteger = 9_007_199_254_740_991
+
+    /// - Input: provider decimal integer or numeric JSON, never bool or fractional value.
+    /// - Output: exact nonnegative count in JSON's safe integer interval.
+    /// - What: retain an explicit zero, reject truncation and unavailable values.
+    /// - Dependencies: Int(exactly:), nonnegative.
+    private static func exactCount(_ value: JSONValue?) -> Int? {
+        switch value {
+        case .number(let number)?: return nonnegative(Int(exactly: number))
+        case .string(let text)?: return nonnegative(Int(text))
+        default: return nil
+        }
+    }
 
     /// - Input: one optional count from an already typed source.
     /// - Output: exact valid number or nil.
