@@ -92,7 +92,7 @@ package enum MessageEditLogic {
     ///
     /// `hasToolCalls` больше НЕ скрывает панель (живой дефект 2026-11-08:
     /// у ответа с действиями кнопок не было вовсе). Скрываем только пока
-    /// идёт стриминг или у сообщения нет ни текста, ни вложений.
+    /// идёт стриминг или у сообщения нет текста/вложений и это не прерванный ответ.
     /// - Input: `hasToolCalls` — Bool, `isStreaming` — Bool, `canEdit` — Bool, `displayText` — String, `hasAttachments` — Bool
     /// - Output: Bool
     /// - What: Панель кнопок под сообщением (копировать … сырой ответ).
@@ -102,11 +102,12 @@ package enum MessageEditLogic {
         isStreaming: Bool,
         canEdit: Bool,
         displayText: String,
-        hasAttachments: Bool = false
+        hasAttachments: Bool = false,
+        isInterruptedAssistant: Bool = false
     ) -> Bool {
         _ = hasToolCalls
         return !isStreaming
-            && (!displayText.isEmpty || hasAttachments)
+            && (!displayText.isEmpty || hasAttachments || isInterruptedAssistant)
             && (canEdit || !displayText.isEmpty)
     }
 }

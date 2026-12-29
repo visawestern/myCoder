@@ -99,18 +99,47 @@ package enum MessageResponseMergeLogic {
     }
 
     /// - Input: current assistant display parts and the new timeline.
-    /// - Output: replacement with the context report and retry notes preserved.
-    /// - What: keeps the report above the timeline and places missing retry
-    ///   notices before the last answer without restoring unrelated old parts.
-    /// - Dependencies: `preservingContextAssemblyParts`, `AssistantTurnPartsLogic.preservingRetryNotes`.
+    /// - Output: replacement with attempt-owned context, routing and retry metadata preserved.
+    /// - What: keeps the context report above the timeline, retry before its last answer,
+    ///   and the actual compiled context and route receipt across each live replacement.
+    /// - Dependencies: preservingContextAssemblyParts, preservingAttemptFooterParts, AssistantTurnPartsLogic.
     package static func mergedDisplayParts(
         existing: [MessagePartContent],
         into replacement: [MessagePartContent]
     ) -> [MessagePartContent] {
-        AssistantTurnPartsLogic.preservingRetryNotes(
+        let timeline = AssistantTurnPartsLogic.preservingRetryNotes(
             from: existing,
             into: preservingContextAssemblyParts(from: existing, into: replacement)
         )
+        return preservingAttemptFooterParts(from: existing, into: timeline)
+    }
+
+    /// - Input: current owned message parts and replacement timeline.
+    /// - Output: current timeline plus the missing attempt receipts, at most one of each kind.
+    /// - What: a live text or tool event must not erase the already recorded compiled context
+    ///   and route; explicit replacement receipts win, and no old model content is copied.
+    /// - Dependencies: MessagePartContent.
+    private static func preservingAttemptFooterParts(
+        from existing: [MessagePartContent], into replacement: [MessagePartContent]
+    ) -> [MessagePartContent] {
+        var parts = replacement
+        for part in existing {
+            switch part {
+            case .compiledContext:
+                if !parts.contains(where: {
+                    if case .compiledContext = $0 { return true }
+                    return false
+                }) { parts.append(part) }
+            case .routeInfo:
+                if !parts.contains(where: {
+                    if case .routeInfo = $0 { return true }
+                    return false
+                }) { parts.append(part) }
+            default:
+                break
+            }
+        }
+        return parts
     }
 
     /// Сохранить спойлер сборки контекста при перезаписи таймлайна.
@@ -167,6 +196,34 @@ package enum MessageResponseMergeLogic {
             }
         }
         return result
+    }
+
+    /// - Input: captured attempt text, reasoning/timeline, usage, raw receipts and failure note.
+    /// - Output: exact owned terminal partial row; caller publishes the failed phase after the write.
+    /// - What: retains observed model content, completed tool parts and a separate host notice for explicit retry.
+    /// - Dependencies: AssistantTurnPartsLogic, mergedDisplayParts, Message.finishInterrupted.
+    package static func finalizeInterruptedTransportReply(
+        _ message: inout Message, finalText: String, reasoning: String,
+        timeline: [MessagePartContent], usage: UsageCapture?, rawEvents: [String],
+        failureNotice: String, reasoningStartedAt: Date?, finishedAt: Date
+    ) {
+        let replacement = AssistantTurnPartsLogic.directStreamingParts(
+            timeline: timeline, reasoning: reasoning, answer: finalText)
+        var parts = mergedDisplayParts(existing: message.parts, into: replacement)
+        // Never insert the host's interruption reason into the answer itself.
+        let note = AssistantTurnPartsLogic.retryNotePrefix + " " + failureNotice
+        if !parts.contains(where: {
+            if case .orchestratorNote(let text) = $0 { return text == note }
+            return false
+        }) { parts.append(.orchestratorNote(note)) }
+        message.content = ToolProtocolStripping.visibleText(from: finalText)
+        message.reasoning = reasoning
+        message.reasoningStartedAt = reasoning.isEmpty ? nil : reasoningStartedAt
+        message.reasoningEndedAt = reasoning.isEmpty ? nil : finishedAt
+        message.usage = usage
+        message.rawResponses = rawEvents.isEmpty ? nil : rawEvents
+        message.parts = parts
+        message.finishInterrupted()
     }
 
     /// - Input: assistant snapshot, streaming sources and optional replacement parts.

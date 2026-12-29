@@ -250,12 +250,23 @@ package struct Message: Identifiable, Sendable {
 
     /// - Input: whether the new attempt has an active streaming presentation.
     /// - Output: a reused assistant row owned by a fresh attempt.
-    /// - What: a cancelled turn's durable interruption marker must not survive a retry.
-    /// - Dependencies: `setStreaming`.
+    /// - What: a cancelled turn's durable interruption marker and attempt-owned
+    ///   compiled context/route cannot carry into a new provider attempt.
+    /// - Dependencies: setStreaming, MessagePartContent.
     package mutating func beginRetry(isStreaming: Bool) {
         content = ""
         isFinished = false
         wasInterrupted = false
+        // Ordinary typed retry must archive the previous presentation before
+        // beginning the reused row. Generic retry cannot claim old receipts.
+        parts.removeAll { part in
+            switch part {
+            case .compiledContext, .routeInfo:
+                return true
+            default:
+                return false
+            }
+        }
         setStreaming(isStreaming)
     }
 

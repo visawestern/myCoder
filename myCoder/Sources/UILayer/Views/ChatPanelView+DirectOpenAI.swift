@@ -249,49 +249,71 @@ extension ChatPanelView {
         } catch {
             userTimeline?.beginDelivery()
             let cancelled = Task.isCancelled || error is CancellationError
-            let terminal: TurnPhase = cancelled ? .cancelled : .failed(reason: error.localizedDescription)
             await MainActor.run {
-                guard self.appState.environment.turnPhases.isActive(turn) else { return }
-                let closesTurn = finishesTurn || cancelled
-                if cancelled {
-                    // Keep the owner's partial reply and finish its pending tool
-                    // rows before notifying terminal observers of this attempt.
-                    let unfinished = engineState.startedCalls.keys.filter {
-                        !engineState.finishedCalls.contains($0)
-                    }
-                    for callID in unfinished {
-                        engineState.timelineParts = localToolParts(
-                            engineState.timelineParts,
-                            settingResult: ToolCallSkipReason.cancelled.text,
-                            callID: callID)
-                    }
-                    let buffer = self.currentAssistantTurn == turn ? self.streamingText : ""
-                    _ = self.commitOpenAIDirectReply(for: turn, terminal: .cancelled) { msg in
-                        usageRecorder?.commit(into: &msg, sessionID: turn.sessionID)
-                        if let reasoning = DirectChatClient.mergedReasoning(engineState.reasoningChunks) {
-                            msg.reasoning = reasoning
-                            msg.reasoningEndedAt = Date()
-                        }
-                        let parts = self.mergedDisplayParts(existing: msg.parts, into: engineState.timelineParts)
-                        MessageResponseMergeLogic.finalizeStoppedResponse(
-                            &msg, streamingText: buffer, finalText: engineState.finalText,
-                            placeholder: L.t(AppLocalizationKey.locGenerationStopped), replacementParts: parts)
-                    }
-                } else {
-                    _ = self.commitOpenAIDirectReply(for: turn, terminal: closesTurn ? terminal : nil) { msg in
-                        usageRecorder?.commit(into: &msg, sessionID: turn.sessionID)
-                        ProjectContinuationEvidence.recordTransportFailure(
-                            &msg, finalText: engineState.finalText, timeline: engineState.timelineParts,
-                            reasoning: DirectChatClient.mergedReasoning(engineState.reasoningChunks),
-                            reasoningStartedAt: engineState.reasoningStartedAt,
-                            hostFailure: "Local model error: \(error.localizedDescription)",
-                            reasoningOnlyPlaceholder: L.t(AppLocalizationKey.locGenerationStopped))
-                    }
-                }
-                if closesTurn { self.clearOpenAIDirectPresentation(for: turn) }
+                self.settleOpenAIDirectFailure(error, cancelled: cancelled, for: turn, finishesTurn: finishesTurn,
+                                               engineState: engineState, usageRecorder: usageRecorder)
             }
             if let userTimeline { await recordDirectTiming(userTimeline, sessionID: sendSessionID, completed: false) }
         }
+    }
+
+    /// - Input: actual engine failure and the original attempt, never a selected chat.
+    /// - Output: updates only the same owned partial/retry state.
+    /// - What: the production catch and installed-state fixture share this exact delivery path.
+    /// - Dependencies: MessageStore, DirectTurnEngineState, TurnPhaseCenter.
+    @MainActor
+    package func settleOpenAIDirectFailure(
+        _ error: Error, cancelled: Bool, for turn: TurnPhaseCenter.Turn, finishesTurn: Bool,
+        engineState: DirectTurnEngineState, usageRecorder: DirectAttemptUsageRecorder?
+    ) {
+        let terminal: TurnPhase = cancelled ? .cancelled : .failed(reason: error.localizedDescription)
+        guard self.appState.environment.turnPhases.isActive(turn) else { return }
+        let closesTurn = finishesTurn || cancelled
+        if cancelled {
+            // Keep the owner's partial reply and finish its pending tool
+            // rows before notifying terminal observers of this attempt.
+            let unfinished = engineState.startedCalls.keys.filter {
+                !engineState.finishedCalls.contains($0)
+            }
+            for callID in unfinished {
+                engineState.timelineParts = localToolParts(
+                    engineState.timelineParts,
+                    settingResult: ToolCallSkipReason.cancelled.text,
+                    callID: callID)
+            }
+            let buffer = self.currentAssistantTurn == turn ? self.streamingText : ""
+            _ = self.commitOpenAIDirectReply(for: turn, terminal: .cancelled) { msg in
+                usageRecorder?.commit(into: &msg, sessionID: turn.sessionID)
+                if let reasoning = DirectChatClient.mergedReasoning(engineState.reasoningChunks) {
+                    msg.reasoning = reasoning
+                    msg.reasoningEndedAt = Date()
+                }
+                let parts = self.mergedDisplayParts(existing: msg.parts, into: engineState.timelineParts)
+                MessageResponseMergeLogic.finalizeStoppedResponse(
+                    &msg, streamingText: buffer, finalText: engineState.finalText,
+                    placeholder: L.t(AppLocalizationKey.locGenerationStopped), replacementParts: parts)
+            }
+        } else if error is DirectStreamPartialReplyInterrupted {
+            _ = self.commitOpenAIDirectReply(for: turn, terminal: closesTurn ? terminal : nil) { msg in
+                usageRecorder?.commit(into: &msg, sessionID: turn.sessionID)
+                MessageResponseMergeLogic.finalizeInterruptedTransportReply(
+                    &msg, finalText: engineState.finalText, reasoning: engineState.reasoningChunks.joined(),
+                    timeline: engineState.timelineParts, usage: engineState.finalUsage,
+                    rawEvents: engineState.allRawEvents, failureNotice: error.localizedDescription,
+                    reasoningStartedAt: engineState.reasoningStartedAt, finishedAt: Date())
+            }
+        } else {
+            _ = self.commitOpenAIDirectReply(for: turn, terminal: closesTurn ? terminal : nil) { msg in
+                usageRecorder?.commit(into: &msg, sessionID: turn.sessionID)
+                ProjectContinuationEvidence.recordTransportFailure(
+                    &msg, finalText: engineState.finalText, timeline: engineState.timelineParts,
+                    reasoning: DirectChatClient.mergedReasoning(engineState.reasoningChunks),
+                    reasoningStartedAt: engineState.reasoningStartedAt,
+                    hostFailure: "Local model error: \(error.localizedDescription)",
+                    reasoningOnlyPlaceholder: L.t(AppLocalizationKey.locGenerationStopped))
+            }
+        }
+        if closesTurn { self.clearOpenAIDirectPresentation(for: turn) }
     }
 
     /// - Input: captured turn, optional terminal phase and reply fields.

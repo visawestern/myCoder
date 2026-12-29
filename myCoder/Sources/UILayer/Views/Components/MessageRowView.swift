@@ -118,7 +118,8 @@ package struct MessageRow: View {
             displayText: messageText,
             hasAttachments: !(message.files ?? []).isEmpty
                 || !MessageDisplayLogic.attachedImagesForDisplay(message).isEmpty
-                || MessageDisplayLogic.hasImageParts(message)
+                || MessageDisplayLogic.hasImageParts(message),
+            isInterruptedAssistant: message.role == .assistant && message.wasInterrupted
         )
     }
 

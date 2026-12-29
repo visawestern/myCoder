@@ -65,7 +65,8 @@ package enum MessageDisplayLogic {
             guard assistantIndices.count > 1 else { return }
             // Keep live reasoning in the streaming bubble: moving it to an
             // already-finished message would collapse the spoiler mid-turn.
-            guard !assistantIndices.contains(where: { result[$0].isStreaming }) else { return }
+            guard !assistantIndices.contains(where: { result[$0].isStreaming || result[$0].wasInterrupted })
+            else { return } // Interrupted attempts retain their own reasoning and terminal notice.
 
             var chunks: [String] = []
             var startedAt: Date?
@@ -139,7 +140,7 @@ package enum MessageDisplayLogic {
             let current = messages[index]
             if index + 1 < messages.count,
                isThinkingOnly(current),
-               messages[index + 1].role == .assistant,
+               messages[index + 1].role == .assistant, !messages[index + 1].wasInterrupted,
                hasVisibleText(messages[index + 1]) {
                 var reply = messages[index + 1]
                 let combined = combinedReasoning(from: current, and: reply)
@@ -185,7 +186,9 @@ package enum MessageDisplayLogic {
     /// - What: проверяет отсутствие любого видимого содержимого.
     /// - Dependencies: `hasVisibleText`, `hasToolCalls`, `hasImageParts`.
     package static func isThinkingOnly(_ message: Message) -> Bool {
-        guard message.role == .assistant else { return false }
+        // A terminal interrupted attempt is a real retryable row even if it
+        // has only reasoning or a failure notice. Never fold it into another.
+        guard message.role == .assistant, !message.wasInterrupted else { return false }
         if hasVisibleText(message) { return false }
         if hasToolCalls(message) { return false }
         if message.attachedImages?.isEmpty == false { return false }
@@ -235,6 +238,10 @@ package enum MessageDisplayLogic {
         if hasImageParts(message) { return false }
         if message.tokensAdded != nil || message.tokensRemoved != nil { return false }
         if message.parts.contains(where: MessageResponseMergeLogic.isContextAssemblyPart) { return false }
+        if message.wasInterrupted, message.parts.contains(where: {
+            if case .orchestratorNote(let note) = $0 { return !note.isEmpty }
+            return false
+        }) { return false }
         return true
     }
 
