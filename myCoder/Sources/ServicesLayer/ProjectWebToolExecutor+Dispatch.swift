@@ -163,7 +163,16 @@ extension ProjectWebToolExecutor {
             }
             let url = url(for: path)
             guard let entries = try? fileManager.contentsOfDirectory(atPath: url.path) else {
-                return "error: cannot list \(path)"
+                let failure = "error: cannot list \(path)"
+                // A literal quoted absolute path is not necessarily a typo.
+                // Explain the syntax without stripping bytes, inspecting or
+                // executing an alternate path, or changing any access gate.
+                if path.count > 2, let quote = path.first,
+                   (quote == "\"" || quote == "'"), path.last == quote,
+                   path.dropFirst().dropLast().first == "/" {
+                    return failure + "\nThe supplied path value contains literal surrounding quotes. If they were only syntax, remove them from the value; keep them if part of the intended filename. No alternate path was attempted."
+                }
+                return failure
             }
             return entries.sorted().joined(separator: "\n")
         case .grep:
